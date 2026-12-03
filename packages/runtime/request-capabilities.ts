@@ -30,13 +30,16 @@ export function assertCapabilities(
 
 /**
  * Truthful capability report for the Hermes brokered model transport. The ACP
- * transport buffers each completion into one final chunk, so public streaming
- * is unsupported rather than emulated; the native adapter retains per-session
- * conversation state, so nothing is a stateless transport.
+ * source path streams parser-approved public deltas; private/tool protocol text
+ * remains typed/internal. The native adapter retains per-session conversation
+ * state, so nothing is a stateless transport.
  */
 export function hermesModelTransportCapabilities(): RequestCapabilitiesV1 {
   return assertCapabilities(
     {
+      // The owned source parser admits incremental public text while tool protocol
+      // stays typed/internal, and ordered broker deltas exactly match settlement.
+      supportsPublicStreaming: true,
       // The broker carries provider cache read/write fields end to end.
       supportsUsageCacheBreakdown: true,
       // The owned engine exposes a real compaction path (agent.compact).
@@ -45,11 +48,9 @@ export function hermesModelTransportCapabilities(): RequestCapabilitiesV1 {
       supportsSteering: true,
     },
     {
-      supportsPublicStreaming:
-        'The brokered transport buffers each completion and the ACP server emits one final chunk; raw model text is never streamed as public content.',
       supportsStatelessReuse:
         'The native adapter retains per-session conversation state; no adapter in this path exposes a demonstrably stateless transport.',
     },
-    'tests/model-transport-v3.test.ts;tests/usage-accounting-v3.test.ts',
+    'tests/model-transport-v3.test.ts;tests/hermes-acp-server.test.ts;tests/hermes-runtime.test.ts;tests/hermes_source_worker.py;tests/usage-accounting-v3.test.ts',
   );
 }

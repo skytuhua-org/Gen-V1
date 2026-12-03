@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { Sha256Hex } from '../contracts/hashing.ts';
 import { HarnessError } from '../contracts/index.ts';
 import {
   PROJECT_MEMORY_LIMITS, memoryItemV1Schema, memoryRevisionRefSchema, memoryScopeSchema, memorySourceRefV1Schema, memoryTextSchema, memoryTombstoneV1Schema,
@@ -7,6 +8,7 @@ import {
 } from '../contracts/project-memory.ts';
 import { digest, type Store } from '../storage/store.ts';
 import { memoryContainsSecret } from './memory-publication.ts';
+import { bindOptionalInferencePolicy, optionalInferenceSkip, type OptionalInferenceSkip, type OptionalInferenceSource, type ReadOptionalInferencePolicy } from './optional-inference-policy.ts';
 
 const identity = z.string().min(1).max(200).regex(/^[a-zA-Z0-9:_.-]+$/);
 const accessSchema = z.strictObject({ profileId: identity, ...memoryScopeSchema.shape });
@@ -64,6 +66,9 @@ export interface MemoryAuxiliaryRecord {
   startedAt: string;
   finishedAt: string | null;
   usage: MemoryAuxiliaryUsage;
+  optionalInferenceSkip?: OptionalInferenceSkip;
+  /** Leaf invocation provenance. Physical provider coverage remains in the attempt ledger. */
+  optionalProviderInvocation?: 'UNCERTAIN' | 'NOT_INVOKED' | 'INVOKED';
 }
 interface MemoryConsolidationInput {
   access: MemoryAccess;
@@ -80,6 +85,7 @@ interface MemoryConsolidationProvider {
 export interface MemoryConsolidationHooks {
   snapshot(access: MemoryAccess): MemoryConsolidationSnapshot;
   provider?: MemoryConsolidationProvider;
+  readOptionalInferencePolicy?: ReadOptionalInferencePolicy;
   now?: () => number;
   leaseMs?: number;
   timeoutMs?: number;
@@ -89,6 +95,7 @@ export interface MemoryConsolidationResult {
   status: 'UPDATED' | 'UNCHANGED' | 'BUSY' | 'STALE' | 'CANCELLED' | 'TIMEOUT';
   index?: MemoryDerivedIndex;
   usage: MemoryAuxiliaryUsage;
+  optionalInferenceSkip?: OptionalInferenceSkip;
 }
 interface Lease { id: string; token: string; expiresAt: number; inputDigest: string; watermark: number }
 interface Pending { token: string; cancelled: boolean; dispatched?: boolean; stopReason?: 'CANCELLED' | 'TIMEOUT'; controller: AbortController }
@@ -125,10 +132,12 @@ export class MemoryConsolidator {
   private readonly leaseMs: number;
   private readonly timeoutMs: number;
   private readonly maxPending: number;
+  private readonly optionalInferencePolicy: ReturnType<typeof bindOptionalInferencePolicy>;
   constructor(private readonly store: Store, private readonly hooks: MemoryConsolidationHooks) {
     this.now = hooks.now ?? Date.now; this.leaseMs = hooks.leaseMs ?? 60_000; this.timeoutMs = hooks.timeoutMs ?? 30_000; this.maxPending = hooks.maxPending ?? 4;
     if (![this.leaseMs, this.timeoutMs, this.maxPending].every(value => Number.isSafeInteger(value) && value > 0) || this.leaseMs > 300_000 || this.timeoutMs > 300_000 || this.maxPending > 16) fail('Choose bounded consolidation limits.');
     if (hooks.provider) identity.parse(hooks.provider.id);
+    this.optionalInferencePolicy = bindOptionalInferencePolicy(() => hooks.readOptionalInferencePolicy);
   }
   async consolidate(rawAccess: MemoryAccess, options: { signal?: AbortSignal } = {}): Promise<MemoryConsolidationResult> {
     const access = accessSchema.parse(rawAccess), usage = emptyUsage();
@@ -139,6 +148,7 @@ export class MemoryConsolidator {
     if (pending.has(key) || pending.size >= this.maxPending) return { status: 'BUSY', usage };
     const captured = checkedSnapshot(this.hooks.snapshot(access), access, this.now());
     const old = this.store.get<MemoryDerivedIndex>('projectMemoryDerived', indexId);
+    const policy = this.optionalInferencePolicy, readPolicy = policy?.read;
     const outputDigest = digest(captured.refs);
     if (old && old.inputDigest === captured.inputDigest && old.outputDigest === outputDigest && digest(old.refs) === outputDigest && digest(scope(old)) === key) {
       const index = { ...old, watermark: captured.watermark, valid: true };
@@ -147,7 +157,10 @@ export class MemoryConsolidator {
         if (current.inputDigest !== captured.inputDigest || current.watermark !== captured.watermark) return false;
         this.store.put('projectMemoryDerived', index.id, null, index); return true;
       });
-      return accepted ? { status: 'UNCHANGED', index, usage } : { status: 'STALE', usage };
+      if (!accepted) return { status: 'STALE', usage };
+      return { status: 'UNCHANGED', index, usage, ...(this.hooks.provider && readPolicy ? {
+        optionalInferenceSkip: { phase: 'consolidation', reason: 'NO_NEW_EVIDENCE', dispatched: false },
+      } : {}) };
     }
     const lease: Lease = { id: leaseId, token: randomUUID(), expiresAt: this.now() + this.leaseMs, inputDigest: captured.inputDigest, watermark: captured.watermark };
     const reserved = this.store.internal('memory.consolidation.reserved', null, () => {
@@ -162,10 +175,17 @@ export class MemoryConsolidator {
     pending.set(key, owner);
     const oldRefs = new Set((old?.refs ?? []).map(ref => `${ref.itemId}@${ref.revision}`));
     const input: MemoryConsolidationInput = { access: structuredClone(access), inputDigest: captured.inputDigest, watermark: captured.watermark, acceptedRefs: structuredClone(captured.refs), changedItems: captured.items.filter(value => !oldRefs.has(`${value.id}@${value.revision}`)), authority: 'QUOTED_EVIDENCE_ONLY' };
+    const candidate: OptionalInferenceSource = { phase: 'consolidation', ownerDigest: digest(access),
+      sourceDigest: captured.inputDigest, sourceRevision: captured.watermark, hasNewEvidence: input.changedItems.length > 0 };
+    let skipped: OptionalInferenceSkip | undefined;
+    let optionalProviderId: string | null = null;
+    const skipReceipt = () => skipped ? { optionalInferenceSkip: skipped } : {};
     const startedAt = new Date(this.now()).toISOString();
     const usageRecord = (status: MemoryAuxiliaryRecord['status'], settled: boolean): MemoryAuxiliaryRecord => ({
-      id: lease.token, phase: 'CONSOLIDATION', ...scope(access), providerId: this.hooks.provider?.id ?? null,
+      id: lease.token, phase: 'CONSOLIDATION', ...scope(access), providerId: readPolicy ? optionalProviderId : this.hooks.provider?.id ?? null,
       status: owner.stopReason ?? status, settled, startedAt, finishedAt: settled ? new Date(this.now()).toISOString() : null, usage: { ...usage },
+      ...(readPolicy ? { optionalProviderInvocation: owner.dispatched ? 'INVOKED' : status === 'PENDING' ? 'UNCERTAIN' : 'NOT_INVOKED' } : {}),
+      ...skipReceipt(),
     });
     let timer: ReturnType<typeof setTimeout> | undefined, removeAbort = () => {};
     const detach = () => { if (timer) { clearTimeout(timer); timer = undefined; } removeAbort(); removeAbort = () => {}; };
@@ -192,10 +212,18 @@ export class MemoryConsolidator {
     };
     const work = Promise.resolve().then(async (): Promise<MemoryConsolidationResult> => {
       if (owner.cancelled) return { status: 'CANCELLED', usage: { ...usage } };
+      const provider = this.hooks.provider, providerRun = provider?.run;
+      if (readPolicy) optionalProviderId = provider?.id ?? null;
       let raw: unknown;
-      if (this.hooks.provider) {
+      if (provider) {
         if (!dispatchCurrent()) return { status: owner.stopReason ?? 'STALE', usage: { ...usage } };
-        usage.inputBytes = within(input, sourceLimit, 'Consolidation input'); usage.modelCalls = 1;
+        if (readPolicy) skipped = optionalInferenceSkip(candidate, readPolicy, owner.controller.signal);
+      }
+      if (provider && !skipped) {
+        const inputBytes = within(input, sourceLimit, 'Consolidation input');
+        // The opt-in pending row preserves an interrupted invocation as
+        // uncertain. Its known subtotal cannot include a future invocation.
+        if (!readPolicy) { usage.inputBytes = inputBytes; usage.modelCalls = 1; }
         try {
           // The committed row survives a process failure after dispatch. It
           // contains only scope, timing and unknown-cost attempt metadata.
@@ -210,13 +238,30 @@ export class MemoryConsolidator {
             usage.inputBytes = 0; usage.modelCalls = 0;
             return { status: owner.stopReason ?? 'STALE', usage: { ...usage } };
           }
+          if (policy) {
+            skipped = optionalInferenceSkip(candidate, policy.read, owner.controller.signal);
+            if (!dispatchCurrent()) {
+              usage.inputBytes = 0; usage.modelCalls = 0;
+              return { status: owner.stopReason ?? 'STALE', usage: { ...usage }, ...skipReceipt() };
+            }
+            if (!skipped && !policy.isCurrent()) skipped = { phase: 'consolidation', reason: 'POLICY_UNAVAILABLE', dispatched: false };
+            if (!skipped && (this.hooks.provider !== provider || provider.id !== optionalProviderId || provider.run !== providerRun)) {
+              skipped = { phase: 'consolidation', reason: 'STALE_PROVIDER', dispatched: false };
+            }
+          }
         } catch (error) { usage.inputBytes = 0; usage.modelCalls = 0; throw error; }
-        owner.dispatched = true;
-        raw = await this.hooks.provider.run(structuredClone(input), owner.controller.signal);
-        const recorded = tokenUsageSchema.safeParse(raw && typeof raw === 'object' ? (raw as { usage?: unknown }).usage ?? {} : {});
-        if (recorded.success) { usage.inputTokens = recorded.data.inputTokens ?? null; usage.outputTokens = recorded.data.outputTokens ?? null; usage.cost = recorded.data.cost ?? null; }
-        usage.outputBytes = within(raw, sourceLimit, 'Consolidation output');
-      } else { raw = { refs: captured.refs }; usage.inputBytes = bytes(captured.refs); usage.outputBytes = bytes(raw); }
+        if (skipped) { usage.inputBytes = 0; usage.modelCalls = 0; }
+        else {
+          if (readPolicy) { usage.inputBytes = inputBytes; usage.modelCalls = 1; }
+          owner.dispatched = true;
+          raw = await (readPolicy ? providerRun!.call(provider, structuredClone(input), owner.controller.signal)
+            : this.hooks.provider!.run(structuredClone(input), owner.controller.signal));
+          const recorded = tokenUsageSchema.safeParse(raw && typeof raw === 'object' ? (raw as { usage?: unknown }).usage ?? {} : {});
+          if (recorded.success) { usage.inputTokens = recorded.data.inputTokens ?? null; usage.outputTokens = recorded.data.outputTokens ?? null; usage.cost = recorded.data.cost ?? null; }
+          usage.outputBytes = within(raw, sourceLimit, 'Consolidation output');
+        }
+      }
+      if (!provider || skipped) { raw = { refs: captured.refs }; usage.inputBytes = bytes(captured.refs); usage.outputBytes = bytes(raw); }
       const output = verifiedOutput(raw, captured.refs);
       usage.inputTokens = output.usage?.inputTokens ?? null; usage.outputTokens = output.usage?.outputTokens ?? null; usage.cost = output.usage?.cost ?? null;
       if (owner.cancelled) return { status: 'CANCELLED', usage: { ...usage } };
@@ -232,7 +277,8 @@ export class MemoryConsolidator {
           return true;
         }) === true;
       } catch (error) { if (!(error instanceof HarnessError) || error.code !== 'MEMORY_SCOPE_CHANGED') throw error; }
-      return published ? { status: 'UPDATED', index, usage: { ...usage } } : { status: 'STALE', usage: { ...usage } };
+      return published ? { status: 'UPDATED', index, usage: { ...usage }, ...skipReceipt() }
+        : { status: 'STALE', usage: { ...usage }, ...skipReceipt() };
     });
     // A deadline revokes publication, not the underlying provider. Occupancy and
     // its lease stay held until the actual call settles, even across instances.
@@ -369,7 +415,7 @@ export interface MemoryCheckpointHooks<T> {
   signal?: AbortSignal;
 }
 const checkpointCapabilitySchema = z.strictObject({ adapterId: identity, apiVersion: z.literal(2), hostOwned: z.literal(true) });
-const checkpointReceiptSchema = z.strictObject({ id: identity, persisted: z.literal(true), digest: z.string().regex(/^[a-f0-9]{64}$/) });
+const checkpointReceiptSchema = z.strictObject({ id: identity, persisted: z.literal(true), digest: Sha256Hex });
 
 /** Host checkpoint custody. Native adapters perform compaction only after this gate. */
 export async function checkpointBeforeCompaction<T>(hooks: MemoryCheckpointHooks<T>): Promise<{ checkpoint: MemoryCheckpointV1 | null; result: T }> {

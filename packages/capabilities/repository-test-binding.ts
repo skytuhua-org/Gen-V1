@@ -2,12 +2,15 @@ import { createHash } from 'node:crypto';
 import { lstat, open, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { z } from 'zod';
+import { Sha256Hex } from '../contracts/hashing.ts';
 import { HarnessError } from '../contracts/index.ts';
 import { withPathGuard } from '../core/file-access.ts';
 import { buildToolRegistry } from '../core/tool-authority.ts';
 import { toolSchemas } from './schemas.ts';
 
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+export const REPOSITORY_TEST_FOREGROUND_WAIT_MS = 120_000;
+export const REPOSITORY_TEST_HARD_RUNTIME_MS = 10 * 60_000;
+const sha256 = Sha256Hex;
 const identity = z.strictObject({
   path: z.string().min(1).max(32767).refine(path => isAbsolute(path) && !path.includes('\0')),
   dev: z.string().regex(/^\d+$/), ino: z.string().regex(/^\d+$/),
@@ -18,11 +21,14 @@ const bindingSchema = z.strictObject({
   argv: z.tuple([z.literal('--test'), z.literal('--'), toolSchemas.repository_test_prepare.shape.testFile]),
   definition: z.strictObject({ id: z.literal('repository_test_prepare'), version: z.number().int().positive(),
     schemaDigest: sha256, executorBinding: z.literal('domain-prepare') }),
+  runtime: z.strictObject({ foregroundWaitMs: z.literal(REPOSITORY_TEST_FOREGROUND_WAIT_MS), hardRuntimeMs: z.literal(REPOSITORY_TEST_HARD_RUNTIME_MS) }),
 });
 export type RepositoryTestBinding = z.infer<typeof bindingSchema>;
 // This schema is internal to stored operations. The public tool remains strict
 // and cannot accept a model-supplied binding. Old receipts remain readable.
-const operationSchema = toolSchemas.repository_test_prepare.extend({ executionBinding: bindingSchema.optional() });
+const storedBindingSchema = bindingSchema.extend({ runtime: bindingSchema.shape.runtime.optional() });
+export type StoredRepositoryTestBinding = z.infer<typeof storedBindingSchema>;
+const operationSchema = toolSchemas.repository_test_prepare.extend({ executionBinding: storedBindingSchema.optional() });
 export function parseRepositoryTestOperation(args: unknown) {
   const parsed = operationSchema.safeParse(args);
   if (!parsed.success) throw new HarnessError('INVALID_OPERATION', 'Invalid prepared repository test');
@@ -89,11 +95,13 @@ export async function withRepositoryTestBinding<T>(cwdPath: string, testPath: st
     if (!definition || definition.executorBinding !== 'domain-prepare') throw changed();
     active(guardedSignal);
     return action({ version: 1, executable: executableFile, cwd, test: testSource, argv: ['--test', '--', testFile],
-      definition: { id: 'repository_test_prepare', version: definition.version, schemaDigest: definition.schemaDigest, executorBinding: definition.executorBinding } }, guardedSignal);
+      definition: { id: 'repository_test_prepare', version: definition.version, schemaDigest: definition.schemaDigest, executorBinding: definition.executorBinding },
+      runtime: { foregroundWaitMs: REPOSITORY_TEST_FOREGROUND_WAIT_MS, hardRuntimeMs: REPOSITORY_TEST_HARD_RUNTIME_MS } }, guardedSignal);
   }, () => loss.abort());
 }
 
-export function requireRepositoryTestBinding(expected: RepositoryTestBinding | undefined, actual: RepositoryTestBinding, testSha256: string | undefined) {
+export function requireRepositoryTestBinding(expected: StoredRepositoryTestBinding | undefined, actual: RepositoryTestBinding, testSha256: string | undefined) {
   const parsed = bindingSchema.safeParse(actual);
-  if (!expected || !parsed.success || JSON.stringify(expected) !== JSON.stringify(parsed.data) || parsed.data.test.sha256 !== testSha256) throw changed();
+  const withoutRuntime = (value: StoredRepositoryTestBinding) => { const copy = { ...value } as Partial<StoredRepositoryTestBinding>; delete copy.runtime; return copy; };
+  if (!expected || !parsed.success || JSON.stringify(withoutRuntime(expected)) !== JSON.stringify(withoutRuntime(parsed.data)) || parsed.data.test.sha256 !== testSha256) throw changed();
 }

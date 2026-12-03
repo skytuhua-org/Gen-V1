@@ -10,7 +10,7 @@ describe('draft desktop release workflow',()=>{
   expect(staging(workflow)).toBe(staging(ci));
  });
  it('pins checkout without persisting credentials and limits write permission to the job',()=>{
-  expect(workflow).toContain('actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803');
+  expect(workflow).toContain('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1');
   expect(workflow).toContain('persist-credentials: false');
   expect(workflow).toContain('permissions:\n  contents: read');
   expect(workflow).toContain('    permissions:\n      contents: write');
@@ -48,8 +48,8 @@ describe('draft desktop release workflow',()=>{
   expect(publish).not.toContain('gh release');
  });
  it('transfers only assets and metadata through SHA-pinned artifact actions and cross-checks identity',()=>{
-  expect(workflow).toContain('actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02');
-  expect(workflow).toContain('actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093');
+  expect(workflow).toContain('actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9');
+  expect(workflow).toContain('actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333');
   expect(workflow).toContain("($installer + '.blockmap'), $feed, 'build-manifest.json'");
   expect(workflow).toContain('release-metadata.json');
   for(const field of ['tag','sha','channel','version']){

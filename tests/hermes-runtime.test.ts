@@ -1,18 +1,34 @@
+import {createHermesTaskPool} from '../packages/runtime-hermes/task-pool.ts';
 import {expect,it,vi} from 'vitest';
-import {mkdtemp,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawn} from 'node:child_process';
-import type {RuntimeAdapter,RuntimeCallbacks,RuntimeEvent,StartRun} from '../packages/contracts/index.ts';
+import type {ResourceGrant,RuntimeAdapter,RuntimeCallbacks,RuntimeEvent,StartRun,Thread} from '../packages/contracts/index.ts';
 import type {MemoryCheckpointAckV1,MemoryCheckpointRequestV1} from '../packages/contracts/memory-checkpoint.ts';
 import {NATIVE_COMPACTION_CAPABILITY,nativeCompactionPlanSchema,type NativeCompactionOwnerV1,type NativeCompactionPlanV1,type NativeCompactionEnvelopeV1,type NativeCompactionReceiptV1,type NativeCompactionAckV1} from '../packages/contracts/native-compaction.ts';
-import {createHermesRuntime,type HermesRuntimeOptions,type HermesSourceClient} from '../packages/runtime-hermes/index.ts';
+import {createHermesRuntime,type HermesEngine,type HermesEngineOptions,type HermesRuntimeOptions,type HermesSourceClient} from '../packages/runtime-hermes/index.ts';
 import type {HermesClient,HermesEvent} from '../packages/runtime-hermes/client.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {encodeInput} from '../packages/runtime-pi/input-envelope.ts';
 import {createHash} from 'node:crypto';
 import {projectContextGrantDigest} from '../packages/core/approved-project-context.ts';
 import {REPOSITORY_MAP} from '../packages/core/repository-map-tool.ts';
+import {PROGRAM_TOOLS} from '../packages/core/tool-program-tools.ts';
+
+it('passes host-selected bounded program tools to Hermes while keeping its native transport model-only',async()=>{
+ const f=await fixture();try{await f.runtime.start(run({programTools:[...PROGRAM_TOOLS]}));
+ expect((f.start().hostTools as {name:string}[]).map(tool=>tool.name)).toEqual(['host_task',...PROGRAM_TOOLS.map(tool=>tool.name)]);
+ f.event('model_request',{sequence:1,inputIds:['input']});
+ const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'Program aggregation transcript'})});
+ await vi.waitFor(()=>expect(f.natives[0]?.input).toBeDefined());const n=f.natives[0];expect(n.input.programTools).toBeUndefined();n.callbacks.onEvent({...n.input,type:'assistant.message',content:'text'});n.callbacks.onEvent({...n.input,type:'settled'});expect((await response).status).toBe(200);await f.settle();
+}finally{await f.runtime.dispose();}
+});
+import {hermesRequestScheduler} from '../packages/runtime/request-scheduler.ts';
+import {hermesSourceCutDigest} from '../packages/runtime-hermes/source-cut.ts';
+import {Service} from '../packages/core/service.ts';
+import {Store} from '../packages/storage/store.ts';
+import {loadDomainTools} from '../packages/runtime-pi/tool-definitions.ts';
 
 it('passes owned project instruction bytes only through the native system prefix and rejects changed active-turn instructions',async()=>{
  const f=await fixture({systemPrompt:'Host policy'}),input=run(),text='\nApproved project instructions: preserve the API.';
@@ -175,6 +191,115 @@ it('buffers steering without claiming entry and denies changed account/model own
 it('does not release ownership on a cancellation acknowledgement before actual source settlement',async()=>{
  const f=await fixture();try{await f.runtime.start(run());let finished=false;const cancelling=f.runtime.cancel(run()).then(()=>{finished=true;});await vi.waitFor(()=>expect(f.source().calls.some(call=>call.method==='agent.cancelBackground')).toBe(true));expect(finished).toBe(false);expect(f.accounts.releaseUse).not.toHaveBeenCalled();f.event('settled',{cancelled:true});await cancelling;expect(f.accounts.releaseUse).toHaveBeenCalledOnce();}finally{await f.runtime.dispose();}
 });
+it('retries Hermes settlement after a transient account lease write failure',async()=>{
+ const f=await fixture(),input=run(),cancelled=vi.fn(),cancelFailed=vi.fn();
+ try{
+  await f.runtime.start(input);
+  f.accounts.releaseUse.mockImplementationOnce(()=>{throw Error('Synthetic lease store busy');});
+  f.event('settled');
+  await vi.waitFor(()=>expect(f.events).toContainEqual(expect.objectContaining({type:'error',message:expect.stringContaining('cleanup could not be confirmed')})));
+  expect(f.accounts.releaseUse).toHaveBeenCalledOnce();
+  expect(f.runtime.reviewBusy).toBe(true);
+  void f.runtime.cancel(input).then(cancelled,cancelFailed);
+  await vi.waitFor(()=>expect(cancelled).toHaveBeenCalledOnce());
+  expect(cancelFailed).not.toHaveBeenCalled();
+  expect(f.accounts.releaseUse).toHaveBeenCalledTimes(2);
+  expect(f.events.filter(event=>event.type==='settled'&&event.runId===input.runId)).toHaveLength(1);
+  await f.runtime.start(run({runId:'after-lease-retry',epoch:2,inputId:'next'}));
+  await f.settle();
+ }finally{await f.runtime.dispose().catch(()=>{});}
+});
+it('signals failed Hermes settlement to a queued run and retries confirmed source teardown',async()=>{
+ const f=await fixture(),input=run(),next=run({runId:'after-source-retry',epoch:2,inputId:'next'});
+ const admitted=vi.fn(),rejected=vi.fn();
+ try{
+  await f.runtime.start(input);
+  const {client,options}=f.source();
+  vi.mocked(client.dispose).mockRejectedValueOnce(Error('Synthetic transient source teardown failure'));
+  f.event('foreground_settled');
+  void f.runtime.start(next).then(admitted,rejected);
+  options.onFailure?.(Error('Synthetic worker failure'));
+  await vi.waitFor(()=>expect(rejected).toHaveBeenCalledWith(expect.objectContaining({code:'HERMES_CLEANUP_UNCONFIRMED'})));
+  expect(admitted).not.toHaveBeenCalled();
+  expect(f.accounts.claimUse).toHaveBeenCalledOnce();
+  expect(f.accounts.releaseUse).not.toHaveBeenCalled();
+  await f.runtime.cancel(input);
+  expect(client.dispose).toHaveBeenCalledTimes(2);
+  expect(f.accounts.releaseUse).toHaveBeenCalledOnce();
+  await f.runtime.start(next);
+  expect(f.source().client).not.toBe(client);
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+it('signals failed forced Hermes settlement and allows cancellation to retry it',async()=>{
+ const f=await fixture(),input=run(),next=run({runId:'after-forced-retry',epoch:2,inputId:'next'}),rejected=vi.fn();
+ try{
+  await f.runtime.start(input);
+  const {client}=f.source(),request=client.request.bind(client);
+  client.request=async<T>(method:string,params?:Record<string,unknown>)=>{
+   if(method==='agent.cancel')throw Error('Synthetic missing cancellation acknowledgement');
+   return request<T>(method,params);
+  };
+  vi.mocked(client.dispose).mockRejectedValueOnce(Error('Synthetic transient source teardown failure'));
+  f.event('foreground_settled');
+  void f.runtime.start(next).catch(rejected);
+  await expect(f.runtime.cancel(input)).rejects.toBeInstanceOf(AggregateError);
+  await vi.waitFor(()=>expect(rejected).toHaveBeenCalledWith(expect.objectContaining({code:'HERMES_CLEANUP_UNCONFIRMED'})));
+  expect(f.accounts.releaseUse).not.toHaveBeenCalled();
+  await f.runtime.cancel(input);
+  expect(client.dispose).toHaveBeenCalledTimes(2);
+  expect(f.accounts.releaseUse).toHaveBeenCalledOnce();
+  await f.runtime.start(next);
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+it('keeps the Hermes lease while a concurrent settled frame awaits forced source teardown',async()=>{
+ const f=await fixture(),input=run();let confirm!:()=>void;
+ const sourceClosed=new Promise<void>(resolve=>{confirm=resolve;});
+ try{
+  await f.runtime.start(input);
+  const {client,options}=f.source();
+  vi.mocked(client.dispose).mockImplementationOnce(()=>sourceClosed);
+  options.onFailure?.(Error('Synthetic worker failure'));
+  f.event('settled');
+  // The real loopback broker is idle. Its close has no native operation to drain.
+  await vi.waitFor(()=>expect(client.dispose).toHaveBeenCalledOnce());
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  expect(f.accounts.releaseUse).not.toHaveBeenCalled();
+  expect(f.runtime.sourceBusy).toBe(true);
+  expect(f.runtime.reviewBusy).toBe(true);
+  confirm();
+  await vi.waitFor(()=>expect(f.accounts.releaseUse).toHaveBeenCalledOnce());
+  expect(f.events.filter(event=>event.type==='settled'&&event.runId===input.runId)).toHaveLength(1);
+ }finally{confirm();await f.runtime.dispose();}
+});
+it('signals unconfirmed Hermes broker teardown without releasing native capacity or the account lease',async()=>{
+ const f=await fixture(),input=run(),releasePermit=vi.fn(),rejected=vi.fn();
+ const acquire=vi.spyOn(hermesRequestScheduler,'acquire').mockResolvedValueOnce({release:releasePermit,queuedMs:0,requestClass:'foreground'});
+ try{
+  await f.runtime.start(input);
+  f.event('model_request',{sequence:1,inputIds:['input']});
+  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'fixture',modelId:input.modelId,prompt:'Synthetic teardown fixture'})});
+  await vi.waitFor(()=>expect(f.natives[0]?.input).toBeDefined());
+  const native=f.natives[0];
+  vi.mocked(native.runtime.dispose).mockRejectedValueOnce(Error('Synthetic unconfirmed native teardown'));
+  native.callbacks.onEvent({...native.input,type:'settled'});
+  expect((await response).status).toBe(400);
+  f.event('settled');
+  void f.runtime.start(run({runId:'blocked-by-native',epoch:2,inputId:'next'})).catch(rejected);
+  await vi.waitFor(()=>expect(rejected).toHaveBeenCalledWith(expect.objectContaining({code:'HERMES_CLEANUP_UNCONFIRMED'})));
+  await expect(f.runtime.cancel(input)).rejects.toBeInstanceOf(AggregateError);
+  expect(native.runtime.dispose).toHaveBeenCalledOnce();
+  expect(releasePermit).not.toHaveBeenCalled();
+  expect(f.accounts.claimUse).toHaveBeenCalledOnce();
+  expect(f.accounts.releaseUse).not.toHaveBeenCalled();
+ }finally{
+  acquire.mockRestore();
+  const disposed=f.runtime.dispose().catch(()=>{});
+  // On regression the queued admission can keep disposal pending as well.
+  if(rejected.mock.calls.length)await disposed;
+ }
+});
 it('rejects compaction of a different retained task, account or model',async()=>{
  const f=await fixture();try{await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();for(const value of [run({threadId:'different'}),run({accountId:'different'}),run({modelId:'other/model'})])await expect(f.runtime.compact(value,path,value.modelId,value.accountId)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});expect(f.source().calls.some(call=>call.method==='agent.compact')).toBe(false);
  await f.runtime.compact(run({runId:'compact',epoch:2}),path,'openai/model',null);expect(f.source().calls.filter(call=>call.method==='agent.compact')).toHaveLength(1);
@@ -258,6 +383,27 @@ it('requires explicit canonical transcript migration for a legacy native session
 });
 it('deduplicates the original interim callback when foreground completion repeats its text',async()=>{
  const f=await fixture();try{await f.runtime.start(run());f.event('assistant',{args:['The same final response']});await f.settle({text:'The same final response'});expect(f.events.filter(event=>event.type==='assistant.message')).toHaveLength(1);}finally{await f.runtime.dispose();}
+});
+it('projects parser-approved deltas into one stable assistant message before settlement only when the host flag is on',async()=>{
+ __setCapabilityFlagForTests('models.publicStreamingV1',true);
+ const f=await fixture();try{
+  await f.runtime.start(run());
+  f.event('assistant_delta',{args:['Hel']});f.event('assistant_delta',{args:['lo']});
+  const deltas=f.events.filter(event=>event.type==='assistant.delta');
+  expect(deltas).toHaveLength(2);expect(deltas[0].messageId).toBe(deltas[1].messageId);
+  await f.settle({text:'Hello'});
+  const final=f.events.filter(event=>event.type==='assistant.message');
+  expect(final).toHaveLength(1);expect(final[0]).toMatchObject({messageId:deltas[0].messageId,content:'Hello'});
+ }finally{__setCapabilityFlagForTests('models.publicStreamingV1',undefined);await f.runtime.dispose();}
+});
+it('withholds public delta projection while models.publicStreamingV1 is off without losing final output',async()=>{
+ const f=await fixture();try{
+  await f.runtime.start(run());
+  f.event('assistant_delta',{args:['Hel']});
+  expect(f.events.filter(event=>event.type==='assistant.delta')).toHaveLength(0);
+  await f.settle({text:'Hello'});
+  expect(f.events.filter(event=>event.type==='assistant.message')).toHaveLength(1);
+ }finally{await f.runtime.dispose();}
 });
 it('keeps all durable IDs attached to one original steering ticket and expands withdrawn batches',async()=>{
  const f=await fixture();try{await f.runtime.start(run());await f.runtime.followUp(run({inputId:'batch-a',inputIds:['batch-a','batch-b'],prompt:'batched message'}));await f.runtime.followUp(run({inputId:'unused-a',inputIds:['unused-a','unused-b'],prompt:'not drained'}));f.event('model_request',{sequence:1,inputIds:['input','batch-a']});
@@ -481,6 +627,99 @@ it('admits the real repository-map schema only at the next frozen native request
  }finally{__setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);await f.runtime.dispose();}
 });
 
+it('defers rare candidate schemas without changing the default or native approval boundary',async()=>{
+ const hostTools=['pdf_prepare','operation_execute','task_finish','ui_request_input','ui_present','repository_status'].map(name=>({name,description:name,parameters:{ type:'object' }}));
+ const control=await fixture({hostTools}), candidate=await fixture({hostTools,progressiveSchemaCandidate:true});
+ __setCapabilityFlagForTests('context.compilerV1',true);__setCapabilityFlagForTests('tools.deferredV1',true);
+ try{
+  await control.runtime.start(run());await candidate.runtime.start(run());
+  const call=(f:typeof control,name:string,args:Record<string,unknown>={})=>f.source().options.onHostCall!({id:name,name,args,ctx:f.start().ctx as Record<string,unknown>});
+  const snapshot=(f:typeof control,sequence:number)=>call(f,'$context.tools.snapshot',{sequence}) as Promise<{names:string[];digest:string}>;
+  expect((await snapshot(control,1)).names).toContain('pdf_prepare');
+  const first=await snapshot(candidate,1);
+  expect(first.names).toEqual(expect.arrayContaining(['operation_execute','task_finish','ui_request_input','ui_present','context_result_read','context_discover_tools']));
+  expect(first.names).not.toContain('pdf_prepare');expect(first.names).not.toContain('repository_status');
+  await expect(call(candidate,'pdf_prepare')).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  expect(await call(candidate,'context_discover_tools',{query:'absent'})).toEqual([]);
+  expect(await call(candidate,'context_describe_tool',{name:'pdf_prepare'})).toMatchObject({name:'pdf_prepare',schema:{type:'object'}});
+  await expect(call(candidate,'pdf_prepare')).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  const second=await snapshot(candidate,2);
+  expect(second.names).toContain('pdf_prepare');expect(second.digest).not.toBe(first.digest);
+  const denied=vi.fn(async()=>{throw new Error('Fixture grant revoked by the host');});
+  candidate.runtime.configure({onEvent:event=>candidate.events.push(event),onTool:denied});
+  await expect(call(candidate,'pdf_prepare')).rejects.toThrow('Fixture grant revoked by the host');
+  expect(denied).toHaveBeenCalledWith({name:'pdf_prepare',args:{}},expect.objectContaining({threadId:'thread',runId:'run',epoch:1}));
+  __setCapabilityFlagForTests('tools.deferredV1',false);
+  await expect(call(candidate,'pdf_prepare')).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  await expect(snapshot(candidate,3)).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  await control.settle();await candidate.settle();
+ }finally{
+  __setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);
+  await Promise.all([control.runtime.dispose(),candidate.runtime.dispose()]);
+ }
+});
+
+it.each([false,true])('keeps cold disabled and typed child tool admission on the original path (flags=%s)',async enabled=>{
+ const hostTools=[...(enabled?['agent_result']:[]),'pdf_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
+ const f=await fixture({hostTools,progressiveSchemaCandidate:true});
+ __setCapabilityFlagForTests('context.compilerV1',enabled);__setCapabilityFlagForTests('tools.deferredV1',enabled);
+ try{
+  await f.runtime.start(run());
+  const call=(name:string,args:Record<string,unknown>)=>f.source().options.onHostCall!({id:name,name,args,ctx:f.start().ctx as Record<string,unknown>});
+  if(enabled){
+   expect(await call('$context.tools.snapshot',{sequence:1})).toMatchObject({names:expect.arrayContaining(['agent_result','pdf_prepare'])});
+   await expect(call('context_describe_tool',{name:'database_prepare'})).resolves.toBeNull();
+  }else{
+   expect(f.start()).not.toHaveProperty('progressiveTools');
+   await expect(call('$context.tools.snapshot',{sequence:1})).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  }
+  await f.settle();
+ }finally{__setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);await f.runtime.dispose();}
+});
+
+it('rejects a malformed progressive catalog before acquiring an inference owner and admits a clean retry',async()=>{
+ let parameters=[] as unknown as Record<string,unknown>;
+ const f=await fixture({progressiveSchemaCandidate:true,settings:()=>({hostTools:[{name:'catalog_fixture',description:'Fixture',parameters}]})});
+ __setCapabilityFlagForTests('context.compilerV1',true);__setCapabilityFlagForTests('tools.deferredV1',true);
+ try{
+  await expect(f.runtime.start(run())).rejects.toThrow(/object schema/i);
+  expect(f.source().calls.filter(call=>call.method==='agent.start')).toEqual([]);
+  expect(f.accounts.claimUse).not.toHaveBeenCalled();
+  parameters={type:'object'};
+  await f.runtime.start(run());
+  expect(f.accounts.claimUse).toHaveBeenCalledOnce();
+  await f.settle();
+ }finally{__setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);await f.runtime.dispose();}
+});
+
+it('preserves actual Service grant revocation for a described and visible PDF prepare tool',async()=>{
+ const pdf=(await loadDomainTools()).find(tool=>tool.name==='pdf_prepare')!;
+ const f=await fixture({hostTools:[pdf],progressiveSchemaCandidate:true});
+ const store=new Store(join(f.dataDir,'state')), service=new Service(store,f.runtime);
+ __setCapabilityFlagForTests('context.compilerV1',true);__setCapabilityFlagForTests('tools.deferredV1',true);
+ try{
+  const thread=(await service.command({id:crypto.randomUUID(),type:'thread.create',payload:{}})).result as Thread;
+  const command=(type:string,payload:Record<string,unknown>)=>service.command({id:crypto.randomUUID(),type,threadId:thread.id,payload});
+  const file=join(f.dataDir,'source.pdf'), output=join(f.dataDir,'export');
+  await writeFile(file,'Synthetic source never reached after revocation.');await mkdir(output);
+  const grant=(await command('resource.grant',{path:file,kind:'file'})).result as ResourceGrant;
+  const exportGrant=(await command('resource.grant',{path:output,kind:'export',writable:true})).result as ResourceGrant;
+  const input=run({threadId:thread.id,resources:[grant,exportGrant]});
+  store.internal('fixture.owner',thread.id,()=>store.put('thread',thread.id,thread.id,{...thread,status:'working',runId:input.runId,epoch:input.epoch,modelId:input.modelId}));
+  await f.runtime.start(input);
+  const call=(name:string,args:Record<string,unknown>)=>f.source().options.onHostCall!({id:name,name,args,ctx:f.start().ctx as Record<string,unknown>});
+  const args={resourceId:grant.id,exportResourceId:exportGrant.id,outputPath:'output.pdf'};
+  expect((await call('$context.tools.snapshot',{sequence:1}) as {names:string[]}).names).not.toContain(pdf.name);
+  await expect(call('context_describe_tool',{name:pdf.name})).resolves.toMatchObject({name:pdf.name,schema:pdf.parameters});
+  await expect(call(pdf.name,args)).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  expect((await call('$context.tools.snapshot',{sequence:2}) as {names:string[]}).names).toContain(pdf.name);
+  expect((await command('resource.revoke',{resourceId:grant.id})).result).toEqual({removed:grant.id});
+  await expect(call(pdf.name,args)).rejects.toMatchObject({code:'CAPABILITY_DENIED',message:'Resource is not granted to this thread'});
+  expect(store.all('operation',thread.id)).toEqual([]);expect(await readdir(output)).toEqual([]);
+  await f.settle();
+ }finally{__setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);try{await service.dispose();}finally{store.close();}}
+});
+
 const protectedMaintenance={threadId:'thread',runId:'protected-maintenance',epoch:2};
 function protectedEnvelope(owner:Partial<NativeCompactionOwnerV1>={}):NativeCompactionEnvelopeV1 {
  const plan:NativeCompactionPlanV1={version:1,candidateId:'protected-candidate',owner:{...protectedMaintenance,workspaceId:'workspace',modelId:'openai/model',accountId:null,generation:1,instructionDigest:'b'.repeat(64),toolRegistryDigest:'c'.repeat(64),...owner},
@@ -635,3 +874,120 @@ it('preserves opaque source evidence revisions while approvals still require int
  expect(nativeCompactionPlanSchema.safeParse({...plan,references:[{...plan.references[0],kind:'PENDING_APPROVAL'}]}).success).toBe(false);
  expect(nativeCompactionPlanSchema.safeParse({...plan,references:[{...plan.references[0],revision:'x'.repeat(201)}]}).success).toBe(false);
 });
+
+
+it('retries only cleanup not confirmed by the first Hermes pool shutdown',async()=>{
+ const failure=Error('synthetic worker still stopping');
+ const dispose=vi.fn<()=>Promise<void>>().mockRejectedValueOnce(failure).mockResolvedValue(undefined);
+ const healthy=vi.fn<()=>Promise<void>>().mockResolvedValue(undefined);
+ const catalog=vi.fn<()=>Promise<void>>().mockResolvedValue(undefined);
+ const pool=createHermesTaskPool({dataDir:'unused',nativeCatalog:{dispose:catalog} as unknown as RuntimeAdapter},{},
+  vi.fn().mockReturnValueOnce({dispose} as unknown as HermesEngine).mockReturnValueOnce({dispose:healthy} as unknown as HermesEngine));
+ pool.createTaskRuntime();
+ const first=pool.dispose();
+ expect(pool.dispose()).toBe(first);
+ await expect(first).rejects.toMatchObject({errors:[failure]});
+ expect(()=>pool.createTaskRuntime()).toThrow(/closed/);
+ await expect(pool.dispose()).resolves.toBeUndefined();
+ await pool.dispose();
+ expect(dispose).toHaveBeenCalledTimes(2);
+ expect(healthy).toHaveBeenCalledTimes(1);
+ expect(catalog).toHaveBeenCalledTimes(1);
+});
+
+it('retries real engine source cleanup without reopening the task pool or releasing the lease early',async()=>{
+ const f=await fixture();
+ await f.runtime.start(run());
+ const source=f.source().client;
+ let confirm!:()=>void;
+ const retry=new Promise<void>(done=>{confirm=done;});
+ const failure=Error('synthetic source exit not yet confirmed');
+ const close=vi.mocked(source.dispose).mockRejectedValueOnce(failure).mockImplementationOnce(()=>retry);
+ try{
+  const first=f.runtime.dispose();
+  expect(f.runtime.dispose()).toBe(first);
+  await expect(first).rejects.toMatchObject({errors:[{errors:[{errors:[failure]}]}]});
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(f.catalog.dispose).toHaveBeenCalledTimes(1);
+  expect(f.accounts.releaseUse).not.toHaveBeenCalled();
+  await expect(f.runtime.start(run({runId:'refused'}))).rejects.toMatchObject({code:'HERMES_DISPOSED'});
+
+  const second=f.runtime.dispose();
+  expect(f.runtime.dispose()).toBe(second);
+  const outcome=second.then(()=>null,(error:unknown)=>error);
+  await vi.waitFor(()=>expect(close).toHaveBeenCalledTimes(2));
+  expect(f.accounts.releaseUse).not.toHaveBeenCalled();
+  await expect(f.runtime.start(run({runId:'still-refused'}))).rejects.toMatchObject({code:'HERMES_DISPOSED'});
+  confirm();
+  expect(await outcome).toBeNull();
+  await f.runtime.dispose();
+  expect(close).toHaveBeenCalledTimes(2);
+  expect(f.source().calls.filter(call=>call.method==='agent.dispose')).toHaveLength(1);
+  expect(f.catalog.dispose).toHaveBeenCalledTimes(1);
+  expect(f.accounts.releaseUse).toHaveBeenCalledTimes(1);
+  await expect(f.runtime.start(run({runId:'after-close'}))).rejects.toMatchObject({code:'HERMES_DISPOSED'});
+ }finally{confirm();await f.runtime.dispose().catch(()=>{});}
+});
+
+
+it('review forks enforce immutable source identity, read-only tools, ownership and confirmed teardown',async()=>{
+ const messages=[{role:'user',content:'immutable source'}],digest=hermesSourceCutDigest(messages),sessionPath=join(process.cwd(),'unused','hermes','sessions','session.json');
+ const starts:StartRun[]=[],engineOptions:HermesEngineOptions[]=[];
+ const makeEngine=()=>({configure:vi.fn(),models:vi.fn(),start:vi.fn(async(input:StartRun)=>{starts.push(input);}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(),dispose:vi.fn(async()=>{}),sourceRequest:vi.fn(),cancelBackground:vi.fn(async()=>{}),sourceTool:vi.fn(),refreshIntegrations:vi.fn(async()=>{}),sourceBusy:false,reviewBusy:false} as unknown as HermesEngine);
+ const canonical=makeEngine(),forkEngine=makeEngine();
+ const create=vi.fn((options:HermesEngineOptions)=>{engineOptions.push(options);return engineOptions.length===1?canonical:forkEngine;});
+ const pool=createHermesTaskPool({dataDir:'unused',nativeCatalog:{dispose:vi.fn(async()=>{})} as unknown as RuntimeAdapter},{},create as never);
+ const request={sourceCutDigest:digest,sourceCut:{sessionPath,messages},toolList:['repository_files'],auxiliaryBudget:{maxCalls:4,maxTokens:1000},parentThreadId:'thread-parent'};
+ const fork=pool.fork(request);
+ expect(engineOptions[1]).toMatchObject({readOnly:true,toolAllowlist:['repository_files']});
+ expect(engineOptions[1]?.requestBudget?.spent.calls).toBe(0);
+ await expect(fork.runtime.start({threadId:'thread-parent',runId:'run',epoch:1,inputId:'in',modelId:'openai/model',sessionPath,prompt:'x',resources:[]})).rejects.toMatchObject({code:'HERMES_FORK_OWNER'});
+ await expect(fork.runtime.start({threadId:fork.forkId,runId:'run',epoch:1,inputId:'in',modelId:'openai/model',sessionPath:'C:/other/session.json',prompt:'x',resources:[]})).rejects.toMatchObject({code:'HERMES_SOURCE_DRIFT'});
+ expect(starts).toEqual([]);
+ await fork.runtime.start({threadId:fork.forkId,runId:'run',epoch:1,inputId:'in',modelId:'openai/model',sessionPath,prompt:'x',resources:[]});
+ expect(starts).toHaveLength(1);
+ expect(fork.teardownConfirmed).toBe(false);
+ await fork.dispose();
+ expect(fork.teardownConfirmed).toBe(true);
+ await pool.dispose();
+ expect(hermesSourceCutDigest(messages)).toBe(digest);
+ expect(()=>pool.fork({...request,sourceCutDigest:'0'.repeat(64)})).toThrowError(expect.objectContaining({code:'HERMES_DISPOSED'}));
+});
+
+it('review forks reject mutable tools, digest drift and unbounded budgets before allocating an engine',()=>{
+ const messages=[{role:'user',content:'source'}],digest=hermesSourceCutDigest(messages);
+ const create=vi.fn(()=>makeBareHermesEngine());
+ const pool=createHermesTaskPool({dataDir:'unused',nativeCatalog:{dispose:vi.fn(async()=>{})} as unknown as RuntimeAdapter},{},create as never);
+ const base={sourceCutDigest:digest,sourceCut:{sessionPath:join(process.cwd(),'unused','hermes','sessions','session.json'),messages},toolList:['repository_files'],auxiliaryBudget:{maxCalls:4,maxTokens:1000},parentThreadId:'thread-parent'};
+ for(const invalid of [
+  {...base,sourceCutDigest:'0'.repeat(64)},
+  {...base,sourceCut:{sessionPath:'C:/outside/session.json',messages}},
+  {...base,toolList:['ui_present']},
+  {...base,toolList:['repository_files','repository_files']},
+  {...base,auxiliaryBudget:{maxCalls:5,maxTokens:1000}},
+  {...base,auxiliaryBudget:{maxCalls:1,maxTokens:0}},
+ ])expect(()=>pool.fork(invalid)).toThrowError(expect.objectContaining({code:expect.any(String)}));
+ expect(create).toHaveBeenCalledTimes(1);
+ return pool.dispose();
+});
+
+
+it('materializes an exact internal source cut into a real read-only fork migration',async()=>{
+ const f=await fixture();
+ try{
+  const messages=[{role:'user',content:'immutable source'}],digest=hermesSourceCutDigest(messages),parentPath=join(f.dataDir,'hermes','sessions','parent.json');
+  expect(digest).toBe('bb0554bf81f4d8124458190ebacd62908f2f799ecef47719b4b61a717444229d');
+  const fork=f.runtime.fork({sourceCutDigest:digest,sourceCut:{sessionPath:parentPath,messages},toolList:[],auxiliaryBudget:{maxCalls:2,maxTokens:1000},parentThreadId:'thread'});
+  fork.runtime.configure({onEvent:()=>{},onTool:async()=>{throw Error('unexpected tool');}});
+  await fork.runtime.start({threadId:fork.forkId,runId:'fork-run',epoch:1,inputId:'fork-input',modelId:'openai/model',accountId:null,sessionPath:parentPath,prompt:'review',resources:[]});
+  const started=f.sources.at(-1)!.calls.filter(call=>call.method==='agent.start').at(-1)!.params;
+  expect(started).toMatchObject({history:messages,hostTools:[],sessionId:fork.forkId});
+  expect(started.sessionPath).not.toBe(parentPath);
+  await fork.dispose();
+  expect(fork.teardownConfirmed).toBe(true);
+ }finally{await f.runtime.dispose();}
+});
+
+function makeBareHermesEngine():HermesEngine{
+ return {configure:vi.fn(),models:vi.fn(),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(),dispose:vi.fn(async()=>{}),sourceRequest:vi.fn(),cancelBackground:vi.fn(async()=>{}),sourceTool:vi.fn(),refreshIntegrations:vi.fn(async()=>{}),sourceBusy:false,reviewBusy:false} as unknown as HermesEngine;
+}

@@ -1,5 +1,31 @@
 # M14 v6 handoff — Branchable sessions and inert history imports
 
+## 2026-12-02 final repair addendum
+
+The earlier v6 handoff below is historical. The final audit against current
+`origin/main` (`5c0ecfc4276be915d9fce907a27b12e0562226b7`) found three residual
+integration gaps and repaired them on `agent/m14-v3-final`:
+
+- `START_NEW_WITH_QUOTE` excerpts are now visible in immutable lineage and are
+  delivered only with the first runtime request as explicitly labeled reference
+  data; they are not messages, instructions, approvals or native continuation.
+- Archive digest dedup ownership is now the exact destination thread plus its
+  project, so same-project sibling threads cannot observe or reuse each other's
+  receipts.
+- The History menu exposes `Restore files separately…` only when both M08
+  checkpoint availability and restore capability are present. The action opens
+  the existing checkpoint review surface; restore remains a separate M08 approval
+  and never rewinds conversation history.
+
+Current receipts: targeted M14 suites 68/68 PASS; dependency/contract suites
+312 passed and 3 skipped across 11 files; `pnpm typecheck`, `pnpm lint` and
+`pnpm build` PASS; real Chromium `history-menu` suite 5/5 PASS. Full `pnpm test`
+remains exit 1 only for unrelated desktop/Hermes/integration/provisioning
+baseline failures (9 failed files, 16 failed tests; 9,924 tests passed); no
+M14-owned suite failed. Canonical evidence is `docs/implementation/v3/M14-verification.json`
+with redacted bounded logs under `docs/implementation/v3/m14/logs/repair-*.log`.
+
+
 Status: computed `bundleStatus` is **FAIL** — two phases carry FAIL
 status (`CORE.existing-contract-tests`, `INTEGRATION.direct-unit-baseline`),
 driven entirely by pre-existing environmental denials on this aarch64
@@ -135,7 +161,7 @@ on `agent/m14-v3` at `30b5d649`.
   inside `<custody-root>`, a repo copy owned by a third uid. **27 of 42
   custody-adjacent files fully pass** under live custody, including
   `linux-path-guard` 23/23, `memory-storage-boundary-v3` 9/9,
-  `session-branch-v3` 11/11, `history-import-v3` 12/12,
+  `session-branch-v3` 16/16, `history-import-v3` 13/13,
   `hermes-client` 13/13, `service-workspace-admission` 14/14. The 16
   files retaining failures all trace to one class: grant types the
   Linux contract denies (`readOnly`/`tree`/`leaf`/`empty`/
@@ -186,18 +212,33 @@ on `agent/m14-v3` at `30b5d649`.
   (`win-native-save-bisection.log`). Deterministic across runs;
   a harness/app issue, not M14 code.
 
-## Holds
+## Declared unsupported boundaries
 
-- `HOLD_NATIVE_FORK` — testing the five `RuntimeAdapter` implementations
+These are satisfied fail-closed negative requirements, not missing implementation:
+
+- `HOLD_NATIVE_FORK` — testing the actual Pi, official and Hermes task-runtime implementations
   found no callable fork API (recorded `UNSUPPORTED`, fail-closed —
   independent of whether a real native fork or fixed-cut native history
   could ever be proven); `RuntimeAdapter.history` returns receipt IDs
   only. `FORK_CONVERSATION` stays `FORK_UNSUPPORTED`.
 - `HOLD_EXTERNAL_FORMAT` — only strict ArchiveV1 JSON is admitted;
-  ZIP/gzip/binary payloads reject `UNSUPPORTED_IMPORT_FORMAT` pending a
-  pinned parser/license/dependency manifest.
+  ZIP/gzip/binary payloads reject `UNSUPPORTED_IMPORT_FORMAT`; no other
+  product format is advertised without a pinned parser/license/dependency manifest.
 - `HOLD_IMMUTABLE_SOURCE` — projected UI messages are not a native
   transcript; Inspect captures a host-copied fixed cut.
+
+## Current completion correction (2026-12-02)
+
+The stale claims that `branchRequestV1Schema` and `historicalCursorV1Schema`
+already existed are now true in source: both schemas are exported from
+`packages/contracts/session-branch.ts`; signed historical cursors carry owner,
+source session, immutable snapshot upper sequence, record/filter identity,
+schema version and position; import staging persists only redacted ArchiveV1
+content. The Hermes/Pi/official task-runtime objects were instantiated in
+`tests/session-branch-v3.test.ts` and structurally have no callable fork API.
+This does not claim native fork support: Pi SDK fork primitives remain
+unintegrated and untested through Gen-V1 task custody, so native fork remains
+fail-closed `UNSUPPORTED`. Provenance scanning/redaction is iterative and report paths are bounded to the public 300-character contract; provenance deeper than 256 levels is rejected as pathological before digesting, staging or publication, so hostile nesting cannot overflow host serialization.
 
 ## Evidence
 
