@@ -171,3 +171,44 @@ describe('AgentMessageV1 board', () => {
     expect(() => f.inbox.postMessage(sender, {messageId: 'm-bad', taskId: 't-parent', recipientOwner: recipient, topic: 't', text: 'hi', replyTo: 'missing'})).toThrow(/replyTo/i);
   });
 });
+
+
+describe('durable agent input state validation', () => {
+  it('fails closed instead of trusting a malformed stored input row', () => {
+    const f = fixture();
+    const admitted = f.inbox.admit(f.input(), {liveSteer: false});
+    const row = f.store.get<Record<string, unknown>>('agentInputV1', admitted.inputId)!;
+    f.store.internal('fixture.corrupt-input', 't-parent', () => f.store.put('agentInputV1', admitted.inputId, 't-parent', {...row, delivery: 'BOGUS'}));
+    expect(() => f.inbox.queue('t-child')).toThrowError(expect.objectContaining({code: 'AGENT_STORE_INVALID'}));
+    expect(() => f.inbox.admit(f.input(), {liveSteer: false})).toThrowError(expect.objectContaining({code: 'AGENT_STORE_INVALID'}));
+  });
+
+  it('fails closed when a stored input row key does not match its durable identity', () => {
+    const f = fixture();
+    const admitted = f.inbox.admit(f.input(), {liveSteer: false});
+    const row = f.store.get<Record<string, unknown>>('agentInputV1', admitted.inputId)!;
+    f.store.internal('fixture.mismatched-input-key', 't-parent', () => f.store.put('agentInputV1', admitted.inputId, 't-parent', {
+      ...row, inputId: 'different-input', textRef: {id: 'different-input', revision: 1},
+    }));
+    expect(() => f.inbox.inspect(admitted.inputId)).toThrowError(expect.objectContaining({code: 'AGENT_STORE_INVALID'}));
+    expect(() => f.inbox.queue('t-child')).toThrowError(expect.objectContaining({code: 'AGENT_STORE_INVALID'}));
+  });
+
+  it('fails closed instead of trusting malformed input text during dedupe', () => {
+    const f = fixture();
+    const spec = f.input({dedupeKey: 'dk-corrupt'});
+    f.inbox.admit(spec, {liveSteer: false});
+    f.store.internal('fixture.corrupt-input-text', 't-parent', () => f.store.put('agentInputText', spec.inputId, 't-parent', {id: spec.inputId, text: 42}));
+    expect(() => f.inbox.admit(f.input({dedupeKey: 'dk-corrupt'}), {liveSteer: false})).toThrowError(expect.objectContaining({code: 'AGENT_STORE_INVALID'}));
+  });
+
+  it('fails closed instead of trusting a malformed message row', () => {
+    const f = fixture();
+    const sender = {threadId: 't-child', runId: 'run-x', epoch: 1}, recipient = {threadId: 't-parent', runId: 'r', epoch: 1};
+    f.inbox.postMessage(sender, {messageId: 'm-corrupt', taskId: 't-parent', recipientOwner: recipient, topic: 'report', text: 'hello'});
+    const row = f.store.get<Record<string, unknown>>('agentMessageV1', 'm-corrupt')!;
+    f.store.internal('fixture.corrupt-message', 't-parent', () => f.store.put('agentMessageV1', 'm-corrupt', 't-parent', {...row, receipt: {status: 'BOGUS', at: new Date().toISOString()}}));
+    expect(() => f.inbox.messages('t-parent')).toThrowError(expect.objectContaining({code: 'AGENT_STORE_INVALID'}));
+    expect(() => f.inbox.deliverMessage('m-corrupt')).toThrowError(expect.objectContaining({code: 'AGENT_STORE_INVALID'}));
+  });
+});

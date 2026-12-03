@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { HarnessError, type Snapshot, type Thread, type WorkspaceEvent } from '../contracts/index.ts';
 import { attentionCommandSchema, attentionItemSchema, type AttentionCommand, type AttentionDelivery, type AttentionEnvelope, type AttentionItem } from '../contracts/attention.ts';
 import { getPreferences } from '../contracts/preferences.ts';
@@ -6,13 +7,57 @@ import { Store } from '../storage/store.ts';
 
 interface RunFailure {threadId:string;runId:string;epoch:number;projectId:string|null;occurredAt:string}
 interface StoredAttention {item:AttentionItem;claimedKey?:string;pending:boolean;queuedAt?:string;epoch?:number}
+const storedAttentionSchema=z.strictObject({
+ item:attentionItemSchema,
+ claimedKey:z.string().min(1).max(1200).optional(),
+ pending:z.boolean(),
+ queuedAt:z.string().datetime().optional(),
+ epoch:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+});
+const runFailureSchema=z.strictObject({
+ threadId:z.string().min(1).max(1000),
+ runId:z.string().regex(/^[A-Za-z0-9_.:-]{1,200}$/),
+ epoch:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+ projectId:z.string().min(1).max(1000).nullable(),
+ occurredAt:z.string().datetime(),
+});
+function invalidAttentionState():never{throw new HarnessError('ATTENTION_STORE_INVALID','Durable attention state is invalid.');}
+function checkedAttentionState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidAttentionState();return parsed.data;}
+function parseAttentionJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidAttentionState();}}
 const word=(value:string,limit:number)=>value.replace(/\s+/g,' ').trim().slice(0,limit);
 
 /** A durable read projection of the personal Store. No task, approval or scheduler authority. */
 export class AttentionRepository {
  constructor(private readonly store:Store,private readonly now:()=>Date=()=>new Date()){}
+ private entityRows(kind:string,threadId?:string):{id:string;value:unknown}[]{
+  const rows=threadId===undefined
+   ?this.store.db.prepare('SELECT id, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id:string;body:string}[]
+   :this.store.db.prepare('SELECT id, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind,threadId) as {id:string;body:string}[];
+  return rows.map(row=>({id:row.id,value:parseAttentionJson(row.body)}));
+ }
+ private storedAttentionRows():StoredAttention[]{
+  return this.entityRows('attentionItem').map(({id,value})=>{
+   const saved=checkedAttentionState(storedAttentionSchema,value);
+   if(saved.item.id!==id)invalidAttentionState();
+   return saved;
+  });
+ }
+ private storedAttention(id:string):StoredAttention|null{
+  const row=this.store.get('attentionItem',id);
+  if(row===null)return null;
+  const saved=checkedAttentionState(storedAttentionSchema,row);
+  if(saved.item.id!==id)invalidAttentionState();
+  return saved;
+ }
+ private runFailures(threadId:string):RunFailure[]{
+  return this.entityRows('runFailure',threadId).map(({id,value})=>{
+   const failure=checkedAttentionState(runFailureSchema,value);
+   if(failure.runId!==id)invalidAttentionState();
+   return failure;
+  });
+ }
  private sync(settled?:WorkspaceEvent):AttentionItem[]{
-  const snapshot=this.store.attentionProjection(),threads=new Map(snapshot.threads.map(thread=>[thread.id,thread])),existing=new Map(this.store.all<StoredAttention>('attentionItem').map(value=>[value.item.id,value])),seeded=this.store.get('attentionMeta','initialized')===true,stamp=this.now().toISOString();
+  const snapshot=this.store.attentionProjection(),threads=new Map(snapshot.threads.map(thread=>[thread.id,thread])),existing=new Map(this.storedAttentionRows().map(value=>[value.item.id,value])),seeded=this.store.get('attentionMeta','initialized')===true,stamp=this.now().toISOString();
   const projected:StoredAttention[]=[];
   const completionKey=(threadId:string,kind:AttentionItem['kind'],epoch:number)=>JSON.stringify([threadId,kind,epoch]);
   const existingCompletions=new Map<string,StoredAttention>();
@@ -36,7 +81,7 @@ export class AttentionRepository {
   const observedRun=typeof settledRun==='string'&&/^[A-Za-z0-9_.:-]{1,200}$/.test(settledRun)&&this.store.get<{kind?:string}>('runtimeIntent',settledRun)?.kind!=='compaction'?settledRun:undefined;
   for(const thread of snapshot.threads){
    let failedEpoch=false;
-   for(const failure of this.store.all<RunFailure>('runFailure',thread.id)){
+   for(const failure of this.runFailures(thread.id)){
     if(failure.threadId!==thread.id||failure.projectId!==(thread.projectId??null))continue;
     if(typeof failure.runId!=='string'||!/^[A-Za-z0-9_.:-]{1,200}$/.test(failure.runId)||!Number.isSafeInteger(failure.epoch)||failure.epoch<0||failure.epoch>thread.epoch)continue;
     if(!attentionItemSchema.shape.createdAt.safeParse(failure.occurredAt).success||this.store.get<{kind?:string}>('runtimeIntent',failure.runId)?.kind==='compaction')continue;
@@ -58,12 +103,12 @@ export class AttentionRepository {
  read():AttentionEnvelope{const items=this.sync();return{items,unread:items.filter(item=>!item.read).length,sequence:this.store.sequence};}
  watch():()=>void{return this.store.subscribe(event=>{if(event.type==='runtime.settled'||event.type==='run.failed')this.sync(event.type==='runtime.settled'?event:undefined);});}
  destination(eventId:string):AttentionItem['destination']{const item=this.sync().find(value=>value.id===eventId);if(!item)throw new HarnessError('NOT_FOUND','This inbox item is no longer available.');return item.destination;}
- command(input:AttentionCommand){const parsed=attentionCommandSchema.parse(input);this.destination(parsed.eventId);return this.store.command({id:parsed.id,type:'attention.'+parsed.type,payload:{eventId:parsed.eventId}},()=>{const stored=this.store.get<StoredAttention>('attentionItem',parsed.eventId);if(!stored)throw new HarnessError('NOT_FOUND','Inbox item is unavailable.');const item={...stored.item,...(parsed.type==='dismiss-popup'?{popupDismissed:true}:{read:parsed.type==='read'})};this.store.put('attentionItem',item.id,item.threadId,{...stored,item,pending:parsed.type==='unread'?false:stored.pending});return item;});}
+ command(input:AttentionCommand){const parsed=attentionCommandSchema.parse(input);this.destination(parsed.eventId);return this.store.command({id:parsed.id,type:'attention.'+parsed.type,payload:{eventId:parsed.eventId}},()=>{const stored=this.storedAttention(parsed.eventId);if(!stored)throw new HarnessError('NOT_FOUND','Inbox item is unavailable.');const item={...stored.item,...(parsed.type==='dismiss-popup'?{popupDismissed:true}:{read:parsed.type==='read'})};this.store.put('attentionItem',item.id,item.threadId,{...stored,item,pending:parsed.type==='unread'?false:stored.pending});return item;});}
  /** Consume a new delivery before presentation: crash/reconnect cannot replay sound. The durable Inbox remains. */
  claimDelivery():AttentionDelivery{
   const items=this.sync(),now=this.now().getTime(),fresh:AttentionItem[]=[],consumed:{item:AttentionItem;saved:StoredAttention}[]=[];
   for(const item of items){
-   const saved=this.store.get<StoredAttention>('attentionItem',item.id);
+   const saved=this.storedAttention(item.id);
    if(!saved?.pending||saved.claimedKey===item.notificationKey||item.read||item.popupDismissed||item.state==='resolved')continue;
    const isFresh=now-Date.parse(saved.queuedAt??item.createdAt)<=5*60_000;
    if(isFresh){
