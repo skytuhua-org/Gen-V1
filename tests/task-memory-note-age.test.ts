@@ -3,7 +3,17 @@ import {build} from 'esbuild';
 import {chromium,type Browser} from '@playwright/test';
 import {createServer,type Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
-import {formatNoteAge} from '../apps/web/src/TaskMemory';
+import {formatNoteAge,totalNoteBytes} from '../apps/web/src/TaskMemory';
+
+describe('totalNoteBytes', () => {
+  it('reports zero bytes when no notes are saved', () => {
+    expect(totalNoteBytes([])).toBe(0);
+  });
+  it('keeps the exact serialized key/content payload size for saved notes', () => {
+    const notes = [{key:'k',content:'c'}];
+    expect(totalNoteBytes(notes)).toBe(new TextEncoder().encode(JSON.stringify(notes)).length);
+  });
+});
 
 describe('formatNoteAge relative buckets', () => {
   const now = new Date('2026-11-24T12:00:00Z').getTime();

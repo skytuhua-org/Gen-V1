@@ -1,0 +1,66 @@
+##[group]Run pnpm build:plugin-api
+2026-11-30T18:20:34.8732709Z [36;1mpnpm build:plugin-api[0m
+2026-11-30T18:20:34.8733030Z [36;1mif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }[0m
+2026-11-30T18:20:34.8733424Z [36;1mnode --test tests/plugin-api-package.test.mjs[0m
+2026-11-30T18:20:34.8774775Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-11-30T18:20:34.8775117Z env:
+2026-11-30T18:20:34.8775335Z   GIT_CONFIG_COUNT: 1
+2026-11-30T18:20:34.8775554Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-11-30T18:20:34.8775805Z   GIT_CONFIG_VALUE_0: true
+2026-11-30T18:20:34.8776106Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-11-30T18:20:34.8776521Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:20:34.8776982Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-11-30T18:20:34.8777459Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:20:34.8777897Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:20:34.8778311Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:20:34.8778765Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-11-30T18:20:34.8779145Z ##[endgroup]
+2026-11-30T18:20:35.4323913Z 
+2026-11-30T18:20:35.4324521Z > gen-v1@0.6.5 build:plugin-api D:\a\Gen-V1\Gen-V1
+2026-11-30T18:20:35.4325051Z > node scripts/build-plugin-api.mjs
+2026-11-30T18:20:35.4325255Z 
+2026-11-30T18:20:50.9656099Z ▶ fresh package compiles and preserves skill metadata
+2026-11-30T18:20:50.9657050Z   ✔ packed package resolves Bundler and NodeNext declarations (7452.4253ms)
+2026-11-30T18:20:51.1417870Z ✔ fresh package compiles and preserves skill metadata (11550.7185ms)
+2026-11-30T18:20:51.1421299Z ℹ command: pnpm pack --pack-destination C:\Users\RUNNER~1\AppData\Local\Temp\gen-plugin-api-dGaI3z\archives (cwd C:\Users\RUNNER~1\AppData\Local\Temp\gen-plugin-api-dGaI3z\dist\plugin-api)
+2026-11-30T18:20:51.1423439Z ℹ 📦  @gen-v1/plugin-api@1.1.0
+2026-11-30T18:20:51.1424888Z Tarball Contents
+2026-11-30T18:20:51.1425345Z host-utilities.d.ts
+2026-11-30T18:20:51.1426035Z host-utilities.mjs
+2026-11-30T18:20:51.1426397Z index.mjs
+2026-11-30T18:20:51.1426690Z LICENSE
+2026-11-30T18:20:51.1426996Z package.json
+2026-11-30T18:20:51.1427335Z README.md
+2026-11-30T18:20:51.1427742Z types/contracts/hashing.d.ts
+2026-11-30T18:20:51.1428268Z types/contracts/skill-catalog.d.ts
+2026-11-30T18:20:51.1428769Z types/plugins/contracts.d.ts
+2026-11-30T18:20:51.1429196Z Tarball Details
+2026-11-30T18:20:51.1430132Z C:\Users\RUNNER~1\AppData\Local\Temp\gen-plugin-api-dGaI3z\archives\gen-v1-plugin-api-1.1.0.tgz
+2026-11-30T18:20:51.1431920Z ℹ archive: gen-v1-plugin-api-1.1.0.tgz sha256:a7dde77828e5c0e0ae3cd7fb90e79bd088bd308c71623fefc285f432ba3a53cc
+2026-11-30T18:20:51.1433857Z ℹ command: pnpm install --ignore-scripts --strict-peer-dependencies (cwd C:\Users\RUNNER~1\AppData\Local\Temp\gen-plugin-consumer-J6r6JR)
+2026-11-30T18:20:51.1435578Z ℹ Progress: resolved 0, reused 0, downloaded 1, added 0
+2026-11-30T18:20:51.1436112Z Packages: +2
+2026-11-30T18:20:51.1436418Z ++
+2026-11-30T18:20:51.1436870Z Progress: resolved 2, reused 0, downloaded 1, added 1
+2026-11-30T18:20:51.1437613Z Progress: resolved 2, reused 0, downloaded 2, added 2, done
+2026-11-30T18:20:51.1438047Z 
+2026-11-30T18:20:51.1438181Z dependencies:
+2026-11-30T18:20:51.1438537Z + @gen-v1/plugin-api 1.1.0
+2026-11-30T18:20:51.1438980Z + zod 4.6.6 (4.6.7 is available)
+2026-11-30T18:20:51.1439244Z 
+2026-11-30T18:20:51.1439453Z Done in 2.2s using pnpm v10.30.3
+2026-11-30T18:20:51.1440870Z ℹ command: tsc consumer.ts --noEmit --strict --skipLibCheck false --moduleResolution Bundler --module ESNext --target ES2023 --lib ES2023,DOM
+2026-11-30T18:20:51.1443676Z ℹ command: tsc consumer.ts --noEmit --strict --skipLibCheck false --moduleResolution NodeNext --module NodeNext --target ES2023 --lib ES2023,DOM
+2026-11-30T18:20:55.0034992Z ✔ rebuild excludes stale declaration and sentinel (3861.3673ms)
+2026-11-30T18:21:00.4846063Z ✔ failed build preserves previous complete package (5481.2752ms)
+2026-11-30T18:21:08.0670782Z ✔ missing transitive declaration prevents publication (7582.2907ms)
+2026-11-30T18:21:15.7735029Z ✔ failed replacement restores previous package (7706.5017ms)
+2026-11-30T18:21:15.7845810Z ℹ tests 6
+2026-11-30T18:21:15.7848451Z ℹ suites 0
+2026-11-30T18:21:15.7849242Z ℹ pass 6
+2026-11-30T18:21:15.7849657Z ℹ fail 0
+2026-11-30T18:21:15.7850113Z ℹ cancelled 0
+2026-11-30T18:21:15.7850481Z ℹ skipped 0
+2026-11-30T18:21:15.7850855Z ℹ todo 0
+2026-11-30T18:21:15.7851641Z ℹ duration_ms 36263.2699
+2026-11-30T18:21:15.8871114Z 

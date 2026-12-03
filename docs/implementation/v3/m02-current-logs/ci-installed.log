@@ -1,0 +1,26 @@
+GitHub Actions job receipt
+job=Installed desktop memory retention and opt-in
+jobId=141763602915
+runId=46394104305
+url=https://github.com/skytuhua-org/Gen-V1/actions/runs/46394104305/job/141763602915
+status=completed
+conclusion=success
+startedAt=2026-11-30T09:49:04Z
+completedAt=2026-11-30T10:18:45Z
+--- bounded redacted log excerpts ---
+﻿2026-11-30T09:49:05.4288678Z Current runner version: '2.338.2'
+2026-11-30T09:49:05.4309377Z ##[group]Runner Image Provisioner
+2026-11-30T09:49:05.4316262Z ##[group]Runner Image
+2026-11-30T09:49:21.7097340Z ##[group]Run pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+2026-11-30T09:49:22.1972825Z (node:1780) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:49:59.2298681Z ##[group]Run pnpm install --frozen-lockfile
+2026-11-30T09:50:29.6366423Z (node:3320) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:50:35.0760338Z ##[group]Run $ErrorActionPreference = 'Stop'
+2026-11-30T09:50:35.0760687Z $ErrorActionPreference = 'Stop'
+2026-11-30T09:50:39.2615346Z ##[group]Run $ErrorActionPreference = 'Stop'
+2026-11-30T09:50:39.2615708Z $ErrorActionPreference = 'Stop'
+2026-11-30T09:50:42.8949918Z ##[group]Run pnpm desktop:package --output-root .harness-installed-package
+2026-11-30T10:04:23.1148314Z ##[group]Run $ErrorActionPreference = 'Stop'
+2026-11-30T10:04:23.1148855Z $ErrorActionPreference = 'Stop'
+2026-11-30T10:04:23.1153060Z Write-Output ('HARNESS_INSTALLED_VERIFY_ARGV=' + (@{executable='pnpm'; args=$verifyArgs} | ConvertTo-Json -Compress))
+2026-11-30T10:04:23.5392079Z HARNESS_INSTALLED_VERIFY_ARGV={"executable":"pnpm","args":["exec","tsx","scripts/m16-installed-identity.ts","D:\\a\\Gen-V1\\Gen-V1\\.harness-installed-package\\desktop-release-0.6.5\\Gen-V1-Setup-0.6.5-win-x64.exe","D:\\a\\Gen-V1\\Gen-V1\\.harness-installed-package\\desktop-release-0.6.5\\win-unpacked","--single-install-acceptance"]}

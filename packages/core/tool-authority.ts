@@ -40,7 +40,7 @@ const registryEntrySchema = toolDefinitionSchema.extend({
 type Row = [name: string, risk: ToolRisk, replay: ReplayClass, roles: ActorRole[], binding: ExecutorBinding, approval: RegistryEntry["approval"]];
 
 const RUN: ActorRole[] = ["run"];
-const READ_ROLES: ActorRole[] = ["run", "planning_child", "learning"];
+const READ_ROLES: ActorRole[] = ["run", "planning_child", "learning", "background_read"];
 
 const CLASSIFICATION: Row[] = [
   ["ui_discover", "READ", "READ_RETRYABLE", RUN, "read", "none"],

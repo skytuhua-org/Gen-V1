@@ -1,0 +1,187 @@
+{
+  "format": "M01.DependencyExecutionReceipt.v1",
+  "status": "PASS",
+  "releaseApproved": false,
+  "startedAt": "2026-12-02T20:58:58.963Z",
+  "endedAt": "2026-12-02T21:02:54.215Z",
+  "platform": "win32-x64",
+  "nodeVersion": "v24.22.2",
+  "packageManagerVersion": "10.30.3",
+  "vitestVersion": "5.1.2",
+  "source": {
+    "headSha": "6e7aa9a09d2fd9b29a72fb404c3a9d500a46df52",
+    "treeSha": "f070d1d0a286e8d2e0ec8584aa2996b614dab99c",
+    "sourceLockDigest": "b3ca28cba80fb3d837a06f075ab337d00b16dd6059665c58d7f2f39f9292d7b8",
+    "blobs": {
+      "docs/architecture.md": "d5a084b694ceeb64ba2500d8904dbf1eeff5d4e6",
+      "evals/README.md": "69f4d5d63522ba75f4749bf3f129517e72817914",
+      "evals/cases.ts": "ebc6205fa39fdfb4f2b10e3456196bddcb726487",
+      "evals/runner.ts": "45cef4cce2712d15d978d2bf333db6d463057d78",
+      "package.json": "8817cd57409c08e34f3816426ab6f806ad6d9c8b",
+      "packages/capabilities/process.ts": "640c6ee7e01645fb02c302fb7aabf819f64c49f6",
+      "packages/contracts/implementation-evidence.ts": "2fd51eaf0147910f74197a9b9edecc837a1a2111",
+      "packages/contracts/index.ts": "17b92d73bba787477254c507ebb617512dc29588",
+      "packages/contracts/preferences.ts": "7e5020822d385cc0c325d90e08b33ce7806b836b",
+      "packages/core/capability-flags.ts": "9662560799baaa38e9db8f062e9acdd80f1fee24",
+      "packages/core/host-flags.ts": "28e15ab127fb5777a934a435f7df8c070ee79772",
+      "packages/core/service.ts": "71d5504889db075aacc5ccfa0735d959ff6accab",
+      "packages/storage/store.ts": "79795e93ffadc45a2f38b4ae5d217029d41f0e85",
+      "pnpm-lock.yaml": "5876523185128d0f7370e2f52f5babff06d340b0",
+      "scripts/browser-suites.ts": "12f2ee14d58459493ffeec5b327f26c9a11ff0df",
+      "scripts/research-baseline.ts": "3c8a6cd78ada9f975f6fa5f0929d3c74968e742c",
+      "scripts/run-dependency-contracts.ts": "8ec913d6047e77995bfa62b37b517e21969a603f",
+      "scripts/select-regression-tests.ts": "ef4688d8731defaf2d3974a5e1a68324a6560cc6",
+      "scripts/test-browser.ts": "311a6c612e72fb3e444fff365698318e3b2f81a6",
+      "scripts/validate-m01-m03-integration.mjs": "2baf856212ac8f9a01919924e818a3942804da98",
+      "scripts/validate-m01-m03-integration.test.mjs": "79d385d5571c99c0deb0985dedb3cf6ed91eb9d6",
+      "scripts/verify-readiness.ts": "4df875f95707ea84e3a2ccca8517c81bcfa2a8b1",
+      "tests/baseline-cancellation-v3.test.ts": "918bc6358a2021925c3d54392139b7b172f94178",
+      "tests/baseline-command-timeout-v3.test.ts": "c5dc518be7375ab86eb9bd19e5800f74adbcdff8",
+      "tests/baseline-concurrent-edits-v3.test.ts": "a06a761913b7bf022445bfd4f68efd9f2f713367",
+      "tests/baseline-memory-conflict-v3.test.ts": "7931499bfc0887a1f5f4e9397ff1b634f4b6f3e5",
+      "tests/baseline-oversized-output-v3.test.ts": "a520cdd1e46a4b46b781bd2ec1edab99b21f6f82",
+      "tests/baseline-package-manager-v3.test.ts": "1846442b9ef7e8ce7d2e0a1912e545cc9e1f7ccc",
+      "tests/baseline-workloads-v3.test.ts": "afd18158ce4ba5418bbb764a8ef6f332fb3c71e5",
+      "tests/browser-runner.test.ts": "ebf352c09985550998131efc8c0c637f30ec2ae0",
+      "tests/build-runner.test.ts": "77ae7e25f4c1295e7eb19170d0fd163bf8d582ea",
+      "tests/capabilities.test.ts": "dcded42571324d82307cfde67d05d1c9d3736645",
+      "tests/compact-settings.test.ts": "8e45fea7c3c55edb790c77b40ac83a8e431ad4a1",
+      "tests/dependency-contract-execution-v3.test.ts": "17a520caae53a6923776e1686639eeb273181981",
+      "tests/evidence-aggregation-v3.test.ts": "9535083457f791ef0d99f3aed5a79cc95fe66c99",
+      "tests/fixtures/offline-benchmark-receipt.ts": "bffa0e7fa7c9f42759074ede4470fcae90e9890d",
+      "tests/readiness-manifest.test.ts": "92cfcdcfddf6be142fd95b882cead8e7b8636e5e",
+      "tests/regression-selection-keys-v3.test.ts": "b32a3d7b8537d116433e55e29862bbeeabaa50eb",
+      "tests/regression-selection.test.ts": "7e8433e63ad6ffb9731aea6b99e16ffa8ee4eaf0",
+      "tests/research-baseline.test.ts": "89490de3a58405b48f080baee5a9f411f3d4ec88",
+      "tests/source-lock-ancestry-v3.test.ts": "990d3e6e3ecbc17b268ef1cb29e511b7cd6fa896",
+      "tests/source-lock-drift-v3.test.ts": "2c5db208721f8e9db5fae70da53444c99bf6d4e3",
+      "tests/store.test.ts": "dad15af8e98e714839fdbb791b88c6135d28372b",
+      "vitest.config.ts": "92af121b081157b996b94d5c927605e6acd2d8be"
+    }
+  },
+  "commands": [
+    {
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+        "--version"
+      ],
+      "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01-r3",
+      "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+      "startedAt": "2026-12-02T20:59:22.584Z",
+      "endedAt": "2026-12-02T20:59:23.383Z",
+      "exitCode": 0,
+      "termination": "NONE",
+      "status": "PASS",
+      "boundedLogRef": "C:\\Users\\Administrator\\repos\\m01-evidence-run-r4\\dependency-receipt\\00-package-manager.log",
+      "logDigest": "b6f29d6926d78c47d371990707037a0f9b91a8661c1111558aeb937807ac5a52"
+    },
+    {
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js",
+        "exec",
+        "vitest",
+        "run",
+        "--config",
+        "C:\\Users\\Administrator\\repos\\m01-evidence-run-r4\\dependency-receipt\\vitest.config.mjs"
+      ],
+      "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1-m01-r3",
+      "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+      "startedAt": "2026-12-02T20:59:23.386Z",
+      "endedAt": "2026-12-02T21:02:33.045Z",
+      "exitCode": 0,
+      "termination": "NONE",
+      "status": "PASS",
+      "boundedLogRef": "C:\\Users\\Administrator\\repos\\m01-evidence-run-r4\\dependency-receipt\\10-contract-tests.log",
+      "logDigest": "b6cec02bd1e0f8f112de4b6985e5254256311ae7ee358dc687f372ea47094b9d"
+    }
+  ],
+  "tests": [
+    {
+      "testId": "tests/browser-runner.test.ts",
+      "passed": 14,
+      "failed": 0,
+      "unexecuted": 0,
+      "status": "PASS"
+    },
+    {
+      "testId": "tests/capabilities.test.ts",
+      "passed": 24,
+      "failed": 0,
+      "unexecuted": 0,
+      "status": "PASS"
+    },
+    {
+      "testId": "tests/compact-settings.test.ts",
+      "passed": 5,
+      "failed": 0,
+      "unexecuted": 0,
+      "status": "PASS"
+    },
+    {
+      "testId": "tests/store.test.ts",
+      "passed": 16,
+      "failed": 0,
+      "unexecuted": 0,
+      "status": "PASS"
+    }
+  ],
+  "contracts": [
+    {
+      "name": "runtime-adapter",
+      "version": "17b92d73bba787477254c507ebb617512dc29588",
+      "testIds": [
+        "tests/capabilities.test.ts",
+        "tests/store.test.ts"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "store-command",
+      "version": "79795e93ffadc45a2f38b4ae5d217029d41f0e85",
+      "testIds": [
+        "tests/store.test.ts"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "process-launcher",
+      "version": "640c6ee7e01645fb02c302fb7aabf819f64c49f6",
+      "testIds": [
+        "tests/capabilities.test.ts"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "eval-runner",
+      "version": "45cef4cce2712d15d978d2bf333db6d463057d78",
+      "testIds": [
+        "tests/capabilities.test.ts"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "browser-suite-registry",
+      "version": "12f2ee14d58459493ffeec5b327f26c9a11ff0df",
+      "testIds": [
+        "tests/browser-runner.test.ts"
+      ],
+      "status": "PASS"
+    },
+    {
+      "name": "preference-schema",
+      "version": "7e5020822d385cc0c325d90e08b33ce7806b836b",
+      "testIds": [
+        "tests/store.test.ts",
+        "tests/compact-settings.test.ts"
+      ],
+      "status": "PASS"
+    }
+  ],
+  "report": {
+    "path": "C:\\Users\\Administrator\\repos\\m01-evidence-run-r4\\dependency-receipt\\vitest.json",
+    "digest": "f095d86c1684516def5d35287e3f69c5c723edb3d23e7dcf675be23fbdb1838a"
+  },
+  "issues": []
+}

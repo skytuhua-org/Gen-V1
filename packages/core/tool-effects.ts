@@ -17,7 +17,8 @@ import type { EffectAuthenticator } from "./host-effect-authenticator.ts";
 import { EffectAdmissionPolicy } from "./effect-admission-policy.ts";
 
 const now = () => new Date().toISOString();
-export const APPROVAL_TTL_MS = 15 * 60_000;
+const APPROVAL_TTL_MS = 15 * 60_000;
+
 const CONTROL_KEYS = new Set(["commandId", "invocationId"]);
 const SECRET_KEY = /secret|token|password|credential|api[_-]?key|authorization|cookie/i;
 const TRANSITION_CAP = 200;
@@ -107,6 +108,10 @@ export class ToolEffectLedger {
   admissionsDisabled(): boolean { return this.admissionPolicy.disabled; }
   assertAdmissionsEnabled(): void { this.admissionPolicy.assertEnabled(); }
 
+  authenticatedAdmissionsAvailable(): boolean {
+    return !this.admissionsDisabled() && this.authenticated() && this.authenticator !== undefined;
+  }
+
   private authenticated(): boolean { return this.flags.enabled("audit.effectsV1") || this.flags.enabled("security.authorityV1"); }
   private signer(): EffectAuthenticator {
     if (!this.authenticator) throw new HarnessError("EFFECT_KEY_UNAVAILABLE", "Protected effect authority is unavailable.");
@@ -170,6 +175,7 @@ export class ToolEffectLedger {
     approvalId?: string | null;
     approvalContext?: { operation: Operation; thread: Thread };
     parentInvocationId?: string | null;
+    privateArguments?: boolean;
     targetPreconditions?: string[];
     extraPut?: () => void;
   }): ToolEffectRecord {
@@ -182,7 +188,7 @@ export class ToolEffectLedger {
       fault("admission");
       const prior = this.get(invocationId);
       if (prior) {
-        if (matchesInvocation(prior, owner, definition, commitment)) {
+        if (matchesInvocation(prior, owner, definition, commitment) && prior.parentInvocationId === (input.parentInvocationId ?? null)) {
           effect = prior;
           return { effectId: prior.effectId, invocationId, state: prior.state, reused: true };
         }
@@ -198,7 +204,7 @@ export class ToolEffectLedger {
         toolId: definition.id,
         definitionDigest: definition.schemaDigest,
         privateArgumentCommitment: commitment,
-        publicRedactedSummary: publicRedactedSummary(call),
+        publicRedactedSummary: input.privateArguments ? call.name + " (private program arguments)" : publicRedactedSummary(call),
         targetPreconditions: input.targetPreconditions ?? [],
         approvalId: input.approvalId ?? null,
         state: "PREPARED" satisfies EffectState,
@@ -255,6 +261,44 @@ export class ToolEffectLedger {
       issuer: "authenticated_user",
     };
     return this.authenticated() ? this.stampApproval(approval) : approval;
+  }
+
+  /** Only host-authenticated dispatch identity can bind an interrupted effect to a committed operation.
+   * A legacy or drifted record is evidence to inspect, never permission to inherit a result. */
+  matchesRecoveredOperationDispatch(effect: ToolEffectRecord, operation: Operation, thread: Thread | null): boolean {
+    try {
+      if (!thread || !this.authenticated() || operation.threadId !== thread.id || effect.threadId !== thread.id
+      || effect.invocationId !== "operation:" + operation.id + "@" + operation.revision
+      || ["commandId", "invocationId", "operationId"].some(key => Object.hasOwn(operation.args, key))) return false;
+    const owner = ownerFor(thread);
+    if (effect.owner.threadId !== owner.threadId || effect.owner.runId !== owner.runId || effect.owner.epoch !== owner.epoch
+      || effect.owner.accountBinding !== owner.accountBinding || effect.owner.projectId !== owner.projectId
+      || effect.owner.workspaceId !== owner.workspaceId) return false;
+    const preconditions = Object.entries(operation.preconditions).map(([key, value]) => key + "=" + value);
+    if (effect.targetPreconditions.length !== preconditions.length
+      || !effect.targetPreconditions.every((entry, index) => entry === preconditions[index]
+        && entry.indexOf("=") === entry.lastIndexOf("="))) return false;
+      const binding = { kind: operation.kind, args: operation.args, resourceIds: operation.resourceIds, preconditions: operation.preconditions };
+      if (effect.toolId !== "operation:" + operation.kind
+        || effect.definitionDigest !== this.signer().commit("operation-definition", binding)) return false;
+      const call: ToolCall = { name: "operation:" + operation.kind, args: { invocationId: effect.invocationId, operationId: operation.id, ...operation.args } };
+      if (effect.privateArgumentCommitment !== this.privateArgumentCommitment(call)) return false;
+      if (this.flags.enabled("security.authorityV1")) {
+        const grant = effect.approvalId ? this.store.get<ApprovalV1>("approval", effect.approvalId) : null;
+        const parsed = authenticatedApprovalSchema.safeParse(grant);
+        if (!parsed.success) return false;
+        const { hostAuthenticator, ...fields } = parsed.data;
+        if (fields.approvalId !== effect.approvalId || fields.remainingUses !== 0 || fields.operationId !== operation.id
+          || digest(fields.owner) !== digest(owner) || fields.actionCommitment !== this.actionCommitment(operation, thread)
+          || digest(fields.targetPreconditions) !== digest(preconditions)
+          || hostAuthenticator.keyId !== this.signer().keyId
+          || !this.signer().verify("grant", fields, hostAuthenticator.tag)) return false;
+      } else if (effect.approvalId) return false;
+      return true;
+    } catch {
+      // Missing/revoked host custody and malformed legacy records fail closed.
+      return false;
+    }
   }
 
   /** Admission for a prepared Operation: consume its single-use approval and
@@ -322,7 +366,7 @@ export class ToolEffectLedger {
   /** Gate + admit + dispatch + settle one host tool call. ctx may omit runId/
    * epoch to bind the invocation to the thread's current owner (e.g. learning
    * jobs that outlive the run they review). */
-  async invoke(input: { call: ToolCall; ctx: { threadId: string; runId?: string | null; epoch?: number | null }; thread: Thread; role: ActorRole }, executor: () => Promise<unknown>): Promise<unknown> {
+  async invoke(input: { call: ToolCall; ctx: { threadId: string; runId?: string | null; epoch?: number | null }; thread: Thread; role: ActorRole; parentInvocationId?: string; privateArguments?: boolean }, executor: () => Promise<unknown>): Promise<unknown> {
     this.assertAdmissionsEnabled();
     const { call, ctx, thread, role } = input;
     const definition = this.authority.require(call.name);
@@ -342,7 +386,7 @@ export class ToolEffectLedger {
     if (prior && decision.kind === "DENY")
       throw new HarnessError("AUTHORITY_DENIED", "Tool call denied by authority: " + decision.reason);
     if (prior) {
-      if (matchesInvocation(prior, owner, definition, this.privateArgumentCommitment(call))) {
+      if (matchesInvocation(prior, owner, definition, this.privateArgumentCommitment(call)) && prior.parentInvocationId === (input.parentInvocationId ?? null)) {
         // Reusing a receipt is still a read under today's authority. Refusal
         // must not overwrite the original effect or its historical outcome.
         if (decision.kind === "DENY")
@@ -366,7 +410,7 @@ export class ToolEffectLedger {
       const effect = this.recordTerminal(call, owner, definition, "PREPARED", decision.reason);
       throw new HarnessError("APPROVAL_REQUIRED", "This effect requires explicit user approval before dispatch", { effectId: effect.effectId });
     }
-    const effect = this.admit({ call, owner, definition });
+    const effect = this.admit({ call, owner, definition, parentInvocationId: input.parentInvocationId, privateArguments: input.privateArguments });
     if (effect.state !== "DISPATCHED") {
       // Coalesced duplicate admitted in a racing call.
       return this.settledOutcome(effect);
@@ -378,7 +422,7 @@ export class ToolEffectLedger {
       return value;
     } catch (error) {
       const unknown = error instanceof HarnessError && error.code === "OPERATION_OUTCOME_UNKNOWN";
-      this.settle(effect.invocationId, { error: error instanceof Error ? error.message : String(error) }, unknown ? "UNKNOWN_EXTERNAL_OUTCOME" : "FAILED");
+      this.settle(effect.invocationId, { error: input.privateArguments ? "Private nested tool failed; inspect the program result reference" : error instanceof Error ? error.message : String(error) }, unknown ? "UNKNOWN_EXTERNAL_OUTCOME" : "FAILED");
       throw error;
     }
   }
