@@ -52,13 +52,17 @@ function effectRows(store: Store, kind: string): { id: string; value: unknown }[
   return (store.db.prepare("SELECT id, body FROM entities WHERE kind=? ORDER BY rowid").all(kind) as { id: string; body: string }[])
     .map(row => ({ id: row.id, value: parseEffectJson(row.body) }));
 }
+function effectValue(store: Store, kind: string, id: string): unknown | null {
+  const row = store.db.prepare("SELECT body FROM entities WHERE kind=? AND id=?").get(kind, id) as { body: string } | undefined;
+  return row === undefined ? null : parseEffectJson(row.body);
+}
 function checkedToolEffect(value: unknown): ToolEffectRecord {
   const effect = checkedEffectState(storedToolEffectSchema, value);
   if (effect.threadId !== effect.owner.threadId) invalidEffectState();
   return effect;
 }
 export function storedToolEffect(store: Store, invocationId: string): ToolEffectRecord | null {
-  const value = store.get("toolEffect", invocationId);
+  const value = effectValue(store, "toolEffect", invocationId);
   if (value === null) return null;
   const effect = checkedToolEffect(value);
   if (effect.invocationId !== invocationId) invalidEffectState();
@@ -75,7 +79,7 @@ function checkedApproval(value: unknown): ApprovalV1 {
   return checkedEffectState(approvalSchema, value);
 }
 function storedApproval(store: Store, approvalId: string): ApprovalV1 | null {
-  const value = store.get("approval", approvalId);
+  const value = effectValue(store, "approval", approvalId);
   if (value === null) return null;
   const approval = checkedApproval(value);
   if (approval.approvalId !== approvalId) invalidEffectState();

@@ -83,9 +83,13 @@ export class PrivateToolResults {
       Object.entries(this.limits).some(([key, value]) => !Number.isSafeInteger(value) || value < 1 || value > TOOL_RESULT_LIMITS[key as keyof ToolResultLimits]))
       throw new HarnessError('INVALID_RESULT_LIMIT', 'Private result limits may only reduce the host maximum.');
   }
-  private parseStoredJson(body: string): unknown {
+  private parseStoredJson(body: string, failure: () => HarnessError = integrity): unknown {
     try { return JSON.parse(body); }
-    catch { throw integrity(); }
+    catch { throw failure(); }
+  }
+  private storedValue(kind: string, key: string, failure: () => HarnessError): unknown | null {
+    const row = this.store.db.prepare('SELECT body FROM entities WHERE kind=? AND id=?').get(kind, key) as { body: string } | undefined;
+    return row === undefined ? null : this.parseStoredJson(row.body, failure);
   }
   private checkedResultRecord(value: unknown, resultRef: string): PrivateRecord {
     const parsed = recordSchema.safeParse(value);
@@ -93,7 +97,7 @@ export class PrivateToolResults {
     return parsed.data;
   }
   private resultRecord(resultRef: string): PrivateRecord | null {
-    const value = this.store.get(KIND, resultRef);
+    const value = this.storedValue(KIND, resultRef, integrity);
     return value === null ? null : this.checkedResultRecord(value, resultRef);
   }
   private resultRows(threadId: string): PrivateRecord[] {
@@ -105,7 +109,7 @@ export class PrivateToolResults {
       });
   }
   private accessRecord(key: string): AccessRecord | null {
-    const value = this.store.get(ACCESS_KIND, key);
+    const value = this.storedValue(ACCESS_KIND, key, denied);
     if (value === null) return null;
     const parsed = accessRecordSchema.safeParse(value);
     if (!parsed.success || digest({ owner: parsed.data.owner, resultRef: parsed.data.resultRef, programId: parsed.data.programId }) !== key) throw denied();
@@ -117,7 +121,7 @@ export class PrivateToolResults {
     if (!sameToolOwner(owner, current)) throw denied();
   }
   private grantRecord(owner: ToolOwner, witness: ToolResultGrantV1): ResourceGrant {
-    const value = this.store.get('resource', witness.resourceId);
+    const value = this.storedValue('resource', witness.resourceId, denied);
     const parsed = resourceGrantSchema.safeParse(value);
     if (!parsed.success || parsed.data.id !== witness.resourceId) throw denied();
     const grant: ResourceGrant = parsed.data;
@@ -149,7 +153,7 @@ export class PrivateToolResults {
       const key = parsed.data.resourceId + '\0' + (parsed.data.path ?? '');
       if (found.has(key)) continue;
       found.add(key);
-      const value = this.store.get('resource', parsed.data.resourceId);
+      const value = this.storedValue('resource', parsed.data.resourceId, denied);
       const grantParsed = resourceGrantSchema.safeParse(value);
       if (!grantParsed.success || grantParsed.data.id !== parsed.data.resourceId || grantParsed.data.threadId !== owner.threadId) throw denied();
       const grant: ResourceGrant = grantParsed.data;
