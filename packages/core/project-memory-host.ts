@@ -29,6 +29,7 @@ export interface ProjectMemoryHostOptions {
   readFileSource?: ProjectMemoryOptions['readFileSource'];
   extractionFactory?: (job: Readonly<MemoryExtractionJob>) => RuntimeAdapter | Promise<RuntimeAdapter>;
   extractionAdmission?: MemoryExtractionAdmission;
+  extractionTimeoutMs?: number;
   canExtract?: () => boolean;
   beforeExtract?: () => Promise<void>;
 }
@@ -51,7 +52,7 @@ export class ProjectMemoryHost {
   private closed = false;
   constructor(private readonly store: Store, private readonly options: ProjectMemoryHostOptions = {}) {
     this.memory = options.memory ?? new ProjectMemory(store, {readFileSource: options.readFileSource});
-    this.extractor = new MemoryExtractionCoordinator(store, this.memory, {admit: options.extractionAdmission, factory: job => {
+    this.extractor = new MemoryExtractionCoordinator(store, this.memory, {admit: options.extractionAdmission, timeoutMs: options.extractionTimeoutMs, factory: job => {
       if (!options.extractionFactory) throw new HarnessError('MEMORY_EXTRACTION_UNAVAILABLE', 'This host has no ephemeral extraction runtime.');
       return options.extractionFactory(job);
     }});

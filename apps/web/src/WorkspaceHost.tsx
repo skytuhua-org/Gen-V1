@@ -55,8 +55,6 @@ let loadedCompactSettings: CompactSettingsComponent | undefined;
 const SETTINGS_LOAD_ERROR = "Settings didn't load. Check your connection and try again.";
 function CompactSettingsContent({headingRef, ...props}: ComponentProps<CompactSettingsComponent> & {headingRef?: RefObject<HTMLHeadingElement | null>}) {
   const [Settings, setSettings] = useState(() => loadedCompactSettings), [error, setError] = useState(''), [reloading, setReloading] = useState(false);
-  const alive = useRef(true);
-  useLayoutEffect(() => {alive.current = true; return () => {alive.current = false;};}, []);
   const read = useRef<AbortController | null>(null);
   const load = useCallback(() => {
     const controller = new AbortController();

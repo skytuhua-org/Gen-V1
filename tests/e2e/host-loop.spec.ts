@@ -563,7 +563,7 @@ test('generated program startup failure preserves host controls and durable arti
   await openHost(page);await sendFixture(page,'startup');
   await expect(region(page,'Startup failure fixture').getByRole('alert')).toContainText('runtime limit');
   const artifact=host.artifact('widget');expect(host.snapshot().userStates.find(state=>state.id===artifact.stateId)?.values.note).toBe('A small, source-linked notebook.');
-  await page.getByRole('button',{name:'Settings',exact:true}).click({timeout:3000});await expect(page.getByRole('dialog',{name:'Settings',exact:true})).toBeVisible();await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click({timeout:3000});await page.getByRole('menuitem',{name:'Settings',exact:true}).click({timeout:3000});await expect(page.getByRole('dialog',{name:'Settings',exact:true})).toBeVisible();await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByRole('button',{name:'Stop agent',exact:true}).click({timeout:3000});await expect.poll(()=>host.snapshot().threads[0]?.status).toBe('stopped');
   await page.getByRole('button',{name:'New thread',exact:false}).click({timeout:3000});await page.getByRole('dialog',{name:'Select project',exact:true}).getByRole('option',{name:'No project',exact:true}).click({timeout:3000});await expect.poll(()=>host.snapshot().threads.length).toBe(2);
 });
