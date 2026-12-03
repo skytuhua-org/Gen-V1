@@ -18,7 +18,7 @@ import type {VerificationPrepareInput} from '../packages/contracts/verification-
 import type {ApprovalV1, ToolEffectRecord} from '../packages/contracts/tool-effects.ts';
 import type {Operation, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
 
-export const VERIFICATION_HOST_URL = 'http://127.0.0.1:5561';
+export const VERIFICATION_HOST_URL = 'http://127.0.0.1:5600';
 export const VERIFICATION_FIXTURE_LABEL = 'Verification host contract fixture (no model inference)';
 export const INJECTED_LOG = 'Injected executor observation only. No native process or provider inference ran.\n<script>window.verificationLogExecuted = true</script>\n';
 export const VERIFICATION_SOURCE = 'export const contractVersion = 1;\n';
@@ -78,7 +78,7 @@ export class VerificationHostFixture {
       assertCurrent: (binding, fence) => {if (!this.executor) throw Error('Fixture executor unavailable.'); this.executor.assertCurrent(binding, fence);},
       open: input => {if (!this.executor) throw Error('Fixture executor unavailable.'); return this.executor.open(input);},
     };
-    this.host = await launchHost({dataDir: join(this.folder, 'profile'), port: 5561, widgetPort: 5562, dev: false,
+    this.host = await launchHost({dataDir: join(this.folder, 'profile'), port: 5600, widgetPort: 5601, dev: false,
       pluginDir: join(this.folder, 'plugins'), capabilityFlags: {}, ...(this.configured ? {verificationExecutor: forward} : {})}, {
       createRuntime: () => this.runtime = new ForegroundRuntime(this.folder, () => this.proposal(this.composerQa)),
       createService: (store, runtime, capabilities) => {

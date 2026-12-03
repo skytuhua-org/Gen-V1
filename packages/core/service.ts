@@ -400,7 +400,7 @@ export class Service {
     this.contextResultsHost=new ServiceContextResults({store,hostToolRegistryDigest:this.hostToolRegistryDigest,
       isClosed:()=>this.closed,binding:(t,p)=>this.binding(t,p)});
     this.authority=new ToolAuthority(registry);this.effects=new ToolEffectLedger(store,this.authority,this.effectFlags,options.toolEffectAuthenticator);
-    this.verificationEffects=new ToolEffectLedger(store,this.authority,createToolEffectFlags({"audit.effectsV1":true,"security.authorityV1":true}),options.toolEffectAuthenticator);
+    this.verificationEffects=new ToolEffectLedger(store,this.authority,createToolEffectFlags({"audit.effectsV1":true,"security.authorityV1":true}),options.toolEffectAuthenticator,'verification');
     this.verification=new VerificationWorkflow(store,options.verificationExecutor,undefined,this.verificationEffects);
     this.verificationRepair=new VerificationRepair(store,this.verification,this.verificationEffects);
     this.verificationQa=new VerificationQa({store,work:()=>this.agentWork,runtimeFactory:options.verificationQaRuntimeFactory});

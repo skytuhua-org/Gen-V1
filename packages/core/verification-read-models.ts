@@ -313,5 +313,5 @@ export async function verificationPanelModel(store: Store, threadId: string, bas
     const {provenance, evidenceQuality, ...rest} = finding;
     return {...rest, evidenceQuality: evidenceQuality ?? 'UNVERIFIED', freshness, scopeAuthority: provenance ? 'HOST_RECORDED' : 'UNVERIFIED', executionId: provenance?.executionId ?? null};
   });
-  return { label: latest ? (recomputed?.label ?? latest.label) : null, staleBanner, summary: counts, rows, findings: findingRows(store, threadId, findingRoot), securityFindings: {items: securityItems, truncated: allFindings.length > FINDINGS_CAP, invalid: 0} };
+  return { label: latest ? (recomputed?.label ?? latest.label) : null, staleBanner, summary: counts, rows, findings: findingRows(store, threadId, findingRoot), ...(allFindings.length ? {securityFindings: {items: securityItems, truncated: allFindings.length > FINDINGS_CAP, invalid: 0}} : {}) };
 }
