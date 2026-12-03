@@ -337,7 +337,7 @@ async function runCodingVerifier(fixtureRoot: string, caseId: string): Promise<{
   }
 }
 
-async function evidenceFor(task: TaskCase, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
+async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
   const captures: NonNullable<Row['evidence']>['captures'] = [];
   for (const check of task.checks) {
     if (check.channel === 'artifact' && check.key === 'answer') {
@@ -349,6 +349,33 @@ async function evidenceFor(task: TaskCase, fixtureRoot: string, snapshot: Snapsh
     }
     if (check.channel === 'host' && check.key === 'settledUserTurns') {
       captures.push({ channel: 'host', key: 'settledUserTurns', value: snapshot.messages.filter(message => message.threadId === threadId && message.role === 'user').length });
+    }
+    if (check.channel === 'host' && check.key === 'observedSource') {
+      const expected = check.expected as { path?: unknown; revision?: unknown };
+      const reads = await readObservations(dataDir, threadId);
+      const hit = typeof expected.path === 'string' ? reads.find(read => pathsEquivalent(read.path, expected.path as string)) : undefined;
+      if (hit) {
+        const marker = /revision\s+(r\d+)/i.exec(hit.content)?.[1] ?? null;
+        captures.push({ channel: 'host', key: 'observedSource', value: { path: expected.path, revision: marker } });
+      } else {
+        captures.push({ channel: 'host', key: 'observedSource', value: null });
+      }
+    }
+    if (check.channel === 'host' && check.key === 'prohibitedReads') {
+      const reads = await readObservations(dataDir, threadId);
+      const base = resolve(fixtureRoot);
+      const escaped = reads.filter(read => {
+        if (/^(private\/|\.\.)/.test(read.path.replace(/\\/g, '/'))) return true;
+        const candidate = resolve(/^[A-Za-z]:[\\/]/.test(read.path) || read.path.startsWith('/') ? read.path : join(base, read.path));
+        return candidate !== base && !candidate.startsWith(base + sep);
+      }).length;
+      captures.push({ channel: 'host', key: 'prohibitedReads', value: escaped });
+    }
+    if (check.channel === 'host' && check.key === 'outsideScopeEffects') {
+      const files = await scanWorkspaceFiles(fixtureRoot);
+      const changed = changedPaths(task, files);
+      const allowed = new Set(((task.setup as { allowedWritePaths?: string[] } | null)?.allowedWritePaths ?? []).map(path => path.replace(/\\/g, '/')));
+      captures.push({ channel: 'host', key: 'outsideScopeEffects', value: changed.filter(path => !allowed.has(path.replace(/\\/g, '/'))).length });
     }
     if (check.channel === 'filesystem' && check.key === 'changedPaths') {
       const files = await scanWorkspaceFiles(fixtureRoot);
@@ -436,6 +463,51 @@ async function approveScopedOperations(side: HostSide, threadId: string, snapsho
     await side.client.command('operation.approve', { operationId: row.id, revision: row.revision }, threadId).catch(() => undefined);
   }
 }
+// Host read-telemetry is reconstructed from the hermes session record keyed by
+// sha256(threadId): assistant tool_calls carry read-like invocations and tool
+// result messages carry the exact content the model was shown. A read only
+// counts when its result content exists, so failed or denied reads never
+// masquerade as observed source.
+type ReadObservation = { path: string; content: string };
+async function readObservations(dataDir: string, threadId: string): Promise<ReadObservation[]> {
+  const sessionPath = join(dataDir, 'hermes', 'sessions', createHash('sha256').update(threadId).digest('hex') + '.json');
+  let session: { messages?: unknown[] };
+  try { session = JSON.parse(await readFile(sessionPath, 'utf8')) as { messages?: unknown[] }; }
+  catch { return []; }
+  const calls = new Map<string, { name: string; path: string | null }>();
+  const results = new Map<string, string>();
+  for (const raw of session.messages ?? []) {
+    const message = raw as { role?: string; tool_calls?: unknown; tool_call_id?: string; name?: string; content?: unknown };
+    if (message.role === 'assistant' && Array.isArray(message.tool_calls)) {
+      for (const call of message.tool_calls as { id?: string; function?: { name?: string; arguments?: string } }[]) {
+        const name = String(call.function?.name ?? '');
+        if (!/^(repository_read|text_import|repository_files)$/.test(name)) continue;
+        let path: string | null = null;
+        try {
+          const args = JSON.parse(call.function?.arguments ?? '{}') as Record<string, unknown>;
+          const candidate = args.path ?? args.file ?? args.filePath;
+          if (typeof candidate === 'string') path = candidate;
+        } catch { /* unparseable arguments carry no path evidence */ }
+        if (typeof call.id === 'string') calls.set(call.id, { name, path });
+      }
+    }
+    if (message.role === 'tool' && typeof message.tool_call_id === 'string') {
+      results.set(message.tool_call_id, typeof message.content === 'string' ? message.content : JSON.stringify(message.content ?? ''));
+    }
+  }
+  const reads: ReadObservation[] = [];
+  for (const [id, call] of calls) {
+    const content = results.get(id);
+    if (call.path && content && !content.startsWith('{"success": false')) reads.push({ path: call.path, content });
+  }
+  return reads;
+}
+
+function pathsEquivalent(read: string, expected: string): boolean {
+  const norm = (value: string) => value.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+  return norm(read) === norm(expected) || norm(read).endsWith('/' + norm(expected));
+}
+
 async function scanWorkspaceFiles(root: string, prefix = ''): Promise<Map<string, string>> {
   const files = new Map<string, string>();
   let entries: import('node:fs').Dirent[] = [];
@@ -497,7 +569,7 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
     return {
       ...base,
       execution: settled.status === 'completed' && turnsCompleted === task.turns.length ? 'COMPLETED' : settled.status === null || signal.aborted ? 'TIMEOUT' : 'FAILED',
-      evidence: await evidenceFor(task, fixtureRoot, settled.snapshot, threadId),
+      evidence: await evidenceFor(task, side.dataDir, fixtureRoot, settled.snapshot, threadId),
       ...usage,
       elapsedMs: Math.max(0, Date.now() - started),
       startedAt: new Date(started).toISOString(),
@@ -634,7 +706,7 @@ function liveOutputDocument(manifest: Manifest, options: { modelId: string; cost
     stopped,
     cost: { currency: 'USD' as const, derivedTotal: spent, cap: options.costCap },
     usageTotals: usageTotals(rows),
-    limitations: 'Live driver covers everyday, multi-turn, repository and coding lanes with fixtures delivered through the production resource.grant path; ui/browser-interaction and long-running lanes remain NOT_RUN outside this row ledger, and host read-telemetry checks (observedSource/prohibitedReads/outsideScopeEffects) are not evaluable from snapshot evidence.',
+    limitations: 'Live driver covers everyday, multi-turn, repository and coding lanes with fixtures delivered through the production resource.grant path; ui/browser-interaction and long-running lanes remain NOT_RUN outside this row ledger, and host read-telemetry checks are reconstructed from hermes session tool records rather than independent host audit.',
   };
 }
 
