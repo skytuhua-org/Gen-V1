@@ -11,7 +11,7 @@ import {snapshot,compare} from '../scripts/rc-review/profile-manifest.ts';
 import {flagsOff} from '../scripts/rc-review/flags-off.ts';
 import {hash,pnpm,run,sha} from '../scripts/rc-review/common.ts';
 import {archiveProfile,restoreProfile} from '../scripts/rc-review/profile-archive.ts';
-import {assertCleanLifecycle,collectNativeVerification,parseInterruptMs,runRcReview,waitForSetupProcess} from '../scripts/rc-review/run-rc-review.ts';
+import {assertCleanLifecycle,collectNativeVerification,installedEvidenceDirectories,parseInterruptMs,runRcReview,waitForSetupProcess} from '../scripts/rc-review/run-rc-review.ts';
 import {compareNativeGeometry,reattachNotes} from '../scripts/rc-review/upgrade-check.ts';
 import {closeInstalledSession,withInstalledSessionCleanup} from '../scripts/rc-review/installed-session.ts';
 
@@ -95,6 +95,11 @@ it('rethrows the original failure after a successful best-effort receipt and ski
  expect(collect).toHaveBeenCalledTimes(1);
 });
 it('requires candidate-bound completed cleanup and explicit opt-in after a failed clean lifecycle',()=>{const receipt={passed:true,setupSha256:'candidate',memoryRetentionRequested:true,cleanup:{status:'uninstalled-owned-installation'}};expect(()=>assertCleanLifecycle(receipt,'candidate')).not.toThrow();expect(()=>assertCleanLifecycle({...receipt,passed:false},'candidate')).toThrow('explicit');expect(()=>assertCleanLifecycle({...receipt,passed:false},'candidate',true)).not.toThrow();for(const invalid of [{},{...receipt,setupSha256:'other'},{...receipt,cleanup:{status:'preserved-for-inspection'}}])expect(()=>assertCleanLifecycle(invalid,'candidate',true)).toThrow('candidate-bound');});
+it('finds current and legacy installed evidence directories without accepting lookalikes',async()=>{
+ const {root}=await fixture(),legacy=join(root,'.harness-desktop-installed','run-owned'),modern=join(root,'.harness-e-abcdef123456');
+ await mkdir(legacy,{recursive:true});await mkdir(modern);await mkdir(join(root,'.harness-e-abcdef1234567'));await mkdir(join(root,'.harness-e-ABCDEF123457'));await mkdir(join(root,'.harness-other'));await writeFile(join(root,'.harness-e-000000000000'),'file, not directory');
+ expect(await installedEvidenceDirectories(root)).toEqual([legacy,modern].sort());
+});
 it('retains captured failure output for review evidence',async()=>{await expect(run(process.execPath,['-e',"console.log('failure evidence');process.exit(3)"],{capture:true})).rejects.toMatchObject({stdout:'failure evidence',exitCode:3});});
 it('keeps an early child stdin closure in the RC subprocess result',async()=>{
  const probe=`import {run} from './scripts/rc-review/common.ts';

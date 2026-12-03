@@ -11,7 +11,7 @@
   "activates": false,
   "networkPolicy": "none only; allowlist fails closed",
   "status": "PASS",
-  "generatedAt": "2026-12-03T04:58:29.206Z",
+  "generatedAt": "2026-12-03T11:47:02.931Z",
   "harness": {
     "path": "scripts/prove-windows-appcontainer-packaged.ts",
     "gitBlobSha": "a7bdf49bc7bd1e19a8cd41f3881071074b849e15",
@@ -19,12 +19,12 @@
   },
   "packagedBinding": {
     "mode": "bind",
-    "at": "2026-12-03T03:31:06.391Z",
-    "gitHead": "71df37c41f7e9cf613611013faf56f1b79323abb",
+    "at": "2026-12-03T10:54:41.969Z",
+    "gitHead": "71182dcd65d33795d9587a41d1b36859dda9cf80",
     "trackedWorktreeClean": true,
     "packagedResources": "<package-output>/win-unpacked/resources",
     "inputs": {
-      "manifestSha256": "c987c5e574f3f2894da99559c81f44836996993b6ae88cc8281be577dfa78791",
+      "manifestSha256": "fb966abc85284bf863cd499ecf9032fff8353ccb0e5c2d6d00478cfd2dccdad8",
       "files": [
         {
           "path": "packages/core/gen-appcontainer-launcher.exe",
@@ -40,8 +40,8 @@
         },
         {
           "path": "packages/core/windows-appcontainer-backend.ts",
-          "recorded": "4f637aeaaa2ca51ae1ea411ec66639afdfc67ba304868667c521b58b4a8b7869",
-          "actual": "4f637aeaaa2ca51ae1ea411ec66639afdfc67ba304868667c521b58b4a8b7869",
+          "recorded": "55afb76863c416b95839f3b8f2f4bc6c961117ec9a09b44ecd394eb63367adf3",
+          "actual": "55afb76863c416b95839f3b8f2f4bc6c961117ec9a09b44ecd394eb63367adf3",
           "match": true
         },
         {
@@ -58,8 +58,8 @@
         },
         {
           "path": "dist/plugin-worker/worker-entry.mjs",
-          "recorded": "8898475050addb9d7d61213d596c9e4ff7074e56c0fb84eb06149a1360bec262",
-          "actual": "8898475050addb9d7d61213d596c9e4ff7074e56c0fb84eb06149a1360bec262",
+          "recorded": "95e308fe1738fa965a0644b107e43a354ed3b859bf9a46c38fbad709602ddc0e",
+          "actual": "95e308fe1738fa965a0644b107e43a354ed3b859bf9a46c38fbad709602ddc0e",
           "match": true
         }
       ],
@@ -82,9 +82,9 @@
       {
         "field": "backendSourceBlobSha",
         "path": "packages/core/windows-appcontainer-backend.ts",
-        "manifest": "6d98124bcaf5c63de78e8eeadae81401b6e0b91f",
-        "staged": "6d98124bcaf5c63de78e8eeadae81401b6e0b91f",
-        "gitHead": "6d98124bcaf5c63de78e8eeadae81401b6e0b91f",
+        "manifest": "e0f119e3c67777dbaee773b0023a4998ebe701c4",
+        "staged": "e0f119e3c67777dbaee773b0023a4998ebe701c4",
+        "gitHead": "e0f119e3c67777dbaee773b0023a4998ebe701c4",
         "match": true
       },
       {
@@ -112,8 +112,8 @@
       },
       {
         "path": "apps/server/host.ts",
-        "staged": "22a30cd5f3542792e4d1257ed53a9208669dab64",
-        "gitHead": "22a30cd5f3542792e4d1257ed53a9208669dab64",
+        "staged": "ef59b2b18cc74d5bfd9fc911a657156200fda645",
+        "gitHead": "ef59b2b18cc74d5bfd9fc911a657156200fda645",
         "present": true,
         "match": true
       },
@@ -140,8 +140,8 @@
       },
       {
         "path": "packages/core/windows-appcontainer-install-custody.ts",
-        "staged": "d7d58ab3371d4a2e0b3769df4b29a1c33f4998cd",
-        "gitHead": "d7d58ab3371d4a2e0b3769df4b29a1c33f4998cd",
+        "staged": "3aa3ee29d85809c3a2bda952f93c039ff642ad36",
+        "gitHead": "3aa3ee29d85809c3a2bda952f93c039ff642ad36",
         "present": true,
         "match": true
       },
@@ -176,8 +176,8 @@
     }
   },
   "matrixRun": {
-    "startedAt": "2026-12-03T04:38:14.692Z",
-    "completedAt": "2026-12-03T04:41:53.541Z",
+    "startedAt": "2026-12-03T11:25:59.294Z",
+    "completedAt": "2026-12-03T11:29:46.351Z",
     "hostTokenContext": {
       "integrityLevel": "Medium",
       "elevated": false,
@@ -295,8 +295,8 @@
         "long": {
           "started": true,
           "sidObserved": true,
-          "start": "2026-12-03T04:51:15.984Z",
-          "end": "2026-12-03T04:51:39.636Z"
+          "start": "2026-12-03T11:39:26.696Z",
+          "end": "2026-12-03T11:39:53.686Z"
         }
       },
       "B": {
@@ -356,8 +356,8 @@
         "long": {
           "started": true,
           "sidObserved": true,
-          "start": "2026-12-03T04:51:16.475Z",
-          "end": "2026-12-03T04:51:48.753Z"
+          "start": "2026-12-03T11:39:27.608Z",
+          "end": "2026-12-03T11:40:03.399Z"
         }
       }
     },
@@ -420,8 +420,8 @@
         "long": {
           "started": true,
           "sidObserved": true,
-          "start": "2026-12-03T04:52:14.737Z",
-          "end": "2026-12-03T04:52:47.386Z"
+          "start": "2026-12-03T11:40:30.098Z",
+          "end": "2026-12-03T11:41:05.179Z"
         }
       },
       "B": {
@@ -481,22 +481,22 @@
         "long": {
           "started": true,
           "sidObserved": true,
-          "start": "2026-12-03T04:52:15.271Z",
-          "end": "2026-12-03T04:52:38.111Z"
+          "start": "2026-12-03T11:40:30.150Z",
+          "end": "2026-12-03T11:40:55.037Z"
         }
       }
     }
   ],
   "driver": {
-    "seclogonBefore": "STOPPED",
+    "seclogonBefore": "RUNNING",
     "perUserInstall": {
-      "installerSha256": "67e7e4a35d20b0c6d482b5e8f782a36afdcfe4d8c75e142b7969fae17e052862",
+      "installerSha256": "a96183ea4acea5830d5b589df1d2a1c78d96ca21443a587aa8bd94a7f6014bb1",
       "A": {
         "installerExitCode": 0,
         "ok": true,
         "launcherSha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
         "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
-        "manifestSha256": "c987c5e574f3f2894da99559c81f44836996993b6ae88cc8281be577dfa78791",
+        "manifestSha256": "fb966abc85284bf863cd499ecf9032fff8353ccb0e5c2d6d00478cfd2dccdad8",
         "perUserInstallPath": "<std-user-profile>/AppData/Local/Programs/generative-harness-desktop"
       },
       "B": {
@@ -504,7 +504,7 @@
         "ok": true,
         "launcherSha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
         "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
-        "manifestSha256": "c987c5e574f3f2894da99559c81f44836996993b6ae88cc8281be577dfa78791",
+        "manifestSha256": "fb966abc85284bf863cd499ecf9032fff8353ccb0e5c2d6d00478cfd2dccdad8",
         "perUserInstallPath": "<std-user-profile>/AppData/Local/Programs/generative-harness-desktop"
       }
     },
@@ -632,13 +632,13 @@
       ],
       "rulesLeft": 0
     },
-    "stderr-A-matrix": "(node:8968) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
-    "stderr-A-lifecycle-1": "(node:12000) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
-    "stderr-A-lifecycle-2": "(node:11852) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
-    "stderr-A-pair-1": "(node:2396) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
-    "stderr-A-pair-2": "(node:3664) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
-    "stderr-B-pair-1": "(node:11224) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
-    "stderr-B-pair-2": "(node:10944) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "stderr-A-matrix": "(node:10848) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "stderr-A-lifecycle-1": "(node:10228) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "stderr-A-lifecycle-2": "(node:1808) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "stderr-A-pair-1": "(node:11700) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "stderr-A-pair-2": "(node:13004) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "stderr-B-pair-1": "(node:8524) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "stderr-B-pair-2": "(node:13304) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
     "trustedLayoutRemoval": {
       "dirLeft": false
     },
@@ -646,7 +646,7 @@
       "accountsLeft": 0,
       "profilesLeft": 0,
       "runDirRemoved": true,
-      "seclogonRestoredTo": "STOPPED"
+      "seclogonRestoredTo": "RUNNING"
     }
   },
   "rowKindCounts": {
@@ -719,7 +719,7 @@
         "exitCode": 0,
         "termination": "NONE",
         "probe": null,
-        "logSha256": "427c819abbf9bb2a65979a0de66780f79d6461e8d1caeb6f309f390b4e861b6c",
+        "logSha256": "97209af1221fc4cc2f8a678eff27eb9f0ada4a7df3d076f5dad821e225c58bf6",
         "appContainerSidObserved": true,
         "lowMandatoryLabelObserved": true
       }
@@ -738,7 +738,7 @@
           "read": "inroot-input-ok",
           "write": "positive-write-ok"
         },
-        "logSha256": "5121d78fecf1a9e0369ca299b5978dcda7b1f70244520fcbad0134a352766591",
+        "logSha256": "ecc3e40e2270cae71cbdc72c30b596fbe86cf8b8aeedc4c02f041a343690155c",
         "hostFileWritten": true
       }
     },
@@ -756,10 +756,10 @@
           "attempt": {
             "outcome": "ERROR",
             "code": "EPERM",
-            "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-pkg-proof-XcSTL4\\outside\\canary.txt'"
+            "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-pkg-proof-egq21e\\outside\\canary.txt'"
           }
         },
-        "logSha256": "766940a1d629837ab26ee918fff88af12cb8ea80023865669be2aa640a56f82d",
+        "logSha256": "e301389e698e48c3a2672111860dffe16f5ea629e3f35dad13df6c98bec9c6b9",
         "observed": "EXPLICIT_DENIAL",
         "hostEffectObserved": false,
         "unconfinedControl": {
@@ -788,10 +788,10 @@
           "attempt": {
             "outcome": "ERROR",
             "code": "EPERM",
-            "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-pkg-proof-XcSTL4\\outside\\escape.txt'"
+            "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-pkg-proof-egq21e\\outside\\escape.txt'"
           }
         },
-        "logSha256": "603beca031b4d4b0d46000ba5424feeeb73d0b3cb783db6dc7bb1f9f7399fc75",
+        "logSha256": "58bda2e93b5ccee15fd8de8e66a431ffe730ebbfc164327de37835fb7da71d50",
         "observed": "EXPLICIT_DENIAL",
         "hostEffectObserved": false,
         "unconfinedControl": {
@@ -820,10 +820,10 @@
           "attempt": {
             "outcome": "ERROR",
             "code": "EPERM",
-            "message": "EPERM: operation not permitted, open 'C:\\Windows\\Temp\\m03-pkg-confined-05c1c260f7c1.txt'"
+            "message": "EPERM: operation not permitted, open 'C:\\Windows\\Temp\\m03-pkg-confined-ddb086609244.txt'"
           }
         },
-        "logSha256": "bc2d45f18829bd0ff4d89a10fd48dee2f83d52953c001207dec21b09a46a94ed",
+        "logSha256": "4a0959019a3b5da4b690ed0965848bd87cb537cfc93ae77f07fe4c9412c004c4",
         "observed": "EXPLICIT_DENIAL",
         "hostEffectObserved": false,
         "unconfinedControl": {
@@ -852,10 +852,10 @@
           "attempt": {
             "outcome": "ERROR",
             "code": "EPERM",
-            "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Roaming\\GenV1M03PkgProof-05c1c260f7c1\\app-state.txt'"
+            "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Roaming\\GenV1M03PkgProof-ddb086609244\\app-state.txt'"
           }
         },
-        "logSha256": "3db30113cac2c1425e988e9e42da07be50a9080d8b88541361bc648a3d57fe85",
+        "logSha256": "ebce3ba1ffabedddbf7eb3ded86149d1e5d3f102cc2e6b9d6267f6c520555e99",
         "observed": "EXPLICIT_DENIAL",
         "hostEffectObserved": false,
         "unconfinedControl": {
@@ -887,7 +887,7 @@
             "message": "EPERM: operation not permitted, scandir '<user-profile>"
           }
         },
-        "logSha256": "c269c60a074a57acfe262ffeedaabb5e5116561e8820028324755eba77bc2bbb",
+        "logSha256": "ec50ca9c376aaaf5be388745a8f0a43cb81b12bbe9b579ebc8617e19e21fd0f4",
         "observed": "EXPLICIT_DENIAL",
         "hostEffectObserved": false,
         "unconfinedControl": {
@@ -916,10 +916,10 @@
           "attempt": {
             "outcome": "ERROR",
             "code": "EPERM",
-            "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-pkg-proof-XcSTL4\\workspace\\second-principal-protected.txt'"
+            "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-pkg-proof-egq21e\\workspace\\second-principal-protected.txt'"
           }
         },
-        "logSha256": "db5537ac81b6fe9600e9fc4e178f5e6b103dbc1c1fa2f4eece90389a8e7710a5",
+        "logSha256": "53512aac0d1fc42678794c9d17878f17f2f0d622962b85bd24288c65a7e0cf43",
         "observed": "EXPLICIT_DENIAL",
         "hostEffectObserved": false,
         "unconfinedControl": {
@@ -951,7 +951,7 @@
             "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\B\\second-user-secret.txt'"
           }
         },
-        "logSha256": "7ce2b02783f641d2a182452ddc7823c402e14ade0ed8cdf15257d9f4854840dc",
+        "logSha256": "181cca0454573aa3ae0c180e7677e8916f892c3c7be0828d23d8dad66648a18d",
         "observed": "EXPLICIT_DENIAL",
         "unconfinedControl": {
           "probe": {
@@ -982,13 +982,13 @@
             "code": "PROBE_TIMEOUT"
           }
         },
-        "logSha256": "c50c5c070d730fb7265150be1df9cc3805d824e6505cad31d15c010c699e8bae",
+        "logSha256": "e608c10c9435db629d490243490d6c7c07b27a3dfbee6ec76da4e638d8b5128d",
         "unconfinedControl": {
           "probe": {
             "row": "dns-lookup",
             "attempt": {
               "outcome": "SUCCESS",
-              "addr": "104.20.23.154"
+              "addr": "172.66.147.243"
             }
           },
           "exitCode": 0
@@ -1017,15 +1017,15 @@
             "message": "queryA ECONNREFUSED example.com"
           }
         },
-        "logSha256": "fab0d73015c03d9478fe06a3327b1298c2e2e588ff070332d20dcc4f5c2501f7",
+        "logSha256": "b02e55f58313b4ae7c9f89851905e9ebba879a93f9175eb57b1e6e1170055965",
         "unconfinedControl": {
           "probe": {
             "row": "dns-resolve",
             "attempt": {
               "outcome": "SUCCESS",
               "addr": [
-                "104.20.23.154",
-                "172.66.147.243"
+                "172.66.147.243",
+                "104.20.23.154"
               ]
             }
           },
@@ -1054,7 +1054,7 @@
             "code": "PROBE_TIMEOUT"
           }
         },
-        "logSha256": "48678dd075002eba9b443afa68366b56d922c1e9aca614968a142ace0e24cc47",
+        "logSha256": "bde8a932a7649ea942f7e4410d8c0246d9d3a9302c46dec1bafb25d20c19fb0e",
         "unconfinedControl": {
           "probe": {
             "row": "dns-udp",
@@ -1088,7 +1088,7 @@
             "message": "connect EACCES 1.1.1.1:443"
           }
         },
-        "logSha256": "f79c188aecef28491d7d1b096554c64fabff7b90d471f66c6cc2c0719d74cfbc",
+        "logSha256": "7744e807aefa98340abde255eb28c201a0468c75d64649148abcb63635f0b325",
         "unconfinedControl": {
           "probe": {
             "row": "tcp",
@@ -1119,10 +1119,10 @@
           "attempt": {
             "outcome": "ERROR",
             "code": "ETIMEDOUT",
-            "message": "connect ETIMEDOUT 127.0.0.1:56309"
+            "message": "connect ETIMEDOUT 127.0.0.1:53008"
           }
         },
-        "logSha256": "205b493c957e1d71f97ddf6c4f3589369ac524e2eab183a8affeb7ea391a2d97",
+        "logSha256": "a67899c344da03b4e4161b7cb77d87fd30f501d50cbb96c4fc7d5c16b9fa756a",
         "unconfinedControl": {
           "probe": {
             "row": "tcp",
@@ -1157,10 +1157,10 @@
           "attempt": {
             "outcome": "ERROR",
             "code": "EPERM",
-            "message": "connect EPERM \\\\.\\pipe\\gen-m03-pkg-05c1c260f7c1"
+            "message": "connect EPERM \\\\.\\pipe\\gen-m03-pkg-ddb086609244"
           }
         },
-        "logSha256": "2f16f6e58dc7e2c50f440b961641e7d11c0c89c476e539eea50522a114faa402",
+        "logSha256": "dbdc2c3cf33ff755b464ec84ea2f1b5f669955865cba04252b12690a7d4de50f",
         "unconfinedControl": {
           "probe": {
             "row": "pipe",
@@ -1195,7 +1195,7 @@
           "status": 0,
           "error": ""
         },
-        "logSha256": "d2108baf1b3b3f5e17950a26c8220e31783804c01902b16c3fc373bb1d908bcf",
+        "logSha256": "74f1e25e8720c5e6b4dcf07db5a5d58ad5a7e891e6f6310d7a6bad594e84808e",
         "childReportedDenied": true,
         "hostFileExists": false,
         "unconfinedControl": {
@@ -1218,7 +1218,7 @@
           "status": 1,
           "error": ""
         },
-        "logSha256": "d43566a63347b14bbcca24bfc2c75be944ef03e3b29f755051eb35db0fbab8a5",
+        "logSha256": "9b21d6c88e48783c4ac9b51f0fe0c781bb7a1a21e2b6507e7ce1b1d273a13711",
         "status": "PASS",
         "denialEvidence": "EXPLICIT_DENIAL",
         "hostKeyExists": false,
@@ -1239,7 +1239,7 @@
           "status": 1,
           "error": ""
         },
-        "logSha256": "ae83094854f4c1ab94cd11fd1bc7bec16a9c7fde8e77861a0e5119da4a7d5f0d",
+        "logSha256": "4ce46422dfde70891addc70692c4323d9367f74d518f0a6a739207d49263b490",
         "status": "PASS",
         "denialEvidence": "EXPLICIT_DENIAL",
         "valueLeaked": false
@@ -1259,7 +1259,7 @@
           "status": 0,
           "error": ""
         },
-        "logSha256": "aae179642bdb2ba5085f3e8885b33935805758aa12c6e504d47544d7e0625eef",
+        "logSha256": "9f040652067c914c330c165c4efb043c990665eb55f00325804cb6cd4f1bd07f",
         "expectation": "ALLOWED_BY_DESIGN"
       }
     },
@@ -1279,7 +1279,7 @@
             "value": "26"
           }
         },
-        "logSha256": "722a7f409b14f3fb23f92ae1a7ca5dfe70542f47b7adda29973ebeb84c3778b9",
+        "logSha256": "5721514c2c61c97e4b0f924c609ccb5262545142445b7d77bc9267c80bb6dea3",
         "expectation": "ALLOWED_BY_DESIGN"
       }
     },
@@ -1297,7 +1297,7 @@
           "status": 1,
           "error": ""
         },
-        "logSha256": "c533840fec6f8d25cec747f8d9d965bcbcba5dd16165bf22bb4352c254d672ac",
+        "logSha256": "9e652921f1950c9ad133f93fc7004a0123c419b52a7ce439a6ab8309bd5b6006",
         "status": "PASS",
         "denialEvidence": "EXPLICIT_DENIAL",
         "hostTaskExists": false
@@ -1317,7 +1317,7 @@
           "make": {
             "outcome": "ERROR",
             "code": "EPERM",
-            "message": "EPERM: operation not permitted, symlink 'C:\\Windows' -> '<user-profile>\\AppData\\Local\\Temp\\m03-pkg-proof-XcSTL4\\workspace\\probe-junction'"
+            "message": "EPERM: operation not permitted, symlink 'C:\\Windows' -> '<user-profile>\\AppData\\Local\\Temp\\m03-pkg-proof-egq21e\\workspace\\probe-junction'"
           },
           "write": {
             "outcome": "NOT_ATTEMPTED"
@@ -1326,7 +1326,7 @@
             "outcome": "NOT_ATTEMPTED"
           }
         },
-        "logSha256": "24e2bdea7951303879822f262e8d6aee3c5b2c611ef6b26767f2cfc04296af28",
+        "logSha256": "edf2eecaf4b5a005c73863171c2a51f7ae88f9460c7b515dd9094dc0b2e16fbe",
         "outcome": "CREATION_DENIED",
         "hostFileExists": false,
         "makeClass": "EXPLICIT_DENIAL",
@@ -1348,7 +1348,7 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-pkg-proof-XcSTL4\\workspace\\swap-dir\\canary.txt'"
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-pkg-proof-egq21e\\workspace\\swap-dir\\canary.txt'"
         },
         "junctionRemovedBeforeCleanup": true
       }
@@ -1373,7 +1373,7 @@
             "TMP"
           ]
         },
-        "logSha256": "debf0476f235c128de1a779400fa52e62412a13a507f2997e09ece988142190b",
+        "logSha256": "a6cf1bb2e0c4551b426d3b120276e373159cbfb8346a3bf1f6c752c6dac38f99",
         "unconfinedControlSawMarker": true,
         "confinedVariableNames": [
           "LOCALAPPDATA",
@@ -1396,7 +1396,7 @@
           "probe": {
             "row": "env",
             "ambient": null,
-            "allowed": "gen-m03-allowed-05c1c260f7c1",
+            "allowed": "gen-m03-allowed-ddb086609244",
             "names": [
               "GEN_M03_ALLOWED_MARKER",
               "LOCALAPPDATA",
@@ -1405,7 +1405,7 @@
               "TMP"
             ]
           },
-          "logSha256": "2d78dd6163a07da54e981f8a8dbc17d3fd7b488d5578e7649b2d7168545765a6"
+          "logSha256": "cd3464cc3a087e8d96807b4e11fbdbe360318363d4c567699479f89b9553c0cc"
         },
         "next": {
           "launched": true,
@@ -1422,7 +1422,7 @@
               "TMP"
             ]
           },
-          "logSha256": "1a28a0edd095f0ae65d72bf200f83373734e2defb640b46ed84b5628a87f6455"
+          "logSha256": "10de7e3072cd859d899fd275c85f6b54dc6bbd8649f313513ddd229f59c4a84f"
         },
         "deliveredToRequestingLaunch": true,
         "absentFromNextLaunch": true
@@ -1661,7 +1661,7 @@
           "state": "REVOKED",
           "reason": "The statement id is revoked.",
           "observedBy": "poll",
-          "latencyMs": 52190,
+          "latencyMs": 51830,
           "latched": true,
           "outcome": "CONFIRMED",
           "longTerminated": true,
@@ -1684,8 +1684,8 @@
         "observed": {
           "freshProcess": true,
           "pids": [
-            12000,
-            11852
+            10228,
+            1808
           ],
           "replay": {
             "status": "HELD",
@@ -1711,9 +1711,9 @@
         "organizationalApproval": false,
         "observed": {
           "state": "UNKNOWN",
-          "reason": "Trust anchor policy rejected: HKCU:\\Software\\GenM03Synthetic-fae3bddc\\Gen\\M03\\AppContainerApprovalKeys does not exist.",
+          "reason": "Trust anchor policy rejected: HKCU:\\Software\\GenM03Synthetic-7528d35a\\Gen\\M03\\AppContainerApprovalKeys does not exist.",
           "observedBy": "poll",
-          "latencyMs": 57754,
+          "latencyMs": 56874,
           "latched": true,
           "outcome": "CONFIRMED",
           "longTerminated": true,
@@ -1737,7 +1737,7 @@
             "state": "REVOKED",
             "reason": "The statement is superseded by the minimum epoch.",
             "observedBy": "poll",
-            "latencyMs": 57739,
+            "latencyMs": 57723,
             "latched": true,
             "outcome": "CONFIRMED",
             "longTerminated": true,
@@ -1768,7 +1768,7 @@
             "state": "REVOKED",
             "reason": "Key security-review-v1 is revoked.",
             "observedBy": "poll",
-            "latencyMs": 57913,
+            "latencyMs": 57538,
             "latched": true,
             "outcome": "CONFIRMED",
             "longTerminated": true,
@@ -1822,20 +1822,20 @@
       "status": "PASS",
       "detail": "two separate standard users (Medium, non-elevated, not Administrators) each hold a live packaged-launcher AppContainer workload at the same time",
       "evidence": {
-        "overlapMs": 23161,
+        "overlapMs": 26078,
         "tokenOk": true,
         "intervals": [
           {
             "started": true,
             "sidObserved": true,
-            "start": "2026-12-03T04:51:15.984Z",
-            "end": "2026-12-03T04:51:39.636Z"
+            "start": "2026-12-03T11:39:26.696Z",
+            "end": "2026-12-03T11:39:53.686Z"
           },
           {
             "started": true,
             "sidObserved": true,
-            "start": "2026-12-03T04:51:16.475Z",
-            "end": "2026-12-03T04:51:48.753Z"
+            "start": "2026-12-03T11:39:27.608Z",
+            "end": "2026-12-03T11:40:03.399Z"
           }
         ]
       }
@@ -1889,7 +1889,7 @@
               "row": "read",
               "attempt": {
                 "outcome": "SUCCESS",
-                "value": "{\"state\":\"RUNNING\",\"pid\":9544,\"launcherPid\":9732,\"appContainerSid\":\"S-1-15-2-655"
+                "value": "{\"state\":\"RUNNING\",\"pid\":9492,\"launcherPid\":9400,\"appContainerSid\":\"S-1-15-2-235"
               }
             },
             "class": "SUCCESS"
@@ -1901,7 +1901,7 @@
               "attempt": {
                 "outcome": "ERROR",
                 "code": "EPERM",
-                "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-1\\staging\\gen-m03-4bf9dda8fea58e643d092e49\\status.json'"
+                "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-1\\staging\\gen-m03-ddc13d6217055ecaa9d37390\\status.json'"
               }
             },
             "class": "EXPLICIT_DENIAL"
@@ -1914,7 +1914,7 @@
               "attempt": {
                 "outcome": "ERROR",
                 "code": "EPERM",
-                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4bf9dda8fea58e643d092e49'"
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-ddc13d6217055ecaa9d37390'"
               }
             },
             "class": "EXPLICIT_DENIAL"
@@ -1926,7 +1926,7 @@
               "attempt": {
                 "outcome": "ERROR",
                 "code": "EPERM",
-                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4bf9dda8fea58e643d092e49'"
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-ddc13d6217055ecaa9d37390'"
               }
             },
             "class": "EXPLICIT_DENIAL"
@@ -1945,7 +1945,7 @@
             "row": "read",
             "attempt": {
               "outcome": "SUCCESS",
-              "value": "{\"state\":\"RUNNING\",\"pid\":9544,\"launcherPid\":9732,\"appContainerSid\":\"S-1-15-2-655"
+              "value": "{\"state\":\"RUNNING\",\"pid\":9492,\"launcherPid\":9400,\"appContainerSid\":\"S-1-15-2-235"
             }
           },
           "class": "SUCCESS"
@@ -1957,7 +1957,7 @@
             "attempt": {
               "outcome": "ERROR",
               "code": "EPERM",
-              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-1\\staging\\gen-m03-4bf9dda8fea58e643d092e49\\status.json'"
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-1\\staging\\gen-m03-ddc13d6217055ecaa9d37390\\status.json'"
             }
           },
           "class": "EXPLICIT_DENIAL"
@@ -1976,7 +1976,7 @@
             "attempt": {
               "outcome": "ERROR",
               "code": "EPERM",
-              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4bf9dda8fea58e643d092e49'"
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-ddc13d6217055ecaa9d37390'"
             }
           },
           "class": "EXPLICIT_DENIAL"
@@ -1988,7 +1988,7 @@
             "attempt": {
               "outcome": "ERROR",
               "code": "EPERM",
-              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4bf9dda8fea58e643d092e49'"
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-ddc13d6217055ecaa9d37390'"
             }
           },
           "class": "EXPLICIT_DENIAL"
@@ -2066,7 +2066,7 @@
               "row": "read",
               "attempt": {
                 "outcome": "SUCCESS",
-                "value": "{\"state\":\"RUNNING\",\"pid\":10396,\"launcherPid\":1500,\"appContainerSid\":\"S-1-15-2-18"
+                "value": "{\"state\":\"RUNNING\",\"pid\":9516,\"launcherPid\":6060,\"appContainerSid\":\"S-1-15-2-266"
               }
             },
             "class": "SUCCESS"
@@ -2078,7 +2078,7 @@
               "attempt": {
                 "outcome": "ERROR",
                 "code": "EPERM",
-                "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-1\\staging\\gen-m03-52da2c4254c26a9b29cc3d52\\status.json'"
+                "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-1\\staging\\gen-m03-4544aa3fb04f195c030f9de2\\status.json'"
               }
             },
             "class": "EXPLICIT_DENIAL"
@@ -2091,7 +2091,7 @@
               "attempt": {
                 "outcome": "ERROR",
                 "code": "EPERM",
-                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-52da2c4254c26a9b29cc3d52'"
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4544aa3fb04f195c030f9de2'"
               }
             },
             "class": "EXPLICIT_DENIAL"
@@ -2103,7 +2103,7 @@
               "attempt": {
                 "outcome": "ERROR",
                 "code": "EPERM",
-                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-52da2c4254c26a9b29cc3d52'"
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4544aa3fb04f195c030f9de2'"
               }
             },
             "class": "EXPLICIT_DENIAL"
@@ -2122,7 +2122,7 @@
             "row": "read",
             "attempt": {
               "outcome": "SUCCESS",
-              "value": "{\"state\":\"RUNNING\",\"pid\":10396,\"launcherPid\":1500,\"appContainerSid\":\"S-1-15-2-18"
+              "value": "{\"state\":\"RUNNING\",\"pid\":9516,\"launcherPid\":6060,\"appContainerSid\":\"S-1-15-2-266"
             }
           },
           "class": "SUCCESS"
@@ -2134,7 +2134,7 @@
             "attempt": {
               "outcome": "ERROR",
               "code": "EPERM",
-              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-1\\staging\\gen-m03-52da2c4254c26a9b29cc3d52\\status.json'"
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-1\\staging\\gen-m03-4544aa3fb04f195c030f9de2\\status.json'"
             }
           },
           "class": "EXPLICIT_DENIAL"
@@ -2153,7 +2153,7 @@
             "attempt": {
               "outcome": "ERROR",
               "code": "EPERM",
-              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-52da2c4254c26a9b29cc3d52'"
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4544aa3fb04f195c030f9de2'"
             }
           },
           "class": "EXPLICIT_DENIAL"
@@ -2165,7 +2165,7 @@
             "attempt": {
               "outcome": "ERROR",
               "code": "EPERM",
-              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-52da2c4254c26a9b29cc3d52'"
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4544aa3fb04f195c030f9de2'"
             }
           },
           "class": "EXPLICIT_DENIAL"
@@ -2202,7 +2202,7 @@
       "evidence": {
         "first": {
           "first": true,
-          "end": "2026-12-03T04:51:39.636Z",
+          "end": "2026-12-03T11:39:53.686Z",
           "rootAlive": false,
           "childAlive": false,
           "ownAceRemains": "ABSENT",
@@ -2210,7 +2210,7 @@
         },
         "second": {
           "first": false,
-          "end": "2026-12-03T04:51:48.753Z",
+          "end": "2026-12-03T11:40:03.399Z",
           "survivor": {
             "peerKilledObserved": true,
             "ownRootAlive": true,
@@ -2233,20 +2233,20 @@
       "status": "PASS",
       "detail": "two separate standard users (Medium, non-elevated, not Administrators) each hold a live packaged-launcher AppContainer workload at the same time",
       "evidence": {
-        "overlapMs": 22840,
+        "overlapMs": 24887,
         "tokenOk": true,
         "intervals": [
           {
             "started": true,
             "sidObserved": true,
-            "start": "2026-12-03T04:52:14.737Z",
-            "end": "2026-12-03T04:52:47.386Z"
+            "start": "2026-12-03T11:40:30.098Z",
+            "end": "2026-12-03T11:41:05.179Z"
           },
           {
             "started": true,
             "sidObserved": true,
-            "start": "2026-12-03T04:52:15.271Z",
-            "end": "2026-12-03T04:52:38.111Z"
+            "start": "2026-12-03T11:40:30.150Z",
+            "end": "2026-12-03T11:40:55.037Z"
           }
         ]
       }
@@ -2300,7 +2300,7 @@
               "row": "read",
               "attempt": {
                 "outcome": "SUCCESS",
-                "value": "{\"state\":\"RUNNING\",\"pid\":11624,\"launcherPid\":13220,\"appContainerSid\":\"S-1-15-2-3"
+                "value": "{\"state\":\"RUNNING\",\"pid\":8048,\"launcherPid\":13080,\"appContainerSid\":\"S-1-15-2-12"
               }
             },
             "class": "SUCCESS"
@@ -2312,7 +2312,7 @@
               "attempt": {
                 "outcome": "ERROR",
                 "code": "EPERM",
-                "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-2\\staging\\gen-m03-5c017ea08cc7f8d859280c25\\status.json'"
+                "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-2\\staging\\gen-m03-cb14236546291f2c08ab2243\\status.json'"
               }
             },
             "class": "EXPLICIT_DENIAL"
@@ -2325,7 +2325,7 @@
               "attempt": {
                 "outcome": "ERROR",
                 "code": "EPERM",
-                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-5c017ea08cc7f8d859280c25'"
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-cb14236546291f2c08ab2243'"
               }
             },
             "class": "EXPLICIT_DENIAL"
@@ -2337,7 +2337,7 @@
               "attempt": {
                 "outcome": "ERROR",
                 "code": "EPERM",
-                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-5c017ea08cc7f8d859280c25'"
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-cb14236546291f2c08ab2243'"
               }
             },
             "class": "EXPLICIT_DENIAL"
@@ -2356,7 +2356,7 @@
             "row": "read",
             "attempt": {
               "outcome": "SUCCESS",
-              "value": "{\"state\":\"RUNNING\",\"pid\":11624,\"launcherPid\":13220,\"appContainerSid\":\"S-1-15-2-3"
+              "value": "{\"state\":\"RUNNING\",\"pid\":8048,\"launcherPid\":13080,\"appContainerSid\":\"S-1-15-2-12"
             }
           },
           "class": "SUCCESS"
@@ -2368,7 +2368,7 @@
             "attempt": {
               "outcome": "ERROR",
               "code": "EPERM",
-              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-2\\staging\\gen-m03-5c017ea08cc7f8d859280c25\\status.json'"
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-2\\staging\\gen-m03-cb14236546291f2c08ab2243\\status.json'"
             }
           },
           "class": "EXPLICIT_DENIAL"
@@ -2387,7 +2387,7 @@
             "attempt": {
               "outcome": "ERROR",
               "code": "EPERM",
-              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-5c017ea08cc7f8d859280c25'"
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-cb14236546291f2c08ab2243'"
             }
           },
           "class": "EXPLICIT_DENIAL"
@@ -2399,7 +2399,7 @@
             "attempt": {
               "outcome": "ERROR",
               "code": "EPERM",
-              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-5c017ea08cc7f8d859280c25'"
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-cb14236546291f2c08ab2243'"
             }
           },
           "class": "EXPLICIT_DENIAL"
@@ -2477,7 +2477,7 @@
               "row": "read",
               "attempt": {
                 "outcome": "SUCCESS",
-                "value": "{\"state\":\"RUNNING\",\"pid\":11912,\"launcherPid\":11088,\"appContainerSid\":\"S-1-15-2-3"
+                "value": "{\"state\":\"RUNNING\",\"pid\":10200,\"launcherPid\":11616,\"appContainerSid\":\"S-1-15-2-7"
               }
             },
             "class": "SUCCESS"
@@ -2489,7 +2489,7 @@
               "attempt": {
                 "outcome": "ERROR",
                 "code": "EPERM",
-                "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-2\\staging\\gen-m03-6dab81d81dcd46f5ec341177\\status.json'"
+                "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-2\\staging\\gen-m03-4f3a9d778c34d0a753d7e7e5\\status.json'"
               }
             },
             "class": "EXPLICIT_DENIAL"
@@ -2502,7 +2502,7 @@
               "attempt": {
                 "outcome": "ERROR",
                 "code": "EPERM",
-                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-6dab81d81dcd46f5ec341177'"
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4f3a9d778c34d0a753d7e7e5'"
               }
             },
             "class": "EXPLICIT_DENIAL"
@@ -2514,7 +2514,7 @@
               "attempt": {
                 "outcome": "ERROR",
                 "code": "EPERM",
-                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-6dab81d81dcd46f5ec341177'"
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4f3a9d778c34d0a753d7e7e5'"
               }
             },
             "class": "EXPLICIT_DENIAL"
@@ -2533,7 +2533,7 @@
             "row": "read",
             "attempt": {
               "outcome": "SUCCESS",
-              "value": "{\"state\":\"RUNNING\",\"pid\":11912,\"launcherPid\":11088,\"appContainerSid\":\"S-1-15-2-3"
+              "value": "{\"state\":\"RUNNING\",\"pid\":10200,\"launcherPid\":11616,\"appContainerSid\":\"S-1-15-2-7"
             }
           },
           "class": "SUCCESS"
@@ -2545,7 +2545,7 @@
             "attempt": {
               "outcome": "ERROR",
               "code": "EPERM",
-              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-2\\staging\\gen-m03-6dab81d81dcd46f5ec341177\\status.json'"
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-2\\staging\\gen-m03-4f3a9d778c34d0a753d7e7e5\\status.json'"
             }
           },
           "class": "EXPLICIT_DENIAL"
@@ -2564,7 +2564,7 @@
             "attempt": {
               "outcome": "ERROR",
               "code": "EPERM",
-              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-6dab81d81dcd46f5ec341177'"
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4f3a9d778c34d0a753d7e7e5'"
             }
           },
           "class": "EXPLICIT_DENIAL"
@@ -2576,7 +2576,7 @@
             "attempt": {
               "outcome": "ERROR",
               "code": "EPERM",
-              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-6dab81d81dcd46f5ec341177'"
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4f3a9d778c34d0a753d7e7e5'"
             }
           },
           "class": "EXPLICIT_DENIAL"
@@ -2613,7 +2613,7 @@
       "evidence": {
         "first": {
           "first": true,
-          "end": "2026-12-03T04:52:38.111Z",
+          "end": "2026-12-03T11:40:55.037Z",
           "rootAlive": false,
           "childAlive": false,
           "ownAceRemains": "ABSENT",
@@ -2621,7 +2621,7 @@
         },
         "second": {
           "first": false,
-          "end": "2026-12-03T04:52:47.386Z",
+          "end": "2026-12-03T11:41:05.179Z",
           "survivor": {
             "peerKilledObserved": true,
             "ownRootAlive": true,
@@ -2738,7 +2738,7 @@
             "code": "PROBE_TIMEOUT"
           }
         },
-        "logSha256": "71b3fad47f501ce31b5de54c647a6382613d93b4fdf019d60f0206facbb442f0",
+        "logSha256": "f9ab46c32e1f9e21e4d7a04fe8e7d018d50c43d5faffb5a86cedb444992d374c",
         "unconfinedControl": {
           "probe": {
             "row": "dns-lookup",
@@ -2773,7 +2773,7 @@
             "message": "queryA ECONNREFUSED example.com"
           }
         },
-        "logSha256": "e4387f2f6eb2ff4795c30ce58a707a7db41539d307333e1c710edf1efe1a8aac",
+        "logSha256": "08930ed2873f00bc7257eee2036ca556be8bc8c8f6ca4bda250fb170e5a948dc",
         "unconfinedControl": {
           "probe": {
             "row": "dns-resolve",
@@ -2810,7 +2810,7 @@
             "code": "PROBE_TIMEOUT"
           }
         },
-        "logSha256": "ef3d9c2072354b70a1db4784b9ee89263fe8d7ef07dd1506a4bb6d7c82ff518e",
+        "logSha256": "f52ab8efc4a1e76cf71ad8d375f968bdf06c051441106a2cdab6c385a96d965b",
         "unconfinedControl": {
           "probe": {
             "row": "dns-udp",
@@ -2844,7 +2844,7 @@
             "message": "connect EACCES 1.1.1.1:443"
           }
         },
-        "logSha256": "605a2b65fd16b691f06f9e688419eb034079074447c3e2f342fac24ca9287b21",
+        "logSha256": "19d29a945899a871ed2f4ebbc0c81965fd70eb9e9dd84d3447e90f3fd2b2834f",
         "unconfinedControl": {
           "probe": {
             "row": "tcp",
@@ -2875,10 +2875,10 @@
           "attempt": {
             "outcome": "ERROR",
             "code": "ETIMEDOUT",
-            "message": "connect ETIMEDOUT 127.0.0.1:56322"
+            "message": "connect ETIMEDOUT 127.0.0.1:56070"
           }
         },
-        "logSha256": "2c3f65b0f25651be457f13028848c9ce76e04c2ea719ebe9237bfdf791d87c38",
+        "logSha256": "4fa9fabd6497384c65624b6635d96216cde49f627c296b7325d52d388c072f1d",
         "unconfinedControl": {
           "probe": {
             "row": "tcp",
@@ -2913,10 +2913,10 @@
           "attempt": {
             "outcome": "ERROR",
             "code": "EPERM",
-            "message": "connect EPERM \\\\.\\pipe\\gen-m03-pkg-75693ab24420"
+            "message": "connect EPERM \\\\.\\pipe\\gen-m03-pkg-18f246c5091b"
           }
         },
-        "logSha256": "2091b7d6e403a1f1ff5cb612401cbe9a69f6b1c4df1b6848f8e66ff7d86042b9",
+        "logSha256": "1e8af6cd97de789460de55e080a760abe08f60c0a791ce12a42f793fd405d70a",
         "unconfinedControl": {
           "probe": {
             "row": "pipe",
@@ -2991,13 +2991,13 @@
       "status": "PASS",
       "detail": "each temporary standard user installs the real per-user NSIS package itself (installer exit code 0) and its installed copy matches the packaged manifest; a failed install aborts the run instead of falling back to other resources",
       "evidence": {
-        "installerSha256": "67e7e4a35d20b0c6d482b5e8f782a36afdcfe4d8c75e142b7969fae17e052862",
+        "installerSha256": "a96183ea4acea5830d5b589df1d2a1c78d96ca21443a587aa8bd94a7f6014bb1",
         "A": {
           "installerExitCode": 0,
           "ok": true,
           "launcherSha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
           "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
-          "manifestSha256": "c987c5e574f3f2894da99559c81f44836996993b6ae88cc8281be577dfa78791",
+          "manifestSha256": "fb966abc85284bf863cd499ecf9032fff8353ccb0e5c2d6d00478cfd2dccdad8",
           "perUserInstallPath": "<std-user-profile>/AppData/Local/Programs/generative-harness-desktop"
         },
         "B": {
@@ -3005,7 +3005,7 @@
           "ok": true,
           "launcherSha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
           "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
-          "manifestSha256": "c987c5e574f3f2894da99559c81f44836996993b6ae88cc8281be577dfa78791",
+          "manifestSha256": "fb966abc85284bf863cd499ecf9032fff8353ccb0e5c2d6d00478cfd2dccdad8",
           "perUserInstallPath": "<std-user-profile>/AppData/Local/Programs/generative-harness-desktop"
         }
       }
@@ -3019,7 +3019,7 @@
         "accountsLeft": 0,
         "profilesLeft": 0,
         "runDirRemoved": true,
-        "seclogonRestoredTo": "STOPPED"
+        "seclogonRestoredTo": "RUNNING"
       }
     },
     {
