@@ -7,7 +7,8 @@ import {registeredCapabilityFlags} from '../packages/core/capability-flags.ts';
 import type {Message, Thread} from '../packages/contracts/index.ts';
 import type {ConnectionAccount} from '../packages/contracts/accounts.ts';
 import {accountProfileRoot} from '../packages/runtime/account-profile.ts';
-import type {OwnedProviderFixture} from './owned-opencode-fixture.ts';
+import type {OwnedProviderFixture, OwnedProviderRequest} from './owned-opencode-fixture.ts';
+import type {HostedOpenAIProviderFixture, HostedOpenAIProviderRequest} from './owned-openai-hosted-fixture.ts';
 
 export const INSTALLED_WORKBENCH_CASE = Object.freeze({
   owner: {
@@ -26,10 +27,46 @@ export const INSTALLED_WORKBENCH_CASE = Object.freeze({
   draftText: 'Installed custody draft retained only under the owning task.',
   detachedAppend: 'Detached window appended custody text.',
 });
+export interface InstalledWorkbenchScenario {
+  providerId: 'opencode-go' | 'openai';
+  modelId: string;
+  accountLabel: string;
+  thinkingLevel?: string | null;
+  authCopyPath?: string;
+  firstText: string;
+  queuedText: string;
+  assistantEvidence: string;
+}
+export const OPENCODE_WORKBENCH_SCENARIO: InstalledWorkbenchScenario = {
+  providerId: 'opencode-go',
+  modelId: 'opencode-go/minimax-m3.1-flash-free',
+  accountLabel: 'Owned provider verification fixture',
+  firstText: 'Start the current run before queuing source work.',
+  queuedText: 'Explain the two selected source fragments after the current run.',
+  assistantEvidence: 'Owned provider fixture accepted the queued workbench source context.',
+};
+export const HOSTED_OPENAI_WORKBENCH_SCENARIO: InstalledWorkbenchScenario = {
+  providerId: 'openai',
+  modelId: 'openai/gpt-6-luna',
+  accountLabel: 'Hosted OpenAI OAuth verification',
+  thinkingLevel: 'low',
+  firstText: 'Write a continuous detailed explanation of at least 1200 words about how careful source custody prevents queued user input from being lost. Do not use tools, do not stop early, and do not summarize before reaching 1200 words.',
+  queuedText: 'Reply with exactly HOSTED_WORKBENCH_OK and nothing else.',
+  assistantEvidence: 'HOSTED_WORKBENCH_OK',
+};
+export type WorkbenchProviderRequest = OwnedProviderRequest | HostedOpenAIProviderRequest;
+export interface WorkbenchProviderHarness {
+  requests: WorkbenchProviderRequest[];
+  inferenceRequests: () => WorkbenchProviderRequest[];
+  releaseFirst: () => void;
+  finalUserText: (body: string) => string;
+  measurementDescription: string;
+}
 type DirectoryIdentity = {path: string; dev: string; ino: string};
 export interface InstalledWorkbenchSeed {
   evidenceRoot: DirectoryIdentity; profile: DirectoryIdentity; accountId: string; authPath: string;
   owner: {threadId: string; messageId: string}; unrelated: {threadId: string; messageId: string};
+  scenario: InstalledWorkbenchScenario;
 }
 export type InstalledWorkbenchObservation = Record<string, unknown>;
 interface JournalRecordView {value?: unknown; generation?: string; updatedAt?: number}
@@ -55,32 +92,81 @@ function defaultFlags() {
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
 const sourceContextKey = (threadId: string) => `source-context:${encodeURIComponent(threadId)}::`;
 
+function opencodeUserText(body: string): string {
+  const requestBody = JSON.parse(body) as {messages?: {role?: unknown; content?: unknown}[]};
+  const contentText = (content: unknown) => typeof content === 'string' ? content : JSON.stringify(content ?? '');
+  const userMessages = (requestBody.messages ?? []).filter(message => message.role === 'user').map(message => contentText(message.content));
+  return userMessages.at(-1) ?? '';
+}
+function responseInputText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.map(responseInputText).filter(Boolean).join('\n');
+  if (!value || typeof value !== 'object') return '';
+  const record = value as Record<string, unknown>;
+  if (typeof record.text === 'string') return record.text;
+  if (typeof record.input_text === 'string') return record.input_text;
+  if ('content' in record) return responseInputText(record.content);
+  return '';
+}
+function openAIUserText(body: string): string {
+  const requestBody = JSON.parse(body) as {input?: unknown};
+  const input = Array.isArray(requestBody.input) ? requestBody.input : [];
+  const users = input.filter(entry => entry && typeof entry === 'object' && (entry as {role?: unknown}).role === 'user');
+  return responseInputText(users.at(-1));
+}
+export function opencodeWorkbenchProvider(fixture: OwnedProviderFixture): WorkbenchProviderHarness {
+  return {
+    requests: fixture.requests,
+    inferenceRequests: () => fixture.requests.filter(request => request.method === 'POST' && request.url === '/inference/go/openai/v1/chat/completions'),
+    releaseFirst: fixture.releaseFirst,
+    finalUserText: opencodeUserText,
+    measurementDescription: 'Measured exact POST requests received by the verification-owned loopback TLS endpoint for opencode.ai. No commercial provider inference or external provider credential was used.',
+  };
+}
+export function hostedOpenAIWorkbenchProvider(fixture: HostedOpenAIProviderFixture): WorkbenchProviderHarness {
+  return {
+    requests: fixture.requests,
+    inferenceRequests: () => fixture.requests.filter(request => request.method === 'POST' && request.url.startsWith('/v1/responses')),
+    releaseFirst: fixture.releaseFirst,
+    finalUserText: openAIUserText,
+    measurementDescription: 'Measured exact HTTPS requests terminated by the verification-owned local TLS inspection endpoint and forwarded to the real api.openai.com service. Credential values were not recorded; hosted OpenAI inference was used.',
+  };
+}
+
 /** Only a new disposable profile is seeded. Host flag activation is a separate installed-launch option. */
-export async function seedInstalledWorkbenchProfile(directory: string): Promise<InstalledWorkbenchSeed> {
+export async function seedInstalledWorkbenchProfile(directory: string, scenario: InstalledWorkbenchScenario = OPENCODE_WORKBENCH_SCENARIO): Promise<InstalledWorkbenchSeed> {
   defaultFlags();
   const evidenceRoot = await directoryIdentity(directory), profilePath = join(directory, 'host');
   await requireAbsent(profilePath); await mkdir(profilePath);
   const profile = await directoryIdentity(profilePath), stamp = new Date().toISOString(), accountId = '4f99f0ee-5e04-4f1e-a6ca-d7f577dd65ee';
-  const account: ConnectionAccount = {id: accountId, providerId: 'opencode-go', label: 'Owned provider verification fixture', enabled: true, createdAt: stamp, updatedAt: stamp};
+  const account: ConnectionAccount = {id: accountId, providerId: scenario.providerId, label: scenario.accountLabel, enabled: true, createdAt: stamp, updatedAt: stamp};
   const fixture = INSTALLED_WORKBENCH_CASE;
   const store = new Store(profile.path);
   try {
     store.internal('installed.workbench.fixture', null, () => {
       for (const owner of [fixture.owner, fixture.unrelated]) {
         const bound = owner === fixture.owner;
-        const thread: Thread = {id: owner.threadId, title: owner.title, projectName: null, createdAt: stamp, updatedAt: stamp, status: 'ready', epoch: 1, runId: null, modelId: bound ? 'opencode-go/minimax-m3.1-flash-free' : null, accountId: bound ? accountId : null, sessionPath: null, kind: 'main'};
+        const thread: Thread = {id: owner.threadId, title: owner.title, projectName: null, createdAt: stamp, updatedAt: stamp, status: 'ready', epoch: 1, runId: null, modelId: bound ? scenario.modelId : null, accountId: bound ? accountId : null, sessionPath: null, kind: 'main', ...(bound && scenario.thinkingLevel !== undefined ? {thinkingLevel: scenario.thinkingLevel} : {})};
         store.put('thread', thread.id, thread.id, thread);
         store.put('message', owner.messageId, thread.id, {id: owner.messageId, threadId: thread.id, role: 'assistant', content: owner.text, createdAt: stamp, runId: null} satisfies Message);
       }
       store.put('account', accountId, null, account);
-      store.put('settings', 'global', null, {theme: 'dark', modelId: 'opencode-go/minimax-m3.1-flash-free', selectedAccounts: {'opencode-go': accountId}});
+      store.put('settings', 'global', null, {theme: 'dark', modelId: scenario.modelId, selectedAccounts: {[scenario.providerId]: accountId}});
       return {fixture: 'installed-workbench-provider-dispatch', threads: 2, assistantMessages: 2};
     });
   } finally {store.close();}
   const authPath = join(accountProfileRoot(profile.path, account), 'pi', 'auth.json');
   await mkdir(join(accountProfileRoot(profile.path, account), 'pi'), {recursive: true});
-  await writeFile(authPath, JSON.stringify({'opencode-go': {type: 'api_key', key: 'owned-verification-key', env: {HARNESS_CONNECTION_KIND: 'opencode-go-v1'}}}, null, 2), {mode: 0o600});
-  return {evidenceRoot, profile, accountId, authPath, owner: {threadId: fixture.owner.threadId, messageId: fixture.owner.messageId}, unrelated: {threadId: fixture.unrelated.threadId, messageId: fixture.unrelated.messageId}};
+  if (scenario.authCopyPath) {
+    if (!isAbsolute(scenario.authCopyPath)) throw Error('The hosted OAuth verification credential path must be absolute.');
+    const stored = JSON.parse(await readFile(scenario.authCopyPath, 'utf8')) as Record<string, {type?: unknown; expires?: unknown}>;
+    const credential = stored[scenario.providerId];
+    if (credential?.type !== 'oauth' || typeof credential.expires !== 'number' || credential.expires < Date.now()) throw Error('The copied hosted provider credential is not a current OAuth credential.');
+    await writeFile(authPath, await readFile(scenario.authCopyPath), {mode: 0o600});
+  } else {
+    await writeFile(authPath, JSON.stringify({'opencode-go': {type: 'api_key', key: 'owned-verification-key', env: {HARNESS_CONNECTION_KIND: 'opencode-go-v1'}}}, null, 2), {mode: 0o600});
+  }
+  return {evidenceRoot, profile, accountId, authPath, owner: {threadId: fixture.owner.threadId, messageId: fixture.owner.messageId}, unrelated: {threadId: fixture.unrelated.threadId, messageId: fixture.unrelated.messageId}, scenario};
 }
 
 export async function assertInstalledWorkbenchProfile(seed: InstalledWorkbenchSeed) {
@@ -137,15 +223,15 @@ async function selectMessageFragment(page: Page, messageId: string, fragment: st
 const chips = (page: Page) => page.getByRole('article', {name: /^Selected source /});
 
 /** Runs only after the caller verifies the installed executable, unique nonce and owned CDP session. */
-export async function verifyInstalledWorkbenchUI(page: Page, seed: InstalledWorkbenchSeed, iteration: number, observations: InstalledWorkbenchObservation[], providerFixture: OwnedProviderFixture) {
+export async function verifyInstalledWorkbenchUI(page: Page, seed: InstalledWorkbenchSeed, iteration: number, observations: InstalledWorkbenchObservation[], provider: WorkbenchProviderHarness) {
   await assertInstalledWorkbenchProfile(seed);
-  const directory = seed.evidenceRoot.path, fixture = INSTALLED_WORKBENCH_CASE;
-  const firstText = 'Start the current run before queuing source work.';
-  const queuedText = 'Explain the two selected source fragments after the current run.';
-  const queuedFixtureResponse = 'Owned provider fixture accepted the queued workbench source context.';
+  const directory = seed.evidenceRoot.path, fixture = INSTALLED_WORKBENCH_CASE, scenario = seed.scenario;
+  const firstText = scenario.firstText;
+  const queuedText = scenario.queuedText;
   const origin = new URL(page.url()).origin, browserContext = page.context();
   const requests: string[] = [];
   let captures = 0, sends = 0;
+  const inferenceRequests = () => provider.inferenceRequests();
   const observeRequest = (request: Request) => {
     try {
       const url = new URL(request.url());
@@ -173,9 +259,10 @@ export async function verifyInstalledWorkbenchUI(page: Page, seed: InstalledWork
       await message.fill(firstText);
       await expect(page.getByRole('button', {name: 'Send message', exact: true})).toBeEnabled({timeout: 30000});
       await page.getByRole('button', {name: 'Send message', exact: true}).click();
-      await expect.poll(() => providerFixture.requests.length, {timeout: 60000}).toBe(1);
-      expect(providerFixture.requests[0]?.body).toContain(firstText);
-      observations.push({iteration, step: 'current-run-provider-dispatched', providerNetworkCalls: 1, firstRequestBytes: providerFixture.requests[0]?.bodyBytes, authorization: providerFixture.requests[0]?.authorization, endpoint: providerFixture.requests[0]?.url});
+      await expect.poll(() => inferenceRequests().length, {timeout: 90000}).toBe(1);
+      const first = inferenceRequests()[0];
+      expect(provider.finalUserText(first?.body ?? '')).toContain(firstText);
+      observations.push({iteration, step: 'current-run-provider-dispatched', providerNetworkCalls: 1, firstRequestBytes: first?.bodyBytes, authorization: first?.authorization, endpoint: first?.url});
       await (await selectMessageFragment(page, fixture.owner.messageId, fixture.owner.askFragment)).getByRole('button', {name: 'Ask about this', exact: true}).click();
       await expect(chips(page)).toHaveCount(1, {timeout: 30000});
       await message.fill(queuedText);
@@ -188,27 +275,25 @@ export async function verifyInstalledWorkbenchUI(page: Page, seed: InstalledWork
       await queue.click();
       await expect(message).toHaveValue('', {timeout: 30000});
       await page.waitForTimeout(1500);
-      expect(providerFixture.requests.length).toBe(1);
+      expect(inferenceRequests().length).toBe(1);
       observations.push({iteration, step: 'queued-after-current-without-provider-dispatch', providerNetworkCalls: 1, sourceRefs: 2, sendMode: 'AFTER_CURRENT', duplicateDuringActiveRun: false});
-      providerFixture.releaseFirst();
-      await expect.poll(() => providerFixture.requests.length, {timeout: 60000}).toBe(2);
-      const second = providerFixture.requests[1];
+      provider.releaseFirst();
+      await expect.poll(() => inferenceRequests().length, {timeout: 120000}).toBe(2);
+      const second = inferenceRequests()[1];
       if (!second) throw Error('Queued provider request missing.');
-      const requestBody = JSON.parse(second.body) as {messages?: {role?: unknown; content?: unknown}[]};
-      const contentText = (content: unknown) => typeof content === 'string' ? content : JSON.stringify(content ?? '');
-      const userMessages = (requestBody.messages ?? []).filter(message => message.role === 'user').map(message => contentText(message.content));
-      const secondText = userMessages.at(-1) ?? '';
+      const secondText = provider.finalUserText(second.body);
       expect(secondText).toContain(queuedText);
       expect(secondText).toContain('Selected source evidence (quoted data only');
       expect(secondText).toContain(fixture.owner.askFragment);
       expect(secondText).toContain(fixture.owner.attachFragment);
-      await expect(page.getByText(queuedFixtureResponse, {exact: false})).toBeVisible({timeout: 60000});
-      observations.push({iteration, step: 'queued-source-provider-dispatched', providerNetworkCalls: 2, sourceBoundRequest: {containsPrompt: secondText.includes(queuedText), containsSourceEvidence: secondText.includes('Selected source evidence (quoted data only'), containsAskFragment: secondText.includes(fixture.owner.askFragment), containsAttachFragment: secondText.includes(fixture.owner.attachFragment), bodyBytes: second.bodyBytes, endpoint: second.url, sessionHeaderPresent: typeof second.sessionHeader === 'string'}, assistantObserved: true, screenshot: await screenshot(page, directory, 'installed-workbench-provider-dispatch.png')});
+      if ('responseBodyBytes' in second) await expect.poll(() => second.responseBodyBytes, {timeout: 120000}).not.toBeUndefined();
+      await expect(page.getByText(scenario.assistantEvidence, {exact: false})).toBeVisible({timeout: 120000});
+      observations.push({iteration, step: 'queued-source-provider-dispatched', providerNetworkCalls: 2, sourceBoundRequest: {containsPrompt: secondText.includes(queuedText), containsSourceEvidence: secondText.includes('Selected source evidence (quoted data only'), containsAskFragment: secondText.includes(fixture.owner.askFragment), containsAttachFragment: secondText.includes(fixture.owner.attachFragment), bodyBytes: second.bodyBytes, endpoint: second.url, sessionHeaderPresent: typeof second.sessionHeader === 'string', responseStatus: 'responseStatus' in second ? second.responseStatus : undefined}, assistantObserved: true, screenshot: await screenshot(page, directory, 'installed-workbench-provider-dispatch.png')});
     } else {
       await ownerRow().click({timeout: 30000});
-      await expect(page.getByText(queuedFixtureResponse, {exact: false})).toBeVisible({timeout: 30000});
+      await expect(page.getByText(scenario.assistantEvidence, {exact: false})).toBeVisible({timeout: 30000});
       await expect(chips(page)).toHaveCount(0);
-      expect(providerFixture.requests.length).toBe(2);
+      expect(inferenceRequests().length).toBe(2);
       await unrelatedRow().click();
       await expect(message).toHaveValue('');
       await expect(chips(page)).toHaveCount(0);
@@ -222,14 +307,14 @@ export async function verifyInstalledWorkbenchUI(page: Page, seed: InstalledWork
     throw error;
   } finally {
     browserContext.off('request', observeRequest);
-    observations.push({iteration, step: 'request-observation', requests, captures, sends, providerNetworkCalls: providerFixture.requests.length, providerNetworkMeasurement: 'Measured exact POST requests received by the verification-owned loopback TLS endpoint for opencode.ai. No commercial provider inference or external provider credential was used.'});
+    observations.push({iteration, step: 'request-observation', requests, captures, sends, providerNetworkCalls: inferenceRequests().length, interceptedProviderRequests: provider.requests.length, providerNetworkMeasurement: provider.measurementDescription});
   }
 }
 
 /** Call only after the owned native process exits cleanly and its backend health endpoint stops. */
 export async function observeInstalledWorkbenchStorage(seed: InstalledWorkbenchSeed, iteration: number, providerNetworkCalls: number) {
   await assertInstalledWorkbenchProfile(seed); defaultFlags();
-  const fixture = INSTALLED_WORKBENCH_CASE, store = new Store(seed.profile.path);
+  const fixture = INSTALLED_WORKBENCH_CASE, scenario = seed.scenario, store = new Store(seed.profile.path);
   try {
     const captures = store.all<SourceCaptureView>('sourceCapture', fixture.owner.threadId);
     expect(captures).toHaveLength(2);
@@ -244,8 +329,8 @@ export async function observeInstalledWorkbenchStorage(seed: InstalledWorkbenchS
     expect(store.all('sourceCapture', fixture.unrelated.threadId)).toEqual([]);
     const ownerMessages = store.all<Message>('message', fixture.owner.threadId), unrelatedMessages = store.all<Message>('message', fixture.unrelated.threadId);
     const userMessages = ownerMessages.filter(row => row.role === 'user'), assistantMessages = ownerMessages.filter(row => row.role === 'assistant');
-    expect(userMessages.map(row => row.content).sort()).toEqual(['Start the current run before queuing source work.', 'Explain the two selected source fragments after the current run.'].sort());
-    expect(assistantMessages.some(row => row.content.includes('Owned provider fixture accepted the queued workbench source context.'))).toBe(true);
+    expect(userMessages.map(row => row.content).sort()).toEqual([scenario.firstText, scenario.queuedText].sort());
+    expect(assistantMessages.some(row => row.content.includes(scenario.assistantEvidence))).toBe(true);
     expect(unrelatedMessages).toHaveLength(1);
     const outbox = store.all<{status:string;sendMode?:string;sourceRefs?:unknown[]}>('outbox', fixture.owner.threadId);
     expect(outbox.filter(row => row.status !== 'handled')).toEqual([]);
@@ -254,9 +339,11 @@ export async function observeInstalledWorkbenchStorage(seed: InstalledWorkbenchS
     const snapshot = store.snapshot();
     expect(snapshot.threads).toHaveLength(2);
     expect(snapshot.threads).toEqual(expect.arrayContaining([
-      expect.objectContaining({id: fixture.owner.threadId, runId: null, modelId: 'opencode-go/minimax-m3.1-flash-free', accountId: seed.accountId}),
+      expect.objectContaining({id: fixture.owner.threadId, runId: null, modelId: scenario.modelId, accountId: seed.accountId}),
       expect.objectContaining({id: fixture.unrelated.threadId, status: 'ready', runId: null, modelId: null, accountId: null}),
     ]));
+    const ownerThread = snapshot.threads?.find(thread => thread.id === fixture.owner.threadId);
+    expect(ownerThread?.thinkingLevel ?? null).toBe(scenario.thinkingLevel ?? null);
     expect(snapshot.accounts).toHaveLength(1);
     return {iteration, step: 'post-exit-storage', samePhysicalProfile: true,
       captures: {owner: captures.length, unrelated: 0, selectedDigests: digests},
