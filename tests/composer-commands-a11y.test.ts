@@ -1,5 +1,5 @@
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {createBundledBrowser} from './fixtures/bundled-browser.ts';
+import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
 import type {Browser, Page} from '@playwright/test';
 
 const fixture = `
@@ -36,12 +36,7 @@ describe('slash-command palette combobox semantics', () => {
   beforeAll(async () => { ({ browser, script } = await createBundledBrowser(fixture)); });
   afterAll(async () => {await browser?.close();});
 
-  async function open(): Promise<Page> {
-    const page = await browser.newPage();
-    await page.setContent('<div id="root"></div>');
-    await page.addScriptTag({content: script});
-    return page;
-  }
+  const open = () => openBundledPage(browser, script);
   const textarea = (page: Page) => page.locator('textarea[aria-label="Message"]');
 
   it('wires listbox aria while the palette is open and strips it on Escape', async () => {
