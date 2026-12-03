@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {createHash} from 'node:crypto';
+import {sha256Hex as sha} from '../packages/core/hash.ts';
 
 const owner = {threadId: 'thread-a', projectId: 'project-a', workspaceId: 'workspace-a'};
 const common = {sourceId: 'source-a', sourceRevision: 'a'.repeat(64), logicalOwner: owner, contentDigest: 'a'.repeat(64), capturedAt: '2026-11-15T10:00:00.000Z'};
@@ -39,7 +39,6 @@ describe('SelectedSourceV1', () => {
 });
 
 describe('exact source selection from authorized read models', () => {
-  const sha = (text: string) => createHash('sha256').update(text).digest('hex');
   async function validate() {
     const loaded = await import('../packages/core/source-workbench.ts');
     expect(loaded).toHaveProperty('validateSourceSelection'); return loaded.validateSourceSelection;

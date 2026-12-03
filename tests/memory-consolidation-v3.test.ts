@@ -1,6 +1,6 @@
 import {deferred} from './fixtures/deferred.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
+import { sha256Hex as hash } from '../packages/core/hash.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +12,6 @@ import { MemoryConsolidator, validateMemoryExtraction, checkpointBeforeCompactio
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); vi.useRealTimers(); });
 const stamp = '2026-11-15T12:00:00.000Z';
-const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const additionalSecretCases = [
   { label: 'passwd assignment', text: 'passwd=deliberate-secret' },
   { label: 'generic secret assignment', text: 'secret=deliberate-secret' },

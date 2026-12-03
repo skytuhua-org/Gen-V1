@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as digest } from '../packages/core/hash.ts';
 import { describe, expect, it } from 'vitest';
 import { createContextResults } from '../packages/core/context-results.ts';
 import {
@@ -10,7 +10,6 @@ import {
 } from '../packages/core/context-masking-policy.ts';
 import type { ToolResultHandleV1 } from '../packages/contracts/request-context.ts';
 
-const digest = (text: string | Uint8Array) => createHash('sha256').update(text).digest('hex');
 const now = 1_000;
 const custodyOwner = { threadId: 'thread', workspaceId: '["workspace","project"]', accountId: 'account' };
 const binding = {

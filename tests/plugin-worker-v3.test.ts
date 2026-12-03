@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {sha256Hex as hash} from '../packages/core/hash.ts';
 import {mkdtemp,mkdir,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
@@ -14,7 +14,6 @@ import {
  type WorkerExit,type WorkerTransport,
 } from '../packages/plugins/isolated-host.ts';
 
-const hash=(value:string|Uint8Array)=>createHash('sha256').update(value).digest('hex');
 const frame=(over:Partial<WorkerFrameV1>={}):WorkerFrameV1=>({protocolVersion:WORKER_PROTOCOL_VERSION,requestId:1,generation:1,kind:'RESPONSE',payload:{ok:true,value:null},...over});
 const manifest=(over:Record<string,unknown>={})=>({manifestVersion:2,pluginId:'sample-ext',version:'1.0.0',packageDigest:hash('package'),protocolVersion:1,declaredCapabilities:['tools.invoke','data.read','data.write'],toolSchemas:[{name:'echo',parameters:{type:'object'}}],dataNamespace:'sample-ext',executionProfileRef:'WORKSPACE_EXECUTE_NO_NETWORK',...over});
 

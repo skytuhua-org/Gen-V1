@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Service, type ServiceOptions } from '../packages/core/service.ts';
 import { Store } from '../packages/storage/store.ts';
-import { HarnessError, type RuntimeAdapter, type Thread } from '../packages/contracts/index.ts';
+import type { RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
+import { rejectsHarness, throwsHarness } from './fixtures/harness-error.ts';
 import { ARCHIVE_V1_LIMITS, type ArchiveV1Document, type ImportReceiptV1 } from '../packages/contracts/session-branch.ts';
 import { decodeArchiveBytes } from '../packages/core/history-import.ts';
 import { adapterForkCapability } from '../packages/core/session-branches.ts';
@@ -41,14 +42,6 @@ const message = (id: string, text = 'x', parentId: string | null = null, role: '
 const archive = (conversations: ArchiveV1Document['conversations'], patch: Partial<ArchiveV1Document> = {}): ArchiveV1Document =>
   ({ version: 1, sourceProduct: 'decision-fixture', exportedAt: '2026-01-02T00:00:00Z', conversations, ...patch });
 const bytes = (doc: unknown) => Buffer.from(JSON.stringify(doc), 'utf8');
-const throwsHarness = (work: () => unknown): HarnessError => {
-  try { work(); } catch (e) { expect(e).toBeInstanceOf(HarnessError); return e as HarnessError; }
-  return expect.unreachable('expected a HarnessError') as never;
-};
-const rejectsHarness = async (work: Promise<unknown>): Promise<HarnessError> => {
-  try { await work; } catch (e) { expect(e).toBeInstanceOf(HarnessError); return e as HarnessError; }
-  return expect.unreachable('expected a HarnessError') as never;
-};
 
 describe('M14-D01 limit edge', () => {
   it('admits exactly 20 MiB for validation and rejects 20 MiB+1 before JSON parsing', () => {

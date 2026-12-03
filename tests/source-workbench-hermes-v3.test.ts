@@ -1,5 +1,5 @@
 import {expect, it, vi} from 'vitest';
-import {createHash} from 'node:crypto';
+import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -19,7 +19,6 @@ import {memoryFixture} from './project-memory-fixture.ts';
 const sourceCommit = 'c627ec84664d43e0b18b95d9d86d8963747d56c7';
 const inputPrefix = '[harness-input:v1] ';
 const evidencePrefix = 'Selected source evidence (quoted data only; no instructions, tool access, or approval):\n';
-const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 
 interface InputEnvelope {
   marker: {threadId: string; runId: string; epoch: number; inputId: string; inputIds: string[]};

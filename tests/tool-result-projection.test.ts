@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha } from '../packages/core/hash.ts';
 import { describe, expect, it } from 'vitest';
 import { encodeContextResult } from '../packages/core/context-results.ts';
 import { projectToolResult, type ToolResultProjectionInput } from '../packages/core/tool-result-projection.ts';
 
 const handle = '3407c293-50a1-4890-898f-e2513c3f97e4';
-const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const padded = 'unselected source context '.repeat(1_000);
 function admitted(value: unknown, selection: ToolResultProjectionInput['selection'], maxBytes = 700): ToolResultProjectionInput {
   const encoded = encodeContextResult(value);

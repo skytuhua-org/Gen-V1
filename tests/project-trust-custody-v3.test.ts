@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as digest } from '../packages/core/hash.ts';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +10,6 @@ import {
 const roots: string[] = [];
 const approvedFiles = [{ path: 'tool.txt', kind: 'executable' as const }];
 const scope = { read: true, write: false, network: 'none' as const };
-const digest = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));

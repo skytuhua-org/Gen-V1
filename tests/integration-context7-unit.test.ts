@@ -1,5 +1,5 @@
 import {afterEach,describe,expect,it} from 'vitest';
-import {createHash} from 'node:crypto';
+import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {link,mkdtemp,rm,utimes,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -12,7 +12,6 @@ const roots:string[]=[];
 afterEach(async()=>{for(const root of roots.splice(0))await rm(root,{recursive:true,force:true});});
 const dir=async()=>{const root=await mkdtemp(join(tmpdir(),'harness-context7-unit-'));roots.push(root);return root;};
 const file=async(root:string,name:string,body='bytes')=>{const path=join(root,name);await writeFile(path,body);return path;};
-const sha=(value:string)=>createHash('sha256').update(value).digest('hex');
 
 describe('inlineJson',()=>{
  it('copies plain JSON values deeply',()=>{

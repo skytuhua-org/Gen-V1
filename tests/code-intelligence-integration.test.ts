@@ -3,7 +3,8 @@ import { mkdtemp, realpath, rm, writeFile, readFile, mkdir, lstat, symlink } fro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex as sha } from '../packages/core/hash.ts';
 import Fastify from 'fastify';
 import { Store } from '../packages/storage/store.ts';
 import { Service } from '../packages/core/service.ts';
@@ -11,7 +12,6 @@ import type { Operation, RuntimeAdapter } from '../packages/contracts/index.ts';
 import { registerCodeIntelligenceRoutes } from '../apps/server/code-intelligence-routes.ts';
 import type { LanguageServerAdapter, LspDiagnostic, LspDocument } from '../packages/core/code-intelligence.ts';
 
-const sha=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex');
 const runtime:RuntimeAdapter={configure:()=>{},models:vi.fn(async()=>[]),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(async()=>[]),dispose:vi.fn(async()=>{})};
 class FakeAdapter implements LanguageServerAdapter{
  readonly serverIdentity='integration-fake';encoding:'UTF8'|'UTF16'|'UTF32'='UTF16';diagnostics:LspDiagnostic[]=[];locations:{uri:string;range:{start:{line:number;character:number};end:{line:number;character:number}}}[]=[];

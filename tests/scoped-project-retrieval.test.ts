@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as hash } from '../packages/core/hash.ts';
 import { describe, expect, it } from 'vitest';
 import type { ToolResultHandleV1 } from '../packages/contracts/request-context.ts';
 import { buildInstructionManifest, type HostAdmittedInstruction } from '../packages/core/instruction-manifest.ts';
 import { reuseReadResult, type AdmittedRead } from '../packages/core/read-batch-policy.ts';
 import { buildRepoMap, rankRepoMap, readRepoMapSnippet } from '../packages/workspace/repo-map.ts';
 
-const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 
 describe('host-held project instruction projection', () => {
   const files: HostAdmittedInstruction[] = [
