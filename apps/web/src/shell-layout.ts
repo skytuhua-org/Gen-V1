@@ -3,8 +3,8 @@ import { storageKeys, readJson, writeJson } from './local-store';
 import { throttleLatest } from './coalesced-updates';
 import type { WorkspaceTab } from './workspace-context';
 
-export interface ShellLayout { sidebarCollapsed: boolean; sidebarWidth: number; rightPanelOpen: boolean; rightPanelWidth: number; rightPanelMaximized: boolean; activeTab: WorkspaceTab; openTabs: WorkspaceTab[]; pinnedTabs: WorkspaceTab[]; activeArtifactId: string | null; folded: Record<string, boolean> }
-const defaults: ShellLayout = { sidebarCollapsed: false, sidebarWidth: 218, rightPanelOpen: false, rightPanelWidth: 500, rightPanelMaximized: false, activeTab: 'artifact', openTabs: ['artifact'], pinnedTabs: ['artifact'], activeArtifactId: null, folded: {} };
+export interface ShellLayout { sidebarCollapsed: boolean; sidebarWidth: number; rightPanelOpen: boolean; rightPanelWidth: number; activeTab: WorkspaceTab; openTabs: WorkspaceTab[]; pinnedTabs: WorkspaceTab[]; activeArtifactId: string | null; folded: Record<string, boolean> }
+const defaults: ShellLayout = { sidebarCollapsed: false, sidebarWidth: 218, rightPanelOpen: false, rightPanelWidth: 500, activeTab: 'artifact', openTabs: ['artifact'], pinnedTabs: ['artifact'], activeArtifactId: null, folded: {} };
 export const WORKSPACE_TABS: WorkspaceTab[] = ['artifact', 'plan', 'files', 'diff', 'notes', 'output', 'usage', 'terminal', 'pull-request', 'linked-pull-requests'];
 export function orderWorkspaceTabs(openTabs: WorkspaceTab[], pinnedTabs: WorkspaceTab[]): WorkspaceTab[] {
   const open = [...new Set(openTabs.filter(tab => WORKSPACE_TABS.includes(tab)))];
@@ -30,7 +30,7 @@ export function readShellLayout(): ShellLayout {
     const pinnedTabs = [...new Set(storedPinned.filter(tab => openTabs.includes(tab)))];
     return { ...defaults, sidebarCollapsed: value.sidebarCollapsed === true, sidebarWidth: typeof value.sidebarWidth === 'number' && Number.isFinite(value.sidebarWidth) ? Math.max(196, Math.min(380, value.sidebarWidth)) : defaults.sidebarWidth,
       rightPanelOpen: value.rightPanelOpen === true, rightPanelWidth: typeof value.rightPanelWidth === 'number' && Number.isFinite(value.rightPanelWidth) ? Math.max(280, Math.min(720, value.rightPanelWidth)) : defaults.rightPanelWidth,
-      rightPanelMaximized: value.rightPanelMaximized === true, activeTab, openTabs: orderWorkspaceTabs(openTabs, pinnedTabs), pinnedTabs, activeArtifactId: typeof value.activeArtifactId === 'string' ? value.activeArtifactId : null,
+      activeTab, openTabs: orderWorkspaceTabs(openTabs, pinnedTabs), pinnedTabs, activeArtifactId: typeof value.activeArtifactId === 'string' ? value.activeArtifactId : null,
       folded: value.folded && typeof value.folded === 'object' ? Object.fromEntries(Object.entries(value.folded).filter(([key, state]) => key.length < 220 && typeof state === 'boolean')) : {} };
   } catch { return defaults; }
 }

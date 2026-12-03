@@ -17,7 +17,6 @@
 .floating-rail[data-plan-open=true][data-usage-open=true]>.floating-rail-plan[data-collapsed=true] {flex:0 0 36px;}
 @media(min-width:701px){.floating-rail-usage{margin-top:auto;}}
 .shell-workarea .workspace-right {max-width:calc(100vw - 24px);}
-.shell-workarea .workspace-right.workspace-right-maximized {right:12px;}
 .right-panel-overlay .shell-workarea .workspace-right {right:0;}
 .shell-workarea .artifact.artifact-in-workspace {right:13px;max-width:calc(100vw - 26px);}
 .shell-workarea .composer-dock {padding-bottom:max(12px,calc(env(safe-area-inset-bottom) + 10px));}
@@ -59,7 +58,6 @@
  .floating-rail[data-plan-open=true][data-usage-open=true]>.floating-rail-plan[data-collapsed=true] {flex-basis:36px;}
  .floating-rail-slot .floating-window:not([data-floating=true]) {left:0!important;width:100%!important;max-width:none!important;}
  .shell-workarea .workspace-right {max-width:calc(100vw - 16px);bottom:var(--task-rail-height);}
- .shell-workarea .workspace-right.workspace-right-maximized {bottom:calc(var(--task-rail-height) + 6px);}
  .shell-workarea .artifact.artifact-in-workspace {bottom:calc(var(--task-rail-height) + 10px);}
 }
 @media(prefers-reduced-motion:reduce) {.floating-rail {transition:none;}}
@@ -143,7 +141,6 @@
 .workspace-right[role=region]:focus { outline:none; }
 .workspace-right>.panel-resizer { position:absolute; top:0; bottom:0; left:-4px; margin:0; width:9px; }
 .right-panel-overlay .workspace-right { position:fixed; top:0; right:0; bottom:0; box-shadow:var(--elevation); }
-.workspace-right.workspace-right-maximized { position:fixed; right:12px; top:12px; bottom:12px; border:1px solid var(--border); border-radius:12px; box-shadow:var(--elevation); overflow:hidden; }
 .workspace-right-header { height:53px; flex:0 0 53px; display:flex; align-items:center; padding:0 9px; gap:2px; }
 .workspace-right-header>.ui-action-trigger { border:1px solid transparent; background:transparent; }
 .workspace-right-header>.ui-action-trigger:hover:not(:disabled) { background:var(--hover); }
@@ -252,7 +249,7 @@
 .workspace-right[data-state="closed"] { pointer-events:none; animation:panel-exit var(--ui-motion-panel-exit) var(--ui-ease-move) both; }
 @media (prefers-reduced-motion: reduce) { .workspace-right[data-state="closed"] { animation-duration:var(--ui-motion-press); } }
 @media(hover:none) { .sidebar-thread-menu-button { opacity:1; } }
-@media(max-width:700px) { .app-shell .sidebar { width:min(280px,calc(100vw - 40px)); flex-basis:auto; } .app-shell[data-sidebar-collapsed=true] .sidebar { width:min(280px,calc(100vw - 40px)); padding:0 12px; visibility:visible; } .desktop-sidebar-toggle { display:none; } .header-thread-status { display:none; } .app-shell .sidebar-close { display:flex; } .workspace-header { padding:0 14px; } .workspace-right { position:fixed; right:0; top:0; bottom:0; box-shadow:var(--elevation); } .workspace-right-header [role=tab] { padding-left:6px; padding-right:6px; } .workspace-right>.panel-resizer { display:none; } .workspace-right.workspace-right-maximized { top:6px; right:6px; bottom:6px; } .artifact.artifact-in-workspace { right:10px; top:108px; bottom:10px; width:calc(var(--right-panel-width) - 20px); } }
+@media(max-width:700px) { .app-shell .sidebar { width:min(280px,calc(100vw - 40px)); flex-basis:auto; } .app-shell[data-sidebar-collapsed=true] .sidebar { width:min(280px,calc(100vw - 40px)); padding:0 12px; visibility:visible; } .desktop-sidebar-toggle { display:none; } .header-thread-status { display:none; } .app-shell .sidebar-close { display:flex; } .workspace-header { padding:0 14px; } .workspace-right { position:fixed; right:0; top:0; bottom:0; box-shadow:var(--elevation); } .workspace-right-header [role=tab] { padding-left:6px; padding-right:6px; } .workspace-right>.panel-resizer { display:none; } .artifact.artifact-in-workspace { right:10px; top:108px; bottom:10px; width:calc(var(--right-panel-width) - 20px); } }
 @media(prefers-reduced-motion:reduce) { .workspace-right { animation:none; } }
 
 /* Shell motion follows a user opening a surface, not ordinary snapshots. */
