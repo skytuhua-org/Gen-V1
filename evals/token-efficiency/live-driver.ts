@@ -192,7 +192,8 @@ function evidenceFor(task: TaskCase, snapshot: Snapshot, threadId: string): Row[
     }
   }
   const assistantText = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'assistant').at(-1)?.content;
-  return { captures, ...(assistantText ? { assistantText } : {}) };
+  // Keep row evidence bounded even if the model emits an oversized final message.
+  return { captures, ...(assistantText ? { assistantText: assistantText.slice(0, 4000) } : {}) };
 }
 
 async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row, 'usage' | 'usageCoverage'>> {
