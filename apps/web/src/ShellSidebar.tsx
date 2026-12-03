@@ -588,9 +588,9 @@ export function ShellSidebar({
                 return;
               }
               if (event.key !== 'Escape') return;
-              // Keep the keyup from reaching other Escape handlers (mobile sidebar close).
               event.stopPropagation();
               if (search) setSearch('');
+              else if (mobile) close();
               else event.currentTarget.blur();
             }}
           />
