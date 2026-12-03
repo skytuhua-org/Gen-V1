@@ -12,7 +12,6 @@ import {WorkspaceSurfaceBody, type ReviewRequest} from './WorkspaceSurfaceBody';
 import {ApiError, command} from './api';
 import type {workspacePanelBounds} from './panel-geometry';
 import {clamp} from '../../../packages/ui-shell/format-utils';
-export {UsageSummary,snapshotDiffs} from './WorkspacePanelBodies';
 
 export function ResizeHandle({ label, value, minimum, maximum, change, side }: { label: string; value: number; minimum: number; maximum: number; change: (width: number) => void; side: 'left' | 'right' }) {
   const cleanup = useRef<() => void>(() => {}), activePointer = useRef<number | null>(null);

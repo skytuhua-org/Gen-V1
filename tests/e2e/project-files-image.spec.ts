@@ -114,6 +114,10 @@ test("raster file shows image preview with natural-size meta and zoom toggle", a
 	await expect(page.locator(".files-image-meta")).toContainText(
 		`2 × 2 px · ${PNG.length} B`,
 	);
+	await expect(page.locator(".files-image-size")).toHaveAttribute(
+		"title",
+		`${PNG.length} bytes`,
+	);
 	await expect(toggle(page).getByRole("button", { name: "Fit" })).toHaveAttribute(
 		"aria-pressed",
 		"true",
