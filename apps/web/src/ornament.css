@@ -20,15 +20,13 @@
   :root:not(:has(.app-shell[data-contrast=high])) :is(.split-pane-header,.split-workspace-tools) { background-color:transparent; }
   :root:not(:has(.app-shell[data-contrast=high])) :is(.workspace-switcher,.workspace-header,.workspace-plugin-notice,.split-pane-header,.split-workspace-tools,.workspace-right-header,.workspace-panel-content>.panel-toolbar,.canvas-panel-header,.artifact-header,.settings-page-heading,.settings-dialog>.ui-modal-header) { border-bottom-color:transparent; }
   :root:not(:has(.app-shell[data-contrast=high])) .sidebar :is(.thread-group-settled,.sidebar-footer,.plugin-navigation) { border-top-color:transparent; }
-  :root:not(:has(.app-shell[data-contrast=high])) :is(.app-shell .composer:not(.dragging),.app-shell .canvas-panel,.app-shell .artifact,.app-shell .decision,.app-shell .agents-grid-slot>.agents-agent,.ui-popover.ui-popover) {
+  :root:not(:has(.app-shell[data-contrast=high])) :is(.app-shell .composer:not(.dragging):not(:focus-within),.app-shell .canvas-panel,.app-shell .artifact,.app-shell .decision,.app-shell .agents-grid-slot>.agents-agent,.ui-popover.ui-popover) {
     box-shadow:var(--ornament-elevation);
     background-color:var(--surface);
   }
   :root:not(:has(.app-shell[data-contrast=high])) :is(.app-shell .artifact,.app-shell .canvas-panel,.app-shell .decision,.app-shell .agents-grid-slot>.agents-agent) { border-color:transparent; }
   :root:not(:has(.app-shell[data-contrast=high])) .canvas-panel:focus-within { border-color:var(--ui-focus-ring,#808080); }
-  :root:not(:has(.app-shell[data-contrast=high])) :is(.canvas-panel,.workspace-right) .artifact { background:transparent; box-shadow:none; }
-  :root:not(:has(.app-shell[data-contrast=high])) .app-shell .composer:focus-within { box-shadow:none; }
-  :root:not(:has(.app-shell[data-contrast=high])) .ui-modal.settings-dialog { background-color:var(--canvas); box-shadow:var(--ornament-elevation); }
+  :root:not(:has(.app-shell[data-contrast=high])) :is(.canvas-panel,.workspace-right) .artifact { background:transparent; box-shadow:none; }  :root:not(:has(.app-shell[data-contrast=high])) .ui-modal.settings-dialog { background-color:var(--canvas); box-shadow:var(--ornament-elevation); }
   :root:not(:has(.app-shell[data-contrast=high])) .settings-navigation { background-color:var(--sidebar); }
   :root:not(:has(.app-shell[data-contrast=high])) .sidebar .brand-mark {
     width:24px;
