@@ -233,6 +233,8 @@ export interface InstalledVerifierIntegrationContext{
  directory:string;           // owned disposable data profile (HARNESS_DESKTOP_TEST_DATA_DIR)
  origin:string;              // owned loopback host origin
  iteration:number;
+ pid:number|null;             // exact owned installed process identity used for this launch
+ executable:string;           // exact installed executable path used for this launch
  provenance:InstalledVerifierProvenance;
  buildReference:string;      // caller's authenticated build/run evidence, checked for consistency only
  controlAddon:{packageRelativePath:string;sha256:string}|null;
@@ -265,8 +267,8 @@ export async function resolveInstalledVerifierProvenance(input:{setupSha256:stri
  * resolves receipt merge. Caller supplies only already-verified values; the
  * callback's errors propagate so the launch fails closed while lifecycle
  * cleanup stays with this verifier. */
-export async function invokeInstalledVerifierIntegration(input:{offer:InstalledVerifierIntegrationOffer;page:Page;directory:string;origin:string;iteration:number;receipt:Record<string,unknown>}){
- const context:InstalledVerifierIntegrationContext={page:input.page,directory:input.directory,origin:input.origin,iteration:input.iteration,provenance:input.offer.provenance,buildReference:input.offer.buildReference,controlAddon:input.offer.controlAddon};
+export async function invokeInstalledVerifierIntegration(input:{offer:InstalledVerifierIntegrationOffer;page:Page;directory:string;origin:string;iteration:number;pid:number|null;executable:string;receipt:Record<string,unknown>}){
+ const context:InstalledVerifierIntegrationContext={page:input.page,directory:input.directory,origin:input.origin,iteration:input.iteration,pid:input.pid,executable:input.executable,provenance:input.offer.provenance,buildReference:input.offer.buildReference,controlAddon:input.offer.controlAddon};
  const value=await input.offer.callback(context);
  ((input.receipt.integrations??=[]) as unknown[]).push({iteration:input.iteration,kind:'installed-verifier-integration',receipt:value});
 }
@@ -543,7 +545,7 @@ async function launchInstalled(executable:string,directory:string,iteration:numb
   }else if(!memory&&!integration)await expect(message).toHaveValue('Keep this installed-app draft.');
   if(memory){if(!child.pid)throw Error('The owned installed process has no PID.');await (await import('./installed-memory-retention.ts')).verifyInstalledMemoryUI(page,memory.seed,iteration,memory.observations,{pid:child.pid,executable,isAlive:()=>child.exitCode===null&&child.signalCode===null},memory.mode);}
   expect((await fetch(origin+'/health',{signal:AbortSignal.timeout(1000)})).ok).toBe(true);
-  if(integration)await invokeInstalledVerifierIntegration({offer:integration,page,directory,origin,iteration,receipt});
+  if(integration)await invokeInstalledVerifierIntegration({offer:integration,page,directory,origin,iteration,pid:child.pid??null,executable,receipt});
   await closeInstalledApplication(page,child);assertInstalledCleanExit(child);
   await expect.poll(async()=>{try{return (await fetch(origin+'/health',{signal:AbortSignal.timeout(1000)})).ok;}catch{return false;}},{timeout:INSTALLED_UI_ACTION_TIMEOUT_MS}).toBe(false);
   if(memory)memory.observations.push(await (await import('./installed-memory-retention.ts')).observeInstalledMemoryStorage(memory.seed,iteration,memory.mode));

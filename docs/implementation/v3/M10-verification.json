@@ -2970,9 +2970,14 @@
           "evidence": "t05-r10-focus-final-host.log and t05-r10-focus-final-direct.log cover loading, empty, unavailable, denied/stale error recovery, cancellation, offline retry, success/error transitions, refresh, reorder, and removal focus fallback; installed OS/native receipts remain separately NOT_RUN"
         },
         {
-          "id": "installed OS IME and native human-delivery receipts",
+          "id": "installed OS IME receipt",
+          "status": "PASS",
+          "evidence": "M10-installed-os-ime-human-evidence-eed198db.json: exact owned installed Windows app, Microsoft Japanese IME ja-JP, romaji sakura composed to さくら; composition Enter issued zero human response commands and post-composition Enter submitted once; restart persistence PASS."
+        },
+        {
+          "id": "native human-delivery receipts",
           "status": "NOT_RUN",
-          "evidence": "requires separate installed/native environment proof"
+          "evidence": "requires separate native delivery proof; the installed UI/IME receipt does not prove production native accepted/handled delivery or restart custody."
         }
       ],
       "commands": [
@@ -3361,7 +3366,8 @@
         "logs/m10-current/t05-r10-focus-final-public.times",
         "logs/m10-current/t05-r10-focus-final-evidence-validation.log",
         "logs/m10-current/t05-r10-focus-final-lint.log",
-        "logs/m10-current/t05-r10-focus-final-build.log"
+        "logs/m10-current/t05-r10-focus-final-build.log",
+        "docs/implementation/v3/M10-installed-os-ime-human-evidence-eed198db.json"
       ]
     },
     {
