@@ -6,6 +6,8 @@ import {Service} from '../../packages/core/service.ts';
 import {createRuntime} from '../../packages/runtime/index.ts';
 import {accountResolver} from '../../packages/core/accounts.ts';
 import {buildServer,buildWidgetServer,type MountRegistry} from './server.ts';
+import {DevicePairingHost,buildRemoteReadSyncServer} from './device-pairing.ts';
+import {ReadSyncHost} from '../../packages/core/read-sync.ts';
 import {acquireProfileLease,type ProfileLease} from './profile-lease.ts';
 import {createProtectedHermesService,type EffectServiceOptions} from './effect-service.ts';
 import {WorkspaceRepository} from '../../packages/core/workspace-layout.ts';
@@ -16,10 +18,14 @@ import {createHash,randomUUID} from 'node:crypto';
 import {lstat,readFile} from 'node:fs/promises';
 import {loadInstalledPlugins,type PluginRegistry} from '../../packages/plugins/host.ts';
 import {checkInstalledCompatibility} from '../../packages/plugins/installation.ts';
-import {IsolatedExtensionHost,createSpawnWorkerLauncher} from '../../packages/plugins/isolated-host.ts';
+import {IsolatedExtensionHost,createBackendWorkerLauncher,createSpawnWorkerLauncher,type WorkerLauncher} from '../../packages/plugins/isolated-host.ts';
+import {createAppContainerWorkerLauncher} from '../../packages/plugins/appcontainer-worker-launcher.ts';
+import {composeWindowsAppContainerHost,type WindowsAppContainerHostComposition} from '../../packages/core/windows-appcontainer-host-config.ts';
+import {WINDOWS_APPCONTAINER_BACKEND_ID} from '../../packages/core/windows-appcontainer-backend.ts';
 import {admitIsolatedPackage} from '../../packages/plugins/lifecycle.ts';
 import {readPluginIndex} from '../../packages/plugins/installation.ts';
 import type {ExecutionBackend} from '../../packages/core/execution-policy.ts';
+import {loadProvenWindowsContainerBackend} from '../../packages/workspace/managed-child.ts';
 import {createPersonalSkillCatalog} from '../../packages/skill-catalog/adapters.ts';
 import {configureHostCapabilityFlags,readCapabilityFlagOverrides,capabilityEnabled,type CapabilityFlagKey} from '../../packages/core/capability-flags.ts';
 import {createSidecarControlDriver,type ControlSidecarChannel} from '../../packages/core/control-sidecar-driver.ts';
@@ -27,7 +33,7 @@ import {controlDriverManifestV1Schema,type ControlDriverRegistrationV1} from '..
 import {HarnessError} from '../../packages/contracts/index.ts';
 import {z} from 'zod';
 
-export interface HostOptions {dataDir:string;port:number;widgetPort:number;dev:boolean;pluginDir?:string;launchToken?:string;capabilityFlags?:Readonly<Partial<Record<CapabilityFlagKey,boolean>>>;toolEffectFlags?:EffectServiceOptions['toolEffectFlags'];approvedBackendId?:string;isolationBackends?:readonly ExecutionBackend[];controlChannel?:ControlSidecarChannel}
+export interface HostOptions {dataDir:string;port:number;widgetPort:number;dev:boolean;pluginDir?:string;launchToken?:string;capabilityFlags?:Readonly<Partial<Record<CapabilityFlagKey,boolean>>>;toolEffectFlags?:EffectServiceOptions['toolEffectFlags'];approvedBackendId?:string;isolationBackends?:readonly ExecutionBackend[];appContainerComposition?:WindowsAppContainerHostComposition;controlChannel?:ControlSidecarChannel;remoteTransport?:unknown}
 export interface RunningHost {attentionRead?():Promise<AttentionDelivery>;attentionAction?(type:'open'|'dismiss',eventId:string):Promise<{threadId?:string;dismissed?:boolean}>;origin:string;widgetOrigin:string;pid:number;close():Promise<void>;nativeLayout?:DesktopLayout;stopAll():Promise<{stopped:number;errors?:string[]}>;saveNativeLayout(layout:unknown):Promise<void>;validatePluginSurface?(surface:unknown):Promise<boolean>;pluginCompatibility?(version:string):Promise<{allowed:boolean}>;updateReadiness?():Promise<{idle:boolean}>;prepareUpdateClose?():Promise<{idle:boolean}>;controlAttach?(manifest:unknown):Promise<{registered:boolean}>}
 export interface HostFactories {
  acquireProfile:typeof acquireProfileLease;
@@ -46,10 +52,24 @@ function port(value:unknown,name:string):number {
  if(typeof parsed!=='number'||!Number.isSafeInteger(parsed)||parsed<1||parsed>65535)throw new Error(`${name} must be a port between 1 and 65535.`);
  return parsed;
 }
+function remoteTransportOptions(env:NodeJS.ProcessEnv):Pick<HostOptions,'remoteTransport'> {
+ const values=[env.HARNESS_REMOTE_HOST,env.HARNESS_REMOTE_PORT,env.HARNESS_REMOTE_TLS_CERT,env.HARNESS_REMOTE_TLS_KEY];
+ if(values.every(value=>value===undefined))return {};
+ try {
+  if(!env.HARNESS_REMOTE_HOST?.trim()||!env.HARNESS_REMOTE_PORT||!env.HARNESS_REMOTE_TLS_CERT?.trim()||!env.HARNESS_REMOTE_TLS_KEY?.trim())return {remoteTransport:null};
+  return {remoteTransport:{host:env.HARNESS_REMOTE_HOST.trim(),port:port(env.HARNESS_REMOTE_PORT,'HARNESS_REMOTE_PORT'),tls:{certPath:resolve(env.HARNESS_REMOTE_TLS_CERT),keyPath:resolve(env.HARNESS_REMOTE_TLS_KEY)},clientAuth:true as const}};
+ } catch { return {remoteTransport:null}; }
+}
+
 export function readHostOptions(env:NodeJS.ProcessEnv=process.env):HostOptions {
  if(env.HARNESS_DATA_DIR!==undefined&&!env.HARNESS_DATA_DIR.trim())throw new Error('HARNESS_DATA_DIR must be a nonempty directory.');
  const capabilityFlags=readCapabilityFlagOverrides(env);
- return {dataDir:resolve(env.HARNESS_DATA_DIR??join(env.LOCALAPPDATA??homedir(),'GenerativeHarness')),port:port(env.HARNESS_PORT??4317,'HARNESS_PORT'),widgetPort:port(env.HARNESS_WIDGET_PORT??4318,'HARNESS_WIDGET_PORT'),dev:env.HARNESS_DEV==='1',launchToken:env.HARNESS_DESKTOP_LAUNCH_TOKEN,...(Object.keys(capabilityFlags).length?{capabilityFlags}:{})};
+ // M02 authority is host-operator configuration, never a renderer preference.
+ // The same finite env keys that expose the host capability snapshot activate
+ // the protected effect service; without them remote input fails closed.
+ const toolEffectFlags:Partial<Record<'audit.effectsV1'|'security.authorityV1',boolean>>={};
+ for(const key of ['audit.effectsV1','security.authorityV1'] as const)if(capabilityFlags[key]!==undefined)toolEffectFlags[key]=capabilityFlags[key];
+ return {dataDir:resolve(env.HARNESS_DATA_DIR??join(env.LOCALAPPDATA??homedir(),'GenerativeHarness')),port:port(env.HARNESS_PORT??4317,'HARNESS_PORT'),widgetPort:port(env.HARNESS_WIDGET_PORT??4318,'HARNESS_WIDGET_PORT'),dev:env.HARNESS_DEV==='1',launchToken:env.HARNESS_DESKTOP_LAUNCH_TOKEN,...(Object.keys(capabilityFlags).length?{capabilityFlags}:{}),...(Object.keys(toolEffectFlags).length?{toolEffectFlags}:{}),...remoteTransportOptions(env),...appContainerHostOptions(env)};
 }
 
 const controlDriverPackageTrustSchema=z.strictObject({
@@ -103,17 +123,19 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
  if(hostPort===widgetPort)throw new Error('The host and widget ports must be different.');
  if(!options.dataDir.trim())throw new Error('The harness data directory must be nonempty.');
  const make:HostFactories={acquireProfile:acquireProfileLease,createStore:dataDir=>new Store(dataDir),createRuntime,createService:createProtectedHermesService,buildServer,buildWidgetServer,loadPlugins:loadInstalledPlugins,createSkillCatalog:createPersonalSkillCatalog,...overrides};
- let plugins:PluginRegistry|undefined,pluginLoadFailed=false,isolated:IsolatedExtensionHost|undefined;
+ let plugins:PluginRegistry|undefined,pluginLoadFailed=false,isolated:IsolatedExtensionHost|undefined,remoteApp:Awaited<ReturnType<typeof buildRemoteReadSyncServer>>|undefined;
  let profile:ProfileLease|undefined,store:Store|undefined,runtime:ReturnType<typeof createRuntime>|undefined,service:Service|undefined,app:Awaited<ReturnType<typeof buildServer>>|undefined,widgets:Awaited<ReturnType<typeof buildWidgetServer>>|undefined,closing:Promise<void>|undefined,accepting=false;
  let releaseCapabilities:(()=>void)|undefined;
+ const appContainerFence=options.appContainerComposition?.status==='COMPOSED'?options.appContainerComposition.fence:undefined;
  const close=()=>closing??= (async()=>{
   accepting=false;
   // Begin revoking task authority immediately, independently of HTTP/SSE close.
   const results=await Promise.allSettled([
    Promise.resolve().then(()=>app?.close()),
    Promise.resolve().then(()=>widgets?.close()),
+   Promise.resolve().then(()=>remoteApp?.close()),
    Promise.resolve().then(()=>service?service.dispose():runtime?.dispose()),
-   Promise.resolve().then(()=>isolated?.close()),
+   Promise.resolve().then(()=>{appContainerFence?.stop();return isolated?.close();}),
    Promise.resolve().then(()=>plugins?.close()),
   ]);
   const failures:unknown[]=results.filter((result):result is PromiseRejectedResult=>result.status==='rejected').map(result=>result.reason);
@@ -124,7 +146,12 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
  try {
   profile=make.acquireProfile(resolve(options.dataDir));
   releaseCapabilities=configureHostCapabilityFlags(options.capabilityFlags);
-  store=make.createStore(profile.dataDir);runtime=make.createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)});service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags});
+  store=make.createStore(profile.dataDir);runtime=make.createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)});
+  // The committed M03 proof artifact is the source-lock approval input. It is
+  // accepted only when its backend/proof source blobs and live daemon/image/CLI
+  // custody still match exactly; otherwise no backend is synthesized.
+  const {configuredBackends,approvedBackendId}=await selectIsolationBackends(options,()=>capabilityEnabled('plugins.isolatedV1')?loadProvenWindowsContainerBackend({}):Promise.resolve(null));
+  service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,approvedBackendId:options.approvedBackendId??null,backends:options.isolationBackends??[]});
   const pluginRoot=resolve(options.pluginDir??process.env.HARNESS_PLUGIN_DIR??join(process.env.LOCALAPPDATA??homedir(),'GenV1','plugins'));
   const version=JSON.parse(await readFile(fileURLToPath(new URL('../../package.json',import.meta.url)),'utf8')).version as string;
   try{plugins=await make.loadPlugins(pluginRoot,version);}catch{pluginLoadFailed=true;}
@@ -135,15 +162,21 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   // recorded hold is what the catalog reports.
   isolated=new IsolatedExtensionHost({
    enabled:()=>capabilityEnabled('plugins.isolatedV1'),
-   approvedBackendId:()=>options.approvedBackendId,
-   backends:()=>options.isolationBackends??[],
+   approvedBackendId:()=>approvedBackendId,
+   backends:()=>configuredBackends,
    launcher:createSpawnWorkerLauncher({entryPath:fileURLToPath(new URL('../../packages/plugins/worker-entry.ts',import.meta.url)),genVersion:version}),
-   // DEP-M13-BACKEND-01: no approved backend-bound worker launcher exists on
-   // this host, so production wiring holds activation closed
-   // (HOLD_BACKEND_LAUNCH_BINDING) before anything starts — the
-   // development/test direct-spawn transport above is never reachable here.
-   productionLauncher:()=>undefined,
+   // Production activation uses only a backend-bound confined transport:
+   // the operator-composed windows-appcontainer-v1 instance with its approved
+   // worker binding, else the proven Docker lane. Any other backend holds
+   // (HOLD_BACKEND_LAUNCH_BINDING); the direct-spawn launcher above is never reached.
+ ...(appContainerFence?{currentness:appContainerFence}:{}),
+   // windows-appcontainer-v1 only ever uses its approval-bound launcher; there
+   // is no fallback to the generic backend launcher, direct spawn or Docker.
+   productionLauncher:backend=>backend.backendId===WINDOWS_APPCONTAINER_BACKEND_ID?boundAppContainerWorkerLauncher(options.appContainerComposition,backend,version):createBackendWorkerLauncher({backend,entryPath:fileURLToPath(new URL('../../dist/plugin-worker/worker-entry.mjs',import.meta.url)),genVersion:version}),
   });
+  // Live revocation: the backend terminates every owned launch on lapse; the
+  // isolated lane also revokes its leases. No fallback backend is selected.
+  if(appContainerFence&&options.appContainerComposition?.status==='COMPOSED'){const lane=isolated,backend=options.appContainerComposition.backend;appContainerFence.onLapse(()=>{void reportAppContainerRevocation(lane,backend);});appContainerFence.start();}
   if(capabilityEnabled('plugins.isolatedV1')){
    for(const record of await readPluginIndex(pluginRoot).catch(()=>[])){
     try{const admitted=await admitIsolatedPackage(join(pluginRoot,record.id,record.version),record.digest);if(admitted)isolated.register(admitted.manifest,{packageDir:admitted.verified.directory,dataDir:join(pluginRoot,'data',record.id)});}catch{/* an ineligible or invalid declaration stays trusted-only */}
@@ -158,6 +191,21 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   widgets.addHook('onRequest',async(_request,reply)=>{if(!accepting)return reply.code(503).send({error:'The local harness is starting. Try again shortly.'});});
   await app.listen({host:'127.0.0.1',port:hostPort});
   await widgets.listen({host:'127.0.0.1',port:widgetPort});
+  if(options.remoteTransport!==undefined&&capabilityEnabled('remote.readSyncV1')){
+   try {
+    const remoteCommands={command:(command:import('../../packages/contracts/index.ts').HostCommand)=>service!.command(command),durableInputAvailable:()=>service!.remoteDurableInputAvailable(),exactOperationApprovalAvailable:()=>service!.remoteExactOperationApprovalAvailable()};
+    const pairingHost=new DevicePairingHost(store!,{submitInputAvailable:()=>service!.remoteDurableInputAvailable()&&service!.remoteExactOperationApprovalAvailable()});
+    const remote=await buildRemoteReadSyncServer(pairingHost,new ReadSyncHost(store!,{},remoteCommands),options.remoteTransport);
+    remote.addHook('onRequest',async(_request,reply)=>{if(!accepting)return reply.code(503).send({error:'The remote harness is starting. Try again shortly.'});});
+    const config=options.remoteTransport as {host:string;port:number};
+    await remote.listen({host:config.host,port:config.port});
+    remoteApp=remote;
+   } catch(error) {
+    // Remote access is an explicitly optional surface. A bad endpoint never
+    // falls back to another listener and never prevents the loopback host.
+    console.warn('Remote access disabled:',error instanceof HarnessError?error.code:error instanceof Error?error.message:String(error));
+   }
+  }
   const hostAddress=app.server.address(),widgetAddress=widgets.server.address();
   if(!hostAddress||typeof hostAddress==='string'||!widgetAddress||typeof widgetAddress==='string')throw new Error('The local harness did not establish its loopback listeners.');
   await service.recover();
@@ -188,4 +236,50 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
    },
   };
  }catch(error){await close().catch(()=>{});throw error;}
+}
+
+/** Extension-lane backend selection. Once an operator selects
+ * windows-appcontainer-v1 (any composition other than NOT_CONFIGURED), that
+ * choice is final for this host: a held composition (approval missing,
+ * revoked, expired, stale proof or mismatch, including after a restart) selects
+ * no backend at all. The proven Docker lane is consulted only when no
+ * AppContainer configuration was supplied, so an approval failure can never
+ * fall back to Docker or to an unconfined launcher. */
+export async function selectIsolationBackends(options:Pick<HostOptions,'approvedBackendId'|'isolationBackends'|'appContainerComposition'>,loadProvenDocker:()=>Promise<{backend:ExecutionBackend}|null>):Promise<{configuredBackends:ExecutionBackend[];approvedBackendId:string|null}>{
+ const configuredBackends=[...(options.isolationBackends??[])];
+ if(options.appContainerComposition)return{configuredBackends,approvedBackendId:options.approvedBackendId??null};
+ const proven=await loadProvenDocker();
+ if(proven&&!configuredBackends.some(backend=>backend.backendId===proven.backend.backendId))configuredBackends.push(proven.backend);
+ return{configuredBackends,approvedBackendId:options.approvedBackendId??proven?.backend.backendId??null};
+}
+
+/** On approval lapse: revoke every isolated lease, then record the shared
+ * backend's outcome (CONFIRMED only when every owned launch, including launches
+ * still starting, was terminated and cleaned up) on the isolated lane so the
+ * APPROVAL_LAPSED hold reports unconfirmed cleanup as UNKNOWN. */
+export async function reportAppContainerRevocation(lane:Pick<IsolatedExtensionHost,'revokeAll'|'noteBackendRevocation'>,backend:{revocationOutcome():Promise<'CONFIRMED'|'UNKNOWN'>|null}):Promise<'CONFIRMED'|'UNKNOWN'>{
+ const [leases,launches]=await Promise.all([lane.revokeAll().catch(()=>({stopped:0,unknown:1})),backend.revocationOutcome()?.catch(()=>'UNKNOWN' as const)??Promise.resolve('UNKNOWN' as const)]);
+ const outcome=launches==='CONFIRMED'&&leases.unknown===0?'CONFIRMED':'UNKNOWN';
+ lane.noteBackendRevocation(outcome);
+ if(outcome==='UNKNOWN')console.error('windows-appcontainer-v1 approval lapsed: confined launch cleanup could not be confirmed (UNKNOWN); the backend stays fenced.');
+ return outcome;
+}
+
+/** Explicit operator composition only: a backend exists when
+ * composeWindowsAppContainerHost accepted every operator input; otherwise the
+ * recorded hold is kept and no backend id or backend is supplied. */
+export function appContainerHostOptions(env:NodeJS.ProcessEnv):Pick<HostOptions,'approvedBackendId'|'isolationBackends'|'appContainerComposition'>{
+ const composition=composeWindowsAppContainerHost(env);
+ if(composition.status==='HELD'&&composition.hold==='NOT_CONFIGURED')return {};
+ return composition.status==='COMPOSED'
+  ?{approvedBackendId:composition.approvedBackendId,isolationBackends:[composition.backend],appContainerComposition:composition}
+  :{appContainerComposition:composition};
+}
+
+/** The production isolated-worker launcher exists only for the exact composed
+ * backend instance with an approved worker binding; anything else holds
+ * (HOLD_BACKEND_LAUNCH_BINDING) and never falls back to direct spawn. */
+export function boundAppContainerWorkerLauncher(composition:WindowsAppContainerHostComposition|undefined,backend:ExecutionBackend,genVersion:string):WorkerLauncher|undefined{
+ if(composition?.status!=='COMPOSED'||backend!==composition.backend||!composition.config.worker)return undefined;
+ return createAppContainerWorkerLauncher(composition.backend,composition.config.worker,genVersion);
 }

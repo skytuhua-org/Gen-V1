@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {Folder,Terminal,GitCompare,GitPullRequest,Link,Smartphone,ScrollText,ChartNoAxesCombined} from 'lucide-react';
+import {Folder,Terminal,GitCompare,GitPullRequest,Link,Smartphone,ScrollText,ChartNoAxesCombined,BookOpen,ListTodo} from 'lucide-react';
 import type {DataRecord,RuntimeUsage,Snapshot} from '../../../packages/contracts';
 import {formatLocalClock} from './time-format';
 import type {UiPreferences} from '../../../packages/contracts/preferences';
@@ -29,8 +29,8 @@ export function WorkspaceLauncher({onOpenTool}:{onOpenTool?:(kind:WorkspacePanel
     <button type="button" aria-label="Device" disabled title="Phone and device automation is not connected."><Smartphone size={18} /><span>Device</span><small>{unavailable}</small></button>
     <button type="button" aria-label="Executor output" onClick={() => openTool('output')}><ScrollText size={18} /><span>Executor output</span><small>Recorded operations</small></button>
     <button type="button" aria-label="Usage" onClick={() => openTool('usage')}><ChartNoAxesCombined size={18} /><span>Usage</span><small>Runtime reports</small></button>
-    <button type="button" aria-label="Notes" onClick={() => openTool('notes')}><span>Notes</span><small>Thread memory</small></button>
-    <button type="button" aria-label="Plan" onClick={() => openTool('plan')}><span>Plan</span><small>Task plan</small></button>
+    <button type="button" aria-label="Memory" onClick={() => openTool('notes')}><BookOpen size={18} /><span>Memory</span><small>Thread memory</small></button>
+    <button type="button" aria-label="Plan" onClick={() => openTool('plan')}><ListTodo size={18} /><span>Plan</span><small>Task plan</small></button>
   </section>;
 }
 
@@ -51,13 +51,25 @@ export function snapshotDiffs(snapshot: Snapshot, threadId?: string) {
 export function RecordedDiffPanel({ snapshot, threadId, preferences }: { snapshot: Snapshot; threadId?: string; preferences: UiPreferences }) {
   return <RecordedDiffs diffs={snapshotDiffs(snapshot,threadId)} preferences={preferences}/>;
 }
+export function hideWhitespacePair(before:string,after:string) {
+  const norm=(line:string)=>line.replace(/\s/g,''),left=before.split('\n'),right=after.split('\n');
+  if (left.length*right.length>1_000_000) return {before,after};
+  const n=left.length,m=right.length,dp=Array.from({length:n+1},()=>new Uint32Array(m+1));
+  for (let i=n-1;i>=0;i--) for (let j=m-1;j>=0;j--) dp[i][j]=norm(left[i])===norm(right[j])?dp[i+1][j+1]+1:Math.max(dp[i+1][j],dp[i][j+1]);
+  const changedLeft=new Set<number>(),changedRight=new Set<number>();
+  let i=0,j=0;
+  while (i<n&&j<m) {
+    if (norm(left[i])===norm(right[j])) { i++; j++; }
+    else if (dp[i+1][j]>=dp[i][j+1]) { changedLeft.add(i); i++; }
+    else { changedRight.add(j); j++; }
+  }
+  while (i<n) changedLeft.add(i++);
+  while (j<m) changedRight.add(j++);
+  return {before:left.filter((_,index)=>changedLeft.has(index)).join('\n'),after:right.filter((_,index)=>changedRight.has(index)).join('\n')};
+}
 export function RecordedDiffs({diffs,preferences}:{diffs:ReturnType<typeof snapshotDiffs>;preferences:UiPreferences}) {
-  const pair = (before: string, after: string) => {
-    if (!preferences.hideWhitespace) return { before, after };
-    const left = before.split('\n'), right = after.split('\n'); const changed = Math.max(left.length, right.length);
-    return { before: Array.from({ length: changed }, (_, index) => (left[index] ?? '').replace(/\s/g, '') === (right[index] ?? '').replace(/\s/g, '') ? null : left[index] ?? '').filter(line => line !== null).join('\n'), after: Array.from({ length: changed }, (_, index) => (left[index] ?? '').replace(/\s/g, '') === (right[index] ?? '').replace(/\s/g, '') ? null : right[index] ?? '').filter(line => line !== null).join('\n') };
-  };
-  return <div className={`workspace-diffs diff-colors-${preferences.diffColors}`}>{diffs.length ? <>{diffs.map(diff => { const value = pair(diff.before ?? '', diff.after ?? ''); return <details className="workspace-diff" key={diff.id} open={preferences.diffDefaultExpanded}><summary>{diff.title}</summary><p className="panel-note">{diff.provenance}</p>{diff.unified !== undefined ? <pre className="unified-diff">{diff.unified || 'No changes reported.'}</pre> : <div className={`workspace-diff-pair diff-${preferences.diffLayout}`}><section><h3>Before</h3><pre>{value.before || '(empty)'}</pre></section><section><h3>After</h3><pre>{value.after || '(empty)'}</pre></section></div>}</details>; })}</> : <div className="panel-empty"><strong>No recorded diffs</strong></div>}</div>;
+  const pair = (before: string, after: string) => preferences.hideWhitespace ? hideWhitespacePair(before,after) : { before, after };
+  return <div className={`workspace-diffs diff-colors-${preferences.diffColors}`}>{diffs.length ? <>{diffs.map(diff => { const value = pair(diff.before ?? '', diff.after ?? ''); return <details className="workspace-diff" key={diff.id} open={preferences.diffDefaultExpanded}><summary>{diff.title}</summary><p className="panel-note">{diff.provenance}</p>{diff.unified !== undefined ? <pre className="unified-diff">{diff.unified || 'No changes reported.'}</pre> : <div className={`workspace-diff-pair diff-${preferences.diffLayout}`}><section><h3>Before</h3><pre tabIndex={0}>{value.before || '(empty)'}</pre></section><section><h3>After</h3><pre tabIndex={0}>{value.after || '(empty)'}</pre></section></div>}</details>; })}</> : <div className="panel-empty"><strong>No recorded diffs</strong><p>Diffs the agent records while working in this conversation appear here.</p></div>}</div>;
 }
 export function OutputPanel({ snapshot, threadId, preferences }: { snapshot: Snapshot; threadId?: string; preferences: UiPreferences }) {
   const operations = snapshot.operations.filter(item => item.threadId === threadId), data = snapshot.data.filter(item => item.threadId === threadId && !operations.some(operation => operation.id === item.id) && (typeof record(item.value).stdout === 'string' || typeof record(item.value).stderr === 'string'));

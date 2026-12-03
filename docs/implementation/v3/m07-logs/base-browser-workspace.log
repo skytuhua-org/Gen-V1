@@ -1,0 +1,31 @@
+[bounded evidence extract: raw runner output is not committed; relevant outcomes and failure signatures are preserved]
+[...]
+[bounded evidence extract: raw runner output is not committed; relevant outcomes and failure signatures are preserved]
+[...]
+
+> gen-v1@0.6.5 test:browser <base-checkout>
+> node --import tsx scripts/test-browser.ts "--" "--suite" "workspace"
+
+Browser results: <base-checkout>\test-results\browser\run-1796106194236-7f9c823d-955c-4109-9e86-e1e657046222
+
+[...]
+Running 46 tests using 1 worker
+[...]
+  ok  4 tests\e2e\workspace-components.spec.ts:81:1 › failed native profile restoration restores the prior host layout (852ms)
+[...]
+  ok  7 tests\e2e\workspace-components.spec.ts:175:1 › failed placement write surfaces retry copy and re-enables detach (576ms)
+[...]
+  ok 17 tests\e2e\workspace-ui.spec.ts:622:38 › an accepted send with failed snapshot refresh is never offered for resend (905ms)
+  ok 18 tests\e2e\workspace-ui.spec.ts:622:38 › an accepted retry with failed snapshot refresh is never offered for resend (954ms)
+  ok 19 tests\e2e\workspace-ui.spec.ts:685:1 › an accepted shared main send with failed refresh is not converted into a raw retry (971ms)
+[...]
+  ok 35 tests\e2e\workspace-ui.spec.ts:1041:42 › saved native live project binding survives reload and dock (1.3s)
+  ok 36 tests\e2e\workspace-ui.spec.ts:1070:1 › keyboard and refreshed browser panel geometry updates native bounds while menus still occlude it (1.3s)
+  x  37 tests\e2e\workspace-ui.spec.ts:1195:1 › canvas owner tool callbacks open fixed Files and Diff panels while another conversation is selected (30.0s)
+  ok 38 tests\e2e\workspace-ui.spec.ts:1320:1 › canvas project selection targets its owner and cancellation restores independent drafts and focus (2.7s)
+  x  39 tests\e2e\workspace-ui.spec.ts:1398:1 › canvas Connect project captures its owner across selection updates and preserves drafts and focus (30.0s)
+  x  40 tests\e2e\workspace-ui.spec.ts:1498:1 › obsolete model reads cancel on panel disposal and selection without cancelling another live owner (16.2s)
+  x  41 tests\e2e\workspace-ui.spec.ts:1536:1 › closing Settings cancels its pending catalog read and leaves the current workspace read alive (16.5s)
+  ok 42 tests\e2e\workspace-ui.spec.ts:1574:1 › disposing a project context cancels its read while another context still loads successfully (2.1s)
+  ok 43 tests\e2e\workspace-ui.spec.ts:1602:1 › a completed old project action cannot refresh over a retargeted context while current-owner actions still refresh (2.1s)
+  x  44 tests\e2e\workspace-ui.spec.ts:1707:1 › workspace surface tabs close by button, middle-click and Delete with a stable Artifact fallback (16.1s)
