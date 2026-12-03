@@ -7,7 +7,7 @@ import { cases, categories } from '../evals/token-efficiency/cases.ts';
 import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from '../evals/token-efficiency/runner.ts';
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
-import { artifactAnswer, findJsonValue } from '../evals/token-efficiency/live-driver.ts';
+import { artifactAnswer, findJsonValue, numericCost, usageTotals } from '../evals/token-efficiency/live-driver.ts';
 import type { Snapshot } from '../packages/contracts/index.ts';
 
 const roots: string[] = [];
@@ -25,6 +25,17 @@ it('freezes 5 development and 25 distinct screening cases per category, with fix
     expect(cases.filter(row => row.category === category && row.split === 'screening')).toHaveLength(25);
   }
   expect(cases.every(row => row.checks.length >= 2)).toBe(true);
+});
+
+it('keeps opaque coverage receipts out of measured smoke cost and token totals', () => {
+  const coverage = { attemptScope: 'unresolved', dispatch: 'dispatch_uncertain', normalized: { logicalInput: null, totalOutput: null }, cost: { derived: null, derivedCurrency: null } };
+  const measured = { attemptScope: 'physical_attempt', dispatch: 'dispatched', normalized: { logicalInput: 100, totalOutput: 20 }, cost: { derived: 0.001, derivedCurrency: 'USD' } };
+  const unpriced = { ...measured, cost: { derived: null, derivedCurrency: null } };
+  expect(numericCost({ usage: [coverage, measured] })).toBe(0.001);
+  expect(numericCost({ usage: [coverage] })).toBeNull();
+  expect(numericCost({ usage: [coverage, unpriced] })).toBeNull();
+  expect(usageTotals([{ usage: [coverage, measured] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: false });
+  expect(usageTotals([{ usage: [coverage, unpriced] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: false });
 });
 
 it('extracts only exact structured-artifact JSON answers for live smoke evidence', () => {

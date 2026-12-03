@@ -247,7 +247,7 @@ type RedactedAttempt = {
 
 const physical = (attempt: RedactedAttempt) => attempt.attemptScope === 'physical_attempt' && attempt.dispatch === 'dispatched';
 
-function numericCost(row: Row): number | null {
+export function numericCost(row: Pick<Row, 'usage'>): number | null {
   if (!row.usage?.length) return null;
   let sum = 0;
   let measured = 0;
@@ -264,7 +264,7 @@ function numericCost(row: Row): number | null {
   return measured ? sum : uncertain ? null : 0;
 }
 
-function usageTotals(rows: readonly Row[]) {
+export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
   const total = { attempts: 0, inputTokens: 0, outputTokens: 0, unresolvedCoverage: 0, unknown: false };
   for (const row of rows) for (const attempt of (row.usage ?? []) as RedactedAttempt[]) {
     if (!physical(attempt)) {
