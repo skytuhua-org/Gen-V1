@@ -1,0 +1,270 @@
+{
+  "schemaVersion": 1,
+  "bundleId": "M04-M06",
+  "kind": "qualification-inventory",
+  "generatedAt": "2026-12-03T09:58:00Z",
+  "scope": "Q01-Q22 exact evidence inventory and owner reconciliation for issue #1028. This artifact reconciles existing immutable evidence; it does not activate production flags, contact external providers, or convert held platform/provider lanes into passes.",
+  "runnerReconciliation": {
+    "status": "PASS_WITH_EXPLICIT_HOLDS",
+    "evidence": [
+      "M04-verification.json and M05-verification.json use strict implementationEvidenceV3-shaped command, case, log and artifact records; independent validation of merged M05 content found zero schema, digest, log or artifact errors across 968 commands and 126 artifacts.",
+      "The M05 purge workflow and current CI reject missing or unexpected skipped required cases; historical draft #737/#782 results are not reused as current qualification.",
+      "M06-recovery-20261203.json records current recovery evidence separately from the historical partial M06 bundle."
+    ],
+    "notClaimed": [
+      "No current result is reused from a different source cut.",
+      "No unexpected skip is counted as PASS.",
+      "No installed, native or provider hold is converted into implementation acceptance."
+    ]
+  },
+  "rows": [
+    {
+      "id": "Q01",
+      "requirement": "M04-C01",
+      "testSources": ["tests/context-contract-preservation-v6.test.ts", "tests/context-request-observation.test.ts"],
+      "namedCases": ["preserves the exact RequestContextV1, ToolResultHandleV1 and candidate contract spellings", "D01: replays an identical prepared send once and rejects prompt or owner mutation before native dispatch"],
+      "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/Linux evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q02",
+      "requirement": "M04-S01",
+      "testSources": ["tests/context-request-observation.test.ts", "tests/context-contract-preservation-v6.test.ts"],
+      "namedCases": ["only projects minimal, current request observations under the host flag", "projects only metadata for admitted host input without changing the model-visible prompt", "M04-U01-tabs-and-opaque-native-notes"],
+      "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/Linux evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q03",
+      "requirement": "M04-S02",
+      "testSources": ["tests/context-compiler-v3.test.ts"],
+      "namedCases": ["produces the same stable prefix and reads only an eligible appended tail"],
+      "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/Linux evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q04",
+      "requirement": "M04-S03",
+      "testSources": ["tests/context-compiler-v3.test.ts", "tests/context-request-observation.test.ts"],
+      "namedCases": ["produces the same stable prefix and reads only an eligible appended tail", "rebuilds after rewinding the same thread", "M04-T01-append-rewind-invalidation-cross-account"],
+      "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/Linux evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q05",
+      "requirement": "M04-S04",
+      "testSources": ["tests/context-discovery-v3.test.ts"],
+      "namedCases": ["reads an approved physical instruction file once and shows deterministic precedence"],
+      "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/Linux evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q06",
+      "requirement": "M04-S05",
+      "testSources": ["tests/repo-map.test.ts", "tests/repository-map-host.test.ts", "tests/context-discovery-v3.test.ts"],
+      "namedCases": ["orders requested paths first, then referenced-symbol count, then path and first symbol", "pins the parser implementation and version", "denies absent, foreign and escaping grants before reading source bytes"],
+      "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/Linux evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q07",
+      "requirement": "M04-S06",
+      "testSources": ["tests/context-discovery-v3.test.ts", "tests/context-contract-preservation-v6.test.ts"],
+      "namedCases": ["reveals schema on the next request without exposing denied tools, for %i tools", "compares canonical schema bytes and discovery overhead for a synthetic %i-tool catalog", "D04: hidden tools cannot dispatch by direct name, script or child phase; the external-call counter stays zero"],
+      "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/Linux evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q08",
+      "requirement": "M04-S08",
+      "testSources": ["tests/context-compiler-v3.test.ts", "tests/context-request-observation.test.ts"],
+      "namedCases": ["counts UTF-8 bytes without inventing tokens when no tokenizer is provided", "includes cached input, new tool tokens and output reserve in the next request budget"],
+      "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/Linux evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q09",
+      "requirement": "M04-U02",
+      "testSources": ["tests/source-workbench-host-v3.test.ts", "tests/e2e/usage-context.spec.ts"],
+      "namedCases": ["keeps historical bytes immutable and requires explicit retained-version send after source changes", "M04-U02-chip-refresh-keep-wiring"],
+      "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/Linux evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q10",
+      "requirement": "M04-U04",
+      "testSources": ["tests/compaction-model-requests.test.ts", "tests/e2e/usage-context.spec.ts"],
+      "namedCases": ["returns actual failed, cancelled, unknown and zero measurements after restart without manufacturing a total", "M04-U04-no-measured-cache-attribution"],
+      "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/Linux evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q11",
+      "requirement": "M05-C01",
+      "testSources": ["tests/project-memory-v3.test.ts", "tests/project-memory-http-v3.test.ts", "tests/project-memory-file-sources-v3.test.ts"],
+      "namedCases": ["rejects another account, unapproved source thread, fabricated source and oversized or secret payloads", "keeps proposals out of accepted memory and records exact user acceptance without source truth inflation"],
+      "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/installed evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q12",
+      "requirement": "M05-C02",
+      "testSources": ["tests/project-memory-file-sources-v3.test.ts", "tests/project-memory-v3.test.ts", "tests/project-memory-http-v3.test.ts"],
+      "namedCases": ["captures exact settled source revisions and refuses an actively changing task", "includes only the exact file selection from an actually handled opted-in input through Service memory composition"],
+      "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/installed evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q13",
+      "requirement": "M05-C03",
+      "testSources": ["tests/memory-retrieval-v3.test.ts", "tests/project-memory-service-v3.test.ts"],
+      "namedCases": ["freezes a captured generation and rejects a different query or generation", "carries the same prepared memory request identity through actual Service send and final dispatch", "installed-enabled-memory-flow"],
+      "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/installed evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q14",
+      "requirement": "M05-S01",
+      "testSources": ["tests/project-memory-v3.test.ts", "tests/project-memory-http-v3.test.ts", "tests/project-memory-file-sources-v3.test.ts"],
+      "namedCases": ["registers only the two host-owned M05 capability flags, disabled by default", "keeps memory text out of mutation receipts and permits retained record review after disabling injection"],
+      "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/installed evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q15",
+      "requirement": "M05-S02",
+      "testSources": ["tests/project-memory-v3.test.ts", "tests/project-memory-file-sources-v3.test.ts", "tests/project-memory-http-v3.test.ts"],
+      "namedCases": ["binds identity to physical enrollment and survives only a display rename", "denies a new pending input and an unselected source conversation before retaining file memory"],
+      "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/installed evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q16",
+      "requirement": "M05-S03",
+      "testSources": ["tests/project-memory-v3.test.ts", "tests/project-memory-http-v3.test.ts"],
+      "namedCases": ["supersedes a correction and retains both concurrent edits as an explicit conflict", "does not resurrect old accepted revisions beneath a newer proposal or conflict"],
+      "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/installed evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q17",
+      "requirement": "M05-S04",
+      "testSources": ["tests/memory-retrieval-v3.test.ts", "tests/project-memory-service-v3.test.ts"],
+      "namedCases": ["ranks exact project overlap and exact symbols ahead of recency with stable ID ties", "fits all serialized source references and UTF-8 evidence inside the byte cap", "never recalls another profile, account, project, unaccepted state or unavailable source"],
+      "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/installed evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q18",
+      "requirement": "M05-S06",
+      "testSources": ["tests/memory-retrieval-v3.test.ts", "tests/project-memory-service-v3.test.ts"],
+      "namedCases": ["times out at 750 ms while holding orphan capacity until the provider actually settles", "cancellation cannot release a hung call or permit a second pending recall for the request", "bounds circuit keys instead of opening an unbounded owner map"],
+      "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/installed evidence as recorded in artifact",
+      "explicitHold": "HOLD_APPROVED_PROVIDER for external egress/embedding activation; local and synthetic adapter bounds are PASS and external activation remains disabled.",
+      "remainingOwner": "HOLD_APPROVED_PROVIDER"
+    },
+    {
+      "id": "Q19",
+      "requirement": "M05-S08",
+      "testSources": ["tests/memory-consolidation-v3.test.ts", "tests/project-memory-v3.test.ts"],
+      "namedCases": ["skips further provider calls for unchanged accepted input and validated output", "excludes tombstoned source claims even when replayed under a new item id", "honors a shared lease across coordinator instances without duplicate paid work"],
+      "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/installed evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q20",
+      "requirement": "M05-S12",
+      "testSources": ["tests/project-memory-http-v3.test.ts", "tests/project-memory-v3.test.ts", "tests/project-memory-file-sources-v3.test.ts"],
+      "namedCases": ["requires CSRF and exact owner/revision for review while preserving retry receipts", "registers only the two host-owned M05 capability flags, disabled by default"],
+      "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
+      "observedResult": "PASS",
+      "platform": "Windows/installed evidence as recorded in artifact",
+      "explicitHold": null,
+      "remainingOwner": "NONE"
+    },
+    {
+      "id": "Q21",
+      "requirement": "M06-S01",
+      "testSources": ["tests/verification-v3.test.ts", "tests/verification-read-models-v3.test.ts", "tests/verification-artifact-gate-v3.test.ts", "tests/verification-workflow.test.ts"],
+      "namedCases": ["the verification workflow stays disabled until the host flag enables it", "the panel read model re-digests declared inputs so edits never keep a green Verified", "freshness is derived from the current source cut and never rewrites the recorded outcome", "source changes after preparation are rejected before approval consumption or external launch"],
+      "evidenceArtifact": "docs/implementation/v3/M06-recovery-20261203.json",
+      "observedResult": "PASS",
+      "platform": "Windows/Linux host and browser evidence as recorded in artifact",
+      "explicitHold": "HOLD_VERIFICATION_PLATFORM for installed/native proof; host/browser evidence is PASS and production activation remains off.",
+      "remainingOwner": "HOLD_VERIFICATION_PLATFORM"
+    },
+    {
+      "id": "Q22",
+      "requirement": "M06-S13",
+      "testSources": ["tests/generated-ui-endurance-v3.test.ts", "tests/e2e/host-loop.spec.ts"],
+      "namedCases": ["schema rejection is enforced at the catalog boundary", "the broken-button fixture fails for the intended reason, then the repaired fixture passes", "a stale request binding is rejected, then the refreshed binding passes", "the real host rejects generated apps while preserving its trusted interface"],
+      "evidenceArtifact": "docs/implementation/v3/M06-recovery-20261203.json",
+      "observedResult": "PASS",
+      "platform": "Windows/Linux host and browser evidence as recorded in artifact",
+      "explicitHold": "Generated-app execution remains disabled by policy; catalog and endurance evidence is PASS without activation.",
+      "remainingOwner": "NONE"
+    }
+  ],
+  "issueEvidence": {
+    "M05": "#1026 and #2051 closed after merged #2948; seven-day elapsed retention remains explicitly NOT_RUN under user waiver and the measured local live study outcome is negative rather than beneficial.",
+    "M06": "#3344 merged at 8960803dd49975cf351cb8bb8a6adda579591bc0; #3372 and #3373 carry the remaining focused security/evidence supplements while open.",
+    "activation": "All M04/M05/M06 risky host flags remain default false; no production release approval is claimed."
+  },
+  "outcome": "PARTIAL_WITH_EXPLICIT_HOLDS"
+}
