@@ -3,7 +3,7 @@
   "bundleId": "M04",
   "kind": "native-context-observation-evidence",
   "generatedAt": "2026-12-03T20:17:07Z",
-  "scope": "Q02 positive native observation evidence only. It exercises the real Service, real Hermes engine/worker/ACP/broker/context capture and the real local-openai wire adapter against a controlled unauthenticated loopback endpoint. It is not external-provider, model-quality, production-routing, or installed-desktop evidence.",
+  "scope": "Q02 positive native observation evidence only. It exercises the real Service, real Hermes engine/worker/ACP/broker/context capture and the real local-openai wire adapter against a controlled unauthenticated loopback endpoint. It is not external-provider, model-quality, production-routing, or installed-desktop evidence. Like the existing full native host custody lane, the executable test is Windows-gated because Linux CI lacks the pinned native host toolchain; this is recorded as a platform boundary rather than converted into Linux evidence.",
   "source": {
     "repository": "skytuhua-org/Gen-V1",
     "baseMain": "2059f0126671ee25c891e34225c9bfd93ac823ef",
@@ -19,7 +19,7 @@
   "artifacts": [
     {
       "path": "tests/hermes-native-context-observation.test.ts",
-      "sha256": "27d358f4eed3b3adad78f4ad512d3f9c69057cffb8e0f4c6b3985c2e4c09b0c6",
+      "sha256": "a7b424f12a4e3b1221e93998a98d80f766de5e13edb1481dbd061c0d2775b575",
       "role": "executable native observation proof"
     }
   ],

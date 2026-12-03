@@ -32,7 +32,7 @@ async function localOpenAiEndpoint(requests:Record<string,unknown>[]){
  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
 }
 
-it('projects opaque native context through the real Service, Hermes worker and local-openai native transport',async()=>{
+it.skipIf(process.platform!=='win32')('projects opaque native context through the real Service, Hermes worker and local-openai native transport',async()=>{
  const requests:Record<string,unknown>[]=[],base=await localOpenAiEndpoint(requests),previous=process.env.GEN_LOCAL_OPENAI_BASE_URL;
  process.env.GEN_LOCAL_OPENAI_BASE_URL=base;
  const directory=await mkdtemp(join(tmpdir(),'m04-native-observation-')),store=new Store(directory);
