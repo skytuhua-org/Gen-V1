@@ -619,39 +619,6 @@
   background: var(--hover);
 }
 
-.sidebar .sidebar-footer {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
-  flex: 0 0 auto;
-  margin-top: 6px;
-  padding: 7px 2px;
-}
-
-.sidebar .sidebar-footer > button {
-  display: grid;
-  grid-template-rows: auto auto;
-  justify-items: center;
-  gap: 3px;
-  min-width: 32px;
-  min-height: 32px;
-  padding: 6px 2px 5px;
-  border-radius: 7px;
-  color: var(--muted);
-}
-
-.sidebar .sidebar-footer > button:hover:not(:disabled):not([aria-disabled="true"]),
-.sidebar .sidebar-footer > button:focus-visible {
-  color: var(--text);
-  background: var(--hover);
-}
-
-.sidebar .sidebar-footer > button:disabled,
-.sidebar .sidebar-footer > button[aria-disabled="true"] {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
 /* --- Row actions: quiet at rest, revealed on hover/focus/touch, aligned to the metadata line --- */
 
 .sidebar .thread-list {
@@ -776,15 +743,6 @@
 
 .sidebar .thread-item[draggable='false'] {
   cursor: default;
-}
-
-.sidebar .sidebar-footer > button > span {
-  max-width: 100%;
-  font-size: 9px;
-  line-height: 1.2;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sidebar .thread-item-status-label {

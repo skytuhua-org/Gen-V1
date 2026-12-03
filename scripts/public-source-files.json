@@ -4634,7 +4634,6 @@
     "tests/turn-timing-service.test.ts",
     "tests/ui-catalog-documents.test.ts",
     "tests/ui-token-projection.test.ts",
-    "tests/update-control-a11y.test.ts",
     "tests/update-readiness.test.ts",
     "tests/usage-accounting-v3.test.ts",
     "tests/use-polling.test.ts",

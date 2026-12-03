@@ -48,6 +48,14 @@ test('brand menu invokes supplied actions and the single updater while plug-in n
  await page.getByRole('navigation',{name:'Installed plug-ins'}).getByRole('button').click();
  expect(await page.evaluate(()=>(window as unknown as {sidebarCompactCalls:string[]}).sidebarCompactCalls)).toEqual(['settings','pull-requests','usage','update:check','plugin']);
 });
+test('brand menu keeps the settings shortcut and update-ready affordance',async({page})=>{
+ await page.goto('/sidebar-compact-check?update=ready');
+ await expect(page.locator('.sidebar-update-dot')).toBeVisible();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();
+ await expect(page.getByRole('menuitem',{name:'Settings',exact:true})).toContainText('Ctrl+Comma');
+ await page.getByRole('menuitem',{name:'Restart to update',exact:true}).click();
+ expect(await page.evaluate(()=>(window as unknown as {sidebarCompactCalls:string[]}).sidebarCompactCalls)).toEqual(['update:restart']);
+});
 test('brand menu falls back to its existing workspace context',async({page})=>{
  await page.goto('/sidebar-compact-check?fallback=1');
  for(const name of ['Pull requests','Usage']){
