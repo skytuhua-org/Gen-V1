@@ -192,13 +192,17 @@ describe('desktop distribution custody',()=>{
    for(const [name,value] of Object.entries(values))if(name!==missing)expect(message).not.toContain(value);
   }finally{vi.unstubAllEnvs();}
  });
- it('wires the NSIS uninstall include that deletes the sign-in Run entry',()=>{
+ it('wires the NSIS uninstall include that deletes the sign-in Run entry only outside updates',()=>{
   expect(desktopBuilderConfig('C:/build').nsis.include).toBe('C:/build/desktop-installer/explorer-integration.nsh');
   const source=readFileSync('scripts/installer/explorer-integration.nsh','utf8');
   expect(source).toContain('customUnInstall');
   expect(source).toContain('HKCU');
   expect(source).toContain('Software\\Microsoft\\Windows\\CurrentVersion\\Run');
   expect(source).toContain('Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run');
+  const updateGuard=source.indexOf('${ifNot} ${isUpdated}');
+  expect(updateGuard).toBeGreaterThan(-1);
+  expect(source.indexOf('Software\\Microsoft\\Windows\\CurrentVersion\\Run')).toBeGreaterThan(updateGuard);
+  expect(source.indexOf('Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run')).toBeGreaterThan(updateGuard);
  });
 });
 

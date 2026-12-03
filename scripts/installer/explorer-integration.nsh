@@ -36,9 +36,9 @@
   ; when the new installer's customInstall runs.
   DeleteRegKey HKCU "Software\Classes\Directory\shell\GenV1"
   DeleteRegKey HKCU "Software\Classes\Directory\Background\shell\GenV1"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gen V1"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Gen V1"
   ${ifNot} ${isUpdated}
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Gen V1"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Gen V1"
     DeleteRegValue HKCU "Software\Gen V1" "ExplorerIntegration"
   ${endIf}
   ClearErrors
