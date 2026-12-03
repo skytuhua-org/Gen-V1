@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { HOST_URL, openHost, test, expect, type HostFixture } from '../host-fixture.ts';
 import type { Page, Locator } from '@playwright/test';
-import type { Thread } from '../../packages/contracts/index.ts';
+import type { Operation, Thread } from '../../packages/contracts/index.ts';
 import type { BackgroundWorkRecord } from '../../packages/core/background-work.ts';
 import { __setCapabilityFlagForTests } from '../../packages/core/capability-flags.ts';
+import { runProcess, type ForegroundProcessTimeoutOffer } from '../../packages/capabilities/process.ts';
 
 const SCHEMA = { type: 'object', properties: { answer: { type: 'string', title: 'Answer' } }, required: ['answer'] };
 const command = (type: string, payload: Record<string, unknown> = {}, threadId?: string) => ({ id: randomUUID(), type, payload, ...(threadId ? { threadId } : {}) });
@@ -43,7 +46,80 @@ async function openBackgroundWork(page: Page, threadTitle = 'M10 human handoff')
 const card = (page: Page, workId: string) => page.locator(`.background-card[data-work-id="${workId}"]`);
 const humanCommands = (host: HostFixture, type: string) => host.commands.filter(value => value.type === type);
 
+type TransferOfferApi = { offerForegroundTransfer: (operationId: string, offer: ForegroundProcessTimeoutOffer) => Promise<{ action: 'continue'; workId?: string } | { action: 'terminate' }> };
+
+async function seedForegroundTransfer(host: HostFixture) {
+  __setCapabilityFlagForTests('jobs.backgroundV1', true);
+  const thread = (await host.service.command(command('thread.create', { title: 'M10 foreground transfer' }))).result as Thread;
+  const releasePath = join(host.folder, 'release-transfer');
+  const script = `const fs=require('fs'),release=${JSON.stringify(releasePath)};const timer=setInterval(()=>{if(fs.existsSync(release)){clearInterval(timer);process.stdout.write('browser-transfer-done',()=>process.exit(0));}},25);setTimeout(()=>process.exit(2),10000).unref();`;
+  const argv = ['-e', script];
+  const operation: Operation = {
+    id: `op-browser-transfer-${randomUUID()}`, threadId: thread.id, revision: 1, kind: 'repository.test', description: 'browser transfer fixture',
+    args: { executionBinding: { executable: { path: process.execPath, sha256: '0'.repeat(64) }, argv, cwd: { path: host.folder }, runtime: { foregroundWaitMs: 120_000, hardRuntimeMs: 600_000 } } },
+    resourceIds: [], preconditions: {}, status: 'running', approved: true, createdAt: new Date().toISOString(),
+  };
+  host.store.internal('fixture.foreground-transfer-operation', thread.id, () => host.store.put('operation', operation.id, thread.id, operation));
+  const result = await runProcess(process.execPath, argv, host.folder, new AbortController().signal, () => {}, 25, {}, 256 * 1024, undefined, offer =>
+    (host.service as unknown as TransferOfferApi).offerForegroundTransfer(operation.id, offer));
+  if (!result.transferred || !result.transferWorkId) throw new Error('The original process was not admitted to background custody: ' + JSON.stringify(result));
+  const offered = host.store.get<Operation>('operation', operation.id);
+  const transfer = offered?.foregroundTransfer;
+  if (!offered || !transfer || transfer.state !== 'PENDING') throw new Error('The foreground transfer offer was not recorded');
+  const completed: Operation = { ...offered, status: 'succeeded', result: { timedOut: result.timedOut, transferred: result.transferred, transferWorkId: result.transferWorkId, pid: result.pid } };
+  host.store.internal('fixture.foreground-transfer-operation-settled', thread.id, () => host.store.put('operation', operation.id, thread.id, completed));
+  return { thread, operation: completed, transfer, releasePath, pid: result.pid };
+}
+
 test.afterEach(() => { __setCapabilityFlagForTests('jobs.backgroundV1', undefined); });
+
+test('actual App continues the original foreground process into owned background work', async ({ page, host }) => {
+  test.setTimeout(60_000);
+  const seeded = await seedForegroundTransfer(host);
+  await openHost(page);
+  await page.getByRole('button', { name: /M10 foreground transfer/ }).first().click();
+  const decision = page.locator(`[data-operation-id="${seeded.operation.id}"]`);
+  await expect(decision).toContainText('The foreground wait ended');
+  await expect(decision).toContainText('never promises survival after Gen closes');
+  const continueButton = decision.getByRole('button', { name: 'Continue in background', exact: true });
+  await continueButton.focus();
+  await expect(continueButton).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+
+  await expect.poll(() => host.store.get<Operation>('operation', seeded.operation.id)?.foregroundTransfer?.state).toBe('CONTINUED');
+  await expect.poll(() => host.store.get<Operation>('operation', seeded.operation.id)?.foregroundTransfer?.revision).toBe(2);
+  await expect(page.locator('.background-work')).toBeVisible();
+  const workCard = card(page, seeded.transfer.workId);
+  await expect(workCard).toBeVisible();
+  await expect(workCard).toContainText(`pid ${seeded.pid}`);
+  const transferCommands = host.commands.filter(value => value.type === 'operation.foregroundTransfer');
+  expect(transferCommands.length).toBeGreaterThan(0);
+  expect(new Set(transferCommands.map(value => value.id)).size).toBe(1);
+
+  await writeFile(seeded.releasePath, 'release');
+  await expect.poll(() => host.service.backgroundWork.work(seeded.transfer.workId).state, { timeout: 10_000 }).toBe('SETTLED');
+  expect(host.service.backgroundWork.work(seeded.transfer.workId).outcome).toBe('SUCCEEDED');
+  expect(host.service.backgroundWork.readOutput(seeded.transfer.workId, seeded.thread.id, 0).output).toContain('browser-transfer-done');
+  expect(host.service.backgroundWork.work(seeded.transfer.workId).processIdentity?.pid).toBe(seeded.pid);
+});
+
+test('actual App supersedes the transfer choice when the original process finishes while focused', async ({ page, host }) => {
+  test.setTimeout(60_000);
+  const seeded = await seedForegroundTransfer(host);
+  await openHost(page);
+  await page.getByRole('button', { name: /M10 foreground transfer/ }).first().click();
+  const decision = page.locator(`[data-operation-id="${seeded.operation.id}"]`);
+  const continueButton = decision.getByRole('button', { name: 'Continue in background', exact: true });
+  await continueButton.focus();
+  await expect(continueButton).toBeFocused();
+
+  await writeFile(seeded.releasePath, 'release');
+  await expect.poll(() => host.store.get<Operation>('operation', seeded.operation.id)?.foregroundTransfer?.state, { timeout: 10_000 }).toBe('SUPERSEDED');
+  await expect(decision).toContainText('The process finished before a transfer choice was needed.', { timeout: 10_000 });
+  await expect(decision.getByRole('button', { name: 'Continue in background', exact: true })).toHaveCount(0);
+  expect(host.commands.filter(value => value.type === 'operation.foregroundTransfer')).toEqual([]);
+});
 
 test('actual App binds one human response to the exact background request', async ({ page, host }) => {
   const seeded = await seedHumanStep(host);

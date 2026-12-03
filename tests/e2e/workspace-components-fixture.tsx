@@ -1,7 +1,7 @@
 import {useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import type {DesktopBridge,DesktopContext,DesktopLayout,DesktopState} from '../../packages/desktop-contract';
-import type {PanelPlacement,WorkspaceEnvelope} from '../../packages/contracts/workspace';
+import type {PanelPlacement,ProjectContext,ProjectScriptSuggestions,WorkspaceEnvelope} from '../../packages/contracts/workspace';
 import {workspaceEnvelopeSchema} from '../../packages/contracts/workspace';
 import {DesktopProvider,useDesktop} from '../../apps/web/src/desktop-context';
 import {WorkspaceCanvas} from '../../apps/web/src/WorkspaceCanvas';
@@ -13,7 +13,7 @@ import {timelinePlan,timelineSnapshot} from './plan-timeline-fixture';
 import '../../apps/web/src/styles.css';
 
 const fixtureWindow=window as typeof window&{
- __workspaceCalls:[string,unknown][];__failApply?:boolean;__failPrepare?:boolean;__failPanelUpdate?:boolean;__holdDetach?:boolean;__releaseDetach?:()=>void;__planOpen:()=>void;
+ __workspaceCalls:[string,unknown][];__failApply?:boolean;__failPrepare?:boolean;__failPanelUpdate?:boolean;__holdDetach?:boolean;__releaseDetach?:()=>void;__planOpen:()=>void;__suggestions:ProjectScriptSuggestions|Error;
 };
 fixtureWindow.__workspaceCalls=[];
 const record=(type:string,payload:unknown)=>fixtureWindow.__workspaceCalls.push([type,structuredClone(payload)]);
@@ -35,6 +35,9 @@ const initial:WorkspaceEnvelope={projects:[],state:{version:1,revision:0,activeC
 const plan=timelinePlan();plan.title='Validated fixture plan';plan.steps=[];
 plan.agents=plan.agents.filter(job=>job.id==='ui'||job.id==='available').map(({stepId,...job})=>job);
 const snapshot=timelineSnapshot('fixture-task');snapshot.data[0].value=plan;
+const fixtureContext:ProjectContext={project:{id:'project',name:'Fixture project',authority:{kind:'local'},rootPath:'/fixture',createdAt:'2026-11-02T00:00:00Z'},machineName:'fixture host',editor:{available:false,label:'Editor'},branch:'main',head:'abc123',changes:{added:0,removed:0,files:0},lineage:[],scripts:[{id:'s1',name:'dev',command:'pnpm run dev'}],capabilities:{git:true,gitWrite:true,terminal:true,pullRequests:true}};
+fixtureWindow.__suggestions={status:'ok',runner:'pnpm',runnerSource:'packageManager',multipleLockfiles:false,skipped:2,suggestions:[{name:'build',body:'vite build',command:'pnpm run build'},{name:'test',body:'vitest',command:'pnpm run test'},{name:'lint',body:'tsc --noEmit',command:'pnpm run lint'}]};
+const loadFixtureSuggestions=async():Promise<ProjectScriptSuggestions>=>{const value=fixtureWindow.__suggestions;if(value instanceof Error)throw value;return structuredClone(value);};
 
 type ActiveCanvas=WorkspaceEnvelope['state']['canvases'][number];
 type UpdatePanel=(panel:PanelPlacement,patch:Partial<PanelPlacement>)=>Promise<void>;
@@ -70,7 +73,7 @@ function Fixture(){
   <WorkspaceControls envelope={envelope} send={send} prepare={prepare} panels={active.panels} title={()=>'Granted files'} addPanel={unsupported} updatePanel={updatePanel} workspaceMode="retained-canvas"/>
   <div style={{display:'grid',gridTemplateColumns:'minmax(600px,1fr) 420px',flex:1,minHeight:0}}>
    <DetachableCanvas canvas={active} latest={latest} publish={publish} updatePanel={updatePanel}/>
-   <ProjectContextCard threadTitle="Fixture project" plan={<PlanStatus snapshot={snapshot} threadId="fixture-task"/>} planOpen={planOpen} onTogglePlan={()=>setPlanOpen(value=>!value)}/>
+   <ProjectContextCard threadTitle="Fixture project" plan={<PlanStatus snapshot={snapshot} threadId="fixture-task"/>} planOpen={planOpen} onTogglePlan={()=>setPlanOpen(value=>!value)} context={fixtureContext} threadId="fixture-task" onAction={async(type,payload)=>{record('project.'+type,payload);}} loadSuggestions={loadFixtureSuggestions}/>
   </div>
  </main></DesktopProvider>;
 }
