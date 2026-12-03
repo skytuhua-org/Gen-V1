@@ -43,7 +43,7 @@ function useBoardMotion(ref:RefObject<HTMLDivElement|null>,layout:string){
  },[ref]);
 }
 
-export function WorkflowBoard({element:{props}}:ComponentRenderProps){
+function WorkflowBoard({element:{props}}:ComponentRenderProps){
  const inline=useContext(ArtifactInline);
  const p=WORK_OBJECT_SCHEMAS.WorkflowBoard.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),stage=useRef<HTMLDivElement>(null),dragged=useRef<string|null>(null),[dropLane,setDropLane]=useState<string|null>(null),[selectionError,setSelectionError]=useState('');
  const parsed=useMemo(()=>boundedWorkObjectData('WorkflowBoard',raw)?WORK_OBJECT_DATA_SCHEMAS.WorkflowBoard.safeParse(raw):null,[raw]);
@@ -118,7 +118,7 @@ function architectureLayout(data:ArchitectureData,availableWidth?:number){
  const positions=new Map<string,{x:number;y:number}>();groups.forEach((nodes,index)=>nodes.forEach((node,row)=>positions.set(node.id,{x:30+index*190,y:60+row*100})));
  return {width,height,positions,labels:new Map(data.layers.map((layer,index)=>[layer.id,{x:30+index*190,y:19}]))};
 }
-export function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
+function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
  const selectionHalo=useSelectionHalo();
  const inline=useContext(ArtifactInline),viewport=useRef<HTMLDivElement>(null),[availableWidth,setAvailableWidth]=useState(360);
  const p=WORK_OBJECT_SCHEMAS.ArchitectureCanvas.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),markerId=useId().replace(/[^a-zA-Z0-9_-]/g,''),stage=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState('');
@@ -168,7 +168,7 @@ function traceLayout(spans:Span[],query:string,status:string,collapsed:Set<strin
 }
 const durationFormat=new Intl.NumberFormat(undefined,{maximumFractionDigits:2});
 const milliseconds=(value:number)=>`${durationFormat.format(value)} ms`;
-export function TraceWaterfall({element:{props}}:ComponentRenderProps){
+function TraceWaterfall({element:{props}}:ComponentRenderProps){
  const selectionHalo=useSelectionHalo();
  const inline=useContext(ArtifactInline);
  const p=WORK_OBJECT_SCHEMAS.TraceWaterfall.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),tree=useRef<HTMLDivElement>(null),scroll=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState(''),[viewportWidth,setViewportWidth]=useState(0);
