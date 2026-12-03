@@ -73,7 +73,64 @@ async function backgroundSnapshot(page:Page){
  return page.evaluate(async()=>{const response=await fetch('/api/background',{credentials:'same-origin',cache:'no-store'});if(!response.ok)throw Error('Background read failed');return response.json();});
 }
 
-async function runInstalledHumanScenario(page:Page,directory:string,iteration:number){
+type WindowsImeAction={type:'layout'}|{type:'hotkey';keys:string[]}|{type:'key';key:string}|{type:'text';text:string}|{type:'sleep';seconds:number};
+function windowsIme(pid:number,actions:WindowsImeAction[]){
+ const output=execFileSync('python',[resolve('scripts/windows-ime-input.py'),String(pid),JSON.stringify(actions)],{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:30000});
+ return JSON.parse(output) as {initialLayout:string;finalLayout:string;actions:{type:string;layout:string}[]};
+}
+const japaneseLayout=(value:string)=>(Number.parseInt(value,16)&0xffff)===0x411;
+async function resetImeEvents(answer:ReturnType<Page['locator']>){
+ await answer.evaluate(()=>{
+  const target=window as unknown as {__m10ImeEvents?:{type:string;data?:string;key?:string;isComposing?:boolean}[]};
+  if(target.__m10ImeEvents)target.__m10ImeEvents.length=0;else target.__m10ImeEvents=[];
+ });
+}
+async function recordImeEvents(answer:ReturnType<Page['locator']>){
+ await answer.evaluate(element=>{
+  const target=window as unknown as {__m10ImeEvents?:{type:string;data?:string;key?:string;isComposing?:boolean}[]};
+  target.__m10ImeEvents=[];
+  for(const type of ['compositionstart','compositionupdate','compositionend','keydown','keyup'])element.addEventListener(type,event=>{
+   const keyboard=event as KeyboardEvent,composition=event as CompositionEvent;
+   target.__m10ImeEvents!.push({type:event.type,data:composition.data,key:keyboard.key,isComposing:keyboard.isComposing});
+  });
+ });
+}
+async function imeEvents(answer:ReturnType<Page['locator']>){
+ return answer.evaluate(()=>((window as unknown as {__m10ImeEvents?:{type:string;data?:string;key?:string;isComposing?:boolean}[]}).__m10ImeEvents??[]));
+}
+async function osImeAnswerSubmission(answer:ReturnType<Page['locator']>,pid:number|null,posts:string[]){
+ if(!pid)throw Error('The owned installed process PID is required for operating-system IME verification.');
+ const run=(actions:WindowsImeAction[])=>windowsIme(pid,actions);
+ let layout=run([{type:'layout'}]);
+ if(!japaneseLayout(layout.finalLayout))layout=run([{type:'hotkey',keys:['alt','shift']},{type:'layout'}]);
+ if(!japaneseLayout(layout.finalLayout))throw Error('Microsoft Japanese IME input language did not become active in the owned installed window: '+layout.finalLayout);
+ await recordImeEvents(answer);
+ const probe=async()=>{
+  await answer.fill('');await answer.click();
+  await run([{type:'text',text:'n'},{type:'sleep',seconds:.5}]);
+  return (await imeEvents(answer)).some(event=>event.type==='compositionstart');
+ };
+ if(!await probe()){
+  await run([{type:'key',key:'escape'}]);await answer.fill('');
+  await run([{type:'hotkey',keys:['alt','`']}]);
+  if(!await probe())throw Error('Microsoft Japanese IME did not produce a real composition in the answer field.');
+ }
+ await run([{type:'key',key:'escape'}]);await answer.fill('');
+ await resetImeEvents(answer);
+ await answer.click();
+ await run([{type:'text',text:'nihon'},{type:'sleep',seconds:.7}]);
+ const composing=await imeEvents(answer);
+ if(!composing.some(event=>event.type==='compositionstart')||composing.some(event=>event.type==='compositionend'))throw Error('Operating-system IME composition was not observed before Enter.');
+ await run([{type:'key',key:'enter'},{type:'sleep',seconds:.7}]);
+ if(posts.filter(type=>type==='background.human.respond').length!==0)throw Error('Operating-system IME composition Enter submitted a human response.');
+ const committed=await answer.inputValue(),afterCommit=await imeEvents(answer);
+ if(committed!=='にほん')throw Error('Operating-system IME committed unexpected text: '+JSON.stringify(committed));
+ if(!afterCommit.some(event=>event.type==='compositionend'))throw Error('Operating-system IME compositionend was not observed.');
+ await run([{type:'key',key:'enter'},{type:'sleep',seconds:.7}]);
+ return {inputMethod:'Microsoft Japanese IME',inputLanguage:'ja-JP',romajiInput:'nihon',committedText:committed,compositionGuard:'PASS',explicitSubmission:'PASS',initialLayout:layout.initialLayout,finalLayout:layout.finalLayout,events:afterCommit.slice(0,24)};
+}
+
+async function runInstalledHumanScenario(page:Page,directory:string,iteration:number,pid:number|null){
  const posts:string[]=[];
  page.context().on('request',request=>{
   if(request.method()!=='POST'||!new URL(request.url()).pathname.endsWith('/api/commands'))return;
@@ -90,7 +147,7 @@ async function runInstalledHumanScenario(page:Page,directory:string,iteration:nu
   if(posts.filter(type=>type==='background.human.respond').length!==0)throw Error('Composition-active Enter submitted a human response.');
   await expect(answer).toHaveValue('han');
   await answer.evaluate(element=>element.dispatchEvent(new CompositionEvent('compositionend',{data:'',bubbles:true})));
-  await answer.fill('proceed through the installed host');await page.keyboard.press('Enter');
+  const osIme=await osImeAnswerSubmission(answer,pid,posts);
   await expect(answerCard.locator('.background-human')).toHaveCount(0,{timeout:30000});
   await expect.poll(()=>posts.filter(type=>type==='background.human.respond').length,{timeout:30000}).toBe(1);
   const afterAnswer=await backgroundSnapshot(page),answered=afterAnswer.humanSteps.find((step:{requestId:string})=>step.requestId===ANSWER_REQUEST);
@@ -103,7 +160,7 @@ async function runInstalledHumanScenario(page:Page,directory:string,iteration:nu
   const shot=await screenshot(page,directory,'m10-human-iteration1.png');
   await page.getByRole('tab',{name:THREAD_TITLE,exact:true}).click();
   await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled({timeout:30000});
-  return {kind:'m10-installed-human-handoff',status:'PASS',iteration,compositionGuard:'PASS',answerAccepted:'PASS',declineCancelled:'PASS',threadEditorRestored:'PASS',commands:posts.filter(type=>type.startsWith('background.human.')),screenshot:shot,limitation:'Renderer CompositionEvent contract only; no operating-system IME product automation is claimed.'};
+  return {kind:'m10-installed-human-handoff',status:'PASS',iteration,compositionGuard:'PASS',osIme,answerAccepted:'PASS',declineCancelled:'PASS',threadEditorRestored:'PASS',commands:posts.filter(type=>type.startsWith('background.human.')),screenshot:shot,limitation:'Renderer CompositionEvent contract plus real Microsoft Japanese IME input in the owned installed window; no third-party IME product automation is claimed.'};
  }
  await expect(answerCard.locator('.background-human')).toHaveCount(0,{timeout:30000});
  await expect(declineCard.locator('.background-outcome')).toHaveText('Cancelled',{timeout:30000});
@@ -125,10 +182,10 @@ export async function runM10InstalledHumanHandoffVerification(input:{setup:strin
   prepareScenario:async directory=>({kind:'m10-installed-human-seed',...(await seedInstalledHumanProfile(directory))}),
   onVerifiedInstalledPage:async context=>{
    if(context.provenance.sourceSha!==installedBuildBinding.sourceSha)throw Error('M10 installed provenance mismatch.');
-   return runInstalledHumanScenario(context.page,context.directory,context.iteration);
+   return runInstalledHumanScenario(context.page,context.directory,context.iteration,context.pid);
   },
  });
- const evidence={version:1,createdAt:new Date().toISOString(),passed:result.receipt.passed===true,scope:'Installed Windows desktop human handoff renderer/IME-contract evidence: answer acceptance, decline cancellation and restart persistence in the exact owned installed application.',sourceSha:installedBuildBinding.sourceSha,installerSha256:installedBuildBinding.installerSha256,payloadSha256:installedBuildBinding.payloadSha256,installedVerificationDirectory:result.directory,limitations:['No production backend command execution or service-lifetime survival is claimed.','Renderer CompositionEvent coverage is not automation of a third-party operating-system IME product.','No approval, supervisor, fork or external-intake gate is closed by this evidence.'],receipt:result.receipt};
+ const evidence={version:1,createdAt:new Date().toISOString(),passed:result.receipt.passed===true,scope:'Installed Windows desktop human handoff renderer/IME-contract evidence: answer acceptance, decline cancellation and restart persistence in the exact owned installed application.',sourceSha:installedBuildBinding.sourceSha,installerSha256:installedBuildBinding.installerSha256,payloadSha256:installedBuildBinding.payloadSha256,installedVerificationDirectory:result.directory,limitations:['No production backend command execution or service-lifetime survival is claimed.','Renderer CompositionEvent coverage is supplemented by real Microsoft Japanese IME input; no third-party operating-system IME product automation is claimed.','No approval, supervisor, fork or external-intake gate is closed by this evidence.'],receipt:result.receipt};
  await writeFile(join(result.directory,'m10-installed-human-evidence.json'),JSON.stringify(evidence,null,2));
  return {evidence,verification:result};
 }
