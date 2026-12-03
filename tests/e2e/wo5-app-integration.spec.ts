@@ -44,6 +44,8 @@ async function host(page:Page,legacyTitle?:string){
   if(path==='/api/commands')commands.push(route.request().postDataJSON());
   const workbenchMatch=path.match(/^\/api\/workbench\/threads\/([^/]+)(\/inputs)?$/);
   if(workbenchMatch)return route.fulfill({json:workbenchMatch[2]?{logicalOwner:{threadId:workbenchMatch[1],projectId:'capture-project',workspaceId:workingCopy.id},inputs:[]}:{logicalOwner:{threadId:workbenchMatch[1],projectId:'capture-project',workspaceId:workingCopy.id},enabled:false,sources:[],sourceCapabilities:[]}});
+  const verificationRead=route.request().method()==='GET'&&/^\/api\/threads\/[^/]+\/verification$/.test(path);
+  if(verificationRead)return route.fulfill({json:{seq:snapshot.seq,verification:{workflow:null,label:null,staleBanner:false,summary:{verified:0,failed:0,unverified:0,blocked:0,missing:[]},rows:[],findings:{rows:[],omitted:0},securityFindings:{items:[],truncated:false,invalid:0}}}});
   const allowed=['/api/bootstrap','/api/snapshot','/api/shell-settings','/api/models','/api/workspace','/api/shell/navigation','/api/shell/settings','/api/shell/archive','/api/shell/resources','/api/plugins','/api/skills/available','/api/environment','/api/integrations','/api/commands','/api/split-workspace/profiles'];
   const programView=route.request().method()==='GET'&&!url.search&&snapshot.threads.some(thread=>path===`/api/threads/${encodeURIComponent(thread.id)}/tool-programs`);
   if(programView||allowed.includes(path)||/^\/api\/shell\/navigation\/[^/]+$/.test(path)||/^\/api\/session-branches\/[^/]+$/.test(path))return shellRoute(route,snapshot,false);
