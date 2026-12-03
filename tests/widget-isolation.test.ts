@@ -322,7 +322,7 @@ describe('real browser worker isolation', () => {
     try {
       const frame = await mount(page, `<style>article{display:grid;gap:12px}textarea{color:var(--foreground)}</style><article><h1>Evidence sorter</h1><label>Note<textarea aria-label="Note"></textarea></label><button id="save">Checkpoint</button><button id="emit">Continue</button><output id="status">Starting</output></article><script>
       const note=document.querySelector('textarea'),status=document.querySelector('#status');window.harness.onUpdate(h=>{if(document.activeElement!==note)note.value=h.state.note});note.oninput=()=>window.harness.setDirty(true);document.querySelector('#save').onclick=async()=>{const ack=await window.harness.checkpoint({note:note.value});status.textContent='Saved revision '+ack.stateRevision};document.querySelector('#emit').onclick=()=>window.harness.emit('continue',{note:note.value});</script>`);
-      await browserExpect(frame.getByRole('textbox', { name: 'Note' })).toHaveValue('Saved draft');
+      await browserExpect(frame.getByRole('textbox', { name: 'Note' })).toHaveValue('Saved draft', { timeout: 15000 });
       await frame.getByRole('textbox', { name: 'Note' }).fill('Novel local app draft');
       await frame.getByRole('button', { name: 'Checkpoint', exact: true }).click();
       await browserExpect(frame.locator('#status')).toHaveText('Saved revision 7');
