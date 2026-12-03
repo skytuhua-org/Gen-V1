@@ -1,5 +1,5 @@
 import { Fragment, useContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useMemo, useSyncExternalStore, type CSSProperties } from 'react';
-import { Activity, AlertCircle, ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleHelp, CircleStop, Folder, FolderKanban, Laptop, LoaderCircle, Menu, MessageSquare, PanelLeftOpen, PanelRight, PenLine, Plus, SlidersHorizontal, WifiOff, X } from 'lucide-react';
+import { Activity, AlertCircle, ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleStop, Folder, FolderKanban, Laptop, LoaderCircle, Menu, PanelLeftOpen, PanelRight, PenLine, Plus, SlidersHorizontal, WifiOff, X } from 'lucide-react';
 import {EmptyWorkspace} from './EmptyWorkspace';
 import type { ArtifactRecord, InputRequest, ModelInfo, Operation, Snapshot, Thread,Message, TurnTimingV1 } from '../../../packages/contracts';
 import { ApiError, bootstrap, command, commandIdentity, getModels, getSnapshot, getThreadMessages, searchThreadMessages, subscribe } from './api';
