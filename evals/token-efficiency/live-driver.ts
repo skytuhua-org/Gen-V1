@@ -1,5 +1,5 @@
 import { createServer } from 'node:net';
-import { createHash } from 'node:crypto';
+import { createHash, scryptSync } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
@@ -285,6 +285,8 @@ export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
 }
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+// Account scope custody uses a computationally expensive KDF rather than a fast password-style hash.
+const accountScopeDigest = (key: string) => scryptSync(key, 'openai-account-scope-v1', 32, { N: 16384, r: 8, p: 1 }).toString('hex');
 
 function hardwareDigest(): string {
   return sha256(JSON.stringify({ platform: process.platform, arch: process.arch, node: process.version, cpus: cpus().map(cpu => cpu.model).sort(), memory: totalmem() }));
@@ -302,7 +304,7 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
   if (config.currency !== 'USD' || config.pricingVersion !== lunaPricingVersion()) throw new Error('Manifest pricing does not match the pinned GPT-6 Luna catalog rates');
   if (config.hardwareDigest !== hardwareDigest()) throw new Error('Manifest hardware digest does not match this evaluator');
   if (!isDeepStrictEqual(config.cacheProtocol, { coldReceipt: 'uncontrolled-smoke', warmupReceipt: 'uncontrolled-smoke', maxAgeMs: 1 })) throw new Error('Smoke dispatch requires an explicitly uncontrolled cache protocol declaration');
-  if (config.accountScopeDigest !== sha256('openai-account-scope-v1:' + key)) throw new Error('Manifest account scope does not match the supplied evaluation credential');
+  if (config.accountScopeDigest !== accountScopeDigest(key)) throw new Error('Manifest account scope does not match the supplied evaluation credential');
   if (Date.parse(config.authorizationExpiresAt) <= Date.now()) throw new Error('Frozen live authorization has expired');
   if (config.budget.costOrAllowance !== costCap || config.budget.taskTimeoutMs !== timeoutMs || config.budget.taskRetries !== 0) throw new Error('Driver budget, timeout, or retry settings do not match the frozen manifest');
   const argvDigest = sha256(JSON.stringify(process.argv.slice(2)));
