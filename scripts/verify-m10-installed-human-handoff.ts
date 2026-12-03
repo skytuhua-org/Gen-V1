@@ -111,11 +111,11 @@ async function osImeAnswerSubmission(answer:ReturnType<Page['locator']>,pid:numb
   return (await imeEvents(answer)).some(event=>event.type==='compositionstart');
  };
  if(!await probe()){
-  await run([{type:'key',key:'escape'}]);await answer.fill('');
+  await run([{type:'key',key:'escape'},{type:'sleep',seconds:.2},{type:'key',key:'escape'},{type:'sleep',seconds:.2},{type:'key',key:'escape'},{type:'sleep',seconds:.2}]);await answer.fill('');if(await answer.inputValue())throw Error('Unable to clear the operating-system IME probe composition.');
   await run([{type:'hotkey',keys:['alt','`']}]);
   if(!await probe())throw Error('Microsoft Japanese IME did not produce a real composition in the answer field.');
  }
- await run([{type:'key',key:'escape'}]);await answer.fill('');
+ await run([{type:'key',key:'escape'},{type:'sleep',seconds:.2},{type:'key',key:'escape'},{type:'sleep',seconds:.2},{type:'key',key:'escape'},{type:'sleep',seconds:.2}]);await answer.fill('');if(await answer.inputValue())throw Error('Unable to clear the operating-system IME probe composition.');
  await resetImeEvents(answer);
  await answer.click();
  await run([{type:'text',text:'sakura'},{type:'sleep',seconds:.7}]);
