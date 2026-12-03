@@ -1,6 +1,6 @@
 import {test as base, expect} from '@playwright/test';
 import {randomBytes, randomUUID} from 'node:crypto';
-import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {buildServer} from '../apps/server/server.ts';
@@ -101,8 +101,8 @@ export class VerificationHostFixture {
   async configureProject(thread: Thread) {
     if (!this.configured || !thread.projectId || thread.workspaceId) throw Error('Fixture requires its ordinary connected project root.');
     const root = this.store.get<{path: string}>('workspaceProjectRoot', thread.projectId);
-    if (root?.path !== this.projectPath) throw Error('Fixture profile cannot bind a different project root.');
-    const executable = join(this.projectPath, 'fixture-tool'), sha256 = await digestFileSha256(executable), trust = new ProjectTrustLedger();
+    if (root?.path !== await realpath(this.projectPath)) throw Error('Fixture profile cannot bind a different project root.');
+    const projectPath = root.path, executable = join(projectPath, 'fixture-tool'), sha256 = await digestFileSha256(executable), trust = new ProjectTrustLedger();
     await trust.decide({trustId: 'injected-contract-trust', rootPath: this.projectPath, approvedFiles: [{path: 'fixture-tool', kind: 'executable'}], scope: {read: true, write: false, network: 'none'}, decision: 'trusted'});
     const backend: ObservedVerificationBackend = {
       backendId: 'injected-contract-backend', platform: process.platform, installed: true, approved: true,
@@ -128,7 +128,7 @@ export class VerificationHostFixture {
     const flags = {HARNESS_FLAG_VERIFICATION_WORKFLOW_V1: '1', HARNESS_FLAG_SECURITY_EXECUTION_PROFILES_V1: '1', HARNESS_FLAG_SECURITY_PROJECT_TRUST_V1: '1'};
     this.executor = createVerificationExecutorFactory({approvedBackendId: backend.backendId, backends: [backend],
       profiles: [{profile: {profileId: 'injected-contract-profile', version: 1, backendId: backend.backendId, capabilities: ['process.execute', 'fs.read'],
-        readRoots: [this.projectPath], writeRoots: [], networkPolicy: {mode: 'none'}, secretRefs: [], executableAllowlist: [{executableSha256: sha256, argv: ['check']}], platformProofRef: 'INJECTED_CONTRACT_FIXTURE'},
+        readRoots: [projectPath], writeRoots: [], networkPolicy: {mode: 'none'}, secretRefs: [], executableAllowlist: [{executableSha256: sha256, argv: ['check']}], platformProofRef: 'INJECTED_CONTRACT_FIXTURE'},
       trustId: 'injected-contract-trust', projectId: thread.projectId, workspaceId: null, accountBinding: thread.accountId ?? null}],
       executables: [{id: 'fixture-tool', path: executable}], trust, secrets: new SecretReferenceLedger(), environment: {LANG: 'C'}, flags});
   }

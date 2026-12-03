@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {rm, writeFile} from 'node:fs/promises';
+import {realpath, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {Page, TestInfo} from '@playwright/test';
 import type {Operation, Thread} from '../../packages/contracts/index.ts';
@@ -43,12 +43,13 @@ async function createProject(page: Page, host: VerificationHostFixture, prompt =
   await connection.getByRole('textbox', {name: 'Project name', exact: true}).fill('Verification contract project');
   await connection.getByRole('textbox', {name: 'Local folder', exact: true}).fill(host.projectPath);
   await connection.getByRole('button', {name: 'Connect project', exact: true}).click();
-  await page.getByRole('option', {name: 'Verification contract project', exact: true}).click();
+  await expect(connection).toHaveCount(0);
+  await expect(page.locator('.composer').getByRole('button', {name: 'Select project', exact: true})).toHaveText('Verification contract project');
   await expect(page.getByRole('dialog', {name: 'Select project', exact: true})).toHaveCount(0);
   await expect.poll(() => host.store.snapshot().threads.length).toBe(1);
   const thread = host.store.snapshot().threads[0]!;
   await page.getByRole('button', {name: 'Settings', exact: true}).click();
-  await page.getByRole('dialog', {name: 'Settings', exact: true}).getByRole('button', {name: 'Projects & Working Copies', exact: true}).click();
+  await page.getByRole('dialog', {name: 'Settings', exact: true}).getByRole('tab', {name: 'Projects & Working Copies', exact: true}).click();
   await page.getByRole('button', {name: 'Add resource', exact: true}).click();
   const resource = page.getByRole('dialog', {name: 'Add a resource', exact: true});
   await resource.getByRole('combobox', {name: 'Resource type', exact: true}).click();
@@ -56,7 +57,7 @@ async function createProject(page: Page, host: VerificationHostFixture, prompt =
   await resource.getByRole('textbox', {name: 'Absolute local path', exact: true}).fill(host.sourcePath);
   await resource.getByRole('button', {name: 'Add resource', exact: true}).click();
   await expect(resource).toHaveCount(0);
-  expect(host.store.snapshot().resources).toEqual([expect.objectContaining({threadId: thread.id, path: host.sourcePath, writable: false})]);
+  expect(host.store.snapshot().resources).toEqual([expect.objectContaining({threadId: thread.id, path: await realpath(host.sourcePath), writable: false})]);
   if (host.configured) await host.configureProject(thread);
   await page.getByRole('textbox', {name: 'Message', exact: true}).fill(prompt);
   await page.getByRole('button', {name: 'Send message', exact: true}).click();
