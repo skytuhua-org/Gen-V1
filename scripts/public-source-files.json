@@ -4261,6 +4261,7 @@
     "tests/fixtures/pi-trace-table.md",
     "tests/fixtures/python-qualification-profile.ts",
     "tests/fixtures/secret-codec.ts",
+    "tests/fixtures/store-cleanup.ts",
     "tests/fixtures/temp-dir.ts",
     "tests/fixtures/tool-program-benchmark-v3.ts",
     "tests/fixtures/tool-program-crash-death-v3.ts",

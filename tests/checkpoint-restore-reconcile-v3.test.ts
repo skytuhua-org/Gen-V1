@@ -1,8 +1,9 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { expect, it, vi } from "vitest";
+import { mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../packages/storage/store.ts";
+import { registerStoreCleanup } from "./fixtures/store-cleanup.ts";
 import { checkpointScope } from "../packages/workspace/edit-journal.ts";
 import { CheckpointService, type StoredRestorePlan } from "../packages/workspace/checkpoints.ts";
 
@@ -33,12 +34,7 @@ vi.mock("../packages/core/file-access.ts", async (importActual) => {
 // Reproduction fixtures for the checkpoint-restore audit cases: double-apply
 // race, root binding, interrupted APPLYING reconcile, stale temp cleanup and
 // the per-path outcome receipt.
-const roots: string[] = [];
-const stores: Store[] = [];
-afterEach(async () => {
-  for (const store of stores.splice(0)) store.close();
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 5 });
-});
+const { roots, stores } = registerStoreCleanup();
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "harness-restore-reconcile-"));
