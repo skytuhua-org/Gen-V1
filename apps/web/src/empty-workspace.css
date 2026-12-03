@@ -33,7 +33,7 @@
 .empty-workspace h1 { font-size:28px; line-height:1.2; font-weight:600; letter-spacing:-.025em; text-wrap:balance; margin:0; }
 .empty-workspace p { margin:12px 0 0; }
 .empty-workspace-starters { display:flex; justify-content:center; flex-wrap:wrap; gap:8px; margin:26px auto 0; }
-.empty-workspace-starters button { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:36px; padding:8px 12px; border:1px solid var(--border); border-radius:16px; background:var(--surface); color:var(--muted); font-size:12.5px; line-height:1.4; transition:background-color var(--ui-motion-hover) var(--ui-ease-enter),color var(--ui-motion-hover) var(--ui-ease-enter),transform var(--ui-motion-press) var(--ui-ease-enter); }
+.empty-workspace-starters button { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:36px; padding:8px 12px; border:1px solid var(--control-border); border-radius:16px; background:var(--surface); color:var(--muted); font-size:12.5px; line-height:1.4; transition:background-color var(--ui-motion-hover) var(--ui-ease-enter),color var(--ui-motion-hover) var(--ui-ease-enter),transform var(--ui-motion-press) var(--ui-ease-enter); }
 .empty-workspace-starters button svg { flex-shrink:0; }
 .empty-workspace-starters button:hover { background:var(--hover); color:var(--text); }
 .empty-workspace-starters button:active { transform:scale(.97); }
