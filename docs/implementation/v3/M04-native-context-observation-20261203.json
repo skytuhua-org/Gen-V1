@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "bundleId": "M04",
   "kind": "native-context-observation-evidence",
-  "generatedAt": "2026-12-03T20:17:07Z",
+  "generatedAt": "2026-12-03T22:22:23Z",
   "scope": "Q02 positive native observation evidence only. It exercises the real Service, real Hermes engine/worker/ACP/broker/context capture and the real local-openai wire adapter against a controlled unauthenticated loopback endpoint. It is not external-provider, model-quality, production-routing, or installed-desktop evidence. Like the existing full native host custody lane, the executable test is Windows-gated because Linux CI lacks the pinned native host toolchain; this is recorded as a platform boundary rather than converted into Linux evidence.",
   "source": {
     "repository": "skytuhua-org/Gen-V1",
@@ -53,6 +53,6 @@
   "boundaries": [
     "the production Hermes task pool deliberately routes local-openai directly, so this proof uses the exported real Hermes engine composition to exercise the supported Service-to-native-worker observation path",
     "the controlled endpoint is loopback fixture output; no external provider or credential was contacted",
-    "the installed desktop lane is not claimed by this artifact and remains a separate explicit platform hold until a supported native runtime is available in that lane"
+    "the installed desktop lane is NOT_RUN: installed/production local-openai routing currently uses the task-pool direct path and therefore never enters the Hermes worker observation path proved here; closing that lane requires separately scoped product repair plus a supported installed native runtime, and no installed evidence is manufactured"
   ]
 }
