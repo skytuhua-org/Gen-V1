@@ -9,7 +9,7 @@ import { deferred } from './fixtures/deferred.ts';
 
 const desktop = vi.hoisted(() => ({
   appOn: vi.fn(), appExit: vi.fn(), handle: vi.fn(), loaded: vi.fn(),
-  spawn: vi.fn(), events: vi.fn(), proxy: vi.fn(),
+  spawn: vi.fn(), events: vi.fn(), proxy: vi.fn(), attentionStop: vi.fn(),
 }));
 vi.mock('node:child_process', async original => ({
   ...await original<typeof import('node:child_process')>(), spawn: desktop.spawn,
@@ -17,7 +17,7 @@ vi.mock('node:child_process', async original => ({
 vi.mock('../apps/desktop/workspace-events.ts', () => ({ workspaceEvents: desktop.events }));
 vi.mock('../apps/desktop/browser-proxy.ts', () => ({ createBrowserProxy: desktop.proxy }));
 vi.mock('../apps/desktop/attention-popups.ts', () => ({
-  createAttentionPopups: () => ({ start() {}, stop() {} }),
+  createAttentionPopups: () => ({ start() {}, stop: desktop.attentionStop }),
 }));
 
 class FixtureWindow extends EventEmitter {
@@ -263,6 +263,14 @@ it('resumes host layout persistence after a transient save failure', async () =>
   vi.clearAllMocks();
   const reopened = await launch(reopenedLayout, reusedDirectory);
   expect(reopened.window.initialBounds.x).toBe(64);
+});
+
+it('stops auxiliary attention popups when the last workspace window closes', async () => {
+  const fixture = await launch();
+  await fixture.flushMicrotasks();
+  fixture.window.destroy();
+  await fixture.flushMicrotasks();
+  expect(desktop.attentionStop).toHaveBeenCalledTimes(1);
 });
 
 it('keeps newer geometry behind an older in-flight host save', async () => {

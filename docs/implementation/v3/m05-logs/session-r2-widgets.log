@@ -1,0 +1,5 @@
+$ corepack pnpm build:widgets
+
+> gen-v1@0.6.5 build:widgets C:\Users\Administrator\repos\Gen-V1-m05
+> node scripts/build-widgets.mjs
+
