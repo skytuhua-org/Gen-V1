@@ -39,7 +39,7 @@ function AnnotationCanvas({p,value,read,change}:{p:AnnotatorProps;value:Annotati
   {p.actionId&&<footer className="exploration-footer"><button type="button" className="primary" disabled={action.busy||!ready||!count} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Send feedback'}</button></footer>}
  </>;
 }
-export function ImageAnnotator({element:{props}}:ComponentRenderProps){
+function ImageAnnotator({element:{props}}:ComponentRenderProps){
  const p=EXPLORATION_SCHEMAS.ImageAnnotator.parse(props),store=useStateStore(),evidence=useDocumentEvidence();
  const grant=evidence?.resources.find(item=>item.id===p.resourceId&&item.threadId===evidence.threadId&&['file','attachment'].includes(item.kind));
  const identity=grant?JSON.stringify([grant.id,grant.path,grant.identity?.dev??null,grant.identity?.ino??null]):null;
@@ -72,7 +72,7 @@ function slotDuration(slot:ScheduleData['slots'][number]){
  const hours=Math.floor(minutes/60),remaining=minutes-hours*60;
  return `${hours} hr${remaining?` ${durationFormat.format(remaining)} min`:''}`;
 }
-export function SchedulePicker({element:{props}}:ComponentRenderProps){
+function SchedulePicker({element:{props}}:ComponentRenderProps){
  const p=EXPLORATION_SCHEMAS.SchedulePicker.parse(props),store=useStateStore(),action=useTaskAction(),id=useId(),raw=store.get(inputPath(p.dataBinding)),[selectionError,setSelectionError]=useState('');
  const parsed=useMemo(()=>boundedExplorationData('SchedulePicker',raw)?EXPLORATION_DATA_SCHEMAS.SchedulePicker.safeParse(raw):null,[raw]);
  const data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey))),layout=useMemo(()=>scheduleLayout(data),[data]),{slots,dates,datesById,groups}=layout;
@@ -106,7 +106,7 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
 }
 
 const levels=['error','warning','info','debug','unknown'] as const;
-export function LogExplorer({element:{props}}:ComponentRenderProps){
+function LogExplorer({element:{props}}:ComponentRenderProps){
  const inline=useContext(ArtifactInline);
  const p=EXPLORATION_SCHEMAS.LogExplorer.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),scroll=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState('');
  const parsed=useMemo(()=>boundedExplorationData('LogExplorer',raw)?EXPLORATION_DATA_SCHEMAS.LogExplorer.safeParse(raw):null,[raw]),data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey)));
