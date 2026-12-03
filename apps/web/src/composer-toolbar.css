@@ -23,7 +23,7 @@
 .composer-toolbar .send-button{width:30px;height:30px;margin-left:2px}
 .composer-toolbar .send-button>svg{width:18px;height:18px}
 .composer-secondary-actions{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;margin:0;color:var(--muted)}
-.composer-context-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--control-border);border-radius:15px;min-height:25px;padding:3px 8px;background:var(--surface);color:var(--muted);font-size:10px;line-height:1.2;white-space:nowrap;transform:none;transition:transform 0s var(--ui-ease-move)}
+.composer-context-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--border);border-radius:15px;min-height:25px;padding:3px 8px;background:var(--surface);color:var(--muted);font-size:10px;line-height:1.2;white-space:nowrap;transform:none;transition:transform 0s var(--ui-ease-move)}
 .composer-context-chip>svg{width:12px;height:12px;flex:none}
 .composer-context-chip.composer-pr>svg{color:var(--accent)}
 .composer-change-counts{display:flex;gap:4px;font-variant-numeric:tabular-nums;font-size:10px}
@@ -41,4 +41,25 @@
  .composer-toolbar .composer-tool[data-pointer-pressed]:active:not(:disabled),.composer-context-chip[data-pointer-pressed]:active:not(:disabled){transition-duration:var(--ui-motion-hover),var(--ui-motion-hover),var(--ui-motion-press)}
 }
 :root:is([data-motion=reduced],[data-motion=off]) :is(.composer-toolbar .composer-tool,.composer-toolbar .composer-select,.composer-context-chip),.app-shell[data-panel-animations=false] :is(.composer-toolbar .composer-tool,.composer-toolbar .composer-select,.composer-context-chip){transform:none!important;transition:none!important}
-@media(prefers-reduced-motion:reduce){.composer-toolbar .composer-tool,.composer-toolbar .composer-select,.composer-context-chip{transform:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){.composer-toolbar .composer-tool,.composer-toolbar .composer-select,:root .composer-context-chip{transform:none!important;transition:none!important}}
+
+/* Model-default notices above the composer toolbar (#1481) */
+.composer-model-notice{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--border);background:var(--hover);font-size:12px;color:var(--muted);line-height:1.3}
+.composer-model-notice>svg{flex:none;color:var(--warning-fg,#c98a1b)}
+.composer-model-notice.composer-model-notice-info>svg{color:var(--muted)}
+.composer-model-notice>span{flex:1;min-width:0}
+.composer-model-notice-action{border:0;background:transparent;color:var(--accent,#6aa9ff);font:inherit;font-size:12px;cursor:pointer;padding:2px 4px;border-radius:4px;flex:none;white-space:nowrap}
+.composer-model-notice-action:hover{background:var(--hover)}
+
+/* Tier-2 controls collapse into the overflow ⋯ menu below 560px (issue #1132). */
+.composer{container:composer-box/inline-size}
+.composer-overflow{display:none}
+@container composer-box (max-width:560px){
+ .composer-secondary-actions,.composer-project-controls .saved-drafts-trigger,.composer-project-controls .composer-usage-launcher,.composer-runtime-controls .context-anchor,.composer-runtime-controls .composer-voice{position:absolute;inset-inline-start:0;inset-block-start:0;visibility:hidden;pointer-events:none}
+ .composer-overflow{display:inline-flex}
+}
+.composer-overflow-menu{background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:var(--elevation);min-width:180px;padding:4px}
+.composer-overflow-item{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:6px 8px;border:0;border-radius:4px;background:transparent;font-size:12px;color:var(--text);text-align:left;cursor:pointer}
+.composer-overflow-item:disabled{opacity:.5;cursor:default}
+.composer-overflow-item:focus{outline:2px solid var(--ui-focus-ring);outline-offset:-2px}
+@media(hover:hover) and (pointer:fine){.composer-overflow-item:hover:not(:disabled){background:var(--hover)}}

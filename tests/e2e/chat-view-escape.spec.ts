@@ -4,13 +4,15 @@ import {CHAT_LAYOUT_KEY} from '../../packages/ui-shell/chat-layout';
 
 const fixture='/@fs/'+resolve('tests/e2e/chat-view-escape-fixture.tsx').replaceAll('\\','/');
 const panel=(page:Page)=>page.getByRole('main',{name:'Chat',exact:true});
-async function open(page:Page){
- await page.route('**/chat-view-escape-check',route=>route.fulfill({contentType:'text/html',body:`<html data-theme="dark"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${encodeURI(fixture)}');</script></body></html>`}));
- await page.goto('/chat-view-escape-check');
+async function open(page:Page,detach=true,locked=false){
+ await page.route('**/chat-view-escape-check*',route=>route.fulfill({contentType:'text/html',body:`<html data-theme="dark"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${encodeURI(fixture)}');</script></body></html>`}));
+ await page.goto('/chat-view-escape-check'+(locked?'?locked':''));
  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
- await page.getByRole('button',{name:'Detach chat',exact:true}).click();
- await expect(panel(page)).toHaveAttribute('data-chat-mode','popup');
- await expect.poll(()=>panel(page).evaluate(element=>element.getAnimations().filter(effect=>effect.playState==='running'||effect.playState==='paused').length)).toBe(0);
+ if(detach){
+  await page.getByRole('button',{name:'Detach chat',exact:true}).click();
+  await expect(panel(page)).toHaveAttribute('data-chat-mode','popup');
+  await expect.poll(()=>panel(page).evaluate(element=>element.getAnimations().filter(effect=>effect.playState==='running'||effect.playState==='paused').length)).toBe(0);
+ }
 }
 async function drag(page:Page,dx:number,dy:number){
  const box=await page.getByRole('button',{name:'Move chat panel',exact:true}).boundingBox();if(!box)throw Error('Missing chat move handle');
@@ -39,4 +41,16 @@ for(const composition of [{name:'composition flag',isComposing:true,keyCode:27},
  expect((await bounds(page)).x).toBeCloseTo(before.x-64,0);expect(await page.evaluate(key=>localStorage.getItem(key),CHAT_LAYOUT_KEY)).toBe(saved);
  await page.keyboard.press('Escape');await expect(panel(page)).toHaveAttribute('data-tracking','false');await page.mouse.up();
  expect((await bounds(page)).x).toBeCloseTo(before.x,0);
+});
+
+test('an unsaved conversation cannot detach and a broken saved float is cleared',async({page})=>{
+ await page.addInitScript(key=>localStorage.setItem(key,JSON.stringify({mode:'popup',detached:true,popup:{x:48,y:48,width:480,height:600}})),CHAT_LAYOUT_KEY);
+ await open(page,false,true);
+ const action=page.getByRole('button',{name:'Detach chat',exact:true});
+ await expect(action).toBeDisabled();
+ await expect(action).toHaveAttribute('aria-disabled','true');
+ await expect(action).toHaveAttribute('title','Send a message first to detach this conversation.');
+ await expect(panel(page)).toHaveAttribute('data-chat-mode','full');
+ await expect(panel(page)).toHaveAttribute('data-detached','false');
+ await expect.poll(()=>page.evaluate(key=>localStorage.getItem(key),CHAT_LAYOUT_KEY)).toBe(JSON.stringify({mode:'full',detached:false}));
 });

@@ -56,14 +56,17 @@ export function createQuickAskHost(deps:QuickAskHostDeps) {
  let view:QuickAskWindow|undefined,accelerator='',context:QuickAskContext={currentThreadId:null,currentThreadTitle:null,currentThreadSendable:false,currentProjectId:null,currentProjectName:null},registration:QuickAskRegistration='off';
  const setRegistration=(next:QuickAskRegistration)=>{if(registration===next)return;registration=next;deps.sendToMain(channels.quickAskRegistration,next);};
  const alive=()=>Boolean(view&&!view.window.isDestroyed());
- const hide=()=>{if(!alive())return;view!.window.hide();setRegistration('ready');};
+ const hide=()=>{if(!alive())return;view!.window.hide();};
  const applyConfig=(config:QuickAskConfig)=>{
   if(accelerator){deps.unregister(accelerator);accelerator='';}
   if(!config.enabled){setRegistration('off');hide();return registration;}
   const resolved=toElectronAccelerator(config.shortcut);
   if(!resolved){setRegistration('invalid');hide();return registration;}
   accelerator=resolved;
-  setRegistration(deps.register(accelerator,()=>void trigger())?'ready':'in-use');
+  let registered=false;
+  try{registered=deps.register(accelerator,()=>void trigger());}catch{registered=false;}
+  if(!registered)accelerator='';
+  setRegistration(registered?'ready':'in-use');
   return registration;
  };
  const trigger=async()=>{
@@ -72,7 +75,6 @@ export function createQuickAskHost(deps:QuickAskHostDeps) {
   const area=deps.cursorArea(),width=Math.min(640,Math.max(72,area.width-32)),height=QUICK_ASK_HEIGHT.min;
   view!.window.setBounds({x:Math.round(area.x+(area.width-width)/2),y:Math.round(area.y+area.height*.22),width,height});
   view!.window.show();view!.window.focus();
-  setRegistration('in-use');
   deps.sendToWindow(channels.quickAskOpen,{...context,target:quickAskOpenTarget(context,deps.mainFocused())} satisfies QuickAskOpen);
  };
  return {

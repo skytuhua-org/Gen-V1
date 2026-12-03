@@ -1,0 +1,18 @@
+{
+  "output": "C:\\Users\\Administrator\\repos\\Gen-V1-m13\\docs\\implementation\\v3\\m13-isolated-container-worker-proof.json",
+  "overall": "PASS",
+  "checks": {
+    "activation": true,
+    "echo": true,
+    "contextBoundary": true,
+    "privateDataWritable": true,
+    "outsideHostFileNotVisible": true,
+    "packageReadOnly": true,
+    "networkNone": true,
+    "environmentAllowlisted": true,
+    "reversibleUpdate": true,
+    "updatePreservesData": true,
+    "confirmedStop": true,
+    "noWritableGeneration": true
+  }
+}

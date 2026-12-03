@@ -89,10 +89,10 @@ it('registers the accelerator, toggles the window and reports registration state
   expect(created[0].window.isVisible()).toBe(true);
   expect(created[0].bounds()).toEqual({ x: 740, y: 279, width: 640, height: 72 });
   expect(toWindow.at(-1)).toEqual([DESKTOP_CHANNELS.quickAskOpen, { ...sendableContext, target: 'current' }]);
-  expect(toMain.at(-1)).toEqual([DESKTOP_CHANNELS.quickAskRegistration, 'in-use']);
+  expect(toMain.filter(([, state]) => state !== 'ready')).toEqual([]);
   await fire();
   expect(created[0].window.isVisible()).toBe(false);
-  expect(toMain.at(-1)).toEqual([DESKTOP_CHANNELS.quickAskRegistration, 'ready']);
+  expect(toMain.filter(([, state]) => state !== 'ready')).toEqual([]);
 });
 
 it('re-registers on config change, reports in-use on failure and releases on off', async () => {
@@ -102,6 +102,24 @@ it('re-registers on config change, reports in-use on failure and releases on off
   expect(registered.has('Alt+Q')).toBe(false);
   host.applyConfig({ enabled: false, shortcut: 'Alt+Space' });
   expect(host.registration()).toBe('off'); expect(registered.has('Alt+Space')).toBe(false);
+});
+
+
+it('keeps off authoritative when disabling while the window is visible', async () => {
+  const { host, created, registered, fire } = makeHost();
+  host.applyConfig({ enabled: true, shortcut: 'Alt+Space' });
+  await fire();
+  expect(created[0].window.isVisible()).toBe(true);
+  host.applyConfig({ enabled: false, shortcut: 'Alt+Space' });
+  expect(host.registration()).toBe('off');
+  expect(created[0].window.isVisible()).toBe(false);
+  expect(registered.has('Alt+Space')).toBe(false);
+});
+
+it('reports in-use when the OS registration call throws', () => {
+  const { host, registered } = makeHost({ register: () => { throw Error('occupied'); } });
+  expect(host.applyConfig({ enabled: true, shortcut: 'Alt+Space' })).toBe('in-use');
+  expect(registered.size).toBe(0);
 });
 
 it('clamps the width on a narrow display', async () => {
