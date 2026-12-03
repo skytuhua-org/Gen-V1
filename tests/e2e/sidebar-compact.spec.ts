@@ -56,6 +56,22 @@ test('brand menu keeps the settings shortcut and update-ready affordance',async(
  await page.getByRole('menuitem',{name:'Restart to update',exact:true}).click();
  expect(await page.evaluate(()=>(window as unknown as {sidebarCompactCalls:string[]}).sidebarCompactCalls)).toEqual(['update:restart']);
 });
+test('brand menu keyboard restores focus and explains the disabled updater',async({page})=>{
+ await page.goto('/sidebar-compact-check?update=unavailable');
+ const trigger=page.getByRole('button',{name:'App controls',exact:true});
+ await trigger.focus();
+ await page.keyboard.press('ArrowDown');
+ const updates=page.getByRole('menuitem',{name:'Check for updates',exact:true});
+ await page.keyboard.press('End');
+ await expect(updates).toBeFocused();
+ await expect(updates).toHaveAttribute('aria-disabled','true');
+ await expect(updates).toHaveAccessibleDescription('Install Gen to receive automatic updates.');
+ await updates.dispatchEvent('click');
+ expect(await page.evaluate(()=>(window as unknown as {sidebarCompactCalls:string[]}).sidebarCompactCalls)).toEqual([]);
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('menu',{name:'App controls',exact:true})).toHaveCount(0);
+ await expect(trigger).toBeFocused();
+});
 test('brand menu falls back to its existing workspace context',async({page})=>{
  await page.goto('/sidebar-compact-check?fallback=1');
  for(const name of ['Pull requests','Usage']){
