@@ -137,7 +137,7 @@ for(const motion of ['no-preference','reduce'] as const)test(`attachment band ex
 
 test('attachment band reverses an interrupted exit without removing the live row',async({page})=>{
  await page.emulateMedia({reducedMotion:'no-preference'});const host=await fixture(page);
- await page.addStyleTag({content:'.resource-chip{animation-play-state:paused!important}'});
+ await page.addStyleTag({content:':root{--ui-motion-remove:10s}'});
  const attachment={id:'attached-notes',threadId:'task-thread',kind:'attachment' as const,path:'C:/fixture/notes.txt',label:'notes.txt',writable:false,createdAt:'2026-11-05T00:00:00Z'};
  host.snapshot.resources=[attachment];await host.publish();const band=page.locator('.composer-attachment-band');await expect(band).toBeVisible();
  host.snapshot.resources=[];await host.publish();await expect(band.locator('.resource-chip[data-leaving]')).toHaveCount(1);await expect(band).toHaveAttribute('data-state','open');
