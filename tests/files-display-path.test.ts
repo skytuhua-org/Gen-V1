@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { displayFilePath } from "../apps/web/src/files/FilesView.tsx";
 import {
-	displayFilePath,
+	formatExactBytes,
 	formatFileSize,
-} from "../apps/web/src/files/FilesView.tsx";
+} from "../apps/web/src/files/file-size.ts";
 
 // displayFilePath renders invisible filename characters explicitly while keeping
 // the raw path for reads (apps/web/src/files/FilesView.tsx).
@@ -48,5 +49,10 @@ describe("formatFileSize", () => {
 		expect(formatFileSize(10 * 1024)).toBe("10 KB");
 		expect(formatFileSize(1024 * 1024)).toBe("1 MB");
 		expect(formatFileSize(1.25 * 1024 * 1024)).toBe("1.3 MB");
+	});
+
+	it("keeps exact localized bytes for tooltips", () => {
+		expect(formatExactBytes(5)).toBe("5 bytes");
+		expect(formatExactBytes(1023)).toBe("1,023 bytes");
 	});
 });

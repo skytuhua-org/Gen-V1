@@ -282,6 +282,7 @@
     "apps/web/src/files/ProjectFiles.tsx",
     "apps/web/src/files/ProjectSearch.tsx",
     "apps/web/src/files/code-editor-theme.ts",
+    "apps/web/src/files/file-size.ts",
     "apps/web/src/files/files.css",
     "apps/web/src/files/manual-edit-api.ts",
     "apps/web/src/files/manual-edit-state.ts",
