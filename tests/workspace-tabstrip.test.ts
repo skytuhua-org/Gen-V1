@@ -12,7 +12,7 @@ import {WorkspaceProvider} from './apps/web/src/workspace-context';
 import {WorkspacePanel} from './apps/web/src/WorkspacePanel';
 import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
 
-const layout = {sidebarCollapsed:false,sidebarWidth:248,rightPanelOpen:true,rightPanelWidth:280,rightPanelMaximized:false,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+const layout = {sidebarCollapsed:false,sidebarWidth:248,rightPanelOpen:true,rightPanelWidth:280,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
 function Fixture(){
   const [openTabs,setOpenTabs]=useState(['artifact','plan','diff','files','terminal','notes','output','usage']);
   const [activeTab,setActiveTab]=useState('artifact');
