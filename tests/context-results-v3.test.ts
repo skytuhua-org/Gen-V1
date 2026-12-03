@@ -52,6 +52,11 @@ it('keeps a bounded head and tail preview and returns exact authorized bytes', a
   if (range.status !== 'OK') throw new Error('Authorized range is not readable');
   const digest = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
   expect(digest(range.bytes)).toBe(digest(full.subarray(offset)));
+  const capped = await x.vault.read({ owner, handle: result.handle!, offset: 0, length: fixture.results.rangeCapBytes });
+  expect(capped).toMatchObject({ status: 'OK', offset: 0, totalBytes: fixture.results.expectedBytes, omittedBytes: fixture.results.expectedBytes - fixture.results.rangeCapBytes });
+  if (capped.status !== 'OK') throw new Error('Maximum authorized range is not readable');
+  expect(capped.bytes).toHaveLength(fixture.results.rangeCapBytes);
+  expect(digest(capped.bytes)).toBe(digest(full.subarray(0, fixture.results.rangeCapBytes)));
   expect(await x.vault.read({ owner, handle: result.handle!, offset: 0, length: fixture.results.rangeCapBytes + 1 })).toEqual({ status: 'INVALID_RANGE' });
 });
 

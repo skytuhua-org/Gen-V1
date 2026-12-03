@@ -64,6 +64,14 @@ describe('projectContextSystemPrompt', () => {
     const boundary = { ...validContext(input, 'x'.repeat(65536)) };
     boundary.instructionDigest = sha(boundary.instructionText);
     expect(projectContextSystemPrompt({ ...input, approvedProjectContext: boundary }, 'S')).toHaveLength(1 + 65536);
+    const unicodeBoundary = { ...validContext(input, 'é'.repeat(32768)) };
+    expect(Buffer.byteLength(unicodeBoundary.instructionText)).toBe(65536);
+    unicodeBoundary.instructionDigest = sha(unicodeBoundary.instructionText);
+    expect(projectContextSystemPrompt({ ...input, approvedProjectContext: unicodeBoundary }, 'S')).toBe('S' + unicodeBoundary.instructionText);
+    const unicodeOverflow = { ...validContext(input, 'é'.repeat(32768) + 'x') };
+    expect(Buffer.byteLength(unicodeOverflow.instructionText)).toBe(65537);
+    unicodeOverflow.instructionDigest = sha(unicodeOverflow.instructionText);
+    expect(() => projectContextSystemPrompt({ ...input, approvedProjectContext: unicodeOverflow }, 'S')).toThrowError(/no longer match native admission/);
     const nonString = { ...validContext(input), instructionText: 42 as unknown as string };
     expect(() => projectContextSystemPrompt({ ...input, approvedProjectContext: nonString }, 'S')).toThrowError(/no longer match native admission/);
   });
