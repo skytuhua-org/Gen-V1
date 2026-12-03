@@ -425,9 +425,10 @@ export function ShellSidebar({
           aria-label={threadRowLabel(item)}
           aria-current={item.id === selectedId ? 'page' : undefined}
           tabIndex={navigableIndexes.get(item.id) === selectedThreadIndex ? 0 : -1}
-          onFocus={() => {
+          onFocus={event => {
             const index = navigableIndexes.get(item.id);
             if (index !== undefined) setActiveThreadIndex(index);
+            trigger.onFocus?.(event);
           }}
           onClick={() => {
             select(item.id);
