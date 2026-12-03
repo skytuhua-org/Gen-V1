@@ -20,256 +20,644 @@
   "rows": [
     {
       "id": "Q01",
-      "requirement": "M04-C01",
-      "testSources": ["tests/context-contract-preservation-v6.test.ts", "tests/context-request-observation.test.ts"],
-      "namedCases": ["preserves the exact RequestContextV1, ToolResultHandleV1 and candidate contract spellings", "D01: replays an identical prepared send once and rejects prompt or owner mutation before native dispatch"],
+      "requirement": "Validate exact RequestContextV1 field spelling, nullable accountId and existing ContextMeasurement; the unchanged RequestPreparationV1 identity admits an identical retry only once. Altered prompt, owner or issued token is rejected before native dispatch. An unspecified field remains HOLD_CONTRACT_SHAPE, never a competing authority.",
+      "testSources": [
+        "tests/context-contract-preservation-v6.test.ts",
+        "tests/context-request-observation.test.ts"
+      ],
+      "namedCases": [
+        "preserves the exact RequestContextV1, ToolResultHandleV1 and candidate contract spellings",
+        "D01: replays an identical prepared send once and rejects prompt or owner mutation before native dispatch"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
       "observedResult": "PASS",
-      "platform": "Windows/Linux evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted unit/host evidence as recorded in the cited artifact; scripted adapter evidence is not native proof",
       "explicitHold": null,
-      "remainingOwner": "NONE"
+      "remainingOwner": "NONE",
+      "productionCaller": "packages/core/context-compiler.ts and packages/runtime/runtime-request-helpers.ts request preparation path",
+      "fixture": "tests/fixtures/m04-context-v3.json plus contract-preservation in-test owner/binding fixture",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q02",
-      "requirement": "M04-S01",
-      "testSources": ["tests/context-request-observation.test.ts", "tests/context-contract-preservation-v6.test.ts"],
-      "namedCases": ["only projects minimal, current request observations under the host flag", "projects only metadata for admitted host input without changing the model-visible prompt", "M04-U01-tabs-and-opaque-native-notes"],
+      "requirement": "Read the actual Service-to-runtime observation path. Assert observable bytes and known sources match the captured request; a flattened native context is labeled OPAQUE_NATIVE_CONTEXT and does not acquire invented role messages. Changed owner or stale observation cannot become the current view. A scripted adapter is not native proof.",
+      "testSources": [
+        "tests/context-request-observation.test.ts",
+        "tests/context-contract-preservation-v6.test.ts"
+      ],
+      "namedCases": [
+        "only projects minimal, current request observations under the host flag",
+        "projects only metadata for admitted host input without changing the model-visible prompt",
+        "M04-U01-tabs-and-opaque-native-notes"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
-      "observedResult": "PASS",
-      "platform": "Windows/Linux evidence as recorded in artifact",
-      "explicitHold": null,
-      "remainingOwner": "NONE"
+      "observedResult": "PARTIAL_CASE_COVERAGE",
+      "platform": "Windows/Linux targeted unit/host evidence as recorded in the cited artifact; scripted adapter evidence is not native proof",
+      "explicitHold": "Current host/scripted-adapter evidence is present, but scripted adapter evidence is not native proof; the installed/native acceptance lane remains an explicit boundary rather than a PASS.",
+      "remainingOwner": "OPEN_NATIVE_INSTALLED_EVIDENCE_GAP",
+      "productionCaller": "packages/core/service.ts request observation projection and packages/runtime-hermes adapter boundary",
+      "fixture": "in-test Service/runtime observation fixture",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q03",
-      "requirement": "M04-S02",
-      "testSources": ["tests/context-compiler-v3.test.ts"],
-      "namedCases": ["produces the same stable prefix and reads only an eligible appended tail"],
+      "requirement": "Compile the same immutable cut repeatedly and require byte-identical output and stable policy/static prefix ordering. Append changing context only after that prefix; vary timestamps, random values and unrelated UI state and confirm they do not contaminate stable segments. Mutating caller data after capture must not change the retained cut.",
+      "testSources": [
+        "tests/context-compiler-v3.test.ts"
+      ],
+      "namedCases": [
+        "produces the same stable prefix and reads only an eligible appended tail"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
-      "observedResult": "PASS",
-      "platform": "Windows/Linux evidence as recorded in artifact",
-      "explicitHold": null,
-      "remainingOwner": "NONE"
+      "observedResult": "PARTIAL_CASE_COVERAGE",
+      "platform": "Windows/Linux targeted unit/host evidence as recorded in the cited artifact; scripted adapter evidence is not native proof",
+      "explicitHold": "PR #3377 contains the missing exact repeated-cut/noise/caller-mutation cases. This row remains partial until that exact evidence is merged and qualified on the current source cut.",
+      "remainingOwner": "PENDING_PR_3377_MERGE",
+      "productionCaller": "packages/core/context-compiler.ts:createContextCompiler",
+      "fixture": "tests/fixtures/m04-context-v3.json compiler source cuts",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q04",
-      "requirement": "M04-S03",
-      "testSources": ["tests/context-compiler-v3.test.ts", "tests/context-request-observation.test.ts"],
-      "namedCases": ["produces the same stable prefix and reads only an eligible appended tail", "rebuilds after rewinding the same thread", "M04-T01-append-rewind-invalidation-cross-account"],
+      "requirement": "For an unchanged identity, assert only the eligible appended tail is read. Independently vary owner/account, generation, source revision, instruction digest, registry, model, grant continuity and workspace; require invalidation or refusal. Rewind and compaction rebuild from the new cut rather than reusing stale source.",
+      "testSources": [
+        "tests/context-compiler-v3.test.ts",
+        "tests/context-request-observation.test.ts"
+      ],
+      "namedCases": [
+        "produces the same stable prefix and reads only an eligible appended tail",
+        "rebuilds after rewinding the same thread",
+        "M04-T01-append-rewind-invalidation-cross-account"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
-      "observedResult": "PASS",
-      "platform": "Windows/Linux evidence as recorded in artifact",
-      "explicitHold": null,
-      "remainingOwner": "NONE"
+      "observedResult": "PARTIAL_CASE_COVERAGE",
+      "platform": "Windows/Linux targeted unit/host evidence as recorded in the cited artifact; scripted adapter evidence is not native proof",
+      "explicitHold": "PR #3377 contains the missing independent thread and grant-continuity invalidation cases. This row remains partial until that exact evidence is merged and qualified on the current source cut.",
+      "remainingOwner": "PENDING_PR_3377_MERGE",
+      "productionCaller": "packages/core/context-compiler.ts cache reuse/invalidation path",
+      "fixture": "tests/fixtures/m04-context-v3.json append/rewind/invalidation matrix",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q05",
-      "requirement": "M04-S04",
-      "testSources": ["tests/context-discovery-v3.test.ts"],
-      "namedCases": ["reads an approved physical instruction file once and shows deterministic precedence"],
+      "requirement": "An approved physical instruction file is read once with filename, digest and scope. Assert host policy > user task instructions > approved project files, root-to-leaf paths and lexicographic filenames within each directory; equal-precedence ties are visible conflicts, never model-selected policy. Symlink escape, unapproved root, executable include and hook inputs are refused with zero unauthorized reads/effects. Project instructions cannot expand a host grant.",
+      "testSources": [
+        "tests/context-discovery-v3.test.ts",
+        "tests/project-instructions-host.test.ts"
+      ],
+      "namedCases": [
+        "reads an approved physical instruction file once and shows deterministic precedence",
+        "refuses outside symlinks and executable includes without opening their target content",
+        "orders explicitly granted nested project scopes from physical root to leaf before filename precedence",
+        "reports distinct equal-precedence instruction sources without conflating physical aliases"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
       "observedResult": "PASS",
-      "platform": "Windows/Linux evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted unit/host evidence as recorded in the cited artifact; scripted adapter evidence is not native proof",
       "explicitHold": null,
-      "remainingOwner": "NONE"
+      "remainingOwner": "NONE",
+      "productionCaller": "packages/core/instruction-manifest.ts and project instruction admission in packages/core/service.ts",
+      "fixture": "project-instructions host/custody synthetic physical-file fixture",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q06",
-      "requirement": "M04-S05",
-      "testSources": ["tests/repo-map.test.ts", "tests/repository-map-host.test.ts", "tests/context-discovery-v3.test.ts"],
-      "namedCases": ["orders requested paths first, then referenced-symbol count, then path and first symbol", "pins the parser implementation and version", "denies absent, foreign and escaping grants before reading source bytes"],
+      "requirement": "Require stable normalized traversal and exact requested-path, referenced-symbol, path and symbol ordering. Verify reported TS/JS symbols and import/export locations against the fixture bytes; another language returns FILE_LIST_ONLY. node_modules, .git, secrets, native history and path escapes yield no authorized map entries. Record the existing pinned TypeScript version; no parser or graph dependency is added.",
+      "testSources": [
+        "tests/repo-map.test.ts",
+        "tests/repository-map-host.test.ts",
+        "tests/context-discovery-v3.test.ts"
+      ],
+      "namedCases": [
+        "orders requested paths first, then referenced-symbol count, then path and first symbol",
+        "pins the parser implementation and version",
+        "denies absent, foreign and escaping grants before reading source bytes"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
       "observedResult": "PASS",
-      "platform": "Windows/Linux evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted unit/host evidence as recorded in the cited artifact; scripted adapter evidence is not native proof",
       "explicitHold": null,
-      "remainingOwner": "NONE"
+      "remainingOwner": "NONE",
+      "productionCaller": "packages/workspace/repo-map.ts and packages/core/repository-map-tool.ts",
+      "fixture": "repo-map synthetic TypeScript/JavaScript path and host fixtures",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q07",
-      "requirement": "M04-S06",
-      "testSources": ["tests/context-discovery-v3.test.ts", "tests/context-contract-preservation-v6.test.ts"],
-      "namedCases": ["reveals schema on the next request without exposing denied tools, for %i tools", "compares canonical schema bytes and discovery overhead for a synthetic %i-tool catalog", "D04: hidden tools cannot dispatch by direct name, script or child phase; the external-call counter stays zero"],
+      "requirement": "Check all four exposure classes, bounded search/description and exact next-request schema digest. A describe call affects only a fresh admitted request snapshot. Hidden or denied names invoked directly, by script, plugin or child cause zero external dispatch; changing a grant after describe still denies the call. Keep the 100/500-tool fixture and catalog-byte comparison.",
+      "testSources": [
+        "tests/context-discovery-v3.test.ts",
+        "tests/context-contract-preservation-v6.test.ts"
+      ],
+      "namedCases": [
+        "reveals schema on the next request without exposing denied tools, for %i tools",
+        "compares canonical schema bytes and discovery overhead for a synthetic %i-tool catalog",
+        "D04: hidden tools cannot dispatch by direct name, script or child phase; the external-call counter stays zero"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
       "observedResult": "PASS",
-      "platform": "Windows/Linux evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted unit/host evidence as recorded in the cited artifact; scripted adapter evidence is not native proof",
       "explicitHold": null,
-      "remainingOwner": "NONE"
+      "remainingOwner": "NONE",
+      "productionCaller": "packages/core/context-tool-discovery.ts and packages/runtime-hermes tool admission",
+      "fixture": "synthetic 100/500-tool catalog fixture in context-discovery tests",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q08",
-      "requirement": "M04-S08",
-      "testSources": ["tests/context-compiler-v3.test.ts", "tests/context-request-observation.test.ts"],
-      "namedCases": ["counts UTF-8 bytes without inventing tokens when no tokenizer is provided", "includes cached input, new tool tokens and output reserve in the next request budget"],
+      "requirement": "Use the last measured request, newly unreported tool results and reserved output for the next-inference budget. Cached input remains context. Exercise missing tokenizer and unavailable provider components: keep BYTE_ONLY/null rather than inventing normalized tokens or reserve. A completed turn alone starts no unnecessary compaction. Compare actual provider fields separately from byte accounting.",
+      "testSources": [
+        "tests/context-compiler-v3.test.ts",
+        "tests/context-request-observation.test.ts"
+      ],
+      "namedCases": [
+        "counts UTF-8 bytes without inventing tokens when no tokenizer is provided",
+        "includes cached input, new tool tokens and output reserve in the next request budget"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
-      "observedResult": "PASS",
-      "platform": "Windows/Linux evidence as recorded in artifact",
-      "explicitHold": null,
-      "remainingOwner": "NONE"
+      "observedResult": "PARTIAL_MEASUREMENT_SCOPE",
+      "platform": "Windows/Linux targeted unit/host evidence as recorded in the cited artifact; scripted adapter evidence is not native proof",
+      "explicitHold": "Current tests preserve unknown/null measurements, but incomplete provider/cache measurement provenance stays partial and must be reconciled with #1972; no cache or token measurement is manufactured.",
+      "remainingOwner": "#1972",
+      "productionCaller": "packages/core/context-compiler.ts:calculateNextContextBudget",
+      "fixture": "tests/fixtures/m04-context-v3.json budget fixture plus compaction measurement fixtures",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q09",
-      "requirement": "M04-U02",
-      "testSources": ["tests/source-workbench-host-v3.test.ts", "tests/e2e/usage-context.spec.ts"],
-      "namedCases": ["keeps historical bytes immutable and requires explicit retained-version send after source changes", "M04-U02-chip-refresh-keep-wiring"],
+      "requirement": "Record displayed captured file/message/session revision and preview byte size. Remove a chip and prove only the next unsent draft changes; admitted/historical bytes remain immutable. After source mutation, require explicit Refresh source or Keep captured version; stale callbacks and owner switches must not silently replace the approved cut. Host tests alone do not certify the current App interaction.",
+      "testSources": [
+        "tests/source-workbench-host-v3.test.ts",
+        "tests/e2e/usage-context.spec.ts",
+        "tests/e2e/workbench-app.spec.ts"
+      ],
+      "namedCases": [
+        "keeps historical bytes immutable and requires explicit retained-version send after source changes",
+        "M04-U02-chip-refresh-keep-wiring",
+        "selection attaches bounded immutable context, survives reload and uses the existing durable send",
+        "stale capture remains exact until explicit keep or refresh and opens retained output",
+        "accepted stale input exposes explicit keep and retains its recovery command across an uncertain acknowledgment"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
-      "observedResult": "PASS",
-      "platform": "Windows/Linux evidence as recorded in artifact",
-      "explicitHold": null,
-      "remainingOwner": "NONE"
+      "observedResult": "PARTIAL_CASE_COVERAGE",
+      "platform": "Windows/Linux targeted evidence plus current real-host App browser evidence; installed/native/provider lanes remain separate where explicitly held",
+      "explicitHold": "Current App workbench evidence exists, but #1975 remains the active owner for project-context state consistency across scope changes; host tests alone are not treated as final current-App acceptance.",
+      "remainingOwner": "#1975",
+      "productionCaller": "apps/web/src/SourceWorkbench.tsx and packages/core/source-workbench.ts",
+      "fixture": "actual App workbench fixture in tests/e2e/workbench-app.spec.ts and host source-workbench fixture",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q10",
-      "requirement": "M04-U04",
-      "testSources": ["tests/compaction-model-requests.test.ts", "tests/e2e/usage-context.spec.ts"],
-      "namedCases": ["returns actual failed, cancelled, unknown and zero measurements after restart without manufacturing a total", "M04-U04-no-measured-cache-attribution"],
+      "requirement": "For a real recorded request, show measured cache attribution only when M11 provider fields reach the read model and App. Missing cache components remain unknown, including across restart; known zero remains zero. A local prefix fingerprint can explain a local change but cannot invent a vendor cache-miss cause.",
+      "testSources": [
+        "tests/compaction-model-requests.test.ts",
+        "tests/e2e/usage-context.spec.ts"
+      ],
+      "namedCases": [
+        "returns actual failed, cancelled, unknown and zero measurements after restart without manufacturing a total",
+        "M04-U04-no-measured-cache-attribution"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
-      "observedResult": "PASS",
-      "platform": "Windows/Linux evidence as recorded in artifact",
-      "explicitHold": null,
-      "remainingOwner": "NONE"
+      "observedResult": "PASS_WITH_EXPLICIT_HOLDS",
+      "platform": "Windows/Linux targeted evidence plus current real-host App browser evidence; installed/native/provider lanes remain separate where explicitly held",
+      "explicitHold": "Actual field provenance and unknown/zero behavior are covered, while stale milestone/evidence claims remain coordinated with #1972; unavailable provider cache data is not invented.",
+      "remainingOwner": "#1972",
+      "productionCaller": "apps/web/src/UsageDialog.tsx and packages/core compaction/model-request read models",
+      "fixture": "usage-context real-host fixture with recorded request/compaction observations",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q11",
-      "requirement": "M05-C01",
-      "testSources": ["tests/project-memory-v3.test.ts", "tests/project-memory-http-v3.test.ts", "tests/project-memory-file-sources-v3.test.ts"],
-      "namedCases": ["rejects another account, unapproved source thread, fabricated source and oversized or secret payloads", "keeps proposals out of accepted memory and records exact user acceptance without source truth inflation"],
+      "requirement": "Validate every listed MemoryItemV1 field and enum, nullable expiry, immutable revision/source references and review state. Accept a valid 2 KiB UTF-8 boundary item; reject oversized text or fabricated source identifiers/digests. A proposed, expired, conflicting or deleted item cannot become active accepted recall by schema validity alone.",
+      "testSources": [
+        "tests/project-memory-v3.test.ts",
+        "tests/project-memory-http-v3.test.ts",
+        "tests/project-memory-file-sources-v3.test.ts"
+      ],
+      "namedCases": [
+        "rejects another account, unapproved source thread, fabricated source and oversized or secret payloads",
+        "keeps proposals out of accepted memory and records exact user acceptance without source truth inflation"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
       "observedResult": "PASS",
-      "platform": "Windows/installed evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted host evidence; installed-memory receipts are recorded separately through #1026 and external provider activation remains disabled",
       "explicitHold": null,
-      "remainingOwner": "NONE"
+      "remainingOwner": "NONE",
+      "productionCaller": "packages/core/project-memory.ts and apps/server/project-memory-routes.ts",
+      "fixture": "project-memory synthetic owner/source fixtures",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q12",
-      "requirement": "M05-C02",
-      "testSources": ["tests/project-memory-file-sources-v3.test.ts", "tests/project-memory-v3.test.ts", "tests/project-memory-http-v3.test.ts"],
-      "namedCases": ["captures exact settled source revisions and refuses an actively changing task", "includes only the exact file selection from an actually handled opted-in input through Service memory composition"],
+      "requirement": "Keep ownerThreadId, kind, source ID/revision, captured sequence, digest and observed status tied to the exact admitted source. Mutated, foreign, unselected or unhandled sources are refused. Preserve PROPOSED/REPORTED/UNCERTAIN provenance; an agent-created source does not become OBSERVED or independently verified merely because its origin is known.",
+      "testSources": [
+        "tests/project-memory-file-sources-v3.test.ts",
+        "tests/project-memory-v3.test.ts",
+        "tests/project-memory-http-v3.test.ts"
+      ],
+      "namedCases": [
+        "captures exact settled source revisions and refuses an actively changing task",
+        "includes only the exact file selection from an actually handled opted-in input through Service memory composition"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
       "observedResult": "PASS",
-      "platform": "Windows/installed evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted host evidence; installed-memory receipts are recorded separately through #1026 and external provider activation remains disabled",
       "explicitHold": null,
-      "remainingOwner": "NONE"
+      "remainingOwner": "NONE",
+      "productionCaller": "packages/core/project-memory.ts source-capture path",
+      "fixture": "project-memory file-source and settled-source fixtures",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q13",
-      "requirement": "M05-C03",
-      "testSources": ["tests/memory-retrieval-v3.test.ts", "tests/project-memory-service-v3.test.ts"],
-      "namedCases": ["freezes a captured generation and rejects a different query or generation", "carries the same prepared memory request identity through actual Service send and final dispatch", "installed-enabled-memory-flow"],
+      "requirement": "Validate the complete MemoryRecallV1 request/project/generation/query, candidates, selected revisions, scores, exclusions, byte budget, timestamp and status fields. COMPLETE/PARTIAL/TIMEOUT/UNAVAILABLE remain distinguishable. Wrong or changed provider/account/owner cannot enter the current prepared request or broaden grants; cancellation and a late result publish no stale current recall.",
+      "testSources": [
+        "tests/memory-retrieval-v3.test.ts",
+        "tests/project-memory-service-v3.test.ts"
+      ],
+      "namedCases": [
+        "freezes a captured generation and rejects a different query or generation",
+        "carries the same prepared memory request identity through actual Service send and final dispatch",
+        "installed-enabled-memory-flow"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
       "observedResult": "PASS",
-      "platform": "Windows/installed evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted host evidence; installed-memory receipts are recorded separately through #1026 and external provider activation remains disabled",
       "explicitHold": null,
-      "remainingOwner": "NONE"
+      "remainingOwner": "NONE",
+      "productionCaller": "packages/core/memory-retrieval.ts and packages/core/project-memory-service recall path",
+      "fixture": "memory-retrieval frozen generation and Service recall fixtures",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q14",
-      "requirement": "M05-S01",
-      "testSources": ["tests/project-memory-v3.test.ts", "tests/project-memory-http-v3.test.ts", "tests/project-memory-file-sources-v3.test.ts"],
-      "namedCases": ["registers only the two host-owned M05 capability flags, disabled by default", "keeps memory text out of mutation receipts and permits retained record review after disabling injection"],
+      "requirement": "Trace authenticated commands to the single host project-memory family. Confirm capability defaults remain off and vendored worker memory is not enabled. Existing task notes and Hermes skill packages retain their behavior and storage; disabling injection still permits authorized historical memory review.",
+      "testSources": [
+        "tests/project-memory-v3.test.ts",
+        "tests/project-memory-http-v3.test.ts",
+        "tests/project-memory-file-sources-v3.test.ts"
+      ],
+      "namedCases": [
+        "registers only the two host-owned M05 capability flags, disabled by default",
+        "keeps memory text out of mutation receipts and permits retained record review after disabling injection"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
       "observedResult": "PASS",
-      "platform": "Windows/installed evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted host evidence; installed-memory receipts are recorded separately through #1026 and external provider activation remains disabled",
       "explicitHold": null,
-      "remainingOwner": "NONE"
+      "remainingOwner": "NONE",
+      "productionCaller": "packages/core/project-memory-host.ts capability registration and authenticated memory routes",
+      "fixture": "project-memory host capability and route fixtures",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q15",
-      "requirement": "M05-S02",
-      "testSources": ["tests/project-memory-v3.test.ts", "tests/project-memory-file-sources-v3.test.ts", "tests/project-memory-http-v3.test.ts"],
-      "namedCases": ["binds identity to physical enrollment and survives only a display rename", "denies a new pending input and an unselected source conversation before retaining file memory"],
+      "requirement": "An attested project identity plus explicit user opt-in and selected source scope admits the intended project. A path label, moved working copy, unselected conversation or another project/account does not. User-wide preference needs separate confirmation; a one-task instruction stays task-scoped. Cross-project sharing remains disabled.",
+      "testSources": [
+        "tests/project-memory-v3.test.ts",
+        "tests/project-memory-file-sources-v3.test.ts",
+        "tests/project-memory-http-v3.test.ts"
+      ],
+      "namedCases": [
+        "binds identity to physical enrollment and survives only a display rename",
+        "denies a new pending input and an unselected source conversation before retaining file memory"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
       "observedResult": "PASS",
-      "platform": "Windows/installed evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted host evidence; installed-memory receipts are recorded separately through #1026 and external provider activation remains disabled",
       "explicitHold": null,
-      "remainingOwner": "NONE"
+      "remainingOwner": "NONE",
+      "productionCaller": "packages/core/project-memory.ts enrollment/opt-in path",
+      "fixture": "project-memory enrollment/opt-in fixtures",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q16",
-      "requirement": "M05-S03",
-      "testSources": ["tests/project-memory-v3.test.ts", "tests/project-memory-http-v3.test.ts"],
-      "namedCases": ["supersedes a correction and retains both concurrent edits as an explicit conflict", "does not resurrect old accepted revisions beneath a newer proposal or conflict"],
+      "requirement": "A correction supersedes only the specified immutable revision and retains historical provenance. Concurrent edits produce explicit CONFLICT with neither revision lost; old or unresolved conflicting claims are excluded from active retrieval. Repeat/restart cannot promote stale state or overwrite the correction.",
+      "testSources": [
+        "tests/project-memory-v3.test.ts",
+        "tests/project-memory-http-v3.test.ts"
+      ],
+      "namedCases": [
+        "supersedes a correction and retains both concurrent edits as an explicit conflict",
+        "does not resurrect old accepted revisions beneath a newer proposal or conflict"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
       "observedResult": "PASS",
-      "platform": "Windows/installed evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted host evidence; installed-memory receipts are recorded separately through #1026 and external provider activation remains disabled",
       "explicitHold": null,
-      "remainingOwner": "NONE"
+      "remainingOwner": "NONE",
+      "productionCaller": "packages/core/project-memory.ts correction/conflict revision path",
+      "fixture": "project-memory correction/concurrency fixtures",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q17",
-      "requirement": "M05-S04",
-      "testSources": ["tests/memory-retrieval-v3.test.ts", "tests/project-memory-service-v3.test.ts"],
-      "namedCases": ["ranks exact project overlap and exact symbols ahead of recency with stable ID ties", "fits all serialized source references and UTF-8 evidence inside the byte cap", "never recalls another profile, account, project, unaccepted state or unavailable source"],
+      "requirement": "Run accepted/nonexpired/current-source fixtures and require exact project/symbol overlap before recency, then stable ID ties. Preserve source references and exclusions within the complete UTF-8 byte cap without a tokenizer. Foreign, expired, unaccepted and missing-source items are absent. A similarity score is not truth, authority or certainty.",
+      "testSources": [
+        "tests/memory-retrieval-v3.test.ts",
+        "tests/project-memory-service-v3.test.ts"
+      ],
+      "namedCases": [
+        "ranks exact project overlap and exact symbols ahead of recency with stable ID ties",
+        "fits all serialized source references and UTF-8 evidence inside the byte cap",
+        "never recalls another profile, account, project, unaccepted state or unavailable source"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
       "observedResult": "PASS",
-      "platform": "Windows/installed evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted host evidence; installed-memory receipts are recorded separately through #1026 and external provider activation remains disabled",
       "explicitHold": null,
-      "remainingOwner": "NONE"
+      "remainingOwner": "NONE",
+      "productionCaller": "packages/core/memory-retrieval.ts lexical selection/serialization path",
+      "fixture": "memory-retrieval ranking and byte-cap fixtures",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q18",
-      "requirement": "M05-S06",
-      "testSources": ["tests/memory-retrieval-v3.test.ts", "tests/project-memory-service-v3.test.ts"],
-      "namedCases": ["times out at 750 ms while holding orphan capacity until the provider actually settles", "cancellation cannot release a hung call or permit a second pending recall for the request", "bounds circuit keys instead of opening an unbounded owner map"],
+      "requirement": "Using the existing local/synthetic adapter fixtures, prove circuit and state isolation by profile/project/provider, one pending recall per request and the configured physical in-flight bound. A hung call remains accounted after cancellation; immediate retry cannot create an unbounded orphan. Cross-profile late results are discarded. Missing approved external provider/egress remains HOLD_APPROVED_PROVIDER.",
+      "testSources": [
+        "tests/memory-retrieval-v3.test.ts",
+        "tests/project-memory-service-v3.test.ts"
+      ],
+      "namedCases": [
+        "times out at 750 ms while holding orphan capacity until the provider actually settles",
+        "cancellation cannot release a hung call or permit a second pending recall for the request",
+        "bounds circuit keys instead of opening an unbounded owner map"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
       "observedResult": "PASS",
-      "platform": "Windows/installed evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted host evidence; installed-memory receipts are recorded separately through #1026 and external provider activation remains disabled",
       "explicitHold": "HOLD_APPROVED_PROVIDER for external egress/embedding activation; local and synthetic adapter bounds are PASS and external activation remains disabled.",
-      "remainingOwner": "HOLD_APPROVED_PROVIDER"
+      "remainingOwner": "HOLD_APPROVED_PROVIDER",
+      "productionCaller": "packages/core/memory-retrieval.ts provider/circuit adapter boundary",
+      "fixture": "local/synthetic memory provider adapter fixtures",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q19",
-      "requirement": "M05-S08",
-      "testSources": ["tests/memory-consolidation-v3.test.ts", "tests/project-memory-v3.test.ts"],
-      "namedCases": ["skips further provider calls for unchanged accepted input and validated output", "excludes tombstoned source claims even when replayed under a new item id", "honors a shared lease across coordinator instances without duplicate paid work"],
+      "requirement": "Unchanged accepted inputs and validated output digest produce zero additional model calls. Changed revisions publish only under the current per-project lease and source watermark. Cancellation, stale watermark, correction, deletion and cross-project changes cannot publish an old summary or revive deleted claims. Keep one derived reference index rather than full-memory concatenation.",
+      "testSources": [
+        "tests/memory-consolidation-v3.test.ts",
+        "tests/project-memory-v3.test.ts"
+      ],
+      "namedCases": [
+        "skips further provider calls for unchanged accepted input and validated output",
+        "excludes tombstoned source claims even when replayed under a new item id",
+        "honors a shared lease across coordinator instances without duplicate paid work"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
       "observedResult": "PASS",
-      "platform": "Windows/installed evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted host evidence; installed-memory receipts are recorded separately through #1026 and external provider activation remains disabled",
       "explicitHold": null,
-      "remainingOwner": "NONE"
+      "remainingOwner": "NONE",
+      "productionCaller": "packages/core/memory-consolidation.ts",
+      "fixture": "memory-consolidation lease/watermark fixtures",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q20",
-      "requirement": "M05-S12",
-      "testSources": ["tests/project-memory-http-v3.test.ts", "tests/project-memory-v3.test.ts", "tests/project-memory-file-sources-v3.test.ts"],
-      "namedCases": ["requires CSRF and exact owner/revision for review while preserving retry receipts", "registers only the two host-owned M05 capability flags, disabled by default"],
+      "requirement": "Accept/reject/edit/expire/forget require authenticated user origin/session/CSRF and exact current scope. Agent proposals cannot perform review mutation, create an approval or execute memory text. Unauthorized or replayed stale actions yield zero unauthorized mutation. Default-off flags remain false until separately approved gates are met.",
+      "testSources": [
+        "tests/project-memory-http-v3.test.ts",
+        "tests/project-memory-v3.test.ts",
+        "tests/project-memory-file-sources-v3.test.ts"
+      ],
+      "namedCases": [
+        "requires CSRF and exact owner/revision for review while preserving retry receipts",
+        "registers only the two host-owned M05 capability flags, disabled by default"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M05-verification.json",
       "observedResult": "PASS",
-      "platform": "Windows/installed evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted host evidence; installed-memory receipts are recorded separately through #1026 and external provider activation remains disabled",
       "explicitHold": null,
-      "remainingOwner": "NONE"
+      "remainingOwner": "NONE",
+      "productionCaller": "apps/server/project-memory-routes.ts authenticated review mutation path",
+      "fixture": "authenticated project-memory HTTP and host review fixtures",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q21",
-      "requirement": "M06-S01",
-      "testSources": ["tests/verification-v3.test.ts", "tests/verification-read-models-v3.test.ts", "tests/verification-artifact-gate-v3.test.ts", "tests/verification-workflow.test.ts"],
-      "namedCases": ["the verification workflow stays disabled until the host flag enables it", "the panel read model re-digests declared inputs so edits never keep a green Verified", "freshness is derived from the current source cut and never rewrites the recorded outcome", "source changes after preparation are rejected before approval consumption or external launch"],
+      "requirement": "Read the existing shared evidence contracts and old-thread fixtures before any task_finish change. A persisted legacy thread defaults to UNVERIFIED; a pure conversation remains completable without code tests. Current-source/owner/artifact evidence is required for code verification, and stale/advisory/missing evidence cannot create PASS. Fresh FAIL/BLOCKED/CANCELLED observations stay distinct from missing evidence when the separate classification fix is accepted.",
+      "testSources": [
+        "tests/verification-v3.test.ts",
+        "tests/verification-read-models-v3.test.ts",
+        "tests/verification-artifact-gate-v3.test.ts",
+        "tests/verification-workflow.test.ts",
+        "tests/verification-evidence-owner-v3.test.ts"
+      ],
+      "namedCases": [
+        "the verification workflow stays disabled until the host flag enables it",
+        "the panel read model re-digests declared inputs so edits never keep a green Verified",
+        "freshness is derived from the current source cut and never rewrites the recorded outcome",
+        "source changes after preparation are rejected before approval consumption or external launch",
+        "does not grade an earlier %s owner as current in the live panel",
+        "does not verify an earlier %s owner at task_finish",
+        "a current %s check is observed evidence rather than a missing check"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M06-recovery-20261203.json",
       "observedResult": "PASS",
-      "platform": "Windows/Linux host and browser evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted evidence plus verification-host browser evidence; installed/native platform lane remains explicitly held",
       "explicitHold": "HOLD_VERIFICATION_PLATFORM for installed/native proof; host/browser evidence is PASS and production activation remains off.",
-      "remainingOwner": "HOLD_VERIFICATION_PLATFORM"
+      "remainingOwner": "HOLD_VERIFICATION_PLATFORM",
+      "productionCaller": "packages/core/project-verification.ts and packages/core/verification-read-models.ts",
+      "fixture": "verification workflow/read-model/artifact-owner fixtures",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q22",
-      "requirement": "M06-S13",
-      "testSources": ["tests/generated-ui-endurance-v3.test.ts", "tests/e2e/host-loop.spec.ts"],
-      "namedCases": ["schema rejection is enforced at the catalog boundary", "the broken-button fixture fails for the intended reason, then the repaired fixture passes", "a stale request binding is rejected, then the refreshed binding passes", "the real host rejects generated apps while preserving its trusted interface"],
+      "requirement": "On the existing trusted catalog/worker path, reject malformed schema and oversized/broken interaction updates; exercise stale binding, reload, owner switch, long output, focus and cancellation. Authorized repaired actions and retained state work; stale callbacks and forbidden script cannot execute in the trusted renderer. Collect current App browser evidence separately from pure catalog fixtures and preserve current generated-code activation policy; fixtures cannot authorize changing it.",
+      "testSources": [
+        "tests/generated-ui-endurance-v3.test.ts",
+        "tests/e2e/host-loop.spec.ts"
+      ],
+      "namedCases": [
+        "schema rejection is enforced at the catalog boundary",
+        "the broken-button fixture fails for the intended reason, then the repaired fixture passes",
+        "a stale request binding is rejected, then the refreshed binding passes",
+        "the real host rejects generated apps while preserving its trusted interface"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M06-recovery-20261203.json",
       "observedResult": "PASS",
-      "platform": "Windows/Linux host and browser evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted evidence plus current real-host App browser evidence; installed/native/provider lanes remain separate where explicitly held",
       "explicitHold": "Generated-app execution remains disabled by policy; catalog and endurance evidence is PASS without activation.",
-      "remainingOwner": "NONE"
+      "remainingOwner": "NONE",
+      "productionCaller": "packages/ui-catalog trusted catalog and packages/runtime-pi worker/presentation path",
+      "fixture": "generated-ui endurance catalog fixture and real host-loop App fixture",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     },
     {
       "id": "Q23",
-      "requirement": "M04-C04 pilot limits",
-      "testSources": ["tests/source-selection-v3.test.ts", "tests/context-draft-sources.test.ts", "tests/context-result-host.test.ts", "tests/context-results-v3.test.ts", "tests/context-contract-preservation-v6.test.ts", "tests/source-workbench-host-v3.test.ts", "tests/runtime-request-helpers.test.ts"],
-      "namedCases": ["limits drafts to eight distinct source identities belonging to the same owner", "caps references and combined preview bytes, and rejects a lost owner even when keeping", "admits at most four actual context reads with deferred schemas %s", "releases a context-read admission after a guarded read fails", "keeps the fixed first and last 8 KiB windows, not marker-derived bounds", "admits eight distinct source references and denies a ninth before sending", "qualifies raw and framed selected-source UTF-8 byte boundaries separately", "rejects oversized or non-string instruction text", "releases a context-read admission after successful physical settlement", "holds a cancelled context-read admission until physical work settles", "revokes an owner during an awaited context read without late bytes and releases after settlement", "D02: only the authorized live owner reads bytes, including when ownership changes while the read awaits"],
+      "requirement": "Fixed pilot limits: 8 explicit context references, 64 KiB combined preview, 16 KiB per tool-result preview, 1 MiB per authorized fetched range and 4 concurrent admitted read-only calls. Enforce UTF-8 byte limits independently of optional token accounting. Assert eight accepted/ninth denied, raw and framed 65536/65537 UTF-8 boundaries, four concurrent reads with release only after physical settlement, authorized 1048576-byte range success and 1048577 denial, owner/grant/expiry change during await with no late bytes, and the #2055 exact 16384-byte head/tail preview requirements.",
+      "testSources": [
+        "tests/source-selection-v3.test.ts",
+        "tests/context-draft-sources.test.ts",
+        "tests/context-result-host.test.ts",
+        "tests/context-results-v3.test.ts",
+        "tests/context-contract-preservation-v6.test.ts",
+        "tests/source-workbench-host-v3.test.ts",
+        "tests/runtime-request-helpers.test.ts"
+      ],
+      "namedCases": [
+        "limits drafts to eight distinct source identities belonging to the same owner",
+        "caps references and combined preview bytes, and rejects a lost owner even when keeping",
+        "admits at most four actual context reads with deferred schemas %s",
+        "releases a context-read admission after a guarded read fails",
+        "keeps the fixed first and last 8 KiB windows, not marker-derived bounds",
+        "admits eight distinct source references and denies a ninth before sending",
+        "qualifies raw and framed selected-source UTF-8 byte boundaries separately",
+        "rejects oversized or non-string instruction text",
+        "releases a context-read admission after successful physical settlement",
+        "holds a cancelled context-read admission until physical work settles",
+        "revokes an owner during an awaited context read without late bytes and releases after settlement",
+        "D02: only the authorized live owner reads bytes, including when ownership changes while the read awaits"
+      ],
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
       "observedResult": "PARTIAL_CASE_COVERAGE",
-      "platform": "Windows/Linux evidence as recorded in artifact",
+      "platform": "Windows/Linux targeted evidence is pending merge of the exact boundary matrix; no platform substitution is claimed",
       "explicitHold": "PENDING_MERGE_OF_EXACT_CASE_EVIDENCE: PR #3376 contains the corrective exact-case evidence for raw versus framed 65536/65537 UTF-8 boundaries, 1048576/1048577 range boundaries, eight/ninth reference behavior, and success/cancel/revocation physical-settlement release. This row remains partial until that evidence is merged and qualified on the exact current source cut.",
-      "remainingOwner": "PENDING_PR_3376_MERGE"
+      "remainingOwner": "PENDING_PR_3376_MERGE",
+      "productionCaller": "packages/core/source-workbench.ts, packages/core/context-results.ts and packages/core/service.ts context-read custody path",
+      "fixture": "context/source-workbench byte-limit and host deferred-read fixtures",
+      "expectedOutcome": {
+        "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
+        "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
+        "cancellation": "Cancellation, owner change or revocation cannot publish late current evidence or replay an uncertain effect.",
+        "recovery": "Retry, restart, rewind or rerun preserves immutable historical evidence and requires fresh authority before any new effect."
+      },
+      "producingOwner": "Original execution owners and command receipts are preserved in the cited immutable evidence artifact; devin-windows-a5b796 performed this reconciliation without reusing stale cut results."
     }
   ],
   "issueEvidence": {
@@ -277,5 +665,10 @@
     "M06": "#3344 merged at 8960803dd49975cf351cb8bb8a6adda579591bc0; focused supplements #3372/#3373 merged at 17585d1940908289760d71ef7b3af8aa20df2c48/57a001cbf4d7743cf8bba6b575e3d4c31f6b718b, and #2054/#1030 are closed with explicit platform and activation boundaries.",
     "activation": "All M04/M05/M06 risky host flags remain default false; no production release approval is claimed."
   },
-  "outcome": "PARTIAL_WITH_PENDING_Q23_MERGE_AND_EXPLICIT_HOLDS"
+  "outcome": "PARTIAL_WITH_PENDING_EVIDENCE_MERGES_COOWNER_LANES_AND_EXPLICIT_HOLDS",
+  "evidenceArtifactDigests": {
+    "docs/implementation/v3/M04-verification.json": "87159ed6468e9871b3343c953ab94a56b6b6116f438a7054c59234b2d14ea5ec",
+    "docs/implementation/v3/M05-verification.json": "28c499a049e3390db0d95b85ae5f69a3e77575fbdefb1fd8d69e6fd6e4b82eae",
+    "docs/implementation/v3/M06-recovery-20261203.json": "1f6d076768eaf703c74dd5ab4137324ff3cad124e35256ec1bf32e103b152a2f"
+  }
 }
