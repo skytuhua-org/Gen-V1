@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Store } from '../packages/storage/store.ts';
 import { buildToolRegistry, ToolAuthority } from '../packages/core/tool-authority.ts';
 import { __setEffectFaultHookForTests, ToolEffectLedger, createToolEffectFlags } from '../packages/core/tool-effects.ts';
-import { disableEffects, observationFreshness, reconcileEffect, recoverEffects, retryDecision } from '../packages/core/effect-recovery.ts';
+import { disableEffects, effectReadFreshness, reconcileEffect, recoverEffects, retryDecision } from '../packages/core/effect-recovery.ts';
 import { ToolEffectReadModels } from '../packages/core/tool-effect-read-models.ts';
 import type { Operation, Thread, ToolCall } from '../packages/contracts/index.ts';
 
@@ -126,10 +126,10 @@ it('marks outstanding effects uncertain on rollback and preserves approvals', as
 it('reports observation freshness independent of outcome', async () => {
   const { store } = await fixture();
   const fence = store.sequence;
-  expect(observationFreshness(store, fence)).toBe('CURRENT');
+  expect(effectReadFreshness(store, fence)).toBe('CURRENT');
   store.internal('fixture.tick', 'thread-1', () => ({ n: 1 }));
-  expect(observationFreshness(store, fence)).toBe('STALE');
-  expect(observationFreshness(store, null)).toBe('INDETERMINATE');
+  expect(effectReadFreshness(store, fence)).toBe('STALE');
+  expect(effectReadFreshness(store, null)).toBe('INDETERMINATE');
 });
 
 it('does not repeat an effect across an invocation page boundary', async () => {

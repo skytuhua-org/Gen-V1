@@ -6,7 +6,7 @@ import type {
   CheckObservationV1, CompletionLabel, DeliverableAssessmentV1,
   VerificationDeclarationV1, VisualObservationV1,
 } from '../contracts/verification.ts';
-import { computeAssessment, observationFreshness, observationMatchesThreadOwner, SecurityFindingLedger } from './verification-gate.ts';
+import { computeAssessment, observationDigestFreshness, observationMatchesThreadOwner, SecurityFindingLedger } from './verification-gate.ts';
 import { assertVerificationSourceRoot, readVerificationSourceCut } from './project-verification.ts';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
@@ -217,7 +217,7 @@ export async function verificationPanelModel(store: Store, threadId: string, sig
   }
 
   const matches = (obs: CheckObservationV1, ref: string) => obs.checkId === ref || obs.executionId === ref;
-  const freshnessOf = (obs: CheckObservationV1) => (current && observationMatchesThreadOwner(obs, thread) ? observationFreshness(obs, current) : 'INDETERMINATE' as const);
+  const freshnessOf = (obs: CheckObservationV1) => (current && observationMatchesThreadOwner(obs, thread) ? observationDigestFreshness(obs, current) : 'INDETERMINATE' as const);
 
   const rows: VerificationPanelRow[] = [];
   const assessed = new Map((recomputed?.requirements ?? latest?.requirements ?? []).map(req => [req.id, req]));
