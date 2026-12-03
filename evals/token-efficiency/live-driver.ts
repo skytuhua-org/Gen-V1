@@ -472,7 +472,20 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
 async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
   const temporary = path + '.' + randomUUID() + '.tmp';
   await writeFile(temporary, JSON.stringify(value, null, 2));
-  await rename(temporary, path);
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try {
+      await rename(temporary, path);
+      return;
+    } catch (error) {
+      lastError = error;
+      const code = (error as { code?: unknown }).code;
+      if (code !== 'EBUSY' && code !== 'EPERM' && code !== 'EACCES') break;
+      await new Promise(done => setTimeout(done, 50 * (attempt + 1)));
+    }
+  }
+  await rm(temporary, { force: true }).catch(() => {});
+  throw lastError;
 }
 
 function liveOutputDocument(manifest: Manifest, options: { modelId: string; costCap: number }, sides: ReadonlyMap<Arm, HostSide>, rows: readonly Row[], stopped: string | null, spent: number) {
@@ -505,7 +518,10 @@ export async function runLiveSmoke(options: {
   const out = resolve(options.out);
   await mkdir(out, { recursive: false });
   const controller = new AbortController();
-  const root = join(out, 'hosts');
+  // Host data directories must not share the row-ledger tree: the evaluator
+  // file-sync watcher scans actively written trees and holds new files open,
+  // which breaks atomic renames in the same tree while hosts are running.
+  const root = out + '.hosts';
   await mkdir(root);
   const sides = new Map<Arm, HostSide>();
   try {
