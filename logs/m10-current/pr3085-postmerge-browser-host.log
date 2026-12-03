@@ -1,0 +1,26 @@
+
+Running 22 tests using 1 worker
+
+[1A[2K[1/22] tests\e2e\background-work-host.spec.ts:85:1 › actual App binds one human response to the exact background request
+[1A[2K[2/22] tests\e2e\background-work-host.spec.ts:113:1 › actual App decline records cancellation without approval or follow-up
+[1A[2K[3/22] tests\e2e\background-work-host.spec.ts:133:1 › actual App IME composition cannot submit before composition end
+[1A[2K[4/22] tests\e2e\background-work-host.spec.ts:159:1 › actual App supersedes a dirty old revision instead of transferring its draft
+[1A[2K[5/22] tests\e2e\background-work-host.spec.ts:222:3 › actual App denies a dirty response after run identity changes
+[1A[2K[6/22] tests\e2e\background-work-host.spec.ts:222:3 › actual App denies a dirty response after epoch changes
+[1A[2K[7/22] tests\e2e\background-work-host.spec.ts:222:3 › actual App denies a dirty response after project changes
+[1A[2K[8/22] tests\e2e\background-work-host.spec.ts:222:3 › actual App denies a dirty response after workspace changes
+[1A[2K[9/22] tests\e2e\background-work-host.spec.ts:222:3 › actual App denies a dirty response after account binding changes
+[1A[2K[10/22] tests\e2e\background-work-host.spec.ts:288:1 › actual App exposes empty and unavailable-intake states before work exists
+[1A[2K[11/22] tests\e2e\background-work-host.spec.ts:300:1 › actual App keeps offline failure distinct and retries to success
+[1A[2K[12/22] tests\e2e\background-work-host.spec.ts:344:1 › actual App cancel settles live human work without approval or follow-up
+[1A[2K[13/22] tests\e2e\background-work-host.spec.ts:364:1 › actual App keeps focus identity across schedule pause and output disclosure controls
+[1A[2K[14/22] tests\e2e\background-work-host.spec.ts:400:1 › actual App dismissal neither submits nor approves human work
+[1A[2K[15/22] tests\e2e\background-work-host.spec.ts:433:1 › actual App keeps a same-owner same-revision draft across refresh
+[1A[2K[16/22] tests\e2e\background-work-host.spec.ts:449:1 › actual App exposes a stale response error and recovery without completing work
+[1A[2K[17/22] tests\e2e\background-work-host.spec.ts:508:1 › actual host rejects a foreign-thread response without resuming owned work
+[1A[2K[18/22] tests\e2e\background-work-host.spec.ts:537:1 › actual host denies unauthenticated and forged-CSRF human commands before service admission
+[1A[2K[19/22] tests\e2e\background-work-host.spec.ts:581:1 › actual host rejects unknown, malformed and plaintext-credential human responses
+[1A[2K[20/22] tests\e2e\background-work-host.spec.ts:614:1 › actual host preserves replay identity and rejects a changed replay
+[1A[2K[21/22] tests\e2e\background-work-host.spec.ts:654:1 › actual App credential steps use the secure surface rather than plaintext entry
+[1A[2K[22/22] tests\e2e\background-work-host.spec.ts:668:1 › actual App loading state is distinct before real host data arrives
+[1A[2K  22 passed (34.9s)

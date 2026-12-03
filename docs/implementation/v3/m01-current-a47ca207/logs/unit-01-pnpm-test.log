@@ -1,0 +1,991 @@
+argv: ["C:/hostedtoolcache/node/24.22.2/x64/node.exe", "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js", "test"]
+cwd: C:/Users/Administrator/repos/Gen-V1-m01-current
+executable: C:/hostedtoolcache/node/24.22.2/x64/node.exe
+status: FAIL
+termination: NONE
+exitCode: 1
+--- stdout ---
+
+> gen-v1@0.6.5 test C:\Users\Administrator\repos\Gen-V1-m01-current
+> pnpm build:credential-lease && pnpm build:widgets && vitest run
+
+
+> gen-v1@0.6.5 build:credential-lease C:\Users\Administrator\repos\Gen-V1-m01-current
+> node --import tsx scripts/build-windows-credential-lease.ts
+
+Windows credential lease built.
+
+> gen-v1@0.6.5 build:widgets C:\Users\Administrator\repos\Gen-V1-m01-current
+> node scripts/build-widgets.mjs
+
+
+ RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m01-current
+
+ ❯ tests/hermes-service.test.ts (19 tests | 2 failed) 118674ms
+   × bounds hook admission while preserving every successful write and ordinary receipt 60934ms
+   × never supplies completed-write custody for unapproved or failed effects 6739ms
+ ❯ tests/account-parity.test.ts (11 tests | 11 failed) 88532ms
+   × keeps openai task routing through compaction and history-aware recovery after its default changes 8284ms
+   × keeps openai-codex task routing through compaction and history-aware recovery after its default changes 7973ms
+   × keeps github-copilot task routing through compaction and history-aware recovery after its default changes 7829ms
+   × keeps xai task routing through compaction and history-aware recovery after its default changes 8098ms
+   × keeps claude-code task routing through compaction and history-aware recovery after its default changes 8120ms
+   × keeps gemini-cli task routing through compaction and history-aware recovery after its default changes 7911ms
+   × keeps cursor-sdk task routing through compaction and history-aware recovery after its default changes 8103ms
+   × keeps kimi-coding task routing through compaction and history-aware recovery after its default changes 7918ms
+   × keeps opencode-go task routing through compaction and history-aware recovery after its default changes 8359ms
+   × inherits the parent account for a new side conversation while defaults change before and during startup 7984ms
+   × delegates through Service using the parent account after future defaults change before asynchronous child creation 7952ms
+ ❯ tests/hermes-original-integration.test.ts (4 tests | 4 failed) 130763ms
+   × persists actual original-worker source generations through the real broker and Service without copying native content 5181ms
+   × runs original Python and ACP through the native broker, persists a skill and finishes through the real Service 4529ms
+   × applies protected original Hermes compaction through authenticated Service HTTP 60944ms
+   × rejects original Hermes compaction when a host decision changes during its summary 60108ms
+ ❯ tests/review-host.test.ts (10 tests | 1 failed) 38079ms
+   ❯ isolated actual-host recording fixtures (9)
+     × shows actual before/after SQLite rows and valid row-change annotations 12044ms
+ ❯ tests/integration-mcp.test.ts (15 tests | 3 failed) 35832ms
+   × builds a real Graphify code graph, queries its stdio server and exports GraphML without a model 131ms
+   × initializes only project-local genuine Spec Kit assets and dispatches its original workflow through the host 11ms
+   × refuses linked Graphify graph input and linked export directories inside the owned fixture 19ms
+ ❯ tests/desktop-host.test.ts (15 tests | 2 failed) 26780ms
+   × launches an actual isolated sidecar, authenticates HTTP and shuts down only for its launch token 14309ms
+   × does not leave its backend running after the owning IPC channel disconnects 6813ms
+ ❯ tests/ci-draft-policy.test.ts (45 tests | 4 failed) 13916ms
+   × keeps draft opened events out of every runner job 565ms
+   × keeps draft reopened events out of every runner job 822ms
+   × runs checks and diff-selected tests for reviewable opened events 570ms
+   × keeps application checks enabled when classification is absent or invalid 1418ms
+ ❯ tests/skills-integration.test.ts (11 tests | 9 failed) 77132ms
+   × keeps openai automatic skill review account-pinned through changed defaults, settlement and restart 8498ms
+   × keeps openai-codex automatic skill review account-pinned through changed defaults, settlement and restart 8121ms
+   × keeps github-copilot automatic skill review account-pinned through changed defaults, settlement and restart 8213ms
+   × keeps xai automatic skill review account-pinned through changed defaults, settlement and restart 8214ms
+   × keeps claude-code automatic skill review account-pinned through changed defaults, settlement and restart 8784ms
+   × keeps gemini-cli automatic skill review account-pinned through changed defaults, settlement and restart 8339ms
+   × keeps cursor-sdk automatic skill review account-pinned through changed defaults, settlement and restart 8216ms
+   × keeps kimi-coding automatic skill review account-pinned through changed defaults, settlement and restart 8117ms
+   × keeps opencode-go automatic skill review account-pinned through changed defaults, settlement and restart 8514ms
+ ❯ tests/runtime-router.test.ts (23 tests | 1 failed) 19338ms
+   × lazily isolates account adapters, pins routing and denies cross-account sessions 3181ms
+ ❯ tests/integration-host.test.ts (9 tests | 1 failed) 3625ms
+   × keeps Biome write proposals and Spec Kit initialization unavailable in plan mode 107ms
+ ❯ tests/source-workbench-hermes-v3.test.ts (2 tests | 2 failed) 7532ms
+   × retains first-file M15 evidence across a real Hermes session [Windows native guard, real Python/ACP, scripted model transport] 3667ms
+   × delivers prepared M05 memory and retained M15 file evidence through one real Hermes history [Windows, scripted model transport] 3864ms
+ ❯ tests/integrations.test.ts (5 tests | 1 failed) 602ms
+   × admits exactly the ten bundled integrations without starting their MCP services 214ms
+ ❯ tests/hermes-host.test.ts (1 test | 1 failed) 4357ms
+   × serves original source CRUD, approval-aware UI saves, archive/restore/history and restart through the default host 4356ms
+ ❯ tests/hermes-multi-original.test.ts (1 test | 1 failed) 3854ms
+   × runs two real original engines against one canonical library with isolated sessions and bounded scripted native calls 3853ms
+ ❯ tests/account-profile.test.ts (10 tests | 1 failed) 31712ms
+   × keeps each writable account directory nonempty with a pinned ordinary marker 3438ms
+ ❯ tests/git-sync.test.ts (9 tests | 1 failed) 191989ms
+   × pull refuses non-behind states and dirty overlap without changing the tree 60019ms
+ ❯ tests/workspace-action-outcome-routes.test.ts (11 tests | 2 failed) 471940ms
+   × admits one create-PR effect when the original command is repeated before acknowledgment 60017ms
+   × routes supported writes through durable identity and keeps inspection read-only 60063ms
+ ❯ tests/github-workspace.test.ts (47 tests | 1 failed) 329272ms
+   × redacts a synthetic token echoed through the real managed-Git/nativeGit boundary 60335ms
+ ❯ tests/rename-recovery-v3.test.ts (27 tests | 1 failed) 101738ms
+   × a resolved recovery journal remains readable after workspace removal 3103ms
+ ❯ tests/database-inspection-staging.test.ts (4 tests | 1 failed) 18172ms
+   × rejects an ordinary fixture record mutation without returning partial inspection output 6134ms
+{"evidence":"SYNTHETIC_ONLY","summaryCount":10000,"projects":20,"pageSize":37,"pageBytes":20541,"bootstrapMs":218.22719999999993,"firstPageMs":17.406299999999987,"scopedProgressEvents":100,"scopedProgressMs":2848.1400000000003}
+ ❯ tests/workspace-action-outcomes.test.ts (30 tests | 7 failed) 1244894ms
+   × a create preflight refusal is not-applied and permits a fresh reviewed intent 60025ms
+   × retains interrupted remote write as uncertain across restart without submitting it again 60365ms
+   × serializes same-ID attempts across separate Store connections without a double write 61861ms
+   × returns revoked after working copy or account access changes, including confirmed receipts 61674ms
+   × keeps completed external write uncertain if durable result commit fails 60014ms
+   × keeps an active prepared reservation uncertain until its owner durably proves no execution began 60199ms
+   × supports local unstage and commit through the original revision and replays a commit without a second write 60036ms
+
+ Test Files  21 failed | 704 passed | 5 skipped (730)
+      Tests  57 failed | 8873 passed | 99 skipped (9029)
+   Start at  04:42:05
+   Duration  1245.49s (tests 98%, import 2%)
+
+    Isolate  730 workers spawned · ~139ms startup each (spawn + environment, per file)
+             at least ~14.41s faster with isolate: false — reuses workers across files instead of one per file
+
+ ELIFECYCLE  Test failed. See above for more details.
+
+--- stderr ---
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'remote.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'other.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'shared.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'sub', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'elsewhere.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'remote.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'shared.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+Gen V1 retained a private GitHub request input because cleanup could not be confirmed.
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+Cloning into 'C:\Users\Administrator\AppData\Local\Temp\gen-history-direct-WmHPQI\shallow'...
+fatal: git cat-file: could not get object info
+fatal: git cat-file: could not get object info
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: Needed a single revision
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'two.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'renamed.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'added.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'staged.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'unstaged.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'side.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'r.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'new.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+Preparing worktree (new branch 'gen/stale-0000')
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: no upstream configured for branch 'master'
+fatal: no upstream configured for branch 'master'
+fatal: no upstream configured for branch 'master'
+fatal: no upstream configured for branch 'master'
+fatal: no upstream configured for branch 'master'
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:31:62:
+      31 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:31:62:
+      31 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+(node:448) TimeoutOverflowWarning: 2147483648 does not fit into a 32-bit signed integer.
+Timeout duration was set to 1.
+(Use `node --trace-warnings ...` to show where the warning was created)
+X [ERROR] Could not resolve "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-manifest-WNHchk\\install\\resources\\host\\packages\\core\\host-flags.ts"
+
+    <stdin>:1:218:
+      1 │ ...bled} from "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-m...
+        ╵               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+fatal: Unable to create 'C:/Users/Administrator/AppData/Local/Temp/harness-staged-v3-oTMviU/worktree/.git/index.lock': File exists.
+
+Another git process seems to be running in this repository, e.g.
+an editor opened by 'git commit'. Please make sure all processes
+are terminated then try again. If it still fails, a git process
+may have crashed in this repository earlier:
+remove the file manually to continue.
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:31:62:
+      31 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:31:62:
+      31 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:31:62:
+      31 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+C:\Users\Administrator\repos\Gen-V1-m01-current\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+var consoleProcessList = getConsoleProcessList(shellPid);
+                         ^
+
+Error: AttachConsole failed
+    at Object.<anonymous> (C:\Users\Administrator\repos\Gen-V1-m01-current\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Object..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47
+
+Node.js v24.22.2
+C:\Users\Administrator\repos\Gen-V1-m01-current\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+var consoleProcessList = getConsoleProcessList(shellPid);
+                         ^
+
+Error: AttachConsole failed
+    at Object.<anonymous> (C:\Users\Administrator\repos\Gen-V1-m01-current\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Object..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47
+
+Node.js v24.22.2
+fatal: path 'tests/contract.test.ts' does not exist in 'b028e333d494abe516a120f7dda3f78efb8399c2'
+fatal: path 'tests/contract.test.ts' exists on disk, but not in 'b028e333d494abe516a120f7dda3f78efb8399c2'
+fatal: path 'tests/contract.test.ts/case.ts' does not exist in '0b56df8bdc3c03611b5f7aa4fa20a4ab0a7a33de'
+fatal: path 'tests/no-second-contract.test.ts' does not exist in '0b56df8bdc3c03611b5f7aa4fa20a4ab0a7a33de'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: path 'tests/no-such-contract.test.ts' does not exist in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+warning: in the working copy of 'compatibility..snapshot.ts', LF will be replaced by CRLF the next time Git touches it
+Gen V1 retained 1 Git snapshot temporary entry because cleanup could not be confirmed.
+fatal: Not a valid commit name 0000000000000000000000000000000000000000
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'source.txt' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: Not a valid commit name 27451c97bc005090e76ebd1e05ced3318ef524ae
+fatal: path 'tracked.txt' does not exist in '049660febf9eb88ad4a42aaaf8d18a022fa69a78'
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":552,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":12,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":22,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'packages/contracts/hashing.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'packages/contracts/implementation-evidence.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'scripts/verify-m05-evidence.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'packages/contracts/hashing.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'packages/contracts/implementation-evidence.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'scripts/verify-m05-evidence.ts', LF will be replaced by CRLF the next time Git touches it
+Gen V1 could not remove the failed terminal registration.
+Gen V1 could not remove the failed terminal registration.
+Gen V1 could not remove the failed terminal registration.
+Gen V1 could not persist terminal exit state.
+C:\Users\Administrator\repos\Gen-V1-m01-current\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+var consoleProcessList = getConsoleProcessList(shellPid);
+                         ^
+
+Error: AttachConsole failed
+    at Object.<anonymous> (C:\Users\Administrator\repos\Gen-V1-m01-current\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Object..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47
+
+Node.js v24.22.2
+Gen V1 could not persist terminal exit state.
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 57 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/account-parity.test.ts > keeps openai task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps openai-codex task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps github-copilot task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps xai task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps claude-code task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps gemini-cli task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps cursor-sdk task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps kimi-coding task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps opencode-go task routing through compaction and history-aware recovery after its default changes
+AssertionError: expected "vi.fn()" to be called once, but got 0 times
+ ❯ tests/account-parity.test.ts:69:55
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/34]⎯
+
+ FAIL  tests/account-parity.test.ts > inherits the parent account for a new side conversation while defaults change before and during startup
+AssertionError: expected "vi.fn()" to be called once, but got 0 times
+ ❯ tests/account-parity.test.ts:103:55
+    101|  const x=await fixture(),a=await x.account('openai','Parent account'),…
+    102|  await x.select('openai',a.id);await x.send('message.send',{content:'I…
+    103|  await waitFor(()=>expect(x.native(a)?.adapter.start).toHaveBeenCalled…
+       |                                                       ^
+    104|  const main=x.native(a)!,mainRun=vi.mocked(main.adapter.start).mock.ca…
+    105|  await x.select('openai',b.id);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/34]⎯
+
+ FAIL  tests/account-parity.test.ts > delegates through Service using the parent account after future defaults change before asynchronous child creation
+AssertionError: expected "vi.fn()" to be called once, but got 0 times
+ ❯ tests/account-parity.test.ts:125:55
+    123|  const x=await fixture(),a=await x.account('gemini-cli','Parent accoun…
+    124|  await x.select('gemini-cli',a.id);await x.send('message.send',{conten…
+    125|  await waitFor(()=>expect(x.native(a)?.adapter.start).toHaveBeenCalled…
+       |                                                       ^
+    126|  const main=x.native(a)!,mainRun=vi.mocked(main.adapter.start).mock.ca…
+    127|  await x.select('gemini-cli',b.id);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/34]⎯
+
+ FAIL  tests/account-profile.test.ts > keeps each writable account directory nonempty with a pinned ordinary marker
+ FAIL  tests/runtime-router.test.ts > lazily isolates account adapters, pins routing and denies cross-account sessions
+HarnessError: File access check failed — the folder could not be opened safely for this action
+ ❯ nativeGuardFailure packages/core/file-access.ts:18:10
+
+ ❯ ChildProcess.failed packages/core/file-access.ts:86:23
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/34]⎯
+
+ FAIL  tests/ci-draft-policy.test.ts > keeps draft opened events out of every runner job
+ FAIL  tests/ci-draft-policy.test.ts > keeps draft reopened events out of every runner job
+Error: Script execution timed out after 100ms
+ ❯ evaluate tests/ci-draft-policy.test.ts:31:10
+
+ ❯ tests/ci-draft-policy.test.ts:42:27
+ ❯ scheduledJobs tests/ci-draft-policy.test.ts:42:15
+ ❯ tests/ci-draft-policy.test.ts:46:10
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/34]⎯
+
+ FAIL  tests/ci-draft-policy.test.ts > runs checks and diff-selected tests for reviewable opened events
+Error: Script execution timed out after 100ms
+ ❯ evaluate tests/ci-draft-policy.test.ts:31:10
+
+ ❯ tests/ci-draft-policy.test.ts:42:27
+ ❯ scheduledJobs tests/ci-draft-policy.test.ts:42:15
+ ❯ tests/ci-draft-policy.test.ts:49:10
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/34]⎯
+
+ FAIL  tests/ci-draft-policy.test.ts > keeps application checks enabled when classification is absent or invalid
+Error: Script execution timed out after 100ms
+ ❯ evaluate tests/ci-draft-policy.test.ts:31:10
+
+ ❯ tests/ci-draft-policy.test.ts:42:27
+ ❯ scheduledJobs tests/ci-draft-policy.test.ts:42:15
+ ❯ tests/ci-draft-policy.test.ts:55:56
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/34]⎯
+
+ FAIL  tests/database-inspection-staging.test.ts > rejects an ordinary fixture record mutation without returning partial inspection output
+AssertionError: promise resolved "{ …(7) }" instead of rejecting
+
+- Expected
++ Received
+
+- Error {
+-   "message": "rejected promise",
++ {
++   "integrity": "ok",
++   "journalMode": "delete",
++   "resourceVersion": "68580fabd8090a19a1aca85d6f5587a16ab924a054a9d3e20044a16f17f2e859",
++   "rows": [],
++   "rowsTruncated": false,
++   "schema": [
++     {
++       "name": "items",
++       "sql": "CREATE TABLE items(id INTEGER PRIMARY KEY, payload BLOB)",
++       "tableName": "items",
++       "type": "table",
++     },
++   ],
++   "totalRows": 2,
+  }
+
+ ❯ tests/database-inspection-staging.test.ts:123:25
+    121|     editor.exec("UPDATE items SET payload=zeroblob(32) WHERE id=1");
+    122|     editor.close(); closed = true;
+    123|     await expect(running).rejects.toThrow(/changed|precondition/i);
+       |                         ^
+    124|     await expect(stat(stageRoot)).rejects.toMatchObject({ code: "ENOEN…
+    125|   } finally { if (!closed) editor.close(); }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/34]⎯
+
+ FAIL  tests/desktop-host.test.ts > launches an actual isolated sidecar, authenticates HTTP and shuts down only for its launch token
+ FAIL  tests/desktop-host.test.ts > does not leave its backend running after the owning IPC channel disconnects
+Error: Desktop host reported a startup error before harness.ready
+ ❯ ChildProcess.message tests/desktop-host-ipc.ts:13:12
+     11|     clear();
+     12|     // Report the lifecycle failure without printing raw IPC, paths, o…
+     13|     reject(new Error('Desktop host reported a startup error before '+t…
+       |            ^
+     14|    }
+     15|   };
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/34]⎯
+
+ FAIL  tests/git-sync.test.ts > pull refuses non-behind states and dirty overlap without changing the tree
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/git-sync.test.ts:123:1
+    121|  remote.restore();
+    122| },60000);
+    123| it('pull refuses non-behind states and dirty overlap without changing …
+       | ^
+    124|  const f=await fixture(),{GitHubTools}=await import('../packages/works…
+    125|  const bare=join(f.root,'remote.git');execFileSync('git',['init','--ba…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/34]⎯
+
+ FAIL  tests/github-workspace.test.ts > redacts a synthetic token echoed through the real managed-Git/nativeGit boundary
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/github-workspace.test.ts:115:1
+    113| });
+    114|
+    115| it('redacts a synthetic token echoed through the real managed-Git/nati…
+       | ^
+    116|  const root=await mkdtemp(join(tmpdir(),'gen-gh-real-push-')),source=j…
+    117|  await mkdir(source);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/34]⎯
+
+ FAIL  tests/hermes-host.test.ts > serves original source CRUD, approval-aware UI saves, archive/restore/history and restart through the default host
+ FAIL  tests/hermes-multi-original.test.ts > runs two real original engines against one canonical library with isolated sessions and bounded scripted native calls
+ FAIL  tests/hermes-original-integration.test.ts > persists actual original-worker source generations through the real broker and Service without copying native content
+ FAIL  tests/hermes-original-integration.test.ts > runs original Python and ACP through the native broker, persists a skill and finishes through the real Service
+ FAIL  tests/source-workbench-hermes-v3.test.ts > retains first-file M15 evidence across a real Hermes session [Windows native guard, real Python/ACP, scripted model transport]
+ FAIL  tests/source-workbench-hermes-v3.test.ts > delivers prepared M05 memory and retained M15 file evidence through one real Hermes history [Windows, scripted model transport]
+HarnessError: The Hermes source worker stopped before completing its request.
+ ❯ HermesClient.fail packages/runtime-hermes/client.ts:103:37
+    101|  }
+    102|  private fail(code:string):void {
+    103|   if(this.closed)return;const error=new HarnessError(code,'The Hermes …
+       |                                     ^
+    104|   this.closed=true;for(const pending of this.pending.values()){clearTi…
+    105|   try{this.options.onFailure?.(error);}catch{/* An observer cannot pre…
+ ❯ ChildProcess.<anonymous> packages/runtime-hermes/client.ts:58:48
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/34]⎯
+
+ FAIL  tests/hermes-original-integration.test.ts > applies protected original Hermes compaction through authenticated Service HTTP
+ FAIL  tests/hermes-original-integration.test.ts > rejects original Hermes compaction when a host decision changes during its summary
+AssertionError: {"outboxStatus":"processing","enteredRuntime":false,"threadStatus":"interrupted","foregroundCalls":0,"summaryCalls":0}: expected 'processing' to be 'handled' // Object.is equality
+
+Expected: "handled"
+Received: "processing"
+
+ ❯ vi.waitFor.timeout tests/hermes-original-integration.test.ts:118:277
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/34]⎯
+
+ FAIL  tests/hermes-service.test.ts > bounds hook admission while preserving every successful write and ordinary receipt
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/hermes-service.test.ts:171:1
+    169|  expect(x.store.get('data',op.id)).toMatchObject({value:{postEditHook:…
+    170| });
+    171| it('bounds hook admission while preserving every successful write and …
+       | ^
+    172|  const x=await preparedWrite(),operations=[x.op],resourceId=x.store.ge…
+    173|  for(let index=0;index<33;index++){
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/34]⎯
+
+ FAIL  tests/hermes-service.test.ts > never supplies completed-write custody for unapproved or failed effects
+AssertionError: expected { …(11) } to match object { status: 'failed' }
+(14 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "status": "failed",
++   "status": "running",
+  }
+
+ ❯ tests/hermes-service.test.ts:201:197
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/34]⎯
+
+ FAIL  tests/integration-host.test.ts > keeps Biome write proposals and Spec Kit initialization unavailable in plan mode
+AssertionError: expected [Function] to throw error matching /plan mode/i but got 'Bundled integration is unavailable: E…'
+
+- Expected:
+/plan mode/i
+
++ Received:
+"Bundled integration is unavailable: ENOENT: no such file or directory, lstat 'C:\\Users\\Administrator\\repos\\Gen-V1-m01-current\\.harness-integrations-python-deps\\specify_cli'"
+
+ ❯ tests/integration-host.test.ts:67:63
+     65|  const scope={authority:{kind:'local'} as const,threadId:thread.id};
+     66|  await expect(host.manager.command('biome','format',{paths:['.'],write…
+     67|  await expect(host.manager.command('spec-kit','init',{},scope)).reject…
+       |                                                               ^
+     68| });
+     69|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/34]⎯
+
+ FAIL  tests/integration-mcp.test.ts > builds a real Graphify code graph, queries its stdio server and exports GraphML without a model
+Error: Bundled integration is unavailable: ENOENT: no such file or directory, lstat 'C:\Users\Administrator\repos\Gen-V1-m01-current\.harness-integrations-python-deps\graphify'
+ ❯ IntegrationManager.admitted packages/integrations/index.ts:79:354
+
+ ❯ IntegrationManager.command packages/integrations/index.ts:358:23
+ ❯ tests/integration-mcp.test.ts:92:2
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/34]⎯
+
+ FAIL  tests/integration-mcp.test.ts > initializes only project-local genuine Spec Kit assets and dispatches its original workflow through the host
+Error: Bundled integration is unavailable: ENOENT: no such file or directory, lstat 'C:\Users\Administrator\repos\Gen-V1-m01-current\.harness-integrations-python-deps\specify_cli'
+ ❯ IntegrationManager.admitted packages/integrations/index.ts:79:354
+
+ ❯ IntegrationManager.command packages/integrations/index.ts:358:23
+ ❯ tests/integration-mcp.test.ts:108:53
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/34]⎯
+
+ FAIL  tests/integration-mcp.test.ts > refuses linked Graphify graph input and linked export directories inside the owned fixture
+AssertionError: expected [Function] to throw error matching /link|guard|resource|access/i but got 'Bundled integration is unavailable: E…'
+
+- Expected:
+/link|guard|resource|access/i
+
++ Received:
+"Bundled integration is unavailable: ENOENT: no such file or directory, lstat 'C:\\Users\\Administrator\\repos\\Gen-V1-m01-current\\.harness-integrations-python-deps\\graphify'"
+
+ ❯ tests/integration-mcp.test.ts:145:66
+    143|  // Both ends of each junction belong to this disposable fixture.
+    144|  await symlink(other,join(dataRoot,'graphify-out'),'junction');
+    145|  await expect(manager.callTool('graphify','graph_stats',{},scope)).rej…
+       |                                                                  ^
+    146|  await rm(join(dataRoot,'graphify-out'));await mkdir(join(dataRoot,'gr…
+    147|  await writeFile(join(dataRoot,'graphify-out/graph.json'),'{}');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/34]⎯
+
+ FAIL  tests/integrations.test.ts > admits exactly the ten bundled integrations without starting their MCP services
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/integrations.test.ts:24:84
+     22|  const {manager}=await setup();try{
+     23|   const statuses=await manager.inventory(local);expect(statuses).toHav…
+     24|   expect(statuses.every(item=>item.installed&&item.enabled&&item.state…
+       |                                                                                    ^
+     25|   expect(statuses.find(item=>item.id==='humanizer')?.capabilities.mcp)…
+     26|   expect(statuses.find(item=>item.id==='context7')?.capabilities.mcp).…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[20/34]⎯
+
+ FAIL  tests/rename-recovery-v3.test.ts > a resolved recovery journal remains readable after workspace removal
+Error: EBUSY: resource busy or locked, rename 'C:\Users\Administrator\AppData\Local\Temp\rename-root-4OQ9vE' -> 'C:\Users\Administrator\AppData\Local\Temp\rename-root-4OQ9vE.moved'
+ ❯ tests/rename-recovery-v3.test.ts:262:2
+    260|  await ci.applyRename({plan,approvalId:'approval-1',journalRoot:journa…
+    261|  const moved=root+'.moved';
+    262|  renameSync(root,moved);
+       |  ^
+    263|  try{
+    264|   const result=await ci.recoverRename({journalRoot:journal,planId:plan…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[21/34]⎯
+
+ FAIL  tests/review-host.test.ts > isolated actual-host recording fixtures > shows actual before/after SQLite rows and valid row-change annotations
+AssertionError: expected 'working' to match /^(ready|completed|failed|interrupted)$/
+
+- Expected:
+/^(ready|completed|failed|interrupted)$/
+
++ Received:
+"working"
+
+ ❯ settled tests/review-host.test.ts:40:113
+     38|   const command = (scenario: Scenario, type: string, payload: Record<s…
+     39|   async function settled(scenario: Scenario) {
+     40|     await expect.poll(() => host.service.thread(thread(scenario).id).s…
+       |                                                                                                                 ^
+     41|     const current = host.service.thread(thread(scenario).id);
+     42|     expect(current.error ?? null).toBeNull();
+ ❯ send tests/review-host.test.ts:45:182
+ ❯ tests/review-host.test.ts:121:5
+
+Caused by: Error: Matcher did not succeed in time.
+ ❯ settled tests/review-host.test.ts:40:5
+ ❯ send tests/review-host.test.ts:45:176
+ ❯ tests/review-host.test.ts:121:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/34]⎯
+
+ FAIL  tests/skills-integration.test.ts > keeps openai automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps openai-codex automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps github-copilot automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps xai automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps claude-code automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps gemini-cli automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps cursor-sdk automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps kimi-coding automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps opencode-go automatic skill review account-pinned through changed defaults, settlement and restart
+AssertionError: Target cannot be null or undefined.
+ ❯ tests/skills-integration.test.ts:53:70
+     51|  const x=await fixture(),a=await x.account(providerId,'Current task'),…
+     52|  await x.send('account.select',{providerId,accountId:a.id});await x.se…
+     53|  await waitFor(()=>expect(x.started('primary',a,providerId)?.starts).t…
+       |                                                                      ^
+     54|  expect(input).toMatchObject({threadId:thread.id,modelId,accountId:a.i…
+     55|  expect(await primary.tool(input,'skill_manage',{operations:[createOpe…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[23/34]⎯
+
+ FAIL  tests/workspace-action-outcome-routes.test.ts > admits one create-PR effect when the original command is repeated before acknowledgment
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcome-routes.test.ts:56:1
+     54| import {registerWorkspaceHost} from '../apps/server/workspace-host.ts';
+     55| import type {Service} from '../packages/core/service.ts';
+     56| it('admits one create-PR effect when the original command is repeated …
+       | ^
+     57|  const f=await fixture(),status=await f.projects.gitStatus(f.projectId…
+     58|  registerWorkspaceHost(service,{projects:f.projects,github:f.github,te…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[24/34]⎯
+
+ FAIL  tests/workspace-action-outcome-routes.test.ts > routes supported writes through durable identity and keeps inspection read-only
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcome-routes.test.ts:67:1
+     65|  finally{release();await Promise.allSettled(second?[first,second]:[fir…
+     66| });
+     67| it('routes supported writes through durable identity and keeps inspect…
+       | ^
+     68|  const f=await fixture(),{input,operation}=await f.operation('review-p…
+     69|  remote(f,async()=>{writes++;return{id:77,body:'private remote respons…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[25/34]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > a create preflight refusal is not-applied and permits a fresh reviewed intent
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:162:1
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[26/34]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > retains interrupted remote write as uncertain across restart without submitting it again
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:241:1
+    239| }, 60000);
+    240|
+    241| it('retains interrupted remote write as uncertain across restart witho…
+       | ^
+    242|   const f = await fixture(),
+    243|     { input, operation } = await f.operation('review-pr');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[27/34]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > serializes same-ID attempts across separate Store connections without a double write
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:265:1
+    263| }, 60000);
+    264|
+    265| it('serializes same-ID attempts across separate Store connections with…
+       | ^
+    266|   const f = await fixture(),
+    267|     { input, operation } = await f.operation('review-pr');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[28/34]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > serializes same-ID attempts across separate Store connections without a double write
+Error: EBUSY: resource busy or locked, rmdir 'C:\Users\Administrator\AppData\Local\Temp\gen-action-outcome-3VJO3f'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[29/34]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > returns revoked after working copy or account access changes, including confirmed receipts
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:344:1
+    342| }, 60000);
+    343|
+    344| it('returns revoked after working copy or account access changes, incl…
+       | ^
+    345|   const f = await fixture(),
+    346|     { input, operation } = await f.operation('review-pr');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[30/34]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > returns revoked after working copy or account access changes, including confirmed receipts
+Error: EBUSY: resource busy or locked, rmdir 'C:\Users\Administrator\AppData\Local\Temp\gen-action-outcome-Bv1yRN'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[31/34]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > keeps completed external write uncertain if durable result commit fails
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:427:1
+    425| }, 60000);
+    426|
+    427| it('keeps completed external write uncertain if durable result commit …
+       | ^
+    428|   const f = await fixture(),
+    429|     { input, operation } = await f.operation('review-pr');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[32/34]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > keeps an active prepared reservation uncertain until its owner durably proves no execution began
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:454:1
+    452| }, 60000);
+    453|
+    454| it('keeps an active prepared reservation uncertain until its owner dur…
+       | ^
+    455|   const f = await fixture(),
+    456|     { input, operation } = await f.operation('review-pr');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[33/34]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > supports local unstage and commit through the original revision and replays a commit without a second write
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:520:1
+    518| }, 60000);
+    519|
+    520| it('supports local unstage and commit through the original revision an…
+       | ^
+    521|   const f = await fixture();
+    522|   await writeFile(join(f.binding.path, 'one.txt'), 'private local chan…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[34/34]⎯
+

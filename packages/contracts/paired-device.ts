@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Sha256Hex } from './hashing.ts';
 
 /** M17 paired clients and bounded read synchronization — contract layer.
  * A device grant authorizes read-only synchronization of the host's public
@@ -52,7 +53,7 @@ const pairingRequestStateSchema = z.enum(['ISSUED', 'PENDING_APPROVAL', 'CONSUME
 
 export const pairingRequestV1Schema = z.strictObject({
   pairingId: nonEmpty,
-  verifier: z.string().regex(/^[a-f0-9]{64}$/),
+  verifier: Sha256Hex,
   deviceIdentity: deviceIdentityV1Schema.nullable(),
   requestedScopes: z.array(deviceScopeSchema),
   requestedProjects: z.array(nonEmpty),
@@ -76,14 +77,14 @@ export const deviceGrantV1Schema = z.strictObject({
   deviceId: nonEmpty,
   deviceIdentity: deviceIdentityV1Schema,
   userBinding: nonEmpty,
-  approverSessionDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  approverSessionDigest: Sha256Hex,
   scopes: z.array(deviceScopeSchema).min(1),
   approvedProjects: z.array(nonEmpty),
   issuedAt: isoDate,
   expiresAt: isoDate.nullable(),
   revokedAt: isoDate.nullable(),
   grantGeneration: z.number().int().positive(),
-  deviceTokenDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  deviceTokenDigest: Sha256Hex,
   lastSeenAt: isoDate.nullable(),
 });
 export type DeviceGrantV1 = z.infer<typeof deviceGrantV1Schema>;
@@ -95,7 +96,7 @@ export type DeviceGrantV1 = z.infer<typeof deviceGrantV1Schema>;
 const syncCursorV1Schema = z.strictObject({
   owner: nonEmpty,
   deviceGrantGeneration: z.number().int().positive(),
-  filterDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  filterDigest: Sha256Hex,
   schemaVersion: z.number().int().positive(),
   snapshotUpperSeq: z.number().int().nonnegative(),
   afterSeq: z.number().int().nonnegative(),
@@ -155,6 +156,33 @@ export const syncPageV1Schema = z.strictObject({
   sourceTimestamp: isoDate,
 });
 export type SyncPageV1 = z.infer<typeof syncPageV1Schema>;
+
+const remoteInputIdSchema = z.string().uuid();
+
+/** S08/T04: remote input admission wire contract. `inputId` is the exact
+ * idempotent host-command ID across retries; the device never receives a
+ * broad approval or ambient control authority. Source selections stay outside
+ * this first remote-input surface. */
+export const remoteInputSubmitV1Schema = z.strictObject({
+  inputId: remoteInputIdSchema,
+  threadId: nonEmpty.max(200),
+  content: z.string().min(1).max(64 * 1024),
+  modelId: nonEmpty.max(300),
+  thinkingLevel: z.string().max(100).nullable().optional(),
+  sendMode: z.enum(['NOW', 'AFTER_CURRENT']).optional(),
+});
+export type RemoteInputSubmitV1 = z.infer<typeof remoteInputSubmitV1Schema>;
+
+/** S08: exact prepared-operation approval. The immutable operation ID and
+ * revision are the whole approval; possession of this route never approves an
+ * unrelated operation. */
+export const remoteOperationApprovalV1Schema = z.strictObject({
+  inputId: remoteInputIdSchema,
+  threadId: nonEmpty.max(200),
+  operationId: nonEmpty.max(200),
+  revision: z.number().int().nonnegative(),
+});
+export type RemoteOperationApprovalV1 = z.infer<typeof remoteOperationApprovalV1Schema>;
 
 /** S01/D07: explicit remote transport configuration. Every field is supplied
  * by deployment configuration; nothing is invented and no default listener

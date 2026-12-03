@@ -1,0 +1,6 @@
+argv: ["node","C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js","exec","tsx","scripts/m16-windows-control-fixture.ts","C:/Users/Administrator/repos/Gen-V1-m16-completion/.harness-m16-package-2/desktop-release-0.6.5/win-unpacked/resources/host/packages/core/windows-control-bridge.node","C:/Users/Administrator/m16-evidence/windows-control-fixture-packaged.json"]
+cwd: C:/Users/Administrator/repos/Gen-V1-m16-completion
+exitCode: 0
+termination: NONE
+
+{"status":"PASS","reachedEnd":true}

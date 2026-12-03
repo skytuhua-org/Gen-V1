@@ -10,7 +10,7 @@ import { browserCommand, FIXTURE_LABEL, HostFixture, openHost, sendFixture, test
 // Observation/latency thresholds remain unchanged in the broad browser suite.
 test.describe.configure({timeout:90_000});
 
-const ROW_COUNT = 2000, COLUMN_COUNT = 6, EVENT_COUNT = 30;
+const ROW_COUNT = 2000, COLUMN_COUNT = 6, EVENT_COUNT = 30, TABLE_ROW_PAGE = 200;
 const SENTINEL = '__snapshotPerformanceCell';
 const label = process.env.SNAPSHOT_PERFORMANCE_LABEL;
 const evidenceRoot = label ? resolve('docs/evidence/snapshot-performance-20261031', label) : null;
@@ -47,7 +47,11 @@ async function prepare(page: Page, host: HostFixture, count = ROW_COUNT) {
   expect(Buffer.byteLength(JSON.stringify(data.value))).toBeLessThan(8 * 1024 * 1024);
   await host.runtime.tool({ name: 'ui_present', args: { artifactId: original.id, baseRevision: original.revision, title: 'Synthetic snapshot performance', spec, initialState: { note: '', selection: [] }, bindings: { rows: { mode: 'live', id: data.id, pointer: '/rows' } } } });
   const artifact = host.artifact('structured');
-  await expect(page.locator('.task-table tbody tr')).toHaveCount(count);
+  // Large sources intentionally mount only the first table page. Assert the
+  // logical row count through the summary while proving the paged window is real.
+  await expect(page.locator('.task-table tbody tr[data-row-id]')).toHaveCount(Math.min(count, TABLE_ROW_PAGE));
+  await expect(page.locator('.task-table-summary')).toContainText(`${count} of ${count} rows`);
+  if (count > TABLE_ROW_PAGE) await expect(page.locator('.task-table-more-row')).toBeVisible();
   await page.getByRole('checkbox', { name: 'Select row 1', exact: true }).check();
   await page.getByRole('textbox', { name: 'Performance review note', exact: true }).fill('Retain my review and selection across snapshots.');
   await expect.poll(() => host.snapshot().userStates.find(state => state.id === artifact.stateId)?.values.note).toBe('Retain my review and selection across snapshots.');
@@ -199,7 +203,7 @@ test('unrelated committed events and snapshot acknowledgements preserve source g
   await expect(page.getByRole('textbox', { name: 'Performance review note', exact: true })).toHaveValue('Retain my review and selection across snapshots.');
   expect(host.snapshot().artifacts.find(artifact => artifact.id === fixture.artifact.id)?.revision).toBe(fixture.artifact.revision);
   expect(host.snapshot().data.find(data => data.id === fixture.data.id)?.revision).toBe(1);
-  // Deliberate deterministic RED before the production fix. No elapsed-time threshold.
+  // The regression contract is repeated work, not an elapsed-time threshold.
   expect.soft(totalWork.rowGeometryReads, 'unchanged source revisions must not rescan every row geometry').toBe(0);
   expect.soft(totalWork.objectCellFormats, 'unchanged source revisions must not reformat every object cell').toBe(0);
 });

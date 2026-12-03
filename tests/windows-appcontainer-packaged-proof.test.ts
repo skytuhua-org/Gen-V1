@@ -1,0 +1,135 @@
+import {describe, expect, it} from 'vitest';
+import {existsSync, readFileSync} from 'node:fs';
+import {join, resolve} from 'node:path';
+import {assessDenial, assessNetwork, assessPreLaunch, classifyAttempt, composePairRows, gitBlobOf, overallStatus, overlapMs, packagedLayout, parseFirewallProfiles} from '../scripts/prove-windows-appcontainer-packaged.ts';
+
+const repo = resolve(import.meta.dirname, '..');
+const error = (code: string) => ({outcome: 'ERROR', code});
+const ok = {outcome: 'SUCCESS'};
+const norm = (path: string) => path.split(String.fromCharCode(92)).join('/');
+
+describe('packaged AppContainer proof classification', () => {
+  it('separates explicit denial, no answer, other errors and missing probe output', () => {
+    expect(classifyAttempt(error('EPERM'))).toBe('EXPLICIT_DENIAL');
+    expect(classifyAttempt(error('EACCES'))).toBe('EXPLICIT_DENIAL');
+    expect(classifyAttempt(error('PROBE_TIMEOUT'))).toBe('NO_ANSWER');
+    expect(classifyAttempt(error('ETIMEDOUT'))).toBe('NO_ANSWER');
+    expect(classifyAttempt(error('ECONNREFUSED'))).toBe('OTHER_ERROR');
+    expect(classifyAttempt(ok)).toBe('SUCCESS');
+    for (const missing of [null, undefined, {}, {outcome: 'NOT_ATTEMPTED'}]) expect(classifyAttempt(missing as never)).toBe('NO_PROBE');
+  });
+  it('never counts a timeout, harness failure or host effect as a file denial', () => {
+    expect(assessDenial(error('EPERM'), false).status).toBe('PASS');
+    expect(assessDenial(error('PROBE_TIMEOUT'), false).status).toBe('INCONCLUSIVE');
+    expect(assessDenial(null, false).status).toBe('INCONCLUSIVE');
+    expect(assessDenial(error('ENOENT'), false).status).toBe('INCONCLUSIVE');
+    expect(assessDenial(error('EPERM'), true).status).toBe('FAIL');
+    expect(assessDenial(ok, false).status).toBe('FAIL');
+  });
+  it('requires a successful unconfined control before a network denial can pass', () => {
+    expect(assessNetwork(ok, error('EACCES'))).toMatchObject({status: 'PASS', denialEvidence: 'EXPLICIT_DENIAL'});
+    expect(assessNetwork(ok, error('PROBE_TIMEOUT'))).toMatchObject({status: 'PASS', denialEvidence: 'NO_ANSWER_ONLY', reason: 'CONTROL_REACHED_CONFINED_NO_ANSWER'});
+    expect(assessNetwork(error('PROBE_TIMEOUT'), error('PROBE_TIMEOUT'))).toMatchObject({status: 'BLOCKED', reason: 'CONTROL_UNREACHABLE'});
+    expect(assessNetwork(error('ENOTFOUND'), error('EACCES'))).toMatchObject({status: 'BLOCKED'});
+    expect(assessNetwork(ok, ok)).toMatchObject({status: 'FAIL', reason: 'CONFINED_REACHED_TARGET'});
+    expect(assessNetwork(ok, null)).toMatchObject({status: 'INCONCLUSIVE', reason: 'CONFINED_PROBE_MISSING'});
+  });
+  it('uses the host listener counter for loopback rows', () => {
+    expect(assessNetwork(ok, error('PROBE_TIMEOUT'), {controlDelta: 1, confinedDelta: 0}).status).toBe('PASS');
+    expect(assessNetwork(ok, error('PROBE_TIMEOUT'), {controlDelta: 0, confinedDelta: 0}).status).toBe('BLOCKED');
+    expect(assessNetwork(ok, error('ECONNRESET'), {controlDelta: 1, confinedDelta: 1}).status).toBe('FAIL');
+  });
+  it('passes pre-launch refusals only with the expected code and zero workload launches', () => {
+    expect(assessPreLaunch('CAPABILITY_DENIED', 'CAPABILITY_DENIED', false)).toBe('PASS');
+    expect(assessPreLaunch('CAPABILITY_DENIED', 'CAPABILITY_DENIED', true)).toBe('FAIL');
+    expect(assessPreLaunch('CLEANUP_FAILED', 'CAPABILITY_DENIED', false)).toBe('FAIL');
+    expect(assessPreLaunch('', 'CAPABILITY_DENIED', false)).toBe('INCONCLUSIVE');
+  });
+  it('rolls up FAIL over INCONCLUSIVE over BLOCKED, and never reports PASS for an empty matrix', () => {
+    expect(overallStatus([])).toBe('INCONCLUSIVE');
+    expect(overallStatus([{status: 'PASS'}, {status: 'BLOCKED'}])).toBe('BLOCKED');
+    expect(overallStatus([{status: 'BLOCKED'}, {status: 'INCONCLUSIVE'}])).toBe('INCONCLUSIVE');
+    expect(overallStatus([{status: 'INCONCLUSIVE'}, {status: 'FAIL'}])).toBe('FAIL');
+    expect(overallStatus([{status: 'PASS'}])).toBe('PASS');
+  });
+  it('records firewall profile state as observed and keeps unknown output UNKNOWN', () => {
+    const lf = String.fromCharCode(10);
+    const text = ['Domain Profile Settings:', '----', 'State                                 OFF', '', 'Private Profile Settings:', '----', 'State                                 ON', '', 'Public Profile Settings:', '----', 'State                                 Weird'].join(lf);
+    expect(parseFirewallProfiles(text)).toEqual([{profile: 'Domain', state: 'OFF'}, {profile: 'Private', state: 'ON'}, {profile: 'Public', state: 'UNKNOWN'}]);
+    expect(parseFirewallProfiles('access denied')).toEqual([]);
+  });
+});
+
+describe('packaged binding helpers', () => {
+  it('computes git blob ids exactly like git', () => {
+    expect(gitBlobOf(Buffer.from(''))).toBe('e69de29bb2d1d6434b8b29ae775ad8c2e48c5391');
+    expect(gitBlobOf(Buffer.from('hello' + String.fromCharCode(10)))).toBe('ce013625030ba8dba906f756967f9e9ca394464a');
+  });
+  it('resolves the electron-builder resources layout', () => {
+    const layout = packagedLayout(join('C:', 'pkg', 'win-unpacked', 'resources'));
+    expect(norm(layout.launcher).split('/').slice(-4)).toEqual(['host', 'packages', 'core', 'gen-appcontainer-launcher.exe']);
+    expect(norm(layout.node).split('/').slice(-2)).toEqual(['node', 'node.exe']);
+    expect(norm(layout.manifestPath)).toMatch(/host[/]docs[/]implementation[/]v3[/]m03-windows-appcontainer-packaged-inputs[.]json$/);
+  });
+  it('computes interval overlap for concurrent evidence', () => {
+    expect(overlapMs({start: '2026-01-01T00:00:00Z', end: '2026-01-01T00:00:10Z'}, {start: '2026-01-01T00:00:05Z', end: '2026-01-01T00:00:20Z'})).toBe(5000);
+    expect(overlapMs({start: '2026-01-01T00:00:00Z', end: '2026-01-01T00:00:01Z'}, {start: '2026-01-01T00:00:02Z', end: '2026-01-01T00:00:03Z'})).toBe(0);
+    expect(overlapMs({start: 'x', end: 'y'}, {start: 'x', end: 'y'})).toBe(0);
+  });
+});
+
+const side = (role: string, over: Record<string, unknown> = {}) => ({role, hostTokenContext: {integrityLevel: 'Medium', elevated: false, administratorsGroupMember: false}, long: {start: '2026-01-01T00:00:00Z', end: '2026-01-01T00:01:00Z'},
+  crossUser: {peerGrantLiveDuringProbe: true, unconfinedControlRead: {class: 'SUCCESS'}, confinedRead: {class: 'EXPLICIT_DENIAL'}, confinedWrite: {class: 'EXPLICIT_DENIAL'}, crossWriteExists: false}, ...over});
+const killed = {first: true, rootAlive: false, childAlive: false, ownAceRemains: false, ownMappingExists: false};
+const survived = {first: false, survivor: {peerKilledObserved: true, ownRootAlive: true, ownChildAlive: true, ownAceIntact: true, ownMappingIntact: true, peerSidAceRemovedFromPeerRoot: true}, after: {rootAlive: false, ownAceRemains: false, ownMappingExists: false}};
+
+describe('concurrent two-user rows', () => {
+  it('passes only with overlapping Medium standard-user runs, a reachable control and explicit denials', () => {
+    const rows = composePairRows([{killFirst: 'A', a: side('A', {kill: killed}), b: side('B', {kill: survived})}]);
+    expect(rows.map(row => `${row.caseId}:${row.status}`)).toEqual(['concurrent-overlap-kill-first-A:PASS', 'concurrent-second-user-read-A-kill-first-A:PASS', 'concurrent-second-user-write-A-kill-first-A:PASS', 'concurrent-second-user-read-B-kill-first-A:PASS', 'concurrent-second-user-write-B-kill-first-A:PASS', 'concurrent-kill-isolation-kill-first-A:PASS']);
+  });
+  it('fails or withholds PASS for sequential runs, admin tokens, reachable peers, failed controls and missing sides', () => {
+    const late = side('B', {kill: survived, long: {start: '2026-01-01T00:02:00Z', end: '2026-01-01T00:03:00Z'}});
+    expect(composePairRows([{killFirst: 'A', a: side('A', {kill: killed}), b: late}])[0]!.status).toBe('FAIL');
+    const admin = side('B', {kill: survived, hostTokenContext: {integrityLevel: 'High', elevated: true, administratorsGroupMember: true}});
+    expect(composePairRows([{killFirst: 'A', a: side('A', {kill: killed}), b: admin}])[0]!.status).toBe('FAIL');
+    const leaked = side('A', {kill: killed, crossUser: {...side('A').crossUser, confinedRead: {class: 'SUCCESS'}}});
+    expect(composePairRows([{killFirst: 'A', a: leaked, b: side('B', {kill: survived})}])[1]!.status).toBe('FAIL');
+    const noControl = side('A', {kill: killed, crossUser: {...side('A').crossUser, unconfinedControlRead: {class: 'EXPLICIT_DENIAL'}}});
+    expect(composePairRows([{killFirst: 'A', a: noControl, b: side('B', {kill: survived})}])[1]!.status).toBe('BLOCKED');
+    const timeout = side('A', {kill: killed, crossUser: {...side('A').crossUser, confinedRead: {class: 'NO_ANSWER'}}});
+    expect(composePairRows([{killFirst: 'A', a: timeout, b: side('B', {kill: survived})}])[1]!.status).toBe('INCONCLUSIVE');
+    const rows = composePairRows([{killFirst: 'A', a: side('A', {kill: killed}), b: null}]);
+    expect(rows.find(row => row.caseId.startsWith('concurrent-overlap'))!.status).toBe('INCONCLUSIVE');
+    expect(rows.find(row => row.caseId.startsWith('concurrent-kill-isolation'))!.status).toBe('INCONCLUSIVE');
+    const brokenSurvivor = {...survived, survivor: {...survived.survivor, ownAceIntact: false}};
+    expect(composePairRows([{killFirst: 'A', a: side('A', {kill: killed}), b: side('B', {kill: brokenSurvivor})}]).at(-1)!.status).toBe('FAIL');
+  });
+});
+
+const artifactPath = join(repo, 'docs', 'implementation', 'v3', 'm03-windows-appcontainer-packaged-proof.json');
+describe.skipIf(!existsSync(artifactPath))('committed packaged-launcher candidate artifact', () => {
+  const artifact = existsSync(artifactPath) ? JSON.parse(readFileSync(artifactPath, 'utf8')) : null;
+  it('stays candidate-only and authorizes nothing', () => {
+    expect(artifact).toMatchObject({proofKind: 'WINDOWS_APPCONTAINER_PACKAGED_LAUNCHER_NO_NETWORK', backendId: 'windows-appcontainer-v1', candidateOnly: true, reviewerApproval: false, independentSecurityReview: 'ABSENT', operatorSourceLockApproval: 'ABSENT', activates: false});
+    expect(artifact.packagedBinding.inputs.authorizes).toBe(false);
+  });
+  it('records a status that is the roll-up of its rows and binds the packaged launcher to its source', () => {
+    expect(artifact.status).toBe(overallStatus(artifact.cases));
+    const binding = artifact.packagedBinding;
+    expect(binding.sourceBlobs.every((blob: {match: boolean}) => blob.match)).toBe(true);
+    expect(binding.rebuild.matchesPackaged).toBe(true);
+    expect(binding.rebuild.sha256).toBe(binding.inputs.launcherSha256);
+    expect(artifact.matrixRun.launcherSha256).toBe(binding.inputs.launcherSha256);
+    expect(artifact.harness.gitBlobSha).toBe(gitBlobOf(readFileSync(join(repo, 'scripts', 'prove-windows-appcontainer-packaged.ts'))));
+    expect(artifact.matrixRun.hostTokenContext).toMatchObject({integrityLevel: 'Medium', elevated: false, administratorsGroupMember: false});
+  });
+  it('keeps row kinds honest', () => {
+    for (const row of artifact.cases) {
+      if (row.kind === 'PRE_LAUNCH_REFUSAL' && row.status === 'PASS') expect(row.evidence.workloadLaunched, row.caseId).toBe(false);
+      if (row.evidence?.denialEvidence !== undefined && row.status === 'PASS' && row.evidence.control !== undefined) expect(row.evidence.control, row.caseId).toBe('SUCCESS');
+      if (row.kind === 'WORKLOAD_EXECUTED' && row.status === 'PASS' && row.evidence?.launched !== undefined) expect(row.evidence.launched, row.caseId).toBe(true);
+    }
+    expect(JSON.stringify(artifact)).not.toMatch(/C:[/]Users[/](?!<)/i);
+  });
+});
