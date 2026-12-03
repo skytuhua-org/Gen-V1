@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {sha256Hex as sha256} from '../packages/core/hash.ts';
 import {existsSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -13,7 +13,6 @@ import {createApprovalFence,type ApprovalFence} from '../packages/core/windows-a
 import type {ApprovalTrustAnchor} from '../packages/core/windows-appcontainer-approval-verifier.ts';
 import {IsolatedExtensionHost,IsolatedWorkerSession,WorkerFrameDecoder,encodeWorkerFrame} from '../packages/plugins/isolated-host.ts';
 
-const sha256=(text:string)=>createHash('sha256').update(text).digest('hex');
 const temporary:string[]=[];
 afterEach(async()=>{await Promise.all(temporary.splice(0).map(path=>rm(path,{recursive:true,force:true})));});
 

@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { appendFile, copyFile, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { sha256Hex as hash } from '../packages/core/hash.ts';
 import { z } from 'zod';
 import { HarnessError, type Operation, type ResourceGrant } from '../packages/contracts/index.ts';
 import { resolveGrant } from '../packages/core/security.ts';
@@ -50,7 +50,6 @@ const body = [
   "  fs.writeFileSync('child-receipt.json', JSON.stringify({ executable: fs.realpathSync(process.execPath), cwd: fs.realpathSync(process.cwd()), argv: process.argv.slice(1), testSha256: createHash('sha256').update(fs.readFileSync(__filename)).digest('hex') }));",
   '});', '',
 ].join('\n');
-const hash = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 afterEach(async () => {
   process.execPath = realNode;
   Object.defineProperty(toolSchemas, 'repository_test_prepare', { configurable: true, writable: true, value: originalSchema });

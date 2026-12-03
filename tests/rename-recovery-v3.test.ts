@@ -4,11 +4,11 @@ import {writeFileSync,readFileSync,readdirSync,existsSync,mkdirSync,renameSync,s
 
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
+import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {pathToFileURL} from 'node:url';
 import {CodeIntelligence,type LanguageServerAdapter,type LspWorkspaceEdit} from '../packages/core/code-intelligence.ts';
 import {renamePlanV1Schema} from '../packages/contracts/code-intelligence.ts';
 
-const sha=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex');
 const renameWhenAvailable=async(from:string,to:string)=>{
  for(let attempt=0;;attempt++){
   try{renameSync(from,to);return;}
