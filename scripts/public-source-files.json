@@ -359,6 +359,7 @@
     "apps/web/src/project-picker.css",
     "apps/web/src/prompt-history.css",
     "apps/web/src/prompt-history.ts",
+    "apps/web/src/quick-ask.css",
     "apps/web/src/read-aloud-text.ts",
     "apps/web/src/registry.tsx",
     "apps/web/src/relationship-graph.css",
