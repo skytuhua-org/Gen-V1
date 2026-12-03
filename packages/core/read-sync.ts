@@ -22,7 +22,7 @@ import {
   type SyncTaskDeltaV1,
 } from '../contracts/paired-device.ts';
 import { capabilityEnabled } from './capability-flags.ts';
-import { digest, type Store } from '../storage/store.ts';
+import { digest, writeStoreEvent, type Store } from '../storage/store.ts';
 
 /** M17 bounded read synchronization (S04/S05/S06/D04/D05/D06). The host is
  * the only Store writer; this module only reads the public task/evidence
@@ -58,9 +58,6 @@ const parseWire = <T>(schema: { safeParse(value: unknown): { success: boolean; d
 export class ReadSyncHost {
   constructor(private readonly store: Store, private readonly deps: { now?: () => number } = {}, private readonly remoteCommands: RemoteCommandExecutor | null = null) {}
   private now(): number { return (this.deps.now ?? Date.now)(); }
-  private write<T>(type: string, apply: () => T): T {
-    return this.store.inTransaction ? apply() : this.store.internal(type, null, apply) as T;
-  }
   private enabled() {
     if (!capabilityEnabled('remote.readSyncV1')) throw denied('CAPABILITY_DENIED', 'Remote read synchronization is disabled on this host.');
   }
@@ -80,7 +77,7 @@ export class ReadSyncHost {
     // No key yet — mint one inside a host transaction. The event result
     // carries the key id only; material stays inside the entity body.
     const material = randomBytes(32).toString('hex'), keyId = randomBytes(8).toString('hex');
-    this.write('host.cursorKey.issued', () => {
+    writeStoreEvent(this.store,'host.cursorKey.issued', () => {
       const existing = this.store.get<CursorKeyRecord>('hostSecret', CURSOR_KEY_ENTITY);
       if (existing) return { keyId: existing.current.keyId };
       this.store.put('hostSecret', CURSOR_KEY_ENTITY, null, { version: 1, current: { keyId, material }, previous: null });
@@ -93,7 +90,7 @@ export class ReadSyncHost {
   rotateCursorKey(): { keyId: string } {
     const record = this.keyRecord();
     const material = randomBytes(32).toString('hex'), keyId = randomBytes(8).toString('hex');
-    return this.write('host.cursorKey.rotated', () => {
+    return writeStoreEvent(this.store,'host.cursorKey.rotated', () => {
       const next: CursorKeyRecord = { version: record.version + 1, current: { keyId, material }, previous: record.current };
       this.store.put('hostSecret', CURSOR_KEY_ENTITY, null, next);
       return { keyId };
