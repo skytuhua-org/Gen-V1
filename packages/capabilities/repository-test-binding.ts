@@ -9,7 +9,7 @@ import { buildToolRegistry } from '../core/tool-authority.ts';
 import { toolSchemas } from './schemas.ts';
 
 export const REPOSITORY_TEST_FOREGROUND_WAIT_MS = 120_000;
-export const REPOSITORY_TEST_HARD_RUNTIME_MS = 10 * 60_000;
+const REPOSITORY_TEST_HARD_RUNTIME_MS = 10 * 60_000;
 const sha256 = Sha256Hex;
 const identity = z.strictObject({
   path: z.string().min(1).max(32767).refine(path => isAbsolute(path) && !path.includes('\0')),
