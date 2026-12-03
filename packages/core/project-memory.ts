@@ -16,7 +16,6 @@ import { memoryUsageReportSchema, type MemoryUsageReport } from '../contracts/pr
 import { validateMemoryExtraction, type MemoryCheckpointV1, type MemoryConsolidationSnapshot, type MemoryExtractionCut, type MemoryExtractionResult } from './memory-consolidation.ts';
 import { sourceRefsV1Schema, type LogicalOwnerV1, type SourceRefV1 } from '../contracts/source-selection.ts';
 import type { RetainedFileSource } from './source-workbench.ts';
-export { memoryContainsSecret } from './memory-publication.ts';
 
 export interface ProjectMemoryOptions {
   enabled?: () => boolean;
