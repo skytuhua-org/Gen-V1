@@ -68,17 +68,17 @@
 .composer { transition:border-color var(--ui-motion-hover) var(--ui-ease-move),box-shadow var(--ui-motion-hover) var(--ui-ease-move),background-color var(--ui-motion-hover) var(--ui-ease-move); }
 .send-button { transition:transform var(--ui-motion-press) var(--ui-ease-spring),background-color var(--ui-motion-hover) var(--ui-ease-move),box-shadow var(--ui-motion-hover) var(--ui-ease-move); }
 .send-button:active:not(:disabled) { transform:scale(.95); }
-.thread-item,.workspace-tab,.workspace-overview-trigger,.composer .pill { transition:background-color var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move),border-color var(--ui-motion-hover) var(--ui-ease-move); }
+.thread-item,.workspace-overview-trigger,.composer .pill { transition:background-color var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move),border-color var(--ui-motion-hover) var(--ui-ease-move); }
 
 @media(prefers-reduced-motion:reduce) {
  .task-step-content>[role="group"],.task-tab-panel,.task-status-block,.disclosure-children>.disclosure-node,.message-user,.split-surface-float,.jump-latest { animation-duration:1ms!important; animation-delay:0ms!important; }
- .composer,.send-button,.thread-item,.workspace-tab,.workspace-overview-trigger,.composer .pill { transition:none!important; }
+ .composer,.send-button,.thread-item,.workspace-overview-trigger,.composer .pill { transition:none!important; }
  .send-button:active:not(:disabled) { transform:none; }
  .disclosure-loading-mark,.disclosure-skeleton-line { animation:none; opacity:.65; }
 }
 :root:is([data-motion="reduced"],[data-motion="off"]) :is(.message-user,.split-surface-float,.jump-latest),
 .app-shell[data-panel-animations="false"] :is(.message-user,.split-surface-float,.jump-latest) { animation:none!important; }
-:root:is([data-motion="reduced"],[data-motion="off"]) :is(.composer,.send-button,.thread-item,.workspace-tab,.workspace-overview-trigger,.composer .pill),
-.app-shell[data-panel-animations="false"] :is(.composer,.send-button,.thread-item,.workspace-tab,.workspace-overview-trigger,.composer .pill) { transition:none!important; }
+:root:is([data-motion="reduced"],[data-motion="off"]) :is(.composer,.send-button,.thread-item,.workspace-overview-trigger,.composer .pill),
+.app-shell[data-panel-animations="false"] :is(.composer,.send-button,.thread-item,.workspace-overview-trigger,.composer .pill) { transition:none!important; }
 :root:is([data-motion="reduced"],[data-motion="off"]) .send-button:active:not(:disabled),
 .app-shell[data-panel-animations="false"] .send-button:active:not(:disabled) { transform:none; }

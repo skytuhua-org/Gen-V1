@@ -30,10 +30,6 @@
 .loading-composer:focus-within { border-color: var(--composer-focus-border); }
 .loading-composer-controls { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); }
 .loading-agent-composer { margin: var(--ui-space-2) var(--ui-panel-inset) var(--ui-panel-inset); }
-.loading-diff .loading-state-rows { padding-block: var(--ui-space-2); }
-.loading-diff .loading-state-row { min-height: var(--ui-space-6); }
-.loading-state-skeleton > .cr-main { flex: 1; }
-.loading-state-skeleton .cr-files, .loading-state-skeleton .cr-diff, .loading-state-skeleton .cr-context { padding-top: var(--ui-space-2); }
 .loading-state-skeleton .settings-row-copy { display: grid; gap: var(--ui-space-2); flex: 1; }
 .loading-state-skeleton .settings-row-copy .loading-skeleton-line { width: 76%; }
 /* Static, opaque feedback also covers Reduced/Off motion and transparency preferences. */
