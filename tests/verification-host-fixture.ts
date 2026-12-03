@@ -136,7 +136,7 @@ export class VerificationHostFixture {
     return {profileId: 'injected-contract-profile', sourceFiles: ['app.ts'], dependencyFiles: ['lock.yaml'],
       phases: [{name: 'TEST', executableId: 'fixture-tool', argv: ['check'], relativeCwd: '.', environmentRefs: [], timeoutMs: 10_000}],
       requirements: [{id: 'contract-check', checks: [{phase: 'TEST'}]}],
-      ...(qa ? {qa: {prompt: 'Run the approved contract check and report an advisory result.', budget: {tokens: 1000, ms: 10_000}}} : {})};
+      ...(qa ? {qa: {prompt: 'Run the approved contract check and report an advisory result.', budget: {tokens: 1000, ms: 20_000}}} : {})};
   }
   private qaRuntime(policy: VerificationQaRuntimePolicy): RuntimeAdapter {
     const observation: QaObservation = {policy: policy.hostTools.map(tool => tool.name), deliveries: [], cancelled: 0, disposed: 0, error: null};
