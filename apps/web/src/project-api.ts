@@ -1,6 +1,10 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ApiError,authenticated,csrfToken,read} from './api.ts';
-import type {ProjectContext} from '../../../packages/contracts/workspace.ts';
+import type {ProjectContext,ProjectScriptSuggestions} from '../../../packages/contracts/workspace.ts';
+
+export async function loadScriptSuggestions(projectId:string,threadId?:string,signal?:AbortSignal):Promise<ProjectScriptSuggestions>{
+ return authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/script-suggestions${threadId?'?threadId='+encodeURIComponent(threadId):''}`,{credentials:'same-origin',cache:'no-store',signal})).then(read<ProjectScriptSuggestions>);
+}
 
 function isProjectContext(value:unknown):value is ProjectContext{
  if(!value||typeof value!=='object')return false;
