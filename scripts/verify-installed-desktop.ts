@@ -119,6 +119,13 @@ export function parseInstallPreflightProgress(stderr:string):PreflightProgress[]
  return result;
 }
 
+/** A probe that reached the end of its read-only work but timed out before
+ * serializing/returning is a transient hosted-runner process failure. It is
+ * safe to repeat because the probe never mutates installation state. */
+export function installPreflightDeadlineRetriable(error:unknown,observation:Pick<PreflightObservation,'status'|'subphases'>|undefined):boolean{
+ return error instanceof Error&&error.message.includes('installation-preflight process exceeded')&&observation?.status==='failed'&&observation.subphases.some(row=>row.phase==='processes-complete')&&!observation.subphases.some(row=>row.phase==='result-complete');
+}
+
 export function readInstalledVerificationArguments(args:string[]){
  const [setup,unpacked,...options]=args,memoryRetention=options.includes('--project-memory-retention'),memoryEnabled=options.includes('--project-memory-enabled'),singleInstallAcceptance=options.includes('--single-install-acceptance');
  if(!setup||!unpacked||new Set(options).size!==options.length||options.some(option=>!['--project-memory-retention','--project-memory-enabled','--single-install-acceptance'].includes(option))||memoryEnabled&&!memoryRetention||singleInstallAcceptance&&!memoryEnabled)throw Error('Usage: verify-installed-desktop <absolute Setup.exe> <absolute win-unpacked> [--project-memory-retention [--project-memory-enabled [--single-install-acceptance]]]');
@@ -606,7 +613,13 @@ export async function verifyInstalledDesktop(setupPath:string,expectedUnpackedPa
  if(!installDirectory)throw destinationError;
  const receipt:Record<string,unknown>={createdAt:new Date().toISOString(),setup,setupSha256:setupIdentity.sha256,expectedUnpacked,installDirectory,nsisGuid:nsisApplicationGuid(APP_ID),version,scope:'Owned temporary per-user installation, exact payload/provider custody, two personal installed executable launches per requested phase with local recovery, and identity-bound uninstall. No sign-in, credentials, inference or user-profile adoption in the baseline acceptance flow.'+(options.integrationDisclosure?' '+options.integrationDisclosure.scope:''),inference:options.integrationDisclosure?.inference??false,auth:options.integrationDisclosure?.auth??false,...(options.integrationDisclosure?{integrationDisclosure:options.integrationDisclosure}:{}),memoryRetentionRequested:options.memoryRetention===true,memoryEnabledRequested:options.memoryEnabled===true,launches:[],passed:false};
  const preflightObservations:PreflightObservation[]=[];receipt.preflightObservations=preflightObservations;
- const preflight=(stage:PreflightStage)=>installPreflight(ownedDirectory,stage,preflightObservations);
+ const preflight=async(stage:PreflightStage)=>{
+  try{return await installPreflight(ownedDirectory,stage,preflightObservations);}
+  catch(error){
+   if(!installPreflightDeadlineRetriable(error,preflightObservations.at(-1)))throw error;
+   return installPreflight(ownedDirectory,stage,preflightObservations);
+  }
+ };
  let installedUninstaller:{path:string;identity:FileIdentity}|undefined,ownedCache:OwnedCache|undefined,installationInvoked=false,mainError:unknown;
  try{
   const before=await preflight('before-install');assertClearInstallPreflight(before);receipt.preflight=before;
