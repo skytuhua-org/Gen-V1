@@ -251,7 +251,7 @@ test('retained native thread header cancels a move on blur',async({page})=>{
 for(const resize of [{edge:'left',dx:-80,dy:0,cancel:false},{edge:'top',dx:0,dy:-80,cancel:true}])test(`retained native thread reflows during ${resize.edge} resize and ${resize.cancel?'rolls back':'persists'} the result`,async({page})=>{
  await page.emulateMedia({reducedMotion:'reduce'});await bridge(page,{kind:'thread',threadId:'task-thread'});await serveTaskFixture(page,fixture());await page.goto('/');
  const input=page.getByRole('textbox',{name:'Message',exact:true}),chat=page.getByRole('main',{name:'Chat',exact:true});await expect(input).toBeEnabled();await input.fill('Keep this draft and selection');await input.evaluate(element=>(element as HTMLTextAreaElement).setSelectionRange(5,9));
- await page.getByRole('button',{name:'Detach chat',exact:true}).click();await expect(chat).toHaveAttribute('data-chat-mode','popup');const node=await input.elementHandle();
+ await page.getByRole('button',{name:'Detach chat',exact:true}).click();await expect(chat).toHaveAttribute('data-chat-mode','popup');await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));const node=await input.elementHandle();
  const measure=()=>chat.evaluate(element=>{const matrix=new DOMMatrixReadOnly(getComputedStyle(element).transform),text=element.querySelector('.message .markdown')!,walker=document.createTreeWalker(text,NodeFilter.SHOW_TEXT),range=document.createRange();const first=walker.nextNode()!;range.setStart(first,0);range.setEnd(first,Math.min(5,first.textContent!.length));const glyph=range.getBoundingClientRect();return {width:element.clientWidth,height:element.clientHeight,x:matrix.a,y:matrix.d,glyphWidth:glyph.width,glyphHeight:glyph.height};});
  const before=await measure(),saved=await page.evaluate(key=>localStorage.getItem(key),CHAT_LAYOUT_KEY),handle=page.getByRole('button',{name:`Resize chat ${resize.edge}`,exact:true}),box=(await handle.boundingBox())!;
  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
@@ -263,7 +263,7 @@ for(const resize of [{edge:'left',dx:-80,dy:0,cancel:false},{edge:'top',dx:0,dy:
   if(resize.cancel)await page.keyboard.press('Escape');
  }finally{await page.mouse.up();}
  await expect(chat).toHaveAttribute('data-tracking','false');const after=await measure();
- if(resize.cancel){expect(after.width).toBe(before.width);expect(after.height).toBe(before.height);expect(await page.evaluate(key=>localStorage.getItem(key),CHAT_LAYOUT_KEY)).toBe(saved);}
+ if(resize.cancel){await expect.poll(async()=>(await measure()).width).toBe(before.width);await expect.poll(async()=>(await measure()).height).toBe(before.height);expect(await page.evaluate(key=>localStorage.getItem(key),CHAT_LAYOUT_KEY)).toBe(saved);}
  else{expect(after.width).toBeGreaterThan(before.width+40);expect(JSON.parse((await page.evaluate(key=>localStorage.getItem(key),CHAT_LAYOUT_KEY))!).popup.width).toBeGreaterThan(before.width+40);}
  expect(await node!.evaluate(element=>element===document.querySelector('textarea[aria-label="Message"]'))).toBe(true);await expect(input).toHaveCount(1);await expect(input).toHaveValue('Keep this draft and selection');expect(await input.evaluate(element=>[(element as HTMLTextAreaElement).selectionStart,(element as HTMLTextAreaElement).selectionEnd])).toEqual([5,9]);
 });

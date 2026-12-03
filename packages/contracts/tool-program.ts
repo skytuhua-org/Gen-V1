@@ -25,9 +25,9 @@ export const programLimitsSchema = z.strictObject({
   memoryBytes: integer(DEFAULT_PROGRAM_LIMITS.memoryBytes),
 }).refine(limits => limits.maxConcurrentCalls <= limits.maxCalls, 'Concurrency cannot exceed the call budget');
 export type ProgramLimits = z.infer<typeof programLimitsSchema>;
-export const programErrorSchema = z.strictObject({ code: id, message: z.string().max(2048), originalResultRef: id.nullable() });
+const programErrorSchema = z.strictObject({ code: id, message: z.string().max(2048), originalResultRef: id.nullable() });
 export type ProgramError = z.infer<typeof programErrorSchema>;
-export const programStateSchema = z.enum(['PREPARED', 'RUNNING', 'WAITING_TOOL', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'UNKNOWN']);
+const programStateSchema = z.enum(['PREPARED', 'RUNNING', 'WAITING_TOOL', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'UNKNOWN']);
 export const toolProgramV1Schema = z.strictObject({
   version: z.literal(1), programId: id, owner: toolOwnerSchema,
   language: z.enum(['JAVASCRIPT', 'PYTHON']), sourceDigest: digest,

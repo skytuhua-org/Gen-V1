@@ -1,9 +1,9 @@
 /** Bounded authenticated account checks. Credentials, provider bodies and issued tokens never leave the probe. */
 import { networkProxyFetch } from '../core/network-proxy-transport.ts';
 export type EntitlementOutcome = 'accepted' | 'rejected' | 'unconfirmed';
-export class ProbeHttpError extends Error { constructor(readonly status: number) { super(`HTTP ${status}`); } }
+class ProbeHttpError extends Error { constructor(readonly status: number) { super(`HTTP ${status}`); } }
 
-export function beforeDeadline<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+function beforeDeadline<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const abort = () => { signal.removeEventListener('abort', abort); reject(new Error('Account check deadline reached.')); };
     if (signal.aborted) abort(); else signal.addEventListener('abort', abort, { once: true });

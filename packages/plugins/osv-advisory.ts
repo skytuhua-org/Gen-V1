@@ -6,7 +6,7 @@ import type { AdvisoryDatabase, AdvisoryQueryResult, PackageIdentity } from '../
  * local inventory digest remains part of the local cache identity and is never
  * uploaded. The HTTP Date header is the live response-time attestation used as
  * the advisory snapshot time for this provider contract. */
-export const OSV_ADVISORY_DATABASE = 'osv.dev:npm:v1-query';
+const OSV_ADVISORY_DATABASE = 'osv.dev:npm:v1-query';
 export const OSV_ADVISORY_ENDPOINT = 'https://api.osv.dev/v1/query';
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 1024 * 1024;

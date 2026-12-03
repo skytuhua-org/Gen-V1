@@ -32,7 +32,7 @@ describe('recoverable browser shell layout', () => {
     expect(readShellLayout().openTabs).toEqual(['artifact', 'files', 'plan']);
   });
   it('moves newly pinned tabs to the pinned group and unpinned tabs to the front of unpinned tabs', () => {
-    const layout: ShellLayout = { sidebarCollapsed: false, sidebarWidth: 218, rightPanelOpen: true, rightPanelWidth: 500, rightPanelMaximized: false, activeTab: 'artifact', openTabs: ['artifact', 'plan', 'files', 'diff'], pinnedTabs: ['artifact'], activeArtifactId: null, folded: {} };
+    const layout: ShellLayout = { sidebarCollapsed: false, sidebarWidth: 218, rightPanelOpen: true, rightPanelWidth: 500, activeTab: 'artifact', openTabs: ['artifact', 'plan', 'files', 'diff'], pinnedTabs: ['artifact'], activeArtifactId: null, folded: {} };
     const pinned = pinWorkspaceTab(layout, 'files', true);
     expect(pinned.pinnedTabs).toEqual(['artifact', 'files']); expect(pinned.openTabs).toEqual(['artifact', 'files', 'plan', 'diff']);
     const unpinned = pinWorkspaceTab({ ...pinned, pinnedTabs: ['artifact', 'files', 'plan'], openTabs: ['artifact', 'files', 'plan', 'diff'] }, 'files', false);

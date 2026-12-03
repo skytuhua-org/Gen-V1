@@ -5,7 +5,7 @@ import {basename,dirname,extname,isAbsolute,join,relative,resolve,sep} from 'nod
 import {z} from 'zod';
 import {Store,digest} from '../storage/store.ts';
 import {HarnessError,type HostCommand,type Operation,type ResourceGrant,type Thread} from '../contracts/index.ts';
-import type {ProjectContext,ProjectSummary,WorkspaceCommandResult} from '../contracts/workspace.ts';
+import type {ProjectContext,ProjectScriptSuggestions,ProjectSummary,WorkspaceCommandResult} from '../contracts/workspace.ts';
 import {threadNavigationRevision} from '../contracts/shell-read-models.ts';
 import {WorkspaceRepository} from '../core/workspace-layout.ts';
 import {assertNotStorage,canonical,inside} from '../core/security.ts';
@@ -20,6 +20,7 @@ import {ComparisonFileRequestSchema,ComparisonScopeSchema,type ComparisonRead,ty
 import {undoneCommitResultSchema} from '../contracts/workspace-action-outcomes.ts';
 import {ComparisonSnapshots,comparisonError,comparisonResult,readLocalComparison,readLocalComparisonFile} from './code-review.ts';
 import {GitHistorySnapshots,readHistoryCommit,readHistoryFile,readHistoryPage} from './git-history.ts';
+import {detectRunner,suggestScripts} from './script-suggestions.ts';
 import {approvalSchema} from '../contracts/tool-effects.ts';
 import {actionCommitment as operationActionCommitment} from '../core/tool-effects.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildWorkspaceBindingV1Schema,type ManagedChildAllocationInput,type ManagedChildWorkspaceBindingV1} from '../contracts/managed-child-workspace.ts';
@@ -336,6 +337,13 @@ export class ProjectTools{
   const binding=await this.binding(projectId,threadId),family=binding.workspace?privateFamilyForBinding(this.store,binding.workspace):undefined,signal=new AbortController().signal;
   if(family)return withPrivateGitFamily(family,signal,(metadata,path,active)=>action(metadata,path,active,true));
   if(write)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
+  if(!binding.workspace){
+   // A plain folder without ordinary Git metadata is not a repository. Refuse
+   // it before the recoverable import/copy path so read-only project context
+   // cannot spend a cold filesystem-guard startup scanning nothing.
+   try{const dot=await lstat(join(binding.path,'.git'));if(!dot.isDirectory()||dot.isSymbolicLink())throw new HarnessError('CAPABILITY_DENIED','Only ordinary repositories and verified application-managed worktrees are supported.');}
+   catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')throw new HarnessError('CAPABILITY_DENIED','Only ordinary repositories and verified application-managed worktrees are supported.');throw error;}
+  }
   const imported=await importGitFamily(this.store,projectId,binding.path,binding.workspace,this.gitExecutable(),signal);
   const expected=binding.workspace?.identity??this.store.get<{identity:Identity}>('workspaceProjectRoot',projectId)?.identity;
   if(!expected)throw new HarnessError('CAPABILITY_DENIED','Project identity is unavailable.');
@@ -360,6 +368,29 @@ export class ProjectTools{
   return{head,branch,revision:hash(JSON.stringify([head,branch,raw,diff,stagedDiff,untracked])),files,diff,stagedDiff,truncated:false,mode:managed?'managed':'legacy',gitWrite:managed,untrackedIncluded:managed};
  }
  async gitStatus(projectId:string,threadId?:string):Promise<GitStatus>{return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,(metadata,path,signal,managed)=>this.status(metadata,path,signal,managed)));}
+ /** Lazy guarded read of the working copy's package.json for the scripts picker; never throws for content problems. */
+ async scriptSuggestions(projectId:string,threadId?:string):Promise<ProjectScriptSuggestions>{
+  const bound=await this.binding(projectId,threadId),path=bound.path,target=join(path,'package.json'),signal=new AbortController().signal;
+  const saved=this.store.all<{command:string;projectId:string}>('projectScript').filter(item=>item.projectId===bound.project.id).map(item=>item.command);
+  const lockfiles={pnpm:await lstat(join(path,'pnpm-lock.yaml')).then(()=>true,()=>false),yarn:await lstat(join(path,'yarn.lock')).then(()=>true,()=>false),npm:await lstat(join(path,'package-lock.json')).then(()=>true,()=>false)||await lstat(join(path,'npm-shrinkwrap.json')).then(()=>true,()=>false),count:0};
+  lockfiles.count=[lockfiles.pnpm,lockfiles.yarn,lockfiles.npm].filter(Boolean).length;
+  const missing:ProjectScriptSuggestions={status:'missing',runner:'npm',runnerSource:'default',multipleLockfiles:false,suggestions:[],skipped:0},unreadable=(reason?:ProjectScriptSuggestions['reason']):ProjectScriptSuggestions=>({status:'unreadable',...(reason?{reason}:{}) ,runner:'npm',runnerSource:'default',multipleLockfiles:false,suggestions:[],skipped:0});
+  let data:Buffer;
+  try{
+   const resolved=await realpath(target);
+   if(!inside(path,resolved))return unreadable('outside-working-copy');
+   const info=await lstat(resolved);
+   if(!info.isFile())return unreadable('not-a-file');
+   data=await withPathGuard([{path:resolved,leaf:true,readOnly:true}],signal,()=>readBoundFile(resolved,256*1024));
+  }catch(error){
+   if((error as NodeJS.ErrnoException).code==='ENOENT')return missing;
+   return unreadable(error instanceof HarnessError&&error.code==='RESOURCE_LIMIT'?'too-large':undefined);
+  }
+  let pkg:unknown;
+  try{pkg=JSON.parse(data.toString('utf8').replace(/^﻿/,''));if(typeof pkg!=='object'||pkg===null||Array.isArray(pkg))throw Error('invalid');}catch{return unreadable('invalid-json');}
+  const detected=detectRunner(pkg,lockfiles),result=suggestScripts(pkg,detected.runner,saved);
+  return{status:'ok',runner:detected.runner,runnerSource:detected.runnerSource,multipleLockfiles:detected.multipleLockfiles,suggestions:result.suggestions,skipped:result.skipped};
+ }
  private readonly lastFetched=new Map<string,string>();
  /** Local-only remote sync read (plan #1626 R1/R2/R5): never runs fetch or touches the network. */
  private async sync(projectId:string,metadata:string,path:string,signal:AbortSignal,managed:boolean,bound:{workspace?:WorkspaceBinding},threadId?:string):Promise<GitSyncResult>{

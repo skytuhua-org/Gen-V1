@@ -1,13 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { HarnessError, type RuntimeAdapter, type RuntimeUsage } from '../contracts/index.ts';
+import { CONTEXT_AUXILIARY_MAX_PROMPT_BYTES, HarnessError, type RuntimeAdapter, type RuntimeUsage } from '../contracts/index.ts';
 import { modelRequestObservationV1Schema, type ModelRequestObservationV1 } from '../contracts/model-request.ts';
 import type { CompactionBindingV1 } from '../contracts/request-context.ts';
 import { digest, type Store } from '../storage/store.ts';
 import { createShadowRelevancePhase } from './context-relevance.ts';
 
-export const CONTEXT_AUXILIARY_MAX_PROMPT_BYTES = 80 * 1024;
 export const CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES = 16 * 1024;
-export const CONTEXT_AUXILIARY_SUMMARY_RETENTION_MS = 24 * 60 * 60_000;
+const CONTEXT_AUXILIARY_SUMMARY_RETENTION_MS = 24 * 60 * 60_000;
 
 export type ContextAuxiliaryPurpose = 'shadow-relevance' | 'compaction-precompute';
 export interface ContextAuxiliaryApproval {
@@ -62,7 +61,7 @@ function outputText(messages: ReadonlyMap<string, { delta: string; final: string
 /** Runs one ephemeral, tool-free auxiliary text inference and measures it at
  * the host boundary. The returned observation is ModelRequestV1 metadata; the
  * prompt and completion text never enter the observation. */
-export async function runContextAuxiliaryText(
+async function runContextAuxiliaryText(
   hooks: Pick<ContextAuxiliaryHooks, 'factory' | 'admit'>,
   job: Readonly<ContextAuxiliaryJob>,
   signal?: AbortSignal,

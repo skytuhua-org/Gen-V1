@@ -201,8 +201,13 @@ export function ShellSidebar({
     return () => cancelAnimationFrame(reorderNoticeFrame.current);
   }, [search, filter]);
   const [showAllSettled, setShowAllSettled] = useState(false);
+  const [activeThreadIndex, setActiveThreadIndex] = useState(0);
   const [now, setNow] = useState(Date.now);
   const navRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setActiveThreadIndex(0);
+  }, [search, filter, showAllSettled, layout.folded]);
   const threadMove = useThreadMove(elementRef, matching,
     !mobile && !layout.sidebarCollapsed,
     JSON.stringify([search, filter, showAllSettled, layout.folded, preferences.projectGrouping, preferences.showWorkingSection]));
@@ -251,6 +256,20 @@ export function ShellSidebar({
   const orderedRemaining = orderSidebarProjects(remaining, preferences.projectGrouping, preferences.projectOrder);
   const settledFolded = layout.folded['settled'] ?? false;
   const visibleSettled = showAllSettled ? settled : settled.slice(0, 6);
+  const navigableThreads = [
+    ...(layout.folded.pinned ? [] : pinned),
+    ...(layout.folded.working ? [] : working),
+    ...orderedRemaining,
+    ...(settledFolded ? [] : visibleSettled),
+  ];
+  const navigableIndexes = new Map(navigableThreads.map((item, index) => [item.id, index]));
+  const selectedThreadIndex = navigableThreads.length ? Math.min(activeThreadIndex, navigableThreads.length - 1) : 0;
+  const focusThreadRow = (index: number) => {
+    const item = navigableThreads[index];
+    if (!item) return;
+    setActiveThreadIndex(index);
+    navRef.current?.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(item.id)}"] .thread-item`)?.focus();
+  };
   const locked = search.trim().length > 0 || filter !== 'all';
   const searchStatus = loaded && !visibleMatching.length
     ? (search ? (filter === 'all' ? 'No matching threads.' : `No matching ${filter} threads.`) : filter === 'working' ? 'No working threads right now.' : filter === 'waiting' ? 'No threads waiting for your input.' : 'Your threads will appear here.')
@@ -367,6 +386,7 @@ export function ShellSidebar({
           blocked={hoverBlocked||Boolean(menuId)||Boolean(reorder.dragging)||(!mobile&&layout.sidebarCollapsed)||(mobile&&!open)}>{trigger=><button {...trigger}
           type="button"
           className="thread-item"
+          data-escape-scope="true"
           draggable={!locked}
           onDragStart={event => {
             if (locked) { event.preventDefault(); return; }
@@ -383,11 +403,35 @@ export function ShellSidebar({
               onPlaceThread(item);
               return;
             }
+            if (!document.querySelector('dialog[open]')) {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                searchRef.current?.focus();
+                return;
+              }
+              if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                const index = navigableIndexes.get(item.id);
+                if (index !== undefined) {
+                  const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+                  if (next >= 0 && next < navigableThreads.length) {
+                    event.preventDefault();
+                    focusThreadRow(next);
+                  }
+                }
+                return;
+              }
+            }
             if (reorder.key(item, event)) return;
             trigger.onKeyDown?.(event);
           }}
           aria-label={threadRowLabel(item)}
           aria-current={item.id === selectedId ? 'page' : undefined}
+          tabIndex={navigableIndexes.get(item.id) === selectedThreadIndex ? 0 : -1}
+          onFocus={() => {
+            const index = navigableIndexes.get(item.id);
+            if (index !== undefined) setActiveThreadIndex(index);
+          }}
           onClick={() => {
             select(item.id);
             setMenuId(null);
@@ -518,6 +562,7 @@ export function ShellSidebar({
           <Search size={13} />
           <input
             ref={searchRef}
+            data-escape-scope="true"
             aria-label="Search threads"
             title={`Search threads (${shortcutKeys(preferences.keybindings.search)})`}
             aria-keyshortcuts={ariaKeyShortcuts(['search'], preferences.keybindings)}
@@ -525,6 +570,22 @@ export function ShellSidebar({
             value={search}
             onChange={event => setSearch(event.target.value)}
             onKeyDown={event => {
+              if (document.querySelector('dialog[open]')) return;
+              if (!event.altKey && !event.ctrlKey && !event.metaKey && event.key === 'Enter') {
+                const first = navigableThreads[0];
+                if (first) {
+                  event.preventDefault();
+                  select(first.id);
+                  setMenuId(null);
+                }
+                return;
+              }
+              if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                if (!navigableThreads.length) return;
+                event.preventDefault();
+                focusThreadRow(event.key === 'ArrowDown' ? 0 : navigableThreads.length - 1);
+                return;
+              }
               if (event.key !== 'Escape') return;
               // Keep the keyup from reaching other Escape handlers (mobile sidebar close).
               event.stopPropagation();
@@ -532,7 +593,7 @@ export function ShellSidebar({
               else event.currentTarget.blur();
             }}
           />
-          {search.trim().length > 0 && (
+          {search.length > 0 && (
             <button
               type="button"
               className="icon-button sidebar-search-clear"

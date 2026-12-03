@@ -15,7 +15,8 @@ import {panelLabels} from './WorkspaceControls';
 import {useWorkspaceState} from './workspace-api';
 
 import type {WorkspaceTab} from './workspace-context';
-import {UsageSummary,WorkspacePanel} from './WorkspacePanel';
+import {WorkspacePanel} from './WorkspacePanel';
+import {UsageSummary} from './WorkspacePanelBodies';
 import {WorkspaceProvider} from './workspace-context';
 import {readShellLayout,pinWorkspaceTab} from './shell-layout';
 import {DesktopProvider,DesktopWindowActions,useDesktop,useDesktopReady} from './desktop-context';
@@ -34,7 +35,7 @@ export function PluginDesktopView(){
  return <main className="desktop-surface" inert={desktop.closing}><header className="desktop-surface-header"><strong>{plugin?.name??'Plug-in view'}</strong><DesktopWindowActions/></header>{error&&<p role="status">{error}</p>}{plugin&&surface.kind==='plugin'?<PluginFrame plugin={plugin} theme={theme} surface={surface} onReady={ready}/>:catalog.failed||catalog.loaded?<div><p role="alert">{catalog.failed?'Plug-ins could not be loaded.':catalog.error||'The owning plug-in is unavailable.'}</p><button type="button" className="quiet" onClick={catalog.retry}>Retry loading plug-ins</button></div>:<p role="status">Opening the owning plug-in…</p>}</main>;
 }
 
-function Surface(){const desktop=useDesktop()!,surface=desktop.context.surface;const [snapshot,setSnapshot]=useState<Snapshot|null>(null),[error,setError]=useState(''),[systemDark,setSystemDark]=useState(()=>matchMedia('(prefers-color-scheme: dark)').matches),[layout,setLayout]=useState(()=>({...readShellLayout(),rightPanelOpen:true,rightPanelMaximized:false,activeTab:surface.kind==='workspace'&&surface.tab&&['files','diff','output','usage','artifact','terminal','pull-request','linked-pull-requests'].includes(surface.tab)?surface.tab as WorkspaceTab:'artifact' as WorkspaceTab,activeArtifactId:surface.kind==='workspace'?surface.artifactId??null:null}));const current=useRef(snapshot);current.current=snapshot;const workspace=useWorkspaceState(Boolean(snapshot)&&surface.kind==='workspace'&&Boolean(surface.panelId));
+function Surface(){const desktop=useDesktop()!,surface=desktop.context.surface;const [snapshot,setSnapshot]=useState<Snapshot|null>(null),[error,setError]=useState(''),[systemDark,setSystemDark]=useState(()=>matchMedia('(prefers-color-scheme: dark)').matches),[layout,setLayout]=useState(()=>({...readShellLayout(),rightPanelOpen:true,activeTab:surface.kind==='workspace'&&surface.tab&&['files','diff','output','usage','artifact','terminal','pull-request','linked-pull-requests'].includes(surface.tab)?surface.tab as WorkspaceTab:'artifact' as WorkspaceTab,activeArtifactId:surface.kind==='workspace'?surface.artifactId??null:null}));const current=useRef(snapshot);current.current=snapshot;const workspace=useWorkspaceState(Boolean(snapshot)&&surface.kind==='workspace'&&Boolean(surface.panelId));
  const refresh=useCallback(async(value?:Snapshot)=>{const next=value??await getSnapshot();if(!current.current||next.seq>=current.current.seq){current.current=next;setSnapshot(next);}},[]);
  useEffect(()=>{let active=true;void bootstrap().then(()=>refresh()).catch(cause=>{if(active)setError(cause instanceof Error?cause.message:'The workspace could not open.');});return()=>{active=false;};},[refresh]);
  useEffect(()=>{if(!snapshot)return;return subscribe(snapshot.seq,()=>{void refresh().catch(cause=>setError(cause.message));},()=>{},()=>refresh());},[Boolean(snapshot),refresh]);

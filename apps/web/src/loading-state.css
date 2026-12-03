@@ -16,7 +16,6 @@
 .view-loading-state > .loading-state-status { flex: none; }
 .loading-skeleton-control { width: 128px; max-width: 100%; height: var(--ui-row-compact); }
 .loading-skeleton-field { width: 100%; height: var(--ui-row-comfortable); }
-.loading-skeleton-editor { width: 100%; height: 160px; }
 .loading-workspace { display: flex; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .loading-workspace .sidebar { position: static; transform: none; width:var(--sidebar-width,248px); flex:0 0 var(--sidebar-width,248px); }
 .loading-workspace .workspace { min-height: 0; }
@@ -31,10 +30,6 @@
 .loading-composer:focus-within { border-color: var(--composer-focus-border); }
 .loading-composer-controls { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-space-2); }
 .loading-agent-composer { margin: var(--ui-space-2) var(--ui-panel-inset) var(--ui-panel-inset); }
-.loading-diff .loading-state-rows { padding-block: var(--ui-space-2); }
-.loading-diff .loading-state-row { min-height: var(--ui-space-6); }
-.loading-state-skeleton > .cr-main { flex: 1; }
-.loading-state-skeleton .cr-files, .loading-state-skeleton .cr-diff, .loading-state-skeleton .cr-context { padding-top: var(--ui-space-2); }
 .loading-state-skeleton .settings-row-copy { display: grid; gap: var(--ui-space-2); flex: 1; }
 .loading-state-skeleton .settings-row-copy .loading-skeleton-line { width: 76%; }
 /* Static, opaque feedback also covers Reduced/Off motion and transparency preferences. */

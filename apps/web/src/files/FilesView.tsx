@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Select } from "../../../../packages/ui-shell/Select";
 import { CopyButton } from "../CopyButton";
+import { formatExactBytes, formatFileSize } from "./file-size";
 import type { FilesRead } from "./useFilesRead";
 import {
 	slotItems,
@@ -27,8 +28,6 @@ import {
 	type SlotResult,
 } from "./pinned-previews";
 import "./files.css";
-
-const byteCount = new Intl.NumberFormat();
 
 // Keep file identity raw for reads; render invisible filename characters explicitly.
 export function displayFilePath(path: string): string {
@@ -74,6 +73,7 @@ export function FilesView({
 	dirtyPath,
 	onPreviewKeyDown,
 	copyTarget,
+	contentCopy,
 	limitNote,
 	projectSearch,
 	projectPreviews,
@@ -98,6 +98,7 @@ export function FilesView({
 	/** Scoped key handling for the preview region (files.edit on E). */
 	onPreviewKeyDown?: React.KeyboardEventHandler<HTMLElement>;
 	copyTarget?: { text: string; label: string };
+	contentCopy?: { text: string; label: string };
 	limitNote?: string;
 	projectSearch?: {
 		available: boolean;
@@ -381,8 +382,8 @@ export function FilesView({
 												{entry.kind === "directory" ? (
 													<ChevronRight size={12} />
 												) : entry.bytes !== undefined ? (
-													<small>
-														{byteCount.format(entry.bytes)} B
+													<small title={formatExactBytes(entry.bytes)}>
+														{formatFileSize(entry.bytes)}
 													</small>
 												) : null}
 											</button>
@@ -562,6 +563,13 @@ export function FilesView({
 										<CopyButton
 											text={copyTarget.text}
 											label={copyTarget.label}
+											failureMessage="Copy failed. Try again."
+										/>
+									)}
+									{source === "project" && contentCopy && (
+										<CopyButton
+											text={contentCopy.text}
+											label={contentCopy.label}
 											failureMessage="Copy failed. Try again."
 										/>
 									)}

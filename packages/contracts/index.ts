@@ -33,8 +33,9 @@ export interface HostCommand { id: string; type: string; threadId?: string; payl
 export interface CommandReceipt { commandId: string; eventSeq: number; result: unknown; /** Set by the retention sweep when the stored result was expired; the command still dedupes by id+hash. */ expired?: boolean }
 export interface ToolCall { name: string; args: Record<string, unknown> }
 export interface RuntimeEvent { type: string; threadId: string; runId: string; epoch: number; [key: string]: unknown }
-export type NativeAttemptUsageV1 = Pick<import('./token-efficiency.ts').AttemptUsageInputV1,
-  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'measurementRef'>;
+type NativeAttemptUsageBase = Pick<import('./token-efficiency.ts').AttemptUsageInputV1,
+  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'pricing' | 'measurementRef'>;
+export type NativeAttemptUsageV1 = Omit<NativeAttemptUsageBase, 'pricing'> & { pricing?: NativeAttemptUsageBase['pricing'] };
 export interface RuntimeCallbacks {
   onEvent: (event: RuntimeEvent) => void;
   onTool: (call: ToolCall, ctx: RunContext) => Promise<unknown>;
@@ -64,6 +65,7 @@ export interface RuntimeAdapter {
 }
 export interface Capability { name: string; category: string; description: string; props: Record<string, unknown>; example?: unknown }
 export const EMPTY_USAGE: RuntimeUsage = { contextTokens: null, contextWindow: null, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null, activity: "idle", sessionPercent: null, weeklyPercent: null };
+export const CONTEXT_AUXILIARY_MAX_PROMPT_BYTES = 80 * 1024;
 export class HarnessError extends Error { constructor(public code: string, message: string, public details?: unknown) { super(message); this.name = "HarnessError"; } }
 export * from "./tool-effects.ts";
 export type * from "./request-context.ts";

@@ -7,7 +7,6 @@ import {skillDraftKey,readSkillBindings} from './composer-skill-drafts';
 import {SAVED_DRAFT_MAX_COUNT,SAVED_DRAFT_MAX_BYTES,SAVED_DRAFT_IDLE_MS,TERMINAL_EXCERPT_MAX_BYTES,TERMINAL_EXCERPT_MAX_COUNT} from './draft-limits';
 import {logicalOwnerV1Schema,sameLogicalOwner,type LogicalOwnerV1} from '../../../packages/contracts/source-selection';
 import {parseSourceDraftMetadata,sourceDraftKey,type SourceDraftState} from './workbench-recovery';
-export {SAVED_DRAFT_MAX_COUNT,SAVED_DRAFT_MAX_BYTES} from './draft-limits';
 const id=z.string().min(1).max(240),encoder=new TextEncoder();
 const savedDraftOwnerSchema=z.object({profileId:id,accountId:id.nullable(),threadId:id,projectId:id.nullable(),workingCopyId:id.nullable()}).strict();
 export type SavedDraftOwner=z.infer<typeof savedDraftOwnerSchema>;

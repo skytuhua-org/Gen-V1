@@ -7,10 +7,10 @@ import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './
 import {useDocumentEvidence} from './document-evidence';
 import {animateTask} from './task-motion';
 import {isComposing} from '../../../packages/ui-shell/list-navigation';
+import {clamp} from '../../../packages/ui-shell/format-utils';
 import './exploration-tools.css';
 
 const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
-const clamp=(value:number)=>Math.max(0,Math.min(1,value));
 function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="exploration-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function Heading({title,detail}:{title?:string;detail?:string}){const outer=useContext(ArtifactTitle);return title&&title!==outer||detail?<header className="exploration-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}{detail&&<span>{detail}</span>}</header>:null;}
 function useSelectionMotion(identity:string|null|undefined){const ref=useRef<HTMLDivElement>(null),previous=useRef(identity);useEffect(()=>{const changed=previous.current!==identity;previous.current=identity;if(!changed)return;const motion=animateTask(ref.current,[{opacity:.65,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],190);return()=>motion?.cancel();},[identity]);return ref;}
@@ -20,9 +20,9 @@ function AnnotationCanvas({p,value,read,change}:{p:AnnotatorProps;value:Annotati
  const [ready,setReady]=useState(false),[error,setError]=useState(''),[retry,setRetry]=useState(0),action=useTaskAction(),stage=useRef<HTMLDivElement>(null),detail=useSelectionMotion(value.selectedId);
  const selected=value.annotations.find(pin=>pin.id===value.selectedId),count=value.annotations.length;
  useEffect(()=>{if(ready||error)return;const timeout=setTimeout(()=>setError('The image is taking too long to load. Check access and retry.'),15000);return()=>clearTimeout(timeout);},[ready,error,retry]);
- const add=(x=.5,y=.5)=>{const current=read();if(!ready||current.annotations.length>=32)return;const id='pin_'+crypto.randomUUID();change({...current,selectedId:id,annotations:[...current.annotations,{id,x:clamp(x),y:clamp(y),text:''}]});requestAnimationFrame(()=>{const pin=stage.current?.querySelector<HTMLButtonElement>(`[data-pin-id="${id}"]`);pin?.scrollIntoView({block:'nearest'});pin?.focus({preventScroll:true});});};
+ const add=(x=.5,y=.5)=>{const current=read();if(!ready||current.annotations.length>=32)return;const id='pin_'+crypto.randomUUID();change({...current,selectedId:id,annotations:[...current.annotations,{id,x:clamp(x,0,1),y:clamp(y,0,1),text:''}]});requestAnimationFrame(()=>{const pin=stage.current?.querySelector<HTMLButtonElement>(`[data-pin-id="${id}"]`);pin?.scrollIntoView({block:'nearest'});pin?.focus({preventScroll:true});});};
  const patch=(update:Partial<AnnotationState['annotations'][number]>)=>{const current=read();if(current.selectedId)change({...current,annotations:current.annotations.map(pin=>pin.id===current.selectedId?{...pin,...update}:pin)});};
- const move=(event:KeyboardEvent<HTMLButtonElement>)=>{const current=read(),pin=current.annotations.find(item=>item.id===current.selectedId);if(!pin||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();const delta=event.shiftKey ? .05 : .01;patch({x:clamp(pin.x+(event.key==='ArrowRight'?delta:event.key==='ArrowLeft'?-delta:0)),y:clamp(pin.y+(event.key==='ArrowDown'?delta:event.key==='ArrowUp'?-delta:0))});};
+ const move=(event:KeyboardEvent<HTMLButtonElement>)=>{const current=read(),pin=current.annotations.find(item=>item.id===current.selectedId);if(!pin||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();const delta=event.shiftKey ? .05 : .01;patch({x:clamp(pin.x+(event.key==='ArrowRight'?delta:event.key==='ArrowLeft'?-delta:0),0,1),y:clamp(pin.y+(event.key==='ArrowDown'?delta:event.key==='ArrowUp'?-delta:0),0,1)});};
  const submit=()=>{const current=read();if(!p.actionId||!current.annotations.length)return;if(current.annotations.some(pin=>!pin.text.trim())){setError('Add feedback to every pin before sending.');return;}setError('');void action.run(p.actionId,{resourceId:p.resourceId,annotations:current.annotations});};
  return <><div className="annotation-toolbar"><span>{count} {count===1?'pin':'pins'}</span><button type="button" className="secondary" disabled={!ready||count>=32} onClick={()=>add()}><Plus size={14}/>Add pin</button></div>
   <div className="annotation-layout"><div className="annotation-image-wrap"><div ref={stage} className="annotation-image" data-ready={ready}>
@@ -39,7 +39,7 @@ function AnnotationCanvas({p,value,read,change}:{p:AnnotatorProps;value:Annotati
   {p.actionId&&<footer className="exploration-footer"><button type="button" className="primary" disabled={action.busy||!ready||!count} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Send feedback'}</button></footer>}
  </>;
 }
-export function ImageAnnotator({element:{props}}:ComponentRenderProps){
+function ImageAnnotator({element:{props}}:ComponentRenderProps){
  const p=EXPLORATION_SCHEMAS.ImageAnnotator.parse(props),store=useStateStore(),evidence=useDocumentEvidence();
  const grant=evidence?.resources.find(item=>item.id===p.resourceId&&item.threadId===evidence.threadId&&['file','attachment'].includes(item.kind));
  const identity=grant?JSON.stringify([grant.id,grant.path,grant.identity?.dev??null,grant.identity?.ino??null]):null;
@@ -72,7 +72,7 @@ function slotDuration(slot:ScheduleData['slots'][number]){
  const hours=Math.floor(minutes/60),remaining=minutes-hours*60;
  return `${hours} hr${remaining?` ${durationFormat.format(remaining)} min`:''}`;
 }
-export function SchedulePicker({element:{props}}:ComponentRenderProps){
+function SchedulePicker({element:{props}}:ComponentRenderProps){
  const p=EXPLORATION_SCHEMAS.SchedulePicker.parse(props),store=useStateStore(),action=useTaskAction(),id=useId(),raw=store.get(inputPath(p.dataBinding)),[selectionError,setSelectionError]=useState('');
  const parsed=useMemo(()=>boundedExplorationData('SchedulePicker',raw)?EXPLORATION_DATA_SCHEMAS.SchedulePicker.safeParse(raw):null,[raw]);
  const data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey))),layout=useMemo(()=>scheduleLayout(data),[data]),{slots,dates,datesById,groups}=layout;
@@ -106,7 +106,7 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
 }
 
 const levels=['error','warning','info','debug','unknown'] as const;
-export function LogExplorer({element:{props}}:ComponentRenderProps){
+function LogExplorer({element:{props}}:ComponentRenderProps){
  const inline=useContext(ArtifactInline);
  const p=EXPLORATION_SCHEMAS.LogExplorer.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),scroll=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState('');
  const parsed=useMemo(()=>boundedExplorationData('LogExplorer',raw)?EXPLORATION_DATA_SCHEMAS.LogExplorer.safeParse(raw):null,[raw]),data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey)));
