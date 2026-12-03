@@ -264,6 +264,11 @@ it('M17-S08/T04 admitted remote input forwards exact durable commands only insid
   expect(codeOf(() => inputSync.submitInput(grant, { inputId: 'not-a-uuid', threadId: 't1', content: 'x', modelId: 'test/model' }))).toBe('INVALID_INPUT');
   expect(commands).toHaveLength(2);
 
+  const operation = store.get<Record<string, unknown>>('operation', 'op-1')!;
+  store.internal('fixture.bad-operation', 't1', () => store.put('operation', 'op-1', 't1', { ...operation, threadId: 'different-thread' }));
+  expect(codeOf(() => inputSync.approveOperation(grant, { inputId: '11111111-2222-4333-8444-777777777777', threadId: 't1', operationId: 'op-1', revision: 3 }))).toBe('READ_SYNC_STORE_INVALID');
+  expect(commands).toHaveLength(2);
+
   pairing.revokeGrant(grant.grantId);
   expect(codeOf(() => inputSync.submitInput(grant, { inputId, threadId: 't1', content: 'x', modelId: 'test/model' }))).toBe('DEVICE_GRANT_REVOKED');
   expect(commands).toHaveLength(2);
@@ -497,4 +502,18 @@ it('keeps successful read sync status when an older refresh fails later', async 
   await expect(inFlight).resolves.toBe('SYNCED');
   expect(client.tasks.has('later')).toBe(true);
   expect(client.lastError).toBeNull();
+});
+
+it('fails closed on malformed device grants and evidence projections', () => {
+  const { store, sync } = fixture();
+  const grant = seedGrant(store, { scopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'] });
+  seedThread(store, 't1', 'p1');
+  const stored = store.get<Record<string, unknown>>('deviceGrant', grant.grantId)!;
+  store.internal('fixture.bad-grant', null, () => store.put('deviceGrant', grant.grantId, null, { ...stored, grantId: 'different-grant' }));
+  expect(codeOf(() => sync.snapshot(grant))).toBe('READ_SYNC_STORE_INVALID');
+
+  const second = fixture(), reader = seedGrant(second.store, { scopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'] });
+  seedThread(second.store, 't1', 'p1');
+  second.store.internal('artifact.published', 't1', () => second.store.put('artifact', 'a1', 't1', { id: 'a1', threadId: 't1', title: 'Report', kind: 'file', revision: 'bad', lifecycle: 'active', updatedAt: ISO }));
+  expect(codeOf(() => second.sync.snapshot(reader))).toBe('READ_SYNC_STORE_INVALID');
 });
