@@ -118,6 +118,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('usage-context'),
   suite('wo8'),
   suite('network-proxy-settings'),
+  suite('verification-host'),
 ];
 
 export function validateBrowserSuites(specs:string[], suites=browserSuites):void {
