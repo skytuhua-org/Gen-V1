@@ -4,8 +4,8 @@ import { z } from "zod";
  * log text beyond the bounded excerpt and no credentials cross this contract. */
 export const CI_FAILURE_LIMITS = { maxJobs: 6, rawLogBytes: 8 * 1024 * 1024, excerptLines: 200, afterLines: 20, maxErrorLines: 20, excerptBytes: 24 * 1024, reportBytes: 96 * 1024, cacheMs: 15 * 60 * 1000 } as const;
 
-export const CiLogStateV1 = z.enum(['ready', 'unavailable', 'too-large', 'not-actions']);
-export const CiFailedJobV1 = z.object({
+const CiLogStateV1 = z.enum(['ready', 'unavailable', 'too-large', 'not-actions']);
+const CiFailedJobV1 = z.object({
   id: z.string().max(64),               // Actions job id, or 'ext:<index>' for non-Actions checks
   checkName: z.string().max(1024),
   workflowName: z.string().max(1024).nullable(),
@@ -28,12 +28,12 @@ export const CiFailureSendV1 = z.object({ reportId: z.string().max(128), jobIds:
 
 /** Stored message reference (DESIGN 2.5): keeps the evidence readable after
  * restart without GitHub, within `reportBytes`. */
-export const CiStoredJobV1 = z.object({
+const CiStoredJobV1 = z.object({
   id: z.string().max(64), checkName: z.string().max(1024),
   workflowName: z.string().max(1024).nullable(), failedStep: z.string().max(1024).nullable(),
   conclusion: z.string().max(64), url: z.string().max(2048), excerpt: z.string(), errorLines: z.array(z.number().int().nonnegative()), truncated: z.boolean(),
 }).strict();
-export const CiStoredFailureV1 = z.object({
+const CiStoredFailureV1 = z.object({
   repo: z.string(), number: z.number().int().positive(), headOid: z.string().max(64), localHead: z.string().max(64),
   jobs: z.array(CiStoredJobV1).max(CI_FAILURE_LIMITS.maxJobs),
 }).strict();
