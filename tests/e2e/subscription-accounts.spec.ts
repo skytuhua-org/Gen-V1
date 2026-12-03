@@ -39,7 +39,7 @@ async function host(page: Page, snapshot = fixture()) {
   await page.route('**/api/composer-prediction/cancel', route=>route.fulfill({json:{cancelled:true}}));
   return { ...base, commands, discoveries, failNext(message: string) { fail = message; }, holdNext() { return new Promise<void>(resolve => { pending = resolve; }); }, release() { pending?.(); } };
 }
-async function openAccounts(page: Page) { await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('tab', { name: 'Models & Accounts', exact: true }).click(); return page.locator('.connection-row[data-provider="openai"]'); }
+async function openAccounts(page: Page) { await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click(); await page.getByRole('tab', { name: 'Models & Accounts', exact: true }).click(); return page.locator('.connection-row[data-provider="openai"]'); }
 async function expectCatalog(page: Page, modelName: string) {
   await page.getByRole('combobox', { name: 'Model', exact: true }).click();
   await expect(page.getByRole('listbox', { name: 'Available models', exact: true }).getByRole('option', { name: modelName, exact: true })).toBeVisible();

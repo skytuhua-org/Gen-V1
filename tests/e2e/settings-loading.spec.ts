@@ -43,8 +43,8 @@ test('Settings load on demand, retain focus and drafts, and reuse the loaded mod
     await settings.getByRole('button', { name: 'Close dialog', exact: true }).click();
     await expect(composer).toHaveValue('Keep my next message');
     await expect(composer).toBeFocused();
-    const opener = page.getByRole('button', { name: 'Settings', exact: true });
-    await opener.click(); await expect(settings).toBeVisible();
+    const opener = page.getByRole('button', { name: 'App controls', exact: true });
+    await opener.click(); await page.getByRole('menuitem', { name: 'Settings', exact: true }).click(); await expect(settings).toBeVisible();
     await page.keyboard.press('Escape'); await expect(settings).toHaveCount(0);
     await expect(opener).toBeFocused(); expect(requests).toBe(1);
   } finally { release(); }
@@ -60,8 +60,8 @@ test('a failed Settings chunk preserves the conversation and remains recoverable
   await openFixtureConversation(page);
   const composer = page.getByRole('textbox', { name: 'Message', exact: true }), note = page.getByRole('textbox', { name: 'Review note', exact: true });
   await composer.fill('Keep the composer draft'); await note.fill('Keep the artifact draft');
-  const original = await note.elementHandle(), opener = page.getByRole('button', { name: 'Settings', exact: true });
-  await opener.click();
+  const original = await note.elementHandle(), opener = page.getByRole('button', { name: 'App controls', exact: true });
+  await opener.click(); await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog.getByRole('alert')).toContainText("Settings didn't load. Check your connection and try again.");
   await expect(dialog.getByRole('alert')).toContainText('If this keeps happening, reload the app.');
@@ -85,7 +85,7 @@ test('a hanging Settings chunk reaches the bounded error state and retry remains
   try {
     await page.goto('/');
     await openFixtureConversation(page);
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
     const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
     await expect(dialog.getByRole('status').filter({ hasText: 'Opening settings' })).toBeVisible();
     const started = Date.now();

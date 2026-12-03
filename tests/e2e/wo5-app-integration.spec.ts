@@ -147,8 +147,8 @@ test('Settings Escape cancels shortcut capture and only records it for Stop',asy
   h.snapshot.settings.preferences=mergePreferences(getPreferences(h.snapshot.settings),preferences);
   return route.fulfill({json:{commandId:command.id,eventSeq:++h.snapshot.seq,result:{}}});
  });
- const opener=page.getByRole('button',{name:'Settings',exact:true});
- await opener.click();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
  await dialog.getByRole('tab',{name:'Keyboard Shortcuts',exact:true}).click();
  const capture=dialog.getByRole('textbox',{name:'Toggle sidebar shortcut',exact:true});

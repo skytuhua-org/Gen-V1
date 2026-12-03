@@ -55,7 +55,7 @@ test('trusted catalog rejects broken and oversized updates, then supports a real
     title: 'Late publication', spec: documentSpec() } }, owner)).rejects.toMatchObject({ code: 'CANCELLED_RUN' });
   expect(host.artifact('structured')).toEqual(retained);
   await expect(notes(page)).toHaveValue('Keep the reviewed draft through reload and cancellation.');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'App controls', exact: true }).click(); await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
   await evidence(page, info, 'trusted-catalog-endurance');
 });
@@ -310,7 +310,7 @@ test('generated operation button requires native approval; restart restores with
   page.on('load', () => stage('load'));
   stage('case-start');
   await openHost(page);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'App controls', exact: true }).click(); await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Projects & Working Copies', exact: true }).click();
   await grantFixtureFile(page, host); stage('grant-ready');
   await sendFixture(page, 'operation', host); stage('operation-prepared');
@@ -527,7 +527,7 @@ test('cross-site infinite-loop widget leaves Settings, Stop and host navigation 
     await bounded(page.evaluate(() => { Object.assign(window, { fixtureHostHeartbeat: performance.now() }); return true; }), 'Host main-frame JavaScript');
     observations.hostMainFrameJavaScriptMs = performance.now() - heartbeatStart;
     let start = performance.now();
-    await bounded(page.getByRole('button', { name: 'Settings', exact: true }).click({ timeout: 3000 }), 'Host Settings click');
+    await bounded((async()=>{await page.getByRole('button', { name: 'App controls', exact: true }).click({ timeout: 3000 }); await page.getByRole('menuitem', { name: 'Settings', exact: true }).click({ timeout: 3000 });})(), 'Host Settings click');
     await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible({ timeout: 3000 });
     observations.settingsOpenMs = performance.now() - start;
     await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Close dialog', exact: true }).click({ timeout: 3000 });

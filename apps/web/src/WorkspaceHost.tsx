@@ -266,7 +266,7 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
       element.isConnected && element.getClientRects().length > 0 &&
       !element.matches(':disabled') && !element.closest('[inert], [hidden], [aria-hidden="true"]');
     if (usable(invoker)) { invoker.focus({preventScroll: true}); return; }
-    for (const candidate of [sidebar.current?.querySelector<HTMLElement>('button[aria-label="Settings"]'), searchRef.current]) {
+    for (const candidate of [sidebar.current?.querySelector<HTMLElement>('button[aria-label="App controls"]'), searchRef.current]) {
       if (usable(candidate)) { candidate.focus({preventScroll: true}); return; }
     }
   };

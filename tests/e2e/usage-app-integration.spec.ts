@@ -51,7 +51,7 @@ async function host(page:Page,{split=false,mode='split'}:{split?:boolean;mode?:'
 }
 test('actual App sidebar Usage opens canonical modal and retains the conversation draft',async({page})=>{
  const h=await host(page),draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Preserve this draft');
- await page.getByRole('button',{name:'Usage',exact:true}).click();await expect(modal(page)).toBeVisible();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Usage',exact:true}).click();await expect(modal(page)).toBeVisible();
  await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();await expect(modal(page)).toContainText('7');await expect(modal(page)).toContainText('Not reported');
  await expect(modal(page)).not.toContainText('Thread memory');await page.keyboard.press('Escape');await expect(draft).toHaveValue('Preserve this draft');
  expect(h.commands.filter(x=>x.type==='thread.create'||x.type==='message.send')).toHaveLength(0);
@@ -121,7 +121,7 @@ test('actual App context portal protects IME, retains its owner command, and nev
  await page.keyboard.press('Escape');await expect(opener).toBeFocused();
 });
 test('actual App captured usage scope does not switch to another thread on snapshots',async({page})=>{
- const h=await host(page);await page.getByRole('button',{name:'Usage',exact:true}).click();await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();
+ const h=await host(page);await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Usage',exact:true}).click();await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();
  h.snapshot.threads.push({...h.snapshot.threads[0],id:'other',title:'Other synthetic owner'});h.snapshot.usage.other={...h.snapshot.usage['task-thread'],inputTokens:999};h.snapshot.activeThreadId='other';await h.publish();
  await expect(modal(page)).toContainText('Source-bound task fixture');await expect(modal(page)).not.toContainText('999');
 });
@@ -146,7 +146,7 @@ test('review: a closed remembered Usage tab must not open a blocking dialog on l
 });
 test('Usage opened after restored-route migration resolves its loaded conversation scope',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('harness:shell-layout:v1',JSON.stringify({activeTab:'usage',rightPanelOpen:true})));
- await host(page);await expect(modal(page)).toHaveCount(0);await page.getByRole('button',{name:'Usage',exact:true}).click();await expect(modal(page)).toBeVisible();await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();
+ await host(page);await expect(modal(page)).toHaveCount(0);await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Usage',exact:true}).click();await expect(modal(page)).toBeVisible();await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();
  await expect(modal(page)).toContainText('7');await expect(modal(page)).toContainText('Source-bound task fixture');
 });
 

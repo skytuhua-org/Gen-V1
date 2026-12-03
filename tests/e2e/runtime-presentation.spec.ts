@@ -43,7 +43,7 @@ test('native settings contain no idle browser caption or Pi-only runtime claims'
   await nativeBridge(page);
   await serve(page, fixture('gemini-cli/pro', 'C:\\fixture\\official\\gemini-cli\\tasks\\task-thread\\session.json'));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog.locator('.settings-save-state')).toBeEmpty();
   await page.getByRole('tab', { name: 'Models & Accounts', exact: true }).click();
@@ -116,7 +116,7 @@ test('mobile settings remain interactive above the navigation focus region', asy
   await serve(page, fixture('openai/gpt-6.1-sol', '/fixture/pi/tasks/thread/sessions/thread.jsonl'));
   await page.goto('/'); await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this mobile draft.');
   await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const dialog = page.getByRole('dialog',{name:'Settings',exact:true});
   await expect(dialog).toBeVisible();
   expect(await dialog.evaluate(element => (element as HTMLElement).inert)).toBe(false);

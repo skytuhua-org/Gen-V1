@@ -35,13 +35,13 @@ test('a published plan opens the Overview popover once without replaying on snap
 test('settings opens with bounded motion and reduced motion removes travel',async({page})=>{
  await serveTaskFixture(page,fixture());await openApp(page);
  const dialog=page.locator('dialog.settings-dialog');
- await page.getByRole('button',{name:'Settings',exact:true}).click();await expect(dialog).toBeVisible();await expect(dialog).toHaveAccessibleName('Settings');
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await expect(dialog).toBeVisible();await expect(dialog).toHaveAccessibleName('Settings');
  // The declared entrance, not a sampled one: a live animation list empties the moment
  // the entrance finishes, which a loaded runner reaches before this assertion runs.
  const entrance=await dialog.evaluate(node=>{const style=getComputedStyle(node);return {duration:Math.max(...style.transitionDuration.split(',').map(value=>Number.parseFloat(value)||0)),properties:style.transitionProperty.split(',').map(value=>value.trim())};});
  expect(entrance.properties).toEqual(expect.arrayContaining(['opacity','transform']));expect(entrance.duration).toBeGreaterThan(0);expect(entrance.duration).toBeLessThan(.4);
  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.emulateMedia({reducedMotion:'reduce'});
- await page.getByRole('button',{name:'Settings',exact:true}).click();await expect(dialog).toBeVisible();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await expect(dialog).toBeVisible();
  // Known limit: the app-wide `:root[data-motion]` clamp also yields `transform: none`
  // here, so this half passes even with the dialog's own reduce block removed. It
  // still pins the user-visible outcome; it does not isolate which rule provides it.

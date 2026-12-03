@@ -24,7 +24,7 @@ async function openSettings(page: Page, theme: 'dark' | 'light' = 'dark', mutate
   await expect(composer).toBeEnabled();
   await composer.fill('Retain this conversation draft');
   if ((page.viewportSize()?.width ?? 1440) < 760) await composer.press('Control+,');
-  else await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  else { await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click(); }
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   return { ...host, dialog, composer, nav: dialog.getByRole('tablist', { name: 'Settings sections' }), search: dialog.getByRole('searchbox', { name: 'Search all settings' }) };
@@ -467,7 +467,7 @@ test('a pending post-save refresh does not hold closing or reopening Settings', 
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
   release();
   await nav.getByRole('tab', { name: 'Appearance', exact: true }).click();
