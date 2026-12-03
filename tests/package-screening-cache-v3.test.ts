@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha } from '../packages/core/hash.ts';
 import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,7 +45,6 @@ async function writePackageFixture(source: string, version: string) {
     'frontend/index.html': '<p>Screening fixture</p>',
     'host/main.mjs': 'export default { activate() { throw Error("must not execute"); } };',
   };
-  const sha = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
   const inventory = JSON.stringify({ version: 1, files: Object.entries(files).map(([path, bytes]) => ({
     path, bytes: Buffer.byteLength(bytes), sha256: sha(bytes),
   })) });

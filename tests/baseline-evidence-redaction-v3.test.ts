@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
+import { sha256Hex as digest } from '../packages/core/hash.ts';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,7 +16,6 @@ const root = () => {
   roots.push(directory);
   return directory;
 };
-const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 const finalLogBytes = 544 * 1024;
 const finalTruncationMarker = '[evidence truncated to final byte budget]';
 

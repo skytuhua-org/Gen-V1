@@ -1,5 +1,6 @@
 import {afterEach,expect,it} from 'vitest';
 import {createHash} from 'node:crypto';
+import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {mkdtemp,mkdir,readFile,rm,symlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
@@ -8,7 +9,6 @@ import {REQUIRED_RUNTIME_FILES,runtimeSourceAllowed} from '../scripts/desktop-as
 
 const roots:string[]=[];
 afterEach(async()=>{for(const root of roots.splice(0))await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});});
-const sha=(text:string)=>createHash('sha256').update(text).digest('hex');
 async function fixture(){
  const root=await mkdtemp(join(tmpdir(),'hermes-payload-'));roots.push(root);
  const file=async(path:string,body='fixture bytes')=>{await mkdir(dirname(join(root,path)),{recursive:true});await writeFile(join(root,path),body);};

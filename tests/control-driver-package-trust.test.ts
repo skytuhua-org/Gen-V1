@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as digest } from '../packages/core/hash.ts';
 import { mkdir, mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -8,7 +8,6 @@ import { REQUIRED_RUNTIME_FILES, writeControlDriverPackageTrust } from '../scrip
 
 const nativeBytes = 'inert addon fixture';
 const archiveBytes = 'inert archive fixture';
-const digest = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
 let resources: string;
 let host: string;
 let manifest: ReturnType<typeof registrationClaim>;

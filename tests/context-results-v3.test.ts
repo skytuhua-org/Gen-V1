@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as digest } from '../packages/core/hash.ts';
 import { expect, it } from 'vitest';
 import fixture from './fixtures/m04-context-v3.json';
 import { createContextResults, clipContextResult, encodeContextResult, CONTEXT_PREVIEW_CAP_BYTES, RESULT_CAP_BYTES } from '../packages/core/context-results';
@@ -50,7 +50,6 @@ it('keeps a bounded head and tail preview and returns exact authorized bytes', a
   const range = await x.vault.read({ owner, handle: result.handle!, offset, length: 21 });
   expect(range).toMatchObject({ status: 'OK', offset, totalBytes: fixture.results.expectedBytes, omittedBytes: full.length - 21 });
   if (range.status !== 'OK') throw new Error('Authorized range is not readable');
-  const digest = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
   expect(digest(range.bytes)).toBe(digest(full.subarray(offset)));
   const capped = await x.vault.read({ owner, handle: result.handle!, offset: 0, length: fixture.results.rangeCapBytes });
   expect(capped).toMatchObject({ status: 'OK', offset: 0, totalBytes: fixture.results.expectedBytes, omittedBytes: fixture.results.expectedBytes - fixture.results.rangeCapBytes });

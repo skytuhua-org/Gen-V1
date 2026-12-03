@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
+import { sha256Hex as sha } from '../packages/core/hash.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,6 @@ import { currentResearchGrant, researchDenied, researchHash } from '../packages/
 import type { ResearchContext } from '../packages/contracts/research.ts';
 import { Store } from '../packages/storage/store.ts';
 
-const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 const DENIAL = 'could not be verified';
 
 const baseOperation = (): Operation => ({

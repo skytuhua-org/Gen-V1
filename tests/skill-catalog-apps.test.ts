@@ -1,12 +1,11 @@
 import {afterEach,expect,it} from 'vitest';
-import {createHash} from 'node:crypto';
+import {sha256Hex as hash} from '../packages/core/hash.ts';
 import {mkdtemp,mkdir,writeFile,realpath,lstat,rm,link} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve,sep} from 'node:path';
 import {SkillCatalogRepository} from '../packages/skill-catalog/repository.ts';
 import {installedAppCatalog} from '../packages/skill-catalog/adapters.ts';
 import {pluginManifestSchema} from '../packages/plugins/contracts.ts';
-const hash=(bytes:string)=>createHash('sha256').update(bytes).digest('hex');
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanups.splice(0).reverse())await close();});
 async function fixture(){
