@@ -386,6 +386,7 @@ export function ShellSidebar({
           blocked={hoverBlocked||Boolean(menuId)||Boolean(reorder.dragging)||(!mobile&&layout.sidebarCollapsed)||(mobile&&!open)}>{trigger=><button {...trigger}
           type="button"
           className="thread-item"
+          data-escape-scope="true"
           draggable={!locked}
           onDragStart={event => {
             if (locked) { event.preventDefault(); return; }
@@ -402,22 +403,24 @@ export function ShellSidebar({
               onPlaceThread(item);
               return;
             }
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              event.stopPropagation();
-              searchRef.current?.focus();
-              return;
-            }
-            if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-              const index = navigableIndexes.get(item.id);
-              if (index !== undefined) {
-                const next = index + (event.key === 'ArrowDown' ? 1 : -1);
-                if (next >= 0 && next < navigableThreads.length) {
-                  event.preventDefault();
-                  focusThreadRow(next);
-                }
+            if (!document.querySelector('dialog[open]')) {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                searchRef.current?.focus();
+                return;
               }
-              return;
+              if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                const index = navigableIndexes.get(item.id);
+                if (index !== undefined) {
+                  const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+                  if (next >= 0 && next < navigableThreads.length) {
+                    event.preventDefault();
+                    focusThreadRow(next);
+                  }
+                }
+                return;
+              }
             }
             if (reorder.key(item, event)) return;
             trigger.onKeyDown?.(event);
@@ -559,6 +562,7 @@ export function ShellSidebar({
           <Search size={13} />
           <input
             ref={searchRef}
+            data-escape-scope="true"
             aria-label="Search threads"
             title={`Search threads (${shortcutKeys(preferences.keybindings.search)})`}
             aria-keyshortcuts={ariaKeyShortcuts(['search'], preferences.keybindings)}
@@ -566,6 +570,7 @@ export function ShellSidebar({
             value={search}
             onChange={event => setSearch(event.target.value)}
             onKeyDown={event => {
+              if (document.querySelector('dialog[open]')) return;
               if (!event.altKey && !event.ctrlKey && !event.metaKey && event.key === 'Enter') {
                 const first = navigableThreads[0];
                 if (first) {
