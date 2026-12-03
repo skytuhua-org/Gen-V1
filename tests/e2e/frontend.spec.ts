@@ -1640,3 +1640,52 @@ test('saved drafts composer slot covers loading, retry and ready states', async 
   await expect(page.getByRole('dialog', { name: 'Saved drafts', exact: true })).toBeVisible();
 });
 
+test('sidebar thread search completes a keyboard loop without leaking Escape', async ({ page }) => {
+  const state = await host(page, populated()); await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'Search threads' });
+  const first = page.getByRole('button', { name: 'First task Ready' });
+  const second = page.getByRole('button', { name: 'Second task Ready' });
+
+  await input.fill('quiet');
+  await page.getByRole('textbox', { name: 'Message', exact: true }).click();
+  await page.keyboard.press('Control+k');
+  await expect(input).toBeFocused();
+  await page.keyboard.type('x');
+  await expect(input).toHaveValue('x');
+
+  await input.fill('');
+  await second.click();
+  await input.fill('task');
+  await input.press('Enter');
+  await expect(first).toHaveAttribute('aria-current', 'page');
+
+  await input.fill('task');
+  await input.press('ArrowDown');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(second).toBeFocused();
+  await expect(second).toHaveAttribute('tabindex', '0');
+  await expect(first).toHaveAttribute('tabindex', '-1');
+  await page.keyboard.press('Enter');
+  await expect(second).toHaveAttribute('aria-current', 'page');
+
+  await page.keyboard.press('Escape');
+  await expect(input).toBeFocused();
+  await input.fill('task');
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await expect(page.locator('.sidebar')).toBeVisible();
+  expect(state.commands.filter(item => item.type === 'run.stop' || item.type === 'conversation.stop')).toHaveLength(0);
+  await page.keyboard.press('Escape');
+  await expect(input).not.toBeFocused();
+
+  await expect(page.getByRole('button', { name: 'Clear search' })).toHaveCount(0);
+  await input.fill('task');
+  const clear = page.getByRole('button', { name: 'Clear search' });
+  await expect(clear).toBeVisible();
+  await clear.click();
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+});
+

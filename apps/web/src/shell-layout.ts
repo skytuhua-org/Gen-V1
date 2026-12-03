@@ -74,5 +74,6 @@ export function focusSidebarSearch(fallback: HTMLInputElement | null = null) {
   const target = (fallback && visibleSidebarSearch(fallback) ? fallback : null)
     ?? Array.from(document.querySelectorAll<HTMLInputElement>(sidebarSearchSelector)).find(visibleSidebarSearch);
   target?.focus({ preventScroll: true });
+  target?.select();
   return target;
 }
