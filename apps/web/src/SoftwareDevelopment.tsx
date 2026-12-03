@@ -2,6 +2,7 @@ import {useContext,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type 
 import {useStateStore,type ComponentRenderProps,type ComponentRegistry} from '@json-render/react';
 import {ArrowRight,ArrowUpRight,Braces,FileCode2,GitBranch,Terminal} from 'lucide-react';
 import {SOFTWARE_DATA_SCHEMAS,SOFTWARE_SCHEMAS,type PipelineData,type SoftwareProps} from '../../../packages/ui-catalog/software-development';
+import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {StatusIcon,type StatusKind} from './task-status';
 import {animateTask} from './task-motion';
@@ -39,7 +40,7 @@ function useDetailMotion<T extends HTMLElement=HTMLDivElement>(selected:string|u
   },[]);return ref;
 }
 function Title({title,children}:{title?:string;children?:ReactNode}){const outer=useContext(ArtifactTitle);return <header className="software-heading">{title&&title!==outer&&<h4>{title}</h4>}{children}</header>;}
-function Source({text}:{text?:string}){return text?<details className="software-source"><summary>Source</summary><p>{text}</p></details>:null;}
+function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="software-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function Unavailable({name}:{name:string}){return <p className="task-unavailable">{name} data is unavailable. Ask the agent to refresh its source.</p>;}
 type ListItem={id:string;label:string;ariaLabel?:string;meta?:ReactNode;icon?:ReactNode};
 function SelectList({items,selected,select,label,panelId,className=''}:{items:ListItem[];selected?:string;select:(id:string)=>void;label:string;panelId:string;className?:string}){
@@ -47,7 +48,7 @@ function SelectList({items,selected,select,label,panelId,className=''}:{items:Li
 }
 function Action({props,payload,fallback,unavailable}:{props:SoftwareProps;payload:Record<string,unknown>;fallback:string;unavailable?:string}){
   const action=useTaskAction();
-  return <footer className="software-actions">{props.actionId?<button type="button" className="secondary" disabled={action.busy} onClick={()=>void action.run(props.actionId!,payload)}>{action.busy?'Requesting…':props.actionLabel??fallback}<ArrowUpRight size={13}/></button>:unavailable?<><button type="button" className="secondary" disabled title={unavailable}>{fallback}</button><span className="software-unavailable">{unavailable}</span></>:null}{action.error&&<span role="status" className="error-text">{action.error}</span>}</footer>;
+  return <footer className="software-actions">{props.actionId?<button type="button" className="secondary" disabled={action.busy} onClick={()=>void action.run(props.actionId!,payload)}>{action.busy?'Requesting…':props.actionLabel??fallback}<ArrowUpRight size={13}/></button>:unavailable?<><button type="button" className="secondary" disabled title={unavailable}>{fallback}</button>{' '}<span className="software-unavailable">{unavailable}</span></>:null}{action.error&&<span role="status" className="error-text">{' '}{action.error}</span>}</footer>;
 }
 function CodeBlock({text,label}:{text:string;label?:string}){return <figure className="software-code">{label&&<figcaption>{label}</figcaption>}<pre tabIndex={0} aria-label={label??'Code'}><code>{text}</code></pre></figure>;}
 const responseLabels:Record<number,string>={200:'OK',201:'Created',202:'Accepted',204:'No content',400:'Bad request',401:'Unauthorized',403:'Forbidden',404:'Not found',409:'Conflict',422:'Unprocessable content',429:'Too many requests',500:'Server error',502:'Bad gateway',503:'Unavailable'};
@@ -56,7 +57,7 @@ function Counts({items}:{items:{status:CheckStatus}[]}){
   return <div className="software-counts" aria-label="Recorded results">{items.length?order.map(status=>{const count=items.filter(item=>item.status===status).length;return count?<span key={status} className={`software-state-${status}`}><i aria-hidden="true"/>{count} {statusLabel[status].toLowerCase()}</span>:null;}):<span>No checks</span>}</div>;
 }
 
-export function Diagnostics({element:{props}}:ComponentRenderProps){
+function Diagnostics({element:{props}}:ComponentRenderProps){
   const p=SOFTWARE_SCHEMAS.Diagnostics.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
   const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {items?:unknown}).items)&&(raw as {items:unknown[]}).items.length<=100?SOFTWARE_DATA_SCHEMAS.Diagnostics.safeParse(raw):null,[raw]);
   const items=parsed?.success?parsed.data.items:[],{selected,select}=useSelected(items,p.stateKey,items.find(item=>item.status==='failed')?.id),detail=useDetailMotion(selected?.id),panelId=useId();
@@ -92,7 +93,7 @@ function patchLines(patch:string):PatchLine[]{
     return {text,kind:'metadata'};
   });
 }
-export function ChangeSet({element:{props}}:ComponentRenderProps){
+function ChangeSet({element:{props}}:ComponentRenderProps){
   const p=SOFTWARE_SCHEMAS.ChangeSet.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
   const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {files?:unknown}).files)&&(raw as {files:unknown[]}).files.length<=100?SOFTWARE_DATA_SCHEMAS.ChangeSet.safeParse(raw):null,[raw]);
   const files=parsed?.success?parsed.data.files:[],{selected,select}=useSelected(files,p.stateKey),detail=useDetailMotion(selected?.id),panelId=useId();
@@ -115,7 +116,7 @@ export function ChangeSet({element:{props}}:ComponentRenderProps){
   </section>;
 }
 
-export function ApiExplorer({element:{props}}:ComponentRenderProps){
+function ApiExplorer({element:{props}}:ComponentRenderProps){
   const p=SOFTWARE_SCHEMAS.ApiExplorer.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
   const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {endpoints?:unknown}).endpoints)&&(raw as {endpoints:unknown[]}).endpoints.length<=80?SOFTWARE_DATA_SCHEMAS.ApiExplorer.safeParse(raw):null,[raw]);
   const endpoints=parsed?.success?parsed.data.endpoints:[],{selected,select}=useSelected(endpoints,p.stateKey),detail=useDetailMotion(selected?.id),panelId=useId(),responseId=useId();
@@ -166,7 +167,7 @@ function StageGraph({stages,selected,select,panelId}:{stages:PipelineData['stage
   </div>;
 }
 
-export function Pipeline({element:{props}}:ComponentRenderProps){
+function Pipeline({element:{props}}:ComponentRenderProps){
   const p=SOFTWARE_SCHEMAS.Pipeline.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
   const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {stages?:unknown}).stages)&&(raw as {stages:unknown[]}).stages.length<=40?SOFTWARE_DATA_SCHEMAS.Pipeline.safeParse(raw):null,[raw]);
   const stages=parsed?.success?parsed.data.stages:[],attention=stages.find(stage=>stage.status==='failed')??stages.find(stage=>stage.status==='running')??stages.find(stage=>stage.status==='blocked');

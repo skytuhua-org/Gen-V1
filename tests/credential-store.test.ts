@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { createLiteralCredentialStore } from '../packages/runtime-pi/credentials.ts';
+import { createLiteralCredentialStore, OPENAI_EVALUATION_CONNECTION_KIND } from '../packages/runtime-pi/credentials.ts';
 import * as credentialHooks from '../packages/runtime-pi/credentials.ts';
 
 const directories: string[] = [];
@@ -75,6 +75,17 @@ describe('literal subscription credential storage', () => {
     expect(await store.read('opencode-go')).toEqual(plan);
     for (const provider of ['anthropic', 'google', 'xai', 'kimi-coding', '__proto__']) expect(await store.read(provider)).toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('admits only an explicitly marked literal OpenAI evaluation key', async () => {
+    const marked = { type: 'api_key' as const, key: 'synthetic-openai-evaluation-key', env: { HARNESS_CONNECTION_KIND: OPENAI_EVALUATION_CONNECTION_KIND } };
+    const { store } = await storage({ openai: marked, xai: { ...marked }, anthropic: { ...marked } });
+    expect(await store.list()).toEqual([{ providerId: 'openai', type: 'api_key' }]);
+    expect(await store.read('openai')).toEqual(marked);
+    expect(await store.read('xai')).toBeUndefined();
+    expect(await store.read('anthropic')).toBeUndefined();
+    const unmarked = await storage({ openai: { type: 'api_key', key: marked.key } });
+    expect(await unmarked.store.read('openai')).toBeUndefined();
   });
 
   it.each(['!synthetic-command', '${HARNESS_SYNTHETIC_SECRET}', '$HARNESS_SYNTHETIC_SECRET', 'with space', 'bad\nkey'])('rejects marked nonliteral or unsafe values before SDK resolution', async key => {

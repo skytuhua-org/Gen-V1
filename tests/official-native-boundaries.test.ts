@@ -9,10 +9,10 @@ it.each(['stdin', 'stdout', 'stderr', 'process'] as const)('contains ACP %s fail
   const rpc = new AcpConnection(child as unknown as ChildProcess, () => {});
   const result = rpc.request('initialize', {}).catch(error => error);
   try {
-    const target = stream === 'process' ? child : child[stream];
-    expect(() => target.emit('error', Object.assign(Error('Private native diagnostic'), { code: 'ENOTCONN' }))).not.toThrow();
+    const emit = (error: Error) => { if (stream === 'process') child.emit('error', error); else child[stream].emit('error', error); };
+    expect(() => emit(Object.assign(Error('Private native diagnostic'), { code: 'ENOTCONN' }))).not.toThrow();
     expect(await result).toMatchObject({ code: 'OFFICIAL_PROCESS_IO_FAILED', message: 'The native Gemini connection closed unexpectedly. Reconnect the provider and refresh models.' });
-    expect(() => target.emit('error', Error('Late private diagnostic'))).not.toThrow();
+    expect(() => emit(Error('Late private diagnostic'))).not.toThrow();
   } finally { rpc.close(); await result; }
 });
 
@@ -41,4 +41,19 @@ it.each([false, true])('retains the ACP byte limit with newline present: %s', as
     await expect(result).rejects.toMatchObject({code: 'OFFICIAL_PROTOCOL_INVALID'});
     expect(notifications).toEqual([]);
   } finally { rpc.close(); await result.catch(() => {}); }
+});
+
+it('drains final ACP responses after process exit while refusing further writes', async () => {
+  const child = Object.assign(new EventEmitter(), {stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough()});
+  const rpc = new AcpConnection(child as unknown as ChildProcess, () => {});
+  const result = rpc.request('initialize', {}).catch(error => error);
+  const unanswered = rpc.request('session/list', {}).catch(error => error);
+  try {
+    child.emit('exit', 0, null);
+    await expect(rpc.request('authenticate', {})).rejects.toMatchObject({code: 'OFFICIAL_PROCESS_EXITED'});
+    child.stdout.write(JSON.stringify({jsonrpc: '2.0', id: 1, result: {ok: true}}) + '\n');
+    child.emit('close', 0, null);
+    expect(await result).toEqual({ok: true});
+    expect(await unanswered).toMatchObject({code: 'OFFICIAL_PROCESS_EXITED'});
+  } finally { rpc.close(); await Promise.all([result, unanswered]); }
 });

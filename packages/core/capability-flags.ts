@@ -41,7 +41,7 @@ export function createCapabilityFlags<K extends string>(definitions: readonly Ca
 // M02 flag set: the single process registry the host owns. Both flags gate the
 // M02 authority gate / effect ledger and stay off until coverage and regression
 // gates pass.
-export const M02_FLAG_KEYS = ["audit.effectsV1", "security.authorityV1"] as const;
+const M02_FLAG_KEYS = ["audit.effectsV1", "security.authorityV1"] as const;
 export type M02FlagKey = (typeof M02_FLAG_KEYS)[number];
 
 // M04 flag set: context compiler observation, progressive tool disclosure and
@@ -58,13 +58,25 @@ export const M08_FLAG_KEYS = [
   "workspace.checkpointsV1",
   "workspace.restoreV1",
   "workspace.writeDelegateV1",
+  "workspace.manualEditV1",
 ] as const;
 export type M08FlagKey = (typeof M08_FLAG_KEYS)[number];
+
+export const M12_FLAG_KEYS = ['tools.jsReadProgramV1', 'tools.durableReplayExperimentV1', 'tools.pythonKernelV1'] as const;
+export type M12FlagKey = (typeof M12_FLAG_KEYS)[number];
+export const M12_FLAG_DEFINITIONS = M12_FLAG_KEYS.map(key => ({ key, owner: 'm12', description: {
+  'tools.jsReadProgramV1': 'Bounded JavaScript read programs through the host tool authority.',
+  'tools.durableReplayExperimentV1': 'Receipt-only deterministic read-program replay experiment.',
+  'tools.pythonKernelV1': 'Owner-scoped Python kernels requiring an approved confined interpreter.',
+}[key] }));
+export function createToolProgramFlags(overrides?: Partial<Record<M12FlagKey, boolean>>): CapabilityFlags<M12FlagKey> {
+  return createCapabilityFlags<M12FlagKey>(M12_FLAG_DEFINITIONS, overrides);
+}
 
 export const M04_CORE_FLAG_KEYS = ["context.compilerV1"] as const;
 export type M04CoreFlagKey = (typeof M04_CORE_FLAG_KEYS)[number];
 
-export const M05_FLAG_KEYS = ["memory.projectV1", "memory.externalRecallExperimentV1"] as const;
+const M05_FLAG_KEYS = ["memory.projectV1", "memory.externalRecallExperimentV1"] as const;
 export type M05FlagKey = (typeof M05_FLAG_KEYS)[number];
 
 // M09 flag set: typed multi-agent work. The single key admits the
@@ -76,7 +88,7 @@ export type M09FlagKey = (typeof M09_FLAG_KEYS)[number];
 // M11 flag set: model transport. Instrumentation ships on; the optimizer
 // surfaces each stay behind its own key until paired cold/repeated evidence,
 // account isolation and cancellation tests pass.
-export const M11_FLAG_KEYS = [
+const M11_FLAG_KEYS = [
   "models.requestMetricsV1",
   "models.publicStreamingV1",
   "models.statelessPoolExperimentV1",
@@ -106,7 +118,7 @@ export type M10FlagKey = (typeof M10_FLAG_KEYS)[number];
 
 // M16 flag set: consented browser/desktop control. Each risky sub-capability
 // keeps its own key and its own proof; one core test never unlocks both.
-export const M16_FLAG_KEYS = ["control.consentedBrowserV1", "control.selectedDesktopV1"] as const;
+const M16_FLAG_KEYS = ["control.consentedBrowserV1", "control.selectedDesktopV1"] as const;
 export type M16FlagKey = (typeof M16_FLAG_KEYS)[number];
 
 // M13 flag set: isolated extension worker lane. Activation requires an M03
@@ -121,7 +133,25 @@ export type M13FlagKey = (typeof M13_FLAG_KEYS)[number];
 export const M17_FLAG_KEYS = ["remote.readSyncV1", "remote.submitInputV1"] as const;
 export type M17FlagKey = (typeof M17_FLAG_KEYS)[number];
 
-export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M09FlagKey | M11FlagKey | M14FlagKey | M15FlagKey | M10FlagKey | M16FlagKey | M13FlagKey | M17FlagKey;
+// M18 flag set: CI failure log excerpts and one-click fix-with-agent sends.
+// Off until the host excerpt/redaction proof and the quoted-data send path
+// carry their own evidence; no route or UI unlocks before it.
+const M18_FLAG_KEYS = ["workspace.ciFixV1"] as const;
+export type M18FlagKey = (typeof M18_FLAG_KEYS)[number];
+
+// Publish flag set: one reviewed thread action that commits the managed
+// worktree's changes, pushes its branch and opens a draft pull request.
+// Off until the publish review, fenced operation steps and recovery slices
+// each land their own proof; no milestone claims this key yet.
+const PUBLISH_FLAG_KEYS = ["workspace.publishV1"] as const;
+export type PublishFlagKey = (typeof PUBLISH_FLAG_KEYS)[number];
+
+// Data flag set: database browser. Connections, schema browsing, read-only
+// queries and approved writes are all gated behind one release flag.
+export const DATA_FLAG_KEYS = ["data.databaseBrowserV1"] as const;
+export type DataFlagKey = (typeof DATA_FLAG_KEYS)[number];
+
+export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M09FlagKey | M11FlagKey | M14FlagKey | M15FlagKey | M10FlagKey | M16FlagKey | M13FlagKey | M17FlagKey | M12FlagKey | M18FlagKey | PublishFlagKey | DataFlagKey;
 
 const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "ui.sourceWorkbenchV1", owner: "m15", description: "Owner-validated source selections and read-only operator workbench contributions." },
@@ -130,12 +160,14 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "context.compilerV1", owner: "m04-core", description: "Host-issued immutable request preparation and measured context receipts." },
   { key: "memory.projectV1", owner: "m05", description: "Opt-in source-linked project memory; reviewed request integration required." },
   { key: "memory.externalRecallExperimentV1", owner: "m05", description: "Separate bounded external recall experiment; provider and egress consent required." },
+  ...M12_FLAG_DEFINITIONS,
   { key: "audit.effectsV1", owner: "m02", description: "Append-only tool-effect ledger and owner-fenced read models." },
   { key: "security.authorityV1", owner: "m02", description: "Single-use approvals and the pre-dispatch authority gate." },
   { key: "workspace.provenanceV1", owner: "m08", description: "Edit provenance journal: prepared markers and proven/process-window receipts." },
   { key: "workspace.checkpointsV1", owner: "m08", description: "File checkpoint capture and the host checkpoint provider behind the read adapter." },
   { key: "workspace.restoreV1", owner: "m08", description: "Reviewed restore protocol with pre-restore checkpoint and per-file preimage checks." },
   { key: "workspace.writeDelegateV1", owner: "m08", description: "Write-capable child worktrees gated by the M03 child profile and an M02 approval." },
+  { key: "workspace.manualEditV1", owner: "m08", description: "User-initiated text file edits from the Files surface with SHA precondition and guarded atomic save." },
   { key: "agents.workV1", owner: "m09", description: "Typed multi-agent work admission: role-gated child dispatch, ordered inputs, budget reservation and verified outputs." },
   { key: "models.requestMetricsV1", owner: "m11", description: "Publish measured per-request observations into the thread Usage dialog." },
   { key: "models.publicStreamingV1", owner: "m11", description: "Public streaming via a typed parser-approved delta channel; off until a real source parser integration exists." },
@@ -144,7 +176,7 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "tools.deferredV1", owner: "m04", description: "Progressive tool schema disclosure." },
   { key: "context.lossAwareCompactionV1", owner: "m04", description: "Loss-aware native compaction." },
   { key: "context.precomputeExperimentV1", owner: "m04", description: "Experimental summary precomputation." },
-  { key: "sessions.branchV1", owner: "m14", description: "Immutable Inspect captures and explicitly labeled quoted-context new tasks; native fork stays unproven." },
+  { key: "sessions.branchV1", owner: "m14", description: "Immutable Inspect captures and explicitly labeled quoted-context new tasks; native fork stays unsupported by the tested task adapters." },
   { key: "sessions.inertImportV1", owner: "m14", description: "Strict ArchiveV1 inert history imports: staged validation, owner-bound dedup and atomic publication." },
   { key: "jobs.backgroundV1", owner: "m10", description: "Durable background work records, one Store scheduler and owned RUN-lifetime commands." },
   { key: "jobs.serviceLifetimeV1", owner: "m10", description: "APPROVED_SERVICE lifetime; off until an installed supervisor has target-platform PASS evidence." },
@@ -153,6 +185,9 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "plugins.isolatedV1", owner: "m13", description: "Isolated extension worker lane: leased registrations and lifecycle over private authenticated pipes; activation requires a proven M03 backend." },
   { key: "remote.readSyncV1", owner: "m17", description: "Paired-device read-only synchronization of public task/evidence projections over a configured authenticated TLS transport." },
   { key: "remote.submitInputV1", owner: "m17", description: "Paired-device input submission; reserved and denied until the M09 durable-input and M02 authority bindings are proven." },
+  { key: "workspace.ciFixV1", owner: "m18", description: "Pull-request failure log excerpts and one-click fix-with-agent sends; off until host excerpt/redaction proof exists." },
+  { key: "workspace.publishV1", owner: "publish", description: "Reviewed publish operation: commit, push and draft-PR steps with receipts and recovery behind one approval." },
+  { key: "data.databaseBrowserV1", owner: "data", description: "Database connections, schema browser, read-only queries and approved writes." },
 ];
 let hostFlags = createCapabilityFlags<CapabilityFlagKey>(hostDefinitions);
 let hostOwners = 0;

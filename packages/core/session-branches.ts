@@ -1,14 +1,18 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { HarnessError, type Message, type Thread } from '../contracts/index.ts';
+import { HarnessError, normalizeThreadTitle, type Message, type Thread } from '../contracts/index.ts';
 import {
   SESSION_CAPTURE_LIMITS,
   adapterCapabilityV1Schema,
   branchModelBindingV1Schema,
+  branchRequestV1Schema,
+  historicalCursorV1Schema,
   sessionBranchV1Schema,
   sessionCaptureV1Schema,
   type AdapterCapabilityV1,
   type BranchIntent,
   type BranchModelBindingV1,
+  type BranchRequestV1,
+  type HistoricalCursorV1,
   type SessionBranchV1,
   type SessionCaptureMessageV1,
   type SessionCaptureV1,
@@ -65,7 +69,7 @@ function sourceCut(store: Store, selected: readonly Message[]): SourceCutV1 {
 
 /** Inside a host transaction: copies a bounded frozen view of the source
  * thread's projected messages. New events can never move this cut. */
-export function captureThreadHistory(store: Store, thread: Thread): SessionCaptureV1 {
+function captureThreadHistory(store: Store, thread: Thread): SessionCaptureV1 {
   const all = store.all<Message>('message', thread.id).filter(message => message.threadId === thread.id);
   const selected: Message[] = [];
   let bytes = 0;
@@ -111,6 +115,7 @@ export interface BranchCommandDeps { accountExists?: (accountId: string) => bool
 
 export interface BranchOutcome {
   intent: BranchIntent;
+  request: BranchRequestV1 | null;
   capture: Pick<SessionCaptureV1, 'captureId' | 'sourceCut' | 'coverage' | 'truncated' | 'incompleteSource' | 'owner'> | null;
   branch: SessionBranchV1 | null;
   thread: Thread | null;
@@ -142,9 +147,17 @@ export function applySessionBranch(store: Store, source: Thread, payload: Record
 
   if (intent === 'INSPECT') {
     const capture = captureThreadHistory(store, source);
+    const request = branchRequestV1Schema.parse({
+      version: 1,
+      sourceThreadId: source.id,
+      sourceCut: capture.sourceCut,
+      nativeCheckpointRef: null,
+      requestedModelBinding: null,
+      intent,
+    });
     store.put('sessionCapture', capture.captureId, source.id, capture);
     const { captureId, sourceCut: cut, coverage, truncated, incompleteSource, owner } = capture;
-    return { intent, capture: { captureId, sourceCut: cut, coverage, truncated, incompleteSource, owner }, branch: null, thread: null, capabilities };
+    return { intent, request, capture: { captureId, sourceCut: cut, coverage, truncated, incompleteSource, owner }, branch: null, thread: null, capabilities };
   }
 
   if (intent === 'FORK_CONVERSATION') {
@@ -153,9 +166,19 @@ export function applySessionBranch(store: Store, source: Thread, payload: Record
     // mismatch or revoked source would also refuse a live fork — surface
     // that reason when it applies.
     const requested = parseBinding(payload.requestedModelBinding);
+    const nativeCheckpointRef = payload.nativeCheckpointRef === undefined ? null
+      : payload.nativeCheckpointRef === null ? null : bounded(payload.nativeCheckpointRef, 512);
+    branchRequestV1Schema.parse({
+      version: 1,
+      sourceThreadId: source.id,
+      sourceCut: sourceCut(store, store.all<Message>('message', source.id).filter(message => message.threadId === source.id)),
+      nativeCheckpointRef,
+      requestedModelBinding: requested,
+      intent,
+    });
     if (requested?.accountId && source.accountId && requested.accountId !== source.accountId)
       throw error('FORK_UNSUPPORTED', 'Native fork refused: the requested account does not match the source binding.');
-    throw error('FORK_UNSUPPORTED', 'Native conversation fork is not supported: no tested adapter fork API exists. Use Inspect point or Start new task with quoted context instead.');
+    throw error('FORK_UNSUPPORTED', 'Native conversation fork is not supported: no tested Gen-V1 adapter fork API exists. Use Inspect point or Start new task with quoted context instead.');
   }
 
   // START_NEW_WITH_QUOTE — a distinct, explicitly labeled new task. Source
@@ -175,7 +198,7 @@ export function applySessionBranch(store: Store, source: Thread, payload: Record
     return { id: message.id, role: message.role, excerpt: (message.content ?? '').slice(0, 2000) };
   });
   const sourceMessages = store.all<Message>('message', source.id).filter(message => message.threadId === source.id);
-  const title = payload.title === undefined ? 'New task (quoted context)' : bounded(payload.title, 140);
+  const title = payload.title === undefined ? 'New task (quoted context)' : normalizeThreadTitle(bounded(payload.title, 140));
   const now = new Date().toISOString();
   const child: Thread = {
     id: randomUUID(), kind: 'main', title, createdAt: now, updatedAt: now,
@@ -184,13 +207,14 @@ export function applySessionBranch(store: Store, source: Thread, payload: Record
     projectName: source.projectId ? (source.projectName ?? null) : null,
     ...(source.projectId ? { projectId: source.projectId } : {}),
   };
+  const cut = sourceCut(store, sourceMessages);
   const branch = sessionBranchV1Schema.parse({
     version: 1,
     branchId: randomUUID(),
     intent,
     parentThreadId: source.id,
     childThreadId: child.id,
-    sourceCut: sourceCut(store, sourceMessages),
+    sourceCut: cut,
     quote: { messageIds: messageIds.map(String), excerpts },
     requestedModelBinding: binding,
     nativeCheckpointRef,
@@ -199,7 +223,7 @@ export function applySessionBranch(store: Store, source: Thread, payload: Record
   });
   store.put('thread', child.id, child.id, child);
   store.put('sessionBranch', branch.branchId, child.id, branch);
-  return { intent, capture: null, branch, thread: child, capabilities };
+  return { intent, request: null, capture: null, branch, thread: child, capabilities };
 }
 
 /* ------------------------------------------------------------------ */
@@ -215,20 +239,45 @@ export class SessionBranchReadModels {
   private readonly secret = randomBytes(32);
   constructor(private readonly store: Store) {}
 
-  private encode(position: number, identity: string): string {
-    const payload = `${position}.${identity}`;
+  private encode(cursor: HistoricalCursorV1): string {
+    const parsed = historicalCursorV1Schema.parse(cursor);
+    const payload = Buffer.from(JSON.stringify(parsed), 'utf8').toString('base64url');
     return payload + '.' + createHmac('sha256', this.secret).update(payload).digest('base64url');
   }
-  private decode(token: string, identity: string): number {
-    // Imported identities preserve the source ID, which can contain periods.
-    const first = token.indexOf('.'), last = token.lastIndexOf('.');
-    if (first < 1 || first === last) throw invalidCursor();
-    const position = token.slice(0, first), id = token.slice(first + 1, last), signature = token.slice(last + 1);
-    if (id !== identity || !/^\d+$/.test(position ?? '')) throw invalidCursor();
-    const supplied = Buffer.from(signature ?? '', 'base64url');
-    const expected = createHmac('sha256', this.secret).update(`${position}.${id}`).digest();
-    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw invalidCursor();
-    return Number(position);
+
+  private decode(token: string, expected: Omit<HistoricalCursorV1, 'position'>): number {
+    const parts = token.split('.');
+    if (parts.length !== 2 || !parts[0] || !/^[\w-]{43}$/.test(parts[1] ?? '')) throw invalidCursor();
+    const supplied = Buffer.from(parts[1]!, 'base64url');
+    const expectedSignature = createHmac('sha256', this.secret).update(parts[0]!).digest();
+    if (supplied.toString('base64url') !== parts[1] || supplied.length !== expectedSignature.length || !timingSafeEqual(supplied, expectedSignature)) throw invalidCursor();
+    let parsed: unknown;
+    try { parsed = JSON.parse(Buffer.from(parts[0]!, 'base64url').toString('utf8')); } catch { throw invalidCursor(); }
+    const cursor = historicalCursorV1Schema.safeParse(parsed);
+    if (!cursor.success) throw invalidCursor();
+    const {position, ...identity} = cursor.data;
+    if (digest(identity) !== digest(expected)) throw invalidCursor();
+    return position;
+  }
+
+  private cursorIdentity(capture: SessionCaptureV1): Omit<HistoricalCursorV1, 'position'> {
+    return {
+      schemaVersion: 1,
+      owner: capture.owner,
+      sourceSession: capture.sourceThreadId,
+      snapshotUpperSequence: capture.sourceCut.sequence,
+      filters: { recordKind: 'capture', recordId: capture.captureId },
+    };
+  }
+
+  private importCursorIdentity(record: ImportedConversationV1): Omit<HistoricalCursorV1, 'position'> {
+    return {
+      schemaVersion: 1,
+      owner: { threadId: record.owner.threadId, projectId: record.owner.projectId, accountId: null },
+      sourceSession: record.externalId,
+      snapshotUpperSequence: record.commitSequence,
+      filters: { recordKind: 'import', recordId: record.conversationId },
+    };
   }
 
   private sourceThread(capture: SessionCaptureV1): Thread {
@@ -270,7 +319,8 @@ export class SessionBranchReadModels {
   captureMessages(captureId: string, input: PageInput = {}) {
     const capture = this.capture(captureId);
     const limit = Math.min(Math.max(input.limit ?? 50, 1), 100);
-    const before = input.cursor ? this.decode(input.cursor, captureId) : capture.messages.length;
+    const identity = this.cursorIdentity(capture);
+    const before = input.cursor ? this.decode(input.cursor, identity) : capture.messages.length;
     if (before < 0 || before > capture.messages.length) throw invalidCursor();
     const start = Math.max(0, before - limit);
     const page = capture.messages.slice(start, before);
@@ -283,7 +333,7 @@ export class SessionBranchReadModels {
       incompleteSource: capture.incompleteSource,
       snapshotUpperSequence: capture.sourceCut.sequence,
       messages: page,
-      nextCursor: start > 0 ? this.encode(start, captureId) : null,
+      nextCursor: start > 0 ? this.encode({ ...identity, position: start }) : null,
     };
   }
 
@@ -297,7 +347,8 @@ export class SessionBranchReadModels {
     if (!record || record.version !== 1) throw denied();
     this.importOwner(record);
     const limit = Math.min(Math.max(input.limit ?? 50, 1), 100);
-    const before = input.cursor ? this.decode(input.cursor, conversationId) : record.messages.length;
+    const identity = this.importCursorIdentity(record);
+    const before = input.cursor ? this.decode(input.cursor, identity) : record.messages.length;
     if (before < 0 || before > record.messages.length) throw invalidCursor();
     const start = Math.max(0, before - limit);
     return {
@@ -309,7 +360,7 @@ export class SessionBranchReadModels {
       attachmentOmissions: record.attachmentOmissions,
       importWarnings: record.importWarnings ?? [],
       messages: record.messages.slice(start, before),
-      nextCursor: start > 0 ? this.encode(start, conversationId) : null,
+      nextCursor: start > 0 ? this.encode({ ...identity, position: start }) : null,
     };
   }
 }

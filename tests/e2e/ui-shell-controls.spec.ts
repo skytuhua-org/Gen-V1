@@ -73,6 +73,30 @@ test('a fieldset disabling an open ActionMenu blocks queued actions and closes t
   await expect(page.getByLabel('Result')).toHaveText('alpha');
 });
 
+test('an entirely disabled ActionMenu supports exploration without activating any item',async({page})=>{
+ await page.goto('/ui-shell-controls?primitives=1&all-actions-disabled');
+ const trigger=page.getByRole('button',{name:'Actions',exact:true});
+ await trigger.press('ArrowDown');
+ const menu=page.getByRole('menu',{name:'Actions',exact:true});
+ const first=menu.getByRole('menuitem',{name:'Unavailable',exact:true});
+ const middle=menu.getByRole('menuitem',{name:'Alpha',exact:true});
+ const last=menu.getByRole('menuitemcheckbox',{name:'Delta',exact:true});
+ await expect(first).toBeFocused();
+ await expect(first).toHaveAttribute('aria-disabled','true');
+ await expect(first).toHaveAccessibleDescription('Connect a project to continue');
+ await expect(first.getByText('Connect a project to continue',{exact:true})).toBeVisible();
+ await page.keyboard.press('ArrowDown');await expect(middle).toBeFocused();
+ await page.keyboard.press('End');await expect(last).toBeFocused();
+ await expect(last).toBeChecked();
+ await page.keyboard.press('ArrowDown');await expect(first).toBeFocused();
+ await page.keyboard.press('Enter');await page.keyboard.press('Space');
+ await first.evaluate(button=>(button as HTMLButtonElement).click());
+ await expect(page.getByLabel('Result')).toHaveText('');
+ await expect(menu).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(menu).toHaveCount(0);await expect(trigger).toBeFocused();
+});
+
 test('Panels supports keyboard typeahead, invokes the existing tool owner and returns focus', async ({ page }) => {
   const trigger = page.getByRole('button', { name: 'Panels', exact: true });
   await trigger.focus();
@@ -110,7 +134,7 @@ test('Select skips disabled choices, preserves form name/disabled semantics and 
   await expect(page.getByRole('status', { name: 'Result' })).toHaveText('[]');
 });
 
-test('menu arrows wrap enabled rows, typeahead and checkbox selection do not submit a form', async ({ page }) => {
+test('menu arrows wrap all rows, typeahead and checkbox selection do not submit a form', async ({ page }) => {
   await page.goto('/ui-shell-controls?primitives=1');
   const trigger = page.getByRole('button', { name: 'Actions', exact: true });
   await trigger.focus();
@@ -118,6 +142,8 @@ test('menu arrows wrap enabled rows, typeahead and checkbox selection do not sub
   const delta = page.getByRole('menuitemcheckbox', { name: 'Delta' });
   await expect(delta).toBeFocused();
   await expect(delta).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Unavailable', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: 'Alpha', exact: true })).toBeFocused();
   await page.keyboard.press('d');
@@ -217,7 +243,7 @@ test('disabling an open Select closes it through re-enabling', async ({ page }) 
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 });
 
-for (const theme of ['dark', 'light']) test(`selected, hovered and focused states stay distinct with spaced 32px rows in ${theme}`, async ({ page }, testInfo) => {
+for (const theme of ['dark', 'light']) test(`selected, hovered and focused states stay distinct with spaced 28px rows in ${theme}`, async ({ page }, testInfo) => {
   await page.goto('/ui-shell-controls?primitives=1');
   await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
   await page.getByRole('combobox', { name: 'Choice' }).click();
@@ -230,10 +256,11 @@ for (const theme of ['dark', 'light']) test(`selected, hovered and focused state
   const hoverStyle = await other.evaluate(node => getComputedStyle(node).backgroundColor);
   expect(selectedStyle).not.toBe(hoverStyle);
   await page.keyboard.press('End');
-  expect(await other.evaluate(node => getComputedStyle(node).outlineStyle)).toBe('solid');
+  expect(await other.evaluate(node => node.matches(':focus-visible') && getComputedStyle(node).outlineStyle === 'none')).toBe(true);
+  expect(await other.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe(selectedStyle);
   const first = await page.getByRole('option', { name: 'Alpha', exact: true }).boundingBox();
   const second = await page.getByRole('option', { name: 'Beta unavailable' }).boundingBox();
-  expect(first!.height).toBeGreaterThanOrEqual(32);
+  expect(first!.height).toBeGreaterThanOrEqual(28);
   expect(second!.y - first!.y - first!.height).toBeGreaterThanOrEqual(4);
   await page.screenshot({ path: testInfo.outputPath(`select-${theme}.png`) });
 });
@@ -255,7 +282,7 @@ test('a large selected catalog is visible on the first modal popup frame in a sh
   expect(geometry.listLeft).toBeGreaterThanOrEqual(8);
   expect(geometry.listRight).toBeLessThanOrEqual(312);
   const dialog = page.getByRole('dialog', { name: 'Controls dialog' });
-  expect(await dialog.evaluate(node => getComputedStyle(node, '::backdrop').backdropFilter)).toBe('blur(6px)');
+  expect(await dialog.evaluate(node => getComputedStyle(node, '::backdrop').backdropFilter)).toBe('blur(4px)');
   expect(await dialog.evaluate(node => getComputedStyle(node).filter)).toBe('none');
   await expect(popup).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('modal-select-short.png') });
@@ -303,4 +330,58 @@ test('Panels fits a short window with a visible scrollbar and reachable last act
     const row = node.getBoundingClientRect(), list = node.closest('[role="menu"]')!.getBoundingClientRect();
     return row.top >= list.top && row.bottom <= list.bottom;
   })).toBe(true);
+});
+
+test('Select option labels never wrap mid-word; long labels ellipsize on one line', async ({ page }) => {
+  await page.goto('/ui-shell-controls?labels=1');
+  await page.getByRole('combobox', { name: 'Wrap check' }).click();
+  for (const label of ['All', 'Needs you', 'Unread', 'Completed']) {
+    const option = page.getByRole('option', { name: label, exact: true });
+    await expect(option).toBeVisible();
+    const box = await option.evaluate(node => {
+      const span = node.querySelector('span')!;
+      return { scroll: span.scrollWidth, client: span.clientWidth, height: node.getBoundingClientRect().height };
+    });
+    expect(box.scroll).toBeLessThanOrEqual(box.client);
+    expect(box.height).toBeLessThanOrEqual(40);
+  }
+  const metrics = await page.getByRole('option', { name: /forty character/ }).evaluate(node => {
+    const span = node.querySelector('span')!;
+    const style = getComputedStyle(span);
+    return { scroll: span.scrollWidth, client: span.clientWidth, height: node.getBoundingClientRect().height, whiteSpace: style.whiteSpace, textOverflow: style.textOverflow };
+  });
+  expect(metrics.height).toBeLessThanOrEqual(40);
+  expect(metrics.scroll).toBeGreaterThan(metrics.client);
+  expect(metrics.whiteSpace).toBe('nowrap');
+  expect(metrics.textOverflow).toBe('ellipsis');
+});
+
+test('Select trigger value stays one line and ellipsizes instead of wrapping mid-word', async ({ page }) => {
+  await page.goto('/ui-shell-controls?labels=1');
+  for (const [name, expected] of [['Narrow file pick', 'agreement.pdf'], ['Long file pick', 'quarterly-service-agreement-final-signed-copy-2026.pdf']] as const) {
+    const trigger = page.getByRole('combobox', { name, exact: true });
+    await expect(trigger).toBeVisible();
+    const metrics = await trigger.evaluate(node => {
+      const span = node.querySelector('span')!;
+      const style = getComputedStyle(span);
+      const lineHeight = parseFloat(style.lineHeight) || 18;
+      return {
+        height: span.getBoundingClientRect().height,
+        lineHeight,
+        whiteSpace: style.whiteSpace,
+        textOverflow: style.textOverflow,
+        scroll: span.scrollWidth,
+        client: span.clientWidth,
+        chevronVisible: Boolean(node.querySelector('svg')?.getBoundingClientRect().width),
+      };
+    });
+    expect(metrics.height).toBeLessThanOrEqual(metrics.lineHeight + 4);
+    expect(metrics.whiteSpace).toBe('nowrap');
+    expect(metrics.textOverflow).toBe('ellipsis');
+    expect(metrics.chevronVisible).toBe(true);
+    await expect(trigger).toHaveAttribute('title', expected);
+  }
+  const longTrigger = page.getByRole('combobox', { name: 'Long file pick', exact: true });
+  const long = await longTrigger.evaluate(node => { const span = node.querySelector('span')!; return { scroll: span.scrollWidth, client: span.clientWidth }; });
+  expect(long.scroll).toBeGreaterThan(long.client);
 });

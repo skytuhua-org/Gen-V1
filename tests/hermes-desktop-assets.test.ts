@@ -15,8 +15,8 @@ async function fixture(){
  const source='print("original fixture")\n',requirements='fixture-dep==1.0\n',metadata='Name: fixture-dep\nVersion: 1.0\n';
  const third='third-party/hermes-agent';
  await file(third+'/LICENSE','MIT fixture notice');await file(third+'/runtime-requirements.txt',requirements);
- await file(third+'/RUNTIME_DEPENDENCIES.json',JSON.stringify({python:'CPython >=3.14,<3.15',sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',requirementsSha256:sha(requirements),distributionCount:1,distributions:[{name:'fixture-dep',version:'1.0'}]}));
- await file(third+'/UPSTREAM_MANIFEST.json',JSON.stringify({commit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',files:[{path:'run_agent.py',bytes:Buffer.byteLength(source),sha256:sha(source),gitBlob:createHash('sha1').update('blob '+Buffer.byteLength(source)+'\0').update(source).digest('hex')}]}));
+ await file(third+'/RUNTIME_DEPENDENCIES.json',JSON.stringify({python:'CPython >=3.14,<3.15',sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',requirementsSha256:sha(requirements),distributionCount:1,distributions:[{name:'fixture-dep',version:'1.0'}],installation:'python -m pip install --target <app-owned-dependencyRoot>',excluded:'Optional runtime extras are excluded.'}));
+ await file(third+'/UPSTREAM_MANIFEST.json',JSON.stringify({version:1,repository:'NousResearch/hermes-agent',commit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',tree:'9d7c83c50046fa2e82ade6500367455f4e2b1b64',license:'MIT',selection:'Fixture source selection.',files:[{path:'run_agent.py',bytes:Buffer.byteLength(source),sha256:sha(source),gitBlob:createHash('sha1').update('blob '+Buffer.byteLength(source)+'\0').update(source).digest('hex')}],archiveSha256:sha('archive')}));
  await file(third+'/upstream/run_agent.py',source);await file('packages/runtime-hermes/worker.py','print("worker")\n');
  await file('packages/runtime-hermes/memory_checkpoint.py','# bounded native checkpoint bridge\n');
  await file('packages/runtime-hermes/context_capture.py','# bounded native source observation\n');
@@ -52,6 +52,14 @@ it('rejects missing runtime files, mismatched source bytes and changed dependenc
  const x=await fixture();await rm(join(x.python.directory,'python314.dll'));await expect(collectHermesPayload(x.root,x.python)).rejects.toThrow(/python314.dll/);await x.file('python/python314.dll');
  await x.file(x.third+'/upstream/run_agent.py','changed');await expect(collectHermesPayload(x.root,x.python)).rejects.toThrow(/checksum|custody/i);await x.file(x.third+'/upstream/run_agent.py','print("original fixture")\n');
  await x.file('.harness-hermes-python-deps/fixture_dep-1.0.dist-info/METADATA','Name: fixture-dep\nVersion: 2.0\n');await expect(collectHermesPayload(x.root,x.python)).rejects.toThrow(/dependency.*lock|locked.*dependenc/i);
+});
+it('rejects malformed dependency-lock and upstream-manifest metadata before use',async()=>{
+ const x=await fixture(),lockPath=join(x.root,x.third,'RUNTIME_DEPENDENCIES.json'),lock=JSON.parse(await readFile(lockPath,'utf8'));
+ lock.distributions[0].version='';await writeFile(lockPath,JSON.stringify(lock));
+ await expect(collectHermesPayload(x.root,x.python)).rejects.toThrow(/runtime dependency lock is invalid/i);
+ const y=await fixture(),manifestPath=join(y.root,y.third,'UPSTREAM_MANIFEST.json'),manifest=JSON.parse(await readFile(manifestPath,'utf8'));
+ manifest.files[0].sha256='not-a-sha256-digest';await writeFile(manifestPath,JSON.stringify(manifest));
+ await expect(collectHermesPayload(y.root,y.python)).rejects.toThrow(/upstream manifest is invalid/i);
 });
 it('refuses redirected input trees and refuses source drift after the payload was planned',async()=>{
  const x=await fixture(),payload=await collectHermesPayload(x.root,x.python);await x.file('python/Lib/os.py','changed after preflight');await expect(stageHermesPayload(join(x.root,'stage'),payload)).rejects.toThrow(/changed|checksum/i);

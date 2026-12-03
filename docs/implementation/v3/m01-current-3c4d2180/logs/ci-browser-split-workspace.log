@@ -1,0 +1,102 @@
+##[group]Run pnpm exec vitest run tests/split-workspace-renderer.test.ts tests/split-app-browser.test.ts --maxWorkers=1
+2026-11-30T18:21:05.7004459Z [36;1mpnpm exec vitest run tests/split-workspace-renderer.test.ts tests/split-app-browser.test.ts --maxWorkers=1[0m
+2026-11-30T18:21:05.7041264Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-11-30T18:21:05.7041600Z env:
+2026-11-30T18:21:05.7041795Z   GIT_CONFIG_COUNT: 1
+2026-11-30T18:21:05.7042030Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-11-30T18:21:05.7042373Z   GIT_CONFIG_VALUE_0: true
+2026-11-30T18:21:05.7042678Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-11-30T18:21:05.7043089Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:21:05.7043526Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-11-30T18:21:05.7043954Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:21:05.7044409Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:21:05.7044975Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:21:05.7045429Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-11-30T18:21:05.7045799Z   GEN_SPLIT_RENDERER_BROWSER: 1
+2026-11-30T18:21:05.7046055Z   GEN_SPLIT_APP_BROWSER: 1
+2026-11-30T18:21:05.7046283Z ##[endgroup]
+2026-11-30T18:21:06.7161187Z 
+2026-11-30T18:21:06.7163249Z [1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mD:/a/Gen-V1/Gen-V1[39m
+2026-11-30T18:21:06.7163662Z 
+2026-11-30T18:24:18.4627605Z  [32m✓[39m tests/split-app-browser.test.ts [2m([22m[2m57 tests[22m[2m)[22m[33m 190793[2mms[22m[39m
+2026-11-30T18:24:18.4628903Z    [32m✓[39m actual App split workspace [2m(57)[22m
+2026-11-30T18:24:18.4630107Z      [33m[2m✓[22m[39m keeps full thread renderers, drafts and exact send owners through tab movement, parking and reload[33m 9094[2mms[22m[39m
+2026-11-30T18:24:18.4631899Z      [33m[2m✓[22m[39m archiving the selected conversation leaves an explicit empty main that never revives activeThreadId, even after reload (T02/R02)[33m 5909[2mms[22m[39m
+2026-11-30T18:24:18.4633661Z      [33m[2m✓[22m[39m detaches a conversation to an independent float with an empty main, and returns it with placement recovery (T02/R02)[33m 6989[2mms[22m[39m
+2026-11-30T18:24:18.4635254Z      [33m[2m✓[22m[39m docked grip preserves placement until a drag and opens its menu for 0px click jitter[33m 2105[2mms[22m[39m
+2026-11-30T18:24:18.4636655Z      [33m[2m✓[22m[39m docked grip preserves placement until a drag and opens its menu for 2px click jitter[33m 2083[2mms[22m[39m
+2026-11-30T18:24:18.4638061Z      [33m[2m✓[22m[39m docked drag pointercancel cancels its preview without a placement write[33m 2264[2mms[22m[39m
+2026-11-30T18:24:18.4639391Z      [33m[2m✓[22m[39m docked drag capture-loss cancels its preview without a placement write[33m 2343[2mms[22m[39m
+2026-11-30T18:24:18.4640679Z      [33m[2m✓[22m[39m docked drag Escape cancels its preview without a placement write[33m 2159[2mms[22m[39m
+2026-11-30T18:24:18.4641881Z      [33m[2m✓[22m[39m docked drag blur cancels its preview without a placement write[33m 2248[2mms[22m[39m
+2026-11-30T18:24:18.4643336Z      [33m[2m✓[22m[39m docked drag admits its final rectangle once at release and retains it through a held matching acknowledgement[33m 3714[2mms[22m[39m
+2026-11-30T18:24:18.4644815Z      [33m[2m✓[22m[39m docked drag acknowledgement retains focused Stop owner thread-a[33m 2294[2mms[22m[39m
+2026-11-30T18:24:18.4646059Z      [33m[2m✓[22m[39m docked drag acknowledgement retains focused Stop owner thread-b[33m 2419[2mms[22m[39m
+2026-11-30T18:24:18.4647452Z      [33m[2m✓[22m[39m docked drag preflight failure retains the current view and draft without sending placement[33m 2170[2mms[22m[39m
+2026-11-30T18:24:18.4651392Z      [33m[2m✓[22m[39m a non-primary docked pointer cannot begin or admit placement[33m 1834[2mms[22m[39m
+2026-11-30T18:24:18.4652800Z      [33m[2m✓[22m[39m floating drop uses the owning release target instead of its last hint (false)[33m 2796[2mms[22m[39m
+2026-11-30T18:24:18.4654245Z      [33m[2m✓[22m[39m floating drop uses the owning release target instead of its last hint (true)[33m 2936[2mms[22m[39m
+2026-11-30T18:24:18.4655624Z      [33m[2m✓[22m[39m accepted docked placement with a lost response reconciles without another write[33m 4043[2mms[22m[39m
+2026-11-30T18:24:18.4656882Z      [33m[2m✓[22m[39m placement ACK retains newer focused Stop owner after return[33m 3112[2mms[22m[39m
+2026-11-30T18:24:18.4658037Z      [33m[2m✓[22m[39m placement ACK retains newer focused Stop owner after dock[33m 2956[2mms[22m[39m
+2026-11-30T18:24:18.4659243Z      [33m[2m✓[22m[39m docked edge release commits one real split without an intermediate park[33m 2212[2mms[22m[39m
+2026-11-30T18:24:18.4660478Z      [33m[2m✓[22m[39m placement preflight retains its captured revision for detach[33m 3425[2mms[22m[39m
+2026-11-30T18:24:18.4661963Z      [33m[2m✓[22m[39m placement preflight retains its captured revision for return[33m 3832[2mms[22m[39m
+2026-11-30T18:24:18.4663069Z      [33m[2m✓[22m[39m placement preflight retains its captured revision for dock[33m 3791[2mms[22m[39m
+2026-11-30T18:24:18.4664228Z      [33m[2m✓[22m[39m shrunken float preserves raw placement after click[33m 3368[2mms[22m[39m
+2026-11-30T18:24:18.4665339Z      [33m[2m✓[22m[39m shrunken float preserves raw placement after jitter[33m 3003[2mms[22m[39m
+2026-11-30T18:24:18.4666516Z      [33m[2m✓[22m[39m shrunken float preserves raw placement after move-cancel[33m 3277[2mms[22m[39m
+2026-11-30T18:24:18.4667714Z      [33m[2m✓[22m[39m shrunken float preserves raw placement after resize-cancel[33m 3344[2mms[22m[39m
+2026-11-30T18:24:18.4669005Z      [33m[2m✓[22m[39m shrunken float preserves raw placement after resize-click[33m 2901[2mms[22m[39m
+2026-11-30T18:24:18.4670434Z      [33m[2m✓[22m[39m viewport shrink retains a visible moved float while idle[33m 3166[2mms[22m[39m
+2026-11-30T18:24:18.4671682Z      [33m[2m✓[22m[39m viewport shrink retains a visible moved float while held[33m 2937[2mms[22m[39m
+2026-11-30T18:24:18.4672890Z      [33m[2m✓[22m[39m viewport reflow cancels a held docked preview without a placement write[33m 2084[2mms[22m[39m
+2026-11-30T18:24:18.4674103Z      [33m[2m✓[22m[39m docked drag keeps its owning pointer after a foreign pointerup[33m 2198[2mms[22m[39m
+2026-11-30T18:24:18.4675351Z      [33m[2m✓[22m[39m docked drag keeps its owning pointer after a foreign pointercancel[33m 2225[2mms[22m[39m
+2026-11-30T18:24:18.4677028Z      [33m[2m✓[22m[39m detaching from a multi-tab main overrides the previous tab with an explicit empty main, and navigation clears it (T02/R02)[33m 2580[2mms[22m[39m
+2026-11-30T18:24:18.4678846Z      [33m[2m✓[22m[39m keyboard Stop targets the focused float owner exactly once and leaves the main run untouched (AUD-06)[33m 2770[2mms[22m[39m
+2026-11-30T18:24:18.4680608Z      [33m[2m✓[22m[39m Thread details preference controls a compact conversation metadata line in main and float (T07/R10)[33m 6481[2mms[22m[39m
+2026-11-30T18:24:18.4682248Z      [33m[2m✓[22m[39m docks a float into a real directional pane split at a main edge (T03/R03 #3/#4)[33m 2917[2mms[22m[39m
+2026-11-30T18:24:18.4683772Z      [33m[2m✓[22m[39m divider resize reflows real pane widths without scaling content (T03/R04 #4)[33m 2486[2mms[22m[39m
+2026-11-30T18:24:18.4685329Z      [33m[2m✓[22m[39m embedded transcript Stop routes through the shared composer owner, not raw run.stop (AUD-05)[33m 1793[2mms[22m[39m
+2026-11-30T18:24:18.4686990Z      [33m[2m✓[22m[39m places a sidebar thread into a spatial edge target without duplicating its composer[33m 2083[2mms[22m[39m
+2026-11-30T18:24:18.4689743Z      [33m[2m✓[22m[39m uses one canonical plan in the overview and detailed pane with actual companion sections[33m 2395[2mms[22m[39m
+2026-11-30T18:24:18.4691440Z      [33m[2m✓[22m[39m starts a new chat in the chosen project while preserving a started pane and its pinned account[33m 3433[2mms[22m[39m
+2026-11-30T18:24:18.4693298Z      [33m[2m✓[22m[39m reconciles an explicitly connected unstarted chat without remounting its composer or changing other saved view owners[33m 5801[2mms[22m[39m
+2026-11-30T18:24:18.4695078Z      [33m[2m✓[22m[39m renders the canonical detailed plan requirements in an explicitly recovered canvas panel[33m 2566[2mms[22m[39m
+2026-11-30T18:24:18.4696750Z      [33m[2m✓[22m[39m keeps a narrow focused composer visible on plan publication until the user opens the full plan[33m 2824[2mms[22m[39m
+2026-11-30T18:24:18.4698560Z      [33m[2m✓[22m[39m reopens the same parked and minimized detailed plan on fresh validated revisions without taking composer focus[33m 2733[2mms[22m[39m
+2026-11-30T18:24:18.4700611Z      [33m[2m✓[22m[39m saves and applies split layouts while preserving drafts and the retained v1 canvas through explicit recovery[33m 6035[2mms[22m[39m
+2026-11-30T18:24:18.4702323Z      [33m[2m✓[22m[39m uses the exact host save receipt and preserves geometry during name-only Rename[33m 4779[2mms[22m[39m
+2026-11-30T18:24:18.4703884Z      [33m[2m✓[22m[39m shows installed generic workspaces without replacing the personal workspace bar[33m 4452[2mms[22m[39m
+2026-11-30T18:24:18.4705527Z      [33m[2m✓[22m[39m defaults ordinary Workspace to the shared split plane without a pre-seeded split mode (T02/R02)[33m 1820[2mms[22m[39m
+2026-11-30T18:24:18.4707389Z      [33m[2m✓[22m[39m defaults ordinary Workspace to the plane with a panel toggle, hides the overview while the panel is open, and removes the split history bar[33m 3570[2mms[22m[39m
+2026-11-30T18:24:18.4708842Z      [33m[2m✓[22m[39m a browser dock shares the tool width budget and preserves chat space[33m 1913[2mms[22m[39m
+2026-11-30T18:24:18.4710071Z      [33m[2m✓[22m[39m artifacts stay inside the plane conversation without horizontal overflow (T02)[33m 1986[2mms[22m[39m
+2026-11-30T18:24:18.4711334Z      [33m[2m✓[22m[39m panel bounds retain chat and title bar at drag extremes 1920x1080[33m 3021[2mms[22m[39m
+2026-11-30T18:24:18.4712465Z      [33m[2m✓[22m[39m panel bounds retain chat and title bar at drag extremes 1440x900[33m 2939[2mms[22m[39m
+2026-11-30T18:24:18.4713619Z      [33m[2m✓[22m[39m panel bounds retain chat and title bar at drag extremes 1024x768[33m 2713[2mms[22m[39m
+2026-11-30T18:24:18.4714738Z      [33m[2m✓[22m[39m panel bounds stack tools below chat in a narrow workarea[33m 1872[2mms[22m[39m
+2026-11-30T18:24:28.5996551Z  [32m✓[39m tests/split-workspace-renderer.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 9506[2mms[22m[39m
+2026-11-30T18:24:28.5997991Z    [32m✓[39m split renderer browser interaction [2m(14)[22m
+2026-11-30T18:24:28.5999464Z      [33m[2m✓[22m[39m uses the shared area menu for keyboard editor selection, Escape and outside dismissal[33m 706[2mms[22m[39m
+2026-11-30T18:24:28.6000874Z      [33m[2m✓[22m[39m mounts a tool view opened in the empty main pane[33m 420[2mms[22m[39m
+2026-11-30T18:24:28.6002100Z      [33m[2m✓[22m[39m keeps editor focus when a pending area action completes[33m 856[2mms[22m[39m
+2026-11-30T18:24:28.6004094Z      [33m[2m✓[22m[39m uses a shared narrow-area chooser without remounting either editor[33m 680[2mms[22m[39m
+2026-11-30T18:24:28.6005502Z      [33m[2m✓[22m[39m does not reopen a menu after responsive layout removes its owning pane[33m 477[2mms[22m[39m
+2026-11-30T18:24:28.6006947Z      [33m[2m✓[22m[39m keeps editor DOM, values and iframe instance when moving and parking views[33m 390[2mms[22m[39m
+2026-11-30T18:24:28.6008804Z      [33m[2m✓[22m[39m supports keyboard divider movement and cancels pointer previews without a command[33m 607[2mms[22m[39m
+2026-11-30T18:24:28.6010350Z      [33m[2m✓[22m[39m accumulates rapid keyboard divider presses into one debounced commit[33m 672[2mms[22m[39m
+2026-11-30T18:24:28.6011802Z      [33m[2m✓[22m[39m announces measured divider bounds and keeps the current value inside them[33m 697[2mms[22m[39m
+2026-11-30T18:24:28.6013275Z      [33m[2m✓[22m[39m cancels a pending keyboard resize preview on Escape without a command[33m 865[2mms[22m[39m
+2026-11-30T18:24:28.6014670Z      [33m[2m✓[22m[39m retains layout when draft flush fails and restores desktop geometry after narrow mode[33m 772[2mms[22m[39m
+2026-11-30T18:24:28.6016041Z      [33m[2m✓[22m[39m moves a dragged tab to the center target and minimizes to a reachable strip[33m 537[2mms[22m[39m
+2026-11-30T18:24:28.6017353Z      [33m[2m✓[22m[39m rejects an incoming conversation that cannot fit its actual minimum[33m 491[2mms[22m[39m
+2026-11-30T18:24:28.6018621Z      [33m[2m✓[22m[39m keeps editor and recovery controls reachable inside a short pane[33m 855[2mms[22m[39m
+2026-11-30T18:24:28.6110107Z 
+2026-11-30T18:24:28.6112077Z [2m Test Files [22m [1m[32m2 passed[39m[22m[90m (2)[39m
+2026-11-30T18:24:28.6113112Z [2m      Tests [22m [1m[32m71 passed[39m[22m[90m (71)[39m
+2026-11-30T18:24:28.6113912Z [2m   Start at [22m 18:21:06
+2026-11-30T18:24:28.6114653Z [2m   Duration [22m 201.88s[2m (tests 99%)[22m
+2026-11-30T18:24:28.6115078Z 
+2026-11-30T18:24:28.8169425Z 

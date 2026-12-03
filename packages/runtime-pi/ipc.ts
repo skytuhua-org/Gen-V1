@@ -1,10 +1,83 @@
 import { randomUUID } from "node:crypto";
-import { HarnessError, type RunContext, type RuntimeCallbacks } from "../contracts/index.ts";
+import { HarnessError, type RunContext, type RuntimeCallbacks, type RuntimeEvent } from "../contracts/index.ts";
 import type {MemoryCheckpointAckV1,MemoryCheckpointRequestV1} from '../contracts/memory-checkpoint.ts';
 import {MEMORY_CHECKPOINT_TIMEOUT_MS,validateMemoryCheckpointAck} from '../runtime/memory-checkpoint.ts';
 
 export interface ToolRequest { type: "tool.call"; requestId: string; ctx: RunContext; toolCallId: string; name: string; args: Record<string, unknown> }
 export interface ToolReply { type: "tool.result"; requestId: string; ctx: RunContext; toolCallId: string; value?: unknown; error?: string }
+
+export interface WorkerResponseMessage { type: "response"; requestId: string; value?: unknown; error?: string; code?: string }
+export interface WorkerReadyMessage { type: "ready"; ctx: RunContext; tools: string[] }
+export interface WorkerEventMessage { type: "event"; ctx: RunContext; event: RuntimeEvent }
+export interface WorkerAttemptUsageMessage { type: "usage.attempt"; ctx: RunContext; attemptUsage: unknown }
+export type WorkerHostMessage = WorkerResponseMessage | WorkerReadyMessage | WorkerEventMessage | WorkerAttemptUsageMessage | CheckpointRequest | ToolRequest;
+
+type UnknownRecord = Record<string, unknown>;
+const asRecord = (value: unknown): UnknownRecord | null =>
+  value !== null && typeof value === "object" && !Array.isArray(value) ? value as UnknownRecord : null;
+const hasContextFields = (record: UnknownRecord): boolean => {
+  const epoch = record.epoch;
+  return typeof record.threadId === "string" && record.threadId.length > 0 &&
+    typeof record.runId === "string" && record.runId.length > 0 &&
+    typeof epoch === "number" && Number.isSafeInteger(epoch) && epoch >= 0;
+};
+const isRunContext = (value: unknown): value is RunContext => {
+  const record = asRecord(value);
+  return !!record && hasContextFields(record);
+};
+const isRuntimeEvent = (value: unknown): value is RuntimeEvent => {
+  const record = asRecord(value);
+  return !!record && typeof record.type === "string" && record.type.length > 0 && hasContextFields(record);
+};
+const isCheckpointRequestPayload = (value: unknown): value is MemoryCheckpointRequestV1 => {
+  const record = asRecord(value);
+  return !!record && record.apiVersion === 2 && typeof record.requestId === "string" && record.requestId.length > 0 &&
+    (record.adapterId === "pi" || record.adapterId === "hermes") && isRunContext(record.ctx) &&
+    typeof record.sessionPath === "string" && typeof record.modelId === "string" && record.modelId.length > 0 &&
+    (record.accountId === null || typeof record.accountId === "string") &&
+    (record.reason === "manual" || record.reason === "threshold" || record.reason === "overflow" || record.reason === "automatic");
+};
+const isToolRequest = (value: unknown): value is ToolRequest => {
+  const record = asRecord(value);
+  return !!record && record.type === "tool.call" && typeof record.requestId === "string" && record.requestId.length > 0 &&
+    isRunContext(record.ctx) && typeof record.toolCallId === "string" && record.toolCallId.length > 0 &&
+    typeof record.name === "string" && record.name.length > 0 && asRecord(record.args) !== null;
+};
+
+/** Narrows host-received worker IPC without trusting object identity across the process boundary. */
+export function parseWorkerHostMessage(value: unknown): WorkerHostMessage | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  switch (record.type) {
+    case "response":
+      if (typeof record.requestId !== "string" || record.requestId.length === 0) return null;
+      if (record.error !== undefined && typeof record.error !== "string") return null;
+      if (record.code !== undefined && typeof record.code !== "string") return null;
+      return {
+        type: "response", requestId: record.requestId,
+        ...("value" in record ? { value: record.value } : {}),
+        ...(record.error !== undefined ? { error: record.error } : {}),
+        ...(record.code !== undefined ? { code: record.code } : {}),
+      };
+    case "ready":
+      if (!isRunContext(record.ctx) || !Array.isArray(record.tools) || record.tools.some(tool => typeof tool !== "string")) return null;
+      return { type: "ready", ctx: record.ctx, tools: record.tools };
+    case "event":
+      if (!isRunContext(record.ctx) || !isRuntimeEvent(record.event)) return null;
+      return { type: "event", ctx: record.ctx, event: record.event };
+    case "usage.attempt":
+      if (!isRunContext(record.ctx)) return null;
+      return { type: "usage.attempt", ctx: record.ctx, attemptUsage: record.attemptUsage };
+    case "memory.checkpoint":
+      if (!isCheckpointRequestPayload(record.request)) return null;
+      return { type: "memory.checkpoint", request: record.request };
+    case "tool.call":
+      return isToolRequest(record) ? record : null;
+    default:
+      return null;
+  }
+}
+
 export function sameContext(a: RunContext | undefined, b: RunContext): boolean {
   return !!a && a.threadId === b.threadId && a.runId === b.runId && a.epoch === b.epoch;
 }
