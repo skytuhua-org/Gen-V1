@@ -1,5 +1,4 @@
 import {
-	Fragment,
 	useCallback,
 	useEffect,
 	useRef,
@@ -14,6 +13,7 @@ import { ActionMenu } from "../../../../packages/ui-shell/ActionMenu";
 import { matchesShortcut } from "../shell-layout";
 import { chordFor } from "../keyboard-bindings";
 import { FilesView, displayFilePath, type FilesEntry } from "./FilesView";
+import { parseSourceLines, ProjectTextPreview } from "./ProjectTextPreview";
 import {
 	FilesModeToggle,
 	imageModeOptions,
@@ -26,6 +26,10 @@ import {
 	type ProjectImage,
 } from "./project-image";
 import { ProjectSearch } from "./ProjectSearch";
+import {
+	DEFAULT_PREFERENCES,
+	type UiPreferences,
+} from "../../../../packages/contracts/preferences";
 import {
 	unavailableProjectSearch,
 	type ProjectSearchAdapter,
@@ -71,6 +75,7 @@ interface ProjectFilesProps {
 	active: boolean;
 	fallback: ReactNode;
 	searchAdapter?: ProjectSearchAdapter;
+	preferences?: UiPreferences;
 }
 // Copy uses the raw path; only ordinary single-line relative paths are eligible.
 const copyablePath = (path: string) =>
@@ -90,6 +95,7 @@ function ProjectFilesReader({
 	active,
 	fallback,
 	searchAdapter = unavailableProjectSearch,
+	preferences = DEFAULT_PREFERENCES,
 }: ProjectFilesProps) {
 	const [path, setPath] = useState(""),
 		[slots, setSlots] = useState<PreviewSlots>(emptySlots),
@@ -97,6 +103,8 @@ function ProjectFilesReader({
 		[selectedMatch, setSelectedMatch] = useState<ProjectSearchMatch | null>(
 			null,
 		),
+		[wrapOverride, setWrapOverride] = useState<boolean | null>(null),
+		[matchSeq, setMatchSeq] = useState(0),
 		[imageMode, setImageMode] = useState<FilesMode>("fit"),
 		[capReason, setCapReason] = useState(false),
 		[slotStatus, setSlotStatus] = useState(""),
@@ -110,6 +118,7 @@ function ProjectFilesReader({
 			name: string;
 			action: () => void;
 		} | null>(null);
+	const wrap = wrapOverride ?? preferences.wordWrap;
 	const activeEntry =
 		slots.transient?.path === slots.activePath
 			? slots.transient
@@ -141,7 +150,6 @@ function ProjectFilesReader({
 		},
 			[],
 	);
-	const matchLine = useRef<HTMLElement>(null);
 	const editorApi = useRef<EditorApi | undefined>(undefined);
 	const owner = {
 		projectId: decodeURIComponent(base.split("/").at(-1) ?? ""),
@@ -245,13 +253,6 @@ function ProjectFilesReader({
 		file &&
 		file.sha256.toLowerCase() !== selectedMatch.sha256.toLowerCase()
 	);
-	useEffect(() => {
-		if (!stale && !preview.pending)
-			matchLine.current?.scrollIntoView({
-				block: "center",
-				behavior: "instant",
-			});
-	}, [file, selectedMatch, stale, preview.pending]);
 	// Leaving edit mode clears the header toolbar copy for the next open.
 	useEffect(() => {
 		if (!editing) setEditorUi(null);
@@ -274,9 +275,8 @@ function ProjectFilesReader({
 	if (folder.errorCode === "PROJECT_NOT_CONNECTED") return fallback;
 	const line =
 		selectedMatch?.kind === "text" && !stale ? selectedMatch.line : undefined;
-	const lines =
-		line && file?.text ? file.text.split(/(\r\n|\r|\n)/) : undefined;
-	const lineIndex = line ? (line - 1) * 2 : -1;
+	const logical = file?.text !== null && file?.text !== undefined ? parseSourceLines(file.text).length : 0;
+	const missing = !!line && line > logical;
 	const contentCopy =
 		active &&
 		selected &&
@@ -302,27 +302,13 @@ function ProjectFilesReader({
 				!file.binary &&
 				!!file.text &&
 				line &&
-				lines &&
-				lineIndex >= 0 &&
-				lineIndex < lines.length
+				!missing
 				? {
 						text: `${selected.path}:${line}`,
 						label: "Copy file reference",
 					}
 				: { text: selected.path, label: "Copy relative path" }
 			: undefined;
-	// DOM carriage returns need an explicit visual break; retain the source text.
-	const renderParts = (parts: string[]) =>
-		parts.map((part, index) =>
-			part === "\r" ? (
-				<Fragment key={index}>
-					{part}
-					<br aria-hidden="true" />
-				</Fragment>
-			) : (
-				part
-			),
-		);
 	/** R13: run an action now when clean, or after the unsaved-changes dialog. */
 	const guarded = (action: () => void) => {
 		if (editing && editorApi.current?.isDirty())
@@ -460,32 +446,35 @@ function ProjectFilesReader({
 						refresh search results before using the matching line.
 					</p>
 				)}
-				{line !== undefined && lines && lineIndex >= lines.length && (
+				{missing && (
 					<p className="files-message" role="status">
 						The matching line is no longer available. Refresh the search.
 					</p>
 				)}
-				{line !== undefined && lines && lineIndex < lines.length && (
+				{line !== undefined && !missing && (
 					<p className="files-message files-limit">Matching line {line}</p>
 				)}
 				{file.binary ? (
 					<p className="files-message">Binary file; no text preview.</p>
-				) : file.text === "" ? (
-					<p className="files-message">Empty text file</p>
 				) : (
-					<pre>
-						{lines && line !== undefined && lineIndex < lines.length ? (
-							<>
-								{renderParts(lines.slice(0, lineIndex))}
-								<mark className="files-matching-line" ref={matchLine}>
-									{lines[lineIndex]}
-								</mark>
-								{renderParts(lines.slice(lineIndex + 1))}
-							</>
-						) : (
-							file.text
+					<>
+						{file.text === "" && (
+							<p className="files-message">Empty text file</p>
 						)}
-					</pre>
+						<ProjectTextPreview
+							text={file.text ?? ""}
+							wrap={wrap}
+							pending={preview.pending}
+							onToggleWrap={() =>
+								setWrapOverride((value) =>
+									value === null ? !wrap : !value,
+								)
+							}
+							preferences={preferences}
+							targetLine={missing ? undefined : line ?? undefined}
+							targetSeq={matchSeq}
+						/>
+					</>
 				)}
 				<small className="files-checksum">SHA-256 {file.sha256}</small>
 			</>
@@ -494,6 +483,7 @@ function ProjectFilesReader({
 	const openEntry = (entry: FilesEntry, match: ProjectSearchMatch | null = null) => {
 		const open = () => {
 			setSelectedMatch(match);
+			if (match) setMatchSeq((value) => value + 1);
 			setImageMode(
 				match?.kind === "text" && imageKindFor(entry.name) === "svg"
 					? "source"
