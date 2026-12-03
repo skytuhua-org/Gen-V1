@@ -1,0 +1,43 @@
+{
+  "status": "FAIL",
+  "accepted": false,
+  "written": null,
+  "phases": [
+    {
+      "id": "repository-native-proof",
+      "status": "PASS"
+    },
+    {
+      "id": "packaged-launcher-proof",
+      "status": "PASS"
+    },
+    {
+      "id": "host-wiring-live-revocation",
+      "status": "PASS"
+    },
+    {
+      "id": "validation-commands",
+      "status": "FAIL"
+    },
+    {
+      "id": "independent-security-review",
+      "status": "BLOCKED"
+    }
+  ],
+  "issues": [],
+  "missingInputs": [
+    {
+      "phase": "independent-security-review",
+      "input": "HOLD_CONTRACT_SHAPE: independent security review and operator source-lock approval identities are not expressible in ImplementationEvidenceV3; self-review is never independent."
+    }
+  ],
+  "legacy": {
+    "path": "docs/implementation/v3/M03-verification.json",
+    "preserved": true,
+    "outcome": "PARTIAL",
+    "migration": "HOLD_CONTRACT_SHAPE",
+    "parsesAsV3": false
+  },
+  "reviewerApproval": false,
+  "activationAuthorized": false
+}
