@@ -1,0 +1,36 @@
+##[group]Run pnpm test:ui-guard
+2026-12-02T01:05:40.1408087Z [36;1mpnpm test:ui-guard[0m
+2026-12-02T01:05:40.1439185Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-02T01:05:40.1439484Z env:
+2026-12-02T01:05:40.1439648Z   GIT_CONFIG_COUNT: 1
+2026-12-02T01:05:40.1439842Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-12-02T01:05:40.1440055Z   GIT_CONFIG_VALUE_0: true
+2026-12-02T01:05:40.1440311Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-12-02T01:05:40.1440603Z   npm_config_package_import_method: copy
+2026-12-02T01:05:40.1440896Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T01:05:40.1441270Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-12-02T01:05:40.1441694Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T01:05:40.1442026Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T01:05:40.1442370Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T01:05:40.1442882Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-12-02T01:05:40.1443193Z ##[endgroup]
+2026-12-02T01:05:40.5885579Z 
+2026-12-02T01:05:40.5886267Z > gen-v1@0.6.5 test:ui-guard D:\a\Gen-V1\Gen-V1
+2026-12-02T01:05:40.5886773Z > vitest run tests/ui-guard.test.ts tests/ui-numeric-children.test.ts --maxWorkers=1
+2026-12-02T01:05:40.5887059Z 
+2026-12-02T01:05:41.0522961Z 
+2026-12-02T01:05:41.0524777Z [1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mD:/a/Gen-V1/Gen-V1[39m
+2026-12-02T01:05:41.0525187Z 
+2026-12-02T01:05:47.8333021Z  [32m✓[39m tests/ui-guard.test.ts [2m([22m[2m29 tests[22m[2m)[22m[33m 6279[2mms[22m[39m
+2026-12-02T01:05:47.8334408Z    [32m✓[39m type-aware rendered numeric guards [2m(12)[22m
+2026-12-02T01:05:47.8335620Z      [33m[2m✓[22m[39m follows declared map callbacks and array-returning components[33m 350[2mms[22m[39m
+2026-12-02T01:05:47.8337170Z      [33m[2m✓[22m[39m keeps hoisted discarded callbacks equivalent to inline handlers, while checking dual render use[33m 376[2mms[22m[39m
+2026-12-02T01:05:47.8338494Z    [33m[2m✓[22m[39m the CLI exits nonzero for seeded numeric and overlay violations in an existing legacy file[33m 1932[2mms[22m[39m
+2026-12-02T01:05:48.7869104Z  [32m✓[39m tests/ui-numeric-children.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+2026-12-02T01:05:48.7923397Z 
+2026-12-02T01:05:48.7927627Z [2m Test Files [22m [1m[32m2 passed[39m[22m[90m (2)[39m
+2026-12-02T01:05:48.7928723Z [2m      Tests [22m [1m[32m31 passed[39m[22m[90m (31)[39m
+2026-12-02T01:05:48.7929218Z [2m   Start at [22m 01:05:41
+2026-12-02T01:05:48.7933159Z [2m   Duration [22m 7.72s[2m (tests 84%, transform 9%, import 7%)[22m
+2026-12-02T01:05:48.7944668Z 
+2026-12-02T01:05:48.9528436Z 

@@ -1,7 +1,7 @@
 import { lstat, realpath } from 'node:fs/promises';
 import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AgentMessage, AgentOptions, ModelListItem, Run, SDKAgent, StoredSdkCredentials, SdkCredentialStore } from '@cursor/sdk';
+import type { AgentMessage, AgentOptions, ModelListItem, Run, SDKAgent, StoredSdkCredentials, SdkCredentialStore, TokenUsage } from '@cursor/sdk';
 import { HarnessError, type ModelInfo } from '../contracts/index.ts';
 import { bounded, textContent, type WireInput } from './internal.ts';
 import { officialRuntimeEnvironment } from './environment.ts';
@@ -11,10 +11,15 @@ import { createCursorMcpGate } from './cursor-mcp.ts';
 import {MODEL_ONLY_MAX_WIRE_BYTES,PREDICTION_MAX_OUTPUT_BYTES} from '../runtime/model-only.ts';
 import { assertSameIdentity, bindOfficialIdentity, cursorIdentity, readOfficialIdentity } from './account-identity.ts';
 import type { AccountIdentity } from '../contracts/authentication.ts';
+import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
+
+type CursorUsageCounters = Omit<AttemptUsageInputV1['raw'], 'reportedCost'>;
+type CursorUsageOutcome = 'completed' | 'failed' | 'cancelled';
 
 export interface CursorWorkerInit {
   mode: 'run' | 'discover' | 'history' | 'login' | 'auth-status' | 'logout'; dataDir: string; taskDir?: string;
   sessionId?: string | null; modelId?: string; thinkingLevel?: string | null; systemPrompt?: string;modelOnly?:boolean;purpose?:'prediction';
+  observeUsage?: boolean;
   mcp?: { url: string; headers: Record<string, string>; names: string[] };
 }
 export type CursorWorkerEvent =
@@ -24,6 +29,7 @@ export type CursorWorkerEvent =
   | { type: 'receipt'; sessionId: string; uuid: string; text: string }
   | { type: 'assistant'; uuid: string; text: string }
   | { type: 'usage'; uuid: string; inputTokens: number | null; outputTokens: number | null }
+  | { type: 'usage-evidence'; uuid: string; sessionId: string; outcome: CursorUsageOutcome; source: 'sdk_session_aggregate' | 'unavailable'; raw: CursorUsageCounters }
   | { type: 'settled' } | { type: 'closed' } | { type: 'login-complete' } | { type: 'logout-complete' }
   | { type: 'auth-status'; identity: AccountIdentity | null }
   | { type: 'login-url'; url: string } | { type: 'error'; code: string; message: string };
@@ -33,6 +39,14 @@ const aborted = () => new HarnessError('OFFICIAL_RUN_ABORTED', 'Official Cursor 
 const invalid = () => new HarnessError('OFFICIAL_PROTOCOL_INVALID', 'Official Cursor returned invalid session or run evidence.');
 const sessionValid = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(id) && !id.startsWith('bc-');
 const safeCodes = new Set(['ACCOUNT_IDENTITY_MISMATCH', 'OFFICIAL_SUBSCRIPTION_REQUIRED', 'OFFICIAL_MODEL_UNAVAILABLE', 'OFFICIAL_SESSION_MISMATCH', 'OFFICIAL_PROTOCOL_INVALID', 'OFFICIAL_RUN_ABORTED', 'OFFICIAL_TOOL_POLICY', 'OFFICIAL_WORKSPACE_UNSUPPORTED']);
+
+export function cursorUsageCounters(raw: Partial<Record<keyof CursorUsageCounters, unknown>> | null | undefined): CursorUsageCounters {
+  const counter = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null;
+  return {
+    input: counter(raw?.input), output: counter(raw?.output), cacheRead: counter(raw?.cacheRead),
+    cacheWrite: counter(raw?.cacheWrite), reasoning: counter(raw?.reasoning),
+  };
+}
 /** Native exception text can contain credentials or request headers. */
 export function cursorSafeError(error: unknown): { type: 'error'; code: string; message: string } {
   const code = error instanceof HarnessError && safeCodes.has(error.code) ? error.code : 'OFFICIAL_CURSOR_FAILED';
@@ -152,6 +166,20 @@ export async function runCursorWorker(init: CursorWorkerInit, emit: (event: Curs
     async submit(wire) {
       assert();
       if (!wire || !sessionValid(wire.uuid) || typeof wire.text !== 'string' || Buffer.byteLength(wire.text) > (init.modelOnly?MODEL_ONLY_MAX_WIRE_BYTES:2*1024*1024) || !wire.text.startsWith('[harness-input:v1] ') || !Array.isArray(wire.inputIds)) throw invalid();
+      let ownedNativeRun = false;
+      let usageReported = false;
+      const reportUsage = (outcome: CursorUsageOutcome, aggregate?: TokenUsage) => {
+        if (init.observeUsage !== true || usageReported || !ownedNativeRun || activeWire !== wire || closed || settled) return;
+        usageReported = true;
+        emit({
+          type: 'usage-evidence', uuid: wire.uuid, sessionId: agent.agentId, outcome,
+          source: aggregate ? 'sdk_session_aggregate' : 'unavailable',
+          raw: cursorUsageCounters({
+            input: aggregate?.inputTokens, output: aggregate?.outputTokens, cacheRead: aggregate?.cacheReadTokens,
+            cacheWrite: aggregate?.cacheWriteTokens, reasoning: aggregate?.reasoningTokens,
+          }),
+        });
+      };
       queued++;
       const operation = chain.then(async () => {
         assert();
@@ -169,12 +197,15 @@ export async function runCursorWorker(init: CursorWorkerInit, emit: (event: Curs
         } });
         if (closed) { await run.cancel().catch(() => {}); throw aborted(); }
         if (run.agentId !== agent.agentId || !sessionValid(run.id)) throw invalid();
+        ownedNativeRun = true;
         let evidence = false; let output = ''; let usage: { inputTokens: number | null; outputTokens: number | null } | undefined;
+        let usageModelMatches = !run.model || run.model.id === init.modelId;
         const mcpCalls = new Map<string, { providerIdentifier?: unknown; toolName?: unknown }>();
         for await (const frame of run.stream()) {
           if (closed) throw aborted();
           if (frame.agent_id !== agent.agentId || frame.run_id !== run.id) throw invalid();
           if (frame.type === 'system' && frame.tools?.some(tool => init.modelOnly||tool !== 'mcp')) throw new HarnessError('OFFICIAL_TOOL_POLICY', 'Cursor exposed an unexpected native tool.');
+          if (frame.type === 'system' && frame.model && frame.model.id !== init.modelId) usageModelMatches = false;
           // SDK `summary` updates use the public `task` display category. Native
           // Task execution is excluded by the MCP-only tool capability above.
           if (frame.type === 'tool_call') {
@@ -206,8 +237,16 @@ export async function runCursorWorker(init: CursorWorkerInit, emit: (event: Curs
         if (output) emit({ type: 'assistant', uuid: wire.uuid, text: output });
         usage ??= { inputTokens: result.usage?.inputTokens ?? null, outputTokens: result.usage?.outputTokens ?? null };
         emit({ type: 'usage', uuid: wire.uuid, ...usage });
+        // The pinned SDK reports local turns and a cumulative run total. Neither
+        // proves how many provider attempts executed, and summing both duplicates usage.
+        const aggregate = usageModelMatches && (!result.model || result.model.id === init.modelId) ? result.usage : undefined;
+        reportUsage(result.status === 'finished' ? 'completed' : result.status === 'cancelled' ? 'cancelled' : 'failed', aggregate);
         if (result.status !== 'finished') throw new HarnessError('OFFICIAL_CURSOR_FAILED', 'Cursor turn did not finish.');
-      }).catch(error => { if (!closed && !settled) { settled = true; emit(cursorSafeError(error)); } throw error; }).finally(() => { entry?.reject(aborted()); entry = undefined; activeWire = undefined; queued--; active = undefined; if (!closed && queued === 0) { settled = true; emit({ type: 'settled' }); } });
+      }).catch(error => {
+        reportUsage('failed');
+        if (!closed && !settled) { settled = true; emit(cursorSafeError(error)); }
+        throw error;
+      }).finally(() => { entry?.reject(aborted()); entry = undefined; activeWire = undefined; queued--; active = undefined; if (!closed && queued === 0) { settled = true; emit({ type: 'settled' }); } });
       chain = operation.catch(() => {});
       return operation;
     },
