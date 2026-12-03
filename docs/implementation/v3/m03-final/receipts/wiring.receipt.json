@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "pnpm",
+    "exec",
+    "vitest",
+    "run",
+    "tests/windows-appcontainer-approval-fence.test.ts",
+    "tests/windows-appcontainer-host-wiring.test.ts",
+    "tests/windows-appcontainer-worker-lifecycle.test.ts",
+    "tests/windows-appcontainer-backend.test.ts"
+  ],
+  "cwdIdentity": "C:\\m03-proof-run",
+  "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+  "startedAt": "2026-12-03T04:58:48.387Z",
+  "endedAt": "2026-12-03T04:59:19.468Z",
+  "exitCode": 0,
+  "termination": "NONE",
+  "status": "PASS",
+  "boundedLogRef": "docs/implementation/v3/m03-final/logs/wiring.log",
+  "logDigest": "e777866c48708c31584b06cbb2f8b5e7612150b4d92213d2369eebb28191c56b"
+}

@@ -1,0 +1,249 @@
+{
+  "schemaVersion": 3,
+  "auditAncestorSha": "9c5475fe768d74f257f33bec313a0e118c045a38",
+  "executionBaseSha": "71df37c41f7e9cf613611013faf56f1b79323abb",
+  "inspectedPaths": [
+    {
+      "path": "apps/server/host.ts",
+      "blobSha": "22a30cd5f3542792e4d1257ed53a9208669dab64"
+    },
+    {
+      "path": "apps/server/main.ts",
+      "blobSha": "e7a7103ad17e986e7fdb83f32439a7e488e28460"
+    },
+    {
+      "path": "packages/contracts/execution-profile.ts",
+      "blobSha": "a656682e50456915138bb91a1cccc452fb1045a5"
+    },
+    {
+      "path": "packages/contracts/implementation-evidence.ts",
+      "blobSha": "2fd51eaf0147910f74197a9b9edecc837a1a2111"
+    },
+    {
+      "path": "packages/core/execution-policy.ts",
+      "blobSha": "190f44e10e2db60e7a8af91e7cb5fe8980ee11c9"
+    },
+    {
+      "path": "packages/core/package-screening.ts",
+      "blobSha": "9f31d3ea10c94e5fd9dd42f41b10e4cf79833599"
+    },
+    {
+      "path": "packages/core/project-trust.ts",
+      "blobSha": "bb6a1709b1f60f917f3cbdde64dac21c5c1b1253"
+    },
+    {
+      "path": "packages/core/secret-references.ts",
+      "blobSha": "d225e9d379b66777894caccfbb6a8f7f9c0837f8"
+    },
+    {
+      "path": "packages/core/trusted-module-resolution-preload.ts",
+      "blobSha": "7c06a699c72c1a94dc3ec7bd2cf22193790d0752"
+    },
+    {
+      "path": "packages/core/trusted-module-resolution.ts",
+      "blobSha": "81f06249572234fdb43848ed5ec5ed95ee7f635e"
+    },
+    {
+      "path": "packages/core/verification-executor-binding.ts",
+      "blobSha": "13467f5185aaa11417e873be28723307032b6d43"
+    },
+    {
+      "path": "packages/core/windows-appcontainer-approval-fence.ts",
+      "blobSha": "e7ce21a34bbf45cf8b20f98ad45d96fc39e68bc5"
+    },
+    {
+      "path": "packages/core/windows-appcontainer-approval-host.ts",
+      "blobSha": "b61e43a255dcd00e800268e51b999e11884b24e4"
+    },
+    {
+      "path": "packages/core/windows-appcontainer-approval-verifier.ts",
+      "blobSha": "750fe7810f8010e991173021a41c50c21dd0d968"
+    },
+    {
+      "path": "packages/core/windows-appcontainer-backend.ts",
+      "blobSha": "6d98124bcaf5c63de78e8eeadae81401b6e0b91f"
+    },
+    {
+      "path": "packages/core/windows-appcontainer-host-config.ts",
+      "blobSha": "065d3e2f882c3bf31404206939a0d48f26eaa064"
+    },
+    {
+      "path": "packages/core/windows-appcontainer-install-custody.ts",
+      "blobSha": "d7d58ab3371d4a2e0b3769df4b29a1c33f4998cd"
+    },
+    {
+      "path": "packages/core/windows-appcontainer-launcher.cs",
+      "blobSha": "0176457394dc306826854da29948e0f5f12c1287"
+    },
+    {
+      "path": "scripts/m03-final-evidence-controller.ts",
+      "blobSha": "9b622f4b99e327f8d67fbea3537f21f7c4daf05e"
+    },
+    {
+      "path": "scripts/prove-windows-appcontainer-backend.ts",
+      "blobSha": "7ae627d97e7be7356b0636e70d4fa95cd33e0e11"
+    },
+    {
+      "path": "scripts/prove-windows-appcontainer-packaged.ts",
+      "blobSha": "a7bdf49bc7bd1e19a8cd41f3881071074b849e15"
+    },
+    {
+      "path": "scripts/windows-appcontainer-approval-tooling.ts",
+      "blobSha": "790b8648188520b85e154b74bbb6b5848e5fef5a"
+    },
+    {
+      "path": "tests/debug-policy-v3.test.ts",
+      "blobSha": "2b69fdac167b6b7ac2c4a012d3276501fb5e5950"
+    },
+    {
+      "path": "tests/execution-boundary-v3.test.ts",
+      "blobSha": "d1647f206d182ec37a60a80a78d5d9f0a74fc2b1"
+    },
+    {
+      "path": "tests/execution-platform-proof-v3.test.ts",
+      "blobSha": "b1c8ccd803ca7317a3dd77ba04d1c38620c05358"
+    },
+    {
+      "path": "tests/m03-final-evidence-controller.test.ts",
+      "blobSha": "2920f899e9dfede64fc6e97f13982baa027884ff"
+    },
+    {
+      "path": "tests/m14-evidence-gates.test.ts",
+      "blobSha": "45ddbaaad492c2d93b5212a1df444fa73d6de252"
+    },
+    {
+      "path": "tests/package-screening-cache-v3.test.ts",
+      "blobSha": "d8e9ff258b52f038e66c5eb5fde4038bafa79f72"
+    },
+    {
+      "path": "tests/project-trust-custody-v3.test.ts",
+      "blobSha": "943709086f42e9948a6a08dbc44c1e456c4b9564"
+    },
+    {
+      "path": "tests/project-trust-hardlinks-v3.test.ts",
+      "blobSha": "08a5bc5e7e3de050542b2bbccd3fe25eced6ea16"
+    },
+    {
+      "path": "tests/project-trust-v3.test.ts",
+      "blobSha": "ee54f65336f04176edc275cfa289ea262c66f461"
+    },
+    {
+      "path": "tests/project-trust-verification-races-v3.test.mjs",
+      "blobSha": "c034fc24807d778ec600f7ad1e06704f119ca0b6"
+    },
+    {
+      "path": "tests/research-baseline.test.ts",
+      "blobSha": "89490de3a58405b48f080baee5a9f411f3d4ec88"
+    },
+    {
+      "path": "tests/secret-approval-lifetime-v3.test.ts",
+      "blobSha": "80b11bd6e3398c610c9140217496dd6b6bd45df4"
+    },
+    {
+      "path": "tests/secret-custody-v3.test.ts",
+      "blobSha": "ccbe2b4048a71252a9455b09256752b4915e982b"
+    },
+    {
+      "path": "tests/secret-redaction-json-v3.test.ts",
+      "blobSha": "a3a5e00b3cf82530001afea8d492fe1e04871b26"
+    },
+    {
+      "path": "tests/secret-resolution-races-v3.test.ts",
+      "blobSha": "3adc1b4093e762b09280075bf80a226577311d58"
+    },
+    {
+      "path": "tests/verification-executor-binding.test.ts",
+      "blobSha": "006dae87ec96d0e5955c2d19d56ad0d27c3158d0"
+    },
+    {
+      "path": "tests/verification-executor.test.ts",
+      "blobSha": "3b9c5f19e5fa382a06ade8616f57cd72d9d235da"
+    },
+    {
+      "path": "tests/windows-appcontainer-approval-fence.test.ts",
+      "blobSha": "49093841572ae6b76ffe4a48ad7e9da12b5133e3"
+    },
+    {
+      "path": "tests/windows-appcontainer-approval-tooling.test.ts",
+      "blobSha": "ce2515454f5cbebd1d83e13d9dd3b8329c4a8bf1"
+    },
+    {
+      "path": "tests/windows-appcontainer-backend.test.ts",
+      "blobSha": "6e161756399d3df126971b57add9c8dec4a569b2"
+    },
+    {
+      "path": "tests/windows-appcontainer-host-wiring.test.ts",
+      "blobSha": "86a5b6c784a6919ef9c413a04f1c2b8e1b1e9d6b"
+    },
+    {
+      "path": "tests/windows-appcontainer-worker-lifecycle.test.ts",
+      "blobSha": "58dd28f38e1af9553b06ba2837a18f119beaf26d"
+    }
+  ],
+  "publicContracts": [
+    {
+      "name": "M01.ImplementationEvidenceV3",
+      "version": "2fd51eaf0147910f74197a9b9edecc837a1a2111",
+      "testIds": [
+        "tests/research-baseline.test.ts",
+        "tests/m14-evidence-gates.test.ts"
+      ]
+    },
+    {
+      "name": "M03.ExecutionProfileV1",
+      "version": "a656682e50456915138bb91a1cccc452fb1045a5",
+      "testIds": [
+        "tests/project-trust-v3.test.ts",
+        "tests/execution-boundary-v3.test.ts"
+      ]
+    },
+    {
+      "name": "M03.ProjectTrustV1",
+      "version": "bb6a1709b1f60f917f3cbdde64dac21c5c1b1253",
+      "testIds": [
+        "tests/project-trust-v3.test.ts",
+        "tests/project-trust-hardlinks-v3.test.ts",
+        "tests/project-trust-custody-v3.test.ts",
+        "tests/project-trust-verification-races-v3.test.mjs"
+      ]
+    },
+    {
+      "name": "M03.SecretRefV1",
+      "version": "d225e9d379b66777894caccfbb6a8f7f9c0837f8",
+      "testIds": [
+        "tests/secret-custody-v3.test.ts",
+        "tests/secret-approval-lifetime-v3.test.ts",
+        "tests/secret-resolution-races-v3.test.ts",
+        "tests/secret-redaction-json-v3.test.ts"
+      ]
+    },
+    {
+      "name": "M03.ExecutionPolicy",
+      "version": "190f44e10e2db60e7a8af91e7cb5fe8980ee11c9",
+      "testIds": [
+        "tests/execution-boundary-v3.test.ts",
+        "tests/execution-platform-proof-v3.test.ts",
+        "tests/debug-policy-v3.test.ts"
+      ]
+    },
+    {
+      "name": "M03.PackageScreeningV1",
+      "version": "9f31d3ea10c94e5fd9dd42f41b10e4cf79833599",
+      "testIds": [
+        "tests/package-screening-cache-v3.test.ts"
+      ]
+    },
+    {
+      "name": "M03.VerificationExecutorBinding",
+      "version": "13467f5185aaa11417e873be28723307032b6d43",
+      "testIds": [
+        "tests/verification-executor-binding.test.ts",
+        "tests/verification-executor.test.ts"
+      ]
+    }
+  ],
+  "acceptedDependencyCommits": [
+    "9c5475fe768d74f257f33bec313a0e118c045a38"
+  ],
+  "approvedDrift": []
+}

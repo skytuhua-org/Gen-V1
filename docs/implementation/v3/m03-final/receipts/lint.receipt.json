@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "pnpm",
+    "lint"
+  ],
+  "cwdIdentity": "C:\\m03-proof-run",
+  "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+  "startedAt": "2026-12-03T04:59:41.934Z",
+  "endedAt": "2026-12-03T05:00:08.593Z",
+  "exitCode": 0,
+  "termination": "NONE",
+  "status": "PASS",
+  "boundedLogRef": "docs/implementation/v3/m03-final/logs/lint.log",
+  "logDigest": "ed8a6e5d5ab451f42d2fa3aeb93f178ef149d99ea8303ca38ada9eab59a5e396"
+}

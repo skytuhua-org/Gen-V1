@@ -1,0 +1,14 @@
+{"argv":["pnpm","exec","vitest","run","tests/windows-appcontainer-approval-fence.test.ts","tests/windows-appcontainer-host-wiring.test.ts","tests/windows-appcontainer-worker-lifecycle.test.ts","tests/windows-appcontainer-backend.test.ts"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-03T04:58:48.387Z","endedAt":"2026-12-03T04:59:19.468Z","gitHead":"71df37c41f7e9cf613611013faf56f1b79323abb","worktreeClean":true}
+
+--- stdout ---
+
+ RUN  v5.1.2 C:/m03-proof-run
+
+
+ Test Files  4 passed (4)
+      Tests  57 passed | 5 skipped (62)
+   Start at  04:58:49
+   Duration  30.37s (tests 96%, import 2%, transform 2%)
+
+
+--- stderr ---
