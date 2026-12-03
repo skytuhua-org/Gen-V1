@@ -74,25 +74,11 @@
 @keyframes ui-tooltip-in { from { opacity: 0; transform: translateY(var(--ui-tooltip-shift)); } }
 @keyframes ui-tooltip-out { to { opacity: 0; transform: translateY(var(--ui-tooltip-shift)); } }
 
-/* Empty, error and busy states share one voice across every workspace. */
-.ui-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--ui-space-2);
-  padding: 32px var(--ui-dialog-inset);
-  color: var(--muted, #a0a0a0);
-  font-size: 12px;
-  line-height: 1.55;
-  text-align: center;
-}
-.ui-empty[data-compact] { align-items: flex-start; padding: var(--ui-panel-inset); text-align: left; }
-.ui-empty > strong { color: var(--text, #f4f4f4); font-size: 14px; font-weight: 500; }
-.ui-empty > p { max-width: 340px; margin: 0; }
+/* Error and busy states share one voice across every workspace. */
 @keyframes ui-state-in { from { opacity:0; transform:translateY(3px); } }
-:where(.ui-empty, .ui-error) { animation: ui-state-in var(--ui-motion-status) var(--ui-ease-enter) both; }
+.ui-error { animation: ui-state-in var(--ui-motion-status) var(--ui-ease-enter) both; }
 @media (prefers-reduced-motion: reduce) {
-  :where(.ui-empty, .ui-error) { animation-name: ui-feedback-fade; animation-duration:var(--ui-motion-press); }
+  .ui-error { animation-name: ui-feedback-fade; animation-duration:var(--ui-motion-press); }
 }
 
 .ui-error {
