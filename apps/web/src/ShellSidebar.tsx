@@ -405,7 +405,7 @@ export function ShellSidebar({
             if (event.key === 'Escape') {
               event.preventDefault();
               event.stopPropagation();
-              searchRef.current?.focus();
+              if (!reorder.cancel()) searchRef.current?.focus();
               return;
             }
             if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
