@@ -52,7 +52,7 @@ test('brand menu keeps the settings shortcut and update-ready affordance',async(
  await page.goto('/sidebar-compact-check?update=ready');
  await expect(page.locator('.sidebar-update-dot')).toBeVisible();
  await page.getByRole('button',{name:'App controls',exact:true}).click();
- await expect(page.getByRole('menuitem',{name:'Settings',exact:true})).toContainText('Ctrl+Comma');
+ await expect(page.getByRole('menuitem',{name:'Settings',exact:true})).toContainText('Ctrl+,');
  await page.getByRole('menuitem',{name:'Restart to update',exact:true}).click();
  expect(await page.evaluate(()=>(window as unknown as {sidebarCompactCalls:string[]}).sidebarCompactCalls)).toEqual(['update:restart']);
 });

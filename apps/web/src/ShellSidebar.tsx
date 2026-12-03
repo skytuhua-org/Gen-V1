@@ -8,8 +8,8 @@ import {
   ChevronDown,
   ChevronRight,
   Circle,
-  ExternalLink,
   Download,
+  ExternalLink,
   FolderPlus,
   GitBranch,
   GitPullRequest,
@@ -546,7 +546,7 @@ export function ShellSidebar({
         <strong>Gen V1</strong>
         <span className="sidebar-app-actions">
           <ActionMenu label="App controls" icon={<Settings2 size={16}/>} iconOnly open={appMenuOpen} onOpenChange={setAppMenuOpen} items={[
-            {id:'settings',label:'Settings',accessibleLabel:'Settings',shortcut:preferences.keybindings.openSettings,onSelect:settings},
+            {id:'settings',label:'Settings',accessibleLabel:'Settings',shortcut:shortcutKeys(preferences.keybindings.openSettings),onSelect:settings},
             {id:'pull-requests',label:'Pull requests',icon:<GitPullRequest size={15}/>,onSelect:onOpenPullRequests??(()=>workspace.setActiveTab('linked-pull-requests'))},
             {id:'usage',label:'Usage',icon:<BarChart3 size={15}/>,onSelect:onOpenUsage??(()=>workspace.setActiveTab('usage'))},
             {id:'updates',label:update.ready?'Restart to update':'Check for updates',icon:<Download size={15}/>,title:update.message,disabled:update.disabled,onSelect:()=>void update.run()},
@@ -728,7 +728,6 @@ export function ShellSidebar({
         {pageControls}
       </nav>
       {navigation}
-
     </aside>
   );
 }
