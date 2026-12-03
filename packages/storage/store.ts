@@ -24,6 +24,10 @@ function normalized(value: unknown): unknown {
   return value;
 }
 export function digest(value: unknown): string { return createHash("sha256").update(JSON.stringify(normalized(value))).digest("hex"); }
+/** Joins an existing transaction; otherwise records one private host event atomically. */
+export function writeStoreEvent<T>(store: Store, type: string, apply: () => T): T {
+  return store.inTransaction ? apply() : store.internal(type, null, apply) as T;
+}
 
 const COMPACTION_JOINED = "FROM entities a LEFT JOIN entities u ON u.kind='compactionUsage' AND u.id=a.id AND u.thread_id=a.thread_id WHERE a.kind='compactionAttempt' AND a.thread_id=? AND json_extract(a.body,'$.ownerKey')=?";
 const PROVED = "(json_extract(u.body,'$.nativeReceipt.status')='APPLIED' AND json_extract(u.body,'$.nativeReceipt.candidateId')=a.id)";
