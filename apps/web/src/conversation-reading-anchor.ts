@@ -1,5 +1,5 @@
 export type ReadingMetric={id:string;top:number;bottom:number};
-export type ReadingPoint={id:string;offset:number};
+type ReadingPoint={id:string;offset:number};
 export type ReadingAnchor={
  owner:string;
  primary:ReadingPoint;
