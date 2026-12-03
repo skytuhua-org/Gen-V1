@@ -183,7 +183,7 @@ describe('M03 authenticated durable screening exceptions', () => {
     try {
       const fix = await fixture(root), { store, authority } = authorityFixture(root);
       const grant = issue(authority, fix.pkg);
-      const neutral: AdvisoryDatabase = { database: unavailable.database, query: async () => ({ status: 'NO_MATCH', asOf: '2026-12-02T03:00:00.000Z' }) };
+      const neutral: AdvisoryDatabase = { database: unavailable.database, query: async () => ({ status: 'NO_MATCH', asOf: new Date().toISOString() }) };
       const installed = await installWithGrant(fix, authority, grant.grantId, neutral);
       expect(installed.screening).toMatchObject({ status: 'NO_KNOWN_MATCH', decision: 'ALLOW' });
       expect(authority.audits().map(row => row.event)).toEqual(['ISSUED']);
