@@ -44,7 +44,6 @@ html:not([data-native-titlebar="true"]) .chat-view-surface[data-chat-mode]>.chat
 .chat-view-surface:not([data-chat-mode=full]) .conversation-scroll{padding:16px 18px 8px}
 .chat-view-surface:not([data-chat-mode=full]) .composer-dock{width:calc(100% - 24px);padding-bottom:12px}
 .chat-view-surface[data-chat-mode=popup] .composer{padding:9px 10px}
-.chat-view-surface:not([data-chat-mode=full]) .composer-controls{flex-wrap:wrap;gap:6px}
 .chat-view-surface:not([data-chat-mode=full]) .breadcrumb>svg,.chat-view-surface:not([data-chat-mode=full]) .breadcrumb>span{display:none}
 .chat-view-surface:not([data-chat-mode=full]) .connection-state{font-size:0;gap:0}
 .chat-view-surface[data-tracking=true]{will-change:transform;user-select:none}

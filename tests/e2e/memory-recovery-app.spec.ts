@@ -9,11 +9,12 @@ test.beforeEach(async ({ page }) => {
   audits.set(page, unexpected);
   const allowed = new Set(['/api/bootstrap', '/api/models', '/api/snapshot', '/api/shell-settings', '/api/workspace', '/api/commands', '/api/plugins', '/api/split-workspace', '/api/split-workspace/profiles', '/api/split-workspace/commands']);
   const allowedPrefixes = ['/api/session-branches/', '/api/workbench/'];
-  const canonicalToolProgram = /^\/api\/threads\/[^/]+\/tool-programs(?:\/[^/]+\/results\/[^/]+)?$/;
-  page.on('request', request => { const url = new URL(request.url()); if (url.pathname.startsWith('/api/') && !allowed.has(url.pathname) && !allowedPrefixes.some(prefix => url.pathname.startsWith(prefix)) && !canonicalToolProgram.test(url.pathname)) unexpected.push(url.href); });
+  const allowedPatterns = [/^\/api\/threads\/[^/]+\/tool-programs(?:\/[^/]+\/results\/[^/]+)?$/];
+  const expectedApi = (pathname: string) => allowed.has(pathname) || allowedPrefixes.some(prefix => pathname.startsWith(prefix)) || allowedPatterns.some(pattern => pattern.test(pathname));
+  page.on('request', request => { const url = new URL(request.url()); if (url.pathname.startsWith('/api/') && !expectedApi(url.pathname)) unexpected.push(url.href); });
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
-    if (url.origin !== 'http://127.0.0.1:5816' || url.pathname.startsWith('/api/')) { unexpected.push(url.href); await route.abort(); }
+    if (url.origin !== 'http://127.0.0.1:5816' || (url.pathname.startsWith('/api/') && !expectedApi(url.pathname))) { unexpected.push(url.href); await route.abort(); }
     else {
       // Install after the shared host's API handler, before the App can request plug-ins.
       if (url.pathname === '/') await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));

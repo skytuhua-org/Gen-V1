@@ -15,7 +15,8 @@ import {panelLabels} from './WorkspaceControls';
 import {useWorkspaceState} from './workspace-api';
 
 import type {WorkspaceTab} from './workspace-context';
-import {UsageSummary,WorkspacePanel} from './WorkspacePanel';
+import {WorkspacePanel} from './WorkspacePanel';
+import {UsageSummary} from './WorkspacePanelBodies';
 import {WorkspaceProvider} from './workspace-context';
 import {readShellLayout,pinWorkspaceTab} from './shell-layout';
 import {DesktopProvider,DesktopWindowActions,useDesktop,useDesktopReady} from './desktop-context';

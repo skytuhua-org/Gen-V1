@@ -5,8 +5,8 @@ import type { WorkspaceTab } from './workspace-context';
 
 export interface ShellLayout { sidebarCollapsed: boolean; sidebarWidth: number; rightPanelOpen: boolean; rightPanelWidth: number; activeTab: WorkspaceTab; openTabs: WorkspaceTab[]; pinnedTabs: WorkspaceTab[]; activeArtifactId: string | null; folded: Record<string, boolean> }
 const defaults: ShellLayout = { sidebarCollapsed: false, sidebarWidth: 218, rightPanelOpen: false, rightPanelWidth: 500, activeTab: 'artifact', openTabs: ['artifact'], pinnedTabs: ['artifact'], activeArtifactId: null, folded: {} };
-export const WORKSPACE_TABS: WorkspaceTab[] = ['artifact', 'plan', 'files', 'diff', 'notes', 'output', 'usage', 'terminal', 'pull-request', 'linked-pull-requests'];
-export function orderWorkspaceTabs(openTabs: WorkspaceTab[], pinnedTabs: WorkspaceTab[]): WorkspaceTab[] {
+const WORKSPACE_TABS: WorkspaceTab[] = ['artifact', 'plan', 'files', 'diff', 'notes', 'output', 'usage', 'terminal', 'pull-request', 'linked-pull-requests'];
+function orderWorkspaceTabs(openTabs: WorkspaceTab[], pinnedTabs: WorkspaceTab[]): WorkspaceTab[] {
   const open = [...new Set(openTabs.filter(tab => WORKSPACE_TABS.includes(tab)))];
   const pinned = [...new Set(pinnedTabs.filter(tab => open.includes(tab)))];
   return [...pinned, ...open.filter(tab => !pinned.includes(tab))];
@@ -45,6 +45,9 @@ export function useShellLayout() {
   useEffect(() => { writer.queue(layout); /* Panel layout remains usable without local storage. */ }, [layout,writer]);
   useEffect(() => () => writer.flush(), [writer]);
   return [layout, setLayout] as const;
+}
+export function editableShortcutTarget(target: EventTarget | null) {
+  return target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"], .xterm-host') !== null;
 }
 export function matchesShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>, shortcut: string) {
   const binding = shortcut.toLowerCase().trim();

@@ -11,8 +11,8 @@ import {Select} from '../../../packages/ui-shell/Select';
 import {readMotionPolicy} from './motion-policy';
 import './workspace-split.css';
 
-export const GEN_THREAD_DRAG_TYPE='application/x-gen-thread';
-export const GEN_VIEW_DRAG_TYPE='application/x-gen-workspace-view';
+const GEN_THREAD_DRAG_TYPE='application/x-gen-thread';
+const GEN_VIEW_DRAG_TYPE='application/x-gen-workspace-view';
 export interface WorkspaceSplitLayoutProps {
  layout:SplitWorkspaceLayout;
  onCommand:(type:string,payload:Record<string,unknown>)=>Promise<unknown>;

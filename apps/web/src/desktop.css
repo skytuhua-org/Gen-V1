@@ -10,7 +10,7 @@
 .desktop-surface .artifact {max-width:none;margin:0;}
 .desktop-navigation-only .sidebar {width:100%;flex:1;position:relative;inset:auto;transform:none;visibility:visible;}
 .desktop-navigation-only .brand-row {gap:5px;}
-.desktop-thread-only .desktop-sidebar-toggle,.desktop-thread-only .mobile-menu {display:none;}
+.desktop-thread-only .desktop-sidebar-toggle {display:none;}
 .desktop-browser-surface {height:100vh;background:var(--canvas);color:var(--text);}
 .desktop-browser-toolbar {height:96px;flex:0 0 96px;background:var(--surface);color:var(--text);overflow:hidden;}
 .desktop-browser-toolbar>header {height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px;}
