@@ -1,0 +1,32 @@
+
+Running 25 tests using 1 worker
+
+  ok  1 tests\e2e\project-memory-host.spec.ts:185:1 › R10-M05 empty review tabs, composition guard and composer draft use the actual App surface (25.1s)
+  ok  2 tests\e2e\project-memory-host.spec.ts:291:1 › R10-M05 denied mutation preserves a dirty source-selection draft without mutation (25.9s)
+  ok  3 tests\e2e\project-memory-host.spec.ts:409:1 › R10-M05 loading refresh keeps controls honest and invalidates the earlier read (24.6s)
+  ok  4 tests\e2e\project-memory-host.spec.ts:490:1 › R10-M05 closing during a held source detail cannot publish the late response (24.8s)
+  ok  5 tests\e2e\project-memory-host.spec.ts:543:1 › R10-M05 IME editor input and same-owner draft survive review navigation (30.2s)
+  ok  6 tests\e2e\project-memory-host.spec.ts:675:1 › R10-M05 offline retry preserves a same-owner unsent correction through the real host boundary (28.1s)
+  ok  7 tests\e2e\project-memory-host.spec.ts:800:1 › R10-M05 cancel controls do not mutate memory or discard the composer draft (35.0s)
+  ok  8 tests\e2e\project-memory-host.spec.ts:909:3 › R10-M05 unavailable capability › default-off review keeps the disabled reason and permitted actions keyboard reachable (14.5s)
+  ok  9 tests\e2e\project-memory-host.spec.ts:953:1 › keeps the project defaults catalog across same-thread snapshot updates (14.5s)
+  ok 10 tests\e2e\project-memory-host.spec.ts:1019:3 › manual compaction through the real App and host with compiler observation on › retains the applied compaction panel after the admitted maintenance epoch and inspector reopen (20.1s)
+  ok 11 tests\e2e\project-memory-host.spec.ts:1019:3 › manual compaction through the real App and host with compiler observation off › retains the applied compaction panel after the admitted maintenance epoch and inspector reopen (19.4s)
+  ok 12 tests\e2e\project-memory-host.spec.ts:1141:3 › compaction cancellation through the real App and host › pending activation is single-owner, stop prevents native commit and the composer draft survives (20.1s)
+  ok 13 tests\e2e\project-memory-host.spec.ts:1260:3 › compaction request costs through the real App and host › retains failed, zero and unavailable costs by candidate after retry and SQLite restart (28.9s)
+  ok 14 tests\e2e\project-memory-host.spec.ts:1472:1 › enabled project memory uses real HTTP through proposal, recall, request exclusion, Forget and Store restart (1.1m)
+  ok 15 tests\e2e\project-memory-host.spec.ts:1675:1 › real concurrent user corrections stay out of recall until explicitly resolved and expire immediately (1.2m)
+  ok 16 tests\e2e\project-memory-host.spec.ts:1865:1 › rejected proposals remain excluded from real submissions and survive host restart with their source intact (1.2m)
+  ok 17 tests\e2e\project-memory-host.spec.ts:2017:1 › the repeated-task runner preserves control custody and unknown spend through the real host protocol (39.8s)
+  ok 18 tests\e2e\project-memory-host.spec.ts:2113:1 › R10-M05 focus identity survives list updates and deleted actions use an owned fallback (28.6s)
+  ok 19 tests\e2e\project-memory-host.spec.ts:2206:1 › R10-M05 stale revision refresh preserves the draft and admits a conflict without overwrite (27.6s)
+  ok 20 tests\e2e\project-memory-host.spec.ts:2324:1 › R10-M05 missing pinned source blocks mutation but preserves review, draft and deletion fence access (26.8s)
+  ok 21 tests\e2e\project-memory-host.spec.ts:2421:1 › R10-M05 uncertain admitted mutation retries the exact command receipt once (24.8s)
+  ok 22 tests\e2e\project-memory-host.spec.ts:2475:3 › R10-M05 read-only workbench memory review › read-only review exposes source viewing without mutation controls (19.4s)
+  ok 23 tests\e2e\project-memory-host.spec.ts:2550:1 › R10-M05 owner changes never transfer an unsent memory correction draft (55.0s)
+  ok 24 tests\e2e\project-memory-host.spec.ts:2674:1 › R10-M05 a late owner response cannot populate a foreign owner review (38.0s)
+  ok 25 tests\e2e\project-memory-host.spec.ts:2757:1 › R10-M05 a host-owned binding change during a held refresh cannot admit a stale mutation (24.5s)
+
+  Slow test file: tests\e2e\project-memory-host.spec.ts (13.5m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  25 passed (13.6m)

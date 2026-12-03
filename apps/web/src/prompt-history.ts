@@ -2,14 +2,13 @@ import type {Message, Thread} from '../../../packages/contracts';
 
 export interface PromptHistoryEntry { id: string; threadId: string; text: string; createdAt: string; current: boolean }
 export const EXCERPT_MARKER = '\n\nTerminal excerpt · project ';
-export const EXCERPT_PREFIX = 'Terminal excerpt · project ';
 export const HISTORY_LIMIT = 1000, SEARCH_LIMIT = 50;
 
 /** The text the user typed, without appended terminal-excerpt blocks; '' when nothing speakable remains. */
 export function promptText(content: string): string {
   const marker = content.indexOf(EXCERPT_MARKER);
   const text = (marker === -1 ? content : content.slice(0, marker));
-  if (text.trimStart().startsWith(EXCERPT_PREFIX)) return '';
+  if (text.trimStart().startsWith('Terminal excerpt · project ')) return '';
   return text.trim();
 }
 

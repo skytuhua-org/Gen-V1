@@ -9,7 +9,7 @@ import {HarnessError} from '../contracts/index.ts';
 import type {ExecutionBackend,PlatformProof} from './execution-policy.ts';
 import type {ObservedVerificationBackend} from './verification-executor-binding.ts';
 import type {LaunchedProcess} from './project-verification.ts';
-import {canonical,fileSha256,inside} from './security.ts';
+import {canonical,fileSha256,inside,stableJson} from './security.ts';
 
 /** Native Windows AppContainer execution backend candidate. The launcher
  * (`windows-appcontainer-launcher.cs`) creates a fresh zero-capability
@@ -53,11 +53,6 @@ const MAX_SCAN_FILES=200_000,MAX_SCAN_DIRECTORIES=30_000;
 const ENV_NAME=/^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
 function backendError(code:string,message:string,details?:Record<string,unknown>):never{throw new HarnessError(code,message,details);}
-function stableJson(value:unknown):string{
-  if(Array.isArray(value))return `[${value.map(stableJson).join(',')}]`;
-  if(value&&typeof value==='object')return `{${Object.keys(value as Record<string,unknown>).sort().map(key=>`${JSON.stringify(key)}:${stableJson((value as Record<string,unknown>)[key])}`).join(',')}}`;
-  return JSON.stringify(value);
-}
 export function windowsAppContainerConfigurationSha256(configuration:WindowsAppContainerApprovedBackendConfiguration):string{
   return createHash('sha256').update(stableJson(configuration),'utf8').digest('hex');
 }

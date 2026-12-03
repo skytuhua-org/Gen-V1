@@ -37,7 +37,8 @@ for (const phase of evidence.phases) {
   }
   for (const path of phase.artifactRefs) if (!existsSync(resolve(root, path))) errors.push(`Missing artifact: ${path}`);
 }
-for (const path of evidence.changedFiles) if (!existsSync(resolve(root, path))) errors.push(`Missing changed file: ${path}`);
+const deletedChangedFiles = new Set(git('diff', '--name-only', '-z', '--diff-filter=D', lock.executionBaseSha, '--').split('\0').filter(Boolean));
+for (const path of evidence.changedFiles) if (!existsSync(resolve(root, path)) && !deletedChangedFiles.has(path)) errors.push(`Missing changed file: ${path}`);
 const expected = new Set(evidence.changedFiles);
 const actual = new Set([
   ...git('diff', '--name-only', '-z', lock.executionBaseSha, '--').split('\0'),

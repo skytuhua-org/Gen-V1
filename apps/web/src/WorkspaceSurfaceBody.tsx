@@ -24,7 +24,6 @@ import {GitHistory} from './GitHistory';
 import {createHttpCheckpointAdapter,disabledCheckpointAdapter,type CheckpointOwner} from './file-checkpoint-api';
 import type {TerminalExcerptComposer} from './TerminalBody';
 import {TerminalBody} from './TerminalBody.tsx';
-export {TerminalBody} from './TerminalBody.tsx';
 import './workspace-tools.css';
 import {ProjectFiles} from './files/ProjectFiles';
 import {CodeIntelligencePanel} from './CodeIntelligencePanel';

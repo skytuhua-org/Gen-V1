@@ -11,7 +11,7 @@
 .artifact.artifact-in-workspace>.artifact-source { max-height:none; }
 .artifact.artifact-in-workspace>.artifact-source pre { max-height:clamp(160px,calc(var(--artifact-source-body-height,600px) * .35),280px); }
 .artifact[data-artifact-inline=true] .task-history { mask-image:none; }
-.artifact[data-artifact-inline=true] :is(.schedule-days,.everyday-metric-nav) { flex-wrap:wrap; overflow:visible; }
+.artifact[data-artifact-inline=true] .everyday-metric-nav { flex-wrap:wrap; overflow:visible; }
 .artifact[data-artifact-inline=true] :is(pre,code,td,th) { white-space:pre-wrap; overflow-wrap:anywhere; }
 .artifact[data-artifact-inline=true] .artifact-content table { table-layout:fixed; min-width:0; width:100%; }
 .artifact[data-artifact-inline=true] .artifact-content table :is(td,th) { min-width:0; white-space:normal; overflow-wrap:anywhere; }
