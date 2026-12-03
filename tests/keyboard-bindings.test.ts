@@ -49,7 +49,7 @@ const NATIVE_KEYS: Record<string, readonly string[]> = {
   'apps/web/src/App.tsx': ['enter', 'tab'],
   'apps/web/src/ShellSidebar.tsx': ['escape', 'arrowdown', 'arrowup'],
   'apps/web/src/TerminalBody.tsx': ['tab', 'enter', 'escape'],
-  'apps/web/src/Settings.tsx': ['tab', ',', 'control', 'meta', 'alt', 'shift'],
+  'apps/web/src/Settings.tsx': ['tab', ',', 'control', 'meta', 'alt', 'shift', 'backspace', 'delete', 'enter', ' '],
   'packages/ui-shell/Toast.tsx': ['escape'],
 };
 

@@ -46,6 +46,9 @@ export function useShellLayout() {
   useEffect(() => () => writer.flush(), [writer]);
   return [layout, setLayout] as const;
 }
+export function editableShortcutTarget(target: EventTarget | null) {
+  return target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"], .xterm-host') !== null;
+}
 export function matchesShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>, shortcut: string) {
   const binding = shortcut.toLowerCase().trim();
   // Settings records the literal plus key as '+' or a chord ending in '++'.

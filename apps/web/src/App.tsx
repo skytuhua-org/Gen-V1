@@ -37,7 +37,7 @@ import './prompt-history.css';
 import { canConnectFolder } from './ConnectFolderNotice';
 import { projectColor, projectColorKey } from './project-colors';
 import { modelChoiceKey, modelSourceLocks, pickWritesGlobalDefault, projectModelDefaultFor, resolveNewThreadModel, thinkingExplicitKey, type ModelSource } from './project-model-defaults';
-import { useShellLayout, matchesShortcut, focusSidebarSearch, pinWorkspaceTab } from './shell-layout';
+import { useShellLayout, matchesShortcut, editableShortcutTarget, focusSidebarSearch, pinWorkspaceTab } from './shell-layout';
 import { ariaKeyShortcuts, ariaShortcut, chordFor, shortcutKeys } from './keyboard-bindings';
 
 import {useSidebarCollapse} from './sidebar-collapse';
@@ -1131,11 +1131,13 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const newThreadRef = useRef<() => Promise<void>>(async()=>{}); newThreadRef.current = async()=>{if(composerPending.current||creationPending.current)return;await prepareWorkspace();openProjectSelection();};
   useEffect(() => { if(embeddedThreadId)return;const key = (event: KeyboardEvent) => {
     if (event.defaultPrevented) return;
-    const editableTarget = (event.target as HTMLElement | null)?.closest?.('input,textarea,select,[contenteditable="true"]');
+    const editableTarget = editableShortcutTarget(event.target);
     if (!editableTarget && settingsOpen && matchesShortcut(event, chordFor('show-shortcuts'))) {
       event.preventDefault(); setSettingsOpen(false); return;
     }
     if (document.querySelector('dialog[open]')) return;
+    const stopEscape = preferences.keybindings.stop === 'Escape' && matchesShortcut(event, 'Escape');
+    if (!stopEscape && !event.ctrlKey && !event.metaKey && !event.altKey && editableTarget) return;
     if (matchesShortcut(event, preferences.keybindings.search)) { event.preventDefault(); setSidebarOpen(true); setLayout(value => ({ ...value, sidebarCollapsed: false })); setSearchFocusRequest(value => value + 1); }
     else if (matchesShortcut(event, preferences.keybindings.newThread)) { event.preventDefault(); if (!composerPending.current) void newThreadRef.current().catch(error => reportError(messageOf(error))); }
     else if (matchesShortcut(event, preferences.keybindings.toggleSidebar)) { event.preventDefault(); if (mobile) setSidebarOpen(value => !value); else setLayout(value => ({ ...value, sidebarCollapsed: !value.sidebarCollapsed })); }
