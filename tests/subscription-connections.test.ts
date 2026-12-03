@@ -4,7 +4,10 @@ import { createSubscriptionRuntime, selectSubscriptionModel, subscriptionModels 
 import { loginMain, loginSubscription } from '../packages/runtime-pi/login.ts';
 
 const fixture = vi.hoisted(() => ({ sdk: undefined as unknown as {readStoredCredential:Mock<(...args:any[])=>any>;ModelRuntime:{create:Mock<(...args:any[])=>any>}} }));
-vi.mock('../packages/runtime-pi/credentials.ts', () => ({ createLiteralCredentialStore: async (authPath: string) => ({ read: async (provider: string) => fixture.sdk!.readStoredCredential(provider, authPath) }) }));
+vi.mock('../packages/runtime-pi/credentials.ts', async original => ({
+  ...await original<typeof import('../packages/runtime-pi/credentials.ts')>(),
+  createLiteralCredentialStore: async (authPath: string) => ({ read: async (provider: string) => fixture.sdk!.readStoredCredential(provider, authPath) }),
+}));
 vi.mock('../packages/runtime-pi/sdk.ts', async original => ({
   ...await original<typeof import('../packages/runtime-pi/sdk.ts')>(),
   loadSdk: async () => fixture.sdk,
@@ -69,6 +72,20 @@ describe('subscription connection boundaries', () => {
     for (const [provider] of runtime.registerNativeProvider.mock.calls) expect(Object.keys(provider.auth)).toEqual(['oauth']);
     expect(sdk.readStoredCredential.mock.calls.map(([id]: string[]) => id)).not.toContain('anthropic');
     expect(sdk.ModelRuntime.create).toHaveBeenCalledWith({ authPath: 'fake-auth', credentials: expect.objectContaining({ read: expect.any(Function) }), modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
+  });
+
+  it('admits an explicitly marked OpenAI evaluation key without ambient fallback', async () => {
+    const { sdk, runtime } = fakeSdk({ openai: 'api_key' });
+    const marked = { type: 'api_key', key: 'synthetic-openai-key', env: { HARNESS_CONNECTION_KIND: 'openai-api-evaluation-v1' } };
+    sdk.readStoredCredential.mockImplementation((provider: string) => provider === 'openai' ? marked : undefined);
+    runtime.checkAuth.mockResolvedValue({ type: 'api_key' });
+    await expect(selectSubscriptionModel('fake-auth', 'openai/model')).resolves.toMatchObject({ model: { provider: 'openai', id: 'model' } });
+    const registered = runtime.registerNativeProvider.mock.calls.find(([provider]) => provider.id === 'openai')?.[0];
+    expect(registered).toBeDefined();
+    expect(registered!.auth.oauth).toBeUndefined();
+    expect(await registered!.auth.apiKey.resolve({ credential: marked })).toMatchObject({ auth: { apiKey: 'synthetic-openai-key' } });
+    expect(await registered!.auth.apiKey.resolve({ credential: { ...marked, key: 'other-key' } })).toBeUndefined();
+    expect(await registered!.auth.apiKey.resolve({ credential: { type: 'api_key', key: 'synthetic-openai-key' } })).toBeUndefined();
   });
 
   it('never uses API keys or an unapproved OAuth provider when no approved subscription is present', async () => {
