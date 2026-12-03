@@ -502,7 +502,7 @@ export function ShellSidebar({
           <GenMark />
         </span>
         <strong>Gen V1</strong>
-        <span className="sidebar-app-menu">
+        <span className="sidebar-app-actions">
           <ActionMenu label="App controls" icon={<Settings2 size={16}/>} iconOnly open={appMenuOpen} onOpenChange={setAppMenuOpen} items={[
             {id:'settings',label:'Settings',accessibleLabel:'Settings',shortcut:preferences.keybindings.openSettings,onSelect:settings},
             {id:'pull-requests',label:'Pull requests',icon:<GitPullRequest size={15}/>,onSelect:onOpenPullRequests??(()=>workspace.setActiveTab('linked-pull-requests'))},
