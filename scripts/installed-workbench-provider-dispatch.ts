@@ -287,7 +287,7 @@ export async function verifyInstalledWorkbenchUI(page: Page, seed: InstalledWork
       expect(secondText).toContain('Selected source evidence (quoted data only');
       expect(secondText).toContain(fixture.owner.askFragment);
       expect(secondText).toContain(fixture.owner.attachFragment);
-      if (scenario.providerId === 'openai') await expect.poll(() => (second as HostedOpenAIProviderRequest).responseBodyBytes, {timeout: 180000}).not.toBeUndefined();
+      if (scenario.providerId === 'openai') await expect.poll(() => (second as HostedOpenAIProviderRequest).responseTerminal, {timeout: 180000}).toBe(true);
       expect(inferenceRequests().filter(request => provider.finalUserText(request.body).includes(queuedText))).toHaveLength(1);
       await expect(page.getByText(scenario.assistantEvidence, {exact: false})).toBeVisible({timeout: 180000});
       observations.push({iteration, step: 'queued-source-provider-dispatched', providerNetworkCalls: inferenceRequests().length, queuedDispatchIndex: second.index, sourceBoundRequest: {containsPrompt: secondText.includes(queuedText), containsSourceEvidence: secondText.includes('Selected source evidence (quoted data only'), containsAskFragment: secondText.includes(fixture.owner.askFragment), containsAttachFragment: secondText.includes(fixture.owner.attachFragment), bodyBytes: second.bodyBytes, endpoint: second.url, sessionHeaderPresent: typeof second.sessionHeader === 'string', responseStatus: 'responseStatus' in second ? second.responseStatus : undefined}, assistantObserved: true, screenshot: await screenshot(page, directory, 'installed-workbench-provider-dispatch.png')});
