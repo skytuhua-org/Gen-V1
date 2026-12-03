@@ -34,7 +34,6 @@
 .project-selection-list small{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .shell-workarea>.workspace>.workspace-header {width:100%;min-width:0;gap:10px;padding-inline:20px;}
 .shell-workarea .workspace-header>.breadcrumb {flex:1;}
-.conversation-heading { display:flex;flex-direction:column;justify-content:center;gap:1px;flex:1;min-width:0; }
 .conversation-metadata { margin:0;font-size:11px;line-height:1.2;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%; }
 .shell-workarea .workspace-header>.header-actions {flex-shrink:0;margin-left:auto;gap:7px;}
 /* Expanded tools get room beside the chat; minimized bars reserve no column. */
@@ -100,6 +99,7 @@
 .sidebar-thread-row { position:relative; border:1px solid transparent; border-radius:8px; margin-bottom:3px; }
 .sidebar-thread-row.active { background:var(--hover); border-color:transparent; }
 .sidebar-thread-row .thread-item { padding-right:10px; margin:0; }
+.sidebar-thread-row .thread-item:focus-visible { outline:2px solid var(--ui-focus-ring); outline-offset:1px; }
 .sidebar-thread-menu-button { position:absolute; right:4px; top:6px; width:23px; height:23px; opacity:0; }
 .sidebar-thread-row:hover .sidebar-thread-menu-button,.sidebar-thread-row:focus-within .sidebar-thread-menu-button,.sidebar-thread-menu-button[aria-expanded=true] { opacity:1; }
 .thread-group h2 { padding:0; }

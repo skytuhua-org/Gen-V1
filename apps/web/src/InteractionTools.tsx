@@ -42,7 +42,7 @@ function ReviewMaterial({item,index,count}:{item:ReviewQueueData['items'][number
   {item.evidence&&item.evidence.length>0&&<dl className="review-material-excerpts">{item.evidence.map((excerpt,excerptIndex)=><div key={excerptIndex}><dt>{excerpt.label}</dt><dd>{excerpt.value}</dd></div>)}</dl>}
  </article></div>;
 }
-export function ReviewQueue({element:{props}}:ComponentRenderProps){
+function ReviewQueue({element:{props}}:ComponentRenderProps){
  const p=INTERACTION_SCHEMAS.ReviewQueue.parse(props),store=useStateStore(),action=useTaskAction(),group=useId(),raw=store.get(inputPath(p.dataBinding));
  const parsed=useMemo(()=>boundedInteractionData('ReviewQueue',raw)?INTERACTION_DATA_SCHEMAS.ReviewQueue.safeParse(raw):null,[raw]);
  const [error,setError]=useState('');
@@ -89,7 +89,7 @@ function editableReviewKey(scope:string,changes:readonly EditableChange[]){
   JSON.stringify([rowId,columnId,value,previous,error??null])).sort()]);
 }
 
-export function EditableTable({element:{props}}:ComponentRenderProps){
+function EditableTable({element:{props}}:ComponentRenderProps){
  const outerTitle=useContext(ArtifactTitle),p=INTERACTION_SCHEMAS.EditableTable.parse(props),store=useStateStore(),action=useTaskAction();
  const raw=store.get(inputPath(p.dataBinding)),artifact=useSecureArtifact();
  const [error,setError]=useState(''),[checked,setChecked]=useState(false),[receipt,setReceipt]=useState<string|null>(null);
@@ -154,7 +154,7 @@ export function EditableTable({element:{props}}:ComponentRenderProps){
   </div>
   {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}<Source text={data.source}/></section>;
 }
-export function ParameterControls({element:{props}}:ComponentRenderProps){
+function ParameterControls({element:{props}}:ComponentRenderProps){
  const p=INTERACTION_SCHEMAS.ParameterControls.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),[error,setError]=useState(''),[checked,setChecked]=useState(false),controls=useRef<HTMLDivElement>(null);
  const parsed=useMemo(()=>boundedInteractionData('ParameterControls',raw)?INTERACTION_DATA_SCHEMAS.ParameterControls.safeParse(raw):null,[raw]);
  if(!parsed?.success)return <p className="interaction-unavailable" role="status">Parameters are unavailable from the connected source.</p>;

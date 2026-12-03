@@ -16,7 +16,6 @@
 .view-loading-state > .loading-state-status { flex: none; }
 .loading-skeleton-control { width: 128px; max-width: 100%; height: var(--ui-row-compact); }
 .loading-skeleton-field { width: 100%; height: var(--ui-row-comfortable); }
-.loading-skeleton-editor { width: 100%; height: 160px; }
 .loading-workspace { display: flex; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .loading-workspace .sidebar { position: static; transform: none; width:var(--sidebar-width,248px); flex:0 0 var(--sidebar-width,248px); }
 .loading-workspace .workspace { min-height: 0; }

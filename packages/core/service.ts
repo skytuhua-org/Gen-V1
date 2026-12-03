@@ -2505,7 +2505,7 @@ export class Service {
       owner:{threadId:ctx.threadId,runId:ctx.runId,epoch:ctx.epoch},
       binding:{providerId:modelProvider(thread.modelId),modelId:thread.modelId,accountId:thread.accountId??null,
         configDigest:modelAttemptDigest(JSON.stringify([thread.modelId,thread.thinkingLevel??null]))},
-      reportedCurrency:null,pricing:null,estimate:null,
+      reportedCurrency:null,pricing:receipt.pricing??null,estimate:null,
     });
   }
   private recordTaskAttemptUsage(receipt: AttemptUsageInputV1): void {
