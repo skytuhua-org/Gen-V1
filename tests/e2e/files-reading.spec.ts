@@ -80,6 +80,26 @@ async function granted(
 	);
 }
 
+test("folder entries use readable sizes and keep exact bytes in the tooltip", async ({
+	page,
+}) => {
+	const go = await fixture(page);
+	await project(page, [
+		{ ...entry("large.bin"), bytes: 1536 },
+		{ ...entry("small.txt"), bytes: 999 },
+	]);
+	await go();
+	const large = page.getByRole("button", { name: "large.bin", exact: true });
+	await expect(large).toContainText("1.5 KB");
+	await expect(large.locator("small")).toHaveAttribute(
+		"title",
+		"1,536 bytes",
+	);
+	await expect(
+		page.getByRole("button", { name: "small.txt", exact: true }),
+	).toContainText("999 B");
+});
+
 test("RED source: denied A then successful B clears the project preview error", async ({
 	page,
 }) => {
