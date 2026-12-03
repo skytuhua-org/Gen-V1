@@ -24,6 +24,7 @@ async function serve(page: Parameters<typeof serveTaskFixture>[0]) {
 test('pasting an image uploads it through resource.upload and shows a chip without touching the draft', async ({page}) => {
   const host = await serve(page);
   const draft = page.getByRole('textbox', {name: 'Message', exact: true});
+  await expect(draft).toBeVisible();
   const allowed = await draft.evaluate<boolean, Parameters<typeof paste>[1], HTMLElement>(paste, 'image');
   expect(allowed).toBe(false);
   await expect.poll(() => host.commands.filter(command => command.type === 'resource.upload')).toHaveLength(1);
@@ -37,6 +38,7 @@ test('pasting an image uploads it through resource.upload and shows a chip witho
 test('pasting plain text inserts natively and uploads nothing', async ({page}) => {
   const host = await serve(page);
   const draft = page.getByRole('textbox', {name: 'Message', exact: true});
+  await expect(draft).toBeVisible();
   const allowed = await draft.evaluate<boolean, Parameters<typeof paste>[1], HTMLElement>(paste, 'text');
   expect(allowed).toBe(true);
   expect(host.commands.filter(command => command.type === 'resource.upload')).toHaveLength(0);
@@ -44,6 +46,7 @@ test('pasting plain text inserts natively and uploads nothing', async ({page}) =
 test('a clipboard carrying both text and an image pastes as text only', async ({page}) => {
   const host = await serve(page);
   const draft = page.getByRole('textbox', {name: 'Message', exact: true});
+  await expect(draft).toBeVisible();
   const allowed = await draft.evaluate<boolean, Parameters<typeof paste>[1], HTMLElement>(paste, 'text+image');
   expect(allowed).toBe(true);
   expect(host.commands.filter(command => command.type === 'resource.upload')).toHaveLength(0);
@@ -51,6 +54,7 @@ test('a clipboard carrying both text and an image pastes as text only', async ({
 test('an oversized pasted image shows the attachment limit error and uploads nothing', async ({page}) => {
   const host = await serve(page);
   const draft = page.getByRole('textbox', {name: 'Message', exact: true});
+  await expect(draft).toBeVisible();
   const allowed = await draft.evaluate<boolean, Parameters<typeof paste>[1], HTMLElement>(paste, 'oversized');
   expect(allowed).toBe(false);
   await expect(page.locator('.composer-error', {hasText: 'larger than the 20 MB attachment limit'})).toBeVisible();
