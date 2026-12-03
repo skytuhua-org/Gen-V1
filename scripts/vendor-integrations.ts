@@ -69,7 +69,7 @@ export async function vendorIntegrations(root:string){
   definitions.push(item);
  }
  const nodePackages=[{id:'promptfoo',name:'Promptfoo',pkg:'promptfoo',version:'0.125.1',repo:'promptfoo/promptfoo',entry:'dist/src/entrypoint.js',args:['mcp','--transport','stdio'],license:['MIT']},{id:'biome',name:'Biome',pkg:'@biomejs/biome',version:'2.6.4',repo:'biomejs/biome',entry:'bin/biome',args:[],license:['MIT','Apache-2.0']},{id:'context7',name:'Context7',pkg:'@upstash/context7-mcp',version:'4.4.4',repo:'upstash/context7',entry:'dist/index.js',args:['--transport','stdio'],license:['MIT']}] as const;
- for(const source of nodePackages){const metadata=parseJson(npmVersionSchema,(await fetchBytes('https://registry.npmjs.org/'+source.pkg.replace('/','%2f')+'/'+source.version)).toString(),'npm registry version metadata');
+ for(const source of nodePackages){const metadata=parseJson(npmVersionSchema,(await fetchBytes('https://registry.npmjs.org/'+source.pkg.replaceAll('/','%2f')+'/'+source.version)).toString(),'npm registry version metadata');
   const record=Buffer.from(JSON.stringify({name:source.pkg,version:source.version,...metadata.dist},null,2)+'\n');const custody=await save(`third-party/integrations/${source.id}/NPM_DISTRIBUTION.json`,record,'https://registry.npmjs.org/'+source.pkg+'/'+source.version);
   const licenseUrl=`https://raw.githubusercontent.com/${source.repo}/${source.id==='context7'?'7836c583918374fbecffacf866afb7594b919466':metadata.gitHead??(source.id==='biome'?'cli/v2.6.4':'0.125.1')}/LICENSE${source.id==='biome'?'-MIT':''}`;
   const license=await save(`third-party/integrations/${source.id}/LICENSE`,await fetchBytes(licenseUrl),licenseUrl);
