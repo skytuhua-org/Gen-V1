@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { codeOf } from './fixtures/harness-error.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -9,12 +10,9 @@ import { ControlDispatcher, controlCapability, type ControlDriverHandle, type Co
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import { CONTROL_GRANT_TTL_MS } from '../packages/contracts/interactive-control.ts';
 import type { ControlDriverRegistrationV1, ControlTargetIdentityV1, InteractiveGrantV1, TargetObservationV1 } from '../packages/contracts/interactive-control.ts';
-import { HarnessError, type RuntimeAdapter, type Thread } from '../packages/contracts/index.ts';
+import type { RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
 import type { ToolOwner } from '../packages/contracts/tool-effects.ts';
 
-const codeOf = (fn: () => unknown): string | null => {
-  try { fn(); return null; } catch (error) { return error instanceof HarnessError ? error.code : 'UNEXPECTED'; }
-};
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();

@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { codeOf } from './fixtures/harness-error.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -13,11 +14,8 @@ import {
   pairingRequestV1Schema,
   type PairingRequestV1,
 } from '../packages/contracts/paired-device.ts';
-import { HarnessError, type RuntimeAdapter, type WorkspaceEvent } from '../packages/contracts/index.ts';
+import type { RuntimeAdapter, WorkspaceEvent } from '../packages/contracts/index.ts';
 
-const codeOf = (fn: () => unknown): string | null => {
-  try { fn(); return null; } catch (error) { return error instanceof HarnessError ? error.code : 'UNEXPECTED'; }
-};
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();

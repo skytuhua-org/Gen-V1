@@ -1,4 +1,5 @@
 import { deferred } from './fixtures/deferred.ts';
+import { codeOf } from './fixtures/harness-error.ts';
 import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,9 +19,6 @@ import { HarnessError, type HostCommand } from '../packages/contracts/index.ts';
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 const ISO = new Date(1_700_000_000_000).toISOString();
-const codeOf = (fn: () => unknown): string | null => {
-  try { fn(); return null; } catch (error) { return error instanceof HarnessError ? error.code : 'UNEXPECTED'; }
-};
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
