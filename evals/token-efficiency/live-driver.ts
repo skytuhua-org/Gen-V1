@@ -1,0 +1,331 @@
+import { createServer } from 'node:net';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { launchHost, type RunningHost } from '../../apps/server/host.ts';
+import type { CommandReceipt, HostCommand, Snapshot } from '../../packages/contracts/index.ts';
+import { Store } from '../../packages/storage/store.ts';
+import { TaskAttemptEvidenceLog } from '../../packages/runtime/request-metrics.ts';
+import { cases, type TaskCase } from './cases.ts';
+import { verifyManifest, type Manifest } from './runner.ts';
+
+const OPENAI_EVALUATION_KIND = 'openai-api-evaluation-v1';
+const terminal = new Set(['completed', 'failed', 'awaiting_input', 'interrupted', 'stopped']);
+type Arm = 'baseline' | 'candidate';
+type Execution = 'SETUP_FAILED' | 'FAILED' | 'CANCELLED' | 'TIMEOUT' | 'ABANDONED' | 'COMPLETED';
+type Row = {
+  slotId: string;
+  execution: Execution;
+  fixtureDigest: string;
+  harnessCommit: string;
+  evidence?: { captures: { channel: 'artifact' | 'host'; key: string; value: unknown }[]; assistantText?: string };
+  usage?: unknown[];
+  usageCoverage?: 'complete' | 'partial' | 'unknown';
+  elapsedMs?: number;
+};
+type HostSide = {
+  arm: Arm;
+  dataDir: string;
+  authPath: string;
+  host: RunningHost;
+  client: HostClient;
+  rows: Row[];
+  threads: Map<string, string>;
+};
+
+class HostClient {
+  private cookie = '';
+  private csrf = '';
+  private constructor(private readonly origin: string, private readonly signal: AbortSignal) {}
+  static async connect(origin: string, signal: AbortSignal): Promise<HostClient> {
+    const client = new HostClient(origin, signal);
+    const bootstrap = await client.request<{ csrfToken: string }>('/api/bootstrap');
+    client.csrf = bootstrap.csrfToken;
+    return client;
+  }
+  async request<T>(path: string, body?: HostCommand): Promise<T> {
+    const response = await fetch(new URL(path, this.origin), {
+      method: body ? 'POST' : 'GET', redirect: 'error',
+      headers: { ...(this.cookie ? { cookie: this.cookie } : {}), ...(body ? { 'content-type': 'application/json', 'x-harness-csrf': this.csrf } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.any([this.signal, AbortSignal.timeout(15_000)]),
+    });
+    const cookies = response.headers.getSetCookie();
+    if (cookies.length) this.cookie = cookies.map(cookie => cookie.split(';', 1)[0]).join('; ');
+    const value = await response.json() as unknown;
+    if (!response.ok) throw new Error(`Host ${path} ${response.status}: ${JSON.stringify(value)}`);
+    return value as T;
+  }
+  command(type: string, payload: Record<string, unknown>, threadId?: string): Promise<CommandReceipt> {
+    return this.request('/api/commands', { id: randomUUID(), type, payload, ...(threadId ? { threadId } : {}) });
+  }
+}
+
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolveListen, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolveListen());
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Could not allocate a loopback port');
+  await new Promise<void>(done => server.close(() => done()));
+  return address.port;
+}
+
+function jsonStrings(value: unknown): unknown {
+  if (typeof value !== 'string') return undefined;
+  try { return JSON.parse(value) as unknown; } catch { return undefined; }
+}
+
+export function findJsonValue(value: unknown, expected: unknown, depth = 0): unknown {
+  if (depth > 12) return undefined;
+  if (isDeepStrictEqual(value, expected)) return value;
+  const parsed = jsonStrings(value);
+  if (parsed !== undefined && isDeepStrictEqual(parsed, expected)) return parsed;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findJsonValue(item, expected, depth + 1);
+      if (found !== undefined) return found;
+    }
+  } else if (value && typeof value === 'object') {
+    for (const item of Object.values(value)) {
+      const found = findJsonValue(item, expected, depth + 1);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+}
+
+export function artifactAnswer(snapshot: Snapshot, threadId: string, expected: unknown): unknown {
+  const artifacts = snapshot.artifacts
+    .filter(artifact => artifact.threadId === threadId && artifact.kind === 'structured' && artifact.lifecycle === 'active')
+    .sort((a, b) => b.revision - a.revision || b.updatedAt.localeCompare(a.updatedAt));
+  for (const artifact of artifacts) {
+    const direct = findJsonValue(artifact.spec, expected);
+    if (direct !== undefined) return direct;
+    for (const binding of Object.values(artifact.bindings)) {
+      const id = binding.mode === 'snapshot' ? binding.ref.id : binding.id;
+      const data = snapshot.data.filter(row => row.threadId === threadId && row.id === id)
+        .sort((a, b) => b.revision - a.revision)[0];
+      const found = findJsonValue(data?.value, expected);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+}
+
+async function writeEvaluationCredential(dataDir: string, key: string): Promise<string> {
+  const piDir = join(dataDir, 'pi');
+  await mkdir(piDir, { recursive: true });
+  const authPath = join(piDir, 'auth.json');
+  await writeFile(authPath, JSON.stringify({ openai: { type: 'api_key', key, env: { HARNESS_CONNECTION_KIND: OPENAI_EVALUATION_KIND } } }), { mode: 0o600 });
+  return authPath;
+}
+
+async function startSide(arm: Arm, root: string, key: string, modelId: string, signal: AbortSignal): Promise<HostSide> {
+  const dataDir = join(root, arm);
+  const authPath = await writeEvaluationCredential(dataDir, key);
+  let host: RunningHost | undefined;
+  try {
+    const [port, widgetPort] = await Promise.all([freePort(), freePort()]);
+    host = await launchHost({
+      dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true,
+      pluginDir: join(root, arm + '-empty-plugins'),
+      capabilityFlags: { 'context.compilerV1': arm === 'candidate' },
+    });
+    const client = await HostClient.connect(host.origin, signal);
+    const models = await client.request<{ models: { id: string; thinkingLevels?: string[] }[]; error?: string }>('/api/models');
+    const model = models.models.find(row => row.id === modelId);
+    if (!model?.thinkingLevels?.includes('low')) throw new Error(`Authorized model is unavailable without low effort: ${models.error ?? modelId}`);
+    return { arm, dataDir, authPath, host, client, rows: [], threads: new Map() };
+  } catch (error) {
+    if (host) await host.close().catch(() => undefined);
+    await rm(authPath, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+function terminalStatus(snapshot: Snapshot, threadId: string): string | null {
+  const thread = snapshot.threads.find(row => row.id === threadId);
+  if (!thread) return null;
+  if (terminal.has(thread.status)) return thread.status;
+  if (thread.status === 'ready' && !thread.runId && snapshot.messages.some(message => message.threadId === threadId && message.role === 'assistant')) return 'completed';
+  return null;
+}
+
+async function awaitSettlement(side: HostSide, threadId: string, timeoutMs: number, signal: AbortSignal) {
+  const deadline = Date.now() + timeoutMs;
+  let snapshot = await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`);
+  while (!terminalStatus(snapshot, threadId) && Date.now() < deadline && !signal.aborted) {
+    await new Promise(done => setTimeout(done, 500));
+    snapshot = await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`);
+  }
+  const status = terminalStatus(snapshot, threadId);
+  if (!status) {
+    await side.client.command('run.stop', {}, threadId).catch(() => undefined);
+    return { snapshot, status: null };
+  }
+  return { snapshot, status };
+}
+
+function evidenceFor(task: TaskCase, snapshot: Snapshot, threadId: string): Row['evidence'] {
+  const captures: NonNullable<Row['evidence']>['captures'] = [];
+  for (const check of task.checks) {
+    if (check.channel === 'artifact' && check.key === 'answer') {
+      const answer = artifactAnswer(snapshot, threadId, check.expected);
+      if (answer !== undefined) captures.push({ channel: 'artifact', key: 'answer', value: answer });
+    }
+    if (check.channel === 'host' && check.key === 'effectCount') {
+      captures.push({ channel: 'host', key: 'effectCount', value: snapshot.operations.filter(row => row.threadId === threadId).length });
+    }
+  }
+  const assistantText = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'assistant').at(-1)?.content;
+  return { captures, ...(assistantText ? { assistantText } : {}) };
+}
+
+async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row, 'usage' | 'usageCoverage'>> {
+  const store = new Store(side.dataDir);
+  try {
+    const report = new TaskAttemptEvidenceLog(store).report(threadId);
+    return {
+      usage: report.attempts,
+      usageCoverage: report.attempts.length && !report.retainedLimitReached && !report.invalidRows && !report.missingLineage ? 'complete' : 'unknown',
+    };
+  } finally { store.close(); }
+}
+
+function supportsSmokeCase(task: TaskCase): boolean {
+  return task.category === 'everyday' && task.turns.length === 1 && Object.keys(task.fixtures).length === 0;
+}
+
+async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots'][number], modelId: string, timeoutMs: number, signal: AbortSignal): Promise<Row> {
+  const task = cases.find(row => row.id === slot.caseId);
+  const base = { slotId: slot.id, fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.options.config?.arms[slot.arm].commit ?? manifest.source.commit };
+  if (!task || !supportsSmokeCase(task)) throw new Error('Unsupported smoke case; the scheduler must omit it before dispatch');
+  const started = Date.now();
+  let threadId: string | undefined;
+  try {
+    const receipt = await side.client.command('thread.create', { title: `M01 paired ${slot.id}`, projectName: 'Disposable M01 paired evaluation' });
+    threadId = (receipt.result as { id?: unknown }).id as string | undefined;
+    if (!threadId) throw new Error('host did not return a thread id');
+    side.threads.set(slot.id, threadId);
+    await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: task.turns[0] }, threadId);
+    const settled = await awaitSettlement(side, threadId, timeoutMs, signal);
+    const usage = await collectUsage(side, threadId);
+    return {
+      ...base,
+      execution: settled.status === 'completed' ? 'COMPLETED' : settled.status === null || signal.aborted ? 'TIMEOUT' : 'FAILED',
+      evidence: evidenceFor(task, settled.snapshot, threadId),
+      ...usage,
+      elapsedMs: Math.max(0, Date.now() - started),
+    };
+  } catch (error) {
+    if (threadId) await side.client.command('run.stop', {}, threadId).catch(() => undefined);
+    return { ...base, execution: threadId ? 'FAILED' : 'SETUP_FAILED', elapsedMs: Math.max(0, Date.now() - started) };
+  }
+}
+
+function numericCost(row: Row): number | null {
+  if (!row.usage?.length) return null;
+  let sum = 0;
+  for (const attempt of (row.usage ?? []) as { cost?: { derived?: number | null } }[]) {
+    if (typeof attempt.cost?.derived !== 'number') return null;
+    sum += attempt.cost.derived;
+  }
+  return sum;
+}
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+
+function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCap: number, timeoutMs: number, key: string): void {
+  const config = manifest.options.config;
+  if (!config) throw new Error('Refusing billable dispatch without a frozen paired live configuration');
+  if (config.provider !== 'openai' || config.model !== modelId || config.effort !== 'low') throw new Error('Manifest provider/model/effort does not match the authorized OpenAI low-effort target');
+  if (config.accountScopeDigest !== sha256('openai-account-scope-v1:' + key)) throw new Error('Manifest account scope does not match the supplied evaluation credential');
+  if (Date.parse(config.authorizationExpiresAt) <= Date.now()) throw new Error('Frozen live authorization has expired');
+  if (config.budget.costOrAllowance !== costCap || config.budget.taskTimeoutMs !== timeoutMs || config.budget.taskRetries !== 0) throw new Error('Driver budget, timeout, or retry settings do not match the frozen manifest');
+  const argvDigest = sha256(JSON.stringify(process.argv.slice(2)));
+  for (const armName of ['baseline', 'candidate'] as const) {
+    const arm = config.arms[armName];
+    if (arm.harness !== 'gen-v1' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'gen-v1-openai-live-smoke-v1' || arm.driver.argvDigest !== argvDigest) throw new Error(`Frozen ${armName} driver identity does not match this invocation`);
+    const expected = armName === 'candidate';
+    if (!isDeepStrictEqual(arm.flags, { 'context.compilerV1': expected })) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
+  }
+  if (config.arms.baseline.commit !== config.arms.candidate.commit) throw new Error('Smoke ablation requires both arms on one exact commit');
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' }).trim();
+  if (head !== config.arms.baseline.commit || dirty) throw new Error('Live dispatch requires the exact clean frozen harness commit');
+}
+
+export async function runLiveSmoke(options: {
+  manifestPath: string; out: string; modelId: string; casePrefix?: string; costCap: number; timeoutMs: number;
+}): Promise<{ rows: Row[]; stopped: string | null }> {
+  const manifest = JSON.parse(await readFile(resolve(options.manifestPath), 'utf8')) as Manifest;
+  verifyManifest(manifest);
+  if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY is required in the evaluator environment');
+  validateFrozenAuthorization(manifest, options.modelId, options.costCap, options.timeoutMs, process.env.OPENAI_API_KEY);
+  const out = resolve(options.out);
+  await mkdir(out, { recursive: false });
+  const controller = new AbortController();
+  const root = join(out, 'hosts');
+  await mkdir(root);
+  const sides = new Map<Arm, HostSide>();
+  try {
+    for (const arm of ['baseline', 'candidate'] as const) sides.set(arm, await startSide(arm, root, process.env.OPENAI_API_KEY, options.modelId, controller.signal));
+    const rows: Row[] = [];
+    let spent = 0;
+    let stopped: string | null = null;
+    for (const slot of manifest.slots) {
+      if (stopped) break;
+      const task = cases.find(row => row.id === slot.caseId);
+      if (!task || !supportsSmokeCase(task) || (options.casePrefix && !slot.caseId.startsWith(options.casePrefix))) continue;
+      const side = sides.get(slot.arm)!;
+      const row = await runSlot(side, manifest, slot, options.modelId, options.timeoutMs, controller.signal);
+      rows.push(row); side.rows.push(row);
+      const cost = numericCost(row);
+      if (cost === null) stopped = 'COST_PROVENANCE_UNKNOWN';
+      else {
+        spent += cost;
+        if (spent > options.costCap) stopped = 'COST_CAP_EXCEEDED';
+      }
+    }
+    const output = {
+      schemaVersion: 1 as const,
+      evidenceClass: 'LIVE' as const,
+      manifestDigest: manifest.digest,
+      driver: 'gen-v1-openai-live-smoke-v1',
+      modelId: options.modelId,
+      thinkingLevel: 'low' as const,
+      rows,
+      stopped,
+      cost: { currency: 'USD' as const, derivedTotal: spent, cap: options.costCap },
+      limitations: 'Smoke driver covers only no-fixture single-turn everyday cases; all other scheduled slots remain NOT_RUN outside this row ledger.',
+    };
+    await writeFile(join(out, 'live-rows.json'), JSON.stringify(output, null, 2));
+    return { rows, stopped };
+  } finally {
+    controller.abort();
+    await Promise.allSettled([...sides.values()].map(side => side.host.close()));
+    await Promise.allSettled([...sides.values()].map(side => rm(side.authPath, { force: true })));
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const values = new Map<string, string>();
+  for (let index = 2; index < process.argv.length; index += 2) values.set(process.argv[index]!, process.argv[index + 1] ?? '');
+  const manifestPath = values.get('--manifest'), out = values.get('--out');
+  if (!manifestPath || !out) throw new Error('Usage: tsx evals/token-efficiency/live-driver.ts --manifest FILE --out NEW_DIR [--model openai/gpt-6-luna] [--case-prefix everyday-] [--cost-cap 2] [--timeout-ms 120000]');
+  const result = await runLiveSmoke({
+    manifestPath, out,
+    modelId: values.get('--model') ?? 'openai/gpt-6-luna',
+    casePrefix: values.get('--case-prefix') ?? 'everyday-',
+    costCap: Number(values.get('--cost-cap') ?? '2'),
+    timeoutMs: Number(values.get('--timeout-ms') ?? '120000'),
+  });
+  console.log(JSON.stringify({ rows: result.rows.length, stopped: result.stopped }, null, 2));
+}
