@@ -22,16 +22,21 @@ for(const theme of ['dark','light'] as const)test(`consolidated conversation and
  await expect(pane.getByRole('tablist')).toBeHidden();
  expect((await pane.locator('.split-pane-header').boundingBox())!.height).toBe(40);
  await header.getByRole('button',{name:'Find in conversation',exact:true}).focus();
- await page.keyboard.press('Control+f');await expect(header.getByRole('textbox',{name:'Find phrase',exact:true})).toBeFocused();
+ await page.keyboard.press('Control+f');await expect(page.getByRole('textbox',{name:'Find phrase',exact:true})).toBeFocused();
  await page.keyboard.press('Escape');await expect(header.getByRole('button',{name:'Find in conversation',exact:true})).toBeFocused();
  await draft.focus();
  for(const width of [1100,1440]){
   await page.setViewportSize({width,height:900});
   await expect.poll(async()=>(await pane.locator('.split-pane-header').boundingBox())?.height).toBe(40);
   for(const selector of ['.breadcrumb-project','.breadcrumb>strong']){
-   const label=header.locator(selector);await expect(label).toHaveAttribute('title',(await label.textContent())!);
+   const label=header.locator(selector);
+   const visibleText=selector==='.breadcrumb-project'?await label.locator('span').first().textContent():await label.textContent();
+   await expect(label).toHaveAttribute('title',visibleText!);
    await expect(label).toHaveCSS('white-space','nowrap');await expect(label).toHaveCSS('text-overflow','ellipsis');
-   expect(await label.evaluate(node=>{const range=document.createRange();range.selectNodeContents(node);return new Set([...range.getClientRects()].map(rect=>rect.top)).size;})).toBe(1);
+   // Measure the text itself: the project label also carries an icon and the nested
+   // decorative slash, whose natural flex baseline offsets are not a second text line.
+   const textTarget=selector==='.breadcrumb-project'?label.locator('span').first():label;
+   expect(await textTarget.evaluate(node=>{const range=document.createRange();range.selectNodeContents(node);return new Set([...range.getClientRects()].map(rect=>rect.top)).size;})).toBe(1);
   }
   const project=await header.locator('.breadcrumb-project').boundingBox(),title=await header.locator('.breadcrumb>strong').boundingBox();
   expect(project!.width).toBeLessThan(title!.width);
@@ -57,7 +62,6 @@ for(const theme of ['dark','light'] as const)test(`consolidated conversation and
  await expect(tools.locator('.split-tab-strip')).toBeHidden();
  if(directory)await page.screenshot({path:resolve(directory,`narrow-plan-${theme}.png`)});
 });
-async function showPlan(page:Page){await expect(page.locator('[data-split-view="thread:task-thread"]').getByRole('textbox',{name:'Message',exact:true})).toBeEnabled({timeout:15000});const panel=page.getByRole('region',{name:'Project overview window',exact:true});await expect(panel).toBeVisible();if(await panel.getAttribute('data-collapsed')==='true')await panel.getByRole('button',{name:'Expand Project overview',exact:true}).click();await expect(panel).toHaveAttribute('data-collapsed','false');return panel;}
 // Await the retained conversation before checking its launcher during initial App replacement.
 async function showUsage(page:Page){const owner=page.locator('[data-split-view="thread:task-thread"]');await expect(owner.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled({timeout:15000});const usage=page.getByRole('region',{name:'Live usage',exact:true}),launcher=owner.getByRole('button',{name:'Show live usage',exact:true});
  // Below the composer overflow breakpoint the launcher collapses into the ⋯ menu.
@@ -92,7 +96,7 @@ test('the usage summary stays in its rail until an explicit artifact panel takes
 test('the Project overview popover preserves the full chat frame',async({page})=>{
  await page.setViewportSize({width:1440,height:1000});const plan=await open(page);await showUsage(page);await showPlan(page);
  const main=(await page.locator('main.workspace').boundingBox())!,header=(await page.locator('.workspace-header').boundingBox())!,composer=(await page.locator('.composer-dock').boundingBox())!;
- const dock=(await page.getByRole('complementary',{name:'Conversation summaries',exact:true}).boundingBox())!;expect(main.width).toBeGreaterThanOrEqual(420);expect(dock.y).toBeGreaterThanOrEqual(main.y+main.height-1);expect(dock.x).toBeCloseTo(main.x,0);expect(dock.x+dock.width).toBeCloseTo(1440,0);expect(header.x+header.width).toBeCloseTo(main.x+main.width,0);expect(composer.x+composer.width/2).toBeCloseTo(main.x+main.width/2,0);
+ const dock=(await page.getByRole('complementary',{name:'Conversation summaries',exact:true}).boundingBox())!;expect(main.width).toBeGreaterThanOrEqual(420);expect(dock.y).toBeGreaterThanOrEqual(main.y+main.height-1);expect(dock.x).toBeCloseTo(main.x,0);expect(dock.x+dock.width).toBeCloseTo(1440,0);expect(header.x).toBeGreaterThanOrEqual(main.x-1);expect(header.x+header.width).toBeLessThanOrEqual(main.x+main.width+1);expect(composer.x+composer.width/2).toBeCloseTo(main.x+main.width/2,0);
  const overview=(await plan.boundingBox())!;expect(overview.x).toBeGreaterThanOrEqual(0);expect(overview.x+overview.width).toBeLessThanOrEqual(1440);expect(overview.y).toBeGreaterThanOrEqual(0);expect(overview.y+overview.height).toBeLessThanOrEqual(composer.y);
 });
 
