@@ -464,7 +464,7 @@ jobs:
     needs: [proof, browser-paths]
     runs-on: windows-2022
     if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (needs['browser-paths'].result != 'success' || needs['browser-paths'].outputs.skip != 'true'))) }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         shell: pwsh
