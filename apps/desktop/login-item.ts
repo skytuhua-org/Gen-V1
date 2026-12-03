@@ -7,7 +7,7 @@ export interface LoginItemHost {
  isPackaged:boolean;
  platform:string;
  execPath:string;
- getLoginItemSettings(options:{path:string;args:string[]}):{openAtLogin?:boolean;launchItems?:{name:string;enabled?:boolean}[]};
+ getLoginItemSettings(options:{path:string;args:string[]}):{openAtLogin?:boolean;launchItems?:{name:string;path?:string;args?:string[];enabled?:boolean}[]};
  setLoginItemSettings(settings:{openAtLogin:boolean;path:string;args:string[];name:string;enabled:boolean}):void;
  openExternal(url:string):Promise<unknown>;
 }
@@ -19,8 +19,9 @@ export function createLoginItem(host:LoginItemHost,options:{available:boolean;re
   const startHidden=options.readHidden();
   if(!available)return {available:false,openAtLogin:false,enabledByWindows:true,startHidden};
   const settings=host.getLoginItemSettings({path:host.execPath,args:[LOGIN_ITEM_ARG]});
-  const item=settings.launchItems?.find(entry=>entry.name===LOGIN_ITEM_NAME);
-  return {available:true,openAtLogin:settings.openAtLogin===true,enabledByWindows:item?.enabled??true,startHidden};
+  const executable=(value:string)=>value.replace(/\//g,'\\').toLowerCase();
+  const item=settings.launchItems?.find(entry=>entry.name===LOGIN_ITEM_NAME&&typeof entry.path==='string'&&executable(entry.path)===executable(host.execPath)&&Array.isArray(entry.args)&&entry.args.length===1&&entry.args[0]===LOGIN_ITEM_ARG);
+  return {available:true,openAtLogin:item!==undefined,enabledByWindows:item?.enabled??true,startHidden};
  }
  return {
   read,

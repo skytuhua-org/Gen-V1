@@ -20,19 +20,25 @@ it('reports unavailable without touching the host when the build cannot register
 
 it('re-enables a login item Windows disabled and reports enabledByWindows=false until then',()=>{
  let open=false;
- const {stub,calls}=host({getLoginItemSettings:()=>({openAtLogin:open,launchItems:[{name:LOGIN_ITEM_NAME,enabled:open}]}),setLoginItemSettings:s=>{calls.set=s as Record<string,unknown>;open=s.openAtLogin;}});
+ const {stub,calls}=host({getLoginItemSettings:()=>({openAtLogin:open,launchItems:open?[{name:LOGIN_ITEM_NAME,path:stub.execPath,args:[LOGIN_ITEM_ARG],enabled:true}]:[{name:LOGIN_ITEM_NAME,path:stub.execPath,args:[LOGIN_ITEM_ARG],enabled:false}]}),setLoginItemSettings:s=>{calls.set=s as Record<string,unknown>;open=s.openAtLogin;}});
  const item=createLoginItem(stub,{available:true,readHidden:()=>false,writeHidden:vi.fn()});
- expect(item.read()).toMatchObject({available:true,openAtLogin:false,enabledByWindows:false});
+ expect(item.read()).toMatchObject({available:true,openAtLogin:true,enabledByWindows:false});
  item.set({openAtLogin:true,startHidden:false});
  expect(calls.set).toEqual({openAtLogin:true,path:stub.execPath,args:[LOGIN_ITEM_ARG],name:LOGIN_ITEM_NAME,enabled:true});
 });
 
 it('persists startHidden through the callback and re-reads the OS state',()=>{
  const writes:boolean[]=[];let open=false;
- const {stub}=host({getLoginItemSettings:()=>({openAtLogin:open,launchItems:[{name:LOGIN_ITEM_NAME,enabled:true}]}),setLoginItemSettings:s=>{open=s.openAtLogin;}});
+ const {stub}=host({getLoginItemSettings:()=>({openAtLogin:open,launchItems:open?[{name:LOGIN_ITEM_NAME,path:stub.execPath,args:[LOGIN_ITEM_ARG],enabled:true}]:[]}),setLoginItemSettings:s=>{open=s.openAtLogin;}});
  const item=createLoginItem(stub,{available:true,readHidden:()=>false,writeHidden:value=>writes.push(value)});
  expect(item.set({openAtLogin:true,startHidden:true})).toEqual({available:true,openAtLogin:true,enabledByWindows:true,startHidden:false});
  expect(writes).toEqual([true]);
+});
+
+it('ignores Electron default entries when reading the named startup registration',()=>{
+ const {stub}=host({getLoginItemSettings:()=>({openAtLogin:true,launchItems:[{name:'com.gen.electron',path:stub.execPath,args:[LOGIN_ITEM_ARG],enabled:true}]})});
+ const item=createLoginItem(stub,{available:true,readHidden:()=>false,writeHidden:vi.fn()});
+ expect(item.read()).toMatchObject({openAtLogin:false,enabledByWindows:true});
 });
 
 it('throws when Windows refuses the login-item change',()=>{
