@@ -33,7 +33,7 @@ import {
 } from '../../packages/contracts/paired-device.ts';
 import { capabilityEnabled } from '../../packages/core/capability-flags.ts';
 import { sha256Hex } from '../../packages/core/hash.ts';
-import type { Store } from '../../packages/storage/store.ts';
+import { writeStoreEvent, type Store } from '../../packages/storage/store.ts';
 import type { ReadSyncHost } from '../../packages/core/read-sync.ts';
 
 /** M17 device pairing host (S02/D01/D02). The host owns pairing records and
@@ -53,9 +53,6 @@ export class DevicePairingHost {
   constructor(private readonly store: Store, private readonly deps: RateDeps = {}) {}
   private now(): number { return (this.deps.now ?? Date.now)(); }
   private inputAvailable(): boolean { return capabilityEnabled('remote.submitInputV1') && this.deps.submitInputAvailable?.() === true; }
-  private write<T>(type: string, apply: () => T): T {
-    return this.store.inTransaction ? apply() : this.store.internal(type, null, apply) as T;
-  }
 
   private requests(): PairingRequestV1[] { return this.store.all<PairingRequestV1>('pairingRequest'); }
   private grants(): DeviceGrantV1[] { return this.store.all<DeviceGrantV1>('deviceGrant'); }
@@ -109,7 +106,7 @@ export class DevicePairingHost {
       claimedAt: null,
       consumedAt: null,
     });
-    const issued = this.write('device.pairing.issued', () => {
+    const issued = writeStoreEvent(this.store,'device.pairing.issued', () => {
       this.store.put('pairingRequest', request.pairingId, null, request);
       return { pairingId: request.pairingId, expiresAt: request.expiresAt };
     });
@@ -131,10 +128,10 @@ export class DevicePairingHost {
     const expired = Date.parse(request.expiresAt) <= this.now();
     if (expired || request.state !== 'ISSUED') {
       this.fail(clientBinding);
-      if (expired && request.state === 'ISSUED') this.write('device.pairing.expired', () => this.store.put('pairingRequest', request.pairingId, null, { ...request, state: 'EXPIRED' as const }));
+      if (expired && request.state === 'ISSUED') writeStoreEvent(this.store,'device.pairing.expired', () => this.store.put('pairingRequest', request.pairingId, null, { ...request, state: 'EXPIRED' as const }));
       throw new HarnessError(expired ? PAIRING_EXPIRED : PAIRING_CONSUMED, expired ? 'The pairing code expired.' : 'The pairing code was already used.');
     }
-    return this.write('device.pairing.claimed', () => {
+    return writeStoreEvent(this.store,'device.pairing.claimed', () => {
       const claimed: PairingRequestV1 = { ...request, state: 'PENDING_APPROVAL', deviceIdentity, requestedScopes: scopes, requestedProjects: projects, claimedAt: iso(this.now()) };
       this.store.put('pairingRequest', request.pairingId, null, claimed);
       return claimed;
@@ -160,7 +157,7 @@ export class DevicePairingHost {
     if (!request || request.state !== 'PENDING_APPROVAL' || !request.deviceIdentity) { this.fail(binding); throw new HarnessError(PAIRING_DENIED, 'No device is waiting for approval on this request.'); }
     if (Date.parse(request.expiresAt) <= this.now()) {
       this.fail(binding);
-      this.write('device.pairing.expired', () => this.store.put('pairingRequest', pairingId, null, { ...request, state: 'EXPIRED' as const }));
+      writeStoreEvent(this.store,'device.pairing.expired', () => this.store.put('pairingRequest', pairingId, null, { ...request, state: 'EXPIRED' as const }));
       throw new HarnessError(PAIRING_EXPIRED, 'The pairing code expired.');
     }
     if (!sameSet(approval.scopes, request.requestedScopes) || !sameSet(approval.projects, request.requestedProjects)) {
@@ -186,7 +183,7 @@ export class DevicePairingHost {
       deviceTokenDigest: sha256Hex(token),
       lastSeenAt: null,
     });
-    const outcome = this.write('device.pairing.approved', () => {
+    const outcome = writeStoreEvent(this.store,'device.pairing.approved', () => {
       const live = this.store.get<PairingRequestV1>('pairingRequest', pairingId);
       if (!live || live.state !== 'PENDING_APPROVAL') throw new HarnessError(PAIRING_CONSUMED, 'The pairing code was already used.');
       this.store.put('pairingRequest', pairingId, null, { ...live, state: 'CONSUMED' as const, consumedAt: iso(this.now()) });
@@ -199,7 +196,7 @@ export class DevicePairingHost {
   denyChallenge(pairingId: string): PairingRequestV1 {
     const request = this.store.get<PairingRequestV1>('pairingRequest', pairingId);
     if (!request || request.state !== 'PENDING_APPROVAL') throw new HarnessError(PAIRING_DENIED, 'No device is waiting for approval on this request.');
-    return this.write('device.pairing.denied', () => {
+    return writeStoreEvent(this.store,'device.pairing.denied', () => {
       const denied: PairingRequestV1 = { ...request, state: 'DENIED', consumedAt: iso(this.now()) };
       this.store.put('pairingRequest', pairingId, null, denied);
       return denied;
@@ -213,7 +210,7 @@ export class DevicePairingHost {
     const grant = this.store.get<DeviceGrantV1>('deviceGrant', grantId);
     if (!grant) throw new HarnessError('NOT_FOUND', 'Unknown device grant.');
     if (grant.revokedAt) return grant;
-    return this.write('device.grant.revoked', () => {
+    return writeStoreEvent(this.store,'device.grant.revoked', () => {
       const live = this.store.get<DeviceGrantV1>('deviceGrant', grantId)!;
       const revoked: DeviceGrantV1 = { ...live, revokedAt: iso(this.now()), grantGeneration: live.grantGeneration + 1 };
       this.store.put('deviceGrant', grantId, null, revoked);
@@ -245,7 +242,7 @@ export class DevicePairingHost {
     if (found.revokedAt) throw new HarnessError('DEVICE_GRANT_REVOKED', 'This device grant was revoked.');
     if (found.expiresAt && Date.parse(found.expiresAt) <= this.now()) throw new HarnessError('CAPABILITY_DENIED', 'This device grant expired.');
     if (!found.lastSeenAt || Date.parse(found.lastSeenAt) < this.now() - 60_000) {
-      const seen = this.write('device.grant.seen', () => {
+      const seen = writeStoreEvent(this.store,'device.grant.seen', () => {
         const live = this.store.get<DeviceGrantV1>('deviceGrant', found!.grantId);
         if (!live || live.revokedAt) return live!;
         const updated = { ...live, lastSeenAt: iso(this.now()) };

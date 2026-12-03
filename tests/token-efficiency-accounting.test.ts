@@ -18,7 +18,7 @@ const raw = { input: 100, output: 20, cacheRead: 45, cacheWrite: 0, reasoning: 5
 const sample = {
   attemptId: 'attempt-one', phase: 'foreground', attemptScope: 'physical_attempt',
   dispatch: 'dispatched', outcome: 'completed', source: 'provider_response',
-  format: 'openai-responses', raw, measurementRef: 'synthetic-provider-response-v1',
+  format: 'openai-responses', raw, pricing: { amount: 0.001, currency: 'USD', version: 'synthetic-pricing-v1' }, measurementRef: 'synthetic-provider-response-v1',
 } as const;
 
 function native() {
@@ -211,6 +211,7 @@ it.each(['stop', 'failure'] as const)('lets only the opted-in service persist ow
     const stopped = new TaskAttemptEvidenceLog(store).report(current.threadId);
     expect(stopped.attempts).toHaveLength(3);
     expect(stopped.attempts.at(-1)).toMatchObject({ outcome: reason === 'stop' ? 'cancelled' : 'failed', dispatch: 'dispatch_uncertain' });
+    expect(stopped.attempts.some(attempt => attempt.cost.derived === 0.001 && attempt.cost.pricingVersion === 'synthetic-pricing-v1')).toBe(true);
     expect(stopped.totals).toMatchObject({ dispatched: 2, unknownAttemptCoverage: 1, logicalTokens: { completeTotal: null } });
 
   } finally {

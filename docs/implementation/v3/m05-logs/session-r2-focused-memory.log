@@ -1,0 +1,10 @@
+$ corepack pnpm exec vitest run tests/project-memory-v3.test.ts tests/memory-forget-v3.test.ts tests/project-memory-maintenance-host.test.ts tests/project-memory-service-v3.test.ts tests/project-memory-http-v3.test.ts tests/memory-native-checkpoint-v3.test.ts tests/memory-consolidation-v3.test.ts tests/memory-retrieval-v3.test.ts --maxWorkers=1
+
+ RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m05
+
+
+ Test Files  8 passed (8)
+      Tests  190 passed (190)
+   Start at  20:13:55
+   Duration  20.63s (tests 75%, import 20%, transform 5%)
+

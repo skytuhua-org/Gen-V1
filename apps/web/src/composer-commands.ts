@@ -20,7 +20,7 @@ export function replaceCommandToken(text: string, token: CommandToken) {
 }
 export type CommandMode = 'plan' | 'build';
 export interface BuiltinCommand {id: 'model' | 'plan' | 'default'; description: string}
-export const builtinCommands: BuiltinCommand[] = [{id: 'model', description: 'Choose a model'}, {id: 'plan', description: 'Switch to Plan'}, {id: 'default', description: 'Switch to Build'}];
+const builtinCommands: BuiltinCommand[] = [{id: 'model', description: 'Choose a model'}, {id: 'plan', description: 'Switch to Plan'}, {id: 'default', description: 'Switch to Build'}];
 /** The already-active mode's command is a no-op: /plan maps to 'plan', /default to Build. */
 export function builtinOptions(query: string, mode?: CommandMode): BuiltinCommand[] {
   const activeModeId = mode === 'plan' ? 'plan' : mode === 'build' ? 'default' : null;
@@ -34,7 +34,7 @@ export const skillBindingsSchema = z.array(skillBindingSchema).max(8).refine(ite
 export type SkillBinding = z.infer<typeof skillBindingSchema>;
 
 /** Conservative pixel allowances matching the popover's non-option rows in composer-commands.css. */
-export const commandPaletteMetrics = {cap: 352, minimum: 110, row: 42, hint: 26, status: 29, sourceRow: 17, sourcesCap: 76, sourcesBase: 6, more: 30, padding: 16} as const;
+const commandPaletteMetrics = {cap: 352, minimum: 110, row: 42, hint: 26, status: 29, sourceRow: 17, sourcesCap: 76, sourcesBase: 6, more: 30, padding: 16} as const;
 export interface CommandPaletteLayout {options: number; loading: boolean; error: boolean; skillStatus: boolean; unavailableSources: number; nextCursor: boolean}
 /** Option rows plus exactly the footer/status blocks the JSX renders for the same state. */
 export function commandPaletteHeight(layout: CommandPaletteLayout) {

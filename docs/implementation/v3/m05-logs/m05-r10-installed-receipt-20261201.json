@@ -1,0 +1,100 @@
+{
+  "status": "PASS",
+  "createdAt": "2026-12-01T13:38:18.531Z",
+  "installerSha256": "bedbfdea421ea9afb5ec618ed09ff622f577ade6bd2ddd1534a9f8e281c775d5",
+  "cleanup": "uninstalled-owned-installation",
+  "r10InstalledSteps": [
+    {
+      "iteration": 1,
+      "step": "r10-installed-denied-csrf",
+      "status": 403,
+      "mutation": false,
+      "itemId": "046822e0-2ae3-4f5f-984b-d54d3dffacba"
+    },
+    {
+      "iteration": 1,
+      "step": "r10-installed-ime-cancel-edit",
+      "utf8Bytes": 36,
+      "compositionKeys": [
+        "ArrowRight",
+        "Enter",
+        "Escape"
+      ],
+      "mutation": false,
+      "itemId": "742be525-fcf6-4a40-9844-1f8da513de11"
+    },
+    {
+      "iteration": 1,
+      "step": "r10-installed-cancel-forget",
+      "mutation": false,
+      "tombstoneCount": 0,
+      "itemId": "742be525-fcf6-4a40-9844-1f8da513de11"
+    }
+  ],
+  "postExitStorage": {
+    "iteration": 2,
+    "step": "post-exit-storage",
+    "installedHostMode": "enabled",
+    "samePhysicalProfile": true,
+    "available": false,
+    "enabled": true,
+    "accountCount": 0,
+    "activeRunCount": 0,
+    "usageOwners": 1,
+    "recordCounts": {
+      "outbox": 1,
+      "modelRequest": 0,
+      "projectMemoryAuxiliaryUsage": 6,
+      "projectMemoryRequestUsage": 1,
+      "projectMemoryExtraction": 1,
+      "projectMemoryDerived": 2
+    },
+    "auxiliaryUsage": {
+      "scope": {
+        "projectId": "installed-memory-project",
+        "projectIdentity": "cb31e5533a970a889f6b5b7c42547f72befcf3e54c1eca811da3e2be7075030c",
+        "threadId": "installed-memory-thread",
+        "accountId": null,
+        "bindingDigest": "38ae475d7c01229a224b588bc5e842b34e92a559cd6de7f1127a2b6b40d7c130"
+      },
+      "extraction": {
+        "modelCalls": 1,
+        "inputTokens": 1146,
+        "outputTokens": 473,
+        "cost": 0,
+        "pending": 0
+      },
+      "consolidation": {
+        "modelCalls": 0,
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cost": 0,
+        "pending": 0
+      },
+      "retrieval": {
+        "requests": 1,
+        "injectedBytes": 1158,
+        "latencyMs": 12.386300000005576
+      }
+    },
+    "liveMemory": {
+      "providerId": "local-openai",
+      "extractionRecords": 2,
+      "retrievalRequests": [
+        {
+          "requestId": "request:a1f0160e-de5d-4e51-b155-ff1c1974513c",
+          "latencyMs": 12.386300000005576,
+          "injectedBytes": 1158
+        }
+      ],
+      "checkpoints": [
+        {
+          "id": "memory-checkpoint:acfb2bd8-3c1b-45f4-bc67-8d260b8e6dca",
+          "digest": "41dd5ee24f0d314ba94deaba9c8beb9a5006fbe16e06bef2de017731e5790376"
+        }
+      ]
+    },
+    "providerNetworkCalls": null
+  },
+  "scope": "actual installed Windows package rebuilt from cfcd13112; CLI provenance binding not supplied in this local validation"
+}

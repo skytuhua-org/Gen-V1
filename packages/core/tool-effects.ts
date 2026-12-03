@@ -17,8 +17,7 @@ import type { EffectAuthenticator } from "./host-effect-authenticator.ts";
 import { EffectAdmissionPolicy } from "./effect-admission-policy.ts";
 
 const now = () => new Date().toISOString();
-export const APPROVAL_TTL_MS = 15 * 60_000;
-export const toolDefinitionCommitment = (definition: RegistryEntry): string => digest(definition);
+const APPROVAL_TTL_MS = 15 * 60_000;
 
 const CONTROL_KEYS = new Set(["commandId", "invocationId"]);
 const SECRET_KEY = /secret|token|password|credential|api[_-]?key|authorization|cookie/i;
@@ -103,8 +102,8 @@ export function createToolEffectFlags(overrides?: Partial<Record<ToolEffectFlag,
 
 export class ToolEffectLedger {
   private readonly admissionPolicy: EffectAdmissionPolicy;
-  constructor(private readonly store: Store, private readonly authority: ToolAuthority, private readonly flags = createToolEffectFlags(), private readonly authenticator?: EffectAuthenticator) {
-    this.admissionPolicy = new EffectAdmissionPolicy(store, flags);
+  constructor(private readonly store: Store, private readonly authority: ToolAuthority, private readonly flags = createToolEffectFlags(), private readonly authenticator?: EffectAuthenticator, admissionPolicyScope = 'global') {
+    this.admissionPolicy = new EffectAdmissionPolicy(store, flags, admissionPolicyScope);
   }
   admissionsDisabled(): boolean { return this.admissionPolicy.disabled; }
   assertAdmissionsEnabled(): void { this.admissionPolicy.assertEnabled(); }

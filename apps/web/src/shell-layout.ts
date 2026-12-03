@@ -3,10 +3,10 @@ import { storageKeys, readJson, writeJson } from './local-store';
 import { throttleLatest } from './coalesced-updates';
 import type { WorkspaceTab } from './workspace-context';
 
-export interface ShellLayout { sidebarCollapsed: boolean; sidebarWidth: number; rightPanelOpen: boolean; rightPanelWidth: number; rightPanelMaximized: boolean; activeTab: WorkspaceTab; openTabs: WorkspaceTab[]; pinnedTabs: WorkspaceTab[]; activeArtifactId: string | null; folded: Record<string, boolean> }
-const defaults: ShellLayout = { sidebarCollapsed: false, sidebarWidth: 218, rightPanelOpen: false, rightPanelWidth: 500, rightPanelMaximized: false, activeTab: 'artifact', openTabs: ['artifact'], pinnedTabs: ['artifact'], activeArtifactId: null, folded: {} };
-export const WORKSPACE_TABS: WorkspaceTab[] = ['artifact', 'plan', 'files', 'diff', 'notes', 'output', 'usage', 'terminal', 'pull-request', 'linked-pull-requests'];
-export function orderWorkspaceTabs(openTabs: WorkspaceTab[], pinnedTabs: WorkspaceTab[]): WorkspaceTab[] {
+export interface ShellLayout { sidebarCollapsed: boolean; sidebarWidth: number; rightPanelOpen: boolean; rightPanelWidth: number; activeTab: WorkspaceTab; openTabs: WorkspaceTab[]; pinnedTabs: WorkspaceTab[]; activeArtifactId: string | null; folded: Record<string, boolean> }
+const defaults: ShellLayout = { sidebarCollapsed: false, sidebarWidth: 218, rightPanelOpen: false, rightPanelWidth: 500, activeTab: 'artifact', openTabs: ['artifact'], pinnedTabs: ['artifact'], activeArtifactId: null, folded: {} };
+const WORKSPACE_TABS: WorkspaceTab[] = ['artifact', 'plan', 'files', 'diff', 'notes', 'output', 'usage', 'terminal', 'pull-request', 'linked-pull-requests'];
+function orderWorkspaceTabs(openTabs: WorkspaceTab[], pinnedTabs: WorkspaceTab[]): WorkspaceTab[] {
   const open = [...new Set(openTabs.filter(tab => WORKSPACE_TABS.includes(tab)))];
   const pinned = [...new Set(pinnedTabs.filter(tab => open.includes(tab)))];
   return [...pinned, ...open.filter(tab => !pinned.includes(tab))];
@@ -30,7 +30,7 @@ export function readShellLayout(): ShellLayout {
     const pinnedTabs = [...new Set(storedPinned.filter(tab => openTabs.includes(tab)))];
     return { ...defaults, sidebarCollapsed: value.sidebarCollapsed === true, sidebarWidth: typeof value.sidebarWidth === 'number' && Number.isFinite(value.sidebarWidth) ? Math.max(196, Math.min(380, value.sidebarWidth)) : defaults.sidebarWidth,
       rightPanelOpen: value.rightPanelOpen === true, rightPanelWidth: typeof value.rightPanelWidth === 'number' && Number.isFinite(value.rightPanelWidth) ? Math.max(280, Math.min(720, value.rightPanelWidth)) : defaults.rightPanelWidth,
-      rightPanelMaximized: value.rightPanelMaximized === true, activeTab, openTabs: orderWorkspaceTabs(openTabs, pinnedTabs), pinnedTabs, activeArtifactId: typeof value.activeArtifactId === 'string' ? value.activeArtifactId : null,
+      activeTab, openTabs: orderWorkspaceTabs(openTabs, pinnedTabs), pinnedTabs, activeArtifactId: typeof value.activeArtifactId === 'string' ? value.activeArtifactId : null,
       folded: value.folded && typeof value.folded === 'object' ? Object.fromEntries(Object.entries(value.folded).filter(([key, state]) => key.length < 220 && typeof state === 'boolean')) : {} };
   } catch { return defaults; }
 }
@@ -45,6 +45,9 @@ export function useShellLayout() {
   useEffect(() => { writer.queue(layout); /* Panel layout remains usable without local storage. */ }, [layout,writer]);
   useEffect(() => () => writer.flush(), [writer]);
   return [layout, setLayout] as const;
+}
+export function editableShortcutTarget(target: EventTarget | null) {
+  return target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"], .xterm-host') !== null;
 }
 export function matchesShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>, shortcut: string) {
   const binding = shortcut.toLowerCase().trim();
@@ -74,5 +77,6 @@ export function focusSidebarSearch(fallback: HTMLInputElement | null = null) {
   const target = (fallback && visibleSidebarSearch(fallback) ? fallback : null)
     ?? Array.from(document.querySelectorAll<HTMLInputElement>(sidebarSearchSelector)).find(visibleSidebarSearch);
   target?.focus({ preventScroll: true });
+  target?.select();
   return target;
 }

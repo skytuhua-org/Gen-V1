@@ -58,7 +58,7 @@ export interface ToolProgramResult {
  * fixed point: usage is measured bytes, never an approximation. Failure
  * envelopes also obey the cap; full references and the original error stay
  * inspectable in the authenticated program view. */
-export function boundProgramResult<T extends ToolProgramResult>(result: T, maxOutputBytes: number, totalSourceRefs: number): T {
+function boundProgramResult<T extends ToolProgramResult>(result: T, maxOutputBytes: number, totalSourceRefs: number): T {
   const measure = () => {
     for (let pass = 0; pass < 8; pass++) {
       const bytes = Buffer.byteLength(JSON.stringify(result));
