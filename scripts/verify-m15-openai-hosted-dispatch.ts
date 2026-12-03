@@ -1,7 +1,7 @@
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
-import {realpath, writeFile} from 'node:fs/promises';
+import {readFile, realpath, writeFile} from 'node:fs/promises';
 import {isAbsolute, join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {packageContentManifest, verifyInstalledDesktop, type InstalledVerifierBuildBinding} from './verify-installed-desktop.ts';
@@ -105,7 +105,10 @@ export async function runM15OpenAIHostedDispatchVerification(input: {setup: stri
       flags: {uiSourceWorkbenchV1ProductionDefault: false, activatedOnlyForDisposableInstalledProfile: true, reviewerApproval: false},
       limitations: ['The product target remains https://api.openai.com and upstream inference is real hosted OpenAI, but TLS is terminated for measurement by a verification-owned local forwarder using a temporary hosts-file mapping and disposable local CA. This measures exact provider request bytes and real hosted responses; it is not an untouched direct network path.', 'The forwarder holds only the first inference response stream so AFTER_CURRENT input can be queued while that run is genuinely active, and closes response streams after terminal OpenAI events to prevent idle keep-alive verification hangs. Forwarded request/response event content is not altered.'],
     };
-    await writeFile(join(result.directory, 'm15-openai-hosted-dispatch-evidence.json'), JSON.stringify(evidence, null, 2));
+    const serializedEvidence = JSON.stringify(evidence, null, 2);
+    const oauth = (JSON.parse(await readFile(auth, 'utf8')) as {openai?: {access?: unknown; refresh?: unknown}}).openai;
+    for (const value of [oauth?.access, oauth?.refresh]) if (typeof value === 'string' && value.length > 12 && serializedEvidence.includes(value)) throw Error('Hosted OpenAI evidence contains credential material; publication is refused.');
+    await writeFile(join(result.directory, 'm15-openai-hosted-dispatch-evidence.json'), serializedEvidence);
     return {evidence, verification: result};
   } finally {
     await fixture.close();
