@@ -1,16 +1,16 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, Socket } from 'node:net';
 import { request as httpsRequest, type RequestOptions } from 'node:https';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { Store } from '../packages/storage/store.ts';
 import { Service } from '../packages/core/service.ts';
 import type { RuntimeAdapter, StartRun, Thread } from '../packages/contracts/index.ts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
+import { createM17RemoteFixture, registerM17RemoteCleanup } from './fixtures/m17-remote.ts';
 import { ReadSyncHost } from '../packages/core/read-sync.ts';
-import { DevicePairingHost, buildRemoteReadSyncServer } from '../apps/server/device-pairing.ts';
+import { buildRemoteReadSyncServer } from '../apps/server/device-pairing.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import { syncPageV1Schema } from '../packages/contracts/paired-device.ts';
 
@@ -23,11 +23,7 @@ import { syncPageV1Schema } from '../packages/contracts/paired-device.ts';
  * proves owned-test transport only; deployment and remote-input holds stand. */
 
 const cleanup: (() => Promise<void> | void)[] = [];
-afterEach(async () => {
-  for (const fn of cleanup.splice(0).reverse()) await fn();
-  __setCapabilityFlagForTests('remote.readSyncV1', undefined);
-  __setCapabilityFlagForTests('remote.submitInputV1', undefined);
-});
+registerM17RemoteCleanup(cleanup, false);
 
 const ISO = new Date(1_700_000_000_000).toISOString();
 const openssl = (...args: string[]) => execFileSync('openssl', args, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -81,25 +77,7 @@ function remote(port: number, caPath: string, path: string, options: { method?: 
 }
 
 function fixture(options: { submitInputAvailable?: () => boolean } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'm17-transport-'));
-  const store = new Store(join(root, 'data'));
-  const now = { value: 1_700_000_000_000 };
-  const pairing = new DevicePairingHost(store, { now: () => now.value, ...(options.submitInputAvailable ? { submitInputAvailable: options.submitInputAvailable } : {}) });
-  const sync = new ReadSyncHost(store, { now: () => now.value });
-  cleanup.push(() => { try { store.close(); } catch { /* closed */ } rmSync(root, { recursive: true, force: true }); });
-  store.internal('fixture.projects', null, () => {
-    store.put('workspaceProject', 'p1', null, { id: 'p1', name: 'Project One', authority: { kind: 'local' } });
-    store.put('workspaceProject', 'p2', null, { id: 'p2', name: 'Project Two', authority: { kind: 'local' } });
-  });
-  for (const [id, projectId] of [['t1', 'p1'], ['t2', 'p1'], ['t3', 'p2'], ['t4', null]] as const) {
-    store.internal('fixture.thread', id, () => store.put('thread', id, id, {
-      id, title: `Task ${id}`, status: 'open', epoch: 1,
-      projectId, projectName: projectId === 'p1' ? 'Project One' : projectId === 'p2' ? 'Project Two' : null,
-      kind: 'main', updatedAt: ISO,
-    }));
-  }
-  __setCapabilityFlagForTests('remote.readSyncV1', true);
-  return { store, pairing, sync };
+  return createM17RemoteFixture({ cleanup, prefix: 'm17-transport-', seedThreads: true, submitInputAvailable: options.submitInputAvailable });
 }
 
 it('M17-S01 owned-test TLS transport: identity enforcement, auth gate, bounded read, revocation and teardown', async () => {
