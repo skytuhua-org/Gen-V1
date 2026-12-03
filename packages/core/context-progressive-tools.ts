@@ -14,8 +14,13 @@ export const CONTEXT_DESCRIBE_TOOL = {
   parameters: z.toJSONSchema(contextDescribeArgs) as Record<string, unknown>,
 };
 const deferredReads = new Set(['repository_map', 'repository_status', 'repository_log', 'database_inspect', 'pdf_inspect']);
+// Preparation and custom widgets have large schemas and narrow uses. Their
+// ordinary operation approval, general UI, and recovery tools stay direct.
+const candidateDeferred = new Set(['database_prepare', 'pdf_prepare', 'ui_create_widget']);
 const blockedHostNames = new Set(['bash', 'powershell', 'read', 'write', 'edit', 'find', 'grep', 'ls', 'codemode', 'tool_search']);
-export const hermesContextExposure = (name: string, widgetsEnabled: boolean): ContextToolExposure =>
-  blockedHostNames.has(name) || name === 'ui_create_widget' && !widgetsEnabled ? 'HIDDEN' : deferredReads.has(name) ? 'DEFERRED' : 'DIRECT';
+export function hermesContextExposure(name: string, widgetsEnabled: boolean, candidate = false): ContextToolExposure {
+  if (blockedHostNames.has(name) || (name === 'ui_create_widget' && !widgetsEnabled)) return 'HIDDEN';
+  return deferredReads.has(name) || (candidate && candidateDeferred.has(name)) ? 'DEFERRED' : 'DIRECT';
+}
 
 export const isBoundedContextRead = (name: string) => deferredReads.has(name) || name === 'context_result_read';
