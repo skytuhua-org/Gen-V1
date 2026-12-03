@@ -168,6 +168,11 @@ async function awaitSettlement(side: HostSide, threadId: string, timeoutMs: numb
   const status = terminalStatus(snapshot, threadId);
   if (!status) {
     await side.client.command('run.stop', {}, threadId).catch(() => undefined);
+    const cleanupDeadline = Date.now() + 10_000;
+    while (!terminalStatus(snapshot, threadId) && Date.now() < cleanupDeadline) {
+      await new Promise(done => setTimeout(done, 250));
+      snapshot = await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`).catch(() => snapshot);
+    }
     return { snapshot, status: null };
   }
   return { snapshot, status };
