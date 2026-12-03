@@ -649,6 +649,7 @@
         "admits eight distinct source references and denies a ninth before sending",
         "qualifies raw and framed selected-source UTF-8 byte boundaries separately",
         "keeps a bounded head and tail preview and returns exact authorized bytes",
+        "allows exactly 1048576 authorized range bytes and rejects 1048577 bytes",
         "accepts a 32768-character Unicode project instruction at exactly 65536 UTF-8 bytes and rejects 65537 bytes",
         "releases a context-read admission after successful physical settlement",
         "holds a cancelled context-read admission until physical work settles",
@@ -678,7 +679,7 @@
   },
   "outcome": "PARTIAL_WITH_EXPLICIT_HOLDS",
   "evidenceArtifactDigests": {
-    "docs/implementation/v3/M04-M06-evidence-supplement-20261203.json": "600ec2dd208bead635b5818e380a97c852e45bcf9cbe037678c7341a5124bcc2",
+    "docs/implementation/v3/M04-M06-evidence-supplement-20261203.json": "66701f7d6861ac028d9b21649b533dd7bffae493a9a7155e63a46227a32e3381",
     "docs/implementation/v3/M04-verification.json": "87159ed6468e9871b3343c953ab94a56b6b6116f438a7054c59234b2d14ea5ec",
     "docs/implementation/v3/M05-verification.json": "28c499a049e3390db0d95b85ae5f69a3e77575fbdefb1fd8d69e6fd6e4b82eae",
     "docs/implementation/v3/M06-recovery-20261203.json": "1f6d076768eaf703c74dd5ab4137324ff3cad124e35256ec1bf32e103b152a2f"

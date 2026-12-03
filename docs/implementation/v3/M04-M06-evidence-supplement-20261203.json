@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "bundleId": "M04-M06",
   "kind": "evidence-supplement",
-  "generatedAt": "2026-12-03T22:58:27Z",
+  "generatedAt": "2026-12-03T23:42:31Z",
   "base": {
     "repository": "skytuhua-org/Gen-V1",
     "purpose": "Exact merged evidence supplement for issue #1028 Q03/Q04/Q09/Q23, installed-memory reconciliation, and runner reconciliation. Historical M04/M05/M06 evidence bundles remain immutable and are not rewritten.",
@@ -38,7 +38,7 @@
     {
       "lane": "local focused exact-source unit validation before final inventory update",
       "results": [
-        "tests/context-result-host.test.ts, tests/context-results-v3.test.ts, tests/runtime-request-helpers.test.ts, tests/source-workbench-host-v3.test.ts and tests/context-compiler-v3.test.ts: 5/5 files passed, 157 passed, 1 existing platform skip",
+        "tests/context-result-host.test.ts, tests/context-results-v3.test.ts, tests/runtime-request-helpers.test.ts, tests/source-workbench-host-v3.test.ts and tests/context-compiler-v3.test.ts: 5/5 files passed, 158 passed, 1 existing platform skip",
         "tests/m04-m06-qualification-inventory.test.ts: 6/6 passed after strict inventory owner reconciliation",
         "focused Q09-only #3383 head local browser validation: workbench-app 29/29 passed"
       ]
@@ -48,7 +48,7 @@
       "results": [
         "#3376 exact head ad01ed9b8947a18948cc1e661a25bd5560234ba8: Linux tests, Windows checks, selected shard 1/1, CodeQL, path-guard and UI-evidence checks PASS; Browser tests skipped because the diff selected no browser lane; merge-group run 47104128155 PASS",
         "#3377 exact head 23f7f872bf688e9c5bf50e843b755a4b850dd25c: Linux tests, Windows checks, selected shard 1/1, CodeQL, path-guard and UI-evidence checks PASS; Browser tests skipped because the diff selected no browser lane; merge-group run 47104136730 PASS",
-        "#3383 exact head 4db5b79b89a242abf17312ecbc9f71cc4f747585: 15 passed, 0 failed, 0 pending, 7 skipped before enqueue, including Browser tests, Windows checks, Linux tests, selected shards 1/4-4/4, CodeQL, path guards and UI evidence",
+        "#3383 exact head 1c2c197755b2b97c77b404a208b45d950438f125: 15 passed, 0 failed, 0 pending, 7 skipped before enqueue, including Browser tests, Windows checks, Linux tests, selected shards 1/4-4/4, CodeQL, path guards and UI evidence",
         "#3382 exact head b10adf57f1122cec81822bc55c0de6e4abd51ef4 passed Linux, Windows, selected shards, Browser, CodeQL, path-guard and UI-evidence checks; merge-group Browser and Installed desktop checks PASS"
       ]
     }
