@@ -338,6 +338,10 @@ test('Add surface distinguishes open tabs from the Usage dialog action', async (
  const menu=page.getByRole('menu');
  await expect(menu.getByRole('menuitemcheckbox')).toHaveCount(9);
  await expect(menu.getByRole('menuitem',{name:'Usage (dialog)',exact:true})).toHaveAttribute('title','Opens the Usage dialog');
+ const device=menu.getByRole('menuitem',{name:'Device',exact:true});
+ await expect(device).toHaveAttribute('aria-disabled','true');
+ await expect(device).toHaveAttribute('title','Phone and device automation is not connected.');
+ await expect(device).toContainText('Phone and device automation is not connected.');
  const terminal=menu.getByRole('menuitemcheckbox',{name:'Terminal',exact:true});
  await expect(terminal).toHaveAttribute('aria-checked','false');
  await terminal.click();
@@ -349,11 +353,12 @@ test('Add surface distinguishes open tabs from the Usage dialog action', async (
  await expect(panel.getByRole('button',{name:'Close Terminal tab',exact:true})).toHaveAttribute('title','Close Terminal tab');
  await panel.getByRole('tab',{name:'Artifact',exact:true}).click();
  await panel.getByRole('button',{name:'Add surface',exact:true}).click();
- const addTerminal=menu.locator('[role="menuitemcheckbox"][title="Already open. Switches to its tab"]').filter({hasText:'Terminal'});
- await expect(addTerminal).toHaveAttribute('aria-checked','true');
- await expect(addTerminal).toHaveAttribute('title','Already open. Switches to its tab');
- await addTerminal.focus();
- await addTerminal.press('Enter');
+ await expect(menu.locator('[role="menuitemcheckbox"][title="Already open. Switches to its tab"]')).toHaveCount(0);
+ const openTerminal=menu.locator('[role="menuitemcheckbox"][title="Switch to this view"]').filter({hasText:'Terminal'});
+ await expect(openTerminal).toHaveAttribute('aria-checked','false');
+ await expect(menu.locator('[role="menuitemcheckbox"]').filter({hasText:'Terminal'})).toHaveCount(1);
+ await openTerminal.focus();
+ await openTerminal.press('Enter');
  const tab=panel.getByRole('tab',{name:'Terminal',exact:true});
  await expect(tab).toHaveCount(1);
  await expect(tab).toHaveAttribute('aria-selected','true');
@@ -402,6 +407,8 @@ test('workspace view overflow exposes scroll controls, wheel conversion and enum
  const names=await menu.getByRole('menuitemcheckbox').allTextContents();
  expect(names.slice(0,9)).toEqual(['Artifact','Terminal','Plan','Diff','Files','Pull request','Linked pull requests','Memory','Executor output']);
  await expect(menu.locator('[role="menuitemcheckbox"][title="Current view"]')).toHaveCount(1);
+ await expect(menu.getByRole('menuitem',{name:'All surfaces open',exact:true})).toHaveAttribute('aria-disabled','true');
+ expect(names.filter(name=>name==='Files')).toHaveLength(1);
  await menu.locator('[role="menuitemcheckbox"][title="Switch to this view"]').filter({hasText:'Files'}).click();
  await expect(panel.getByRole('tab',{name:'Files',exact:true})).toHaveAttribute('aria-selected','true');
 });
