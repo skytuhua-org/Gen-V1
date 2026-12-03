@@ -6,7 +6,7 @@ import type { RunContext, RuntimeEvent, StartRun } from "../packages/contracts/i
 import { encodeInput, extractInputIds } from "../packages/runtime-pi/input-envelope.ts";
 import { openTaskSession, taskPaths, validateSessionPath } from "../packages/runtime-pi/session.ts";
 import { EventNormalizer } from "../packages/runtime-pi/events.ts";
-import { ToolBridge, routeToolCall } from "../packages/runtime-pi/ipc.ts";
+import { ToolBridge, parseWorkerHostMessage, routeToolCall } from "../packages/runtime-pi/ipc.ts";
 import { createHostTools, createHostResourceLoader } from "../packages/runtime-pi/tool-definitions.ts";
 import { dispatchInput } from "../packages/runtime-pi/delivery.ts";
 import { createPiRuntime } from "../packages/runtime-pi/index.ts";
@@ -70,6 +70,28 @@ it("removes the exit listener when worker cancellation cannot be confirmed", asy
 
 const ctx: RunContext = { threadId: "task-a", runId: "run-a", epoch: 3 };
 const input: StartRun = { ...ctx, prompt: "Please inspect the granted file.", modelId: "openai/gpt-5.4", sessionPath: null, inputId: "input-001", resources: [] };
+
+describe("worker host IPC narrowing", () => {
+  const event: RuntimeEvent = { ...ctx, type: "session", sessionPath: "session.jsonl" };
+  const checkpoint = { apiVersion: 2 as const, requestId: "checkpoint-1", adapterId: "pi" as const, ctx, sessionPath: "session.jsonl", modelId: "openai/model", accountId: null, reason: "manual" as const };
+  it("accepts the six valid worker message kinds", () => {
+    expect(parseWorkerHostMessage({ type: "response", requestId: "response-1", value: null })).toEqual({ type: "response", requestId: "response-1", value: null });
+    expect(parseWorkerHostMessage({ type: "ready", ctx, tools: ["resource_read"] })).toEqual({ type: "ready", ctx, tools: ["resource_read"] });
+    expect(parseWorkerHostMessage({ type: "event", ctx, event })).toEqual({ type: "event", ctx, event });
+    expect(parseWorkerHostMessage({ type: "usage.attempt", ctx, attemptUsage: { inputTokens: 1 } })).toEqual({ type: "usage.attempt", ctx, attemptUsage: { inputTokens: 1 } });
+    expect(parseWorkerHostMessage({ type: "memory.checkpoint", request: checkpoint })).toEqual({ type: "memory.checkpoint", request: checkpoint });
+    expect(parseWorkerHostMessage({ type: "tool.call", requestId: "tool-1", ctx, toolCallId: "call-1", name: "resource_read", args: {} })).toMatchObject({ type: "tool.call", requestId: "tool-1" });
+  });
+  it("rejects malformed process-boundary shapes", () => {
+    expect(parseWorkerHostMessage(null)).toBeNull();
+    expect(parseWorkerHostMessage({ type: "response", requestId: 1 })).toBeNull();
+    expect(parseWorkerHostMessage({ type: "ready", ctx, tools: ["resource_read", 1] })).toBeNull();
+    expect(parseWorkerHostMessage({ type: "event", ctx, event: { ...event, epoch: 1.5 } })).toBeNull();
+    expect(parseWorkerHostMessage({ type: "memory.checkpoint", request: { ...checkpoint, reason: "forged" } })).toBeNull();
+    expect(parseWorkerHostMessage({ type: "tool.call", requestId: "tool-1", ctx, toolCallId: "call-1", name: "resource_read", args: [] })).toBeNull();
+  });
+});
+
 const temporary: string[] = [];
 async function temp() { const dir = await mkdtemp(join(tmpdir(), "harness-pi-test-")); temporary.push(dir); return dir; }
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(temporary.splice(0).map(dir => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }))); });
