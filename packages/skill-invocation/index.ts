@@ -9,7 +9,6 @@ import type {Store} from '../storage/store.ts';
 import type {SkillSummary} from '../contracts/skills.ts';
 import {materialize, packagePath, verifyCaptured, SKILL_INVOCATION_LIMITS, type CapturedSkill, type HarnessVersionReader} from './materialize.ts';
 
-export {SKILL_INVOCATION_LIMITS} from './materialize.ts';
 const hash = Sha256Hex;
 const capturedFileSchema = z.strictObject({path: z.string().min(1).max(240), bytes: z.number().int().min(0).max(SKILL_INVOCATION_LIMITS.fileBytes), digest: hash, data: z.string().max(4 * Math.ceil(SKILL_INVOCATION_LIMITS.fileBytes / 3))});
 const recordSchema = z.strictObject({
