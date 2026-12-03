@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PackageScreeningV1 } from '../packages/contracts/execution-profile.ts';
 import {
   screenPackage, screeningGate, type AdvisoryDatabase, type PackageIdentity,
   type ScreeningRecordCache,
 } from '../packages/core/package-screening.ts';
-import { installPluginPackage, readPluginIndex } from '../packages/plugins/installation.ts';
+import { installPluginPackage, readPluginIndex, verifyPluginPackage } from '../packages/plugins/installation.ts';
 
 const identity: PackageIdentity = { name: 'example-plugin', version: '1.0.0', digest: 'a'.repeat(64) };
 const checkedAt = '2026-11-17T00:00:00.000Z';
@@ -32,6 +32,28 @@ function cache(initial?: PackageScreeningV1): ScreeningRecordCache {
   return { get: () => current, put: (_key, next) => { current = next; } };
 }
 
+async function writePackageFixture(source: string, version: string) {
+  await mkdir(source);
+  await mkdir(join(source, 'frontend'));
+  await mkdir(join(source, 'host'));
+  const files = {
+    'plugin.json': JSON.stringify({
+      id: identity.name, name: 'Screening fixture', version,
+      apiVersion: 1, compatibleGenVersions: '>=0.6.3 <0.7.0',
+      frontendEntry: 'frontend/index.html', hostEntry: 'host/main.mjs',
+    }),
+    'frontend/index.html': '<p>Screening fixture</p>',
+    'host/main.mjs': 'export default { activate() { throw Error("must not execute"); } };',
+  };
+  const sha = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
+  const inventory = JSON.stringify({ version: 1, files: Object.entries(files).map(([path, bytes]) => ({
+    path, bytes: Buffer.byteLength(bytes), sha256: sha(bytes),
+  })) });
+  for (const [path, bytes] of Object.entries(files)) await writeFile(join(source, path), bytes);
+  await writeFile(join(source, 'plugin-files.json'), inventory);
+  return sha(inventory);
+}
+
 describe('M03 cached package screening authority', () => {
   it('fails closed on inconsistent persisted screening status and decision pairs', () => {
     const cases: Array<Pick<PackageScreeningV1, 'status' | 'decision'>> = [
@@ -43,6 +65,25 @@ describe('M03 cached package screening authority', () => {
     for (const invalid of cases) {
       expect(screeningGate(record(invalid))).toBe('BLOCK');
     }
+  });
+
+  it('sends only the exact declared package identity to the advisory provider', async () => {
+    const received: unknown[] = [];
+    const advisory: AdvisoryDatabase = {
+      database: 'current-db',
+      query: async value => {
+        received.push(value);
+        return { status: 'NO_MATCH', asOf: checkedAt };
+      },
+    };
+    const withPrivateFields = {
+      ...identity,
+      privateSource: 'must-not-leak',
+      nested: { secret: 'must-not-leak' },
+    };
+    await screenPackage(withPrivateFields, advisory, { now });
+    expect(received).toEqual([identity]);
+    expect(Object.keys(received[0] as object).sort()).toEqual(['digest', 'name', 'version']);
   });
 
   it('does not reuse an earlier operator exception without a current exception', async () => {
@@ -72,6 +113,48 @@ describe('M03 cached package screening authority', () => {
     expect(next.record.status).toBe('KNOWN_BAD');
     expect(screeningGate(next.record)).toBe('BLOCK');
     expect(next.exception).toBeUndefined();
+  });
+
+  for (const [label, lateResult] of [
+    ['older clean', { status: 'NO_MATCH', asOf: '2026-11-17T00:00:00.000Z' }],
+    ['same-snapshot clean', { status: 'NO_MATCH', asOf: '2026-11-17T00:00:00.500Z' }],
+    ['unavailable', { status: 'UNAVAILABLE' }],
+    ['older match', { status: 'MATCH', asOf: '2026-11-17T00:00:00.000Z' }],
+  ] as const) {
+    it(`retains a concurrently published denial when a ${label} reply settles later`, async () => {
+      const stored = cache();
+      let resolveLate!: (result: Awaited<ReturnType<AdvisoryDatabase['query']>>) => void;
+      const deferred = new Promise<Awaited<ReturnType<AdvisoryDatabase['query']>>>(resolve => { resolveLate = resolve; });
+      const pending = screenPackage(identity, { database: 'current-db', query: () => deferred }, {
+        cache: stored, now, exception,
+      });
+      const denial = await screenPackage(identity, {
+        database: 'current-db',
+        query: async () => ({ status: 'MATCH', asOf: '2026-11-17T00:00:00.500Z', advisoryIds: ['TEST-NEW'] }),
+      }, { cache: stored, now });
+      resolveLate(lateResult);
+      const settled = await pending;
+      expect(settled.record).toMatchObject({ screeningId: denial.record.screeningId, status: 'KNOWN_BAD', decision: 'DENY' });
+      expect(screeningGate(settled.record)).toBe('BLOCK');
+      expect(settled.exception).toBeUndefined();
+      expect(stored.get('unused')).toEqual(denial.record);
+    });
+  }
+
+  it('allows a strictly newer fresh clean reply to supersede a concurrent denial without granting trust', async () => {
+    const stored = cache();
+    let resolveLate!: (result: Awaited<ReturnType<AdvisoryDatabase['query']>>) => void;
+    const deferred = new Promise<Awaited<ReturnType<AdvisoryDatabase['query']>>>(resolve => { resolveLate = resolve; });
+    const pending = screenPackage(identity, { database: 'current-db', query: () => deferred }, { cache: stored, now });
+    await screenPackage(identity, {
+      database: 'current-db',
+      query: async () => ({ status: 'MATCH', asOf: '2026-11-17T00:00:00.500Z' }),
+    }, { cache: stored, now });
+    resolveLate({ status: 'NO_MATCH', asOf: '2026-11-17T00:00:00.750Z' });
+    const settled = await pending;
+    expect(settled.record).toMatchObject({ status: 'NO_KNOWN_MATCH', decision: 'ALLOW' });
+    expect(screeningGate(settled.record)).toBe('NEUTRAL');
+    expect(stored.get('unused')).toEqual(settled.record);
   });
 
   it('cannot reuse a clean lookup from a different advisory database', async () => {
@@ -430,25 +513,7 @@ describe('M03 cached package screening authority', () => {
     const directory = await mkdtemp(join(tmpdir(), 'screening-install-'));
     const source = join(directory, 'source'), destination = join(directory, 'installed');
     try {
-      await mkdir(source);
-      await mkdir(join(source, 'frontend'));
-      await mkdir(join(source, 'host'));
-      const files = {
-        'plugin.json': JSON.stringify({
-          id: identity.name, name: 'Screening fixture', version: identity.version,
-          apiVersion: 1, compatibleGenVersions: '>=0.6.3 <0.7.0',
-          frontendEntry: 'frontend/index.html', hostEntry: 'host/main.mjs',
-        }),
-        'frontend/index.html': '<p>Screening fixture</p>',
-        'host/main.mjs': 'export default { activate() { throw Error("must not execute"); } };',
-      };
-      const sha = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
-      const inventory = JSON.stringify({ version: 1, files: Object.entries(files).map(([path, bytes]) => ({
-        path, bytes: Buffer.byteLength(bytes), sha256: sha(bytes),
-      })) });
-      for (const [path, bytes] of Object.entries(files)) await writeFile(join(source, path), bytes);
-      await writeFile(join(source, 'plugin-files.json'), inventory);
-      const pkg = { ...identity, digest: sha(inventory) }, stored = cache();
+      const pkg = { ...identity, digest: await writePackageFixture(source, identity.version) }, stored = cache();
       await screenPackage(pkg, unavailable, { cache: stored, exception });
 
       await expect(installPluginPackage(source, destination, pkg.digest, '0.6.3', {
@@ -465,4 +530,36 @@ describe('M03 cached package screening authority', () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it('refuses a verified package without an advisory provider and preserves an existing installation', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'screening-provider-'));
+    try {
+      const priorSource = join(directory, 'prior'), source = join(directory, 'candidate');
+      const destination = join(directory, 'installed');
+      const priorDigest = await writePackageFixture(priorSource, identity.version);
+      const digest = await writePackageFixture(source, '1.1.0');
+      const flag = 'HARNESS_FLAG_SECURITY_EXECUTION_PROFILES_V1';
+      vi.stubEnv(flag, '0');
+      const prior = await installPluginPackage(priorSource, destination, priorDigest, '0.6.3');
+      const indexPath = join(destination, 'active.json');
+      const entries = (await readdir(destination, { recursive: true })).sort();
+      const indexBytes = await readFile(indexPath);
+
+      vi.stubEnv(flag, '1');
+      await expect(installPluginPackage(source, destination, digest, '0.6.3'))
+        .rejects.toThrow('Package screening is required but no advisory database is configured.');
+      expect((await readdir(destination, { recursive: true })).sort()).toEqual(entries);
+      expect(await readFile(indexPath)).toEqual(indexBytes);
+      await expect(verifyPluginPackage(prior.directory, priorDigest)).resolves.toMatchObject({
+        manifest: { id: identity.name, version: identity.version },
+      });
+      expect(await readPluginIndex(destination)).toEqual([{
+        id: identity.name, version: identity.version, digest: priorDigest,
+      }]);
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
 });

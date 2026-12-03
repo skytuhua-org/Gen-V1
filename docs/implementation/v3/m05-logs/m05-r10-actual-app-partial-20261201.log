@@ -1,0 +1,11 @@
+
+Running 6 tests using 1 worker
+
+  ok 1 tests\e2e\project-memory-host.spec.ts:184:1 › R10-M05 empty review tabs, composition guard and composer draft use the actual App surface (27.9s)
+  ok 2 tests\e2e\project-memory-host.spec.ts:283:1 › R10-M05 loading refresh keeps controls honest and invalidates the earlier read (27.1s)
+  ok 3 tests\e2e\project-memory-host.spec.ts:366:1 › R10-M05 closing during a held source detail cannot publish the late response (27.8s)
+  ok 4 tests\e2e\project-memory-host.spec.ts:419:1 › R10-M05 IME editor input and same-owner draft survive review navigation (29.5s)
+  ok 5 tests\e2e\project-memory-host.spec.ts:522:1 › R10-M05 offline retry preserves a same-owner unsent correction through the real host boundary (30.3s)
+  ok 6 tests\e2e\project-memory-host.spec.ts:600:1 › R10-M05 cancel controls do not mutate memory or discard the composer draft (37.6s)
+
+  6 passed (3.1m)

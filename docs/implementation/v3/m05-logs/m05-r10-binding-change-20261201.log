@@ -1,0 +1,6 @@
+
+Running 1 test using 1 worker
+
+  ok 1 tests\e2e\project-memory-host.spec.ts:2675:1 › R10-M05 a host-owned binding change during a held refresh cannot admit a stale mutation (34.1s)
+
+  1 passed (45.4s)

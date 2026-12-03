@@ -1,10 +1,17 @@
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,vi} from 'vitest';
 import {mkdtemp,mkdir,writeFile,readFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
 import {launchDesktopSignIn,desktopSignInArguments,parseDesktopSignInTarget,quoteWindowsArgument} from '../apps/desktop/auth-launcher.ts';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
+import {EventEmitter} from 'node:events';
+import {PassThrough} from 'node:stream';
+
+vi.mock('node:child_process',async importOriginal=>{
+ const original=await importOriginal<typeof import('node:child_process')>();
+ return {...original,spawn:vi.fn(original.spawn)};
+});
 
 describe('packaged subscription sign-in',()=>{
  it('validates both IPC account fields and preserves legacy provider calls',()=>{
@@ -22,12 +29,28 @@ describe('packaged subscription sign-in',()=>{
  it('uses only the fixed bundled login entry and a file URL loader',()=>{
   const root=resolve('a folder with spaces');
   const args=desktopSignInArguments(root,resolve('data folder'));
-  expect(args).toEqual(['--import',pathToFileURL(join(root,'node_modules/tsx/dist/loader.mjs')).href,join(root,'packages/runtime-login/index.ts'),'--data-dir',resolve('data folder'),'--provider','openai']);
+  expect(args).toEqual(['--import',pathToFileURL(join(root,'node_modules/tsx/dist/loader.mjs')).href,'--import',pathToFileURL(join(root,'packages/core/trusted-module-resolution-preload.ts')).href,join(root,'packages/runtime-login/index.ts'),'--data-dir',resolve('data folder'),'--provider','openai']);
   expect(args.join(' ')).not.toContain('pnpm');
  });
  it('quotes Windows argument data without turning it into script text',()=>{
   expect(quoteWindowsArgument('C:\\folder with spaces\\')).toBe('"C:\\folder with spaces\\\\"');
   expect(quoteWindowsArgument('a"b')).toBe('"a\\"b"');
+ });
+ it('waits for a successful native sign-in receipt buffered after process exit',async()=>{
+  const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough()});
+  vi.mocked(spawn).mockReturnValueOnce(child as unknown as ReturnType<typeof spawn>);
+  const platform=Object.getOwnPropertyDescriptor(process,'platform')!;
+  let starting:ReturnType<typeof launchDesktopSignIn>;
+  try{
+   Object.defineProperty(process,'platform',{...platform,value:'win32'});
+   starting=launchDesktopSignIn({nodePath:resolve('node.exe'),hostRoot:resolve('.'),dataDir:resolve('data')});
+  }finally{Object.defineProperty(process,'platform',platform);}
+  child.stdout.write('{"type":"started","pid":123}\n');
+  const handle=await starting;
+  child.emit('exit',0,null);
+  child.stdout.end('{"type":"complete","exitCode":0}\n');
+  child.emit('close',0,null);
+  await expect(handle.completion).resolves.toBeUndefined();
  });
  it.runIf(process.platform==='win32')('rejects arbitrary executables before opening a console',async()=>{
   await expect(launchDesktopSignIn({nodePath:resolve('cmd.exe'),hostRoot:resolve('.'),dataDir:resolve('data')})).rejects.toThrow(/bundled Node/);
@@ -39,7 +62,7 @@ describe('packaged subscription sign-in',()=>{
  it.runIf(process.platform==='win32')('opens a real interactive console with the bundled-style Node path',async()=>{
   const root=await mkdtemp(join(tmpdir(),'harness desktop auth '));
   await mkdir(join(root,'packages/runtime-login'),{recursive:true});await mkdir(join(root,'node_modules/tsx/dist'),{recursive:true});
-  await writeFile(join(root,'node_modules/tsx/dist/loader.mjs'),'export {};');
+  await writeFile(join(root,'node_modules/tsx/dist/loader.mjs'),'export {};');await mkdir(join(root,'packages/core'),{recursive:true});await writeFile(join(root,'packages/core/trusted-module-resolution-preload.ts'),'export {};');
   await writeFile(join(root,'packages/runtime-login/index.ts'),`import {writeFileSync} from 'node:fs';writeFileSync(${JSON.stringify(join(root,'tty.json'))},JSON.stringify({stdin:process.stdin.isTTY,stdout:process.stdout.isTTY,args:process.argv.slice(2)}));console.log('CONSOLE_ONLY_SENTINEL');setTimeout(()=>{},100);`);
   const handle=await launchDesktopSignIn({nodePath:process.execPath,hostRoot:root,dataDir:join(root,'data')});
   await handle.completion;
@@ -47,26 +70,26 @@ describe('packaged subscription sign-in',()=>{
   expect(tty.stdin).toBe(true);expect(tty.stdout).toBe(true);expect(tty.args).toEqual(['--data-dir',join(root,'data'),'--provider','openai']);
  },20000);
  it.runIf(process.platform==='win32')('cancels its owned interactive process and reports cancellation without forwarding console output',async()=>{
-  const root=await mkdtemp(join(tmpdir(),'harness desktop auth cancel '));await mkdir(join(root,'packages/runtime-login'),{recursive:true});await mkdir(join(root,'node_modules/tsx/dist'),{recursive:true});await writeFile(join(root,'node_modules/tsx/dist/loader.mjs'),'export {};');
+  const root=await mkdtemp(join(tmpdir(),'harness desktop auth cancel '));await mkdir(join(root,'packages/runtime-login'),{recursive:true});await mkdir(join(root,'node_modules/tsx/dist'),{recursive:true});await writeFile(join(root,'node_modules/tsx/dist/loader.mjs'),'export {};');await mkdir(join(root,'packages/core'),{recursive:true});await writeFile(join(root,'packages/core/trusted-module-resolution-preload.ts'),'export {};');
   await writeFile(join(root,'packages/runtime-login/index.ts'),`import {writeFileSync} from 'node:fs';writeFileSync(${JSON.stringify(join(root,'pid.json'))},JSON.stringify({pid:process.pid}));console.log('CONSOLE_ONLY_SENTINEL');setInterval(()=>{},1000);`);
   const handle=await launchDesktopSignIn({nodePath:process.execPath,hostRoot:root,dataDir:join(root,'data')});
   let pid=0;try{for(let attempt=0;attempt<50;attempt++){try{pid=JSON.parse(await readFile(join(root,'pid.json'),'utf8')).pid;break;}catch{await new Promise(accept=>setTimeout(accept,20));}}expect(pid).toBeGreaterThan(0);await handle.cancel();await expect(handle.completion).rejects.toThrow('cancelled');expect(()=>process.kill(pid,0)).toThrow();}finally{await handle.cancel();}
  },20000);
  it.runIf(process.platform==='win32')('cancels a native sign-in descendant as well as its console helper',async()=>{
-  const root=await mkdtemp(join(tmpdir(),'harness auth descendants '));await mkdir(join(root,'packages/runtime-login'),{recursive:true});await mkdir(join(root,'node_modules/tsx/dist'),{recursive:true});await writeFile(join(root,'node_modules/tsx/dist/loader.mjs'),'export {};');
-  await writeFile(join(root,'packages/runtime-login/index.ts'),`import {spawn} from 'node:child_process';import {writeFileSync} from 'node:fs';const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{windowsHide:true,stdio:'ignore'});writeFileSync(${JSON.stringify(join(root,'pid.json'))},JSON.stringify({pid:child.pid}));setInterval(()=>{},1000);`);
+  const root=await mkdtemp(join(tmpdir(),'harness auth descendants '));await mkdir(join(root,'packages/runtime-login'),{recursive:true});await mkdir(join(root,'node_modules/tsx/dist'),{recursive:true});await writeFile(join(root,'node_modules/tsx/dist/loader.mjs'),'export {};');await mkdir(join(root,'packages/core'),{recursive:true});await writeFile(join(root,'packages/core/trusted-module-resolution-preload.ts'),'export {};');
+  await writeFile(join(root,'packages/runtime-login/index.ts'),`import {spawn} from 'node:child_process';import {writeFileSync} from 'node:fs';const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{windowsHide:true,stdio:'ignore'});writeFileSync('pid.json',JSON.stringify({pid:child.pid}));setInterval(()=>{},1000);`);
   const handle=await launchDesktopSignIn({nodePath:process.execPath,hostRoot:root,dataDir:join(root,'data')});let pid=0;
   try{for(let attempt=0;attempt<100;attempt++){try{pid=JSON.parse(await readFile(join(root,'pid.json'),'utf8')).pid;break;}catch{await new Promise(done=>setTimeout(done,20));}}expect(pid).toBeGreaterThan(0);await handle.cancel();await expect(handle.completion).rejects.toThrow('cancelled');expect(()=>process.kill(pid,0)).toThrow();}
   finally{await handle.cancel();if(pid){try{process.kill(pid,0);execFileSync('taskkill.exe',['/PID',String(pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});}catch{}}}
  },20000);
  it.runIf(process.platform==='win32')('cancels startup before metadata without leaving a late interactive process',async()=>{
-  const root=await mkdtemp(join(tmpdir(),'harness desktop auth early '));await mkdir(join(root,'packages/runtime-login'),{recursive:true});await mkdir(join(root,'node_modules/tsx/dist'),{recursive:true});await writeFile(join(root,'node_modules/tsx/dist/loader.mjs'),'export {};');
+  const root=await mkdtemp(join(tmpdir(),'harness desktop auth early '));await mkdir(join(root,'packages/runtime-login'),{recursive:true});await mkdir(join(root,'node_modules/tsx/dist'),{recursive:true});await writeFile(join(root,'node_modules/tsx/dist/loader.mjs'),'export {};');await mkdir(join(root,'packages/core'),{recursive:true});await writeFile(join(root,'packages/core/trusted-module-resolution-preload.ts'),'export {};');
   await writeFile(join(root,'packages/runtime-login/index.ts'),`import {writeFileSync} from 'node:fs';writeFileSync(${JSON.stringify(join(root,'pid.json'))},JSON.stringify({pid:process.pid}));setInterval(()=>{},1000);`);
   const control=new AbortController(),starting=launchDesktopSignIn({nodePath:process.execPath,hostRoot:root,dataDir:join(root,'data'),signal:control.signal});control.abort();await expect(starting).rejects.toThrow('cancelled');
   let pid=0;try{pid=JSON.parse(await readFile(join(root,'pid.json'),'utf8')).pid;}catch{}if(pid)expect(()=>process.kill(pid,0)).toThrow();
  },20000);
  it.runIf(process.platform==='win32')('preserves Unicode, spaces and literal shell characters in host and data paths',async()=>{
-  const root=await mkdtemp(join(tmpdir(),'harness 中文 $() '));await mkdir(join(root,'packages/runtime-login'),{recursive:true});await mkdir(join(root,'node_modules/tsx/dist'),{recursive:true});await writeFile(join(root,'node_modules/tsx/dist/loader.mjs'),'export {};');
+  const root=await mkdtemp(join(tmpdir(),'harness 中文 $() '));await mkdir(join(root,'packages/runtime-login'),{recursive:true});await mkdir(join(root,'node_modules/tsx/dist'),{recursive:true});await writeFile(join(root,'node_modules/tsx/dist/loader.mjs'),'export {};');await mkdir(join(root,'packages/core'),{recursive:true});await writeFile(join(root,'packages/core/trusted-module-resolution-preload.ts'),'export {};');
   await writeFile(join(root,'packages/runtime-login/index.ts'),`import {writeFileSync} from 'node:fs';writeFileSync(${JSON.stringify(join(root,'args.json'))},JSON.stringify({args:process.argv.slice(2),cwd:process.cwd(),tty:process.stdin.isTTY}));`);
   const dataDir=join(root,'资料 with spaces $()'),handle=await launchDesktopSignIn({nodePath:process.execPath,hostRoot:root,dataDir});try{await handle.completion;const value=JSON.parse(await readFile(join(root,'args.json'),'utf8'));expect(value.args).toEqual(['--data-dir',dataDir,'--provider','openai']);expect(value.cwd).toBe(root);expect(value.tty).toBe(true);}finally{await handle.cancel();}
  },20000);

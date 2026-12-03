@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { constants, lstat, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { HarnessError } from "../contracts/index.ts";
@@ -20,11 +20,53 @@ import {
   type RenameRecoveryResult,
   type TextEdit,
 } from "../contracts/code-intelligence.ts";
-import { readBoundFile, withPathGuard } from "./file-access.ts";
+import { readBoundFile, replaceOwnedFile } from "./file-access.ts";
 import { inside, canonical } from "./security.ts";
 import { hostFlagEnabled, type RegisteredHostFlag } from "./host-flags.ts";
 
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
+
+function renameJournalDir(journalRoot: string, planId: string): string {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(planId))
+    throw new HarnessError("INVALID_INPUT", "A rename plan ID must be a UUID v4.");
+  const renameRoot = resolve(journalRoot, "code-intelligence", "rename");
+  const journalDir = resolve(renameRoot, planId);
+  if (!journalDir.startsWith(renameRoot + sep))
+    throw new HarnessError("CAPABILITY_DENIED", "The rename journal path escapes its recovery root.");
+  return journalDir;
+}
+
+/** Write-temp-fsync-rename so a torn write never occupies the final path.
+ * Recovery journals must survive a crash at any durable boundary. */
+async function writeDurable(path: string, data: string | Buffer): Promise<void> {
+  const temporary = join(dirname(path), `.${randomUUID()}.tmp`);
+  const handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+  try {
+    await handle.writeFile(data);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  await rename(temporary, path).finally(() => unlink(temporary).catch(() => {}));
+  if (process.platform !== "win32") {
+    const directory = await open(dirname(path), constants.O_RDONLY).catch(() => null);
+    if (directory) { await directory.sync().catch(() => {}); await directory.close(); }
+  }
+}
+
+/** Replace one leaf through the platform's owned conditional primitive. The
+ * destination digest is verified by the guard at replacement time rather than
+ * only by a host-side read/check/write sequence. */
+async function replaceVerifiedFile(path: string, data: Buffer, expectedDigest: string, signal: AbortSignal): Promise<void> {
+  const temporary = join(dirname(path), `.gen-rename-${randomUUID()}.tmp`);
+  await writeDurable(temporary, data);
+  try {
+    const identity = await lstat(temporary, { bigint: true });
+    await replaceOwnedFile(temporary, path, { dev: identity.dev, ino: identity.ino }, sha(data), signal, expectedDigest);
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Explicit host-adapter protocol. Nothing here assumes a method on the Hermes
@@ -150,6 +192,19 @@ function splitLines(text: string): string[] {
   return segments;
 }
 const stripEol = (segment: string) => segment.replace(/\r\n|\r|\n$/, "");
+
+/** Extract the exact source text covered by an edit range. */
+export function extractTextEdit(content: string, range: CodeRange, encoding: RangeEncoding): string {
+  const lines = splitLines(content);
+  if (range.start.line >= lines.length || range.end.line >= lines.length)
+    throw new HarnessError("INVALID_INPUT", "The edit range exceeds the document.");
+  const startLine = lines[range.start.line]!, endLine = lines[range.end.line]!;
+  const start = toUtf16Offset(stripEol(startLine), range.start.character, encoding);
+  const end = toUtf16Offset(stripEol(endLine), range.end.character, encoding);
+  const startOffset = lines.slice(0, range.start.line).join("").length + startLine.slice(0, start).length;
+  const endOffset = lines.slice(0, range.end.line).join("").length + endLine.slice(0, end).length;
+  return content.slice(startOffset, endOffset);
+}
 
 /** Apply a text edit (positions in `encoding` units) to `content`. */
 export function applyTextEdit(content: string, range: CodeRange, newText: string, encoding: RangeEncoding): string {
@@ -342,6 +397,9 @@ export class StdioLspAdapter implements LanguageServerAdapter {
 
 interface PoolEntry {
   key: string;
+  /** Creation ordinal of this physical server; a baseline recorded by a
+   * previous instance under the same key is never comparable to it. */
+  seq: number;
   adapter: LanguageServerAdapter;
   documents: Map<string, LspDocument>;
   lastUsed: number;
@@ -350,7 +408,9 @@ interface PoolEntry {
 export class LanguageServerPool {
   private readonly entries = new Map<string, PoolEntry>();
   private readonly pending = new Map<string, Promise<PoolEntry>>();
+  private readonly retiring = new Set<Promise<void>>();
   private readonly reaper: ReturnType<typeof setInterval>;
+  private seqCounter = 0;
   constructor(
     private readonly factory: LanguageServerFactory,
     private readonly now: () => number = () => Date.now(),
@@ -364,6 +424,12 @@ export class LanguageServerPool {
     return sha([root, descriptor.language, descriptor.configDigest, profileDigest].join("\0"));
   }
 
+  /** The pool key a caller's descriptor resolves to, for provenance-keyed
+   * state kept outside the pool. */
+  keyFor(root: string, descriptor: LanguageServerDescriptor, profileDigest: string): string {
+    return this.poolKey(root, descriptor, profileDigest);
+  }
+
   async acquire(root: string, descriptor: LanguageServerDescriptor, profileDigest: string): Promise<PoolEntry> {
     const key = this.poolKey(root, descriptor, profileDigest);
     const existing = this.entries.get(key);
@@ -372,7 +438,7 @@ export class LanguageServerPool {
     if (!pending) {
       pending = (async () => {
         const adapter = this.factory(descriptor, root);
-        const entry: PoolEntry = { key, adapter, documents: new Map(), lastUsed: this.now() };
+        const entry: PoolEntry = { key, seq: ++this.seqCounter, adapter, documents: new Map(), lastUsed: this.now() };
         return entry;
       })();
       this.pending.set(key, pending);
@@ -406,9 +472,22 @@ export class LanguageServerPool {
     if (entry) { this.entries.delete(key); await entry.adapter.dispose().catch(() => {}); }
   }
 
+  /** Drop an entry immediately and finish its teardown in the background.
+   * `dispose` still awaits in-flight teardowns, so a quitting host cannot
+   * orphan a server whose shutdown is already under way. */
+  retire(key: string): void {
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    this.entries.delete(key);
+    const teardown = entry.adapter.dispose().catch(() => {});
+    this.retiring.add(teardown);
+    void teardown.then(() => this.retiring.delete(teardown));
+  }
+
   async dispose(): Promise<void> {
     clearInterval(this.reaper);
     for (const [key] of [...this.entries]) await this.release(key);
+    await Promise.all([...this.retiring]);
   }
 
   get size(): number { return this.entries.size; }
@@ -438,9 +517,11 @@ export interface ObserveInput {
 
 const SEVERITIES: Record<number, CodeDiagnostic["severity"]> = { 1: "error", 2: "warning", 3: "information", 4: "hint" };
 
+const renameMutationLocks = new Map<string, Promise<unknown>>();
+
 export class CodeIntelligence {
   readonly pool: LanguageServerPool;
-  private readonly baselines = new Map<string, { digest: string; version: number; diagnostics: CodeDiagnostic[] }>();
+  private readonly baselines = new Map<string, { seq: number; digest: string; version: number; diagnostics: CodeDiagnostic[] }>();
   private readonly debounced = new Map<string, { timer: ReturnType<typeof setTimeout>; resolve: () => void }>();
   constructor(factory: LanguageServerFactory, private readonly clock: () => number = () => Date.now()) {
     this.pool = new LanguageServerPool(factory, clock);
@@ -477,29 +558,53 @@ export class CodeIntelligence {
       const remaining = budget - (this.clock() - started);
       if (remaining <= 0) return this.unavailable(input);
       const entry = await this.pool.acquire(input.root, input.descriptor, input.profileDigest);
-      const document = await this.withDeadline(this.syncDocument(entry, input), remaining, input.signal);
-      const raw = await this.withDeadline(entry.adapter.pullDiagnostics(document, input.signal), budget - (this.clock() - started), input.signal);
-      const diagnostics = raw.slice(0, CODE_INTELLIGENCE_LIMITS.diagnostics).map(item => this.normalize(item, input.path));
-      const baseline = this.baselines.get(input.path);
-      const baselineStatus = baseline && input.beforeDigest !== null && baseline.digest === input.beforeDigest ? "AVAILABLE" : "UNAVAILABLE";
-      this.baselines.set(input.path, { digest: input.afterDigest, version: document.version, diagnostics });
-      return diagnosticObservationV1Schema.parse({
-        version: 1, workspaceIdentity: input.workspaceIdentity, language: input.language,
-        serverIdentity: entry.adapter.serverIdentity, editInvocationId: input.editInvocationId,
-        documentVersion: document.version, beforeDigest: input.beforeDigest, afterDigest: input.afterDigest,
-        rangeEncoding: entry.adapter.encoding, baselineStatus, diagnostics,
-        state: "CURRENT", observedAt: new Date().toISOString(),
-      });
+      try {
+        const document = await this.withDeadline(this.syncDocument(entry, input), remaining, input.signal);
+        const raw = await this.withDeadline(entry.adapter.pullDiagnostics(document, input.signal), budget - (this.clock() - started), input.signal);
+        // A newer sync on this document makes the result superseded: report
+        // it STALE instead of CURRENT and leave the newer baseline in place.
+        const superseded = (entry.documents.get(document.uri)?.version ?? document.version) > document.version;
+        const lines = splitLines(input.text);
+        const diagnostics = raw.slice(0, CODE_INTELLIGENCE_LIMITS.diagnostics).map(item => this.normalize(item, input.path, lines, entry.adapter.encoding));
+        const baselineKey = `${entry.key}\0${input.workspaceIdentity}\0${input.path}`;
+        const baseline = this.baselines.get(baselineKey);
+        const baselineStatus = baseline && baseline.seq === entry.seq && input.beforeDigest !== null && baseline.digest === input.beforeDigest ? "AVAILABLE" : "UNAVAILABLE";
+        if (!superseded)
+          this.baselines.set(baselineKey, { seq: entry.seq, digest: input.afterDigest, version: document.version, diagnostics });
+        return diagnosticObservationV1Schema.parse({
+          version: 1, workspaceIdentity: input.workspaceIdentity, language: input.language,
+          serverIdentity: entry.adapter.serverIdentity, editInvocationId: input.editInvocationId,
+          documentVersion: document.version, beforeDigest: input.beforeDigest, afterDigest: input.afterDigest,
+          rangeEncoding: "UTF16", baselineStatus, diagnostics,
+          state: superseded ? "STALE" : "CURRENT", observedAt: new Date().toISOString(),
+        });
+      } catch (error) {
+        if (error instanceof HarnessError && error.code === "UNAVAILABLE") {
+          // The server may be wedged; drop it from the pool now and let its
+          // shutdown run in the background — awaiting it could stall the
+          // UNAVAILABLE answer behind a hung server's shutdown timeout.
+          this.pool.retire(entry.key);
+          return this.unavailable(input);
+        }
+        throw error;
+      }
     } catch (error) {
       if (error instanceof HarnessError && error.code === "UNAVAILABLE") return this.unavailable(input);
       throw error;
     }
   }
 
-  private normalize(item: LspDiagnostic, path: string): CodeDiagnostic {
+  /** Server ranges arrive in the negotiated encoding; observations are
+   * stored in canonical UTF-16 units against the synced text. */
+  private normalize(item: LspDiagnostic, path: string, lines: readonly string[], encoding: RangeEncoding): CodeDiagnostic {
+    const line = (index: number) => stripEol(lines[index] ?? "");
+    const convert = (position: CodePosition): CodePosition => ({
+      line: position.line,
+      character: toUtf16Offset(line(position.line), position.character, encoding),
+    });
     return {
       path,
-      range: item.range,
+      range: { start: convert(item.range.start), end: convert(item.range.end) },
       severity: SEVERITIES[item.severity ?? 1] ?? "error",
       ...(item.code !== undefined ? { code: String(item.code).slice(0, 256) } : {}),
       message: String(item.message ?? "").slice(0, 16384),
@@ -519,7 +624,8 @@ export class CodeIntelligence {
 
   /** Mark an observation stale when the document moved on after it. */
   async markStale(input: ObserveInput, observation: DiagnosticObservationV1): Promise<DiagnosticObservationV1> {
-    const current = this.baselines.get(input.path);
+    const key = `${this.pool.keyFor(input.root, input.descriptor, input.profileDigest)}\0${input.workspaceIdentity}\0${input.path}`;
+    const current = this.baselines.get(key);
     if (current && current.digest !== observation.afterDigest)
       return { ...observation, state: "STALE" };
     return observation;
@@ -600,15 +706,14 @@ export class CodeIntelligence {
   // transaction — recovery reconciles each path.
   // -------------------------------------------------------------------------
 
-  private readonly mutationLocks = new Map<string, Promise<unknown>>();
   private underLock<T>(key: string, action: () => Promise<T>): Promise<T> {
-    const tail = this.mutationLocks.get(key) ?? Promise.resolve();
+    const tail = renameMutationLocks.get(key) ?? Promise.resolve();
     const next = tail.then(action, action);
     const stored = next.then(
-      () => { if (this.mutationLocks.get(key) === stored) this.mutationLocks.delete(key); },
-      () => { if (this.mutationLocks.get(key) === stored) this.mutationLocks.delete(key); },
+      () => { if (renameMutationLocks.get(key) === stored) renameMutationLocks.delete(key); },
+      () => { if (renameMutationLocks.get(key) === stored) renameMutationLocks.delete(key); },
     );
-    this.mutationLocks.set(key, stored);
+    renameMutationLocks.set(key, stored);
     return next;
   }
 
@@ -691,11 +796,22 @@ export class CodeIntelligence {
     if (plan.exactApprovalId !== input.approvalId)
       throw new HarnessError("CAPABILITY_DENIED", "The rename approval does not match this plan.");
     return this.underLock(plan.workspaceIdentity, async () => {
-      // Grants are re-validated at apply: a revoked root between plan and
-      // apply must produce no write.
-      for (const target of plan.textEdits)
+      // Grants are re-validated at apply: a revoked root or redirected parent
+      // between plan and apply must produce no write.
+      const canonicalRoots = await Promise.all(input.grantedRoots.map(root => canonical(root)));
+      for (const target of plan.textEdits) {
         if (!input.grantedRoots.some(root => inside(root, target.path)))
           throw new HarnessError("CAPABILITY_DENIED", "A rename target is outside the granted roots.");
+        let resolvedTarget: string;
+        try { resolvedTarget = await canonical(target.path); }
+        catch (error) {
+          if (error instanceof HarnessError && error.code === "INVALID_RESOURCE")
+            throw new HarnessError("PRECONDITION_FAILED", "A rename target is missing.");
+          throw error;
+        }
+        if (!canonicalRoots.some(root => inside(root, resolvedTarget)))
+          throw new HarnessError("CAPABILITY_DENIED", "A rename target resolves outside the granted roots.");
+      }
       // Validate every target's preimage before the first change.
       const preimages = new Map<string, Buffer>();
       for (const expected of plan.expectedBeforeDigests) {
@@ -705,16 +821,16 @@ export class CodeIntelligence {
         preimages.set(expected.path, bytes);
       }
       // Durable journal + backups BEFORE the first change.
-      const journalDir = join(input.journalRoot, "code-intelligence", "rename", plan.planId);
+      const journalDir = renameJournalDir(input.journalRoot, plan.planId);
       await mkdir(journalDir, { recursive: true });
-      const journal: { planId: string; entries: { path: string; preimage: string; postimage: string | null; backup: string; disposition: RenameRecoveryEntry["disposition"] }[]; resolved: boolean } = {
-        planId: plan.planId, entries: [], resolved: false,
+      const journal: { planId: string; workspaceIdentity: string; entries: { path: string; preimage: string; postimage: string | null; backup: string; disposition: RenameRecoveryEntry["disposition"] }[]; resolved: boolean } = {
+        planId: plan.planId, workspaceIdentity: plan.workspaceIdentity, entries: [], resolved: false,
       };
-      const flush = () => writeFile(join(journalDir, "journal.json"), JSON.stringify(journal));
+      const flush = () => writeDurable(join(journalDir, "journal.json"), JSON.stringify(journal));
       for (const target of plan.textEdits) {
         const preimage = preimages.get(target.path)!;
         const backup = join(journalDir, "backup-" + sha(target.path).slice(0, 16));
-        await writeFile(backup, preimage);
+        await writeDurable(backup, preimage);
         journal.entries.push({ path: target.path, preimage: sha(preimage), postimage: null, backup, disposition: "Unchanged" });
       }
       await flush();
@@ -734,10 +850,24 @@ export class CodeIntelligence {
           // still leaves a complete recovery record for this path.
           record.postimage = sha(Buffer.from(postimage, "utf8"));
           await flush();
-          const target_ = join(target.path);
-          await withPathGuard([{ path: dirname(target_), leaf: false }], input.signal, async () => {
-            await writeFile(target_, postimage);
-          });
+          try {
+            await replaceVerifiedFile(target.path, Buffer.from(postimage, "utf8"), record.preimage, input.signal);
+          } catch (error) {
+            if (!(error instanceof HarnessError && error.code === "PRECONDITION_FAILED")) throw error;
+            record.disposition = "Conflict";
+            entries.push({ path: target.path, disposition: "Conflict", detail: "The file changed while its rename edits were being written." });
+            await flush();
+            continue;
+          }
+          // A writer that raced the digest check is caught before the apply
+          // is recorded: the leaf must still carry the postimage digest.
+          const written = await readBoundFile(target.path, 32 * 1024 * 1024).catch(() => null);
+          if (!written || sha(written) !== record.postimage) {
+            record.disposition = "Conflict";
+            entries.push({ path: target.path, disposition: "Conflict", detail: "The file changed while its rename edits were being written." });
+            await flush();
+            continue;
+          }
           record.disposition = "Applied";
           entries.push({ path: target.path, disposition: "Applied" });
           await flush();
@@ -757,13 +887,14 @@ export class CodeIntelligence {
    * its current bytes match the bundle's written postimage; an external edit
    * stops recovery with PARTIAL_RECOVERY_REQUIRED — never a silent overwrite. */
   async recoverRename(input: { journalRoot: string; planId: string; grantedRoots: readonly string[]; signal: AbortSignal }): Promise<RenameRecoveryResult> {
-    const planId = renamePlanIdSchema.safeParse(input.planId);
-    if (!planId.success)
+    const parsedPlanId = renamePlanIdSchema.safeParse(input.planId);
+    const planIdText = parsedPlanId.success ? parsedPlanId.data : '';
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(planIdText))
       throw new HarnessError("INVALID_INPUT", "A rename plan ID must be a UUID v4.");
-    const journalDir = join(input.journalRoot, "code-intelligence", "rename", planId.data);
+    const journalDir = renameJournalDir(input.journalRoot, planIdText);
     const journal = JSON.parse(await readFile(join(journalDir, "journal.json"), "utf8")
       .catch(() => { throw new HarnessError("NOT_FOUND", "No rename journal exists for this plan."); })) as {
-      planId: string; resolved: boolean;
+      planId: string; resolved: boolean; workspaceIdentity?: string;
       entries: { path: string; preimage: string; postimage: string | null; backup: string; disposition: RenameRecoveryEntry["disposition"] }[];
     };
     // Recovery never writes outside the current project's granted roots.
@@ -777,38 +908,105 @@ export class CodeIntelligence {
         state: journal.entries.some(record => record.disposition === "Conflict") ? "PARTIAL_RECOVERY_REQUIRED" : "APPLIED",
         entries: journal.entries.map(record => ({ path: record.path, disposition: record.disposition })),
       });
-    const entries: RenameRecoveryEntry[] = [];
-    let conflict = false;
-    for (const record of journal.entries) {
-      const current = await readBoundFile(record.path, 32 * 1024 * 1024).catch(() => null);
-      const currentDigest = current ? sha(current) : null;
-      if (record.postimage !== null && currentDigest === record.postimage) {
-        // Restore only when current bytes still match the written postimage.
-        const backup = await readBoundFile(record.backup, 32 * 1024 * 1024).catch(() => null);
-        if (!backup || sha(backup) !== record.preimage) {
-          conflict = true;
-          entries.push({ path: record.path, disposition: "Conflict", detail: "The backup is unavailable." });
+    // Recovery shares the workspace mutation lock with apply: a restore and
+    // a live rename must never interleave on the same paths. Journals written
+    // before workspaceIdentity was recorded lock on the plan id instead.
+    return this.underLock(journal.workspaceIdentity ?? planIdText, async () => {
+      // The journal may have been resolved while this call waited on the
+      // lock; reconcile the durable record, not a stale snapshot.
+      const live = JSON.parse(await readFile(join(journalDir, "journal.json"), "utf8")) as typeof journal;
+      // The durable record read under the lock is what recovery acts on; its
+      // targets must re-pass the granted-roots check the unlocked read ran.
+      for (const record of live.entries)
+        if (!input.grantedRoots.some(root => inside(root, record.path)))
+          throw new HarnessError("CAPABILITY_DENIED", "The recovery journal targets a file outside the granted roots.");
+      if (live.resolved)
+        return renameRecoveryResultSchema.parse({
+          planId: live.planId,
+          state: live.entries.some(record => record.disposition === "Conflict") ? "PARTIAL_RECOVERY_REQUIRED" : "APPLIED",
+          entries: live.entries.map(record => ({ path: record.path, disposition: record.disposition })),
+        });
+      // Canonical write authority is required only once an unresolved journal
+      // can actually restore bytes; resolved journals remain readable receipts.
+      const canonicalRoots = await Promise.all(input.grantedRoots.map(root => canonical(root)));
+      const entries: RenameRecoveryEntry[] = [];
+      let conflict = false;
+      let incomplete = false;
+      for (const [index, record] of live.entries.entries()) {
+        if (record.disposition === "Restored") {
+          entries.push({ path: record.path, disposition: "Restored" });
           continue;
         }
-        await withPathGuard([{ path: dirname(record.path), leaf: false }], input.signal, async () => {
-          await writeFile(record.path, backup);
-        });
-        entries.push({ path: record.path, disposition: "Restored" });
-      } else if (currentDigest === record.preimage) {
-        entries.push({ path: record.path, disposition: "Unchanged" });
-      } else if (currentDigest === null) {
-        conflict = true;
-        entries.push({ path: record.path, disposition: "Conflict", detail: "The file is missing." });
-      } else {
-        // An external editor changed it — stop, do not overwrite that edit.
-        conflict = true;
-        entries.push({ path: record.path, disposition: "Conflict", detail: "The file changed outside the rename; manual recovery is required." });
+        const current = await readBoundFile(record.path, 32 * 1024 * 1024).catch(() => null);
+        const currentDigest = current ? sha(current) : null;
+        if (record.postimage !== null && currentDigest === record.postimage) {
+          let resolvedTarget: string | undefined;
+          try { resolvedTarget = await canonical(record.path); }
+          catch (error) {
+            if (!(error instanceof HarnessError && error.code === "INVALID_RESOURCE")) throw error;
+          }
+          if (!resolvedTarget || !canonicalRoots.some(root => inside(root, resolvedTarget))) {
+            conflict = true;
+            live.entries[index]!.disposition = "Conflict";
+            entries.push({ path: record.path, disposition: "Conflict", detail: "The file resolves outside the granted roots; manual recovery is required." });
+            continue;
+          }
+          // Restore only when current bytes still match the written postimage.
+          const backup = await readBoundFile(record.backup, 32 * 1024 * 1024).catch(() => null);
+          if (!backup || sha(backup) !== record.preimage) {
+            conflict = true;
+            live.entries[index]!.disposition = "Conflict";
+            entries.push({ path: record.path, disposition: "Conflict", detail: "The backup is unavailable." });
+            continue;
+          }
+          try {
+            await replaceVerifiedFile(record.path, backup, record.postimage!, input.signal);
+          } catch (error) {
+            if (error instanceof HarnessError && error.code === "CANCELLED") throw error;
+            if (error instanceof HarnessError && error.code === "PRECONDITION_FAILED") {
+              conflict = true;
+              live.entries[index]!.disposition = "Conflict";
+              entries.push({ path: record.path, disposition: "Conflict", detail: "The file changed while its recovery was being written." });
+              continue;
+            }
+            incomplete = true;
+            entries.push({ path: record.path, disposition: live.entries[index]!.disposition, detail: "The recovery write did not finish; retry recovery." });
+            continue;
+          }
+          // A writer that raced the postimage check is caught before the
+          // restore is recorded: the leaf must still carry the preimage.
+          const restored = await readBoundFile(record.path, 32 * 1024 * 1024).catch(() => null);
+          if (!restored || sha(restored) !== record.preimage) {
+            conflict = true;
+            live.entries[index]!.disposition = "Conflict";
+            entries.push({ path: record.path, disposition: "Conflict", detail: "The file changed while its recovery was being written." });
+            continue;
+          }
+          live.entries[index]!.disposition = "Restored";
+          entries.push({ path: record.path, disposition: "Restored" });
+        } else if (currentDigest === record.preimage) {
+          live.entries[index]!.disposition = "Unchanged";
+          entries.push({ path: record.path, disposition: "Unchanged" });
+        } else if (currentDigest === null) {
+          conflict = true;
+          live.entries[index]!.disposition = "Conflict";
+          entries.push({ path: record.path, disposition: "Conflict", detail: "The file is missing." });
+        } else {
+          // An external editor changed it — stop, do not overwrite that edit.
+          conflict = true;
+          live.entries[index]!.disposition = "Conflict";
+          entries.push({ path: record.path, disposition: "Conflict", detail: "The file changed outside the rename; manual recovery is required." });
+        }
       }
-    }
-    return renameRecoveryResultSchema.parse({
-      planId: journal.planId,
-      state: conflict ? "PARTIAL_RECOVERY_REQUIRED" : entries.some(e => e.disposition === "Restored") ? "RECOVERED" : "APPLIED",
-      entries,
+      // Persist reached dispositions before the result; operational faults stay
+      // unresolved so retry reconciles current bytes instead of sealing them as drift.
+      live.resolved = !incomplete;
+      await writeDurable(join(journalDir, "journal.json"), JSON.stringify(live));
+      return renameRecoveryResultSchema.parse({
+        planId: live.planId,
+        state: conflict || incomplete ? "PARTIAL_RECOVERY_REQUIRED" : entries.some(e => e.disposition === "Restored") ? "RECOVERED" : "APPLIED",
+        entries,
+      });
     });
   }
 

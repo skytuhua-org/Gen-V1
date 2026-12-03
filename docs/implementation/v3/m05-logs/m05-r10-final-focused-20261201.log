@@ -1,0 +1,48 @@
+
+Running 3 tests using 1 worker
+
+  ok 1 tests\e2e\project-memory-host.spec.ts:184:1 › R10-M05 empty review tabs, composition guard and composer draft use the actual App surface (27.1s)
+  ok 2 tests\e2e\project-memory-host.spec.ts:408:1 › R10-M05 loading refresh keeps controls honest and invalidates the earlier read (27.6s)
+  x  3 tests\e2e\project-memory-host.spec.ts:801:1 › R10-M05 cancel controls do not mutate memory or discard the composer draft (49.2s)
+
+
+  1) tests\e2e\project-memory-host.spec.ts:801:1 › R10-M05 cancel controls do not mutate memory or discard the composer draft 
+
+    Error: [2mexpect([22m[31mlocator[39m[2m).[22mtoHaveText[2m([22m[32mexpected[39m[2m)[22m failed
+
+    Locator: getByRole('dialog', { name: 'Project memory', exact: true }).locator('[data-memory-export-status="started"]')
+    Expected: [32m"Redacted export download started."[39m
+    Timeout: 20000ms
+    Error: element(s) not found
+
+    Call log:
+    [2m  - Expect "toHaveText" with timeout 20000ms[22m
+    [2m  - waiting for getByRole('dialog', { name: 'Project memory', exact: true }).locator('[data-memory-export-status="started"]')[22m
+
+
+      368 |   await review(page).getByRole('button', {name: 'Export redacted JSON', exact: true}).click();
+      369 |   const exportStatus = review(page).locator('[data-memory-export-status="started"]');
+    > 370 |   await expect(exportStatus).toHaveText('Redacted export download started.');
+          |                              ^
+      371 |   await expect(exportStatus).not.toHaveAttribute('data-memory-export-admitted', 'true');
+      372 |   await expect(review(page)).not.toContainText('Redacted export downloaded.');
+      373 |
+        at C:\Users\Administrator\repos\Gen-V1-m05\tests\e2e\project-memory-host.spec.ts:370:30
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\project-memory-host\project-memory-host-R10-M0-5aa03--discard-the-composer-draft\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\project-memory-host\project-memory-host-R10-M0-5aa03--discard-the-composer-draft\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\project-memory-host\project-memory-host-R10-M0-5aa03--discard-the-composer-draft\trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace test-results\project-memory-host\project-memory-host-R10-M0-5aa03--discard-the-composer-draft\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  1 failed
+    tests\e2e\project-memory-host.spec.ts:801:1 › R10-M05 cancel controls do not mutate memory or discard the composer draft 
+  2 passed (1.8m)
