@@ -1,9 +1,9 @@
 import {execFileSync,spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {createReadStream} from 'node:fs';
 import {lstat,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {basename,dirname,isAbsolute,join,resolve,win32} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {fileSha256} from '../packages/core/security.ts';
 import {packageContentManifest,verifyInstalledDesktop,type InstalledVerifierBuildBinding,type InstalledVerifierIntegrationContext} from './verify-installed-desktop.ts';
 import {terminateProcessTree} from '../packages/runtime-pi/process-tree.ts';
 
@@ -133,8 +133,7 @@ export function assertM16ModuleLoadReceipt(value:unknown,expectedElectronVersion
  for(const name of M16_CONTROL_ADDON_EXPORTS){if(!value.expectedExports.includes(name)||value.exports[name]!=='function')throw Error('M16 module-load receipt lacks expected export '+name+'.');}
 }
 
-async function m16FileIdentity(path:string){const info=await lstat(path,{bigint:true});if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1n)throw Error('The observed installed identity is not a single ordinary file.');return{bytes:Number(info.size),sha256:await hashFile(path)};}
-async function hashFile(path:string){const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');}
+async function m16FileIdentity(path:string){const info=await lstat(path,{bigint:true});if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1n)throw Error('The observed installed identity is not a single ordinary file.');return{bytes:Number(info.size),sha256:await fileSha256(path)};}
 
 export async function readM16Owner(directory:string,installerSha256:string){
  let value:unknown;try{value=JSON.parse(await readFile(join(directory,'owner.json'),'utf8'));}catch{throw Error('M16 installed identity verification has no readable owner receipt.');}

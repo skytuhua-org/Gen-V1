@@ -1,14 +1,13 @@
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {createReadStream} from 'node:fs';
 import {readFile,realpath,stat} from 'node:fs/promises';
 import {isAbsolute,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {fileSha256} from '../packages/core/security.ts';
 import {m16BuildManifestIdentity,m16BuildReference} from './m16-installed-identity.ts';
 import {runInstalledBrowserControlScenario} from './m16-installed-control-scenario.ts';
 import {packageContentManifest,verifyInstalledDesktop,type InstalledVerifierBuildBinding} from './verify-installed-desktop.ts';
 
-async function hashFile(path:string){const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');}
 function sha256Text(value:string){return createHash('sha256').update(value).digest('hex');}
 function isSourceSha(value:unknown):value is string{return typeof value==='string'&&/^[0-9a-f]{40}$/.test(value);}
 
@@ -25,7 +24,7 @@ export function m16BrowserControlSourceSha(cwd=process.cwd()){
  * still re-proves installer and payload digests before invoking the scenario. */
 export async function localM16BrowserControlBinding(input:{setup:string;unpacked:string;buildManifest:string;reference?:string}):Promise<InstalledVerifierBuildBinding>{
  const [setup,unpacked,manifestPath]=await Promise.all([realpath(input.setup),realpath(input.unpacked),realpath(input.buildManifest)]);
- const [setupSha256,setupStat,manifestBytes,expected]=await Promise.all([hashFile(setup),stat(setup),readFile(manifestPath),packageContentManifest(unpacked)]);
+ const [setupSha256,setupStat,manifestBytes,expected]=await Promise.all([fileSha256(setup),stat(setup),readFile(manifestPath),packageContentManifest(unpacked)]);
  const manifest=m16BuildManifestIdentity(manifestBytes,{name:setup.split(/[\\/]/).at(-1)!,bytes:setupStat.size,sha256:setupSha256});
  const sourceSha=m16BrowserControlSourceSha();
  const localReference=input.reference??'urn:sha256:'+sha256Text(JSON.stringify({sourceSha,installerSha256:setupSha256,payloadSha256:expected.sha256,buildManifestSha256:manifest.sha256}));

@@ -1,11 +1,11 @@
 import {chromium,expect,type Browser,type Page} from '@playwright/test';
 import {StringDecoder} from 'node:string_decoder';
 import {spawn,type ChildProcess} from 'node:child_process';
-import {createReadStream} from 'node:fs';
 import {mkdir,readFile,writeFile,readdir,lstat,realpath,copyFile,unlink,rmdir} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {resolve,join,relative,isAbsolute,dirname,win32} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {fileSha256} from '../packages/core/security.ts';
 import {terminateProcessTree} from '../packages/runtime-pi/process-tree.ts';
 import {SUBSCRIPTION_CONNECTIONS} from '../packages/contracts/connections.ts';
 import {verificationPorts,assertWrapperArguments} from './portable-verification.ts';
@@ -174,7 +174,6 @@ export function assertOwnedInstallEntries(entries:readonly RegistryEntry[],direc
  if(!installation||!uninstaller)throw Error('Owned install and uninstall entries are both required before cleanup.');
  return uninstaller;
 }
-async function hashFile(path:string){const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');}
 export async function packageContentManifest(directory:string,options:{installed?:boolean}={}):Promise<ContentManifest>{
  const root=await realpath(directory),files:ContentManifest['files']=[];let bytes=0,entries=0;
  async function walk(path:string,depth:number){
@@ -187,7 +186,7 @@ export async function packageContentManifest(directory:string,options:{installed
    if(!info.isFile())throw Error('Installed payload contains a non-file entry.');
    if(options.installed&&[UNINSTALL_FILE,'uninstallerIcon.ico'].includes(part))continue;
    bytes+=info.size;if(bytes>4*1024**3)throw Error('Installed payload exceeds its byte bound.');
-   files.push({path:part,bytes:info.size,sha256:await hashFile(child)});
+   files.push({path:part,bytes:info.size,sha256:await fileSha256(child)});
   }
  }
  await walk(root,0);files.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
@@ -252,7 +251,7 @@ export async function resolveInstalledVerifierProvenance(input:{setupSha256:stri
  if(typeof binding.sourceSha!=='string'||!/^[0-9a-f]{40}$/.test(binding.sourceSha))throw Error('The build binding sourceSha is malformed; provenance is refused.');
  if(binding.installerSha256!==input.setupSha256)throw Error('The build binding installerSha256 does not match the invoked installer digest; provenance is refused.');
  if(binding.payloadSha256!==input.expected.sha256)throw Error('The build binding payloadSha256 does not match the verified matching-content payload digest; provenance is refused.');
- return{status:'bound',provenance:{sourceSha:binding.sourceSha,packageVersion:input.packageVersion,installerSha256:input.setupSha256,executableSha256:await hashFile(input.executable),payloadSha256:input.expected.sha256},buildReference:binding.reference,missing:[]};
+ return{status:'bound',provenance:{sourceSha:binding.sourceSha,packageVersion:input.packageVersion,installerSha256:input.setupSha256,executableSha256:await fileSha256(input.executable),payloadSha256:input.expected.sha256},buildReference:binding.reference,missing:[]};
 }
 /** Invokes the opt-in integration callback with the verified-owned page and
  * resolves receipt merge. Caller supplies only already-verified values; the
@@ -356,7 +355,7 @@ async function installPreflight(directory:string,stage:PreflightStage,observatio
   observation.status='completed';return result;
  }catch(error){observation.status='failed';throw error;}finally{observation.elapsedMs=Date.now()-started;}
 }
-async function identity(path:string):Promise<FileIdentity>{const stat=await lstat(path,{bigint:true});if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1n)throw Error('Owned executable is not a single ordinary file.');return {dev:String(stat.dev),ino:String(stat.ino),sha256:await hashFile(path)};}
+async function identity(path:string):Promise<FileIdentity>{const stat=await lstat(path,{bigint:true});if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1n)throw Error('Owned executable is not a single ordinary file.');return {dev:String(stat.dev),ino:String(stat.ino),sha256:await fileSha256(path)};}
 function sameIdentity(left:FileIdentity,right:FileIdentity){return left.dev===right.dev&&left.ino===right.ino&&left.sha256===right.sha256;}
 async function captureOwnedCache(path:string,setupSha256:string):Promise<OwnedCache>{
  let info;try{info=await lstat(path,{bigint:true});}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return null;throw error;}

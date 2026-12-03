@@ -1,10 +1,10 @@
 import {spawn,spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {createReadStream} from 'node:fs';
 import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,isAbsolute,join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {fileSha256} from '../packages/core/security.ts';
 import {createRequire} from 'node:module';
 import type {BridgeWindowIdentity,WindowsWindowBridge} from '../apps/desktop/control-bridge.ts';
 
@@ -31,7 +31,6 @@ static class M16WindowHelper {
 }
 `;
 
-async function hashFile(path:string){const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');}
 function assertPng(frame:{data:Buffer;width:number;height:number}){
  if(frame.width<=0||frame.height<=0||frame.data.length<33||!frame.data.subarray(0,8).equals(PNG))throw Error('Captured frame is not a positive PNG.');
  if(frame.data.readUInt32BE(16)!==frame.width||frame.data.readUInt32BE(20)!==frame.height)throw Error('Captured PNG dimensions differ from the frame record.');
@@ -76,7 +75,7 @@ async function ownedNotepad(file:string){
 export async function runM16WindowsControlFixture(input:{addonPath:string;outputPath:string}){
  if(process.platform!=='win32'||process.arch!=='x64')throw Error('M16 Windows control fixture requires Windows x64.');
  if(!isAbsolute(input.addonPath)||!isAbsolute(input.outputPath))throw Error('Pass absolute addon and receipt paths.');
- const addonPath=await (await import('node:fs/promises')).realpath(input.addonPath),addonSha256=await hashFile(addonPath);
+ const addonPath=await (await import('node:fs/promises')).realpath(input.addonPath),addonSha256=await fileSha256(addonPath);
  const bridge=createRequire(import.meta.url)(addonPath) as WindowsWindowBridge;
  for(const key of ['pickWindow','listWindows','windowIdentity','captureWindow','dropBinding'] as const)if(typeof bridge[key]!=='function')throw Error('The packaged control addon is missing '+key+'.');
  const work=await mkdtemp(join(tmpdir(),'m16-control-fixture-'));

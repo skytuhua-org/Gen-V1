@@ -1,21 +1,14 @@
 import {execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
-import {createReadStream} from 'node:fs';
 import {realpath, writeFile} from 'node:fs/promises';
 import {isAbsolute, join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {fileSha256} from '../packages/core/security.ts';
 import {packageContentManifest, verifyInstalledDesktop, type InstalledVerifierBuildBinding} from './verify-installed-desktop.ts';
 import {seedInstalledWorkbenchProfile, verifyInstalledWorkbenchUI, observeInstalledWorkbenchStorage, type InstalledWorkbenchObservation, type InstalledWorkbenchSeed} from './installed-workbench-provider-dispatch.ts';
 import {startOwnedProviderFixture} from './owned-opencode-fixture.ts';
 
 const firstFixtureResponse = 'Owned fixture first response complete.';
 const queuedFixtureResponse = 'Owned provider fixture accepted the queued workbench source context.';
-
-async function hashFile(path: string) {
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
-  return hash.digest('hex');
-}
 
 export async function runM15ProviderDispatchVerification(input: {setup: string; unpacked: string}) {
   if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('M15 provider dispatch verification requires Windows x64.');
@@ -24,7 +17,7 @@ export async function runM15ProviderDispatchVerification(input: {setup: string; 
   const harnessSourceSha = execFileSync('git', ['rev-parse', 'HEAD'], {cwd: process.cwd(), encoding: 'utf8'}).trim();
   const productSourceSha = process.env.M15_PRODUCT_SOURCE_SHA ?? harnessSourceSha;
   if (!/^[0-9a-f]{40}$/.test(harnessSourceSha) || !/^[0-9a-f]{40}$/.test(productSourceSha)) throw Error('Could not bind verification to the checked-out source SHA.');
-  const installerSha256 = await hashFile(setup), expected = await packageContentManifest(unpacked);
+  const installerSha256 = await fileSha256(setup), expected = await packageContentManifest(unpacked);
   const binding: InstalledVerifierBuildBinding = {
     reference: 'local-owned-m15-provider-verification:' + productSourceSha + ':' + installerSha256.slice(0, 16),
     sourceSha: productSourceSha, installerSha256, payloadSha256: expected.sha256,

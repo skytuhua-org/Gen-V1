@@ -1,10 +1,10 @@
 import {spawn} from 'node:child_process';
-import {createReadStream} from 'node:fs';
 import {mkdir,lstat,readdir,realpath,readFile,writeFile} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {dirname,isAbsolute,join,relative,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
+import {fileSha256} from '../packages/core/security.ts';
 import {terminateProcessTree} from '../packages/runtime-pi/process-tree.ts';
 
 type ManifestFile={path:string;bytes:number;sha256:string};
@@ -13,7 +13,6 @@ export function assertContainedPath(root:string,path:string){
  const part=relative(resolve(root),resolve(path));
  if(part==='..'||part.startsWith('..\\')||part.startsWith('../')||isAbsolute(part))throw Error('Resolved distribution is outside the packaged host.');
 }
-async function sha256(path:string){const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');}
 export function decodeProbeStdout(chunks:Buffer[]){try{return new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)).trim();}catch{throw Error('Probe stdout is not well-formed UTF-8.');}}
 /** The package root may itself be a pnpm junction. Distribution children must be ordinary files. */
 export async function distributionManifest(root:string,options:{excludeNodeModules?:boolean}={}):Promise<DistributionManifest>{
@@ -28,7 +27,7 @@ export async function distributionManifest(root:string,options:{excludeNodeModul
    if(info.isDirectory()){await visit(path,depth+1);continue;}
    if(!info.isFile())throw Error('Distribution contains a non-file entry.');
    bytes+=info.size;if(bytes>2*1024**3)throw Error('Distribution exceeds its byte bound.');
-   files.push({path:relative(canonical,path).replaceAll('\\','/'),bytes:info.size,sha256:await sha256(path)});
+   files.push({path:relative(canonical,path).replaceAll('\\','/'),bytes:info.size,sha256:await fileSha256(path)});
   }
  }
  await visit(canonical,0);files.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
@@ -219,7 +218,7 @@ export async function verifyPackagedProviders(unpacked:string){
    assertDistributionMatches(expected,actual);
    custody.push({distribution:key,sourceRoot:await realpath(sourceRoots[key]),packagedRoot:await realpath(probe.roots[key]),matches:true,...actual});
   }
-  Object.assign(receipt,{passed:true,...probe,custody,nodeSha256:await sha256(node)});
+  Object.assign(receipt,{passed:true,...probe,custody,nodeSha256:await fileSha256(node)});
  }catch(error){receipt.error=error instanceof Error?error.message:'Packaged verification failed.';throw error;}
  finally{await writeFile(join(directory,'verification.json'),JSON.stringify(receipt,null,2));console.log(JSON.stringify({directory,passed:receipt.passed}));}
  return {directory,receipt};
