@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { codeOf } from './fixtures/harness-error.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -16,7 +17,6 @@ import {
   type ControlTargetIdentityV1,
   type InteractiveGrantV1,
 } from '../packages/contracts/interactive-control.ts';
-import { HarnessError } from '../packages/contracts/index.ts';
 import type { ToolOwner } from '../packages/contracts/tool-effects.ts';
 
 const cleanup: (() => void)[] = [];
@@ -27,9 +27,6 @@ afterEach(() => {
   __setCapabilityFlagForTests('control.selectedDesktopV1', undefined);
 });
 
-const codeOf = (fn: () => unknown): string | null => {
-  try { fn(); return null; } catch (error) { return error instanceof HarnessError ? error.code : 'UNEXPECTED'; }
-};
 const owner: ToolOwner = { threadId: 'thread-1', runId: null, epoch: 0, projectId: 'p1', workspaceId: 'w1', accountBinding: 'acct-1' };
 const tab: ControlTargetIdentityV1 = { kind: 'BROWSER_TAB', creationIdentity: 'browser-target-7a9c', sessionIdentity: 'browser-session-01', origin: 'https://app.example' };
 const app: ControlTargetIdentityV1 = { kind: 'APPLICATION', creationIdentity: 'process-created-1699', sessionIdentity: 'desktop-session-02', origin: null };
