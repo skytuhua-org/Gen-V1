@@ -11,6 +11,7 @@ const binding: RepositoryTestBinding = {
   test: {path: '/repo/src/foo.test.ts', dev: '1', ino: '4', bytes: 10, sha256: 'b'.repeat(64)},
   argv: ['--test', '--', 'src/foo.test.ts'],
   definition: {id: 'repository_test_prepare', version: 1, schemaDigest: sha, executorBinding: 'domain-prepare'},
+  runtime: {foregroundWaitMs: 120_000, hardRuntimeMs: 600_000},
 };
 
 describe('requireRepositoryTestBinding on malformed bindings', () => {

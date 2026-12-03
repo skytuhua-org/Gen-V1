@@ -44,7 +44,7 @@ function widgetWorkspace() {
   return initial;
 }
 async function host(page: Page, initial = snapshot(), hasModels = true) {
-  const state = { snapshot: initial, commands: [] as HostCommand[], csrf: [] as string[], snapshotReads: 0, failSave: false, failRelease: false, failArchive: false, mounts: 0, abortMessageOnce: false, bootstraps: 0, expired: false, csrfExpired: false, leases: new Map<string, string>(), afterCommand: undefined as ((command: HostCommand) => Promise<void>) | undefined };
+  const state = { snapshot: initial, commands: [] as HostCommand[], csrf: [] as string[], snapshotReads: 0, failSave: false, failRelease: false, failArchive: false, failRestore: false, mounts: 0, abortMessageOnce: false, bootstraps: 0, expired: false, csrfExpired: false, leases: new Map<string, string>(), afterCommand: undefined as ((command: HostCommand) => Promise<void>) | undefined };
   await page.addInitScript(() => {
     const streams: EventTarget[] = [];
     class MockEventSource extends EventTarget {
@@ -70,12 +70,15 @@ async function host(page: Page, initial = snapshot(), hasModels = true) {
       return route.fulfill({ json: { url: `http://localhost:4318/widget/${artifact.id}/${artifact.revision}?ticket=test-${state.mounts}#token=token-${state.mounts}&mountId=mount-${state.mounts}`, token: `token-${state.mounts}`, mountId: `mount-${state.mounts}`, revision: artifact.revision } });
     }
     if (url.pathname.endsWith('/source')) return route.fulfill({ body: JSON.stringify(state.snapshot.artifacts[0]?.spec ?? {}) });
+    if (url.pathname.startsWith('/api/session-branches/')) return route.fulfill({ json: { enabled: { branch: false, import: false }, capabilities: { inspect: 'SUPPORTED', quote: 'SUPPORTED', nativeFork: 'UNSUPPORTED', adapters: [] }, captures: [], branch: null, children: [], imports: [] } });
+    if (/^\/api\/threads\/[^/]+\/tool-programs$/.test(url.pathname)) return route.fulfill({ json: { programs: [], kernels: [], available: { javascript: false, python: false, replay: false }, resetNotice: 'Reset clears variables. It does not undo files or prior remote effects. Previous cells are never replayed.' } });
     const workbench = url.pathname.match(/^\/api\/workbench\/threads\/([^/]+)(\/inputs)?$/);
     if (workbench) {
       const thread = state.snapshot.threads.find(item => item.id === workbench[1]);
       const logicalOwner = { threadId: workbench[1], projectId: thread?.projectId ?? null, workspaceId: thread?.workspaceId ?? null };
       return route.fulfill({ json: workbench[2] ? { logicalOwner, inputs: [] } : { logicalOwner, enabled: false, sources: [], sourceCapabilities: [] } });
     }
+    if (/^\/api\/threads\/[^/]+\/tool-programs$/.test(url.pathname) && route.request().method() === 'GET') return route.fulfill({ json: { programs: [], kernels: [], available: { javascript: false, python: false, replay: false }, resetNotice: '' } });
     if (url.pathname !== '/api/commands') return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'Unknown test API route.' } } });
     const cmd = route.request().postDataJSON() as HostCommand;
     state.commands.push(cmd); state.csrf.push(route.request().headers()['x-harness-csrf'] ?? '');
@@ -117,6 +120,13 @@ async function host(page: Page, initial = snapshot(), hasModels = true) {
       if (state.failArchive) return route.fulfill({ status: 409, json: { error: { code: 'ARCHIVE_FAILED', message: 'Archive failed; retain your draft.' } } });
       artifact.lifecycle = 'archived';
     }
+    if (cmd.type === 'artifact.restore') {
+      const artifact = state.snapshot.artifacts.find(item => item.id === p.artifactId);
+      if (!artifact) return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'Artifact is not available to this thread.' } } });
+      if (artifact.lifecycle !== 'archived') return route.fulfill({ status: 409, json: { error: { code: 'INVALID_INPUT', message: 'Only an archived artifact can be restored.' } } });
+      if (state.failRestore) return route.fulfill({ status: 409, json: { error: { code: 'RESTORE_FAILED', message: 'The artifact could not be restored. Try again.' } } });
+      artifact.lifecycle = 'active'; result = artifact;
+    }
     if (cmd.type === 'request.respond' || cmd.type === 'request.withdraw') state.snapshot.requests.find(item => item.id === p.requestId)!.status = cmd.type === 'request.respond' ? 'accepted' : 'withdrawn';
     if (cmd.type === 'operation.approve') { const operation = state.snapshot.operations.find(item => item.id === p.operationId)!; operation.approved = true; }
     if (cmd.type === 'operation.reject') { const operation = state.snapshot.operations.find(item => item.id === p.operationId)!; operation.status = 'cancelled'; }
@@ -153,7 +163,7 @@ test('the accepted Settings model reaches a new task composer and its next sent 
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('First');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('button', { name: 'Models & Accounts', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Models & Accounts', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Default model', exact: true }).click();
   await page.getByRole('option', { name: 'Second', exact: true }).click();
   await expect.poll(() => state.snapshot.settings.modelId).toBe('test/second');
@@ -248,7 +258,7 @@ const readJournal = (page: Page, key: string) => page.evaluate(async key => { co
 const grantResourceDialog = async (page: Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('button', { name: 'Projects & Working Copies', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Projects & Working Copies', exact: true }).click();
   await settings.getByRole('button', { name: 'Add resource', exact: true }).click();
   return page.getByRole('dialog', { name: 'Add a resource', exact: true });
 };
@@ -257,9 +267,10 @@ test('settings inventory is searchable across all sections and unavailable capab
   await host(page, populated()); await page.goto('/');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  for (const label of ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Browser', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses']) {
-    await expect(settings.getByRole('button', { name: label, exact: true })).toBeVisible();
+  for (const label of ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses']) {
+    await expect(settings.getByRole('tab', { name: label, exact: true })).toBeVisible();
   }
+  await expect(settings.getByRole('tab', { name: 'Browser', exact: true })).toHaveCount(0);
   await settings.getByRole('searchbox', { name: 'Search all settings' }).fill('shortcut');
   await expect(settings.getByText('Send shortcut', { exact: true })).toBeVisible();
   await settings.getByRole('button', { name: /^Send shortcut/ }).click();
@@ -276,12 +287,12 @@ test('accepted preferences survive reload and preserve the composer and structur
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep my next message');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await settings.getByRole('button', { name: 'Appearance', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Appearance', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Chat width', exact: true }).click();
   await page.getByRole('option', { name: 'Full available width', exact: true }).click();
   await settings.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect.poll(() => state.snapshot.settings.preferences?.chatWidth).toBe('full');
-  await settings.getByRole('button', { name: 'Chat & Composer', exact: true }).click();
+  await settings.getByRole('tab', { name: 'Chat & Composer', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Send shortcut', exact: true }).click();
   await page.getByRole('option', { name: 'Ctrl / ⌘ Enter to send', exact: true }).click();
   await expect.poll(() => state.snapshot.settings.preferences?.sendShortcut).toBe('mod-enter');
@@ -307,18 +318,19 @@ test('workspace layout persists and context unknowns never appear as zero', asyn
   const launcher = page.getByRole('region', { name: 'Workspace launcher' });
   await expect(launcher.getByRole('button', { name: 'Device', exact: true })).toBeDisabled();
   await expect(launcher.getByRole('button', { name: 'Files', exact: true })).toBeEnabled();
-  await page.getByRole('complementary', { name: 'Workspace panel', exact: true }).getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Usage', exact: true }).click();
+  await page.getByRole('region', { name: 'Workspace panel', exact: true }).getByRole('button', { name: 'Add surface', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Usage (dialog)', exact: true }).click();
   const usageDialog = page.getByRole('dialog', { name: 'Usage', exact: true });
-  await expect(usageDialog).toContainText('No usage reported yet');
+  await expect(usageDialog).toContainText('No usage recorded yet');
+  expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="tablist"]')))).toBe(false);
   await usageDialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await page.reload();
   await expect(page.locator('.app-shell:not(.embedded-thread-app)')).toHaveAttribute('data-sidebar-collapsed', 'true');
-  await expect(page.getByRole('complementary', { name: 'Workspace panel', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Workspace panel', exact: true })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Hide workspace panel', exact: true }).click();
   await page.getByRole('button', { name: 'Inspect context usage' }).click();
-  await expect(page.getByRole('dialog', { name: 'Context inspector' })).toContainText('Not reported');
+  await expect(page.getByRole('dialog', { name: 'Context inspector' })).toContainText("Context use isn't reported for this session yet.");
   await expect(page.getByRole('progressbar', { name: 'Context used' })).toHaveCount(0);
 });
 
@@ -331,10 +343,10 @@ test('workspace artifact tabs preserve the exact authenticated widget mount and 
   await page.getByRole('button', { name: 'Open artifact in workspace', exact: true }).click();
   await expect(page.locator('.artifact-in-workspace')).toBeVisible();
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Keep the same mounted editor');
-  const tools = page.getByRole('complementary', { name: 'Workspace panel', exact: true });
+  const tools = page.getByRole('region', { name: 'Workspace panel', exact: true });
   await tools.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Notes', exact: true }).click();
-  await tools.getByRole('tab', { name: 'Notes', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Memory', exact: true }).click();
+  await tools.getByRole('tab', { name: 'Memory', exact: true }).click();
   await tools.getByRole('tab', { name: 'Artifact', exact: true }).click();
   await frame.getByRole('textbox', { name: 'Widget note' }).click();
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toBeFocused();
@@ -355,38 +367,47 @@ test('workspace files, diffs and executor output show actual scoped snapshot evi
   await page.route('**/api/resources/project-one/content**', async route => { reads.push(new URL(route.request().url()).search); await route.fulfill({ contentType: 'text/plain', body: 'Scoped fixture contents' }); });
   await page.goto('/');
   await page.getByRole('button', { name: 'Open workspace panel', exact: true }).click();
-  const panel = page.getByRole('complementary', { name: 'Workspace panel' });
+  const panel = page.getByRole('region', { name: 'Workspace panel' });
   await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Files', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Files', exact: true }).click();
   await panel.getByRole('button', { name: /example.txt/ }).click();
   await expect(panel.getByText('Scoped fixture contents', { exact: true })).toBeVisible();
   expect(reads).toEqual(['/api/resources/project-one/tree', '?path=example.txt']);
   await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Diff', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Diff', exact: true }).click();
   await expect(panel.getByText('old value', { exact: true })).toBeVisible();
   await expect(panel.getByText('new value', { exact: true })).toBeVisible();
   await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Output', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Executor output', exact: true }).click();
   await expect(panel).toContainText('one real fixture check passed');
   await expect(panel).not.toContainText('Recorded executor receipts and output. Open Terminal for an interactive host session.');
 });
 
 test('sidebar presentation, ordering and keyboard resize leave runtime status unchanged', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
-  const state = await host(page, populated()); await page.goto('/');
+  const initial = populated();
+  initial.threads[1]!.status = 'working';
+  const state = await host(page, initial); await page.goto('/');
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task'})}).hover();
   await page.getByRole('button', { name: 'Options for First task' }).click();
   await page.getByRole('menuitem', { name: 'Pin thread', exact: true }).click();
   await expect.poll(() => state.snapshot.threads[0]?.presentation?.pinned).toBe(true);
   expect(state.snapshot.threads[0]!.status).toBe('ready');
+  await expect(page.locator('[data-thread-list="working"] [data-thread-id="two"]')).toBeVisible();
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for Second task'})}).hover();
   await page.getByRole('button', { name: 'Options for Second task' }).click();
   await page.getByRole('menuitem', { name: 'Settle thread', exact: true }).click();
   await expect.poll(() => state.snapshot.threads[1]?.presentation?.settled).toBe(true);
-  expect(state.snapshot.threads[1]!.status).toBe('ready');
+  expect(state.snapshot.threads[1]!.status).toBe('working');
+  await expect(page.locator('[data-thread-list="settled"] [data-thread-id="two"]')).toBeVisible();
+  await expect(page.locator('[data-thread-list="working"] [data-thread-id="two"]')).toHaveCount(0);
   const resize = page.getByRole('separator', { name: 'Resize sidebar' });
+  const initialWidth = Number(await resize.getAttribute('aria-valuenow'));
   await resize.focus(); await resize.press('ArrowRight');
-  await expect(resize).toHaveAttribute('aria-valuenow', '268');
+  const expectedWidth = String(initialWidth + 20);
+  await expect(resize).toHaveAttribute('aria-valuenow', expectedWidth);
   await page.reload();
-  await expect(resize).toHaveAttribute('aria-valuenow', '268');
+  await expect(resize).toHaveAttribute('aria-valuenow', expectedWidth);
 });
 
 test('reported context categories and accepted compaction remain anchored and keyboard accessible', async ({ page }) => {
@@ -425,12 +446,35 @@ test('reported context categories and accepted compaction remain anchored and ke
   await page.keyboard.press('Escape');
   await expect.poll(() => state.commands.filter(item => item.type === 'run.stop').length).toBe(1);
   await page.setViewportSize({ width: 390, height: 844 });
-  await anchor.click();
+  await page.getByRole('button', { name: 'More composer actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Inspect context usage', exact: true }).click();
   await inspector.evaluate(node => Promise.all(node.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))));
   const narrowBox = (await inspector.boundingBox())!;
   expect(narrowBox.width).toBeGreaterThanOrEqual(320);
   expect(narrowBox.x).toBeGreaterThanOrEqual(0);
   expect(narrowBox.x + narrowBox.width).toBeLessThanOrEqual(390);
+});
+
+test('appearance settings keeps one visible section heading at desktop and narrow widths', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await host(page, populated());
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
+  const visibleAppearanceHeadings = () => page.evaluate(() => Array.from(document.querySelectorAll('.settings-content h1, .settings-content h2, .settings-content legend'))
+    .filter(element => element.textContent?.trim() === 'Appearance')
+    .filter(element => {
+      const box = element.getBoundingClientRect(), style = getComputedStyle(element);
+      return box.width > 1 && box.height > 1 && style.visibility === 'visible' && style.display !== 'none';
+    })
+    .map(element => element.tagName));
+  expect(await visibleAppearanceHeadings()).toEqual(['H1']);
+  await expect(page.locator('.appearance-settings legend')).toHaveClass(/sr-only/);
+  await expect(page.getByRole('combobox', { name: 'Color scheme', exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 640, height: 900 });
+  expect(await visibleAppearanceHeadings()).toEqual(['H1']);
+  await expect(page.getByRole('combobox', { name: 'Color scheme', exact: true })).toBeVisible();
 });
 
 test('capture shell and settings review batch', async ({ page }, testInfo) => {
@@ -447,7 +491,7 @@ test('capture shell and settings review batch', async ({ page }, testInfo) => {
   await page.screenshot({ path: testInfo.outputPath('shell-workspace.png'), fullPage: true });
   await page.getByRole('button', { name: 'Hide workspace panel', exact: true }).click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click();
   await page.screenshot({ path: testInfo.outputPath('shell-settings.png'), fullPage: true });
   await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await page.getByRole('button', { name: 'Inspect context usage' }).click();
@@ -493,8 +537,13 @@ for (const kind of ['structured', 'widget'] as const) test(`work activity groups
   await expect(activity.getByRole('listitem').first()).not.toBeVisible();
   expect(await summary.evaluate(element => getComputedStyle(element).fontSize)).toBe('14px');
   expect((await summary.boundingBox())!.height).toBeLessThan(32);
-  const gap = await page.evaluate(() => document.querySelector('.artifact')!.getBoundingClientRect().top - document.querySelector('details.activity')!.getBoundingClientRect().bottom);
-  expect(gap).toBeLessThanOrEqual(24);
+  // Visible message metadata intentionally separates the activity and artifact messages; keep the artifact compact beneath its own meta row.
+  const artifactSpacing = await page.evaluate(() => {
+    const artifact = document.querySelector('.artifact'), meta = artifact?.closest('.message')?.querySelector('.message-meta');
+    return artifact && meta ? artifact.getBoundingClientRect().top - meta.getBoundingClientRect().bottom : null;
+  });
+  expect(artifactSpacing).toBeLessThanOrEqual(24);
+  expect(await page.evaluate(() => document.querySelector('.message-assistant')?.contains(document.querySelector('.artifact')) ?? false)).toBe(true);
   await page.evaluate(() => Object.assign(window, { __activityMount: document.querySelector('.artifact input, .artifact iframe'), __artifactMessage: document.querySelector('.message-assistant'), __activityDisclosure: document.querySelector('details.activity') }));
   const append = async (content: string) => {
     state.snapshot.messages.splice(-1, 0, { id: `progress-${state.snapshot.seq}`, threadId: 'one', role: 'activity', content, createdAt: timestamp, runId: 'live-run' });
@@ -956,6 +1005,7 @@ test('dirty widgets require a checkpoint or explicit discard before thread archi
   const state = await host(page, widgetWorkspace()); await page.goto('/'); const frame = page.frameLocator('iframe.widget-frame');
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Preserve before archive');
   await expect(page.getByText('Uncheckpointed edits', { exact: true })).toBeVisible(); expect(await unloadIsGuarded(page)).toBe(true);
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for First task', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive thread', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Uncheckpointed widget edits' })).toBeVisible(); expect(state.commands.filter(cmd => cmd.type === 'thread.archive')).toHaveLength(0);
   await page.getByRole('button', { name: 'Return to checkpoint' }).click();
@@ -963,14 +1013,176 @@ test('dirty widgets require a checkpoint or explicit discard before thread archi
   expect(await page.getByText('Checkpoint widget edits before moving this artifact.',{exact:true}).count()).toBe(0);
   await frame.getByRole('button', { name: 'Checkpoint note' }).click(); await expect(frame.locator('#receipt')).toHaveText('Saved revision 1'); expect(await unloadIsGuarded(page)).toBe(false);
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Explicitly discarded'); await expect(page.getByText('Uncheckpointed edits', { exact: true })).toBeVisible();
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for First task', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive thread', exact: true }).click();
   state.failRelease=true;await page.getByRole('button',{name:'Discard edits and archive',exact:true}).click();
-  await expect(page.getByText('Lease release failed; retain your draft.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Uncheckpointed widget edits' }).getByText('Lease release failed; retain your draft.', { exact: true })).toBeVisible();
   expect(state.commands.filter(cmd=>cmd.type==='thread.archive')).toHaveLength(0);expect(await unloadIsGuarded(page)).toBe(true);
   await expect(frame.getByRole('textbox',{name:'Widget note'})).toHaveValue('Explicitly discarded');
   state.failRelease=false;
   await page.getByRole('button', { name: 'Discard edits and archive', exact: true }).click(); await expect(page.locator('iframe')).toHaveCount(0);
   expect(state.snapshot.userStates[0].values).toEqual({ note: 'Preserve before archive' }); expect(await unloadIsGuarded(page)).toBe(false);
+});
+
+for (const activation of ['pointer', 'keyboard'] as const) test(`archived artifact inline undo restores identity and saved tab state by ${activation}`, async ({ page }) => {
+  const state = await host(page, populated()); await page.goto('/');
+  await page.getByRole('tab', { name: 'Source', exact: true }).click();
+  await expect.poll(() => state.snapshot.userStates[0]!.values.tab).toBe('Source');
+  const archive = page.getByRole('button', { name: 'Archive artifact', exact: true });
+  if (activation === 'keyboard') { await archive.focus(); await page.keyboard.press('Enter'); } else await archive.click();
+  const row = page.getByRole('status').filter({ hasText: 'Review workspace archived.' });
+  await expect(row).toBeVisible();
+  const undo = page.getByRole('button', { name: 'Undo archiving Review workspace', exact: true });
+  await expect(undo).toBeFocused();
+  if (activation === 'keyboard') await page.keyboard.press('Enter'); else await undo.click();
+  await expect(page.locator('[data-artifact-id="artifact-one"]')).toBeVisible();
+  await expect(row).toHaveCount(0);
+  expect(state.snapshot.artifacts[0]).toMatchObject({ id: 'artifact-one', messageId: 'assistant-one', revision: 1, stateId: 'state-one', lifecycle: 'active', pinned: false });
+  expect(state.commands.filter(command => command.type === 'artifact.restore')).toHaveLength(1);
+  await expect(page.getByRole('tab', { name: 'Source', exact: true })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('archived artifact undo row disappears after eight seconds', async ({ page }) => {
+  const state = await host(page, populated()); await page.goto('/');
+  await page.clock.install();
+  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  const row = page.getByRole('status').filter({ hasText: 'Review workspace archived.' });
+  await expect(row).toBeVisible();
+  await page.clock.runFor(7999);
+  await expect(row).toBeVisible();
+  await page.clock.runFor(141);
+  await expect(row).toHaveCount(0);
+  expect(state.snapshot.artifacts[0]!.lifecycle).toBe('archived');
+});
+
+test('failed undo restore keeps a retry path until restore succeeds', async ({ page }) => {
+  const state = await host(page, populated()); state.failRestore = true; await page.goto('/');
+  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo archiving Review workspace', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'The artifact could not be restored. Try again.' })).toBeVisible();
+  const retry = page.getByRole('button', { name: 'Retry', exact: true });
+  await expect(retry).toBeEnabled();
+  expect(state.snapshot.artifacts[0]!.lifecycle).toBe('archived');
+  state.failRestore = false;
+  await retry.click();
+  await expect(page.locator('[data-artifact-id="artifact-one"]')).toBeVisible();
+  expect(state.snapshot.artifacts[0]!.lifecycle).toBe('active');
+});
+
+test('a restore completed by another client closes the undo row without an error', async ({ page }) => {
+  const state = await host(page, populated()); await page.goto('/');
+  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  const row = page.getByRole('status').filter({ hasText: 'Review workspace archived.' });
+  await expect(row).toBeVisible();
+  state.snapshot.artifacts[0]!.lifecycle = 'active';
+  await page.getByRole('button', { name: 'Undo archiving Review workspace', exact: true }).click();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole('alert').filter({ hasText: 'could not be restored' })).toHaveCount(0);
+});
+
+test('archive failure leaves the artifact mounted without an undo row', async ({ page }) => {
+  const state = await host(page, populated()); state.failArchive = true; await page.goto('/');
+  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Archive failed' })).toBeVisible();
+  await expect(page.locator('[data-artifact-id="artifact-one"]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Undo archiving Review workspace', exact: true })).toHaveCount(0);
+  expect(state.snapshot.artifacts[0]!.lifecycle).toBe('active');
+});
+
+test('archived artifact restores from the workspace list after reload', async ({ page }) => {
+  const state = await host(page, populated()); await page.goto('/');
+  await page.clock.install();
+  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  const row = page.getByRole('status').filter({ hasText: 'Review workspace archived.' });
+  await expect(row).toBeVisible();
+  await page.clock.runFor(8141);
+  await expect(row).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open workspace panel', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Archived', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Restore Review workspace', exact: true })).toBeVisible();
+  await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem('harness:shell-layout:v1') || 'null')?.rightPanelOpen === true)).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Archived', exact: true })).toBeVisible();
+  const restore = page.getByRole('button', { name: 'Restore Review workspace', exact: true });
+  await expect(restore).toBeVisible();
+  await restore.click();
+  await expect(page.locator('.artifact-in-workspace[data-artifact-id="artifact-one"]')).toBeVisible();
+  expect(state.snapshot.artifacts[0]).toMatchObject({ id: 'artifact-one', messageId: 'assistant-one', revision: 1, stateId: 'state-one', lifecycle: 'active' });
+  expect(state.commands.filter(command => command.type === 'artifact.restore')).toHaveLength(1);
+  await expect(page.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('button', { name: 'Return artifact to conversation', exact: true })).toBeFocused();
+  await expect(page.getByText('Review workspace restored.', { exact: true })).toHaveCount(1);
+});
+
+test('failed workspace restore keeps focus on Retry until restore succeeds', async ({ page }) => {
+  const initial = populated(); initial.artifacts[0]!.lifecycle = 'archived';
+  const state = await host(page, initial); state.failRestore = true; await page.goto('/');
+  await page.getByRole('button', { name: 'Open workspace panel', exact: true }).click();
+  await page.getByRole('button', { name: 'Restore Review workspace', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'The artifact could not be restored. Try again.' })).toBeVisible();
+  const retry = page.getByRole('button', { name: 'Retry', exact: true });
+  await expect(retry).toBeEnabled();
+  await expect(retry).toBeFocused();
+  expect(state.snapshot.artifacts[0]!.lifecycle).toBe('archived');
+  await page.setViewportSize({ width: 360, height: 720 });
+  expect(await page.locator('.workspace-archived').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  state.failRestore = false;
+  await retry.click();
+  await expect(page.locator('.artifact-in-workspace[data-artifact-id="artifact-one"]')).toBeVisible();
+  expect(state.snapshot.artifacts[0]!.lifecycle).toBe('active');
+});
+
+test('workspace archived list sorts by recency then title', async ({ page }) => {
+  const initial = populated(), base = initial.artifacts[0]!;
+  const older = structuredClone(base), newer = structuredClone(base), alpha = structuredClone(base);
+  Object.assign(older, { id: 'artifact-older', stateId: 'state-older', title: 'Zulu 2', lifecycle: 'archived', updatedAt: '2026-10-29T23:01:00.000Z' });
+  Object.assign(newer, { id: 'artifact-newer', stateId: 'state-newer', title: 'Zulu 10', lifecycle: 'archived', updatedAt: '2026-10-29T23:03:00.000Z' });
+  Object.assign(alpha, { id: 'artifact-alpha', stateId: 'state-alpha', title: 'Alpha', lifecycle: 'archived', updatedAt: '2026-10-29T23:02:00.000Z' });
+  base.lifecycle = 'archived'; base.title = 'Zulu 1'; base.updatedAt = '2026-10-29T23:02:00.000Z';
+  initial.artifacts.push(older, newer, alpha);
+  await host(page, initial); await page.goto('/');
+  await page.getByRole('button', { name: 'Open workspace panel', exact: true }).click();
+  await expect.poll(async () => page.locator('.workspace-archived-row .workspace-archived-title').allTextContents()).toEqual(['Zulu 10', 'Alpha', 'Zulu 1', 'Zulu 2']);
+});
+
+test('keyboard-only workspace restore completes with a visible focus ring', async ({ page }) => {
+  const initial = populated(); initial.artifacts[0]!.lifecycle = 'archived';
+  await host(page, initial); await page.goto('/');
+  const openPanel = page.getByRole('button', { name: 'Open workspace panel', exact: true });
+  for (let index = 0; index < 100 && !await openPanel.evaluate(element => document.activeElement === element); index += 1) await page.keyboard.press('Tab');
+  await expect(openPanel).toBeFocused();
+  await page.keyboard.press('Enter');
+  const restore = page.getByRole('button', { name: 'Restore Review workspace', exact: true });
+  for (let index = 0; index < 60 && !await restore.evaluate(element => document.activeElement === element); index += 1) await page.keyboard.press('Tab');
+  await expect(restore).toBeFocused();
+  await page.keyboard.press('Enter');
+  const returnButton = page.getByRole('button', { name: 'Return artifact to conversation', exact: true });
+  await expect(returnButton).toBeFocused();
+  expect(await returnButton.evaluate(element => { const style = getComputedStyle(element); return { width: style.outlineWidth, line: style.outlineStyle }; })).toEqual({ width: '2px', line: 'solid' });
+  await expect(page.locator('.artifact-in-workspace[data-artifact-id="artifact-one"]')).toBeVisible();
+});
+
+test('reduced motion makes the archive undo row effectively instant', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await host(page, populated()); await page.goto('/');
+  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  const row = page.getByRole('status').filter({ hasText: 'Review workspace archived.' });
+  await expect(row).toBeVisible();
+  const duration = await row.evaluate(element => parseFloat(getComputedStyle(element).animationDuration));
+  expect(duration).toBeLessThanOrEqual(0.001);
+  await expect(page.getByRole('button', { name: 'Undo archiving Review workspace', exact: true })).toBeVisible();
+});
+
+for (const protection of ['pinned', 'edit lease'] as const) test(`archive remains refused for ${protection} protection`, async ({ page }) => {
+  const initial = populated(); if (protection === 'pinned') initial.artifacts[0]!.pinned = true;
+  const state = await host(page, initial); if (protection === 'edit lease') state.leases.set('state-one', 'other-client');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Unpin and finish editing before archiving.' })).toBeVisible();
+  await expect(page.locator('[data-artifact-id="artifact-one"]')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Review workspace archived.' })).toHaveCount(0);
+  expect(state.snapshot.artifacts[0]!.lifecycle).toBe('active');
 });
 
 test('dirty widget artifact archive retains its mount until explicit discard', async ({ page }) => {
@@ -992,7 +1204,7 @@ test('widget initialization and theme changes receive matching root color tokens
     expect(tone.color).toBe(tone.neutral);expect(tone.width).toBe('2px');expect(tone.visible).toBe(true);
   };
   await checkFocus();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
   await expect(frame.locator('#theme')).toHaveText('light|#fff');await checkFocus();expect(state.mounts).toBe(1);
 });
 
@@ -1047,19 +1259,40 @@ test('empty workspace, unavailable models, system theme, recovery and navigation
   await page.getByRole('button', { name: 'Connect a model to get started' }).click();
   await page.getByRole('dialog', {name:'Settings',exact:true}).getByText('Connect from a terminal',{exact:true}).click();
   await expect(page.getByText('pnpm agent:login --provider openai', { exact: true })).toBeVisible();
-  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await page.keyboard.press('Escape');
+  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'New thread', exact: false }).click();
   await page.getByRole('dialog', { name: 'Select project', exact: true }).getByRole('option', { name: 'No project', exact: true }).click();
+  await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for New thread', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for New thread', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Rename thread' }).click();
   await page.getByRole('textbox', { name: 'Thread name' }).fill('My local task');
   await page.getByRole('button', { name: 'Save name' }).click();
   await expect(page.locator('.breadcrumb')).toContainText('My local task');
   await page.getByRole('textbox', { name: 'Search threads' }).fill('absent');
-  await expect(page.getByText('No matching threads.')).toBeVisible();
+  await expect(page.locator('.sidebar-empty')).toBeVisible();
   expect(state.csrf.every(token => token === 'test-csrf-token')).toBe(true);
+});
+
+test('renaming a thread keeps its sidebar position and activity timestamp', async ({ page }) => {
+  const initial = populated();
+  initial.threads[0]!.updatedAt = '2026-10-29T23:05:00.000Z';
+  initial.threads[1]!.updatedAt = '2026-10-29T23:01:00.000Z';
+  const state = await host(page, initial); await page.goto('/');
+  const rows = page.locator('.sidebar-thread-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1)).toContainText('Second task');
+  const beforeTime = await rows.nth(1).locator('time').first().getAttribute('datetime');
+  await rows.nth(1).hover();
+  await rows.nth(1).getByRole('button', { name: 'Options for Second task', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Rename thread' }).click();
+  await page.getByRole('textbox', { name: 'Thread name' }).fill('Renamed second task');
+  await page.getByRole('button', { name: 'Save name' }).click();
+  await expect(rows.nth(1)).toContainText('Renamed second task');
+  await expect(rows.nth(0)).not.toContainText('Renamed second task');
+  await expect(rows.nth(1).locator('time').first()).toHaveAttribute('datetime', beforeTime!);
+  expect(state.snapshot.threads.find(item => item.id === 'two')?.updatedAt).toBe('2026-10-29T23:01:00.000Z');
 });
 
 test('SSE refresh accepts newer sequences and ignores duplicates and stale events', async ({ page }) => {
@@ -1098,7 +1331,7 @@ test('resource picker survives thread creation and uploads contain the selected 
   await grant.getByRole('button', { name: 'Add resource', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('A draft before granting access');
-  await page.locator('input[type=file]').setInputFiles({ name: 'evidence.txt', mimeType: 'text/plain', buffer: Buffer.from('Actual attachment bytes') });
+  await page.locator('input[type=file][multiple]').setInputFiles({ name: 'evidence.txt', mimeType: 'text/plain', buffer: Buffer.from('Actual attachment bytes') });
   await expect.poll(() => state.commands.find(item => item.type === 'resource.upload')?.payload).toEqual({ name: 'evidence.txt', mimeType: 'text/plain', base64: Buffer.from('Actual attachment bytes').toString('base64') });
 });
 
@@ -1208,7 +1441,8 @@ test('state conflicts retain a recoverable local draft and prevent stale actions
   await expect(page.getByRole('alert')).toContainText('The saved draft changed');
   expect(state.commands.some(item => item.type === 'action.submit')).toBe(false);
   await page.reload();
-  await expect(page.getByRole('textbox', { name: 'Review name' })).toHaveValue('Keep both versions');
+  await expect(page.getByRole('button', { name: 'Newer state is saved · recovered draft kept' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Review name' })).toHaveValue('Remote change');
 });
 
 test('real submit, pending input and operation approval carry exact host identities', async ({ page }) => {
@@ -1279,7 +1513,7 @@ test('arbitrary sandboxed widget checkpoints only through its current authentica
   expect(state.mounts).toBe(3);
 });
 
-for (const edge of ['center', 'right'] as const) test(`dirty widget ownership survives a sidebar thread drop at ${edge}`, async ({ page }) => {
+for (const edge of ['center', 'top-strip-center', 'right'] as const) test(`dirty widget ownership survives a sidebar thread drop at ${edge}`, async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   const state = await host(page, widgetWorkspace()); await page.goto('/');
   const frame = page.frameLocator('iframe.widget-frame');
@@ -1287,9 +1521,11 @@ for (const edge of ['center', 'right'] as const) test(`dirty widget ownership su
   await page.evaluate(() => Object.assign(window, { __dropWidget: document.querySelector('iframe.widget-frame') }));
   const bounds = await page.locator('.split-pane-slot').boundingBox(); expect(bounds).not.toBeNull();
   const dataTransfer = await page.evaluateHandle(() => { const data = new DataTransfer(); data.setData('application/x-gen-thread', JSON.stringify({ threadId: 'two', binding: { authority: { kind: 'local' }, threadId: 'two' } })); return data; });
-  await page.locator('.split-workspace').dispatchEvent('drop', { dataTransfer, clientX: bounds!.x + (edge === 'center' ? bounds!.width * .5 : bounds!.width - 24), clientY: bounds!.y + bounds!.height * .5 });
+  const clientX = bounds!.x + (edge === 'right' ? bounds!.width - 24 : bounds!.width * .5);
+  const clientY = edge === 'top-strip-center' ? bounds!.y + 10 : bounds!.y + bounds!.height * .5;
+  await page.locator('.split-workspace').dispatchEvent('drop', { dataTransfer, clientX, clientY });
   await expect(page.locator('[data-split-view="thread:two"]')).toBeVisible();
-  if (edge === 'center') await page.getByRole('tab', { name: 'First task', exact: true }).click();
+  if (edge !== 'right') await page.getByRole('tab', { name: 'First task', exact: true }).click();
   else await expect(page.locator('.split-divider')).toHaveCount(1);
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Retain during drop');
   expect(state.mounts).toBe(1); expect(await unloadIsGuarded(page)).toBe(true);
@@ -1367,3 +1603,155 @@ test('keyboard, narrow layout and reduced motion remain usable', async ({ page }
   const duration = await page.locator('.sidebar').evaluate(element => getComputedStyle(element).transitionDuration);
   expect(parseFloat(duration)).toBeLessThan(.01);
 });
+
+test('saved drafts composer slot covers loading, retry and ready states', async ({ page }) => {
+  const initial = populated();
+  initial.threads[0] = { ...initial.threads[0]!, projectId: 'project', workspaceId: 'copy' };
+  const projectContext = { project: { id: 'project', name: 'Project', authority: { kind: 'local' }, createdAt: timestamp }, threadId: 'one', workingCopy: { id: 'copy', path: '/tmp/copy' }, machineName: 'Fixture', editor: { available: false, label: 'Editor' }, branch: null, head: null, changes: { added: null, removed: null, files: null }, lineage: [], scripts: [], capabilities: { git: false, terminal: false, pullRequests: false } };
+  let behavior: 'pending' | 'error' | 'ready' = 'pending';
+  const pending: (() => void)[] = [];
+  await host(page, initial);
+  await page.route('**/api/projects/project/context?*', route => {
+    if (behavior === 'pending') return new Promise<void>(resolve => pending.push(() => { void route.fulfill({ json: projectContext }); resolve(); }));
+    if (behavior === 'error') return route.fulfill({ status: 500, json: { error: { code: 'CONTEXT_FAILED', message: 'Project context failed.' } } });
+    return route.fulfill({ json: projectContext });
+  });
+  await page.goto('/');
+  const trigger = page.getByRole('button', { name: 'Saved drafts', exact: true });
+  const openDrafts = async () => {
+    if (await trigger.isVisible()) await trigger.click();
+    else {
+      await page.getByRole('button', { name: 'More composer actions', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Saved drafts', exact: true }).click();
+    }
+  };
+  await expect(trigger).toBeDisabled();
+  await expect(trigger).toHaveAttribute('title', 'Loading saved drafts…');
+  pending.splice(0).forEach(resolve => resolve());
+  await expect(trigger).toBeEnabled();
+  await openDrafts();
+  await expect(page.getByRole('dialog', { name: 'Saved drafts', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  behavior = 'error';
+  await page.reload();
+  await expect(trigger).toBeEnabled();
+  await expect(trigger).toHaveAttribute('title', 'Saved drafts are unavailable. Click to retry.');
+  behavior = 'ready';
+  await openDrafts();
+  await page.keyboard.press('Escape');
+  await openDrafts();
+  await expect(page.getByRole('dialog', { name: 'Saved drafts', exact: true })).toBeVisible();
+});
+
+test('sidebar thread search completes a keyboard loop without leaking Escape', async ({ page }) => {
+  const state = await host(page, populated()); await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'Search threads' });
+  const first = page.getByRole('button', { name: 'First task Ready' });
+  const second = page.getByRole('button', { name: 'Second task Ready' });
+
+  await input.fill('quiet');
+  await page.getByRole('textbox', { name: 'Message', exact: true }).click();
+  await page.keyboard.press('Control+k');
+  await expect(input).toBeFocused();
+  await page.keyboard.type('x');
+  await expect(input).toHaveValue('x');
+
+  await input.fill('');
+  await second.click();
+  await input.fill('task');
+  await input.press('Enter');
+  await expect(first).toHaveAttribute('aria-current', 'page');
+
+  await input.fill('task');
+  await input.press('ArrowDown');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(second).toBeFocused();
+  const focusRing = await second.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { width: style.outlineWidth, style: style.outlineStyle, offset: style.outlineOffset };
+  });
+  expect(focusRing).toEqual({ width: '2px', style: 'solid', offset: '1px' });
+  await expect(second).toHaveAttribute('tabindex', '0');
+  await expect(first).toHaveAttribute('tabindex', '-1');
+  await page.keyboard.press('Enter');
+  await expect(second).toHaveAttribute('aria-current', 'page');
+
+  await page.keyboard.press('Escape');
+  await expect(input).toBeFocused();
+  await input.fill('task');
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await expect(page.locator('.sidebar')).toBeVisible();
+  expect(state.commands.filter(item => item.type === 'run.stop' || item.type === 'conversation.stop')).toHaveLength(0);
+  await page.keyboard.press('Escape');
+  await expect(input).not.toBeFocused();
+
+  await expect(page.getByRole('button', { name: 'Clear search' })).toHaveCount(0);
+  await input.fill('task');
+  const clear = page.getByRole('button', { name: 'Clear search' });
+  await expect(clear).toBeVisible();
+  await clear.click();
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+
+  await input.fill('task');
+  await page.evaluate(() => {
+    const dialog = document.createElement('dialog');
+    dialog.open = true;
+    dialog.textContent = 'Dialog guard fixture';
+    document.body.append(dialog);
+  });
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await input.evaluate(element => element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+  await expect(second).toHaveAttribute('aria-current', 'page');
+  await input.evaluate(element => element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+  await expect(input).toHaveValue('task');
+  await first.evaluate(element => element.focus());
+  await expect(first).toBeFocused();
+  await first.evaluate(element => element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })));
+  await expect(first).toBeFocused();
+});
+
+test('sidebar thread search keyboard loop stays usable at narrow width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await host(page, populated()); await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'Search threads' });
+  const first = page.getByRole('button', { name: 'First task Ready' });
+  const second = page.getByRole('button', { name: 'Second task Ready' });
+
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await expect(input).toBeFocused();
+  await second.click();
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await input.fill('task');
+  const clear = page.getByRole('button', { name: 'Clear search' });
+  await expect(clear).toBeVisible();
+  const geometry = await page.locator('.sidebar').evaluate(sidebar => {
+    const side = sidebar.getBoundingClientRect();
+    const clearBox = sidebar.querySelector('.sidebar-search-clear')!.getBoundingClientRect();
+    return { sideRight: side.right, clearRight: clearBox.right, overflow: sidebar.scrollWidth - sidebar.clientWidth };
+  });
+  expect(geometry.overflow).toBeLessThanOrEqual(0);
+  expect(geometry.clearRight).toBeLessThanOrEqual(geometry.sideRight + 1);
+
+  await input.press('Enter');
+  await expect(first).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await input.fill('task');
+  await input.press('ArrowDown');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(second).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(input).toBeFocused();
+  await input.fill('task');
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(input).not.toBeFocused();
+});
+

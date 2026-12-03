@@ -1,6 +1,7 @@
-import { HarnessError, type Operation } from "../contracts/index.ts";
+import { HarnessError, type Operation, type Thread } from "../contracts/index.ts";
 import type { EffectState, ObservationFreshness, ToolEffectRecord } from "../contracts/tool-effects.ts";
 import type { RegistryEntry } from "./tool-authority.ts";
+import type { ToolEffectLedger } from "./tool-effects.ts";
 import type { Store } from "../storage/store.ts";
 
 const now = () => new Date().toISOString();
@@ -15,8 +16,8 @@ const appendTransition = (effect: ToolEffectRecord, to: EffectState, note: strin
  * explicitly uncertain — the external outcome may or may not have happened.
  * PREPARED effects never left the host and stay durable; their owner was
  * revoked by recovery, so they fail closed rather than being replayable. */
-export function recoverEffects(store: Store): { uncertain: string[]; interrupted: string[] } {
-  const uncertain: string[] = [], interrupted: string[] = [];
+export function recoverEffects(store: Store, ledger?: ToolEffectLedger | readonly ToolEffectLedger[]): { uncertain: string[]; interrupted: string[] } {
+  const uncertain: string[] = [], interrupted: string[] = [], ledgers = ledger ? Array.isArray(ledger) ? ledger as readonly ToolEffectLedger[] : [ledger as ToolEffectLedger] : [];
   for (const effect of store.all<ToolEffectRecord>("toolEffect")) {
     if (effect.state === "DISPATCHED") {
       // An operation dispatch that committed its own record before the crash is
@@ -26,12 +27,10 @@ export function recoverEffects(store: Store): { uncertain: string[]; interrupted
       // and revision) before the operation's outcome is inherited.
       const opMatch = /^operation:(.+)@(\d+)$/.exec(effect.invocationId);
       const operation = opMatch ? store.get<Operation>("operation", opMatch[1]) : null;
-      const bound = Boolean(
-        operation &&
-        effect.toolId === "operation:" + operation!.kind &&
-        effect.threadId === operation!.threadId &&
-        effect.owner.threadId === operation!.threadId &&
-        Number(opMatch![2]) === operation!.revision);
+      // Recompute the exact authenticated dispatch and consumed approval.
+      // Without host custody, a matching name/precondition string is not proof.
+      const bound = Boolean(operation && ledgers.some(item => item.matchesRecoveredOperationDispatch(
+        effect, operation, store.get<Thread>("thread", operation.threadId) ?? null)));
       const recorded = bound && ["succeeded", "failed", "cancelled"].includes(operation!.status)
         ? ({ succeeded: "SUCCEEDED", failed: "FAILED", cancelled: "CANCELLED" } as const)[operation!.status as "succeeded" | "failed" | "cancelled"]
         : null;
@@ -113,7 +112,7 @@ export function reconcileEffect(store: Store, invocationId: string): { invocatio
 /** Observation freshness: separate from outcome. A page read at a sequence
  * fence older than the store is STALE; a record whose owner scope can no
  * longer be verified is INDETERMINATE. */
-export function observationFreshness(store: Store, fencedSequence: number | null): ObservationFreshness {
+export function effectReadFreshness(store: Store, fencedSequence: number | null): ObservationFreshness {
   if (fencedSequence === null) return "INDETERMINATE";
   if (fencedSequence < store.sequence) return "STALE";
   return "CURRENT";

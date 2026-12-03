@@ -1,6 +1,6 @@
 // T3 settings search inventory, pinned to da8cc591dadd75819ae62961da4a882767efb145.
 // Labels and search terms transcribed from the upstream source; behavior is classified locally.
-export interface SettingsInventoryRow { id: string; title: string; section: string; terms: string }
+export interface SettingsInventoryRow { id: string; title: string; section: string; terms: string; targetId?: string; searchOnly?: boolean; focusLabel?: string }
 // One pinned setting per row; labelled columns avoid repeating the same object shape.
 type IndexedSetting = [id: string, title: string, section: string, terms: string];
 const indexedSettings: IndexedSetting[] = [

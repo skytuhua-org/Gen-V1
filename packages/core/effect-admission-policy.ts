@@ -4,7 +4,7 @@ import type { Store } from '../storage/store.ts';
 
 type AdmissionMode = 'AUDIT' | 'AUTHENTICATED';
 type Flags = { enabled(key: 'audit.effectsV1' | 'security.authorityV1'): boolean };
-const kind = 'toolEffectAdmissionPolicy', id = 'global';
+const defaultKind = 'toolEffectAdmissionPolicy', defaultId = 'global';
 const policySchema = z.strictObject({ version: z.literal(1), mode: z.enum(['AUDIT', 'AUTHENTICATED']) });
 
 /** A profile that has used the ledger never falls back to legacy admission.
@@ -12,7 +12,8 @@ const policySchema = z.strictObject({ version: z.literal(1), mode: z.enum(['AUDI
 export class EffectAdmissionPolicy {
   private required: AdmissionMode | null = null;
   private invalid = false;
-  constructor(store: Store, private readonly flags: Flags) {
+  constructor(store: Store, private readonly flags: Flags, scope = 'global') {
+    const kind = scope === 'global' ? defaultKind : `${defaultKind}:${scope}`, id = scope === 'global' ? defaultId : scope;
     try {
       const query = store.db.prepare('SELECT body FROM entities WHERE kind=? AND id=?');
       const read = () => query.get(kind, id) as { body: string } | undefined;

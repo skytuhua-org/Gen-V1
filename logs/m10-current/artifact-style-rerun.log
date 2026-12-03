@@ -1,0 +1,5 @@
+
+Running 1 test using 1 worker
+
+[1A[2K[1/1] tests\e2e\artifact-style.spec.ts:852:1 › artifact view tabs stay on one keyboard- and wheel-scrollable row
+[1A[2K  1 passed (7.4s)
