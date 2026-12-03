@@ -95,8 +95,8 @@ async function runInstalledHumanScenario(page:Page,directory:string,iteration:nu
   await expect.poll(()=>posts.filter(type=>type==='background.human.respond').length,{timeout:30000}).toBe(1);
   const afterAnswer=await backgroundSnapshot(page),answered=afterAnswer.humanSteps.find((step:{requestId:string})=>step.requestId===ANSWER_REQUEST);
   if(answered?.deliveryState!=='ANSWERED')throw Error('Installed answer was not durably accepted.');
-  await expect(declineCard.getByRole('button',{name:'Decline',exact:true})).toBeVisible({timeout:30000});
-  await declineCard.getByRole('button',{name:'Decline',exact:true}).click();
+  await expect(declineCard.getByRole('button',{name:'Decline'})).toBeVisible({timeout:30000});
+  await declineCard.getByRole('button',{name:'Decline'}).click();
   await expect(declineCard.locator('.background-outcome')).toHaveText('Cancelled',{timeout:30000});
   if(posts.filter(type=>type==='background.human.decline').length!==1)throw Error('Installed decline command was not observed exactly once.');
   const shot=await screenshot(page,directory,'m10-human-iteration1.png');
