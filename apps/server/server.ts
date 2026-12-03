@@ -93,6 +93,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     });
   });
   const sessions = new Map<string, { csrf: string; expiresAt: number; budgetKey: string }>();
+  const sessionReplacements = new Map<string, string>();
   let snapshotCache: { seq: number; json: string } | undefined;
   const credentials=new SessionCredentials(service.store);
   app.addHook('onClose',async()=>{snapshotCache=undefined;return credentials.dispose();});
@@ -163,11 +164,21 @@ export async function buildServer(service: Service, options: ServerOptions) {
     }
     const existing = /(?:^|;\s*)harness_session=([a-f0-9]+)/.exec(request.headers.cookie ?? "")?.[1];
     let token = existing, session = token ? sessions.get(token) : undefined;
-    if (!session || session.expiresAt < Date.now()) { token = randomBytes(32).toString("hex"); session = { csrf: randomBytes(32).toString("hex"), budgetKey: randomUUID(), expiresAt: Date.now() + 24 * 60 * 60 * 1000 }; sessions.set(token, session); }
+    if ((!session || session.expiresAt < Date.now()) && existing) {
+      // A restart can make several in-flight bootstraps present the same lost cookie;
+      // they must receive one replacement instead of racing cookies against CSRF tokens.
+      token = sessionReplacements.get(existing);
+      session = token ? sessions.get(token) : undefined;
+    }
+    if (!session || session.expiresAt < Date.now()) {
+      token = randomBytes(32).toString("hex"); session = { csrf: randomBytes(32).toString("hex"), budgetKey: randomUUID(), expiresAt: Date.now() + 24 * 60 * 60 * 1000 }; sessions.set(token, session);
+      if (existing) sessionReplacements.set(existing, token);
+    }
     if (sessions.size > 1000) {
       for (const [key, entry] of sessions) if (entry.expiresAt < Date.now()) sessions.delete(key);
       while (sessions.size > 1000) sessions.delete(sessions.keys().next().value!);
     }
+    while (sessionReplacements.size > 1000) sessionReplacements.delete(sessionReplacements.keys().next().value!);
     reply.header("Set-Cookie", "harness_session=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400").header("Cache-Control", "no-store");
     return { csrfToken: session.csrf, widgetOrigin: "http://localhost:" + widgetPort };
   });
