@@ -152,7 +152,7 @@ describe('desktop distribution custody',()=>{
   expect(config.win.target).toEqual([{target:'nsis',arch:['x64']}]);
   expect(config.win.icon).toBe('C:/build/desktop-app/icon.ico');
   expect(config.files).toEqual(expect.arrayContaining(['icon.ico','icon.png']));
-  expect(config.nsis).toMatchObject({perMachine:false,oneClick:true,allowElevation:false,useZip:false,differentialPackage:false,runAfterFinish:false,deleteAppDataOnUninstall:false});
+  expect(config.nsis).toMatchObject({perMachine:false,oneClick:true,allowElevation:false,useZip:false,differentialPackage:false,runAfterFinish:false,deleteAppDataOnUninstall:false,include:'C:/build/desktop-installer/explorer-integration.nsh'});
   expect(config.npmRebuild).toBe(false);expect(config.files).toContain('!node_modules/**/*');
   expect(config.extraResources.map(row=>row.to)).toEqual(['host','host/node_modules','host/.harness-hermes-python-deps','host/.harness-integrations-python-deps','host/.harness-tool-bundles','node']);
   expect(config.directories.app).toBe('C:/build/desktop-app');
@@ -193,8 +193,8 @@ describe('desktop distribution custody',()=>{
   }finally{vi.unstubAllEnvs();}
  });
  it('wires the NSIS uninstall include that deletes the sign-in Run entry',()=>{
-  expect(desktopBuilderConfig('C:/build').nsis.include).toBe('build/nsis-login-cleanup.nsh');
-  const source=readFileSync('build/nsis-login-cleanup.nsh','utf8');
+  expect(desktopBuilderConfig('C:/build').nsis.include).toBe('C:/build/desktop-installer/explorer-integration.nsh');
+  const source=readFileSync('scripts/installer/explorer-integration.nsh','utf8');
   expect(source).toContain('customUnInstall');
   expect(source).toContain('HKCU');
   expect(source).toContain('Software\\Microsoft\\Windows\\CurrentVersion\\Run');
