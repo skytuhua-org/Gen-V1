@@ -137,6 +137,7 @@ describe('keyboard binding registry', () => {
     expect(shortcutKeys('Alt+Enter', 'other')).toBe('Alt+↩');
     expect(shortcutKeys('Alt+Enter', 'mac')).toBe('⌥↩');
     expect(shortcutKeys('Ctrl+Comma', 'other')).toBe('Ctrl+,');
+    expect(shortcutKeys('Alt+Space', 'other')).toBe('Alt+Space');
     expect(shortcutKeys('Escape', 'other')).toBe('Esc');
     expect(shortcutKeys('Home', 'other')).toBe('Home');
     expect(shortcutKeys('Ctrl+ArrowUp', 'other')).toBe('Ctrl+↑');
@@ -148,6 +149,7 @@ describe('keyboard binding registry', () => {
     expect(matchesShortcut({...combined, ctrlKey: false}, 'Ctrl+Meta+K')).toBe(false);
     expect(ariaShortcut('Ctrl+Shift+A')).toBe('Control+Shift+A');
     expect(ariaShortcut('Alt+ArrowUp')).toBe('Alt+ArrowUp');
+    expect(ariaShortcut('Alt+Space')).toBe('Alt+Space');
     expect(shortcutPlatform({platform: 'MacIntel'})).toBe('mac');
     expect(shortcutPlatform({platform: 'Win32', userAgent: 'Mozilla/5.0'})).toBe('other');
     expect(shortcutPlatform({userAgent: 'Mozilla/5.0 (iPhone)'})).toBe('mac');
