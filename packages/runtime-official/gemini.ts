@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { HarnessError, type ModelInfo } from '../contracts/index.ts';
+import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 import { terminateProcessTree } from '../runtime-pi/process-tree.ts';
 import { hostSystemPrompt } from '../runtime-pi/tool-definitions.ts';
 import {modelOnlySystemPrompt,MODEL_ONLY_MAX_WIRE_BYTES,PREDICTION_MAX_OUTPUT_BYTES} from '../runtime/model-only.ts';
@@ -24,6 +25,44 @@ async function assertGoogleLogin(dataDir: string): Promise<void> {
 
 type GeminiConfigOption = { category?: unknown; type?: unknown; id?: unknown; options?: unknown; value?: unknown; name?: unknown; currentValue?: unknown };
 type GeminiLegacyModel = { modelId?: unknown; name?: unknown };
+interface AcpPromptResult {
+  stopReason?: string;
+  usage?: { inputTokens?: number; outputTokens?: number; cachedReadTokens?: number; thoughtTokens?: number };
+}
+type GeminiUsageEvidence = Pick<AttemptUsageInputV1, 'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'measurementRef'> & { wireId: string };
+export type GeminiUsageContext = DriverContext & { onAttemptUsage?(evidence: GeminiUsageEvidence): void };
+type GeminiUsageCounters = { input?: unknown; output?: unknown; cacheRead?: unknown; reasoning?: unknown };
+type GeminiUsageReporter = (outcome: GeminiUsageEvidence['outcome'], counters?: GeminiUsageCounters) => void;
+const rawCounter = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+/** Gemini CLI 0.66.0 reports ACP prompt totals and stream-json session stats.
+ * Neither surface carries a physical request identity or retry coverage. */
+export function geminiUsageReporter(context: GeminiUsageContext, wireId: string, surface: 'acp-prompt' | 'stream-json-stats'): GeminiUsageReporter | undefined {
+  const observe = context.onAttemptUsage;
+  if (!observe) return;
+  const attemptId = randomUUID();
+  let reported = false;
+  return (outcome, counters) => {
+    if (reported || !context.current()) return;
+    reported = true;
+    const raw = {
+      input: rawCounter(counters?.input), output: rawCounter(counters?.output),
+      cacheRead: rawCounter(counters?.cacheRead), cacheWrite: null,
+      reasoning: rawCounter(counters?.reasoning), reportedCost: null,
+    };
+    const source = Object.values(raw).some(counter => counter !== null) ? 'sdk_session_aggregate' : 'unavailable';
+    try {
+      observe({
+        wireId, attemptId, phase: context.purpose === 'prediction' ? 'prediction' : 'unknown',
+        attemptScope: 'unresolved', dispatch: 'dispatch_uncertain', outcome, source, format: 'unknown', raw,
+        measurementRef: `gemini-cli@0.66.0:${surface}`,
+      });
+    } catch { /* Usage observation cannot interrupt delivery or teardown. */ }
+  };
+}
+interface AcpInitializeResult { protocolVersion?: number; agentCapabilities?: { mcpCapabilities?: { http?: boolean }; loadSession?: boolean }; authMethods?: { id?: unknown }[] }
+interface AcpSessionResult { sessionId?: string; configOptions?: unknown; models?: { availableModels?: unknown } }
+interface AcpSetConfigResult { configOptions?: GeminiConfigOption[] }
 function advertisedModels(response: { configOptions?: unknown; models?: { availableModels?: unknown } }): { models: ModelInfo[]; configId?: string } {
   if (Array.isArray(response.configOptions)) {
     const model = (response.configOptions as GeminiConfigOption[]).find(option => option?.category === 'model' && option.type === 'select' && typeof option.id === 'string');
@@ -38,7 +77,7 @@ function advertisedModels(response: { configOptions?: unknown; models?: { availa
 }
 
 /** Published ACP v1 is supported explicitly. V2 has a different acceptance/state lifecycle. */
-export async function openGemini(context: DriverContext, spawnProcess: typeof spawn, modelId?: string, historyOnly = false): Promise<OfficialDriver> {
+export async function openGemini(context: GeminiUsageContext, spawnProcess: typeof spawn, modelId?: string, historyOnly = false): Promise<OfficialDriver> {
   await assertGoogleLogin(context.dataDir);
   if (!context.current()) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'Official run authority was revoked.');
   if(context.purpose==='prediction'&&context.manifest.value.sessionId)throw new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions require a fresh conversation.');
@@ -86,11 +125,12 @@ export async function openGemini(context: DriverContext, spawnProcess: typeof sp
   const historyWrites: Promise<unknown>[] = [];
   const trackWrite = (write: Promise<unknown>) => { write.catch(() => {}); historyWrites.push(write); };
   const rpc = new AcpConnection(child, (method, params) => {
-    if (method !== 'session/update' || !context.current() || closed || !params || params.sessionId !== sessionId) return;
-    const update = params.update;
+    const p = params as { sessionId?: unknown; update?: { sessionUpdate?: unknown; availableCommands?: { name?: unknown }[]; content?: { type?: unknown; text?: unknown }; used?: unknown; size?: unknown } };
+    if (method !== 'session/update' || !context.current() || closed || !params || p.sessionId !== sessionId) return;
+    const update = p.update;
     if (!update || typeof update.sessionUpdate !== 'string') return;
     if (update.sessionUpdate === 'available_commands_update') {
-      commands = new Set(((update.availableCommands ?? []) as { name?: unknown }[]).filter((command): command is { name: string } => typeof command.name === 'string').map(command => command.name));
+      commands = new Set((update.availableCommands ?? []).filter((command): command is { name: string } => typeof command.name === 'string').map(command => command.name));
       commandsSeen = true; commandsReady();
       return;
     }
@@ -111,22 +151,29 @@ export async function openGemini(context: DriverContext, spawnProcess: typeof sp
   const assert = () => { if (!context.current() || closed) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'Official run authority was revoked.'); };
   async function prompt(text: string) {
     assert();
-    const result = await rpc.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }, 180_000);
+    const result = await rpc.request<AcpPromptResult | null>('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }, 180_000);
     assert();
-    if (!['end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled'].includes(result?.stopReason)) throw new HarnessError('OFFICIAL_PROTOCOL_INVALID', 'Gemini CLI returned no recognized ACP v1 terminal stop reason. Input delivery remains uncertain.');
+    if (typeof result?.stopReason !== 'string' || !['end_turn', 'max_tokens', 'max_turn_requests', 'refusal', 'cancelled'].includes(result.stopReason)) throw new HarnessError('OFFICIAL_PROTOCOL_INVALID', 'Gemini CLI returned no recognized ACP v1 terminal stop reason. Input delivery remains uncertain.');
     return result;
   }
   async function drain() {
     if (processing) return;
     processing = true;
+    let report: GeminiUsageReporter | undefined;
     try {
       while (queue.length) {
         assert(); activeWire = queue.shift()!; content = '';
+        report = geminiUsageReporter(context, activeWire.uuid, 'acp-prompt');
         const result = await prompt(activeWire.text);
         // v1 replies only when the prompt completes. A successful non-cancelled terminal
         // response proves the prompt entered the official runtime; stdin writes do not.
         if (result.stopReason !== 'cancelled') await context.observed(activeWire.uuid);
         assert();
+        report?.(result.stopReason === 'cancelled' ? 'cancelled' : 'completed', {
+          input: result.usage?.inputTokens, output: result.usage?.outputTokens,
+          cacheRead: result.usage?.cachedReadTokens, reasoning: result.usage?.thoughtTokens,
+        });
+        report = undefined;
         if (content) context.event('assistant.message', { messageId: randomUUID(), content, inputIds: result.stopReason === 'cancelled' ? [] : context.inputIds([activeWire.uuid]) });
         context.event('usage', { usage: { ...contextUsage, inputTokens: finite(result.usage?.inputTokens), outputTokens: finite(result.usage?.outputTokens), cost: null, sessionPercent: null, weeklyPercent: null, activity: queue.length ? 'running' : 'idle' } });
         activeWire = undefined;
@@ -134,6 +181,7 @@ export async function openGemini(context: DriverContext, spawnProcess: typeof sp
       }
     } catch (error) {
       if (context.current() && !closed) {
+        report?.(error instanceof HarnessError && error.code === 'OFFICIAL_PROTOCOL_TIMEOUT' ? 'timeout' : 'failed');
         try { context.event('error', { message: error instanceof Error ? error.message : 'Official Gemini CLI failed. Delivery remains uncertain.' }); } catch { /* Notification cannot prevent settlement. */ }
         try { context.event('settled', { aborted: false }); } catch { /* Notification cannot prevent teardown. */ }
         await driver.close();
@@ -164,14 +212,14 @@ export async function openGemini(context: DriverContext, spawnProcess: typeof sp
   };
   context.ready(driver);
   try {
-    const initialization = await rpc.request('initialize', { protocolVersion: 1, clientInfo: { name: 'generative-harness', version: '0.4.1' }, clientCapabilities: { terminal: false, fs: { readTextFile: false, writeTextFile: false }, auth: { terminal: false } } });
+    const initialization = await rpc.request<AcpInitializeResult>('initialize', { protocolVersion: 1, clientInfo: { name: 'generative-harness', version: '0.4.1' }, clientCapabilities: { terminal: false, fs: { readTextFile: false, writeTextFile: false }, auth: { terminal: false } } });
     assert();
     if (initialization.protocolVersion !== 1) throw new HarnessError('OFFICIAL_ACP_UNSUPPORTED', 'This pinned Gemini CLI connection requires negotiated ACP v1. ACP v2 uses a different prompt acceptance and state lifecycle and is not enabled.');
     if (!context.modelOnly&&initialization.agentCapabilities?.mcpCapabilities?.http !== true) throw new HarnessError('OFFICIAL_ACP_UNSUPPORTED', 'The official Gemini CLI did not advertise HTTP MCP support.');
-    if (!(initialization.authMethods as { id?: unknown }[] | undefined)?.some(method => method.id === 'oauth-personal')) throw new HarnessError('OFFICIAL_SUBSCRIPTION_REQUIRED', 'The official Gemini CLI did not advertise Google account login.');
-    await rpc.request('authenticate', { methodId: 'oauth-personal' }); assert();
+    if (!(initialization.authMethods)?.some(method => method.id === 'oauth-personal')) throw new HarnessError('OFFICIAL_SUBSCRIPTION_REQUIRED', 'The official Gemini CLI did not advertise Google account login.');
+    await rpc.request<unknown>('authenticate', { methodId: 'oauth-personal' }); assert();
     if (sessionId && initialization.agentCapabilities?.loadSession !== true) throw new HarnessError('OFFICIAL_RESUME_UNSUPPORTED', 'The official Gemini CLI did not advertise session loading.');
-    const response = await rpc.request(sessionId ? 'session/load' : 'session/new', {
+    const response = await rpc.request<AcpSessionResult>(sessionId ? 'session/load' : 'session/new', {
       ...(sessionId ? { sessionId } : {}), cwd: context.taskDir,
       mcpServers: context.modelOnly?[]:[{ type: 'http', name: 'host', url: context.mcp.url, headers: Object.entries(context.mcp.headers).map(([name, value]) => ({ name, value })) }],
     });
@@ -183,10 +231,10 @@ export async function openGemini(context: DriverContext, spawnProcess: typeof sp
     if (modelId) {
       if (!driver.models.some(model => model.id === `gemini-cli/${modelId}`)) throw new HarnessError('OFFICIAL_MODEL_UNAVAILABLE', 'The selected Gemini model is not advertised by this authenticated official session. Refresh models and select an available model.');
       if (advertised.configId) {
-        const selected = await rpc.request('session/set_config_option', { sessionId, configId: advertised.configId, value: modelId });
-        const option = (selected.configOptions as GeminiConfigOption[] | undefined)?.find(option => option.id === advertised.configId);
+        const selected = await rpc.request<AcpSetConfigResult>('session/set_config_option', { sessionId, configId: advertised.configId, value: modelId });
+        const option = selected.configOptions?.find(option => option.id === advertised.configId);
         if (option?.currentValue !== modelId) throw new HarnessError('OFFICIAL_MODEL_UNAVAILABLE', 'The official Gemini CLI did not confirm the selected model configuration.');
-      } else await rpc.request('session/set_model', { sessionId, modelId });
+      } else await rpc.request<unknown>('session/set_model', { sessionId, modelId });
       assert();
     }
     if (replaying) {

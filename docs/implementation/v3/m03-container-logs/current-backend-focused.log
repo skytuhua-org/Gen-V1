@@ -1,0 +1,15 @@
+
+ RUN  v5.1.1 <REPO_ROOT>
+
+································································································
+
+ Test Files  7 passed (7)
+      Tests  96 passed (96)
+   Start at  21:22:59
+   Duration  4.75s (tests 75%, import 21%, transform 3%, worker 1%)
+
+    Isolate  7 workers spawned · ~130ms startup each (spawn + environment, per file)
+             at least ~778ms faster with isolate: false — reuses workers across files instead of one per file
+
+
+exit:0

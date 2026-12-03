@@ -2,12 +2,13 @@
 
 .thread-hover-card {
   box-sizing: border-box;
-  padding: var(--ui-panel-inset);
+  padding: 12px 14px;
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--surface);
+  box-shadow: 0 14px 36px -14px rgb(0 0 0 / .55);
   color: var(--text);
   font-family: inherit;
   font-size: 12px;
@@ -20,25 +21,37 @@
 }
 .thread-hover-card[data-state="open"] { transition: none; }
 .thread-hover-card[data-state="closed"] { opacity: 0; pointer-events: none; animation: none; }
-.thread-hover-body { display: flex; flex-direction: column; gap: var(--ui-space-2); min-width: 0; }
-.thread-hover-title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; white-space: pre-wrap; }
-.thread-hover-project { display: flex; align-items: baseline; gap: var(--ui-space-2); min-width: 0; }
-.thread-hover-monogram { flex-shrink: 0; font-size: 12px; font-weight: 600; }
-.thread-hover-dot { flex: 0 0 8px; height: 8px; align-self: center; border-radius: 50%; background: currentColor; }
-.thread-hover-facts { display: flex; flex-direction: column; gap: var(--ui-space-1); margin: 0; }
-.thread-hover-fact { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: var(--ui-space-2); }
-.thread-hover-fact dt { color: var(--muted); }
-.thread-hover-fact dd { min-width: 0; margin: 0; white-space: pre-wrap; }
-.thread-hover-prs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--ui-nav-gap); }
-.thread-hover-pr {
-  display: flex; align-items: start; gap: var(--ui-space-2); width: 100%; min-height: var(--ui-row-compact);
-  padding: var(--ui-control-inset); border: 0; border-radius: 6px; background: transparent;
-  color: inherit; font: inherit; text-align: start; white-space: normal; overflow-wrap: anywhere;
+.thread-hover-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.thread-hover-title { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.35; white-space: pre-wrap; }
+.thread-hover-project { display: flex; align-items: center; gap: var(--ui-space-2); min-width: 0; }
+.thread-hover-monogram {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  color: var(--project-color);
+  background: color-mix(in srgb, var(--project-color) 20%, transparent);
 }
-.thread-hover-pr svg { flex-shrink: 0; margin-top: 2px; }
-.thread-hover-pr > span { min-width: 0; }
-.thread-hover-pr-title { display: block; }
-.thread-hover-pr-status { display: block; color: var(--muted); }
+.thread-hover-dot { flex: 0 0 8px; height: 8px; align-self: center; border-radius: 50%; background: var(--project-color, currentColor); }
+.thread-hover-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; }
+.thread-hover-facts { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.thread-hover-fact { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 10px; align-items: start; }
+.thread-hover-fact dt { display: flex; align-items: center; min-width: 0; height: 18px; color: var(--muted); }
+.thread-hover-fact dd { min-width: 0; margin: 0; line-height: 18px; white-space: normal; overflow-wrap: anywhere; color: var(--text); font-size: 13px; }
+.thread-hover-prs { list-style: none; margin: 2px 0 0; padding: 8px 0 0; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--ui-nav-gap); }
+.thread-hover-pr {
+  display: flex; align-items: center; gap: var(--ui-space-2); width: calc(100% + 12px); min-height: 24px;
+  margin: 0 -6px; padding: 3px 6px; border: 0; border-radius: 6px; background: transparent;
+  color: inherit; font: inherit; text-align: start; white-space: nowrap; overflow: hidden;
+}
+.thread-hover-pr svg { flex: 0 0 auto; }
+.thread-hover-pr-title { display: block; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-hover-pr-status { flex: 0 0 auto; color: var(--muted); white-space: nowrap; }
 button.thread-hover-pr { cursor: pointer; }
 button.thread-hover-pr:hover { background: var(--hover); }
 .thread-hover-card :is(button, a):focus-visible, .thread-hover-card:focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset: -2px; }

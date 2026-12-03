@@ -1,4 +1,4 @@
-import {useCallback, useLayoutEffect, useRef, useState, type ComponentProps} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type RefObject} from 'react';
 import {getPreferences} from '../../../packages/contracts/preferences';
 import {SettingsView, type SettingsActions} from './Settings';
 import {EnvironmentSettings} from './EnvironmentSettings';
@@ -9,15 +9,20 @@ import {useAppearance} from './useAppearance';
 import {LoadingState} from './LoadingState';
 import {SettingsSkeleton} from './ViewSkeletons';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
+import {withTimeout} from './with-timeout';
 
-export type CompactSettingsProps = Pick<SettingsActions, 'close' | 'addResource' | 'initialSection' | 'openBrowser' | 'environmentSettings'> & {
+const SETTINGS_LOAD_ERROR = "Settings didn't load. Check your connection and try again.";
+
+export type CompactSettingsProps = Pick<SettingsActions, 'close' | 'addResource' | 'initialSection' | 'openBrowser' | 'environmentSettings' | 'leaveGuard'> & {
   /** Host identity. Changing it disposes this Settings view and its metadata scope. */
   scopeKey: string;
+  /** Dialog heading that receives focus when the bounded load enters its error state. */
+  headingRef?: RefObject<HTMLHeadingElement | null>;
 };
 export function CompactSettings({scopeKey, ...actions}: CompactSettingsProps) {
   return <ScopedSettings key={scopeKey} {...actions}/>;
 }
-function ScopedSettings(actions: Omit<CompactSettingsProps, 'scopeKey'>) {
+function ScopedSettings({headingRef, ...actions}: Omit<CompactSettingsProps, 'scopeKey'>) {
   const [data, setData] = useState<SettingsData>(), [error, setError] = useState(''), [loading, setLoading] = useState(true);
   const generation = useRef(0), read = useRef<AbortController | null>(null), lifetime = useRef<AbortController | null>(null);
   const refresh = useCallback(async () => {
@@ -27,14 +32,14 @@ function ScopedSettings(actions: Omit<CompactSettingsProps, 'scopeKey'>) {
     const controller = new AbortController(); read.current = controller;
     setLoading(true); setError('');
     try {
-      const next = await loadCompactSettings(controller.signal);
+      const next = await withTimeout(loadCompactSettings(controller.signal), 8_000).catch(cause => {if (cause instanceof Error && cause.message === 'settings-load-timeout') { controller.abort(); throw new Error(SETTINGS_LOAD_ERROR); } throw cause;});
       controller.signal.throwIfAborted();
       if (generation.current === request) setData(next);
     } catch (cause) {
-      if (!controller.signal.aborted && generation.current === request) setError(cause instanceof Error ? cause.message : 'Settings could not load.');
+      if (generation.current === request) setError(cause instanceof Error ? cause.message : 'Settings could not load.');
       throw cause;
     } finally {
-      if (!controller.signal.aborted && generation.current === request) setLoading(false);
+      if (generation.current === request) setLoading(false);
     }
   }, []);
   useLayoutEffect(() => {
@@ -42,6 +47,7 @@ function ScopedSettings(actions: Omit<CompactSettingsProps, 'scopeKey'>) {
     void refresh().catch(() => {});
     return () => {generation.current++; read.current?.abort(); lifetime.current?.abort();};
   }, [refresh]);
+  useEffect(() => {if (error) headingRef?.current?.focus({preventScroll: true});}, [error, headingRef]);
   const draftReferences = useCallback(async (keys: string[]) => {
     const signal = lifetime.current!.signal;
     signal.throwIfAborted();
@@ -49,7 +55,7 @@ function ScopedSettings(actions: Omit<CompactSettingsProps, 'scopeKey'>) {
     signal.throwIfAborted(); return result;
   }, []);
   return <>
-    {error && <ErrorState className="notice error-text" message={error} retryLabel="Retry settings" busy={loading} onRetry={() => void refresh().catch(() => {})}/>}
+    {error && <ErrorState className="notice error-text" message={error} retryLabel="Reload settings" busy={loading} onRetry={() => void refresh().catch(() => {})}><p style={{fontSize: '12px', color: 'var(--muted)'}}>If this keeps happening, reload the app.</p></ErrorState>}
     <LoadingState pending={loading} hasContent={Boolean(data)} label="Opening settings…" skeleton={<SettingsSkeleton/>} className="view-loading-state">
     {data && <AcceptedSettings {...actions} data={data} draftReferences={draftReferences} modelError="" refresh={refresh} loadModels={async () => {}} environmentSettings={actions.environmentSettings ?? <EnvironmentSettings/>}/>}
     </LoadingState>
