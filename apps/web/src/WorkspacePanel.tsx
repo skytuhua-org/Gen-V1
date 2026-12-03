@@ -6,21 +6,21 @@ import type {ArtifactRecord, Snapshot} from '../../../packages/contracts';
 import type {UiPreferences} from '../../../packages/contracts/preferences';
 import {useWorkspace,type WorkspaceTab} from './workspace-context';
 import type {ShellLayout} from './shell-layout';
-import {WorkspaceLauncher} from './WorkspacePanelBodies';
+import {WorkspaceLauncher,deviceUnavailableReason} from './WorkspacePanelBodies';
 import type {TerminalExcerptComposer} from './TerminalBody';
 import {WorkspaceSurfaceBody, type ReviewRequest} from './WorkspaceSurfaceBody';
 import {ApiError, command} from './api';
 import type {workspacePanelBounds} from './panel-geometry';
+import {clamp} from '../../../packages/ui-shell/format-utils';
 export {UsageSummary,snapshotDiffs} from './WorkspacePanelBodies';
 
 export function ResizeHandle({ label, value, minimum, maximum, change, side }: { label: string; value: number; minimum: number; maximum: number; change: (width: number) => void; side: 'left' | 'right' }) {
   const cleanup = useRef<() => void>(() => {}), activePointer = useRef<number | null>(null);
   useEffect(() => () => cleanup.current(), []);
-  const clamp = (number: number) => Math.max(minimum, Math.min(maximum, number));
-  return <div role="separator" tabIndex={0} aria-label={label} aria-orientation="vertical" aria-valuenow={Math.round(value)} aria-valuemin={minimum} aria-valuemax={maximum} className={`panel-resizer panel-resizer-${side}`} onDoubleClick={() => change(clamp(side === 'left' ? 248 : 520))} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); change(clamp(value + (event.key === 'ArrowRight' ? 20 : -20) * (side === 'left' ? 1 : -1))); } }} onPointerDown={event => {
+  return <div role="separator" tabIndex={0} aria-label={label} aria-orientation="vertical" aria-valuenow={Math.round(value)} aria-valuemin={minimum} aria-valuemax={maximum} className={`panel-resizer panel-resizer-${side}`} onDoubleClick={() => change(clamp(side === 'left' ? 248 : 520, minimum, maximum))} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); change(clamp(value + (event.key === 'ArrowRight' ? 20 : -20) * (side === 'left' ? 1 : -1), minimum, maximum)); } }} onPointerDown={event => {
     if (event.button !== 0 || activePointer.current !== null) return;
     event.preventDefault(); const start = event.clientX, pointerId = event.pointerId, element = event.currentTarget; activePointer.current = pointerId;
-    const move = (next: PointerEvent) => { if (next.pointerId !== pointerId) return; change(clamp(value + (next.clientX - start) * (side === 'left' ? 1 : -1))); };
+    const move = (next: PointerEvent) => { if (next.pointerId !== pointerId) return; change(clamp(value + (next.clientX - start) * (side === 'left' ? 1 : -1), minimum, maximum)); };
     let stopped = false;
     const stop = (ending?: Event) => { if (stopped || ending instanceof PointerEvent && ending.pointerId !== pointerId) return; stopped = true; activePointer.current = null; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop); window.removeEventListener('blur', stop); element.removeEventListener('lostpointercapture', stop); if (element.hasPointerCapture?.(pointerId)) element.releasePointerCapture(pointerId); document.documentElement.classList.remove('resizing-panel'); };
     cleanup.current = stop; document.documentElement.classList.add('resizing-panel'); window.addEventListener('pointermove', move); window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop); window.addEventListener('blur', stop); element.addEventListener('lostpointercapture', stop);
@@ -227,6 +227,8 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
   const activeArtifact = artifacts.find(item => item.id === workspace.activeArtifactId);
   const [addOpen,setAddOpen]=useState(false);
   const addable: WorkspaceTab[] = (Object.keys(tabLabels) as WorkspaceTab[]).filter(tab => tab !== 'artifact');
+  const closedAddable = addable.filter(tab => tab === 'usage' && !standalone ? true : !openTabs.includes(tab));
+  const allSurfacesOpen = addable.every(tab => tab === 'usage' && !standalone ? true : openTabs.includes(tab));
   const addItems = [
     {id:'open-views-heading',label:'Open views',disabled:true,onSelect:()=>{}},
     ...openTabs.map(tab=>({
@@ -234,16 +236,17 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
       label:tabLabels[tab],
       title:workspace.activeTab===tab?'Current view':'Switch to this view',
       checked:workspace.activeTab===tab,
-      onSelect:()=>workspace.setActiveTab(tab),
+      onSelect:()=>{workspace.setActiveTab(tab);focusTabWhenReady(tab);},
     })),
     {id:'add-surfaces-heading',label:'Add surfaces',disabled:true,onSelect:()=>{}},
-    ...addable.map(tab => {
+    ...(allSurfacesOpen?[{id:'add-empty',label:'All surfaces open',disabled:true,onSelect:()=>{}}]:[]),
+    ...closedAddable.map(tab => {
       const usageDialog = tab === 'usage' && !standalone;
-      const checked = tab === 'usage' ? undefined : openTabs.includes(tab);
+      const checked = tab === 'usage' ? undefined : false;
       return {
         id: 'add-' + tab,
         label: usageDialog ? 'Usage (dialog)' : tabLabels[tab],
-        title: usageDialog ? 'Opens the Usage dialog' : checked ? 'Already open. Switches to its tab' : undefined,
+        title: usageDialog ? 'Opens the Usage dialog' : undefined,
         checked,
         onSelect: () => {
           workspace.openTab?.(tab);
@@ -251,6 +254,8 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
         },
       };
     }),
+    {id:'unavailable-heading',label:'Unavailable',disabled:true,onSelect:()=>{}},
+    {id:'unavailable-device',label:'Device',accessibleLabel:'Device',title:deviceUnavailableReason,disabled:true,onSelect:()=>{}},
   ];
   return <aside ref={regionRef} className="workspace-right" role={regionRef?'region':undefined} tabIndex={-1} inert={regionRef?leaving||undefined:undefined} aria-label="Workspace panel" data-state={leaving?"closed":undefined} onAnimationEnd={event=>{if(leaving&&event.target===event.currentTarget&&event.animationName==="panel-exit")onLeave?.();}}>
     {!standalone && !resizeBounds?.stacked && <ResizeHandle label="Resize workspace panel" value={resizeBounds?.width ?? layout.rightPanelWidth} minimum={resizeBounds?.minimum ?? 280} maximum={resizeBounds?.maximum ?? 720} side="right" change={setWidth} />}
