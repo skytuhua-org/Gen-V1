@@ -27,11 +27,9 @@ import {
 	type ProjectImage,
 } from "./project-image";
 import { Link2 } from "lucide-react";
-import { authenticated, read } from "../api";
 import { CopyButton } from "../CopyButton";
 import type { GitHubFileLink } from "../../../../packages/contracts/github-file-link.ts";
 import { useGitHubFileLink } from "./useGitHubFileLink";
-import { FilesView, type FilesEntry } from "./FilesView";
 import { ProjectSearch } from "./ProjectSearch";
 import {
 	DEFAULT_PREFERENCES,

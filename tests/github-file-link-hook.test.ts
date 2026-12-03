@@ -20,7 +20,8 @@ describe('useGitHubFileLink',()=>{
  beforeAll(async()=>{script=(await build({stdin:{contents:fixture,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',loader:{'.css':'empty'},define:{'process.env.NODE_ENV':'"production"'}})).outputFiles[0]!.text;browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})});});
  afterAll(async()=>{await browser?.close();});
  it('exposes a ready permalink for an accepted key',async()=>{
-  const page=await mount(browser,`url=>({status:200,body:${JSON.stringify(ready)}})`);
+  const page=await mount(browser,`url=>({status:200,body:window.__readyData})`);
+  await page.evaluate((r)=>{(window as any).__readyData=r;},ready);
   await page.addScriptTag({content:script});
   await expect.poll(()=>page.getByTestId('state').textContent()).toBe('ready');
   expect(await page.getByTestId('url').textContent()).toBe(ready.url);
@@ -42,7 +43,8 @@ describe('useGitHubFileLink',()=>{
   await page.close();
  });
  it('drops a late response for a superseded key',async()=>{
-  const page=await mount(browser,`url=>{window.__calls=(window.__calls||0)+1;if(window.__calls===1)return new Promise(resolve=>{window.__resolveFirst=()=>resolve({status:200,body:${JSON.stringify(ready)}});});return {status:200,body:{state:'unavailable',reason:'detached-head'}};}`);
+  const page=await mount(browser,`url=>{window.__calls=(window.__calls||0)+1;if(window.__calls===1)return new Promise(resolve=>{window.__resolveFirst=()=>resolve({status:200,body:window.__readyData});});return {status:200,body:{state:'unavailable',reason:'detached-head'}};}`);
+  await page.evaluate((r)=>{(window as any).__readyData=r;},ready);
   await page.addScriptTag({content:script});
   await expect.poll(()=>page.getByTestId('pending').textContent()).toBe('true');
   await page.evaluate(()=>(window as any).__setK({projectId:'p1',threadId:'t1',path:'b.txt',sha256:'c'.repeat(64)}));

@@ -607,7 +607,8 @@ export class ProjectTools{
   return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const data=await readBoundFile(target,10*1024*1024);if(!type.signature(data))throw new HarnessError('UNSUPPORTED','This file is not a valid '+type.label+' image.');return{bytes:data,mime:type.mime,sha256:hash(data)};});
  }
  async githubFileLink(projectId:string,threadId:string|undefined,relativePath:string,sha256:string):Promise<GitHubFileLink>{
-  const bound=await this.binding(projectId,threadId),target=join(bound.path,pathName.parse(relativePath));
+  const bound=await this.binding(projectId,threadId),root=resolve(bound.path),target=resolve(root,pathName.parse(relativePath)),targetOffset=relative(root,target);
+  if(targetOffset==='..'||targetOffset.startsWith('..'+sep)||isAbsolute(targetOffset))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
   let resolved:string|null=null;
   try{resolved=await realpath(target);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
   if(resolved!==null&&(!inside(bound.path,resolved)||gitSegment(relative(bound.path,resolved))||gitSegment(relativePath)))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');

@@ -7,7 +7,6 @@ import {
 } from "react";
 import {
 	ArrowLeft,
-	Download,
 	ChevronRight,
 	File,
 	Folder,
