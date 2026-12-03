@@ -1,0 +1,41 @@
+Bounded operator-curated evidence extract (not raw runner output)
+Command: pnpm test
+Final result: exit 1 after 1287.98s; 15 test files failed, 711 passed, 5 skipped; 44 tests failed, 8897 passed, 99 skipped.
+No M07-owned core or code-intelligence integration test file appears in the failing-file list.
+
+Failing files:
+- tests/account-parity.test.ts
+- tests/account-profile.test.ts
+- tests/capabilities.test.ts
+- tests/git-sync.test.ts
+- tests/github-workspace.test.ts
+- tests/hermes-service.test.ts
+- tests/integration-host.test.ts
+- tests/integration-mcp.test.ts
+- tests/integrations.test.ts
+- tests/review-host.test.ts
+- tests/runtime-router.test.ts
+- tests/skills-integration.test.ts
+- tests/task-table-controls-dom.test.ts
+- tests/workspace-action-outcome-routes.test.ts
+- tests/workspace-action-outcomes.test.ts
+
+Final Vitest tail:
+    520| it('supports local unstage and commit through the original revision an…
+       | ^
+    521|   const f = await fixture();
+    522|   await writeFile(join(f.binding.path, 'one.txt'), 'private local chan…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[27/27]⎯
+
+
+ Test Files  15 failed | 711 passed | 5 skipped (731)
+      Tests  44 failed | 8897 passed | 99 skipped (9040)
+   Start at  08:18:12
+   Duration  1287.98s (tests 98%, import 2%)
+
+    Isolate  731 workers spawned · ~160ms startup each (spawn + environment, per file)
+             at least ~16.51s faster with isolate: false — reuses workers across files instead of one per file
+
+ ELIFECYCLE  Test failed. See above for more details.
+EXIT:1

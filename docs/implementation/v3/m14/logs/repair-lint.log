@@ -1,0 +1,5 @@
+
+> gen-v1@0.6.5 lint <repo>
+> tsx scripts/lint-ui.ts --check && bun lint --no-script
+
+UI guard: 756 sources; 0 violations; 40 inventoried legacy/geometry occurrences (not primitive approvals); 1 retired entries.

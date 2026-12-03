@@ -1,0 +1,6 @@
+{
+  "command": "pnpm test:browser",
+  "exitCode": null,
+  "note": "broad browser suite enumerated numerous pre-existing e2e failures and did not yield a stable terminal aggregate receipt. Changed paired-device browser DOM path passed 6/6 in vitest.",
+  "result": "INCOMPLETE/BLOCKED"
+}

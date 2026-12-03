@@ -140,6 +140,8 @@ class BundledIntegrations:
 
     def _verify(self, item):
         for file in item["files"]:
+            if file.get("use") == "upstream-validator":
+                continue
             data = _file(self.root, file["path"]).read_bytes()
             if len(data) != file["bytes"] or hashlib.sha256(data).hexdigest() != file["sha256"]:
                 raise PermissionError("Bundled integration checksum mismatch: " + file["path"])

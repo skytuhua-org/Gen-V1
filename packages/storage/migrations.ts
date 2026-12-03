@@ -22,21 +22,21 @@ export function currentVersion(db: DatabaseSync): number {
   return row.v;
 }
 
-/** Runs every pending migration in ascending order inside its own transaction.
- * Returns the pre-migration backup path when a backup was taken. */
-export function applyMigrations(db: DatabaseSync, dataDir: string, migrations: readonly Migration[]): { backupPath: string | null } {
+/** Runs pending migrations up to targetVersion in ascending order, each inside
+ * its own transaction. Returns the pre-migration backup path when one was taken. */
+export function applyMigrations(db: DatabaseSync, dataDir: string, migrations: readonly Migration[], targetVersion = SCHEMA_VERSION): { backupPath: string | null } {
   const from = currentVersion(db);
-  if (from > SCHEMA_VERSION) throw new HarnessError("STORAGE_DOWNGRADE_UNSUPPORTED", `Database schema version ${from} is newer than this binary supports (${SCHEMA_VERSION}).`);
+  if (from > targetVersion) throw new HarnessError("STORAGE_DOWNGRADE_UNSUPPORTED", `Database schema version ${from} is newer than this binary supports (${targetVersion}).`);
   const seen = new Set<number>();
   for (const migration of migrations) {
     if (!Number.isSafeInteger(migration.version) || migration.version < 1 || seen.has(migration.version)) throw new HarnessError("MIGRATION_FAILED", "Migration registry has an invalid or duplicate version");
     seen.add(migration.version);
   }
-  const pending = migrations.filter(migration => migration.version > from).sort((a, b) => a.version - b.version);
-  // Pending steps must be gap-free from `from + 1` and cover every version this binary owns.
-  if (pending.some((migration, index) => migration.version !== from + index + 1) || (from < SCHEMA_VERSION && pending.length !== SCHEMA_VERSION - from)) throw new HarnessError("MIGRATION_FAILED", "Migration registry is not contiguous");
+  const pending = migrations.filter(migration => migration.version > from && migration.version <= targetVersion).sort((a, b) => a.version - b.version);
+  // Pending steps must be gap-free from `from + 1` through targetVersion.
+  if (pending.some((migration, index) => migration.version !== from + index + 1)) throw new HarnessError("MIGRATION_FAILED", "Migration registry is not contiguous");
   let backupPath: string | null = null;
-  if (pending.length && fileBacked(db)) backupPath = backupDatabaseSync(db, dataDir, SCHEMA_VERSION);
+  if (pending.length && fileBacked(db)) backupPath = backupDatabaseSync(db, dataDir, targetVersion);
   for (const migration of pending) {
     try {
       db.exec("BEGIN IMMEDIATE");

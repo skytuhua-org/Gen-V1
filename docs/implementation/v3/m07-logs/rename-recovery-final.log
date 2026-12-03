@@ -1,0 +1,9 @@
+
+ RUN  v5.1.1 <checkout>
+
+
+ Test Files  1 passed (1)
+      Tests  27 passed (27)
+   Start at  06:12:48
+   Duration  111.59s (tests 100%)
+
