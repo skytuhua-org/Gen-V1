@@ -94,7 +94,8 @@
 @media(max-height:440px) {
   .conversation-empty>.empty-state.empty-workspace { padding-block:0; }
   .empty-workspace h1 { font-size:18px; }
-  .empty-workspace-starters { margin-top:6px; }
+  .empty-workspace p { margin-top:2px; }
+  .empty-workspace-starters { margin-top:4px; }
   .empty-workspace-starters button { min-height:28px; padding-block:2px; font-size:10px; }
   .empty-workspace-setup { margin-top:6px; padding:4px 8px; }
   .empty-workspace-setup li { min-height:24px; }
