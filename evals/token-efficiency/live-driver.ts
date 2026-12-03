@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { launchHost, type RunningHost } from '../../apps/server/host.ts';
@@ -28,6 +28,10 @@ type Row = {
   usage?: unknown[];
   usageCoverage?: 'complete' | 'partial' | 'unknown';
   elapsedMs?: number;
+  startedAt?: string;
+  firstPublicResponseAt?: string | null;
+  settledAt?: string | null;
+  stopAction?: { requestedAt: string; accepted: boolean; settledWithinMs: number | null } | null;
 };
 type HostSide = {
   arm: Arm;
@@ -37,6 +41,8 @@ type HostSide = {
   client: HostClient;
   rows: Row[];
   threads: Map<string, string>;
+  hostStartRequestedAt: string;
+  hostReadyAt: string;
 };
 
 class HostClient {
@@ -130,6 +136,7 @@ async function writeEvaluationCredential(dataDir: string, key: string): Promise<
 }
 
 async function startSide(arm: Arm, root: string, key: string, modelId: string, signal: AbortSignal): Promise<HostSide> {
+  const hostStartRequestedAt = new Date().toISOString();
   const dataDir = join(root, arm);
   const authPath = await writeEvaluationCredential(dataDir, key);
   let host: RunningHost | undefined;
@@ -144,7 +151,7 @@ async function startSide(arm: Arm, root: string, key: string, modelId: string, s
     const models = await client.request<{ models: { id: string; thinkingLevels?: string[] }[]; error?: string }>('/api/models');
     const model = models.models.find(row => row.id === modelId);
     if (!model?.thinkingLevels?.includes('low')) throw new Error(`Authorized model is unavailable without low effort: ${models.error ?? modelId}`);
-    return { arm, dataDir, authPath, host, client, rows: [], threads: new Map() };
+    return { arm, dataDir, authPath, host, client, rows: [], threads: new Map(), hostStartRequestedAt, hostReadyAt: new Date().toISOString() };
   } catch (error) {
     if (host) await host.close().catch(() => undefined);
     await rm(authPath, { force: true }).catch(() => undefined);
@@ -160,24 +167,36 @@ function terminalStatus(snapshot: Snapshot, threadId: string): string | null {
   return null;
 }
 
+function firstAssistantAt(snapshot: Snapshot, threadId: string): string | null {
+  return snapshot.messages.find(message => message.threadId === threadId && message.role === 'assistant')?.createdAt ?? null;
+}
+
 async function awaitSettlement(side: HostSide, threadId: string, timeoutMs: number, signal: AbortSignal) {
   const deadline = Date.now() + timeoutMs;
   let snapshot = await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`);
-  while (!terminalStatus(snapshot, threadId) && Date.now() < deadline && !signal.aborted) {
+  let settledAt = terminalStatus(snapshot, threadId) ? new Date().toISOString() : null;
+  while (!settledAt && Date.now() < deadline && !signal.aborted) {
     await new Promise(done => setTimeout(done, 500));
     snapshot = await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`);
+    if (terminalStatus(snapshot, threadId)) settledAt = new Date().toISOString();
   }
+  const firstPublicResponseAt = firstAssistantAt(snapshot, threadId);
   const status = terminalStatus(snapshot, threadId);
   if (!status) {
-    await side.client.command('run.stop', {}, threadId).catch(() => undefined);
+    const requestedAt = new Date().toISOString();
+    const stopStart = Date.now();
+    const accepted = await side.client.command('run.stop', {}, threadId).then(() => true, () => false);
     const cleanupDeadline = Date.now() + 10_000;
     while (!terminalStatus(snapshot, threadId) && Date.now() < cleanupDeadline) {
       await new Promise(done => setTimeout(done, 250));
       snapshot = await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`).catch(() => snapshot);
     }
-    return { snapshot, status: null };
+    return {
+      snapshot, status: null, firstPublicResponseAt, settledAt: null,
+      stopAction: { requestedAt, accepted, settledWithinMs: terminalStatus(snapshot, threadId) ? Date.now() - stopStart : null },
+    };
   }
-  return { snapshot, status };
+  return { snapshot, status, firstPublicResponseAt, settledAt, stopAction: null };
 }
 
 function evidenceFor(task: TaskCase, snapshot: Snapshot, threadId: string): Row['evidence'] {
@@ -232,6 +251,10 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
       evidence: evidenceFor(task, settled.snapshot, threadId),
       ...usage,
       elapsedMs: Math.max(0, Date.now() - started),
+      startedAt: new Date(started).toISOString(),
+      firstPublicResponseAt: settled.firstPublicResponseAt,
+      settledAt: settled.settledAt,
+      stopAction: settled.stopAction,
     };
   } catch (error) {
     if (threadId) await side.client.command('run.stop', {}, threadId).catch(() => undefined);
@@ -322,6 +345,32 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
   if (head !== config.arms.baseline.commit || dirty) throw new Error('Live dispatch requires the exact clean frozen harness commit');
 }
 
+async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
+  const temporary = path + '.' + randomUUID() + '.tmp';
+  await writeFile(temporary, JSON.stringify(value, null, 2));
+  await rename(temporary, path);
+}
+
+function liveOutputDocument(manifest: Manifest, options: { modelId: string; costCap: number }, sides: ReadonlyMap<Arm, HostSide>, rows: readonly Row[], stopped: string | null, spent: number) {
+  return {
+    schemaVersion: 1 as const,
+    evidenceClass: 'LIVE' as const,
+    manifestDigest: manifest.digest,
+    driver: 'gen-v1-openai-live-smoke-v1',
+    modelId: options.modelId,
+    thinkingLevel: 'low' as const,
+    arms: Object.fromEntries([...sides.values()].map(side => [side.arm, {
+      hostStartRequestedAt: side.hostStartRequestedAt,
+      hostReadyAt: side.hostReadyAt,
+    }])),
+    rows,
+    stopped,
+    cost: { currency: 'USD' as const, derivedTotal: spent, cap: options.costCap },
+    usageTotals: usageTotals(rows),
+    limitations: 'Smoke driver covers only no-fixture single-turn everyday cases; all other scheduled slots remain NOT_RUN outside this row ledger.',
+  };
+}
+
 export async function runLiveSmoke(options: {
   manifestPath: string; out: string; modelId: string; casePrefix?: string; costCap: number; timeoutMs: number;
 }): Promise<{ rows: Row[]; stopped: string | null }> {
@@ -340,6 +389,9 @@ export async function runLiveSmoke(options: {
     const rows: Row[] = [];
     let spent = 0;
     let stopped: string | null = null;
+    const partialPath = join(out, 'live-rows.partial.json');
+    const writePartial = async () => writeJsonAtomic(partialPath, liveOutputDocument(manifest, options, sides, rows, stopped, spent));
+    await writePartial();
     for (const slot of manifest.slots) {
       if (stopped) break;
       const task = cases.find(row => row.id === slot.caseId);
@@ -347,6 +399,7 @@ export async function runLiveSmoke(options: {
       const side = sides.get(slot.arm)!;
       const row = await runSlot(side, manifest, slot, options.modelId, options.timeoutMs, controller.signal);
       rows.push(row); side.rows.push(row);
+      await writePartial();
       const cost = numericCost(row);
       if (cost === null) stopped = 'COST_PROVENANCE_UNKNOWN';
       else {
@@ -359,20 +412,7 @@ export async function runLiveSmoke(options: {
       if (totals.inputTokens > budget.inputTokens) stopped ??= 'INPUT_TOKEN_CAP_EXCEEDED';
       if (totals.outputTokens > budget.outputTokens) stopped ??= 'OUTPUT_TOKEN_CAP_EXCEEDED';
     }
-    const output = {
-      schemaVersion: 1 as const,
-      evidenceClass: 'LIVE' as const,
-      manifestDigest: manifest.digest,
-      driver: 'gen-v1-openai-live-smoke-v1',
-      modelId: options.modelId,
-      thinkingLevel: 'low' as const,
-      rows,
-      stopped,
-      cost: { currency: 'USD' as const, derivedTotal: spent, cap: options.costCap },
-      usageTotals: usageTotals(rows),
-      limitations: 'Smoke driver covers only no-fixture single-turn everyday cases; all other scheduled slots remain NOT_RUN outside this row ledger.',
-    };
-    await writeFile(join(out, 'live-rows.json'), JSON.stringify(output, null, 2));
+    await writeJsonAtomic(join(out, 'live-rows.json'), liveOutputDocument(manifest, options, sides, rows, stopped, spent));
     return { rows, stopped };
   } finally {
     controller.abort();
