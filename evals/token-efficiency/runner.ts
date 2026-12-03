@@ -10,7 +10,7 @@ import { codingVectors } from './fixtures/workloads.ts';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const suiteFiles = [
   'evals/token-efficiency/README.md', 'evals/token-efficiency/cases.ts', 'evals/token-efficiency/fixtures/workloads.ts',
-  'evals/token-efficiency/report.ts', 'evals/token-efficiency/runner.ts', 'evals/token-efficiency/verifiers.ts',
+  'evals/token-efficiency/live-driver.ts', 'evals/token-efficiency/report.ts', 'evals/token-efficiency/runner.ts', 'evals/token-efficiency/verifiers.ts',
 ];
 const pinnedOriginals = [
   'evals/cases.ts', 'evals/runner.ts', 'evals/review.ts', 'evals/project-memory-study.ts',

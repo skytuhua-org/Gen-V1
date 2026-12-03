@@ -1,0 +1,53 @@
+seeded C:\Users\Administrator\repos\Gen-V1-m05\.harness-close-fix-test-mx4gk1fy local-openai/qwen3-1.7b.gguf
+[err]
+DevTools listening on ws://127.0.0.1:52038/devtools/browser/5194d15a-33f8-4090-b711-fc9b9036dd03
+[err]HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":23,"error":null}
+[err]HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":27,"error":null}
+[err]HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":55,"error":null}
+[err]HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":56,"error":null}
+[err]HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":13114,"error":null}
+[err]HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":13121,"error":null}
+[err]HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":13121,"error":null,"output":{"stdout":{"bytes":37,"hashedBytes":37,"sha256":"e9fd11c871d47edee061196dba4c20e4f9822e4051b8889ee301d098965bdf9b","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":13121,"error":null}
+[err]HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":13688,"error":null}
+page ready
+[err]HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":14045,"error":null}
+settled foreground {
+  id: 'installed-memory-thread',
+  title: 'Installed memory review',
+  projectId: 'installed-memory-project',
+  projectName: 'Installed retention proof',
+  createdAt: '2026-12-01T08:51:40.782Z',
+  updatedAt: '2026-12-01T08:52:11.276Z',
+  status: 'ready',
+  epoch: 2,
+  runId: null,
+  modelId: 'local-openai/qwen3-1.7b.gguf',
+  accountId: null,
+  sessionPath: 'C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-close-fix-test-mx4gk1fy\\host\\official\\local-openai\\tasks\\4aadd9f768269d1cd5b5994b626f790efa91191f2a283285cdde63191f52d7b8\\session.json',
+  kind: 'main',
+  thinkingLevel: null,
+  error: null,
+  threadId: 'installed-memory-thread'
+}
+settled compact {
+  id: 'installed-memory-thread',
+  title: 'Installed memory review',
+  projectId: 'installed-memory-project',
+  projectName: 'Installed retention proof',
+  createdAt: '2026-12-01T08:51:40.782Z',
+  updatedAt: '2026-12-01T08:52:12.116Z',
+  status: 'ready',
+  epoch: 3,
+  runId: null,
+  modelId: 'local-openai/qwen3-1.7b.gguf',
+  accountId: null,
+  sessionPath: 'C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-close-fix-test-mx4gk1fy\\host\\official\\local-openai\\tasks\\4aadd9f768269d1cd5b5994b626f790efa91191f2a283285cdde63191f52d7b8\\session.json',
+  kind: 'main',
+  thinkingLevel: null,
+  error: null,
+  threadId: 'installed-memory-thread'
+}
+preclose {"keys":[],"href":"http://127.0.0.1:52036/?desktopWindow=b1c52b97-2e4e-4568-a83f-ba5e69d90ed8#launch=e7ffeb6f6c8a3c6abe087d303c5760a482262e8b64af798dcb0573800721dad0","bridge":["exportProjectMemory","openAttention","onAttentionOpen","setTheme","update","getContext","ready","detach","reattach","minimize","resetBounds","focus","list","browser","control","captureLayout","applyLayout","signIn","activeSignIn","signInStatus","cancelSignIn","onState","onCloseRequested","onWorkspaceChanged"],"states":[],"rows":[{"key":"agents-pending:installed-memory-thread","value":"null","generation":"759280b4-12a1-43e4-a713-2d2727bf4f28"},{"key":"draft:installed-memory-thread","value":"\"\"","generation":"a168bc2f-8ea3-44fe-aec6-a5c69149b474"},{"key":"modelChoice:installed-memory-thread","value":"\"local-openai/qwen3-1.7b.gguf\"","generation":"05554259-37cb-4657-b46f-3df79e73ecc9"},{"key":"thinking:installed-memory-thread","value":"\"\"","generation":"f5136ad1-9860-429c-92ee-770bc255f151"},{"key":"thinkingExplicit:installed-memory-thread","value":"\"1\"","generation":"a5186b1a-bc31-4e41-b6da-56c4dcfe1e6e"}]}
+close start 1796115133130
+wait 0 exit 0 closed true health err
