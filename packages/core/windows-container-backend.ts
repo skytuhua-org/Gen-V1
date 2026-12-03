@@ -1,13 +1,12 @@
 import {spawn,type ChildProcess} from 'node:child_process';
 import {copyFile,lstat,mkdir,readdir,readFile,rm,stat,writeFile} from 'node:fs/promises';
-import {createReadStream} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {basename,join,resolve,win32} from 'node:path';
 import {HarnessError} from '../contracts/index.ts';
 import type {ApprovedLaunch,ExecutionBackend,PlatformProof} from './execution-policy.ts';
 import type {ObservedVerificationBackend} from './verification-executor-binding.ts';
 import type {LaunchedProcess} from './project-verification.ts';
-import {canonical,inside} from './security.ts';
+import {canonical,fileSha256,inside} from './security.ts';
 
 /** Windows Docker container execution backend. This is a separately named
  * container boundary, not native restricted-token proof. The backend never
@@ -342,9 +341,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
         if(!/^[a-zA-Z0-9_. -]{1,160}$/.test(executableName))backendError('INVALID_INPUT','Executable name cannot be represented in the container payload.');
         const staged=join(payload,executableName);
         await copyFile(requestExecutable,staged);
-        const hash=createHash('sha256');
-        for await(const chunk of createReadStream(staged))hash.update(chunk as Buffer);
-        if(hash.digest('hex')!==request.executableSha256)backendError('EXECUTION_BINDING_CHANGED','The staged executable bytes do not match the approved digest.');
+        if(await fileSha256(staged)!==request.executableSha256)backendError('EXECUTION_BINDING_CHANGED','The staged executable bytes do not match the approved digest.');
         const payloadMount=await prepareMount(payload,containerJoin('C:\\m03','payload'),false,'payload',mounts);
         executableContainer=containerJoin(payloadMount.containerPath,executableName);
       }

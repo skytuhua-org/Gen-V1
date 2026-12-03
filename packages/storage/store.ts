@@ -5,6 +5,7 @@ const MESSAGE_WINDOW = 300;
 import { mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { HarnessError, type CommandReceipt, type HostCommand, type Message, type RuntimeUsage, type Snapshot, type Thread, type WorkspaceEvent } from "../contracts/index.ts";
+import { applyMigrations, type Migration } from "./migrations.ts";
 import type { CompactionCandidateV1, CompactionMetadataV1, CompactionProjectionV1 } from '../contracts/request-context.ts';
 import type { NativeCompactionReceiptV1 } from '../contracts/native-compaction.ts';
 
@@ -24,6 +25,10 @@ function normalized(value: unknown): unknown {
   return value;
 }
 export function digest(value: unknown): string { return createHash("sha256").update(JSON.stringify(normalized(value))).digest("hex"); }
+/** Joins an existing transaction; otherwise records one private host event atomically. */
+export function writeStoreEvent<T>(store: Store, type: string, apply: () => T): T {
+  return store.inTransaction ? apply() : store.internal(type, null, apply) as T;
+}
 
 const COMPACTION_JOINED = "FROM entities a LEFT JOIN entities u ON u.kind='compactionUsage' AND u.id=a.id AND u.thread_id=a.thread_id WHERE a.kind='compactionAttempt' AND a.thread_id=? AND json_extract(a.body,'$.ownerKey')=?";
 const PROVED = "(json_extract(u.body,'$.nativeReceipt.status')='APPLIED' AND json_extract(u.body,'$.nativeReceipt.candidateId')=a.id)";
@@ -35,6 +40,7 @@ export class Store {
    * would discard. */
   get db(): DatabaseSync { this.reconcileIfNeeded(); return this.connection; }
   readonly dataDir: string;
+  readonly lastBackupPath: string | null;
   private listeners = new Set<(event: WorkspaceEvent) => void>();
   private transactionOpen = false;
   /** True while an abandoned transaction is still open on this connection:
@@ -65,18 +71,20 @@ export class Store {
     compactionCounts: ReturnType<DatabaseSync['prepare']>;
     compactionRows: ReturnType<DatabaseSync['prepare']>;
   };
-  constructor(dataDir: string) {
+  constructor(dataDir: string, options?: { readonly migrations?: readonly Migration[] }) {
     mkdirSync(dataDir, { recursive: true });
     this.dataDir = realpathSync(dataDir);
     this.connection = new DatabaseSync(join(this.dataDir, "harness.sqlite"));
     try {
-      this.statements = this.initialize();
+      const initialized = this.initialize(options?.migrations ?? []);
+      this.statements = initialized.statements;
+      this.lastBackupPath = initialized.backupPath;
     } catch (error) {
       try { this.connection.close(); } catch { /* Preserve the initialization error. */ }
       throw error;
     }
   }
-  private initialize(): Store['statements'] {
+  private initialize(migrations: readonly Migration[]): { backupPath: string | null; statements: Store['statements'] } {
     this.connection.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
     this.connection.exec(`
       CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY);
@@ -90,7 +98,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, hash TEXT NOT NULL, body TEXT NOT NULL);
       INSERT OR IGNORE INTO migrations(version) VALUES (1);
     `);
-    return {
+    const backupPath = applyMigrations(this.connection, this.dataDir, migrations).backupPath;
+    return { backupPath, statements: {
       get: this.connection.prepare("SELECT body FROM entities WHERE kind=? AND id=?"),
       // rowid order is insertion order: callers rely on chronological message
       // order for windowing, cursor paging, and tail slices.
@@ -131,7 +140,7 @@ export class Store {
       // Prepared once: snapshot() evaluates a compaction projection per usage row.
       compactionCounts: this.connection.prepare(`SELECT COUNT(*) AS attempts, COALESCE(SUM(CASE WHEN json_extract(a.body,'$.candidate.status')='FAILED' AND COALESCE(${PROVED},0)=0 THEN 1 ELSE 0 END),0) AS failed, COALESCE(SUM(CASE WHEN json_extract(a.body,'$.candidate.status')='DISCARDED' AND COALESCE(${PROVED},0)=0 THEN 1 ELSE 0 END),0) AS discarded ${COMPACTION_JOINED}`),
       compactionRows: this.connection.prepare(`SELECT a.body, u.body AS usage ${COMPACTION_JOINED} ORDER BY a.rowid DESC LIMIT 8`),
-    };
+    }};
   }
   get<T = unknown>(kind: string, id: string): T | null {
     this.reconcileIfNeeded();
