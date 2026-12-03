@@ -1,0 +1,113 @@
+import { randomUUID } from 'node:crypto';
+import type { AgentSession } from '@earendil-works/pi-coding-agent';
+import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
+
+type Stream = AgentSession['agent']['streamFunction'];
+type Model = Pick<Parameters<Stream>[0], 'provider' | 'id' | 'api' | 'baseUrl'>;
+type Phase = AttemptUsageInputV1['phase'];
+type Outcome = AttemptUsageInputV1['outcome'];
+type Raw = AttemptUsageInputV1['raw'];
+
+export type PiAttemptUsage = Pick<AttemptUsageInputV1,
+  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'measurementRef'
+> & { providerId: string; modelId: string };
+
+const absentUsage: Readonly<Raw> = { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null, reportedCost: null };
+const maxResponseIdentities = 512;
+const object = (value: unknown): Record<string, unknown> | undefined =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+const rawCounter = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) ? value : null;
+const sameModel = (left: Model, right: Model): boolean =>
+  left.provider === right.provider && left.api === right.api && left.id === right.id && left.baseUrl === right.baseUrl;
+
+function responseUsage(value: unknown): Raw {
+  const usage = object(value);
+  const inputDetails = object(usage?.input_tokens_details);
+  return {
+    input: rawCounter(usage?.input_tokens),
+    output: rawCounter(usage?.output_tokens),
+    cacheRead: rawCounter(inputDetails?.cached_tokens),
+    cacheWrite: rawCounter(inputDetails?.cache_write_tokens),
+    reasoning: rawCounter(object(usage?.output_tokens_details)?.reasoning_tokens),
+    reportedCost: null,
+  };
+}
+
+/** Observe the installed Pi stream hook without changing dispatch, retry, or
+ * decoding. A stream invocation alone is not proof of a physical attempt.
+ * Even on the known Responses shape, intermediate SDK retries may be hidden. */
+export function observePiAttemptUsage(stream: Stream, selected: Model, phase: () => Phase, emit: (receipt: PiAttemptUsage) => void): Stream {
+  const responseIds = new Set<string>();
+  const binding = { providerId: selected.provider, modelId: `${selected.provider}/${selected.id}` };
+  // The pinned adapter passes model.baseUrl straight to the OpenAI client.
+  const knownRoute = selected.provider === 'openai' && selected.api === 'openai-responses' && selected.baseUrl === 'https://api.openai.com/v1';
+  const publish = (receipt: PiAttemptUsage) => {
+    try { emit(receipt); } catch { /* Accounting observers cannot veto provider traffic or settlement. */ }
+  };
+
+  return async (model, context, options) => {
+    const currentPhase = phase();
+    const coverage: PiAttemptUsage = {
+      ...binding, attemptId: randomUUID(), phase: currentPhase, attemptScope: 'unresolved',
+      dispatch: 'dispatch_uncertain', outcome: 'unknown', source: 'unavailable', format: 'unknown',
+      raw: { ...absentUsage }, measurementRef: 'pi-ai@1.4.0:opaque-dispatch-coverage',
+    };
+    publish(coverage);
+    const active = new Map<string, PiAttemptUsage>();
+    const observe = (frame: unknown, actual: Model) => {
+      // Never infer a raw format from a provider name or a compatible route.
+      if (!knownRoute || !sameModel(selected, model) || !sameModel(selected, actual)) return;
+      const event = object(frame);
+      const type = event?.type;
+      if (type !== 'response.created' && type !== 'response.completed' && type !== 'response.incomplete' && type !== 'response.failed') return;
+      const response = object(event?.response);
+      const id = response?.id;
+      if (typeof id !== 'string' || !/^resp_[A-Za-z0-9_-]{1,195}$/.test(id) || response?.model !== selected.id) return;
+
+      let receipt = active.get(id);
+      if (!receipt) {
+        if (responseIds.has(id) || responseIds.size >= maxResponseIdentities) return;
+        responseIds.add(id);
+        receipt = {
+          ...binding, attemptId: randomUUID(), phase: currentPhase, attemptScope: 'physical_attempt',
+          dispatch: 'dispatched', outcome: 'unknown', source: 'provider_response', format: 'openai-responses',
+          raw: { ...absentUsage }, measurementRef: 'pi-ai@1.4.0:openai@7.19.0:responses-provider-stream',
+        };
+        if (type === 'response.created') {
+          active.set(id, receipt);
+          publish(receipt);
+          return;
+        }
+      }
+      if (type === 'response.created') return;
+      active.delete(id);
+      publish({ ...receipt, outcome: type === 'response.completed' ? 'completed' : 'failed', raw: responseUsage(response?.usage) });
+    };
+    const settle = (outcome: Outcome) => {
+      if (outcome === 'unknown') return;
+      publish({ ...coverage, outcome });
+      if (outcome === 'completed') return;
+      for (const receipt of active.values()) publish({ ...receipt, outcome });
+      active.clear();
+    };
+    let result: Awaited<ReturnType<Stream>>;
+    try {
+      result = await stream(model, context, {
+        ...options,
+        async onProviderStreamEvent(frame, actual) {
+          try { observe(frame, actual); } catch { /* A malformed observation cannot change provider behavior. */ }
+          await options?.onProviderStreamEvent?.(frame, actual);
+        },
+      });
+    } catch (error) {
+      settle(options?.signal?.aborted ? 'cancelled' : 'failed');
+      throw error;
+    }
+    // Observe the same result promise without taking items from the stream.
+    void result.result().then(message => {
+      const reason = message?.stopReason;
+      settle(reason === 'aborted' ? 'cancelled' : reason === 'error' ? 'failed' : reason === 'deferred' || !reason ? 'unknown' : 'completed');
+    }, () => settle(options?.signal?.aborted ? 'cancelled' : 'failed'));
+    return result;
+  };
+}

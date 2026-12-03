@@ -1,0 +1,10 @@
+
+ RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m08
+
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  13:05:02
+   Duration  13.54s (tests 94%, import 3%, transform 3%)
+

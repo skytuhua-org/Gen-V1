@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import fixture from './fixtures/m04-context-v3.json';
-import { createContextResults, encodeContextResult, RESULT_CAP_BYTES } from '../packages/core/context-results';
+import { createContextResults, clipContextResult, encodeContextResult, CONTEXT_PREVIEW_CAP_BYTES, RESULT_CAP_BYTES } from '../packages/core/context-results';
 
 type Owner = { threadId: string; workspaceId: string; accountId: string };
 type Vault = {
@@ -84,13 +84,28 @@ it('serializes ordinary JSON exactly across string chunk and Unicode boundaries'
   expect(encodeContextResult('raw café 😀')).toMatchObject({ mediaType: 'text/plain', preview: 'raw café 😀', totalBytes: 14 });
 });
 
+it('retains the fixed first and last 8 KiB windows, not marker-derived bounds', () => {
+  // Sentinels at head bytes 8,180-8,192 and at the start of the final 8,192
+  // bytes sit inside the fixed D04 windows but outside marker-derived ones.
+  const headSentinel = 'H'.repeat(13), tailSentinel = 'TAIL_SENTINEL';
+  const head = 'a'.repeat(8179) + headSentinel;
+  const tail = tailSentinel + 'c'.repeat(8192 - tailSentinel.length);
+  const bytes = Buffer.from(head + 'b'.repeat(20000 - 16384) + tail);
+  expect(bytes.length).toBe(20000);
+  const { preview, omittedBytes } = clipContextResult(bytes);
+  expect(preview).toBe(head + tail);
+  expect(Buffer.byteLength(preview)).toBeLessThanOrEqual(CONTEXT_PREVIEW_CAP_BYTES);
+  expect(omittedBytes).toBe(20000 - 16384);
+});
+
 it('bounds oversized output while preserving the actual final failure diagnostic', () => {
   const value = 'BEGIN\n' + 'x'.repeat(RESULT_CAP_BYTES) + '\nLAST_FAILURE: café 😀', encoded = encodeContextResult(value);
   expect(encoded.bytes).toBeNull(); expect(encoded.totalBytes).toBe(Buffer.byteLength(value));
-  expect(Buffer.byteLength(encoded.preview)).toBeLessThanOrEqual(16384);
-  expect(encoded.preview).toMatch(/^BEGIN\n/); expect(encoded.preview).toMatch(/LAST_FAILURE: café 😀$/);
-  const [head, tail] = encoded.preview.split('\n[… result clipped …]\n') as [string, string];
-  expect(encoded.omittedBytes).toBe(Buffer.byteLength(value) - Buffer.byteLength(head) - Buffer.byteLength(tail));
+  const suffix = '\nLAST_FAILURE: café 😀', expectedTail = 'x'.repeat(8192 - Buffer.byteLength(suffix)) + suffix;
+  const expectedPreview = 'BEGIN\n' + 'x'.repeat(8192 - Buffer.byteLength('BEGIN\n')) + expectedTail;
+  expect(encoded.preview).toBe(expectedPreview);
+  expect(Buffer.byteLength(encoded.preview)).toBe(CONTEXT_PREVIEW_CAP_BYTES);
+  expect(encoded.omittedBytes).toBe(Buffer.byteLength(value) - Buffer.byteLength(encoded.preview));
 });
 
 it('rejects executable or excessive result shapes without invoking accessors or proxy traps', () => {

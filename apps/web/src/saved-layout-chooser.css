@@ -8,6 +8,7 @@
 .saved-layout-popup h3 {padding:8px 8px 4px;color:var(--muted);}
 .saved-layout-popup p {margin:0;padding:4px 8px;font-size:12px;overflow-wrap:anywhere;}
 .saved-layout-list {display:flex;flex-direction:column;gap:4px;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable;scrollbar-color:var(--muted) transparent;}
+.saved-layout-list[data-empty="true"] {overflow-y:visible;scrollbar-gutter:auto;}
 .saved-layout-list::-webkit-scrollbar {display:block;width:6px;}
 .saved-layout-list::-webkit-scrollbar-thumb {background:var(--muted);border-radius:4px;}
 .saved-layout-row {display:flex;flex:0 0 auto;gap:4px;min-width:0;min-height:32px;border-radius:4px;}
@@ -25,6 +26,7 @@
 .saved-layout-dialog {width:min(380px,calc(100vw - 16px));}
 .saved-layout-dialog form,.saved-layout-dialog label {display:flex;flex-direction:column;gap:12px;}
 .saved-layout-dialog input {width:100%;box-sizing:border-box;min-height:32px;padding:6px 8px;color:var(--text);background:var(--canvas);border:1px solid var(--control-border);border-radius:4px;font:inherit;}
+.saved-layout-dialog input[aria-invalid="true"] {border-color:var(--danger);box-shadow:0 0 0 1px var(--danger);}
 .saved-layout-dialog p {margin:0;overflow-wrap:anywhere;}
 .saved-layout-dialog-actions {display:flex;justify-content:flex-end;gap:8px;}
 .saved-layout-dialog-actions button {min-height:32px;padding:6px 12px;}

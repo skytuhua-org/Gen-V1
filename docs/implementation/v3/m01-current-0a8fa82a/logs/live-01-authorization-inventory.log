@@ -1,0 +1,37 @@
+argv: ["C:/Program Files/Python313/python.exe", "-X", "utf8", "C:/Users/Administrator/repos/m01-live-auth-inventory.py", "C:/Users/Administrator/repos/m01-evidence-run-r3/live-authorization-inventory.json"]
+cwd: C:/Users/Administrator/repos
+executable: C:/Program Files/Python313/python.exe
+status: PASS
+termination: NONE
+exitCode: 0
+--- stdout ---
+{
+  "format": "M01.LiveAuthorizationInventory.v1",
+  "cliPresence": {
+    "claude": false,
+    "gemini": false,
+    "cursor": false,
+    "opencode": false,
+    "codex": false,
+    "openai": false,
+    "xai": false,
+    "kimi": false
+  },
+  "environmentVariablePresence": {
+    "OPENAI_API_KEY": false,
+    "ANTHROPIC_API_KEY": false,
+    "GEMINI_API_KEY": false,
+    "XAI_API_KEY": false,
+    "GITHUB_COPILOT_TOKEN": false,
+    "KIMI_API_KEY": false,
+    "OPENCODE_API_KEY": false,
+    "GEN_EVAL_HOST": false,
+    "GEN_EVAL_MODEL": false,
+    "GEN_EVAL_ACCOUNT": false,
+    "GEN_EVAL_BUDGET": false
+  },
+  "exactAuthorizedTuplePresent": false,
+  "reason": "No exact operator-provided host/provider/model/account/budget/protocol tuple is present as an M01 input. Presence booleans only; no secret values were read or emitted."
+}
+
+--- stderr ---
