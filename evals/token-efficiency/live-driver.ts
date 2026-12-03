@@ -32,6 +32,7 @@ type Row = {
   firstPublicResponseAt?: string | null;
   settledAt?: string | null;
   stopAction?: { requestedAt: string; accepted: boolean; settledWithinMs: number | null } | null;
+  error?: string;
 };
 type HostSide = {
   arm: Arm;
@@ -342,6 +343,13 @@ function supportsSmokeCase(task: TaskCase): boolean {
   return task.category === 'everyday' && task.turns.length === 1 && Object.keys(task.fixtures).length === 0;
 }
 
+function sanitizeError(error: unknown): string {
+  let message = error instanceof Error ? error.message : String(error);
+  const key = process.env.OPENAI_API_KEY;
+  if (key) message = message.split(key).join('[redacted]');
+  return message.slice(0, 1000);
+}
+
 async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots'][number], modelId: string, timeoutMs: number, signal: AbortSignal): Promise<Row> {
   const task = cases.find(row => row.id === slot.caseId);
   const base = { slotId: slot.id, fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.options.config?.arms[slot.arm].commit ?? manifest.source.commit };
@@ -368,8 +376,13 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
       stopAction: settled.stopAction,
     };
   } catch (error) {
-    if (threadId) await side.client.command('run.stop', {}, threadId).catch(() => undefined);
-    return { ...base, execution: threadId ? 'FAILED' : 'SETUP_FAILED', elapsedMs: Math.max(0, Date.now() - started) };
+    let stopAction: Row['stopAction'] = null;
+    if (threadId) {
+      const requestedAt = new Date().toISOString(), stopStart = Date.now();
+      const accepted = await side.client.command('run.stop', {}, threadId).then(() => true, () => false);
+      stopAction = { requestedAt, accepted, settledWithinMs: accepted ? Date.now() - stopStart : null };
+    }
+    return { ...base, execution: threadId ? 'FAILED' : 'SETUP_FAILED', elapsedMs: Math.max(0, Date.now() - started), startedAt: new Date(started).toISOString(), stopAction, error: sanitizeError(error) };
   }
 }
 
