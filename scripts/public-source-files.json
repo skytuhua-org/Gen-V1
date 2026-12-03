@@ -159,6 +159,7 @@
     "apps/web/src/ProjectMemoryReview.tsx",
     "apps/web/src/ProjectPicker.tsx",
     "apps/web/src/PromptHistorySearch.tsx",
+    "apps/web/src/QuickAsk.tsx",
     "apps/web/src/RelationshipGraph.tsx",
     "apps/web/src/RemoteSync.tsx",
     "apps/web/src/ReplyContents.tsx",
