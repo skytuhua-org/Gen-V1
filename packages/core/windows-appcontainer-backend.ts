@@ -1,7 +1,7 @@
 import {spawn,type ChildProcess} from 'node:child_process';
 import type {Readable,Writable} from 'node:stream';
 import {copyFile,lstat,mkdir,readdir,readFile,rm,writeFile} from 'node:fs/promises';
-import {createReadStream,existsSync} from 'node:fs';
+import {existsSync} from 'node:fs';
 import {createHash,randomBytes} from 'node:crypto';
 import {release} from 'node:os';
 import {basename,join,resolve} from 'node:path';
@@ -9,7 +9,7 @@ import {HarnessError} from '../contracts/index.ts';
 import type {ExecutionBackend,PlatformProof} from './execution-policy.ts';
 import type {ObservedVerificationBackend} from './verification-executor-binding.ts';
 import type {LaunchedProcess} from './project-verification.ts';
-import {canonical,inside} from './security.ts';
+import {canonical,fileSha256,inside} from './security.ts';
 
 /** Native Windows AppContainer execution backend candidate. The launcher
  * (`windows-appcontainer-launcher.cs`) creates a fresh zero-capability
@@ -57,11 +57,6 @@ function stableJson(value:unknown):string{
   if(Array.isArray(value))return `[${value.map(stableJson).join(',')}]`;
   if(value&&typeof value==='object')return `{${Object.keys(value as Record<string,unknown>).sort().map(key=>`${JSON.stringify(key)}:${stableJson((value as Record<string,unknown>)[key])}`).join(',')}}`;
   return JSON.stringify(value);
-}
-async function fileSha256(path:string):Promise<string>{
-  const hash=createHash('sha256');
-  for await(const chunk of createReadStream(path))hash.update(chunk as Buffer);
-  return hash.digest('hex');
 }
 export function windowsAppContainerConfigurationSha256(configuration:WindowsAppContainerApprovedBackendConfiguration):string{
   return createHash('sha256').update(stableJson(configuration),'utf8').digest('hex');
