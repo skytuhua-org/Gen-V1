@@ -6,7 +6,7 @@ import { Sha256Hex } from './hashing.ts';
  * sessions or remote effects. ArchiveV1 is the only admitted import format;
  * imported content is inert historical data and grants no authority. */
 
-export const branchIntentV1Schema = z.enum(['INSPECT', 'START_NEW_WITH_QUOTE', 'FORK_CONVERSATION']);
+const branchIntentV1Schema = z.enum(['INSPECT', 'START_NEW_WITH_QUOTE', 'FORK_CONVERSATION']);
 export type BranchIntent = z.infer<typeof branchIntentV1Schema>;
 
 export const branchModelBindingV1Schema = z.strictObject({
