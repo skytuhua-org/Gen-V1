@@ -66,6 +66,7 @@ import {RunProgressCard,RunStrip,reconcileRunProgress,threadWorking} from './run
 import {SurfaceBoundary} from './SurfaceBoundary';
 import {ComposerSkeleton, ConversationSkeleton, WorkspaceSkeleton} from './ViewSkeletons';
 import {ComposerAttachments} from './ComposerAttachments';
+import {pastedImageFiles} from './pasted-images';
 import {SessionBranchLineage, SessionBranchMenu, useSessionBranchOverview} from './SessionBranchMenu';
 import {toast,Toaster} from '../../../packages/ui-shell/Toast';
 import {Spinner} from '../../../packages/ui-shell/Feedback';
@@ -469,7 +470,7 @@ function Composer({ modelPickerRequest, onModelPickerOpened, sharedComposers, on
 
       <div className="composer-entry-row">
       <div className="composer-input">
-        <textarea ref={input} aria-label="Message" aria-keyshortcuts={ariaKeyShortcuts(['prompt-history-previous', 'prompt-history-next', 'prompt-history-search'])} placeholder={prediction.candidate ? '' : dragging ? 'Drop files to attach' : 'Ask anything…'} value={promptHistory.browsing ? promptHistory.shown : draft} disabled={!ready} onChange={event => { promptHistory.onDraftChange(); updateDraft(event.target.value); }} onPaste={prediction.dismiss} onCompositionStart={prediction.dismiss} onKeyDown={event => {
+        <textarea ref={input} aria-label="Message" aria-keyshortcuts={ariaKeyShortcuts(['prompt-history-previous', 'prompt-history-next', 'prompt-history-search'])} placeholder={prediction.candidate ? '' : dragging ? 'Drop files to attach' : 'Ask anything…'} value={promptHistory.browsing ? promptHistory.shown : draft} disabled={!ready} onChange={event => { promptHistory.onDraftChange(); updateDraft(event.target.value); }} onPaste={event => { prediction.dismiss(); const images = pastedImageFiles(event.clipboardData, new Date()); if (!images.length) return; event.preventDefault(); if (busy || retry) return; void upload(images); }} onCompositionStart={prediction.dismiss} onKeyDown={event => {
           if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
           const submitKey = event.key === 'Enter' && !event.shiftKey && (preferences.sendShortcut === 'enter' || event.ctrlKey || event.metaKey);
           if (submitKey && /^\/(?:btw|side)$/i.test(draft.trim())) { event.preventDefault(); void send(); return; }
@@ -948,6 +949,10 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   // and returns to the empty container; pinned and embedded views stay locked to it.
   const mainDetached=Boolean(detachedThread)&&!pinnedThreadId;
   const thread=mainDetached?undefined:candidateThread;
+  useEffect(() => {
+    if (!desktop?.bridge.setQuickAskConfig) return;
+    void desktop.bridge.setQuickAskConfig({ enabled: preferences.quickAskEnabled, shortcut: preferences.keybindings.quickAsk }).catch(() => {});
+  }, [desktop, preferences.quickAskEnabled, preferences.keybindings.quickAsk]);
   const {overview: sessionBranchOverview, reload: reloadSessionBranch} = useSessionBranchOverview(thread?.id);
   useLayoutEffect(() => {if (thread) host?.selectThread(thread.id); else if(!pinnedThreadId) host?.selectThread(undefined);}, [host, thread?.id, pinnedThreadId]);
   const customConversationLayout=useMemo(()=>{

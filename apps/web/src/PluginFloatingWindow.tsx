@@ -2,7 +2,7 @@ import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type
 import {ToolDock} from '../../../packages/ui-shell/ToolDock';
 import {ChevronDown,ChevronUp,X} from 'lucide-react';
 import type {FloatingWindowProps} from './FloatingWindow';
-import {floatingLayoutKey,type FloatingLayout} from './floating-layout';
+import {floatingInvokerOrigin,floatingLayoutKey,type FloatingLayout} from './floating-layout';
 import {animateTask,reducedMotion} from './task-motion';
 import {journalLocalIntent,journalReadRetainingIntent,journalWrite,registerEditorHandoff,retryJournalWrites} from './plugin-frame-client';
 import './floating-window.css';
@@ -17,10 +17,9 @@ function DockedWindow({layout,onLayout,notice,...props}:FloatingWindowProps&{lay
  useLayoutEffect(()=>{if(expandRequest!==undefined&&open&&collapsed){setCollapsed(false);onLayout({collapsed:false});}},[expandRequest,open]);
  useLayoutEffect(()=>{
   const wasOpen=previousOpen.current;previousOpen.current=open;
-  const invokerOrigin=()=>{const rect=shell.current?.getBoundingClientRect(),invoker=opener.current?.isConnected?opener.current.getBoundingClientRect():null;return rect&&invoker?`${invoker.left+invoker.width/2-rect.left}px ${invoker.top+invoker.height/2-rect.top}px`:'center';};
   if(!open){
    if(wasOpen&&shell.current?.contains(document.activeElement)&&opener.current?.isConnected)opener.current.focus({preventScroll:true});
-   const origin=invokerOrigin();
+   const origin=floatingInvokerOrigin(shell.current,opener.current);
    const animation=wasOpen&&!reducedMotion()&&shell.current?.closest('.app-shell')?.getAttribute('data-panel-animations')!=='false'?animateTask(shell.current,[{opacity:1,transform:'scale(1)',transformOrigin:origin},{opacity:0,transform:'scale(.97)',transformOrigin:origin}],140,{duration:'--ui-motion-popup-exit',easing:'--ui-ease-move'}):undefined;
    if(!animation){setRendered(false);return;}
    let active=true;void animation.finished.then(()=>{if(active)setRendered(false);}).catch(()=>{});
@@ -29,7 +28,7 @@ function DockedWindow({layout,onLayout,notice,...props}:FloatingWindowProps&{lay
   setRendered(true);
   if(wasOpen)return;
   if(wasOpen===false)opener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
-  const origin=invokerOrigin();
+  const origin=floatingInvokerOrigin(shell.current,opener.current);
   const animation=shell.current?.closest('.app-shell')?.getAttribute('data-panel-animations')==='false'?undefined:animateTask(shell.current,[{opacity:0,transform:'scale(.95)',transformOrigin:origin},{opacity:1,transform:'scale(1)',transformOrigin:origin}],180,{duration:'--ui-motion-popup-enter',easing:'--ui-ease-enter'});
   if(wasOpen===false&&focusOnOpen)disclosure.current?.focus({preventScroll:true});
   return()=>animation?.cancel();
