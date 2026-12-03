@@ -1,20 +1,29 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {hostname} from 'node:os';
 import {lstat,mkdir,readFile,realpath,open,rm} from 'node:fs/promises';
-import {dirname,join,relative,resolve} from 'node:path';
+import {basename,dirname,extname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {z} from 'zod';
-import {Store} from '../storage/store.ts';
-import {HarnessError,type HostCommand,type ResourceGrant,type Thread} from '../contracts/index.ts';
-import type {ProjectContext,ProjectSummary} from '../contracts/workspace.ts';
+import {Store,digest} from '../storage/store.ts';
+import {HarnessError,type HostCommand,type Operation,type ResourceGrant,type Thread} from '../contracts/index.ts';
+import type {ProjectContext,ProjectScriptSuggestions,ProjectSummary,WorkspaceCommandResult} from '../contracts/workspace.ts';
 import {threadNavigationRevision} from '../contracts/shell-read-models.ts';
 import {WorkspaceRepository} from '../core/workspace-layout.ts';
 import {assertNotStorage,canonical,inside} from '../core/security.ts';
 import {gitExecutable} from '../capabilities/process.ts';
-import {readBoundFile,withPathGuard} from '../core/file-access.ts';
-import {directoryIdentity,importGitFamily,nativeGit,privateFamilyForBinding,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily} from './git-storage.ts';
+import {readBoundFile,removeOwnedFile,replaceOwnedFile,withPathGuard} from '../core/file-access.ts';
+import {capabilityEnabled} from '../core/capability-flags.ts';
+import {CheckpointService,secretPathName} from './checkpoints.ts';
+import type {ManualEditFileStateV1} from '../contracts/manual-edit.ts';
+import {directoryIdentity,importGitFamily,nativeGit,privateFamilyForBinding,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily,type PrivateGitFamily} from './git-storage.ts';
+import type {GitSyncBlocker,GitSyncResult} from '../contracts/workspace-sync.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,type ComparisonRead,type GitHistoryCommitDetail,type GitHistoryPage,type GitHistoryPatch} from '../contracts/code-review.ts';
+import {undoneCommitResultSchema} from '../contracts/workspace-action-outcomes.ts';
 import {ComparisonSnapshots,comparisonError,comparisonResult,readLocalComparison,readLocalComparisonFile} from './code-review.ts';
 import {GitHistorySnapshots,readHistoryCommit,readHistoryFile,readHistoryPage} from './git-history.ts';
+import {detectRunner,suggestScripts} from './script-suggestions.ts';
+import {approvalSchema} from '../contracts/tool-effects.ts';
+import {actionCommitment as operationActionCommitment} from '../core/tool-effects.ts';
+import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildWorkspaceBindingV1Schema,type ManagedChildAllocationInput,type ManagedChildWorkspaceBindingV1} from '../contracts/managed-child-workspace.ts';
 
 interface Identity{dev:string;ino:string}
 export interface WorkspaceBinding {id:string;threadId:string;projectId:string;familyId?:string;path:string;branch:string;gitDirectory:string;commonDirectory:string;identity:Identity;gitDirectoryIdentity:Identity;commonDirectoryIdentity:Identity}
@@ -27,6 +36,26 @@ const equal=(a:Identity,b:Identity)=>a.dev===b.dev&&a.ino===b.ino;
 const pathName=z.string().min(1).max(1024).refine(path=>!path.includes('\0')&&!path.includes(':')&&!/^[\\/]|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path),'Choose a file inside the project.');
 // Git metadata is never project content, whatever its case or nesting depth.
 const gitSegment=(value:string)=>value.split(/[\\/]/).some(part=>part.toLowerCase()==='.git');
+// Project Files image preview: extension routes to this allowlist, then the bytes must match the signature.
+const IMAGE_TYPES:Record<string,{mime:string;label:string;signature:(data:Buffer)=>boolean}>={
+ '.png':{mime:'image/png',label:'PNG',signature:data=>data.length>=8&&data[0]===0x89&&data[1]===0x50&&data[2]===0x4e&&data[3]===0x47&&data[4]===0x0d&&data[5]===0x0a&&data[6]===0x1a&&data[7]===0x0a},
+ '.jpg':{mime:'image/jpeg',label:'JPEG',signature:data=>data.length>=3&&data[0]===0xff&&data[1]===0xd8&&data[2]===0xff},
+ '.jpeg':{mime:'image/jpeg',label:'JPEG',signature:data=>data.length>=3&&data[0]===0xff&&data[1]===0xd8&&data[2]===0xff},
+ '.gif':{mime:'image/gif',label:'GIF',signature:data=>data.length>=6&&(data.toString('ascii',0,6)==='GIF87a'||data.toString('ascii',0,6)==='GIF89a')},
+ '.webp':{mime:'image/webp',label:'WebP',signature:data=>data.length>=12&&data.toString('ascii',0,4)==='RIFF'&&data.toString('ascii',8,12)==='WEBP'},
+ '.svg':{mime:'image/svg+xml',label:'SVG',signature:data=>{const head=data.subarray(0,4096);return !head.includes(0)&&head.toString('utf8').toLowerCase().includes('<svg');}},
+};
+// R04: Gen sentinels, .git segments and secret-named files are view-only for manual editing.
+const protectedPath=(value:string)=>value.split(/[\\/]/).some(part=>part==='.harness-directory-guard')||gitSegment(value)||secretPathName(value);
+const manualEditState=(relativePath:string,data:Buffer,binary:boolean):ManualEditFileStateV1=>{
+ const bom=data.length>=3&&data[0]===0xef&&data[1]===0xbb&&data[2]===0xbf;
+ let crlf=0,lf=0;for(let index=0;index<data.length;index++){if(data[index]===0x0a){if(index>0&&data[index-1]===0x0d)crlf++;else lf++;}}
+ const lineSeparator=crlf>0?lf>0?'mixed':'crlf':'lf';
+ if(binary)return{editable:false,reason:'binary',bom,lineSeparator};
+ try{new TextDecoder('utf-8',{fatal:true}).decode(data);}catch{return{editable:false,reason:'not_utf8',bom,lineSeparator};}
+ if(protectedPath(relativePath))return{editable:false,reason:'protected',bom,lineSeparator};
+ return{editable:true,bom,lineSeparator};
+};
 async function untrackedDigestBytes(path:string,signal:AbortSignal){
  const file=await open(path,'r');try{const info=await file.stat({bigint:true});if(!info.isFile()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Changed paths must be ordinary files.');
   const digest=createHash('sha256'),buffer=Buffer.alloc(1024*1024);let offset=0,binary=false;
@@ -80,13 +109,13 @@ export class ProjectTools{
   return withPrivateGitFamily(family,signal??new AbortController().signal,(metadata,worktree,active)=>nativeGit(this.gitExecutable(),metadata,worktree,args,active,environment));
  }
  /** Serialized, attested access to a managed working copy for M08 workspace services. */
- async managedWorktree<T>(projectId:string,threadId:string,action:(context:{git:(args:string[],environment?:NodeJS.ProcessEnv)=>Promise<string>,worktree:string,binding:WorkspaceBinding,signal:AbortSignal})=>Promise<T>):Promise<T>{
+ async managedWorktree<T>(projectId:string,threadId:string,action:(context:{git:(args:string[],environment?:NodeJS.ProcessEnv,input?:string)=>Promise<string>,worktree:string,binding:WorkspaceBinding,signal:AbortSignal})=>Promise<T>):Promise<T>{
   const bound=await this.binding(projectId,threadId);
   if(!bound.workspace)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
   const workspace=bound.workspace;
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
    if(!managed)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
-   return action({git:(args,environment)=>nativeGit(this.gitExecutable(),metadata,path,args,signal,environment??{}),worktree:path,binding:workspace,signal});
+   return action({git:(args,environment,input)=>nativeGit(this.gitExecutable(),metadata,path,args,signal,environment??{},input),worktree:path,binding:workspace,signal});
   }));
  }
  private project(projectId:string){const project=this.store.get<ProjectSummary>('workspaceProject',id.parse(projectId));if(!project)throw new HarnessError('NOT_FOUND','Project is unavailable.');if(project.authority.kind!=='local')throw new HarnessError('CAPABILITY_DENIED','Company authority cannot use personal project tools.');return project;}
@@ -108,14 +137,15 @@ export class ProjectTools{
    let project=state.projects.find(item=>item.authority.kind==='local'&&item.rootPath===path);project??={id:randomUUID(),name:p.name,rootPath:path,authority:{kind:'local'},createdAt:new Date().toISOString()};
    this.store.put('workspaceProject',project.id,null,project);this.store.put('workspaceProjectRoot',project.id,null,{path,identity:captured});
    if(p.threadId){const thread=this.store.get<Thread>('thread',p.threadId);if(!thread||thread.runId||thread.sessionPath||thread.workspaceId)throw new HarnessError('PROJECT_BUSY','Connect a project before starting this thread.');this.store.put('thread',thread.id,thread.id,{...thread,projectId:project.id,projectName:project.name});}
-   this.store.put('workspaceState','personal',null,{...state.state,revision:state.state.revision+1});return this.workspace.read();
+   this.store.put('workspaceState','personal',null,{...state.state,revision:state.state.revision+1});
+   return {...this.workspace.read(),connectedProjectId:project.id} satisfies WorkspaceCommandResult;
   });
  }
  async validateRepository(path:string,workspace?:WorkspaceBinding){
   const dot=join(path,'.git'),info=await lstat(dot);let common=dot;
   if(workspace){if(!info.isFile()||info.nlink!==1)throw new HarnessError('CAPABILITY_DENIED','Managed Git binding changed.');const text=(await readBoundFile(dot,4096)).toString().trim();if(text!=='gitdir: '+workspace.gitDirectory.replaceAll('\\','/')){
     if(text!=='gitdir: '+workspace.gitDirectory)throw new HarnessError('CAPABILITY_DENIED','Managed worktree metadata changed.');
-   }common=workspace.commonDirectory;const back=(await readBoundFile(join(workspace.gitDirectory,'gitdir'),4096)).toString().trim();if(resolve(back)!==resolve(dot)||resolve(workspace.gitDirectory,'../..')!==resolve(common)||(await readBoundFile(join(workspace.gitDirectory,'commondir'),4096)).toString().trim()!=='../..')throw new HarnessError('CAPABILITY_DENIED','Managed worktree family changed.');
+   }common=workspace.commonDirectory;const back=(await readBoundFile(join(workspace.gitDirectory,'gitdir'),4096)).toString().trim();const canonicalExisting=async(value:string)=>{const resolved=resolve(await realpath(value));return process.platform==='win32'?resolved.toLowerCase():resolved;};if(await canonicalExisting(back)!==await canonicalExisting(dot)||await canonicalExisting(resolve(workspace.gitDirectory,'../..'))!==await canonicalExisting(common)||(await readBoundFile(join(workspace.gitDirectory,'commondir'),4096)).toString().trim()!=='../..')throw new HarnessError('CAPABILITY_DENIED','Managed worktree family changed.');
   }else if(!info.isDirectory()||info.isSymbolicLink())throw new HarnessError('CAPABILITY_DENIED','Only ordinary repositories and verified application-managed worktrees are supported.');
   const config=(await readBoundFile(join(common,'config'),1024*1024)).toString().replace(/\\\r?\n/g,'');if(/\[\s*(?:include(?:if)?|filter|extensions)(?:\s|["\]])/i.test(config))throw new HarnessError('CAPABILITY_DENIED','Repository config redirects and executable filters are unsupported.');
   for(const file of ['objects/info/alternates','objects/info/http-alternates'])try{await lstat(join(common,file));throw new HarnessError('CAPABILITY_DENIED','Alternate object stores are unsupported.');}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
@@ -152,6 +182,157 @@ export class ProjectTools{
    }
   });
  }
+ /** Allocate one distinct managed worktree for a write-capable delegate child.
+  * This is the only ProjectTools entry point that accepts a delegate child
+  * identity before the child thread row exists. Allocation is authority-bearing:
+  * it consumes one exact M02 approval atomically with the durable allocation and
+  * binding, and the returned proof still has to be enforced by an OS backend. */
+ async allocateManagedChildWorkspace(input:ManagedChildAllocationInput):Promise<ManagedChildWorkspaceBindingV1>{
+  const parent=this.store.get<Thread>('thread',id.parse(input.parentThreadId));
+  if(!parent||parent.projectId!==input.projectId||parent.kind==='delegate'||parent.kind==='side'||parent.sideParentId)throw new HarnessError('CAPABILITY_DENIED','Managed child workspaces require a main parent thread in the selected project.');
+  if(this.store.get<Thread>('thread',input.childThreadId))throw new HarnessError('INVALID_INPUT','The managed child thread already exists.');
+  const expectedOwner={threadId:parent.id,runId:input.owner.runId,epoch:input.owner.epoch,projectId:parent.projectId??null,workspaceId:parent.workspaceId??null,accountBinding:parent.accountId??null};
+  if(digest(input.owner)!==digest(expectedOwner))throw new HarnessError('APPROVAL_REQUIRED','Managed child approval belongs to another parent owner binding.');
+  const existing=this.store.all<ManagedChildWorkspaceBindingV1>('managedChildWorkspace').find(item=>item.workId===input.workId||item.childThreadId===input.childThreadId);
+  if(existing){
+   const parsed=managedChildWorkspaceBindingV1Schema.parse(existing);
+   if(parsed.workId!==input.workId||parsed.childThreadId!==input.childThreadId||parsed.parentThreadId!==input.parentThreadId||parsed.projectId!==input.projectId||parsed.approvalId!==input.approvalId||parsed.backendProofRef!==input.backendProofRef||parsed.profileDigest!==input.profileDigest||digest(parsed.owner)!==digest(input.owner)||(parsed.repositoryGroupDigest??null)!==(input.repositoryGroup?digest(input.repositoryGroup):null)||(parsed.provisioning?.manifestId??null)!==(input.provisionManifest?.id??null))
+    throw new HarnessError('STALE_AGENT_AUTHORITY','A conflicting managed child workspace allocation already exists.');
+   const binding=this.store.get<WorkspaceBinding>('workspaceBinding',parsed.workspaceId);
+   if(!binding||binding.threadId!==input.childThreadId||binding.projectId!==input.projectId||binding.path!==parsed.path)throw new HarnessError('CAPABILITY_DENIED','The managed child worktree binding is unavailable.');
+   return parsed;
+  }
+  const rawApproval=this.store.get('approval',input.approvalId);
+  let approval;try{approval=approvalSchema.parse(rawApproval);}catch{throw new HarnessError('APPROVAL_REQUIRED','Managed child allocation approval is unavailable or malformed.');}
+  const operation=this.store.get<Operation>('operation',approval.operationId);
+  const exactOperation=operation&&operation.threadId===input.parentThreadId&&operation.kind===managedChildAllocationOperationKind&&operation.approved&&operation.status==='prepared'
+   &&digest(operation.args)===digest(managedChildAllocationOperationArgs(input));
+  const exactApprovalBinding=exactOperation&&approval.operationId===operation!.id
+   &&digest(approval.targetPreconditions)===digest(Object.entries(operation!.preconditions).map(([key,value])=>key+'='+value))
+   &&(approval.hostAuthenticator!==undefined||approval.actionCommitment===operationActionCommitment(operation!,parent));
+  if(digest(approval.owner)!==digest(input.owner)||approval.remainingUses<1||approval.expiresAt<=new Date().toISOString()||!exactApprovalBinding)
+   throw new HarnessError('APPROVAL_REQUIRED','Managed child allocation requires the exact current parent approval.');
+  return this.exclusive(input.projectId,async()=>{
+   const base=await this.binding(input.projectId);
+   const parentWorkspace=await this.binding(input.projectId,input.parentThreadId);
+   const family=await importGitFamily(this.store,input.projectId,base.path,base.workspace,this.gitExecutable(),new AbortController().signal);
+   const allocationId=randomUUID(),workspaceId=randomUUID(),path=join(this.store.dataDir,'worktrees',workspaceId),branch='gen/child-'+input.childThreadId.replace(/[^a-zA-Z0-9_-]/g,'-')+'-'+workspaceId.slice(0,8);
+   await mkdir(dirname(path),{recursive:true});
+   const controller=new AbortController();let added=false,bound=false;
+   try{
+    await withPathGuard([{path:family.commonDirectory,leaf:false,allowChildWrites:true},{path:join(family.commonDirectory,'config'),leaf:true,readOnly:true,allowChildWrites:true,childWriteRoot:family.commonDirectory}],controller.signal,async()=>{
+     if(!sameIdentity(await directoryIdentity(family.commonDirectory),family.commonDirectoryIdentity))throw new HarnessError('CAPABILITY_DENIED','Private Git family changed.');
+     const head=(await nativeGit(this.gitExecutable(),family.commonDirectory,undefined,['rev-parse','HEAD'],controller.signal)).trim();
+     if(!/^[0-9a-f]{40}$/.test(head))throw new HarnessError('CAPABILITY_DENIED','Private Git HEAD is unavailable.');
+     await nativeGit(this.gitExecutable(),family.commonDirectory,undefined,['worktree','add','-b',branch,path,head],controller.signal);
+     added=true;
+    },()=>controller.abort());
+    const pointer=(await readFile(join(path,'.git'),'utf8')).trim().replace(/^gitdir: /,'');
+    const binding:WorkspaceBinding={id:workspaceId,threadId:input.childThreadId,projectId:input.projectId,familyId:family.projectId,path,branch,gitDirectory:resolve(pointer),commonDirectory:family.commonDirectory,identity:await identity(path),gitDirectoryIdentity:await identity(resolve(pointer)),commonDirectoryIdentity:await identity(family.commonDirectory)};
+    await this.validateRepository(path,binding);
+    if(input.repositoryGroup){
+     const selected=new CheckpointService(this.store).selectRepository(input.repositoryGroup,{repositoryId:input.projectId});
+     if(selected.length!==1||selected[0]!.repositoryId!==input.projectId)throw new HarnessError('CAPABILITY_DENIED','Managed child allocation selects exactly one granted repository.');
+     const selectedBinding=selected[0]!;
+     if(!parentWorkspace.workspace)throw new HarnessError('CAPABILITY_DENIED','The selected parent managed worktree is unavailable.');
+     if(digest(parentWorkspace.workspace)!==selectedBinding.worktreeBinding||digest(parentWorkspace.workspace.commonDirectoryIdentity)!==digest(selectedBinding.commonDirectoryIdentity))throw new HarnessError('CAPABILITY_DENIED','The approved repository group binding does not match the selected parent worktree.');
+    }
+    let provisioning:ManagedChildWorkspaceBindingV1['provisioning'];
+    if(input.provisionManifest){
+     const provisioned=await new CheckpointService(this.store).provisionManifest(input.provisionManifest,parentWorkspace.path,path,controller.signal);
+     if(provisioned.entries.some(entry=>!entry.copied))throw new HarnessError('PROVISIONING_FAILED','The approved managed child setup manifest could not be copied completely.');
+     provisioning={manifestId:input.provisionManifest.id,copied:provisioned.copied,entries:provisioned.entries};
+    }
+    const now=new Date().toISOString();
+    const allocation:ManagedChildWorkspaceBindingV1=managedChildWorkspaceBindingV1Schema.parse({version:1,allocationId,workId:input.workId,parentThreadId:input.parentThreadId,childThreadId:input.childThreadId,projectId:input.projectId,workspaceId,branch,path,owner:input.owner,approvalId:input.approvalId,approvalCommitment:approval.actionCommitment,backendProofRef:input.backendProofRef,profileDigest:input.profileDigest,state:'ALLOCATED',createdAt:now,updatedAt:now,...(input.repositoryGroup?{repositoryGroupDigest:digest(input.repositoryGroup)}:{}),...(provisioning?{provisioning}:{}) ,revision:1});
+    this.store.internal('workspace.managed-child.allocated',input.parentThreadId,()=>{
+     if(this.store.get<Thread>('thread',input.childThreadId))throw new HarnessError('INVALID_INPUT','The managed child thread already exists.');
+     if(this.store.get<ManagedChildWorkspaceBindingV1>('managedChildWorkspace',allocationId))throw new HarnessError('INVALID_INPUT','The managed child allocation already exists.');
+     const current=this.store.get('approval',input.approvalId);
+     const exact=approvalSchema.parse(current);
+     if(digest(exact.owner)!==digest(input.owner)||exact.remainingUses<1||exact.expiresAt<=new Date().toISOString()||exact.actionCommitment!==approval.actionCommitment)throw new HarnessError('APPROVAL_REQUIRED','Managed child allocation approval changed before allocation.');
+     const currentOperation=this.store.get<Operation>('operation',approval.operationId);
+     if(!currentOperation||currentOperation.status!=='prepared'||!currentOperation.approved||digest(currentOperation.args)!==digest(operation!.args))throw new HarnessError('APPROVAL_REQUIRED','Managed child allocation operation changed before allocation.');
+     this.store.put('approval',input.approvalId,input.parentThreadId,{...exact,remainingUses:0});
+     this.store.put('operation',currentOperation.id,input.parentThreadId,{...currentOperation,status:'succeeded',result:{managedChildAllocationId:allocationId,workspaceId}});
+     this.store.put('workspaceBinding',workspaceId,input.childThreadId,binding);
+     this.store.put('managedChildWorkspace',allocationId,input.parentThreadId,allocation);
+    });
+    bound=true;
+    return allocation;
+   }finally{
+    if(!bound)await discardUnboundWorktree(this.gitExecutable(),family.commonDirectory,path,added?branch:undefined);
+   }
+  });
+ }
+ private managedChildAllocation(workId:string){
+  const allocation=this.store.all<ManagedChildWorkspaceBindingV1>('managedChildWorkspace').find(item=>item.workId===workId);
+  if(!allocation)throw new HarnessError('NOT_FOUND','Managed child worktree allocation is unavailable.');
+  return managedChildWorkspaceBindingV1Schema.parse(allocation);
+ }
+ private async withManagedChildGit<T>(allocation:ManagedChildWorkspaceBindingV1,action:(git:(args:string[],worktree?:string)=>Promise<string>,path:string,commonDirectory:string)=>Promise<T>){
+  const binding=this.store.get<WorkspaceBinding>('workspaceBinding',allocation.workspaceId);
+  if(!binding||binding.threadId!==allocation.childThreadId||binding.projectId!==allocation.projectId||binding.path!==allocation.path)throw new HarnessError('CAPABILITY_DENIED','The managed child worktree binding is unavailable.');
+  await this.validateRepository(binding.path,binding);
+  const attestation=privateFamilyForBinding(this.store,binding);
+  if(!attestation)throw new HarnessError('CAPABILITY_DENIED','The managed child Git family is unavailable.');
+  return withPrivateGitFamily(attestation,new AbortController().signal,(metadata,path,signal)=>action((args,worktree=path)=>nativeGit(this.gitExecutable(),metadata,worktree,args,signal),path,binding.commonDirectory));
+ }
+ private async refreshManagedChildRetention(allocation:ManagedChildWorkspaceBindingV1){
+  const work=this.store.get<{state:string}>('agentWork',allocation.workId);
+  const terminal=work?['CANCELLED','INTERRUPTED','FAILED','COMPLETED_REPORTED','VERIFIED'].includes(work.state):false;
+  const result=await this.withManagedChildGit(allocation,async(git)=>{
+   const raw=await git(['status','--porcelain=v1','-z','--untracked-files=all']);
+   const entries=raw.split(' ').filter(Boolean);
+   const stat=await git(['diff','--stat','--full-index','--no-ext-diff','--no-textconv']).catch(()=> '');
+   return{dirty:entries.length>0,files:entries.slice(0,100).map(entry=>entry.length>3?entry.slice(3):entry),changeCount:entries.length,diffStat:stat.trim()};
+  });
+  if(terminal&&allocation.state==='ALLOCATED'){
+   const next={...allocation,state:(result.dirty?'RETAINED_DIRTY':'TEARDOWN_CONFIRMED') as ManagedChildWorkspaceBindingV1['state'],updatedAt:new Date().toISOString(),revision:allocation.revision+1};
+   this.store.internal('workspace.managed-child.retained',allocation.parentThreadId,()=>this.store.put('managedChildWorkspace',allocation.allocationId,allocation.parentThreadId,next));
+   return{allocation:next,...result,terminal};
+  }
+  return{allocation,...result,terminal};
+ }
+ /** Open metadata for a retained managed child. This is read-only and never
+  * infers authority to write or delete the worktree. */
+ async openManagedChildWorkspace(workId:string){
+  const allocation=this.managedChildAllocation(workId);
+  const binding=this.store.get<WorkspaceBinding>('workspaceBinding',allocation.workspaceId);
+  if(!binding)throw new HarnessError('CAPABILITY_DENIED','The managed child worktree binding is unavailable.');
+  await this.validateRepository(binding.path,binding);
+  return{allocation,repositoryId:allocation.projectId,branch:allocation.branch,worktreeId:allocation.workspaceId,path:allocation.path,ownerThreadId:allocation.childThreadId};
+ }
+ /** Review the exact retained child checkout and refresh its durable retention
+  * state from real Git status; untracked files count as dirty. */
+ async reviewManagedChildWorkspace(workId:string){
+  return this.refreshManagedChildRetention(this.managedChildAllocation(workId));
+ }
+ /** Release one retained child only after the caller has confirmed child
+  * teardown. The exact confirmation and allocation revision are required so a
+  * stale UI cannot delete a newly changed retention record. */
+ async releaseManagedChildWorkspace(input:{workId:string;confirm:string;expectedRevision:number}){
+  if(input.confirm!=='DELETE')throw new HarnessError('APPROVAL_REQUIRED','Type explicit DELETE confirmation before releasing the retained child worktree.');
+  let allocation=this.managedChildAllocation(input.workId);
+  if(allocation.revision!==input.expectedRevision)throw new HarnessError('STALE_REVISION','The retained child worktree changed; review it again.');
+  const work=this.store.get<{state:string}>('agentWork',allocation.workId);
+  if(!work||!['CANCELLED','INTERRUPTED','FAILED','COMPLETED_REPORTED','VERIFIED'].includes(work.state))throw new HarnessError('APPROVAL_REQUIRED','The managed child is not terminal; stop it before deletion.');
+  allocation=(await this.refreshManagedChildRetention(allocation)).allocation;
+  if(allocation.revision!==input.expectedRevision)throw new HarnessError('STALE_REVISION','Review the refreshed dirty state before deletion.');
+  if(allocation.state!=='RETAINED_DIRTY'&&allocation.state!=='TEARDOWN_CONFIRMED')throw new HarnessError('APPROVAL_REQUIRED','The managed child teardown is not durably confirmed.');
+  const binding=this.store.get<WorkspaceBinding>('workspaceBinding',allocation.workspaceId);
+  if(!binding)throw new HarnessError('CAPABILITY_DENIED','The managed child worktree binding is unavailable.');
+  await this.withManagedChildGit(allocation,async()=>{});
+  if(!inside(join(this.store.dataDir,'worktrees'),allocation.path))throw new HarnessError('CAPABILITY_DENIED','Managed child deletion stays inside the managed worktree root.');
+  await rm(allocation.path,{recursive:true,force:true,maxRetries:5});
+  const signal=new AbortController().signal;
+  await nativeGit(this.gitExecutable(),binding.commonDirectory,undefined,['worktree','prune'],signal);
+  await nativeGit(this.gitExecutable(),binding.commonDirectory,undefined,['branch','-D',allocation.branch],signal);
+  await lstat(allocation.path).then(()=>{throw new HarnessError('VERIFICATION_FAILED','The retained child worktree still exists after removal.');},error=>{if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;});
+  const released={...allocation,state:'RELEASED' as const,updatedAt:new Date().toISOString(),revision:allocation.revision+1};
+  this.store.internal('workspace.managed-child.released',allocation.parentThreadId,()=>this.store.put('managedChildWorkspace',allocation.allocationId,allocation.parentThreadId,released));
+  return{allocation:released,released:true};
+ }
  private async withGitOperation<T>(projectId:string,threadId:string|undefined,write:boolean,action:(metadata:string,path:string,signal:AbortSignal,managed:boolean)=>Promise<T>):Promise<T>{
   const binding=await this.binding(projectId,threadId),family=binding.workspace?privateFamilyForBinding(this.store,binding.workspace):undefined,signal=new AbortController().signal;
   if(family)return withPrivateGitFamily(family,signal,(metadata,path,active)=>action(metadata,path,active,true));
@@ -180,6 +361,95 @@ export class ProjectTools{
   return{head,branch,revision:hash(JSON.stringify([head,branch,raw,diff,stagedDiff,untracked])),files,diff,stagedDiff,truncated:false,mode:managed?'managed':'legacy',gitWrite:managed,untrackedIncluded:managed};
  }
  async gitStatus(projectId:string,threadId?:string):Promise<GitStatus>{return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,(metadata,path,signal,managed)=>this.status(metadata,path,signal,managed)));}
+ /** Lazy guarded read of the working copy's package.json for the scripts picker; never throws for content problems. */
+ async scriptSuggestions(projectId:string,threadId?:string):Promise<ProjectScriptSuggestions>{
+  const bound=await this.binding(projectId,threadId),path=bound.path,target=join(path,'package.json'),signal=new AbortController().signal;
+  const saved=this.store.all<{command:string;projectId:string}>('projectScript').filter(item=>item.projectId===bound.project.id).map(item=>item.command);
+  const lockfiles={pnpm:await lstat(join(path,'pnpm-lock.yaml')).then(()=>true,()=>false),yarn:await lstat(join(path,'yarn.lock')).then(()=>true,()=>false),npm:await lstat(join(path,'package-lock.json')).then(()=>true,()=>false)||await lstat(join(path,'npm-shrinkwrap.json')).then(()=>true,()=>false),count:0};
+  lockfiles.count=[lockfiles.pnpm,lockfiles.yarn,lockfiles.npm].filter(Boolean).length;
+  const missing:ProjectScriptSuggestions={status:'missing',runner:'npm',runnerSource:'default',multipleLockfiles:false,suggestions:[],skipped:0},unreadable=(reason?:ProjectScriptSuggestions['reason']):ProjectScriptSuggestions=>({status:'unreadable',...(reason?{reason}:{}) ,runner:'npm',runnerSource:'default',multipleLockfiles:false,suggestions:[],skipped:0});
+  let data:Buffer;
+  try{
+   const resolved=await realpath(target);
+   if(!inside(path,resolved))return unreadable('outside-working-copy');
+   const info=await lstat(resolved);
+   if(!info.isFile())return unreadable('not-a-file');
+   data=await withPathGuard([{path:resolved,leaf:true,readOnly:true}],signal,()=>readBoundFile(resolved,256*1024));
+  }catch(error){
+   if((error as NodeJS.ErrnoException).code==='ENOENT')return missing;
+   return unreadable(error instanceof HarnessError&&error.code==='RESOURCE_LIMIT'?'too-large':undefined);
+  }
+  let pkg:unknown;
+  try{pkg=JSON.parse(data.toString('utf8').replace(/^﻿/,''));if(typeof pkg!=='object'||pkg===null||Array.isArray(pkg))throw Error('invalid');}catch{return unreadable('invalid-json');}
+  const detected=detectRunner(pkg,lockfiles),result=suggestScripts(pkg,detected.runner,saved);
+  return{status:'ok',runner:detected.runner,runnerSource:detected.runnerSource,multipleLockfiles:detected.multipleLockfiles,suggestions:result.suggestions,skipped:result.skipped};
+ }
+ private readonly lastFetched=new Map<string,string>();
+ /** Local-only remote sync read (plan #1626 R1/R2/R5): never runs fetch or touches the network. */
+ private async sync(projectId:string,metadata:string,path:string,signal:AbortSignal,managed:boolean,bound:{workspace?:WorkspaceBinding},threadId?:string):Promise<GitSyncResult>{
+  const current=await this.status(metadata,path,signal,managed),git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
+  const family=bound.workspace?privateFamilyForBinding(this.store,bound.workspace)?.privateFamily:this.store.get<PrivateGitFamily>('workspaceGitFamily',projectId),origin=/^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(family?.origin??'')?.[1];
+  const remote=origin?{name:'origin' as const,repo:origin}:null;
+  let upstream:GitSyncResult['upstream']=null;
+  if(current.branch){
+   const pairs=(await git(['config','--get-regexp','^branch\\.'+current.branch.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\.(remote|merge)$']).catch(()=>'')).trim().split('\n').filter(Boolean),config=Object.fromEntries(pairs.map(line=>{const[key,...rest]=line.split(/\s+/);return[key,rest.join(' ')];}));
+   const candidates:string[]=[];
+   if(config['branch.'+current.branch+'.remote']==='origin'&&config['branch.'+current.branch+'.merge']?.startsWith('refs/heads/'))candidates.push('refs/remotes/origin/'+config['branch.'+current.branch+'.merge'].slice('refs/heads/'.length));
+   candidates.push('refs/remotes/origin/'+current.branch);
+   const remoteRefs=(await git(['for-each-ref','--format=%(refname) %(objectname)','refs/remotes/origin']).catch(()=>'')).split('\n').filter(Boolean),oids=Object.fromEntries(remoteRefs.map(line=>{const[ref,oid]=line.split(' ');return[ref,oid];}));
+   for(const ref of candidates){const oid=oids[ref];if(oid&&/^[a-f0-9]{40}$/.test(oid)){upstream={ref,short:ref.slice('refs/remotes/'.length),oid};break;}}
+  }
+  let ahead:number|null=null,behind:number|null=null;
+  if(upstream){const[left,right]=(await git(['rev-list','--left-right','--count',upstream.oid+'...'+current.head])).trim().split(/\s+/);behind=Number(left);ahead=Number(right);}
+  const state:GitSyncResult['state']=!current.branch?'detached':!remote?'no-remote':!upstream?'no-upstream':ahead===0&&behind===0?'up-to-date':behind===0?'ahead':ahead===0?'behind':'diverged';
+  const blockers:GitSyncBlocker[]=[];
+  if(threadId){const thread=this.store.get<Thread>('thread',threadId);if(thread&&(thread.runId||thread.status==='working'||thread.status==='awaiting_input'))blockers.push('RUN_ACTIVE');}
+  if(!managed)blockers.push('READ_ONLY');
+  if(!remote)blockers.push('NO_REMOTE');
+  if(state==='detached')blockers.push('DETACHED');
+  if(state==='no-upstream')blockers.push('NO_UPSTREAM');
+  if(state==='up-to-date')blockers.push('UP_TO_DATE');
+  if(state==='ahead')blockers.push('AHEAD_ONLY');
+  if(state==='diverged')blockers.push('DIVERGED');
+  if(state==='behind'&&upstream){
+   const changed=(await git(['-c','diff.renames=false','diff','--name-only','-z',current.head,upstream.oid])).split('\0').filter(Boolean),fold=(p:string)=>process.platform==='win32'?p.toLowerCase():p,remoteChanged=new Set(changed.map(fold)),dirty=new Set(current.files.flatMap(file=>[file.path,...(file.oldPath?[file.oldPath]:[])].map(fold)));
+   // Ignored untracked files are absent from status files but a fast-forward still overwrites them.
+   for(const ignored of (await git(['ls-files','-z','--others','--ignored','--exclude-standard','--',...changed]).catch(()=>'')).split('\0').filter(Boolean))dirty.add(fold(ignored));
+   // Prefix match in both directions: upstream file vs local directory (and the reverse) still collides.
+   // Sorted prefix lookup keeps the overlap scan O((m+n) log n) instead of O(m*n), which would block the server event loop on large upstream diffs.
+   const dirtySorted=[...dirty].sort(),overlaps=(remotePath:string)=>{
+    if(dirty.has(remotePath))return true;
+    // Upstream path below a dirty file: any proper ancestor of remotePath that is itself dirty blocks the fast-forward.
+    for(let i=remotePath.indexOf('/');i>0;i=remotePath.indexOf('/',i+1))if(dirty.has(remotePath.slice(0,i)))return true;
+    // Dirty path below the upstream path: binary-search the first dirty entry at or after remotePath+'/'; siblings like 'a-b' sort before it and must not mask a hit.
+    const bound=remotePath+'/';let lo=0,hi=dirtySorted.length;while(lo<hi){const mid=(lo+hi)>>1;if(dirtySorted[mid]<bound)lo=mid+1;else hi=mid;}
+    const next=dirtySorted[lo];return next!==undefined&&next.startsWith(bound);
+   };
+   if([...remoteChanged].some(overlaps))blockers.push('DIRTY_OVERLAP');
+  }
+  return{branch:current.branch||null,head:current.head,revision:current.revision,remote,upstream,ahead,behind,state,lastFetchedAt:this.lastFetched.get(bound.workspace?.id??projectId)??null,blockers};
+ }
+ async gitSync(projectId:string,threadId?:string):Promise<GitSyncResult>{const bound=await this.binding(projectId,threadId);return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,(metadata,path,signal,managed)=>this.sync(projectId,metadata,path,signal,managed,bound,threadId)));}
+ /** User-triggered fetch into the private family (R3): moves only refs/remotes/origin/*, never branches, index or tree. */
+ async gitFetch(projectId:string,threadId:string|undefined,remoteUrl:string,credentialConfig:string[],environment:NodeJS.ProcessEnv):Promise<GitSyncResult>{
+  const bound=await this.binding(projectId,threadId);
+  return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
+   await nativeGit(this.gitExecutable(),metadata,path,[...credentialConfig,'fetch','--no-tags','--prune','--no-write-fetch-head','--no-recurse-submodules','--',remoteUrl,'+refs/heads/*:refs/remotes/origin/*'],signal,environment);
+   this.lastFetched.set(bound.workspace?.id??projectId,new Date().toISOString());
+   return this.sync(projectId,metadata,path,signal,managed,bound,threadId);
+  }));
+ }
+ /** Pull (R4): re-resolve after the fetch, refuse unless strictly behind, then fast-forward. */
+ async gitFastForward(projectId:string,threadId:string|undefined,expected:{revision:string;head:string}):Promise<GitSyncResult>{
+  const bound=await this.binding(projectId,threadId);
+  return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
+   const current=await this.sync(projectId,metadata,path,signal,managed,bound,threadId);
+   if(current.revision!==expected.revision||current.head!==expected.head)throw new HarnessError('REVISION_CHANGED','The working copy changed. Refresh, then pull again.');
+   if(current.blockers.length)throw new HarnessError('PULL_BLOCKED','Pull is not available for this working copy.',{blockers:current.blockers});
+   await nativeGit(this.gitExecutable(),metadata,path,['merge','--ff-only','--no-edit','--no-verify',current.upstream!.oid],signal);
+   return this.sync(projectId,metadata,path,signal,managed,bound,threadId);
+  }));
+ }
  /** Read-only undo eligibility shared by the context preview and the write-time recheck. */
  private async undoEligibility(git:(args:string[])=>Promise<string>,managed:boolean,busy:boolean):Promise<{eligible:boolean;reason?:string;head?:string;branch?:string;subject?:string}>{
   if(!managed)return{eligible:false,reason:'Undo needs a managed working copy.'};
@@ -247,21 +517,23 @@ export class ProjectTools{
    return readHistoryFile({git:args=>nativeGit(this.gitExecutable(),metadata,path,args,signal),signal,owner},this.historySnapshots,input.comparisonId,input.path);
   }));
  }
- async gitAction(projectId:string,threadId:string|undefined,input:{type:string;revision:string;paths?:string[];message?:string;name?:string}){
+ async gitAction(projectId:string,threadId:string|undefined,input:{type:string;revision:string;paths?:string[];message?:string;name?:string},beforeWrite?:()=>void){
   const binding=await this.binding(projectId,threadId);
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
    const current=await this.status(metadata,path,signal,managed);if(input.revision!==current.revision)throw new HarnessError('REVISION_CHANGED','The worktree changed. Refresh the review before applying this action.');const paths=z.array(pathName).min(1).max(1000).optional().parse(input.paths),git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
-   if(input.type==='stage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to stage.');await git(['add','--',...paths]);}
-   else if(input.type==='unstage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to unstage.');await git(['restore','--staged','--',...paths]);}
-   else if(input.type==='commit')await git(['-c','commit.gpgsign=false','commit','-m',z.string().trim().min(1).max(4000).parse(input.message)]);
-   else if(input.type==='branch'){const branch=z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9/_-]{0,150}$/).refine(value=>!value.endsWith('/')&&!value.includes('//')).parse(input.name);await git(['switch','-c',branch]);}
+   if(input.type==='stage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to stage.');beforeWrite?.();await git(['add','--',...paths]);}
+   else if(input.type==='unstage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to unstage.');beforeWrite?.();await git(['restore','--staged','--',...paths]);}
+   else if(input.type==='commit'){const message=z.string().trim().min(1).max(4000).parse(input.message);beforeWrite?.();await git(['-c','commit.gpgsign=false','commit','-m',message]);}
+   else if(input.type==='branch'){const branch=z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9/_-]{0,150}$/).refine(value=>!value.endsWith('/')&&!value.includes('//')).parse(input.name);beforeWrite?.();await git(['switch','-c',branch]);}
    else if(input.type==='undo'){
     const eligibility=await this.undoEligibility(git,managed,this.workspaceBusy(binding));
     if(!eligibility.eligible)throw new HarnessError('CAPABILITY_DENIED',eligibility.reason??'The last commit cannot be undone.');
     const message=(await git(['log','-1','--format=%B',eligibility.head!])).trim();
+    if(!undoneCommitResultSchema.shape.message.safeParse(message).success)throw new HarnessError('INVALID_INPUT','The commit message is too large to restore here.');
     // Runs are admitted without this lock, so re-fence right before and right
     // after the reset; a run that landed in between rolls the pointer back.
     if(this.workspaceBusy(binding))throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.');
+    beforeWrite?.();
     await git(['reset','--soft','HEAD^']);
     if(this.workspaceBusy(binding)){await git(['reset','--soft',eligibility.head!]).catch(()=>{});throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.');}
     // A patch larger than the read cap would fail status after the write;
@@ -291,6 +563,39 @@ export class ProjectTools{
   const root=this.store.get<{identity:Identity}>('workspaceProjectRoot',admitted.project.id);
   return hash('gen-files-binding:v1\0'+JSON.stringify(admitted.workspace?['managed',admitted.project.id,admitted.workspace.id,admitted.workspace.identity.dev,admitted.workspace.identity.ino]:['legacy',admitted.project.id,root?.identity.dev??'',root?.identity.ino??'']));
  }
- async file(projectId:string,threadId:string|undefined,relativePath:string){const admitted=await this.binding(projectId,threadId),path=admitted.path,target=join(path,pathName.parse(relativePath)),resolved=await realpath(target);if(!inside(path,resolved)||gitSegment(relative(path,resolved))||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');const bindingId=this.filesBindingId(admitted);return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const data=await readBoundFile(target,1024*1024);return{text:data.includes(0)?null:data.toString('utf8'),binary:data.includes(0),sha256:hash(data),bindingId};});}
+ async file(projectId:string,threadId:string|undefined,relativePath:string){const admitted=await this.binding(projectId,threadId),path=admitted.path,target=join(path,pathName.parse(relativePath)),resolved=await realpath(target);if(!inside(path,resolved)||gitSegment(relative(path,resolved))||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');const bindingId=this.filesBindingId(admitted);return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const data=await readBoundFile(target,1024*1024),binary=data.includes(0),result:{text:string|null;binary:boolean;sha256:string;bindingId:string;edit?:ManualEditFileStateV1}={text:binary?null:data.toString('utf8'),binary,sha256:hash(data),bindingId};if(capabilityEnabled('workspace.manualEditV1'))result.edit=manualEditState(relativePath,data,binary);return result;});}
+ // Manual edit save (issue #1344): SHA-256 precondition + guarded atomic replace.
+ // Mirrors the file.replace write sequence in packages/capabilities/index.ts.
+ async saveFile(projectId:string,threadId:string|undefined,relativePath:string,text:string,expectedSha256:string,preWrite?:(preimage:Buffer,identity:Identity)=>Promise<void>){
+  const{path}=await this.binding(projectId,threadId),root=resolve(path),target=resolve(root,pathName.parse(relativePath)),targetOffset=relative(root,target);
+  if(targetOffset==='..'||targetOffset.startsWith('..'+sep)||isAbsolute(targetOffset))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  const resolved=await realpath(target),offset=relative(root,resolved);
+  if(offset==='..'||offset.startsWith('..'+sep)||isAbsolute(offset)||gitSegment(offset)||gitSegment(relativePath)||protectedPath(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  const data=Buffer.from(text,'utf8');
+  if(data.length>1024*1024)throw new HarnessError('RESOURCE_LIMIT','Manual edits are capped at 1 MiB.');
+  if(data.includes(0))throw new HarnessError('CAPABILITY_DENIED','Text cannot contain NUL characters.');
+  const signal=new AbortController().signal;
+  // Guard the parent for child writes; pinning the destination leaf blocks atomic rename.
+  return withPathGuard([{path:dirname(target),leaf:false,allowChildWrites:true}],signal,async()=>{
+   const current=await readBoundFile(target,1024*1024),diskSha=hash(current);
+   if(diskSha!==expectedSha256)throw new HarnessError('PRECONDITION_FAILED','File changed on disk.',{sha256:diskSha});
+   const info=await lstat(target,{bigint:true});if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Manual edits require an ordinary file.');
+   const temp=join(dirname(target),'.'+basename(target)+'.gen-'+randomUUID().replaceAll('-','').slice(0,8)+'.tmp'),handle=await open(temp,'wx',Number(info.mode)&0o777),tempId=await handle.stat({bigint:true});
+   let moved=false;
+   try{
+    await handle.writeFile(data);await handle.sync();await handle.close();
+    await preWrite?.(current,{dev:String(info.dev),ino:String(info.ino)});
+    await replaceOwnedFile(temp,target,tempId,hash(data),signal,expectedSha256);moved=true;
+   }finally{await handle.close().catch(()=>{});if(!moved)await removeOwnedFile(temp,tempId,new AbortController().signal).catch(()=>{});}
+   return{sha256:hash(data),bytes:data.length};
+  });
+ }
+ async fileImage(projectId:string,threadId:string|undefined,relativePath:string){
+  const type=IMAGE_TYPES[extname(relativePath).toLowerCase()];if(!type)throw new HarnessError('INVALID_INPUT','This file type has no image preview.');
+  const{path}=await this.binding(projectId,threadId),root=resolve(path),target=resolve(root,pathName.parse(relativePath)),targetOffset=relative(root,target);
+  if(targetOffset==='..'||targetOffset.startsWith('..'+sep)||isAbsolute(targetOffset))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  const resolved=await realpath(target),resolvedOffset=relative(root,resolved);if(!inside(path,resolved)||resolvedOffset==='..'||resolvedOffset.startsWith('..'+sep)||isAbsolute(resolvedOffset)||gitSegment(resolvedOffset)||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const data=await readBoundFile(target,10*1024*1024);if(!type.signature(data))throw new HarnessError('UNSUPPORTED','This file is not a valid '+type.label+' image.');return{bytes:data,mime:type.mime,sha256:hash(data)};});
+ }
  async dispose(){await Promise.allSettled([...this.queues.values()]);}
 }

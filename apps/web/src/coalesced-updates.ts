@@ -10,14 +10,15 @@ export function throttleLatest(
  cancel: (t: ReturnType<typeof setTimeout>) => void = t => clearTimeout(t),
 ) {
  let timer: ReturnType<typeof setTimeout> | undefined, last = -Infinity, pending = false;
- const flush = () => {timer = undefined; if (!pending) return; pending = false; last = now(); send();};
+ const run = () => {timer = undefined; if (!pending) return; pending = false; last = now(); send();};
  return {
   queue() {
    pending = true;
    const wait = last + intervalMs - now();
-   if (wait <= 0) {flush(); return;}
-   if (!timer) timer = schedule(flush, wait);
+   if (wait <= 0) {run(); return;}
+   if (!timer) timer = schedule(run, wait);
   },
+  flush() {if (!pending) return; if (timer) {cancel(timer); timer = undefined;} run();},
   cancel() {pending = false; if (timer) {cancel(timer); timer = undefined;}},
  };
 }

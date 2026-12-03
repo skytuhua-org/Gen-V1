@@ -5,15 +5,15 @@
 
 .app-shell .sidebar .brand-row,
 .sidebar .brand-row {
-  height: 46px;
-  flex: 0 0 46px;
-  padding: 0 6px;
-  gap: 8px;
+  height: 38px;
+  flex: 0 0 38px;
+  padding: 0 5px;
+  gap: 7px;
 }
 
 .app-shell .sidebar .brand-row strong,
 .sidebar .brand-row strong {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -0.015em;
 }
@@ -23,8 +23,8 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 5px;
-  margin: 0 2px 10px;
+  gap: 4px;
+  margin: 0 2px 8px;
   flex: 0 0 auto;
 }
 
@@ -32,12 +32,12 @@
 .sidebar .search-field {
   flex: 1;
   min-width: 0;
-  height: 31px;
+  height: 28px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--surface);
-  padding: 0 8px;
-  gap: 6px;
+  padding: 0 7px;
+  gap: 5px;
   color: var(--muted);
 }
 
@@ -63,14 +63,14 @@
 
 .app-shell .sidebar .sidebar-action-btn,
 .sidebar .sidebar-action-btn {
-  width: 31px;
-  height: 31px;
-  flex: 0 0 31px;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: 7px;
   border: 1px solid transparent;
   color: var(--muted);
   background: transparent;
@@ -186,12 +186,12 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 3px;
-  min-height: 50px;
+  gap: 2px;
+  min-height: 32px;
   margin: 0;
-  padding: 7px 28px 7px 9px;
+  padding: 7px 10px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
   width: 100%;
   text-align: left;
@@ -208,41 +208,99 @@
   cursor: grab;
 }
 
+.sidebar .sidebar-thread-row[data-reorder-locked],
+.sidebar .sidebar-thread-row[data-reorder-locked] .thread-item { cursor: default; }
+
 .sidebar .sidebar-thread-row .thread-item[draggable='true']:active {
   cursor: grabbing;
 }
 
-.sidebar .thread-project-header {
+.sidebar .thread-item-context {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
-  padding: 7px 7px 8px;
-  font-size: 11px;
-  font-weight: 450;
+  height: 18px;
+  font-size: 11.5px;
   color: var(--muted);
-  letter-spacing: 0;
 }
 
-.sidebar .thread-project-header .thread-project-monogram {
-  width: 17px;
-  height: 17px;
-  flex-basis: 17px;
-  border-radius: 50%;
-  border: 0;
-  font-size: 8px;
-}
-
-.sidebar .thread-project-header-label {
+.sidebar .thread-project-label {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sidebar .thread-project-badge {
+  flex: 0 0 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: inline-grid;
+  place-items: center;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  color: var(--project-color);
+  background: color-mix(in srgb, var(--project-color) 20%, transparent);
+}
+
+.sidebar .sidebar-search-meta {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 2px 10px 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar .sidebar-filter.ui-action-trigger {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  min-height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  border-color: transparent;
+  color: var(--muted);
+  background: transparent;
+}
+
+.sidebar .sidebar-filter.ui-action-trigger:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.sidebar .sidebar-filter.ui-action-trigger.selected {
+  background: var(--hover);
+  border-color: transparent;
+  color: var(--accent);
+}
+
+.sidebar-filter-menu.ui-control-popup {
+  min-width: 160px;
+  padding: 4px;
+  border-radius: 8px;
+}
+
+.sidebar-filter-menu.ui-control-popup .ui-control-option {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 8px;
+  gap: 6px;
+  border-radius: 6px;
+  font-size: 12px;
 }
 
 .sidebar .sidebar-filter-chip {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: nowrap;
   gap: 5px;
   margin: 0 8px 8px;
   padding: 7px 10px;
@@ -251,6 +309,13 @@
   border-radius: 18px;
   font-size: 11px;
   color: var(--muted);
+}
+
+.sidebar .sidebar-filter-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sidebar .sidebar-filter-chip .icon-button {
@@ -286,13 +351,58 @@
 
 .app-shell .sidebar .sidebar-thread-row .thread-item-title,
 .sidebar .sidebar-thread-row .thread-item-title {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
   font-size: 13.5px;
   font-weight: 500;
-  line-height: 19px;
+  line-height: 1.35;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sidebar .thread-search-hit {
+  background: color-mix(in srgb, var(--project-color) 22%, transparent);
+  color: var(--text);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+.sidebar .thread-item-title-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar .thread-pin-badge {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+}
+
+.sidebar .sidebar-thread-row.active .thread-pin-badge {
+  color: var(--accent);
+}
+
+.sidebar .sidebar-thread-row:hover .thread-pin-badge,
+.sidebar .sidebar-thread-row:focus-within .thread-pin-badge {
+  visibility: hidden;
+}
+
+.sidebar .sidebar-thread-row .thread-item-context .thread-item-meta {
+  margin-left: auto;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
 }
 
 .app-shell .sidebar .thread-item-meta,
@@ -303,11 +413,18 @@
   gap: 6px;
   flex: 0 0 auto;
   min-width: 0;
-  min-height: 16px;
-  font-size: 12px;
-  line-height: 16px;
+  min-height: 15px;
+  font-size: 11px;
+  line-height: 15px;
   text-transform: none;
   font-variant-numeric: tabular-nums;
+}
+
+.sidebar .thread-item-meta time {
+  margin-left: auto;
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--muted);
 }
 
 .sidebar .thread-item-status {
@@ -324,11 +441,6 @@
   flex: 0 0 auto;
 }
 
-.sidebar .thread-item-status > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .sidebar .thread-item-meta[data-thread-state='working'] .thread-item-status {
   color: var(--accent-text);
 }
@@ -343,15 +455,20 @@
   color: var(--muted);
 }
 
+.sidebar .thread-item-context .thread-item-meta time {
+  pointer-events: none;
+}
+
 .sidebar .thread-item-submeta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   font-size: 11.5px;
-  line-height: 15px;
+  line-height: 14px;
   color: var(--muted);
-  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .sidebar .thread-branch-meta {
@@ -388,7 +505,12 @@
 .app-shell .sidebar .sidebar-settled-row .thread-item,
 .sidebar .sidebar-settled-row .thread-item {
   min-height: 31px;
-  padding: 5px 28px 5px 8px;
+  padding: 5px 10px;
+}
+
+.sidebar .sidebar-settled-row .thread-item-meta {
+  order: 0;
+  width: auto;
 }
 
 .sidebar .thread-settled-line {
@@ -533,12 +655,13 @@
 
 .sidebar .sidebar-thread-actions {
   position: absolute;
-  top: 3.5px;
-  right: 4px;
+  top: 5px;
+  right: 6px;
   display: flex;
   align-items: center;
   gap: 2px;
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--ui-motion-hover) var(--ui-ease-move);
 }
 
@@ -550,11 +673,13 @@
 .sidebar .sidebar-thread-row:focus-within .sidebar-thread-actions,
 .sidebar .sidebar-thread-actions:has([aria-expanded='true']) {
   opacity: 1;
+  pointer-events: auto;
 }
 
 @media (hover: none) {
   .sidebar .sidebar-thread-actions {
     opacity: 1;
+    pointer-events: auto;
   }
 }
 
@@ -588,14 +713,16 @@
   cursor: default;
 }
 
-.app-shell .sidebar .sidebar-thread-row .thread-item,
-.sidebar .sidebar-thread-row .thread-item {
-  padding-right: 52px;
+.sidebar .sidebar-thread-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-item-context,
+.sidebar .sidebar-settled-row:is(:hover, :focus-within, :has([aria-expanded='true'])) .thread-settled-line {
+  padding-right: 54px;
 }
 
-.app-shell .sidebar .sidebar-settled-row .thread-item,
-.sidebar .sidebar-settled-row .thread-item {
-  padding-right: 52px;
+@media (hover: none) {
+  .sidebar .sidebar-thread-row .thread-item-context,
+  .sidebar .sidebar-settled-row .thread-settled-line {
+    padding-right: 54px;
+  }
 }
 
 /* --- Drag to pin / reorder --- */
@@ -653,4 +780,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sidebar .thread-item-status-label {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.sidebar-thread-options .ui-control-shortcut {
+  font-size: 10px;
+  color: var(--muted);
+  margin-left: auto;
+  padding-left: 12px;
 }

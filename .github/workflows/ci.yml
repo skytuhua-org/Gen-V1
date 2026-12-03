@@ -30,6 +30,28 @@ env:
   GIT_CONFIG_VALUE_0: true
 
 jobs:
+  # Plan mirrors do not execute application code. Classify their exact diff
+  # before reserving a Windows runner or installing the dependency graph.
+  # Manifest edits qualify only when their sole change registers these plans.
+  changes:
+    name: Classify plan-only changes
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    timeout-minutes: 5
+    outputs:
+      plans_only: ${{ steps.scope.outputs.plans_only }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          filter: blob:none
+
+      - name: Classify the pull request diff
+        id: scope
+        run: node scripts/ci-plan-scope.mjs
+
   # The merge queue runs the full suite on a merge commit and then fast-forwards
   # main to that same commit, so the push run on main would repeat seven Windows
   # jobs on a revision that already passed them. This job looks for that passed
@@ -48,7 +70,7 @@ jobs:
       verified: ${{ steps.proof.outputs.verified }}
     steps:
       - name: Check out the lookup script
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: scripts/ci-queue-verified.mjs
@@ -71,7 +93,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -88,7 +110,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -99,8 +121,9 @@ jobs:
   # ready for review instead of on every draft push; draft pushes otherwise
   # starve the shared runner pool that required checks depend on.
   #
-  # A reviewable pull request gets Windows checks plus the tests reachable from
-  # its diff. The full suite (four shards, browser and installed-memory) runs in
+  # A reviewable pull request gets Windows checks, diff-selected tests, and
+  # Browser tests for browser-impacting changes or an uncertain diff. The full
+  # suite (four shards, browser and installed-memory) runs in
   # the merge queue, so nothing reaches main without it, and again on any push
   # to main that the proof job above cannot tie to a passed merge-queue run.
   #
@@ -109,16 +132,18 @@ jobs:
   # job lists every failure instead of stopping at the first.
   checks:
     name: Windows checks
-    needs: proof
+    needs: [proof, changes]
     runs-on: windows-2022
-    if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
+    # The classifier is skipped on main/queue runs. An absent/failed result on
+    # a reviewable PR also keeps checks enabled; only proven plans skip them.
+    if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (needs.changes.result != 'success' || needs.changes.outputs.plans_only != 'true'))) }}
     timeout-minutes: 15
     defaults:
       run:
         shell: pwsh
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -201,7 +226,7 @@ jobs:
         shell: pwsh
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -215,16 +240,26 @@ jobs:
         run: pnpm build
 
       - name: Run application regression tests
-        run: pnpm test --maxWorkers=1 --shard=1/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-1.json
+        run: pnpm test:coverage --maxWorkers=1 --shard=1/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-1.json
 
       - name: Preserve per-file test durations
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-durations-${{ github.run_id }}-${{ github.run_attempt }}-shard-1
           retention-days: 7
           if-no-files-found: ignore
           path: test-results/durations/**
+
+      # Full-suite shard coverage is partial; aggregation remains separate.
+      - name: Upload shard coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-shard-1-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: coverage/
 
   test-2:
     name: Tests (shard 2/4)
@@ -237,7 +272,7 @@ jobs:
         shell: pwsh
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -251,16 +286,26 @@ jobs:
         run: pnpm build
 
       - name: Run application regression tests
-        run: pnpm test --maxWorkers=1 --shard=2/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-2.json
+        run: pnpm test:coverage --maxWorkers=1 --shard=2/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-2.json
 
       - name: Preserve per-file test durations
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-durations-${{ github.run_id }}-${{ github.run_attempt }}-shard-2
           retention-days: 7
           if-no-files-found: ignore
           path: test-results/durations/**
+
+      # Full-suite shard coverage is partial; aggregation remains separate.
+      - name: Upload shard coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-shard-2-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: coverage/
 
   test-3:
     name: Tests (shard 3/4)
@@ -273,7 +318,7 @@ jobs:
         shell: pwsh
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -287,16 +332,26 @@ jobs:
         run: pnpm build
 
       - name: Run application regression tests
-        run: pnpm test --maxWorkers=1 --shard=3/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-3.json
+        run: pnpm test:coverage --maxWorkers=1 --shard=3/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-3.json
 
       - name: Preserve per-file test durations
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-durations-${{ github.run_id }}-${{ github.run_attempt }}-shard-3
           retention-days: 7
           if-no-files-found: ignore
           path: test-results/durations/**
+
+      # Full-suite shard coverage is partial; aggregation remains separate.
+      - name: Upload shard coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-shard-3-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: coverage/
 
   test-4:
     name: Tests (shard 4/4)
@@ -309,7 +364,7 @@ jobs:
         shell: pwsh
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -323,29 +378,99 @@ jobs:
         run: pnpm build
 
       - name: Run application regression tests
-        run: pnpm test --maxWorkers=1 --shard=4/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-4.json
+        run: pnpm test:coverage --maxWorkers=1 --shard=4/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-4.json
 
       - name: Preserve per-file test durations
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-durations-${{ github.run_id }}-${{ github.run_attempt }}-shard-4
           retention-days: 7
           if-no-files-found: ignore
           path: test-results/durations/**
 
+      # Full-suite shard coverage is partial; aggregation remains separate.
+      - name: Upload shard coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-shard-4-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: coverage/
+
+  browser-paths:
+    name: Detect Browser test paths
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    timeout-minutes: 3
+    outputs:
+      skip: ${{ steps.paths.outputs.skip }}
+    steps:
+      - name: Check out the path detector
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-browser-paths.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Compare the exact PR base and head
+        id: paths
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci-browser-paths.mjs
+
+  test-linux:
+    name: Linux tests
+    needs: [proof, changes]
+    runs-on: ubuntu-24.04
+    # Same skip policy as Windows checks: only proven plan-only PRs skip.
+    # Excluded from merge groups: the lane still has measured Linux-only failures
+    # (#1318), and merge groups treat any job failure as a group failure, so a
+    # known-red lane would eject every queued PR. Deliberately not gated on the
+    # queue-proof output either: the proof only covers the merge-group run, which
+    # never exercises Linux, so a proof-verified push to main is exactly where
+    # the lane must still run for post-merge signal until #1318 finishes.
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (needs.changes.result != 'success' || needs.changes.outputs.plans_only != 'true'))) }}
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install toolchain
+        uses: ./.github/actions/setup
+        with:
+          playwright: 'true'
+
+      - name: Check the repository type program
+        run: pnpm typecheck
+
+      # The trusted widget receiver is a build artifact; server-importing
+      # tests fail without it, so mirror the Windows lane and build first.
+      - name: Build web application
+        run: pnpm build
+
+      # vitest.linux.config.ts excludes tests measured to fail off Windows
+      # (see issue #1318); every exclusion carries a reason in that file.
+      - name: Run platform-independent tests
+        run: pnpm exec vitest run --config vitest.linux.config.ts
+
   browser:
     name: Browser tests
-    needs: proof
+    needs: [proof, browser-paths]
     runs-on: windows-2022
-    if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (needs['browser-paths'].result != 'success' || needs['browser-paths'].outputs.skip != 'true'))) }}
     timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -377,7 +502,7 @@ jobs:
 
       - name: Preserve browser reports and failure traces
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: 7
@@ -400,7 +525,7 @@ jobs:
         shell: pwsh
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -499,7 +624,7 @@ jobs:
 
       - name: Preserve installed verification receipts and screenshots
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installed-memory-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: 7
@@ -526,15 +651,16 @@ jobs:
   # Windows shards to that list, about 35 test files per shard, at most four.
   select:
     name: Select tests reachable from the diff
+    needs: changes
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.draft == false && (needs.changes.result != 'success' || needs.changes.outputs.plans_only != 'true') }}
     timeout-minutes: 5
     outputs:
       shards: ${{ steps.select.outputs.shards }}
       total: ${{ steps.select.outputs.total }}
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The pull-request merge commit and its first parent, the base tip.
@@ -559,7 +685,7 @@ jobs:
     name: Selected tests (shard ${{ matrix.shard }}/${{ needs.select.outputs.total }})
     needs: select
     runs-on: windows-2022
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && needs.select.outputs.total != '0'
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.draft == false && needs.select.result == 'success' && needs.select.outputs.total != '0' }}
     timeout-minutes: 22
     strategy:
       fail-fast: false
@@ -570,7 +696,7 @@ jobs:
         shell: pwsh
     steps:
       - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2

@@ -25,6 +25,7 @@ const device = { grantId: 'g-1', deviceId: 'dev-9', label: 'Test laptop', finger
 const revokedDevice = { ...device, grantId: 'g-2', label: 'Old tablet', state: 'revoked', revokedAt: '2026-11-10T00:00:00.000Z' };
 const pendingEvidence = { pairingId: 'pair-1', deviceIdentity: { deviceId: 'dev-7', label: 'Phone', fingerprint: 'fp-777' }, requestedScopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'], requestedProjects: ['personal'], claimedAt: null, expiresAt: '2100-01-01T00:00:00.000Z' };
 const pendingTasks = { pairingId: 'pair-2', deviceIdentity: { deviceId: 'dev-8', label: 'Watch', fingerprint: null }, requestedScopes: ['VIEW_TASKS'], requestedProjects: [], claimedAt: null, expiresAt: '2100-01-01T00:00:00.000Z' };
+const pendingInput = { pairingId: 'pair-3', deviceIdentity: { deviceId: 'dev-10', label: 'Tablet', fingerprint: 'fp-10' }, requestedScopes: ['VIEW_TASKS', 'SUBMIT_INPUT'], requestedProjects: ['personal'], claimedAt: null, expiresAt: '2100-01-01T00:00:00.000Z' };
 
 describe("paired devices panel", () => {
 	let browser: Browser, script: string;
@@ -100,6 +101,22 @@ describe("paired devices panel", () => {
 		await denyPage.getByRole("button", { name: "Deny" }).click();
 		await expect.poll(() => posts(denyPage)).toContainEqual(expect.objectContaining({ url: "/api/device-pairing/pair-2/deny", method: "POST" }));
 		await denyPage.close();
+	});
+
+	it("keeps submit-input approval disabled without host proof and enables only an exact explicit grant", async () => {
+		const closed = await render({ surface: { ...emptySurface, pending: [pendingInput] } });
+		await browserExpect(closed.getByText("Remote input is unavailable; approval fails closed")).toBeVisible();
+		await browserExpect(closed.getByRole("button", { name: "Approve requested access" })).toBeDisabled();
+		await closed.close();
+
+		const open = await render({ surface: { ...emptySurface, submitInputAvailable: true, pending: [pendingInput] } });
+		await browserExpect(open.getByText("Includes explicit remote input submission; exact operation approval only")).toBeVisible();
+		await open.getByRole("button", { name: "Approve requested access" }).click();
+		await expect.poll(() => posts(open)).toContainEqual(expect.objectContaining({
+			url: "/api/device-pairing/pair-3/confirm", method: "POST",
+			body: { scopes: ["VIEW_TASKS", "SUBMIT_INPUT"], projects: ["personal"] },
+		}));
+		await open.close();
 	});
 
 	it("issues a pairing challenge and shows the one-time code", async () => {

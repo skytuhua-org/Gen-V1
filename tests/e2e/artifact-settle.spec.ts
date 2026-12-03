@@ -148,8 +148,16 @@ for (const recovered of [false, true]) test(`${recovered ? 'recovered' : 'genera
   await expect(page.locator('.artifact-restoring').getByRole('status', { includeHidden: true })).toHaveText('Restoring Task surface…');
   await expect(page.locator('.signature-well-tools button').first()).toBeEnabled();
   expect(uploads).toBe(0);
-  if (!recovered) expect(await page.evaluate(() => localStorage.getItem('harness:signature-assets:v1:task-thread:task-state'))).toBeNull();
+  if (!recovered) {
+    expect(await page.evaluate(() => localStorage.getItem('harness:signature-assets:v1:task-thread:task-state'))).toBeNull();
+    await expect(page.getByRole('button', { name: 'Use this signature', exact: true })).toHaveCount(0);
+  }
   await releaseArtifactJournal(page);
+  if (!recovered) {
+    const usePreview = page.getByRole('button', { name: 'Use this signature', exact: true });
+    await expect(usePreview).toBeVisible();
+    await usePreview.click();
+  }
   await expect.poll(() => uploads).toBe(1);
   await expect(page.getByRole('img', { name: 'Selected visual signature', exact: true })).toBeVisible();
 });
@@ -245,6 +253,16 @@ test('entrance resolves inherited panel tokens and the existing motion speed', a
     animation.play(); await animation.finished;
   });
   await expect(page.locator('.artifact')).toHaveAttribute('data-entry-phase', 'settled'); await settled(page);
+});
+
+for (const motionSpeed of [.75, 1, 1.25] as const) test(`artifact panel entrance applies real preference speed ${motionSpeed} exactly once`, async ({ page }) => {
+  await recordEntrances(page); await fixture(page, `?speed=${motionSpeed}`);
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--motion-speed'))).toBe(String(motionSpeed));
+  await publish(page);
+  const entry = (await records(page))[0];
+  expect(entry.duration).toBeCloseTo(220 / motionSpeed, 6);
+  expect(Number.parseFloat(entry.durationToken)).toBeCloseTo(220 / motionSpeed, 6);
+  await finish(page); await settled(page);
 });
 
 for (const width of [1024, 1440]) for (const policy of ['os-reduced', 'reduced', 'off'] as const) {

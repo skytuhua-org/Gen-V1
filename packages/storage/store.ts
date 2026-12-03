@@ -69,16 +69,28 @@ export class Store {
     mkdirSync(dataDir, { recursive: true });
     this.dataDir = realpathSync(dataDir);
     this.connection = new DatabaseSync(join(this.dataDir, "harness.sqlite"));
+    try {
+      this.statements = this.initialize();
+    } catch (error) {
+      try { this.connection.close(); } catch { /* Preserve the initialization error. */ }
+      throw error;
+    }
+  }
+  private initialize(): Store['statements'] {
     this.connection.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
     this.connection.exec(`
       CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS entities (kind TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id));
       CREATE INDEX IF NOT EXISTS entities_thread ON entities(kind,thread_id);
+      CREATE INDEX IF NOT EXISTS wakeup_expired_claims ON entities(json_extract(body,'$.leaseExpiresAtMs'))
+        WHERE kind='backgroundOccurrence' AND json_extract(body,'$.state')='CLAIMED';
+      CREATE INDEX IF NOT EXISTS wakeup_backfill_turn ON entities(json_extract(body,'$.turn'))
+        WHERE kind='backgroundOccurrenceBackfill';
       CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, type TEXT NOT NULL, thread_id TEXT, payload TEXT NOT NULL, occurred_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, hash TEXT NOT NULL, body TEXT NOT NULL);
       INSERT OR IGNORE INTO migrations(version) VALUES (1);
     `);
-    this.statements = {
+    return {
       get: this.connection.prepare("SELECT body FROM entities WHERE kind=? AND id=?"),
       // rowid order is insertion order: callers rely on chronological message
       // order for windowing, cursor paging, and tail slices.
@@ -210,7 +222,9 @@ export class Store {
     if (errcode === 5 || errcode === 6) return new HarnessError('STORE_BUSY', 'The store is busy with another writer. Retry the command.', { cause: (error as Error).message });
     return error;
   }
-  private commit(type: string, threadId: string | null, apply: () => unknown, command?: HostCommand): {event:WorkspaceEvent;result:unknown} {
+  private commit(type: string, threadId: string | null, apply: () => unknown, command?: HostCommand): {event:WorkspaceEvent;result:unknown};
+  private commit(type: null, threadId: null, apply: () => unknown): {event:null;result:unknown};
+  private commit(type: string | null, threadId: string | null, apply: () => unknown, command?: HostCommand): {event:WorkspaceEvent|null;result:unknown} {
     if (this.transactionOpen) throw new Error("Nested command transaction");
     if (this.connection.isTransaction) {
       // A failed rollback can leave this connection's own transaction open;
@@ -222,15 +236,17 @@ export class Store {
     try { this.connection.exec("BEGIN IMMEDIATE"); }
     catch (error) { throw Store.transactionError(error); }
     this.transactionOpen = true;
-    let event: WorkspaceEvent;
+    let event: WorkspaceEvent | null = null;
     let result: unknown;
     try {
       result = apply() ?? null;
       if (result && typeof (result as Promise<unknown>).then === "function") { void Promise.resolve(result).catch(() => {}); throw new Error("Async work cannot run in a SQLite transaction"); }
-      const id = randomUUID(), occurredAt = new Date().toISOString();
-      const inserted = this.statements.insertEvent.run(id, type, threadId, JSON.stringify({ result }), occurredAt);
-      event = { seq: Number(inserted.lastInsertRowid), id, type, threadId, payload: { result }, occurredAt };
-      if(command){const receipt:CommandReceipt={commandId:command.id,eventSeq:event.seq,result};this.statements.insertReceipt.run(command.id,digest(command),JSON.stringify(receipt));}
+      if (type !== null) {
+        const id = randomUUID(), occurredAt = new Date().toISOString();
+        const inserted = this.statements.insertEvent.run(id, type, threadId, JSON.stringify({ result }), occurredAt);
+        event = { seq: Number(inserted.lastInsertRowid), id, type, threadId, payload: { result }, occurredAt };
+        if(command){const receipt:CommandReceipt={commandId:command.id,eventSeq:event.seq,result};this.statements.insertReceipt.run(command.id,digest(command),JSON.stringify(receipt));}
+      }
       this.connection.exec("COMMIT");
     } catch (error) {
       // Preserve the causal failure: a rollback error must not replace it.
@@ -243,9 +259,11 @@ export class Store {
       // later commit reconciles it, reads would see abandoned writes.
       if (this.connection.isTransaction) this.reconcileRequired = true;
     }
-    this.committedEvents.push(event!);
-    this.drainCommittedEvents();
-    return {event:event!,result};
+    if (event) {
+      this.committedEvents.push(event);
+      this.drainCommittedEvents();
+    }
+    return {event,result};
   }
   private drainCommittedEvents(): void {
     if (this.drainingEvents) return;
@@ -260,6 +278,11 @@ export class Store {
   }
   internal(type: string, threadId: string | null, apply: () => unknown): unknown {
     return this.commit(type,threadId,apply).result;
+  }
+  /** Atomically write private host evidence without a public workspace event. */
+  privateDiagnosticTransaction(apply: () => void): void {
+    if (this.inTransaction) apply();
+    else this.commit(null, null, apply);
   }
   eventsAfter(seq: number, limit?: number): WorkspaceEvent[] {
     this.reconcileIfNeeded();
@@ -286,13 +309,14 @@ export class Store {
    * window and every durable consumer cursor stay readable. Each batch is its
    * own committed transaction, so an interrupted sweep resumes safely on the
    * next call; a `store.retention.swept` audit event is recorded on success.
-   * Receipts tied to retained events are kept, and receipts referenced by a
-   * live `workspaceAction`/`workspaceActionOutcome` entity's command are always
-   * kept so crash recovery can still resolve uncertain outcomes. An expired
-   * receipt is tombstoned, not deleted: its `id`, `hash` and `eventSeq`
-   * survive so a replayed command still dedupes and a reused ID with
-   * different content still raises DUPLICATE_COMMAND, while the heavy
-   * `result` payload is dropped (`result: null`, `expired: true`). */
+   * Receipts tied to retained events are kept. Receipts referenced by a live
+   * `workspaceAction`/`workspaceActionOutcome` entity's command or by an
+   * unresolved `intakeApprovalClaim` are always kept so crash recovery can
+   * still resolve uncertain outcomes. An expired receipt is tombstoned, not
+   * deleted: its `id`, `hash` and `eventSeq` survive so a replayed command
+   * still dedupes and a reused ID with different content still raises
+   * DUPLICATE_COMMAND, while the heavy `result` payload is dropped
+   * (`result: null`, `expired: true`). */
   retentionSweep(options: { keepEvents?: number; batchSize?: number; maxBatches?: number; receipts?: 'with-events' | 'keep' } = {}): { floor: number; removedEvents: number; removedReceipts: number; batches: number } {
     if (this.transactionOpen) throw new HarnessError('TRANSACTION_OPEN', 'Retention sweep cannot run inside a command transaction');
     const keep = options.keepEvents ?? 50_000;
@@ -301,7 +325,7 @@ export class Store {
     const floor = Math.max(0, Math.min(this.sequence - keep, this.retentionWatermarkFloor()));
     if (floor <= 0) return { floor, removedEvents: 0, removedReceipts: 0, batches: 0 };
     const removeEvents = this.db.prepare("DELETE FROM events WHERE seq IN (SELECT seq FROM events WHERE seq<=? LIMIT ?)");
-    const expireReceipts = this.db.prepare("UPDATE receipts SET body=json_object('commandId',id,'eventSeq',json_extract(body,'$.eventSeq'),'result',null,'expired',json('true')) WHERE id IN (SELECT id FROM receipts WHERE json_extract(body,'$.eventSeq')<=? AND COALESCE(json_extract(body,'$.expired'),0)!=1 AND id NOT IN (SELECT json_extract(body,'$.command.id') FROM entities WHERE kind IN ('workspaceAction','workspaceActionOutcome') AND json_type(body,'$.command.id')='text') LIMIT ?)");
+    const expireReceipts = this.db.prepare("UPDATE receipts SET body=json_object('commandId',id,'eventSeq',json_extract(body,'$.eventSeq'),'result',null,'expired',json('true')) WHERE id IN (SELECT id FROM receipts WHERE json_extract(body,'$.eventSeq')<=? AND COALESCE(json_extract(body,'$.expired'),0)!=1 AND id NOT IN (SELECT json_extract(body,'$.command.id') FROM entities WHERE kind IN ('workspaceAction','workspaceActionOutcome') AND json_type(body,'$.command.id')='text' UNION SELECT json_extract(body,'$.threadCommandId') FROM entities WHERE kind='intakeApprovalClaim' AND json_type(body,'$.threadCommandId')='text' UNION SELECT json_extract(body,'$.messageCommandId') FROM entities WHERE kind='intakeApprovalClaim' AND json_type(body,'$.messageCommandId')='text') LIMIT ?)");
     let removedEvents = 0, removedReceipts = 0, batches = 0;
     while (options.maxBatches === undefined || batches < options.maxBatches) {
       this.db.exec("BEGIN IMMEDIATE"); this.transactionOpen = true;
@@ -328,6 +352,28 @@ export class Store {
    * a command write through the open transaction instead of opening a nested
    * one (Store rejects nested commits). */
   get inTransaction(): boolean { return this.transactionOpen; }
+  /** Multi-statement projections need one committed view: a second
+   * connection can commit between the archived-set read and the entity scan.
+   * Inside a command transaction the write txn already pins the view. */
+  private readConsistent<T>(read: () => T): T {
+    if (this.transactionOpen) return read();
+    this.reconcileIfNeeded();
+    try { this.connection.exec("BEGIN DEFERRED"); }
+    catch (error) { throw Store.transactionError(error); }
+    try {
+      const value = read();
+      this.connection.exec("COMMIT");
+      return value;
+    } catch (error) {
+      try { this.connection.exec("ROLLBACK"); } catch { /* Preserve the read failure. */ }
+      throw Store.transactionError(error);
+    } finally {
+      // A still-open transaction here means rollback failed after the read
+      // transaction was abandoned. Reconcile before any later read so that
+      // uncommitted residue cannot become a stale committed view.
+      if (this.connection.isTransaction) this.reconcileRequired = true;
+    }
+  }
   private visibleEntities() {
     const archivedRows = this.connection.prepare("SELECT id,body FROM entities WHERE kind=?").all("archivedThread") as { id: string; body: string }[];
     const archived = new Set(archivedRows.filter(row => JSON.parse(row.body)).map(row => row.id));
@@ -338,16 +384,19 @@ export class Store {
   }
   /** Inbox and desktop notification polling need no transcripts or artifact history. */
   attentionProjection(): Pick<Snapshot, "threads" | "requests" | "operations"> {
-    this.reconcileIfNeeded();
-    const {archived, visible} = this.visibleEntities();
-    return {
-      threads: this.all<Snapshot["threads"][number]>("thread").filter(thread => !archived.has(thread.id)),
-      requests: visible("request"),
-      operations: visible("operation"),
-    };
+    return this.readConsistent(() => {
+      const {archived, visible} = this.visibleEntities();
+      return {
+        threads: this.all<Snapshot["threads"][number]>("thread").filter(thread => !archived.has(thread.id)),
+        requests: visible("request"),
+        operations: visible("operation"),
+      };
+    });
   }
   snapshot(): Snapshot {
-    this.reconcileIfNeeded();
+    return this.readConsistent(() => this.buildSnapshot());
+  }
+  private buildSnapshot(): Snapshot {
     const allThreads = this.all<Snapshot["threads"][number]>("thread");
     const {archived, archivedIds, visible} = this.visibleEntities();
     const threads = allThreads.filter(thread => !archived.has(thread.id));
@@ -368,7 +417,7 @@ export class Store {
     return {
       seq: this.sequence, threads, archivedThreads: allThreads.filter(thread => archived.has(thread.id)), messages, messagesTruncated, artifacts, userStates: visible("userState"),
 
-      data, requests, accounts: this.all('account'), skills:this.all<import('../contracts/skills.ts').SkillSummary>('skill').map(skill=>{const usage=skillUsage.get(skill.name);return usage?{...skill,useCount:usage.count,lastUsedAt:usage.lastUsedAt}:skill;}),skillProposals:(this.db.prepare("SELECT json_remove(body,'$.operations') AS body FROM entities WHERE kind=? AND json_extract(body,'$.status')='pending'").all('skillProposal') as {body:string}[]).map(row=>JSON.parse(row.body)),learning:this.get('learningStatus','global')??{supported:false,status:'idle',lastReview:null},operations: visible("operation"), resources: visible("resource"), memory: visible('taskMemory'),
+      data, requests, accounts: this.all('account'), skills:this.all<import('../contracts/skills.ts').SkillSummary>('skill').map(skill=>{const usage=skillUsage.get(skill.name);return usage?{...skill,useCount:usage.count,lastUsedAt:usage.lastUsedAt}:skill;}),skillProposals:(this.db.prepare("SELECT json_remove(body,'$.operations') AS body FROM entities WHERE kind=? AND json_extract(body,'$.status')='pending'").all('skillProposal') as {body:string}[]).map(row=>JSON.parse(row.body)),learning:this.get('learningStatus','global')??{supported:false,status:'idle',lastReview:null},operations: visible("operation"), resources: visible("resource"), memory: visible('taskMemory'), turnTimings: visible('turnTiming'),
       usage: Object.fromEntries((() => {
         // Batch: reuse the loaded threads instead of a get()+projection per row.
         const threadsById = new Map(allThreads.map(thread => [thread.id, thread]));

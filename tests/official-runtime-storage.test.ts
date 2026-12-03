@@ -1,3 +1,6 @@
+import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
 import {readOfficialVersion} from '../scripts/verify-official-distributions.ts';
 import { mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -5,6 +8,11 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { officialRuntimeEnvironment, officialRuntimeHome, officialRuntimeCommand } from '../packages/runtime-official/environment.ts';
 import { openManifest, readManifest, saveManifest } from '../packages/runtime-official/manifest.ts';
+
+vi.mock('node:child_process', async original => {
+  const actual = await original<typeof import('node:child_process')>();
+  return { ...actual, spawn: vi.fn(actual.spawn) };
+});
 
 vi.mock('node:fs/promises', async original => {
   const actual = await original<typeof import('node:fs/promises')>();
@@ -49,7 +57,7 @@ describe('official runtime storage and subprocess isolation', () => {
       }
       expect(officialRuntimeCommand('claude-code').file).toMatch(/claude(?:\.exe)?$/);
       expect(officialRuntimeCommand('gemini-cli').args[0]).toMatch(/bundle[\\/]gemini\.js$/);
-      expect(officialRuntimeCommand('cursor-sdk')).toMatchObject({file:process.execPath,args:['--import',expect.stringMatching(/^file:/),expect.stringMatching(/runtime-official[\\/]cursor-worker\.ts$/)]});
+      expect(officialRuntimeCommand('cursor-sdk')).toMatchObject({file:process.execPath,args:['--import',expect.stringMatching(/^file:/),'--import',expect.stringMatching(/trusted-module-resolution-preload\.ts$/),expect.stringMatching(/runtime-official[\\/]cursor-worker\.ts$/)]});
     } finally { process.env = original; }
   });
 
@@ -72,6 +80,27 @@ describe('official runtime storage and subprocess isolation', () => {
     await expect(openManifest(dataDir, 'gemini-cli', 'thread-a', state.path)).rejects.toMatchObject({ code: 'OFFICIAL_SESSION_MISMATCH' });
     await expect(openManifest(dataDir, 'claude-code', 'thread-b', state.path)).rejects.toMatchObject({ code: 'OFFICIAL_SESSION_MISMATCH' });
     expect(JSON.parse(await readFile(state.path, 'utf8')).provider).toBe('claude-code');
+  });
+
+  it.each(['resume', 'save'] as const)('refuses malformed manifest bytes during %s without rewriting them', async mode => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'official-encoding-'));
+    try {
+      const state = await openManifest(dataDir, 'claude-code', 'thread-a', null);
+      state.value.inputs['client-uuid'] = { inputIds: ['Café 輸入'], runId: 'run-a', epoch: 1, observed: true };
+      await saveManifest(state);
+      expect((await readManifest(dataDir, state.path)).value.inputs['client-uuid'].inputIds).toEqual(['Café 輸入']);
+      const disk = await readFile(state.path), damaged = Buffer.from(disk);
+      const index = damaged.indexOf(Buffer.from('Café 輸入'));
+      expect(index).toBeGreaterThan(0);
+      damaged[index + 3] = 0xff;
+      await writeFile(state.path, damaged);
+      // A separately held stale writer has no observed record to compare with disk.
+      const stale = { ...state, value: { ...state.value, inputs: {} } };
+      const operation = mode === 'resume' ? readManifest(dataDir, state.path) : saveManifest(stale);
+      await expect(operation).rejects.toMatchObject({code:'OFFICIAL_SESSION_MISMATCH'});
+      expect(await readFile(state.path)).toEqual(damaged);
+      expect(await readdir(dirname(state.path))).toEqual(['session.json']);
+    } finally { await rm(dataDir, {recursive:true, force:true}); }
   });
 
   it('rejects edited identity and paths outside canonical task storage', async () => {
@@ -116,6 +145,16 @@ describe('official distribution version verification',()=>{
  it('rejects malformed UTF-8 version output without discarding valid Unicode',async()=>{
   await expect(probe("process.stdout.write(Buffer.from([0x31,0xc3]))")).rejects.toThrow('Invalid UTF-8 CLI version output.');
   await expect(probe("process.stdout.write('release café 1.2.3')")).resolves.toBe('release café 1.2.3');
+ });
+ it.each(['stdout','stderr'] as const)('returns a native %s pipe error through the version probe',async stream=>{
+  const child=Object.assign(new EventEmitter(),{stdout:new PassThrough(),stderr:new PassThrough()});
+  vi.mocked(spawn).mockReturnValueOnce(child as unknown as ReturnType<typeof spawn>);
+  const running=probe('0');
+  const result=running.catch(error=>error);
+  try{
+   expect(()=>child[stream].emit('error',new Error('Synthetic version pipe read failure.'))).not.toThrow();
+   expect(await result).toMatchObject({message:'Official distribution version output could not be read.'});
+  }finally{child.emit('close',0);child.stdout.destroy();child.stderr.destroy();await result;}
  });
  it('keeps a nonempty version from a successfully exited process',async()=>{
   await expect(probe("process.stdout.write('1.2.3\\n')")).resolves.toBe('1.2.3');

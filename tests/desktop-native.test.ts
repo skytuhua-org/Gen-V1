@@ -6,7 +6,7 @@ import {DESKTOP_CHANNELS} from '../packages/desktop-contract/index.ts';
 import {createBrowserProxy,pinnedBrowserTarget} from '../apps/desktop/browser-proxy.ts';
 import {createServer,request as httpRequest} from 'node:http';
 import {createServer as tcpServer,connect} from 'node:net';
-import {nodeSidecarArguments,waitForBackendReady} from '../apps/desktop/backend-policy.ts';
+import {createBackendStderrTail,nodeSidecarArguments,waitForBackendReady} from '../apps/desktop/backend-policy.ts';
 import * as backendPolicy from '../apps/desktop/backend-policy.ts';
 import {execFileSync,spawn,type ChildProcess} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -45,6 +45,16 @@ describe('bounded backend readiness',()=>{
   const child=fixture(),error=Error('Could not spawn owned backend'),rejected=expect(waitForBackendReady(child,token,4357,()=>'')).rejects.toBe(error);
   child.emit('error',error);await rejected;clean(child);
  });
+ it('retains localized sidecar exit diagnostics split across stderr chunks',async()=>{
+  const child=fixture(),stderr=createBackendStderrTail(),message='Could not read 測試.txt';
+  const bytes=Buffer.from(message),at=Buffer.from('Could not read ').length+1;
+  const result=waitForBackendReady(child,token,4357,stderr.read);
+  stderr.write(Buffer.alloc(9000,120));stderr.write(bytes.subarray(0,at));stderr.write(bytes.subarray(at));
+  expect(stderr.read()).toHaveLength(8000);
+  child.emit('exit',23);
+  await expect(result).rejects.toThrow(message);
+  clean(child);
+ });
  it('fails immediately on child exit with the bounded diagnostic tail',async()=>{
   const child=fixture(),stderr='x'.repeat(700)+'source failure',rejected=expect(waitForBackendReady(child,token,4357,()=>stderr)).rejects.toThrow('The local backend stopped during startup (23). '+stderr.slice(-500));
   child.emit('exit',23);await rejected;clean(child);
@@ -65,7 +75,7 @@ describe('bounded backend readiness',()=>{
 
 describe('native desktop surface authority',()=>{
  it('retains the original personal sidecar and immutable native document URL',()=>{
-  expect(nodeSidecarArguments(resolve('.'))[2]).toBe(resolve('apps/server/main.ts'));
+  expect(nodeSidecarArguments(resolve('.'))[4]).toBe(resolve('apps/server/main.ts'));
   expect(trustedDesktopUrl('http://127.0.0.1:4317','main:1')).toBe('http://127.0.0.1:4317/?desktopWindow=main%3A1');
  });
  it('restricts plug-in native IPC to its window lifecycle',()=>{
@@ -86,7 +96,7 @@ describe('native desktop surface authority',()=>{
   for(const provider of ['claude','--eval','openai --eval code',{},null])expect(()=>desktopSignInArguments(resolve('.'),resolve('isolated-data'),provider as never)).toThrow('subscription provider');
  });
  it('launches the real Node sidecar loader through a file URL, including Windows paths with spaces',()=>{
-  const args=nodeSidecarArguments(resolve('.'));expect(args[0]).toBe('--import');expect(args[1]).toMatch(/^file:\/\//);expect(fileURLToPath(args[1])).toBe(resolve('node_modules/tsx/dist/loader.mjs'));expect(args[2]).toBe(resolve('apps/server/main.ts'));
+  const args=nodeSidecarArguments(resolve('.'));expect(args[0]).toBe('--import');expect(args[1]).toMatch(/^file:\/\//);expect(fileURLToPath(args[1])).toBe(resolve('node_modules/tsx/dist/loader.mjs'));expect(args[2]).toBe('--import');expect(fileURLToPath(args[3])).toBe(resolve('packages/core/trusted-module-resolution-preload.ts'));expect(args[4]).toBe(resolve('apps/server/main.ts'));
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
   expect(execFileSync(process.execPath,[...args.slice(0,2),'--eval','process.stdout.write("SIDECAR_LOADER_READY")'],{encoding:'utf8',windowsHide:true,env})).toBe('SIDECAR_LOADER_READY');
  });

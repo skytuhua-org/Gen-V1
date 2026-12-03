@@ -1,25 +1,24 @@
 import {expect, it} from 'vitest';
-import {formatAbsoluteTime, formatMessageTime} from '../apps/web/src/conversation-workspace/ConversationPane';
-const iso = (msAgo: number, base = 1700000000000) => new Date(base - msAgo).toISOString();
-const now = 1700000000000;
-it('formats boundaries', () => {
- expect(formatMessageTime(iso(0), now)).toBe('now');
- expect(formatMessageTime(iso(59000), now)).toBe('now');
- expect(formatMessageTime(iso(60000), now)).toBe('1m ago');
- expect(formatMessageTime(iso(5 * 60000), now)).toBe('5m ago');
- expect(formatMessageTime(iso(59 * 60000), now)).toBe('59m ago');
- expect(formatMessageTime(iso(3600000), now)).toBe('1h ago');
- expect(formatMessageTime(iso(23 * 3600000), now)).toBe('23h ago');
- expect(formatMessageTime(iso(24 * 3600000), now)).toBe(formatAbsoluteTime(iso(24 * 3600000)));
+import {formatMessageDateTime, formatMessageTime} from '../apps/web/src/message-meta';
+
+// #1282 repair: visible message times are absolute local clock times in the
+// user's selected hour cycle, never relative age text.
+it('formats minute-precision local clock time for 12h and 24h preferences', () => {
+ expect(formatMessageTime('2026-11-20T15:42:00','12h','en-US')).toBe('3:42 PM');
+ expect(formatMessageTime('2026-11-20T15:42:00','24h','en-US')).toBe('15:42');
+ expect(formatMessageTime('2026-11-20T15:42:00','system','en-US')).toBe('3:42 PM');
+});
+it('keeps messages older than 24 hours clock-only instead of relative or date-prefixed text', () => {
+ expect(formatMessageTime('2025-11-19T15:42:00','24h','en-US')).toBe('15:42');
+});
+it('exposes a full local date-time for hover and accessible naming', () => {
+ const full=formatMessageDateTime('2026-11-20T15:42:00','12h','en-US');
+ expect(full).toContain('Friday');
+ expect(full).toContain('November 20, 2026');
+ expect(full).toContain('3:42 PM');
 });
 it('returns empty on missing or unparseable input', () => {
- expect(formatMessageTime('', now)).toBe('');
- expect(formatMessageTime('not a date', now)).toBe('');
- expect(formatAbsoluteTime('')).toBe('');
-});
-it('renders absolute local time as MMM D, HH:mm', () => {
- expect(formatAbsoluteTime('2026-11-23T08:41:00Z')).toMatch(/^[A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2}$/);
-});
-it('treats future timestamps as now', () => {
- expect(formatMessageTime(iso(-60000), now)).toBe('now');
+ expect(formatMessageTime('','24h','en-US')).toBe('');
+ expect(formatMessageTime('not a date','24h','en-US')).toBe('');
+ expect(formatMessageDateTime('','24h','en-US')).toBe('');
 });

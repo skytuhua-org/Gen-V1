@@ -52,12 +52,25 @@ async function settleStart(wait: ReturnType<LaunchedProcess['wait']>, timeoutMs:
 export interface LaunchedProcess {
   /** Host-level identity of the launched root process, for ownership checks. */
   pid: number;
+  /** Backend-owned immutable instance token when the backend can supply one
+   * stronger than a host PID alone (for example a container identity). */
+  identityToken?: string;
   /** PIDs this launch owns (root + observed children). */
   tree(): Promise<number[]>;
   wait(): Promise<{ exitCode: number | null; termination: 'NONE' | 'TIMEOUT' | 'CANCELLED' | 'SPAWN_ERROR' }>;
   /** Terminate only this process tree; never unrelated processes. */
   terminate(): Promise<void>;
   log(): Promise<{ text: string; truncated: boolean }>;
+  /** Resolves when inherited output streams can no longer produce a tail;
+   * absent for backends whose wait/log custody is already atomic. */
+  stdioClosed?: Promise<void>;
+  /** Retained ordered stdout/stderr byte observations when the backend can
+   * preserve stream boundaries; 0 is stdout, 1 is stderr. `start` is the
+   * absolute combined byte offset of the first retained byte, so eviction
+   * cannot be mistaken for a complete log. `streamStart` is the same offset
+   * per stream, allowing the consumer to discard an incomplete UTF-8 sequence
+   * whose continuation was evicted without inventing output. */
+  outputEvents?: () => Promise<{ start: number; streamStart: readonly [number, number]; events: readonly { stream: 0 | 1; bytes: Uint8Array }[] }>;
 }
 
 /** The authorized launcher: the only execution path. The host composes it from
@@ -99,13 +112,12 @@ async function digestSourceFiles(base: string, files: readonly string[], signal?
   const items: { path: string; sha256: string }[] = [];
   let totalBytes = 0;
   const chunk = Buffer.allocUnsafe(DIGEST_CHUNK_BYTES);
-  const readPathInfo = versions ? lstat : stat;
   for (const relative of files.slice().sort()) {
     const declaredPath = join(base, ...relative.split('/'));
     const candidate = await canonical(declaredPath);
     signal?.throwIfAborted();
     if (!inside(base, candidate)) throw new HarnessError('CAPABILITY_DENIED', 'A digest input leaves the workspace root');
-    const pathInfo = await readPathInfo(candidate, { bigint: true });
+    const pathInfo = versions ? await lstat(candidate, { bigint: true }) : await stat(candidate, { bigint: true });
     signal?.throwIfAborted();
     if (!pathInfo.isFile()) throw new HarnessError('INVALID_RESOURCE', 'Digest inputs must be regular files');
     assertDigestSize(pathInfo.size, totalBytes);

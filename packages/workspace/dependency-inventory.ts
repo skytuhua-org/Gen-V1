@@ -1,7 +1,7 @@
-import {createHash} from 'node:crypto';
 import {readdir, lstat, readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {parseDocument} from 'yaml';
+import {sha256Hex} from '../core/hash.ts';
 import {
   dependencyInventorySnapshotSchema,
   type DependencyCoverageItem,
@@ -41,9 +41,8 @@ const CANDIDATES: Record<string, DependencyFormat> = {
 };
 const REGISTRY_DEFAULT = 'https://registry.npmjs.org';
 
-const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const occurrenceId = (lockPath: string, importerPath: string | undefined, name: string, version: string) =>
-  sha256(`${lockPath}\0${importerPath ?? ''}\0${name}\0${version}`).slice(0, 32);
+  sha256Hex(`${lockPath}\0${importerPath ?? ''}\0${name}\0${version}`).slice(0, 32);
 
 interface Candidate { relativePath: string; absolutePath: string; format: DependencyFormat }
 interface FileRead { bytes: Buffer; digest: string }
@@ -91,7 +90,7 @@ async function readCandidate(c: Candidate, budget: {remaining: number}, limits: 
   try {
     const bytes = await readFile(c.absolutePath);
     budget.remaining -= bytes.length;
-    return {bytes, digest: sha256(bytes)};
+    return {bytes, digest: sha256Hex(bytes)};
   } catch {
     coverage.push({relativePath: c.relativePath, format: c.format, status: 'unreadable', reason: 'read-failed'});
     return null;
@@ -108,7 +107,7 @@ function publicRegistry(registryConfig: {npmrc?: string; pnpmWorkspace?: string}
   return true;
 }
 
-function npmVersionLock(version: number | string | undefined): DependencyFormat | null {
+function npmVersionLock(version: unknown): DependencyFormat | null {
   if (version === 2 || version === '2') return 'npm-lock-v2';
   if (version === 3 || version === '3') return 'npm-lock-v3';
   return null;
@@ -120,20 +119,27 @@ function npmNameFromPath(path: string): string | null {
 }
 
 interface OccurrenceSink { occurrences: DependencyOccurrence[]; overflow: boolean }
+type UnknownRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): UnknownRecord | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as UnknownRecord : null;
+}
+
 function push(sink: OccurrenceSink, occ: DependencyOccurrence, limits: InventoryLimits) {
   if (sink.occurrences.length >= limits.maxOccurrences) { sink.overflow = true; return; }
   sink.occurrences.push(occ);
 }
 
-function parseNpmLock(rel: string, json: any, manifestNames: Set<string> | null, sink: OccurrenceSink, limits: InventoryLimits): {ok: boolean; privateRegistry: boolean} {
+function parseNpmLock(rel: string, json: unknown, manifestNames: Set<string> | null, sink: OccurrenceSink, limits: InventoryLimits): {ok: boolean; privateRegistry: boolean} {
   const start = sink.occurrences.length;
-  const packages = json?.packages;
-  if (typeof packages !== 'object' || packages === null) return {ok: false, privateRegistry: false};
+  const packages = asRecord(asRecord(json)?.packages);
+  if (!packages) return {ok: false, privateRegistry: false};
   let privateRegistry = false;
   const direct = new Set(manifestNames ?? []);
   for (const [path, entry] of Object.entries(packages)) {
-    if (!path || typeof entry !== 'object' || entry === null) continue;
-    const e = entry as Record<string, unknown>;
+    if (!path) continue;
+    const e = asRecord(entry);
+    if (!e) continue;
     if (e.link === true) continue;
     const name = npmNameFromPath(path);
     const version = typeof e.version === 'string' ? e.version : null;
@@ -162,26 +168,37 @@ function stripPnpmPeerSuffix(key: string): {name: string; version: string} | nul
   return name && version ? {name, version} : null;
 }
 
+function isPublicPnpmTarball(tarball: unknown): boolean {
+  if (typeof tarball !== 'string') return false;
+  // Require an explicit HTTPS authority without userinfo. URL would otherwise
+  // normalize some malformed spellings, or discard credentials from its origin.
+  if (!/^https:\/\/[^/?#@\\\s]+(?:[/?#]|$)/i.test(tarball) || /[\s\\]/.test(tarball)) return false;
+  try { return new URL(tarball).origin === REGISTRY_DEFAULT; }
+  catch { return false; }
+}
+
 function parsePnpmLock(rel: string, doc: ReturnType<typeof parseDocument>, sink: OccurrenceSink, limits: InventoryLimits): {ok: boolean; privateRegistry: boolean} {
   const start = sink.occurrences.length;
-  const root = doc.toJS() as any;
-  if (root?.lockfileVersion !== 9 && String(root?.lockfileVersion) !== '9.0') return {ok: false, privateRegistry: false};
+  const root = asRecord(doc.toJS());
+  const lockfileVersion = root?.lockfileVersion;
+  if (lockfileVersion !== 9 && String(lockfileVersion) !== '9.0') return {ok: false, privateRegistry: false};
   let privateRegistry = false;
-  const importers = root.importers && typeof root.importers === 'object' ? root.importers : {};
-  const directByImporter = new Map<string, {specifier: string; version: string}[]>();
-  for (const [importerPath, imp] of Object.entries<any>(importers)) {
-    const list: {specifier: string; version: string}[] = [];
+  const importers = asRecord(root?.importers) ?? {};
+  const directIds = new Set<string>();
+  for (const [importerPath, importer] of Object.entries(importers)) {
+    const importerRecord = asRecord(importer);
     for (const section of ['dependencies', 'devDependencies', 'optionalDependencies'] as const) {
-      const deps = imp?.[section];
-      if (!deps || typeof deps !== 'object') continue;
-      for (const [name, record] of Object.entries<any>(deps)) {
+      const deps = asRecord(importerRecord?.[section]);
+      if (!deps) continue;
+      for (const [name, dependency] of Object.entries(deps)) {
+        const record = asRecord(dependency);
         const version = typeof record?.version === 'string' ? record.version : null;
         const specifier = typeof record?.specifier === 'string' ? record.specifier : '';
         if (!version) continue;
         if (specifier.startsWith('link:') || specifier.startsWith('file:') || specifier.startsWith('workspace:')) continue;
-        list.push({specifier, version});
         const clean = stripPnpmPeerSuffix(`${name}@${version}`);
         if (!clean) continue;
+        directIds.add(occurrenceId(rel, undefined, name, clean.version));
         push(sink, {
           occurrenceId: occurrenceId(rel, importerPath, name, clean.version),
           ecosystem: 'npm', name, installedVersion: clean.version,
@@ -189,25 +206,22 @@ function parsePnpmLock(rel: string, doc: ReturnType<typeof parseDocument>, sink:
         }, limits);
       }
     }
-    directByImporter.set(importerPath, list);
   }
-  const packages = root.packages && typeof root.packages === 'object' ? root.packages : {};
-  const directIds = new Set<string>();
-  for (const list of directByImporter.values()) for (const d of list) directIds.add(d.version.split('(')[0]);
-  for (const [key, entry] of Object.entries<any>(packages)) {
+  const packages = asRecord(root?.packages) ?? {};
+  for (const [key, entry] of Object.entries(packages)) {
     const parsed = stripPnpmPeerSuffix(key);
     if (!parsed) continue;
-    const resolution = entry?.resolution;
+    const resolution = asRecord(asRecord(entry)?.resolution);
     const integrity = typeof resolution?.integrity === 'string' ? resolution.integrity : '';
-    const tarball = typeof resolution?.tarball === 'string' ? resolution.tarball : '';
-    if (tarball && !tarball.startsWith(REGISTRY_DEFAULT)) privateRegistry = true;
+    const tarball: unknown = resolution?.tarball;
+    if (tarball !== undefined && !isPublicPnpmTarball(tarball)) { privateRegistry = true; continue; }
     if (resolution?.type && resolution.type !== 'registry') { privateRegistry = true; continue; }
     if (!integrity && !tarball) continue; // no registry provenance
     const id = occurrenceId(rel, undefined, parsed.name, parsed.version);
     if (sink.occurrences.some(o => o.occurrenceId === id)) continue;
     push(sink, {
       occurrenceId: id, ecosystem: 'npm', name: parsed.name, installedVersion: parsed.version,
-      directness: directIds.has(parsed.version) ? 'direct' : 'transitive',
+      directness: directIds.has(id) ? 'direct' : 'transitive',
       lockPath: rel,
     }, limits);
   }
@@ -215,17 +229,17 @@ function parsePnpmLock(rel: string, doc: ReturnType<typeof parseDocument>, sink:
   return {ok: true, privateRegistry};
 }
 
-async function readJson(path: string): Promise<any | null> {
+async function readJson(path: string): Promise<unknown | null> {
   try { return JSON.parse(await readFile(path, 'utf8')); } catch { return null; }
 }
 
 async function manifestDirectNames(root: string, lockDir: string): Promise<Set<string> | null> {
-  const manifest = await readJson(join(root, lockDir === '.' ? 'package.json' : `${lockDir}/package.json`));
-  if (!manifest || typeof manifest !== 'object') return null;
+  const manifest = asRecord(await readJson(join(root, lockDir === '.' ? 'package.json' : `${lockDir}/package.json`)));
+  if (!manifest) return null;
   const names = new Set<string>();
   for (const section of ['dependencies', 'devDependencies', 'optionalDependencies'] as const) {
-    const deps = manifest[section];
-    if (deps && typeof deps === 'object') for (const n of Object.keys(deps)) names.add(n);
+    const deps = asRecord(manifest[section]);
+    if (deps) for (const n of Object.keys(deps)) names.add(n);
   }
   return names;
 }
@@ -257,14 +271,14 @@ export async function inventoryDependencies(root: string, options: DependencyInv
       continue;
     }
     if (c.format === 'npm-lock-v2') {
-      let json: any = null;
+      let json: unknown = null;
       try { json = JSON.parse(file.bytes.toString('utf8')); } catch { /* below */ }
-      const format = npmVersionLock(json?.lockfileVersion);
+      const format = npmVersionLock(asRecord(json)?.lockfileVersion);
       if (!json || !format) { coverage.push({relativePath: c.relativePath, format: c.format, status: 'unreadable', reason: 'invalid-lock-json'}); continue; }
       const dir = c.relativePath.includes('/') ? c.relativePath.split('/').slice(0, -1).join('/') : '.';
       const manifestNames = await manifestDirectNames(root, dir);
       const manifest = await readFile(join(root, dir === '.' ? 'package.json' : `${dir}/package.json`), 'utf8').catch(() => null);
-      if (manifest) inputParts.push(`${dir === '.' ? 'package.json' : dir + '/package.json'}:${sha256(manifest)}`);
+      if (manifest) inputParts.push(`${dir === '.' ? 'package.json' : dir + '/package.json'}:${sha256Hex(manifest)}`);
       const {ok, privateRegistry} = parseNpmLock(c.relativePath, json, manifestNames, sink, limits);
       if (!ok) { coverage.push({relativePath: c.relativePath, format, status: 'unreadable', reason: 'invalid-packages-map'}); continue; }
       if (privateRegistry) { coverage.push({relativePath: c.relativePath, format, status: 'private_registry', reason: 'non-default-resolved'}); continue; }
@@ -286,7 +300,7 @@ export async function inventoryDependencies(root: string, options: DependencyInv
   inputParts.sort();
   const snapshot = {
     scopeKey: options.scopeKey ?? 'local',
-    inputDigest: sha256(inputParts.join('\n')),
+    inputDigest: sha256Hex(inputParts.join('\n')),
     coverage,
     occurrences: sink.occurrences,
     capturedAt: options.capturedAt ?? new Date().toISOString(),

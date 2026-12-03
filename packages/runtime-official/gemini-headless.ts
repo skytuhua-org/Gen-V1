@@ -6,19 +6,20 @@ import { HarnessError } from '../contracts/index.ts';
 import { terminateProcessTree } from '../runtime-pi/process-tree.ts';
 import { officialRuntimeCommand, officialRuntimeEnvironment } from './environment.ts';
 import { findGeminiNativeSession } from './gemini-native-history.ts';
-import { bounded, finite, type DriverContext, type OfficialDriver, type WireInput } from './internal.ts';
+import { geminiUsageReporter, openGemini, type GeminiUsageContext } from './gemini.ts';
+import { bounded, finite, type OfficialDriver, type WireInput } from './internal.ts';
 import {MODEL_ONLY_MAX_WIRE_BYTES} from '../runtime/model-only.ts';
 
+interface GeminiStreamStats { input_tokens?: number; output_tokens?: number; cached?: number }
 interface GeminiStreamFrame {
   type?: string; session_id?: string; model?: string;
   role?: string; content?: unknown; tool_name?: unknown;
-  status?: string; stats?: { input_tokens?: number; output_tokens?: number };
+  status?: string; stats?: GeminiStreamStats;
 }
 
 /** Native --resume emits only current-turn stream-json, avoiding ACP v1 replay ambiguity. */
-export async function openGeminiHeadless(context: DriverContext, spawnProcess: typeof spawn, modelId?: string): Promise<OfficialDriver> {
+export async function openGeminiHeadless(context: GeminiUsageContext, spawnProcess: typeof spawn, modelId?: string): Promise<OfficialDriver> {
   if (!await findGeminiNativeSession(context.dataDir, context.manifest)) throw new HarnessError('OFFICIAL_RESUME_UNSUPPORTED', 'The official Gemini session has no matching canonical native transcript. Delivery remains unresolved; native resume cannot safely continue this task.');
-  const { openGemini } = await import('./gemini.ts');
   const shadow = { dataDir: context.dataDir, path: join(context.taskDir, `preflight-${randomUUID()}.json`), value: { ...structuredClone(context.manifest.value), sessionId: null, inputs: {} } };
   const preflight = await openGemini({ ...context, manifest: shadow }, spawnProcess, modelId);
   const models = preflight.models;
@@ -53,6 +54,9 @@ export async function openGeminiHeadless(context: DriverContext, spawnProcess: t
   let draining = false;
   const queue: WireInput[] = [];
   const assert = () => { if (closed || !context.current()) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'Official run authority was revoked.'); };
+  function notify(type: string, value?: Record<string, unknown>) {
+    try { context.event(type, value); } catch { /* An observer cannot change the result of a verified native turn or prevent teardown. */ }
+  }
   async function execute(wire: WireInput): Promise<void> {
     assert();
     const command = officialRuntimeCommand('gemini-cli');
@@ -60,14 +64,22 @@ export async function openGeminiHeadless(context: DriverContext, spawnProcess: t
       cwd: context.taskDir, env: { ...officialRuntimeEnvironment(context.dataDir, 'gemini-cli'), NO_BROWSER: 'true', GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath, GEMINI_SYSTEM_MD: promptPath },
       stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true,
     });
+    const report = geminiUsageReporter(context, wire.uuid, 'stream-json-stats');
     activeClosed = false;
     activeDone = new Promise<void>(resolve => child.once('close', () => { activeClosed = true; resolve(); }));
     context.own(child); child.stderr?.resume();
     let buffer = ''; let initialized = false; let echoed = false; let consumed = false; let terminal = false; let status: string | undefined;
-    let content = ''; let usage: { input_tokens?: number; output_tokens?: number } | undefined; let failure: Error | undefined;
+    let content = ''; let usage: GeminiStreamStats | undefined; let failure: Error | undefined;
     let writes: Promise<unknown> = Promise.resolve();
     const text = wire.text.replace(/@/g, '\\u0040');
-    const receipt = () => { if (!consumed) { consumed = true; writes = writes.then(() => context.observed(wire.uuid)); } };
+    const receipt = () => {
+      if (consumed) return;
+      consumed = true;
+      writes = writes.then(() => context.observed(wire.uuid));
+      // Persistence can fail before the child closes. Observe it now without
+      // converting the original promise into a success at the settlement gate.
+      void writes.catch(() => {});
+    };
     const accept = (frame: GeminiStreamFrame) => {
       assert();
       if (terminal) throw new HarnessError('OFFICIAL_PROTOCOL_INVALID', 'Official Gemini emitted content after its terminal result.');
@@ -109,27 +121,35 @@ export async function openGeminiHeadless(context: DriverContext, spawnProcess: t
       }
     });
     const ended = new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('close', resolve); child.stdin?.once('error', reject); });
-    child.stdin?.end(text);
-    const code = await bounded(ended, 180_000, 'Official Gemini headless turn did not terminate.');
-    if (active === child && activeClosed) { active = undefined; activeDone = undefined; }
-    // A clean process close ends its last JSONL record even without a newline.
-    if (!failure && code === 0 && buffer.trim()) {
-      try { accept(JSON.parse(buffer) as GeminiStreamFrame); }
-      catch (error) { failure = error instanceof Error ? error : new Error('Invalid official Gemini event.'); }
+    try {
+      child.stdin?.end(text);
+      const code = await bounded(ended, 180_000, 'Official Gemini headless turn did not terminate.');
+      if (active === child && activeClosed) { active = undefined; activeDone = undefined; }
+      // A clean process close ends its last JSONL record even without a newline.
+      if (!failure && code === 0 && buffer.trim()) {
+        try { accept(JSON.parse(buffer) as GeminiStreamFrame); }
+        catch (error) { failure = error instanceof Error ? error : new Error('Invalid official Gemini event.'); }
+      }
+      await writes; assert();
+      if (failure) throw failure;
+      const completed = code === 0 && terminal && status === 'success';
+      // Session telemetry can contain defaults and does not identify individual inferences.
+      report?.(completed ? 'completed' : 'failed', { input: usage?.input_tokens, output: usage?.output_tokens, cacheRead: usage?.cached });
+      if (!completed) throw new HarnessError('OFFICIAL_TURN_FAILED', 'Official Gemini did not confirm a successful terminal turn. Native history will determine input delivery.');
+      if (content) notify('assistant.message', { messageId: randomUUID(), content, inputIds: context.inputIds([wire.uuid]) });
+      notify('usage', { usage: { contextTokens: null, contextWindow: null, inputTokens: finite(usage?.input_tokens), outputTokens: finite(usage?.output_tokens), cost: null, sessionPercent: null, weeklyPercent: null, activity: queue.length ? 'running' : 'idle' } });
+    } catch (error) {
+      if (!closed) report?.('failed');
+      throw error;
     }
-    await writes; assert();
-    if (failure) throw failure;
-    if (code !== 0 || !terminal || status !== 'success') throw new HarnessError('OFFICIAL_TURN_FAILED', 'Official Gemini did not confirm a successful terminal turn. Native history will determine input delivery.');
-    if (content) context.event('assistant.message', { messageId: randomUUID(), content, inputIds: context.inputIds([wire.uuid]) });
-    context.event('usage', { usage: { contextTokens: null, contextWindow: null, inputTokens: finite(usage?.input_tokens), outputTokens: finite(usage?.output_tokens), cost: null, sessionPercent: null, weeklyPercent: null, activity: queue.length ? 'running' : 'idle' } });
   }
   async function drain(): Promise<void> {
     if (draining) return;
     draining = true;
     try {
       while (queue.length) await execute(queue.shift()!);
-      context.event('settled', { aborted: false });
-    } catch (error) { if (context.current() && !closed) { context.event('error', { message: error instanceof Error ? error.message : 'Official Gemini turn failed.' }); context.event('settled', { aborted: false }); } }
+      notify('settled', { aborted: false });
+    } catch (error) { if (context.current() && !closed) { notify('error', { message: error instanceof Error ? error.message : 'Official Gemini turn failed.' }); notify('settled', { aborted: false }); } }
     finally { draining = false; }
   }
   const driver: OfficialDriver = {

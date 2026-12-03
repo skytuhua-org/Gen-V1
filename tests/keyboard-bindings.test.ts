@@ -47,8 +47,10 @@ function unregistered(binding: KeyboardBinding, text: string): string | null {
 /** Native control behavior rather than an app chord: these keys move focus or are recorded, never dispatched as a shortcut. */
 const NATIVE_KEYS: Record<string, readonly string[]> = {
   'apps/web/src/App.tsx': ['enter', 'tab'],
-  'apps/web/src/TerminalBody.tsx': ['tab'],
+  'apps/web/src/ShellSidebar.tsx': ['escape', 'arrowdown', 'arrowup'],
+  'apps/web/src/TerminalBody.tsx': ['tab', 'enter', 'escape'],
   'apps/web/src/Settings.tsx': ['tab', ',', 'control', 'meta', 'alt', 'shift'],
+  'packages/ui-shell/Toast.tsx': ['escape'],
 };
 
 /** Every key literal and preference id the scanned modules register, so a chord no binding declares is reported. */
@@ -132,6 +134,8 @@ describe('keyboard binding registry', () => {
     expect(shortcutKeys('Ctrl+Shift+O', 'mac')).toBe('⌘⇧O');
     expect(shortcutKeys('Shift+ArrowUp', 'mac')).toBe('⇧↑');
     expect(shortcutKeys('Alt+ArrowDown', 'other')).toBe('Alt+↓');
+    expect(shortcutKeys('Alt+Enter', 'other')).toBe('Alt+↩');
+    expect(shortcutKeys('Alt+Enter', 'mac')).toBe('⌥↩');
     expect(shortcutKeys('Ctrl+Comma', 'other')).toBe('Ctrl+,');
     expect(shortcutKeys('Escape', 'other')).toBe('Esc');
     expect(shortcutKeys('Home', 'other')).toBe('Home');
@@ -149,6 +153,7 @@ describe('keyboard binding registry', () => {
     expect(shortcutPlatform({userAgent: 'Mozilla/5.0 (iPhone)'})).toBe('mac');
   });
   it('keeps the sidebar announcement derived from the registry', () => {
+    expect(source('apps/web/src/ShellSidebar.tsx')).not.toContain('Alt Enter');
     expect(ariaKeyShortcuts(['thread-place', 'thread-reorder-up', 'thread-reorder-down'])).toBe('Alt+Enter Alt+ArrowUp Alt+ArrowDown');
     expect(ariaKeyShortcuts(['thread-reorder-up', 'thread-reorder-down'])).toBe('Alt+ArrowUp Alt+ArrowDown');
   });

@@ -3,14 +3,14 @@ import {shellInit,shellRoute,shellSnapshot} from '../../scripts/capture-ui/shell
 
 
 async function setup(page:Page,query=''){
- const snapshot=shellSnapshot(),sends:{content:string;id:string}[]=[],terminalCommands:unknown[]=[];let fail=false,rejected=false,release:(()=>void)|undefined;
+ const snapshot=shellSnapshot(),sends:{content:string;id:string}[]=[],payloads:Record<string,unknown>[]=[],terminalCommands:unknown[]=[];let fail=false,rejected=false,release:(()=>void)|undefined;
  await page.addInitScript(shellInit);await page.route('**/api/**',async r=>{
   const url=new URL(r.request().url());if(url.pathname==='/api/terminals'){const body=r.request().postDataJSON();const output='\x1b[31mFAIL workspace.test.ts\x1b[0m\r\nExpected: 3 panels\r\nReceived: 2 panels\r\n at workspace.test.ts:91\r\n';return r.fulfill({json:{id:body.terminalId,projectId:body.projectId,threadId:body.threadId,output,start:query.includes('expired')?512:0,cursor:output.length+(query.includes('expired')?512:0),exited:true,exitCode:1}});}
   if(url.pathname.includes('/terminals/')&&url.pathname.endsWith('/commands')){terminalCommands.push(r.request().postDataJSON());return r.fulfill({json:{}});}
-  if(url.pathname==='/api/commands'&&r.request().postDataJSON().type==='message.send'){const body=r.request().postDataJSON();sends.push({content:body.payload.content,id:body.id});if(release)await new Promise<void>(resolve=>{release=resolve;});if(rejected)return r.fulfill({status:409,json:{error:{code:'REJECTED',message:'Rejected before admission',details:{sendAccepted:false}}}});if(fail)return r.abort();}
+  if(url.pathname==='/api/commands'&&r.request().postDataJSON().type==='message.send'){const body=r.request().postDataJSON();sends.push({content:body.payload.content,id:body.id});payloads.push(body.payload);if(release)await new Promise<void>(resolve=>{release=resolve;});if(rejected)return r.fulfill({status:409,json:{error:{code:'REJECTED',message:'Rejected before admission',details:{sendAccepted:false}}}});if(fail)return r.abort();}
   return shellRoute(r,snapshot,false);
  });await page.goto('/fixture'+query);await expect(page.locator('.xterm-screen')).toBeVisible();await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
- return {sends,terminalCommands,reject:()=>{rejected=true;},uncertain:()=>{fail=true;},accept:()=>{fail=false;},hold:()=>{release=()=>{};},release:()=>{release?.();release=undefined;}};
+ return {sends,payloads,terminalCommands,reject:()=>{rejected=true;},uncertain:()=>{fail=true;},accept:()=>{fail=false;},hold:()=>{release=()=>{};},release:()=>{release?.();release=undefined;}};
 }
 async function select(page:Page){await page.locator('.xterm-helper-textarea').focus();await page.keyboard.press('Control+Shift+a');await expect(page.getByRole('button',{name:'Add selection to prompt'})).toBeEnabled();}
 async function add(page:Page){await select(page);await page.getByRole('button',{name:'Add selection to prompt'}).click();await expect(page.getByRole('button',{name:'Terminal selection · capture-terminal',exact:true})).toBeVisible();}
@@ -28,6 +28,14 @@ for(const cancel of ['button','Escape'] as const)test(`scoped ${cancel} cancel a
  }finally{f.release();}
  await page.getByRole('button',{name:'Retry send',exact:true}).click();await expect.poll(()=>f.sends.length).toBe(2);
  expect(f.sends[1]).toEqual(f.sends[0]);await expect(input).toHaveValue('');await expect(page.getByRole('button',{name:'Cancel send',exact:true})).toBeHidden();
+});
+test('scoped composer sends a retained selected skill instead of blocking send',async({page})=>{
+ const ref={version:1,scope:{kind:'personal'},sourceId:'personal:test',skillId:'procedure',locator:'a'.repeat(64),revision:'b'.repeat(64),digest:'c'.repeat(64),sourceBinding:'d'.repeat(64)},binding={id:'75ca7aab-c47b-4350-8b62-5a1776d17f3e',name:'Procedure 03',source:'Personal',ref};
+ await page.addInitScript(binding=>{localStorage.setItem('harness:journal-pending:'+encodeURIComponent('draft-skills:one'),JSON.stringify({value:[binding],generation:'seeded-skills',updatedAt:Date.now()}));},binding);
+ const f=await setup(page,'?scoped=1'),input=page.getByRole('textbox',{name:'Message',exact:true});await expect(page.getByRole('group',{name:'Selected skills',exact:true})).toContainText('Procedure 03');
+ await input.fill('Use the selected procedure');await expect(page.getByRole('button',{name:'Send message',exact:true})).toBeEnabled();
+ await page.getByRole('button',{name:'Send message',exact:true}).click();await expect.poll(()=>f.payloads.length).toBe(1);
+ expect(f.payloads[0]).toMatchObject({content:'Use the selected procedure',skills:[ref]});await expect(page.getByRole('group',{name:'Selected skills',exact:true})).toBeHidden();await expect(input).toHaveValue('');
 });
 test('real xterm selection is copied before focus/scroll, edited and persisted without terminal input or Send',async({page})=>{
  const f=await setup(page);await add(page);expect(f.sends).toEqual([]);expect(f.terminalCommands).toEqual([]);
@@ -49,6 +57,28 @@ test('renders approved leaf UI at 1440/1024/768 and immediate reduced-motion att
 
 test('authenticated precommit rejection retains excerpts for review and a fresh Send',async({page})=>{
  const f=await setup(page);await add(page);f.reject();await page.getByRole('button',{name:'Send',exact:true}).click();await expect(page.getByRole('alert')).toContainText('Rejected before admission');await expect(page.getByRole('button',{name:'Retry send'})).toBeHidden();await expect(page.getByRole('button',{name:'Terminal selection · capture-terminal',exact:true})).toBeVisible();
+});
+
+test('disabled program fixture metadata requires an exact known thread and a read request',async({page})=>{
+ await setup(page);
+ const responses=await page.evaluate(async()=>{
+  const requests=[
+   {path:'/api/threads/one/tool-programs',method:'GET'},
+   {path:'/api/threads/two/tool-programs',method:'GET'},
+   {path:'/api/threads/unknown/tool-programs',method:'GET'},
+   {path:'/api/threads//tool-programs',method:'GET'},
+   {path:'/api/threads/one/tool-programs/',method:'GET'},
+   {path:'/api/threads/one/tool-programs/program/results/ref',method:'GET'},
+   {path:'/api/threads/one/tool-programs?owner=two',method:'GET'},
+   {path:'/api/threads/one/tool-programs',method:'POST'},
+   {path:'/api/threads/one/tool-programs',method:'DELETE'},
+  ];
+  return Promise.all(requests.map(async request=>{const response=await fetch(request.path,{method:request.method});return{...request,status:response.status,body:await response.json()};}));
+ });
+ const empty={programs:[],kernels:[],available:{javascript:false,python:false,replay:false},resetNotice:'Reset clears variables. It does not undo files or prior remote effects. Previous cells are never replayed.'};
+ for(const response of responses.slice(0,2)){expect(response.status).toBe(200);expect(response.body).toEqual(empty);}
+ for(const response of responses.slice(2,7))expect(response.status).toBe(404);
+ for(const response of responses.slice(7))expect(response.status).toBe(405);
 });
 
 test('expired host output is captured from the current xterm selection, without rereading old output',async({page})=>{

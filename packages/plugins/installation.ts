@@ -4,6 +4,7 @@ import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import {dirname,isAbsolute,join,parse,relative,resolve,sep} from 'node:path';
 import {z} from 'zod';
+import { Sha256Hex } from '../contracts/hashing.ts';
 import {pluginIdSchema,pluginManifestSchema,pluginPathSchema,pluginVersionSchema,type PluginManifest,type PluginCompatibility} from './contracts.ts';
 import {hostFlagEnabled} from '../core/host-flags.ts';
 import {screenPackage,screeningGate,type AdvisoryDatabase,type OperatorException,type ScreeningRecordCache} from '../core/package-screening.ts';
@@ -16,7 +17,7 @@ const packagedManifest=resources?join(resources,'host','package.json'):undefined
 const dependencyManifest=process.versions.electron?(process.env.HARNESS_DESKTOP_HOST_ROOT?join(process.env.HARNESS_DESKTOP_HOST_ROOT,'package.json'):packagedManifest&&existsSync(packagedManifest)?packagedManifest:resolve('package.json')):import.meta.url;
 const semver=createRequire(dependencyManifest)('semver') as {valid:(version:string)=>string|null;validRange:(range:string)=>string|null;satisfies:(version:string,range:string)=>boolean};
 const MAX_FILE_BYTES=16*1024*1024,VERIFY_CHUNK_BYTES=64*1024;
-const digestSchema=z.string().regex(/^[a-f0-9]{64}$/);
+const digestSchema=Sha256Hex;
 const inventorySchema=z.strictObject({version:z.literal(1),files:z.array(z.strictObject({path:pluginPathSchema,bytes:z.number().int().min(0).max(MAX_FILE_BYTES),sha256:digestSchema})).min(3).max(4096)});
 const indexSchema=z.strictObject({version:z.literal(1),plugins:z.array(z.strictObject({id:pluginIdSchema,version:pluginVersionSchema,digest:digestSchema})).max(100)});
 /** One row of `active.json`: plug-in id, installed version and the trusted
@@ -53,12 +54,7 @@ async function boundedFileSize(path:string,limit:number):Promise<number>{
 }
 async function boundedFile(path:string,limit:number):Promise<Buffer>{const size=await boundedFileSize(path,limit);const bytes=await readFile(path);if(bytes.length!==size||bytes.length>limit)throw denied();return bytes;}
 
-/** Verify an installed package against its trusted inventory digest: the raw
- * `plugin-files.json` must hash to `expectedDigest`; every package file except
- * it must be declared, hashed and size-bounded; links, undeclared files,
- * duplicate/case-folding paths and oversized payloads are rejected; and the
- * manifest must parse with entry files present. Throws on any mismatch.
- * Returns the verified manifest, digest, directory and file bytes. */
+/** Verify one declared payload file's type, exact size, hash and EOF stability. */
 async function verifyPayloadFile(path:string,file:{bytes:number;sha256:string},buffer:Buffer):Promise<void>{
  if(await boundedFileSize(path,MAX_FILE_BYTES)!==file.bytes)throw denied();
  const handle=await open(path,'r');
@@ -107,6 +103,12 @@ async function verifyPackage(directory:string,expectedDigest:string,files?:Map<s
  files?.set('plugin-files.json',raw);return manifest;
 }
 
+/** Verify an installed package against its trusted inventory digest: the raw
+ * `plugin-files.json` must hash to `expectedDigest`; every package file except
+ * it must be declared, hashed and size-bounded; links, undeclared files,
+ * duplicate/case-folding paths and oversized payloads are rejected; and the
+ * manifest must parse with entry files present. Throws on any mismatch.
+ * Returns the verified manifest, digest, directory and file bytes. */
 export async function verifyPluginPackage(directory:string,expectedDigest:string):Promise<VerifiedPackage>{
  const files=new Map<string,Buffer>(),manifest=await verifyPackage(directory,expectedDigest,files);
  return {manifest,digest:expectedDigest,directory:resolve(directory),files};
@@ -167,7 +169,21 @@ async function saveIndex(root:string,plugins:ActivePlugin[]){const temporary=joi
  * authorize activation. */
 export interface PluginScreeningOptions {
  advisory?:AdvisoryDatabase;
+ /** Proposed unauthenticated exception input. It may produce a screening
+  * record, but never activates a package by itself. */
  exception?:OperatorException;
+ /** Existing host-authenticated single-use exception authority. Verification
+  * supplies operator provenance to the pure screening computation; durable
+  * consumption is committed only after the deterministic record is UNAVAILABLE
+  * with OPERATOR_EXCEPTION, then rechecked before every index publication. */
+ authenticatedException?:{
+  grantId:string;
+  authority:{
+   verifyException(grantId:string,pkg:{name:string;version:string;digest:string}):OperatorException;
+   consumeException(grantId:string,pkg:{name:string;version:string;digest:string},screening:PackageScreeningV1):void;
+   assertConsumedExceptionCurrent(grantId:string,pkg:{name:string;version:string;digest:string}):void;
+  };
+ };
  cache?:ScreeningRecordCache;
  maxCacheAgeMs?:number;
 }
@@ -185,20 +201,33 @@ export interface PluginScreeningOptions {
 export async function installPluginPackage(source:string,root:string,expectedDigest:string,genVersion:string,options?:{screening?:PluginScreeningOptions}):Promise<{manifest:PluginManifest;digest:string;directory:string;screening?:PackageScreeningV1}>{
  const sourcePath=resolve(source),rootPath=resolve(root);if(sourcePath===rootPath||inside(sourcePath,rootPath)||inside(rootPath,sourcePath))throw Error('The plug-in source and installed package directories must be separate.');
  const verified=await verifyPluginPackage(sourcePath,expectedDigest);if(!versionCompatible(verified.manifest,genVersion))throw Error('The plug-in is not compatible with this Gen version.');
- let screening:PackageScreeningV1|undefined;
+ let screening:PackageScreeningV1|undefined,consumedException:NonNullable<PluginScreeningOptions['authenticatedException']>|undefined;
+ const pkg={name:verified.manifest.id,version:verified.manifest.version,digest:expectedDigest};
  if(options?.screening?.advisory||hostFlagEnabled('security.executionProfilesV1')){
   const advisory=options?.screening?.advisory;
   if(!advisory)throw Error('Package screening is required but no advisory database is configured.');
-  const computation=await screenPackage({name:verified.manifest.id,version:verified.manifest.version,digest:expectedDigest},advisory,{cache:options?.screening?.cache,maxCacheAgeMs:options?.screening?.maxCacheAgeMs,exception:options?.screening?.exception});
+  const authenticated=options?.screening?.authenticatedException;
+  if(authenticated&&options?.screening?.exception)throw Error('Authenticated and unauthenticated screening exceptions cannot be combined.');
+  const exception=authenticated?authenticated.authority.verifyException(authenticated.grantId,pkg):options?.screening?.exception;
+  const computation=await screenPackage(pkg,advisory,{cache:options?.screening?.cache,maxCacheAgeMs:options?.screening?.maxCacheAgeMs,exception});
   screening=computation.record;
   const gate=screeningGate(computation.record);
-  // A caller-provided actor/reason is not authenticated operator approval.
-  // Until that authority and a durable separate exception receipt are wired,
-  // refuse exceptional activation rather than laundering it through screening.
-  if(gate==='EXCEPTION_RECORDED')throw Error('Package screening exception requires authenticated approval and durable audit evidence.');
+  if(gate==='EXCEPTION_RECORDED'){
+   if(!authenticated)throw Error('Package screening exception requires authenticated approval and durable audit evidence.');
+   authenticated.authority.consumeException(authenticated.grantId,pkg,computation.record);
+   consumedException=authenticated;
+  }
   if(gate==='BLOCK')throw Error(`Package screening denied activation: ${computation.record.reason}`);
  }
+ const assertExceptionCurrent=()=>consumedException?.authority.assertConsumedExceptionCurrent(consumedException.grantId,pkg);
  return withIndexLock(rootPath,async()=>{
+  // Advisory lookup is asynchronous. Reverify the source under the index lock
+  // before any staged bytes can be promoted or the active index published.
+  if(screening){
+   const reverifiedManifest=await validatePluginPackage(sourcePath,expectedDigest);
+   if(reverifiedManifest.id!==verified.manifest.id||reverifiedManifest.version!==verified.manifest.version)throw Error('The plug-in package changed during advisory screening.');
+   assertExceptionCurrent();
+  }
   const index=await readPluginIndex(rootPath),parent=join(rootPath,verified.manifest.id),directory=join(parent,verified.manifest.version);await safeDirectory(parent,true);
   // An interrupted install can leave staging behind or promote the version
   // directory without publishing the index. The lock guarantees every
@@ -210,12 +239,14 @@ export async function installPluginPackage(source:string,root:string,expectedDig
     if(index.some(row=>row.id===verified.manifest.id&&row.version===verified.manifest.version))throw Error('This immutable plug-in version already exists.');
     // Promotion completed but activation did not; recover it when the bytes verify.
     try{await validatePluginPackage(directory,expectedDigest);}catch{throw Error('A conflicting plug-in version directory exists without an active entry. Remove it before installing this version.');}
+    assertExceptionCurrent();
     await saveIndex(rootPath,[...index.filter(row=>row.id!==verified.manifest.id),{id:verified.manifest.id,version:verified.manifest.version,digest:expectedDigest}]);
     return {manifest:verified.manifest,digest:expectedDigest,directory,...(screening?{screening}:{})};
   }
   const stage=join(rootPath,'.install-'+randomUUID());await mkdir(stage,{mode:0o700});
   for(const [path,bytes]of verified.files){const target=join(stage,path);await mkdir(dirname(target),{recursive:true});await writeFile(target,bytes,{flag:'wx',mode:0o600});}
   await validatePluginPackage(stage,expectedDigest);await rename(stage,directory);
+  assertExceptionCurrent();
   await saveIndex(rootPath,[...index.filter(row=>row.id!==verified.manifest.id),{id:verified.manifest.id,version:verified.manifest.version,digest:expectedDigest}]);
   return {manifest:verified.manifest,digest:expectedDigest,directory,...(screening?{screening}:{})};
  });

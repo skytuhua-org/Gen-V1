@@ -18,6 +18,7 @@ import {
 	X,
 } from "lucide-react";
 import { Select } from "../../../../packages/ui-shell/Select";
+import { CopyButton } from "../CopyButton";
 import type { FilesRead } from "./useFilesRead";
 import {
 	slotItems,
@@ -28,6 +29,20 @@ import {
 import "./files.css";
 
 const byteCount = new Intl.NumberFormat();
+const sizeUnits = ["KB", "MB", "GB", "TB"] as const;
+
+export function formatFileSize(bytes: number): string {
+	if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
+	if (bytes < 1024) return `${byteCount.format(bytes)} B`;
+	let value = bytes, unit = "KB";
+	for (const next of sizeUnits) {
+		unit = next;
+		value /= 1024;
+		if (value < 1024 || next === "TB") break;
+	}
+	const rounded = value < 10 ? Math.round(value * 10) / 10 : Math.round(value);
+	return `${rounded} ${unit}`;
+}
 
 // Keep file identity raw for reads; render invisible filename characters explicitly.
 export function displayFilePath(path: string): string {
@@ -69,6 +84,11 @@ export function FilesView({
 	preview,
 	selector,
 	download,
+	headerActions,
+	dirtyPath,
+	onPreviewKeyDown,
+	copyTarget,
+	contentCopy,
 	limitNote,
 	projectSearch,
 	projectPreviews,
@@ -86,6 +106,14 @@ export function FilesView({
 	preview: FilesRead<unknown> & { body: ReactNode };
 	selector?: ReactNode;
 	download?: string;
+	/** Manual-edit toolbar rendered in the preview header (T06); absent in view mode. */
+	headerActions?: ReactNode;
+	/** Selected row marked as having unsaved edits. */
+	dirtyPath?: string;
+	/** Scoped key handling for the preview region (files.edit on E). */
+	onPreviewKeyDown?: React.KeyboardEventHandler<HTMLElement>;
+	copyTarget?: { text: string; label: string };
+	contentCopy?: { text: string; label: string };
 	limitNote?: string;
 	projectSearch?: {
 		available: boolean;
@@ -359,11 +387,18 @@ export function FilesView({
 													<File size={15} />
 												)}
 												<span>{displayFilePath(entry.name)}</span>{entry.kind === "file" && /\.(ts|tsx|md|mdx)$/i.test(entry.name) && <span aria-hidden="true" className={`file-type file-type-${/\.mdx?$/i.test(entry.name) ? "md" : "ts"}`}>{/\.mdx?$/i.test(entry.name) ? "MD" : "TS"}</span>}
+												{entry.path === dirtyPath && (
+													<span
+														className="files-dirty-dot"
+														title="Unsaved changes"
+														aria-label="Unsaved changes"
+													/>
+												)}
 												{entry.kind === "directory" ? (
 													<ChevronRight size={12} />
 												) : entry.bytes !== undefined ? (
-													<small>
-														{byteCount.format(entry.bytes)} B
+													<small title={`${byteCount.format(entry.bytes)} bytes`}>
+														{formatFileSize(entry.bytes)}
 													</small>
 												) : null}
 											</button>
@@ -393,6 +428,7 @@ export function FilesView({
 					tabIndex={-1}
 					aria-label="File content"
 					aria-busy={preview.pending}
+					onKeyDown={onPreviewKeyDown}
 				>
 					{projectPreviews && stripItems.length > 0 && (
 						<div
@@ -531,11 +567,28 @@ export function FilesView({
 										)}
 									</>
 								)}
-								{download && (
-									<a href={download} download={selected.name}>
-										Download
-									</a>
-								)}
+								{headerActions}
+								<span className="files-preview-actions">
+									{download && (
+										<a href={download} download={selected.name}>
+											Download
+										</a>
+									)}
+									{source === "project" && copyTarget && (
+										<CopyButton
+											text={copyTarget.text}
+											label={copyTarget.label}
+											failureMessage="Copy failed. Try again."
+										/>
+									)}
+									{source === "project" && contentCopy && (
+										<CopyButton
+											text={contentCopy.text}
+											label={contentCopy.label}
+											failureMessage="Copy failed. Try again."
+										/>
+									)}
+								</span>
 							</header>
 							<div
 								className="files-preview-content"

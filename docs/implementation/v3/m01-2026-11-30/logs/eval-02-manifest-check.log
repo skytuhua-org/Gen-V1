@@ -1,0 +1,10 @@
+argv: ["C:/Program Files/Python313/python.exe", "-X", "utf8", "C:/Users/Administrator/repos/m01-check-eval-manifest.py", "C:/Users/Administrator/repos/m01-evidence-run-c2/eval-manifest"]
+cwd: C:/Users/Administrator/repos/Gen-V1-m01-current
+executable: C:/Program Files/Python313/python.exe
+status: PASS
+termination: NONE
+exitCode: 0
+--- stdout ---
+MANIFEST_ONLY verified: host/model null, zero model results, score pending, caseset digest matched
+
+--- stderr ---

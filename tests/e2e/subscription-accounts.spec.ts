@@ -39,7 +39,7 @@ async function host(page: Page, snapshot = fixture()) {
   await page.route('**/api/composer-prediction/cancel', route=>route.fulfill({json:{cancelled:true}}));
   return { ...base, commands, discoveries, failNext(message: string) { fail = message; }, holdNext() { return new Promise<void>(resolve => { pending = resolve; }); }, release() { pending?.(); } };
 }
-async function openAccounts(page: Page) { await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('button', { name: 'Models & Accounts', exact: true }).click(); return page.locator('.connection-row[data-provider="openai"]'); }
+async function openAccounts(page: Page) { await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('tab', { name: 'Models & Accounts', exact: true }).click(); return page.locator('.connection-row[data-provider="openai"]'); }
 async function expectCatalog(page: Page, modelName: string) {
   await page.getByRole('combobox', { name: 'Model', exact: true }).click();
   await expect(page.getByRole('listbox', { name: 'Available models', exact: true }).getByRole('option', { name: modelName, exact: true })).toBeVisible();
@@ -182,8 +182,8 @@ test('Settings search and section navigation retain the unsaved account choice',
   const dialog=page.getByRole('dialog',{name:'Settings',exact:true});await dialog.getByRole('searchbox',{name:'Search all settings',exact:true}).fill('ChatGPT');
   await dialog.getByRole('button',{name:/^ChatGPT \/ Codex Models & accounts/}).click();
   await expect(provider.getByRole('radio',{name:'Work',exact:true})).toBeChecked();expect(await owner!.evaluate(node=>node.isConnected)).toBe(true);
-  await dialog.getByRole('navigation',{name:'Settings sections'}).getByRole('button',{name:'General',exact:true}).click();
-  await dialog.getByRole('navigation',{name:'Settings sections'}).getByRole('button',{name:'Models & Accounts',exact:true}).click();
+  await dialog.getByRole('tablist', {name: 'Settings sections'}).getByRole('tab',{name:'General',exact:true}).click();
+  await dialog.getByRole('tablist', {name: 'Settings sections'}).getByRole('tab',{name:'Models & Accounts',exact:true}).click();
   await expect(provider.getByRole('radio',{name:'Work',exact:true})).toBeChecked();expect(h.snapshot.settings.selectedAccounts?.openai).toBe(personal);expect(h.commands).toHaveLength(0);
 });
 
@@ -250,7 +250,7 @@ test('bound thread catalogs follow their pinned account and ignore late discover
 test('a bound thread with no catalog keeps its saved model and offers explicit setup', async ({ page }) => {
   await host(page); await page.route('**/api/models*', route => route.fulfill({ json: { models: [], error: 'Sign in to this account to load its models.' } }));
   await page.goto('/'); await expect(page.locator('.composer-account')).toHaveText('Personal');
-  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('openai/shared');
+  await expect(page.getByRole('combobox', { name: 'Model, openai/shared, unavailable', exact: true })).toHaveText('openai/shared');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this task pinned'); await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
 });
 
@@ -260,7 +260,7 @@ test('pre-account tasks stay pinned to the legacy connection when a named defaul
   await page.route('**/api/models*', route => { const url = new URL(route.request().url()); discoveries.push(url.search); return route.fulfill({ json: { models: [] } }); });
   await page.goto('/'); await expect(page.locator('.composer-account')).toHaveCount(0);
   await expect.poll(() => discoveries).toContain('?threadId=task-thread');
-  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('openai/shared');
+  await expect(page.getByRole('combobox', { name: 'Model, openai/shared, unavailable', exact: true })).toHaveText('openai/shared');
 });
 
 test('account labels fit the existing settings layout across dark, light, and narrow views', async ({ page }, testInfo) => {
@@ -299,7 +299,7 @@ test('desktop sign-in targets the chosen provider and account only on an explici
   await provider.getByRole('radio', { name: 'Work', exact: true }).check(); await provider.getByRole('button', { name: 'Use account', exact: true }).click();
   expect(await page.evaluate(() => (window as any).__signIns)).toEqual([]);
   await provider.getByRole('button', { name: 'Connect Work', exact: true }).click();
-  expect(await page.evaluate(() => (window as any).__signIns)).toEqual([['openai', work]]);
+  await expect.poll(() => page.evaluate(() => (window as any).__signIns)).toEqual([['openai', work]]);
 });
 
 test('shows per-account readiness without turning model counts or local labels into authenticated identity',async({page})=>{
@@ -371,24 +371,45 @@ for(const failedRefresh of [false,true])test(`auth invalidation reaches the save
   await page.goto('/');await expect(page.getByRole('combobox',{name:'Model',exact:true})).toContainText('Personal model',{timeout:15000});
   const provider=await openAccounts(page);await provider.getByRole('button',{name:'Sign out locally',exact:true}).click();await expect(provider.locator('.connection-account-auth')).toHaveAttribute('data-state','signed-out');
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await expect(page.getByRole('combobox',{name:'Model',exact:true})).toContainText(failedRefresh?'openai/shared':'Refreshed Personal model');
+  await expect(page.getByRole('combobox',failedRefresh?{name:'Model, openai/shared, unavailable',exact:true}:{name:'Model',exact:true})).toContainText(failedRefresh?'openai/shared':'Refreshed Personal model');
   if(failedRefresh)await expect(page.getByRole('button',{name:'Send message',exact:true})).toBeDisabled();
+});
+
+test('a rate-limited refresh retains the saved retained-canvas conversation catalog',async({page})=>{
+  await page.addInitScript(()=>localStorage.setItem('harness:workspace-mode:v3','retained-canvas'));
+  await host(page);
+  const activeRefresh=(url:URL)=>url.pathname==='/api/models'&&url.searchParams.get('refresh')==='1'&&url.searchParams.get('threadId')==='task-thread'&&url.searchParams.get('providerId')==='openai';
+  await page.route('**/api/models*',route=>activeRefresh(new URL(route.request().url()))?route.fulfill({status:429,json:{error:{code:'RATE_LIMITED',message:'Too many requests. Wait before retrying.'}}}):route.fulfill({json:{models:[model('Personal model')]}}));
+  await page.route('**/api/workspace',route=>route.fulfill({json:{projects:[],state:{version:1,revision:0,activeCanvasId:'saved-canvas',canvases:[{version:1,id:'saved-canvas',name:'Saved canvas',preset:'custom',viewport:{x:0,y:0,zoom:1},panels:[{id:'saved-thread',kind:'thread',binding:{authority:{kind:'local'},threadId:'task-thread'},canvasId:'saved-canvas',placement:'canvas',visible:true,collapsed:false,bounds:{x:0,y:0,width:600,height:560},order:0,alwaysOnTop:false}],filter:'active',projectIds:[]}],profiles:[],disabledKinds:[],integrations:{}}}}));
+  await page.goto('/');const picker=page.getByRole('combobox',{name:'Model',exact:true});
+  await expect(picker).toContainText('Personal model',{timeout:15000});
+  const [response]=await Promise.all([
+    page.waitForResponse(response=>activeRefresh(new URL(response.url()))),
+    page.evaluate(async accountId=>{const entry='/src/account-api.ts';const{notifyAccountCatalogChanged}=await import(entry);await notifyAccountCatalogChanged({providerId:'openai',accountId},'reconciled');},personal),
+  ]);
+  expect(response.status()).toBe(429);
+  await expect(picker).toContainText('Personal model');
+  await page.getByRole('textbox',{name:'Message',exact:true}).fill('Send with the retained catalog');
+  await expect(page.getByRole('button',{name:'Send message',exact:true})).toBeEnabled();
 });
 
 test('auth refresh retains an unavailable explicit model and unsent draft until a new selection',async({page})=>{
   const snapshot=fixture();snapshot.threads=[];snapshot.activeThreadId=null;
-  await host(page,snapshot);let signedOut=false;
+  const h=await host(page,snapshot);let signedOut=false;
   const otherModel={id:'cursor-sdk/other',provider:'cursor-sdk',name:'Other provider model'};
   await page.route('**/api/models*',route=>route.fulfill({json:{models:new URL(route.request().url()).searchParams.has('providerId')?(signedOut?[]:[model('Personal model')]):[...(signedOut?[]:[model('Personal model')]),otherModel]}}));
   await page.route('**/api/account-auth/signout',route=>{signedOut=true;return route.fulfill({json:{providerId:'openai',accountId:personal,state:'signed-out',identity:{availability:'unavailable',subject:null,email:null,organization:null,subscription:null},lastCheckedAt:now,localSignout:true,message:'Local Personal credentials removed.'}});});
   await page.goto('/');const picker=page.getByRole('combobox',{name:'Model',exact:true});await expect(picker).toContainText('Personal model',{timeout:15000});
   await picker.click();await page.getByRole('option',{name:'Personal model',exact:true}).click();await page.keyboard.press('Escape');
+  await expect.poll(()=>h.commands.filter(command=>command.type==='settings.update').length).toBe(1);
+  await page.evaluate(async()=>{const entry='/src/api.ts',api=await import(entry);await api.command('settings.update',{modelId:'cursor-sdk/other'});});
   const draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep this unsent draft and my explicit model.');
   const provider=await openAccounts(page);await provider.getByRole('button',{name:'Sign out locally',exact:true}).click();await expect(provider.locator('.connection-account-auth')).toHaveAttribute('aria-busy','false');
   await page.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await expect(picker).toContainText('openai/shared');await expect(picker).not.toContainText('Other provider model');
+  const unavailablePicker=page.getByRole('combobox',{name:'Model, openai/shared, unavailable',exact:true});
+  await expect(unavailablePicker).toContainText('openai/shared');await expect(unavailablePicker).not.toContainText('Other provider model');
   await expect(draft).toHaveValue('Keep this unsent draft and my explicit model.');await expect(page.getByRole('button',{name:'Send message',exact:true})).toBeDisabled();
-  await picker.click();await page.getByRole('option',{name:'Other provider model',exact:true}).click();await page.keyboard.press('Escape');
+  await unavailablePicker.click();await page.getByRole('option',{name:'Other provider model',exact:true}).click();await page.keyboard.press('Escape');
   await expect(picker).toContainText('Other provider model');await expect(draft).toHaveValue('Keep this unsent draft and my explicit model.');
 });
 

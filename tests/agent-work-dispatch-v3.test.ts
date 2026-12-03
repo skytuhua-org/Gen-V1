@@ -1,11 +1,12 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {mkdtempSync, realpathSync, lstatSync, rmSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, realpathSync, lstatSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve, sep} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {Store} from '../packages/storage/store.ts';
 import type {ResourceGrant, RunContext, RuntimeAdapter, Thread} from '../packages/contracts/index.ts';
-import {AgentWorkCoordinator, type AgentWorkChild} from '../packages/core/agent-work.ts';
+import {AgentWorkCoordinator, type AgentWorkChild, type AgentWorkSend} from '../packages/core/agent-work.ts';
+import {agentResultJsonSchemaFor} from '../packages/contracts/agent-work.ts';
 import {capabilityEnabled, __setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {createHermesService} from '../apps/server/hermes-service.ts';
 import * as hermes from '../packages/runtime-hermes/index.ts';
@@ -23,12 +24,13 @@ const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   __setCapabilityFlagForTests('agents.workV1', undefined);
+  __setCapabilityFlagForTests('context.compilerV1', undefined);
   for (const close of cleanups.splice(0).reverse()) await close();
 });
 
 class FakeChild implements AgentWorkChild {
-  sent: {inputId: string; kind: string; text: string}[] = [];
-  async send(input: {inputId: string; kind: string; text: string}) { this.sent.push(input); }
+  sent: AgentWorkSend[] = [];
+  async send(input: AgentWorkSend) { this.sent.push(input); return {inputId: input.inputId, owner: input.owner, receiptId: `fake:${input.inputId}`, entered: true as const}; }
   async cancel() {}
   async dispose() {}
   supportsLiveSteer = false;
@@ -58,9 +60,14 @@ function fixture(withRuntime: boolean) {
   });
   const parentThread: Thread = {id: 'parent-1', title: 'Parent', projectName: 'proj', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), status: 'working', epoch: 1, runId: 'run-1', modelId: 'test/model', sessionPath: null, accountId: 'acct-1', projectId: 'proj-1', workspaceId: 'ws-1'};
   const grant: ResourceGrant = {id: 'grant-0', threadId: parentThread.id, kind: 'project', path: 'C:/work/wt-0', label: 'g0', writable: true, createdAt: new Date().toISOString()};
+  const projectRoot = join(directory, 'project'); mkdirSync(projectRoot);
+  const projectInfo = lstatSync(projectRoot, {bigint: true}), projectIdentity = {dev: String(projectInfo.dev), ino: String(projectInfo.ino)};
   store.internal('fixture', parentThread.id, () => {
     store.put('thread', parentThread.id, parentThread.id, parentThread);
     store.put('resource', grant.id, parentThread.id, grant);
+    store.put('workspaceProject', 'proj-1', null, {id: 'proj-1', name: 'proj', authority: {kind: 'local'}});
+    store.put('workspaceProjectRoot', 'proj-1', null, {path: projectRoot, identity: projectIdentity});
+    store.put('workspaceBinding', 'ws-1', parentThread.id, {id: 'ws-1', threadId: parentThread.id, projectId: 'proj-1', path: projectRoot, identity: projectIdentity});
   });
   cleanups.push(async () => {await coordinator.dispose(); store.close(); if (realpathSync(directory) !== resolve(directory) || !directory.startsWith(base + sep) || lstatSync(directory).isSymbolicLink()) throw Error('Unsafe fixture cleanup'); rmSync(directory, {recursive: true, force: true});});
   const ctx: RunContext = {threadId: parentThread.id, runId: 'run-1', epoch: 1};
@@ -113,6 +120,55 @@ describe('AgentWorkV1 dispatch requires a real runtime', () => {
     source.options.onEvent?.({event: 'settled', ctx: supplied, data: {}});
     expect(f.store.get<{state: string}>('agentWork', work.workId)?.state).toBe('COMPLETED_REPORTED');
     expect(service.agentWork.budgetLedger()).toMatchObject({reservedTokens: 0, completed: 1, failed: 0});
+  });
+
+  it('binds production follow-up entry and handling to exact native receipts', async () => {
+    __setCapabilityFlagForTests('context.compilerV1', true);
+    const f = fixture(false);
+    f.store.internal('fixture.model', f.ctx.threadId, () => {
+      const parent = f.store.get<Thread>('thread', f.ctx.threadId)!;
+      f.store.put('thread', parent.id, parent.id, {...parent, modelId: 'openai/model', accountId: null});
+    });
+    const sources: {options: ConstructorParameters<typeof HermesClient>[0]; start?: Record<string, unknown>; followUp?: Record<string, unknown>}[] = [];
+    const createRuntime = hermes.createHermesRuntime;
+    vi.spyOn(hermes, 'createHermesRuntime').mockImplementationOnce(options => createRuntime(options, {
+      createClient(sourceOptions) {
+        const source: typeof sources[number] = {options: sourceOptions}; sources.push(source);
+        return {
+          async request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+            if (method === 'hello') return {protocolVersion: 1, engineClass: 'run_agent.AIAgent', sourceCommit: 'c627ec84664d43e0b18b95d9d86d8963747d56c7'} as T;
+            if (method === 'agent.start') source.start = params;
+            if (method === 'agent.followUp') source.followUp = params;
+            return {accepted: true} as T;
+          },
+          async dispose() {},
+        };
+      },
+    }));
+    const native: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
+    const service = createHermesService(f.store, native);
+    cleanups.push(() => service.dispose());
+    const migratedParent = f.store.get<Thread>('thread', f.ctx.threadId)!;
+    const projectRoot = mkdtempSync(join(f.store.dataDir, 'project-root-'));
+    const rootIdentity = lstatSync(projectRoot, {bigint: true});
+    f.store.internal('fixture.projectRoot', f.ctx.threadId, () => {
+      f.store.put('workspaceProject', migratedParent.projectId!, null, {id: migratedParent.projectId!, name: 'proj', rootPath: projectRoot, authority: {kind: 'local'}, createdAt: new Date().toISOString()});
+      f.store.put('workspaceProjectRoot', migratedParent.projectId!, null, {path: projectRoot, identity: {dev: String(rootIdentity.dev), ino: String(rootIdentity.ino)}});
+    });
+    const spec = f.admission();
+    const work = await service.agentWork.admit(f.ctx, spec, new AbortController().signal);
+    const source = sources.find(item => item.start)!;
+    await service.command({id: 'command-input-1', type: 'agentWork.input', threadId: f.ctx.threadId, payload: {inputId: 'in-prod', workId: work.workId, kind: 'FOLLOW_UP', text: 'continue after current', dedupeKey: 'dedupe-prod'}});
+    await vi.waitFor(() => expect(source.followUp).toMatchObject({inputId: 'in-prod'}));
+    await vi.waitFor(() => expect(service.agentWork.inbox.inspect('in-prod')).toMatchObject({delivery: 'ENTERED_RUNTIME'}));
+    expect(service.agentWork.inbox.inspect('in-prod')!.delivery).not.toBe('HANDLED');
+    const owners = (service as unknown as {inferenceOwners: Map<string, unknown>}).inferenceOwners;
+    expect(owners.has(spec.childThreadId)).toBe(true);
+    const supplied = {...source.start!.ctx as Record<string, unknown>, phase: 'foreground'};
+    source.options.onEvent?.({event: 'settled', ctx: supplied, data: {}});
+    await vi.waitFor(() => expect(owners.has(spec.childThreadId)).toBe(false));
+    // The broker-level input.processing mapping is exercised in hermes-runtime tests;
+    // this production-composition test pins the preceding adapter acknowledgment seam.
   });
 
   // Desired contract (issue #2041 OBJECTIVE): with no runtimeFactory there is
@@ -185,6 +241,43 @@ describe('AgentWorkV1 dispatch requires a real runtime', () => {
     // the tool root would point at definitions that do not exist there.
     expect(advertised).toContain('"$ref":"#/$defs/outcome"');
     expect(advertised).not.toContain('#/properties/output/allOf/0/$defs/outcome');
+  });
+
+  it('exposes admission as one idempotent parent command and rejects mismatched command identity', async () => {
+    const f = fixture(false);
+    f.store.internal('fixture.model', f.ctx.threadId, () => {
+      const parent = f.store.get<Thread>('thread', f.ctx.threadId)!;
+      f.store.put('thread', parent.id, parent.id, {...parent, modelId: 'openai/model', accountId: null});
+    });
+    let starts = 0;
+    const createRuntime = hermes.createHermesRuntime;
+    vi.spyOn(hermes, 'createHermesRuntime').mockImplementationOnce(options => createRuntime(options, {
+      createClient() {
+        return {
+          async request<T>(method: string): Promise<T> {
+            if (method === 'hello') return {protocolVersion: 1, engineClass: 'run_agent.AIAgent', sourceCommit: 'c627ec84664d43e0b18b95d9d86d8963747d56c7'} as T;
+            if (method === 'agent.start') starts += 1;
+            return {accepted: true} as T;
+          },
+          async dispose() {},
+        };
+      },
+    }));
+    const native: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
+    const service = createHermesService(f.store, native);
+    cleanups.push(() => service.dispose());
+    const spec = f.admission(), commandId = 'command-admit-1';
+    const command = {id: commandId, type: 'agentWork.admit', threadId: f.ctx.threadId, payload: {...spec, commandId, expectedOutputSchema: agentResultJsonSchemaFor('PLAN_READ')}};
+    const receipt = await service.command(command);
+    expect(receipt.commandId).toBe(commandId);
+    expect(starts).toBe(1);
+    const stored = f.store.get<{state: string; childOwner: {runId: string | null}; revision: number}>('agentWork', spec.workId)!;
+    expect(stored).toMatchObject({state: 'RUNNING', revision: 2});
+    expect(stored.childOwner.runId).toBeTruthy();
+    expect(await service.command(command)).toEqual(receipt);
+    expect(starts).toBe(1);
+    await expect(service.command({...command, id: 'command-admit-2'})).rejects.toMatchObject({code: 'INVALID_INPUT'});
+    expect(starts).toBe(1);
   });
 
   it('an admission without a runtime factory cannot record RUNNING', async () => {

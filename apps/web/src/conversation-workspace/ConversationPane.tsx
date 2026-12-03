@@ -1,33 +1,22 @@
-import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {Fragment,useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import type {ConversationReadState} from './reader';
 import type {ScopedConversation} from './useScopedConversation';
 import './conversation-pane.css';
 import {ConversationFind} from '../ConversationFind';
 import {ErrorState} from '../../../../packages/ui-shell/Feedback';
+import {formatMessageDateTime,formatMessageTime,messageRoleLabel} from '../message-meta';
+import {ConversationDayDivider,MessageTime,dayBreaks,useLocalNow} from '../message-day';
+import type {TimeFormat} from '../time-format';
 
-const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-/** Relative age under 24h, absolute local time past it; '' on unparseable input. */
-export function formatMessageTime(iso:string,now:number):string{
- const t=Date.parse(iso);if(!Number.isFinite(t))return '';
- const age=now-t;
- if(age<60000)return 'now';
- if(age<3600000)return Math.floor(age/60000)+'m ago';
- if(age<86400000)return Math.floor(age/3600000)+'h ago';
- return formatAbsoluteTime(iso);
-}
-export function formatAbsoluteTime(iso:string):string{
- const d=new Date(Date.parse(iso));if(!Number.isFinite(d.getTime()))return '';
- const p=(n:number)=>String(n).padStart(2,'0');
- return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
 export interface ConversationPaneProps {
   conversation: ScopedConversation;
   hidden?: boolean;
   renderComposer?: (state: ConversationReadState) => ReactNode;
   renderContext?: (state: ConversationReadState) => ReactNode;
+  timeFormat?: TimeFormat;
 }
 /** Presentation only. The ordinary composer and all command admission belong to the parent. */
-export function ConversationPane({conversation: {state, reader}, hidden = false, renderComposer, renderContext}: ConversationPaneProps) {
+export function ConversationPane({conversation: {state, reader}, hidden = false, renderComposer, renderContext, timeFormat = 'system'}: ConversationPaneProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const scope = useRef<HTMLElement>(null);
   const reading = useRef<{key: string | null; follow: boolean; top: number; anchor: {id: string; offset: number} | null; latest: string | null}>({key: null, follow: true, top: 0, anchor: null, latest: null});
@@ -44,8 +33,6 @@ export function ConversationPane({conversation: {state, reader}, hidden = false,
     return () => {document.removeEventListener('focusin', rememberFocus); document.removeEventListener('pointerdown', releaseFocus, true);};
   }, []);
   const [atBottom, setAtBottom] = useState(true), [newMessages, setNewMessages] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {const i = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(i);}, []);
   const latest = state.messages.at(-1)?.head.id ?? null;
   function remember() {
     const element = viewport.current;
@@ -90,17 +77,19 @@ export function ConversationPane({conversation: {state, reader}, hidden = false,
     return () => observer.disconnect();
   }, [state.selectionKey, state.messages, state.historyPending, state.phase, hidden, latest]);
   const pending = state.pending || state.historyPending;
+  const localNow = useLocalNow();
+  const rowBreaks = new Map(dayBreaks(state.messages, item => item.head.createdAt).map(item => [item.beforeIndex, item.dayKey]));
   return <section ref={scope} className="scoped-conversation" hidden={hidden} aria-label="Optional conversation">
     {renderContext && <div className="scoped-conversation-context">{renderContext(state)}</div>}
-    <ConversationFind ownerKey={state.selectionKey ?? 'closed'} transcript={viewport} scope={scope} active={!hidden} onNavigate={() => {reading.current.follow = false; remember();}} onLoadEarlier={state.nextCursor ? () => {void reader.loadOlder();} : undefined} historyPending={pending} historyLimited={state.historyLimited} historyError={state.error}/>
+    <ConversationFind ownerKey={state.selectionKey ?? 'closed'} transcript={viewport} scope={scope} active={!hidden} empty={state.phase==='ready'&&!state.messages.length} onNavigate={() => {reading.current.follow = false; remember();}} onLoadEarlier={state.nextCursor ? () => {void reader.loadOlder();} : undefined} historyPending={pending} historyLimited={state.historyLimited} historyError={state.error}/>
     <div ref={viewport} className="scoped-conversation-transcript" role="region" aria-label="Conversation transcript" aria-busy={pending} tabIndex={0} onScroll={remember}>
       <div className="scoped-conversation-messages">
         {state.nextCursor && <button type="button" className="ui-action-trigger" disabled={pending || state.historyLimited} onClick={() => {focusAfterRead.current = reading.current.anchor?.id ?? state.messages[0]?.head.id ?? null; void reader.loadOlder();}}>{state.historyLimited ? 'History limit reached' : state.historyPending ? 'Loading older messages…' : 'Load older messages'}</button>}
-        {state.messages.map(message => {const roleLabel=message.head.role==='user'?'You':message.head.role==='assistant'?'Assistant':'Activity',t=formatMessageTime(message.head.createdAt,now);return <article key={message.head.id} data-message-id={message.head.id} className="scoped-conversation-message" tabIndex={-1} aria-label={roleLabel+', '+(formatAbsoluteTime(message.head.createdAt)||'time unknown')}>
-          <span className="scoped-conversation-role">{roleLabel}{t?' · '+t:''}</span>
+        {state.messages.map((message,index) => {const roleLabel=messageRoleLabel(message.head.role,'Activity'),hasTime=Boolean(message.head.role!=='activity'&&formatMessageTime(message.head.createdAt,timeFormat));return <Fragment key={message.head.id}>{rowBreaks.has(index) && <ConversationDayDivider dayKey={rowBreaks.get(index) ?? ''} now={localNow}/>}<article data-message-id={message.head.id} className="scoped-conversation-message" tabIndex={-1} aria-label={roleLabel+(hasTime?', '+formatMessageDateTime(message.head.createdAt,timeFormat):'')}>
+          <span className="scoped-conversation-role">{roleLabel}{hasTime&&<>{' · '}<MessageTime createdAt={message.head.createdAt} timeFormat={timeFormat}/></>}</span>
           <div className="scoped-conversation-text">{message.text}</div>
           {message.tail.nextContentCursor && <button type="button" className="ui-action-trigger" disabled={message.pending || message.limited} onClick={() => {focusAfterRead.current = message.head.id; void reader.loadContent(message.head.id);}}>{message.limited ? 'Content limit reached' : message.pending ? 'Loading text…' : 'Read more'}</button>}
-        </article>;})}
+        </article></Fragment>;})}
         {state.pending && <p role="status">{state.phase === 'resync' ? 'Refreshing conversation…' : 'Loading conversation…'}</p>}
         {!state.pending && state.phase === 'ready' && !state.messages.length && <p>No messages yet.</p>}
         {state.error && <ErrorState message={state.error} onRetry={state.phase === 'error' ? () => {void reader.retry();} : undefined} />}

@@ -182,6 +182,7 @@ it("provisions only manifest-pinned non-secret files", async () => {
   const target = join(root, "target");
   await mkdir(source);
   await mkdir(target);
+  await writeFile(join(target, "example.json"), Buffer.alloc(1024 * 1024 + 1, 65));
   await writeFile(join(source, "example.json"), '{ "ok": true }\n');
   const { createHash } = await import("node:crypto");
   const digest = createHash("sha256").update(await readFile(join(source, "example.json"))).digest("hex");
@@ -435,4 +436,16 @@ it("uses three exterior lines around each checkpoint diff hunk and joins meeting
   const joined = unifiedDiff("note.txt", before, bytes(touching)).diff!;
   expect(joined.match(/^@@[^\n]+/gm)).toEqual(["@@ -2,14 +2,14 @@"]);
   expect(joined).toContain("+changed 12\n line 13\n line 14\n line 15\n");
+});
+
+it("reports a checkpoint preview as unavailable for changed bytes outside UTF-8", () => {
+  const before = Buffer.from("café\n", "latin1"), after = Buffer.from("cafè\n", "latin1");
+  expect(before.equals(after)).toBe(false);
+  expect(unifiedDiff("legacy.txt", before, after)).toEqual({
+    diff: "Text preview unavailable for non-UTF-8 file legacy.txt.", truncated: true,
+  });
+  expect(unifiedDiff("legacy.txt", before, Buffer.from(before))).toEqual({ diff: null, truncated: false });
+  expect(unifiedDiff("utf8.txt", Buffer.from("caf�\n"), Buffer.from("café\n"))).toMatchObject({
+    diff: expect.stringContaining("-caf�\n+café"), truncated: false,
+  });
 });
