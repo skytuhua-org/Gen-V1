@@ -33,8 +33,9 @@ export interface HostCommand { id: string; type: string; threadId?: string; payl
 export interface CommandReceipt { commandId: string; eventSeq: number; result: unknown; /** Set by the retention sweep when the stored result was expired; the command still dedupes by id+hash. */ expired?: boolean }
 export interface ToolCall { name: string; args: Record<string, unknown> }
 export interface RuntimeEvent { type: string; threadId: string; runId: string; epoch: number; [key: string]: unknown }
-export type NativeAttemptUsageV1 = Pick<import('./token-efficiency.ts').AttemptUsageInputV1,
-  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'measurementRef'>;
+type NativeAttemptUsageBase = Pick<import('./token-efficiency.ts').AttemptUsageInputV1,
+  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'pricing' | 'measurementRef'>;
+export type NativeAttemptUsageV1 = Omit<NativeAttemptUsageBase, 'pricing'> & { pricing?: NativeAttemptUsageBase['pricing'] };
 export interface RuntimeCallbacks {
   onEvent: (event: RuntimeEvent) => void;
   onTool: (call: ToolCall, ctx: RunContext) => Promise<unknown>;
