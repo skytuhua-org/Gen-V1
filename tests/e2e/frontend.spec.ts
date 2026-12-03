@@ -1664,6 +1664,11 @@ test('sidebar thread search completes a keyboard loop without leaking Escape', a
   await expect(first).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(second).toBeFocused();
+  const focusRing = await second.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { width: style.outlineWidth, style: style.outlineStyle, offset: style.outlineOffset };
+  });
+  expect(focusRing).toEqual({ width: '2px', style: 'solid', offset: '1px' });
   await expect(second).toHaveAttribute('tabindex', '0');
   await expect(first).toHaveAttribute('tabindex', '-1');
   await page.keyboard.press('Enter');
