@@ -293,7 +293,14 @@ export class ToolEffectLedger {
   }
 
   private consumeApproval(approvalId: string, owner: ToolOwner, context?: { operation: Operation; thread: Thread }): void {
-    const approval = storedApproval(this.store, approvalId);
+    let approval: ApprovalV1 | null;
+    try {
+      approval = storedApproval(this.store, approvalId);
+    } catch (error) {
+      if (this.authenticated() && error instanceof HarnessError && error.code === "EFFECT_STORE_INVALID")
+        throw new HarnessError("APPROVAL_REQUIRED", "The approval is not authenticated; approve the current intent again");
+      throw error;
+    }
     if (!approval || approval.approvalId !== approvalId || approval.owner?.threadId !== owner.threadId) throw new HarnessError("APPROVAL_REQUIRED", "Approval is unavailable for this owner");
     if (this.authenticated()) {
       if (!context) throw new HarnessError("APPROVAL_REQUIRED", "Approval requires its exact operation context");
@@ -417,8 +424,16 @@ export class ToolEffectLedger {
 
   approvalFor(operationId: string): ApprovalV1 | undefined {
     // A stopped operation can be approved again: honor the latest grant, not the first.
+    let approvals: ApprovalV1[];
+    try {
+      approvals = storedApprovals(this.store);
+    } catch (error) {
+      if (this.authenticated() && error instanceof HarnessError && error.code === "EFFECT_STORE_INVALID")
+        throw new HarnessError("APPROVAL_REQUIRED", "The approval is not authenticated; approve the current intent again");
+      throw error;
+    }
     let latest: ApprovalV1 | undefined;
-    for (const approval of storedApprovals(this.store))
+    for (const approval of approvals)
       if (approval.operationId === operationId && (!latest || approval.issuedAt >= latest.issuedAt)) latest = approval;
     return latest;
   }

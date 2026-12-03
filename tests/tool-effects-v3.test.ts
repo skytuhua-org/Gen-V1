@@ -301,5 +301,5 @@ it('fails closed on malformed tool-effect and approval rows', async () => {
   const operation: Operation = { id: 'op-corrupt-approval', threadId: 'thread-1', revision: 1, kind: 'file.replace', description: 'x', args: {}, resourceIds: [], preconditions: {}, status: 'prepared', approved: true, createdAt: '' };
   const approval = ledger.issueApproval(operation, thread());
   store.internal('fixture.corrupt-approval', 'thread-1', () => store.put('approval', approval.approvalId, 'thread-1', { ...approval, remainingUses: 'one' }));
-  expect(() => ledger.approvalFor(operation.id)).toThrowError(expect.objectContaining({ code: 'EFFECT_STORE_INVALID' }));
+  expect(() => ledger.approvalFor(operation.id)).toThrowError(expect.objectContaining({ code: 'APPROVAL_REQUIRED' }));
 });
