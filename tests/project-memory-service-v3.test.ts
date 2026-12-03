@@ -224,7 +224,7 @@ it('extracts only the actual settled run through a fresh pinned tool-free auxili
 it('defers optional extraction while an admitted M09 child is awaiting its runtime factory', async () => {
   __setCapabilityFlagForTests('agents.workV1', true);
   let release!: (child: AgentWorkChild) => void; const gate = new Promise<AgentWorkChild>(done => { release = done; });
-  const child: AgentWorkChild = { supportsLiveSteer: false, send: vi.fn(async () => {}), cancel: vi.fn(async () => {}), dispose: vi.fn(async () => {}) };
+  const child: AgentWorkChild = { supportsLiveSteer: false, send: vi.fn(async input => ({inputId: input.inputId, owner: input.owner, receiptId: `fake:${input.inputId}`, entered: true as const})), cancel: vi.fn(async () => {}), dispose: vi.fn(async () => {}) };
   const childFactory = vi.fn(() => gate), auxiliary = extractionAdapter((input, callbacks) => { callbacks.onEvent({ ...input, type: 'assistant.message', content: '[]' }); callbacks.onEvent({ ...input, type: 'settled' }); });
   const factory = vi.fn((_job: MemoryExtractionJob) => auxiliary.runtime), f = await fixture({ agentWorkRuntimeFactory: childFactory, memoryExtractionRuntimeFactory: factory });
   let admission: ReturnType<typeof f.service.agentWork.admit> | undefined;

@@ -29,7 +29,8 @@ export function createTerminalOutputSaver(deps:{choose?:(window:BrowserWindow,fi
    if(path===undefined)return{status:'cancelled'};
    if(!owner.isCurrent())throw Error('The owning window is no longer available.');
    const data=new TextEncoder().encode(payload.text);
-   await persist(path,data);
+   try{await persist(path,data);}
+   catch{throw new Error('Terminal output could not be written. The file may be incomplete.');}
    return{status:'saved',bytes:data.length};
   }finally{pending--;busyWindows.delete(owner.window.webContents.id);}
  };

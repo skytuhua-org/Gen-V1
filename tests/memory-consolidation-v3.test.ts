@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { Store } from '../packages/storage/store.ts';
 import { HarnessError } from '../packages/contracts/index.ts';
 import type { MemoryAccess, MemoryItemV1, MemorySourceSnapshot, MemoryTombstoneV1 } from '../packages/contracts/project-memory.ts';
-import { MemoryConsolidator, validateMemoryExtraction, checkpointBeforeCompaction, type MemoryCheckpointV1, type MemoryConsolidationSnapshot, type MemoryDerivedIndex, type MemoryExtractionCut } from '../packages/core/memory-consolidation.ts';
+import { MemoryConsolidator, validateMemoryExtraction, checkpointBeforeCompaction, type MemoryCheckpointV1, type MemoryConsolidationHooks, type MemoryConsolidationSnapshot, type MemoryDerivedIndex, type MemoryExtractionCut } from '../packages/core/memory-consolidation.ts';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); vi.useRealTimers(); });
@@ -63,6 +63,101 @@ describe('M05 reference consolidation', () => {
     x.set({ watermark: 9 });
     expect(await coordinator.consolidate(access)).toMatchObject({ status: 'UNCHANGED', index: { watermark: 9 }, usage: { modelCalls: 0, cost: null } });
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves deterministic reference maintenance when optional inference spend is unproved', async () => {
+    const x = fixture(), run = vi.fn(async ({ acceptedRefs }: { acceptedRefs: MemoryDerivedIndex['refs'] }) => ({ refs: acceptedRefs,
+      usage: { inputTokens: 7, outputTokens: 3, cost: 0.01 } }));
+    let remainingTokens: number | null = null;
+    const coordinator = new MemoryConsolidator(x.store, {
+      snapshot: x.snapshot, now: () => Date.parse(stamp), provider: { id: 'fixture-provider', run },
+      readOptionalInferencePolicy: source => ({ ...source, enabled: true, settled: true, foregroundPending: false,
+        processedSourceDigest: null, budget: { remainingCalls: 1, remainingTokens, reservedTokens: 10 } }),
+    });
+    const skip = { phase: 'consolidation', reason: 'BUDGET_UNKNOWN', dispatched: false };
+    expect(await coordinator.consolidate(access)).toMatchObject({
+      status: 'UPDATED', index: { refs: [{ itemId: 'utc', revision: 1 }] }, optionalInferenceSkip: skip,
+      usage: { modelCalls: 0, inputTokens: null, outputTokens: null, cost: null },
+    });
+    expect(x.store.all('projectMemoryAuxiliaryUsage')).toContainEqual(expect.objectContaining({ optionalInferenceSkip: skip, settled: true }));
+    expect(await coordinator.consolidate(access)).toMatchObject({ status: 'UNCHANGED', optionalInferenceSkip: { reason: 'NO_NEW_EVIDENCE' } });
+    expect(run).not.toHaveBeenCalled();
+    remainingTokens = 10;
+    x.set({ items: [item('utc', 2, 'Use ISO 8601 with explicit offset.')], watermark: 5 });
+    expect(await coordinator.consolidate(access)).toMatchObject({ status: 'UPDATED', usage: { modelCalls: 1, inputTokens: 7, outputTokens: 3, cost: 0.01 } });
+    expect(run).toHaveBeenCalledOnce();
+    x.set({ tombstones: [tombstone()], watermark: 6 });
+    expect(await coordinator.consolidate(access)).toMatchObject({ status: 'UPDATED', index: { refs: [] }, optionalInferenceSkip: { reason: 'NO_NEW_EVIDENCE' } });
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('rechecks optional budget immediately after the pending-dispatch receipt', async () => {
+    const x = fixture(), run = vi.fn(async () => ({ refs: [{ itemId: 'utc', revision: 1 }] }));
+    let reads = 0;
+    const coordinator = new MemoryConsolidator(x.store, {
+      snapshot: x.snapshot, now: () => Date.parse(stamp), provider: { id: 'fixture-provider', run },
+      readOptionalInferencePolicy: source => ({ ...source, enabled: true, settled: true, foregroundPending: false,
+        processedSourceDigest: null, budget: ++reads === 1 ? { remainingCalls: 1, remainingTokens: 10, reservedTokens: 10 } : null }),
+    });
+    expect(await coordinator.consolidate(access)).toMatchObject({ status: 'UPDATED', usage: { modelCalls: 0, cost: null },
+      optionalInferenceSkip: { reason: 'BUDGET_UNKNOWN' } });
+    expect(run).not.toHaveBeenCalled();
+    expect(x.store.all('projectMemoryAuxiliaryUsage')).toHaveLength(1);
+    expect(x.store.all('projectMemoryAuxiliaryUsage')[0]).toMatchObject({ settled: true, usage: { modelCalls: 0, cost: null } });
+  });
+
+  it('keeps an opt-in interrupted invocation unknown until the provider hook is entered', async () => {
+    const x = fixture(), gate = deferred<{ refs: MemoryDerivedIndex['refs'] }>();
+    const run = vi.fn(() => gate.promise);
+    const coordinator = new MemoryConsolidator(x.store, {
+      snapshot: x.snapshot, now: () => Date.parse(stamp), provider: { id: 'fixture-provider', run },
+      readOptionalInferencePolicy: source => ({ ...source, enabled: true, settled: true, foregroundPending: false,
+        processedSourceDigest: null, budget: { remainingCalls: 1, remainingTokens: 10, reservedTokens: 10 } }),
+    });
+    const pending = coordinator.consolidate(access);
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+    const beforeSettlement = x.store.all('projectMemoryAuxiliaryUsage');
+    gate.resolve({ refs: [{ itemId: 'utc', revision: 1 }] });
+    await pending;
+    expect(beforeSettlement).toEqual([expect.objectContaining({ status: 'PENDING', settled: false,
+      optionalProviderInvocation: 'UNCERTAIN', usage: expect.objectContaining({ modelCalls: 0, cost: null }) })]);
+    expect(x.store.all('projectMemoryAuxiliaryUsage')).toEqual([expect.objectContaining({ status: 'UPDATED', settled: true,
+      optionalProviderInvocation: 'INVOKED', usage: expect.objectContaining({ modelCalls: 1, cost: null }) })]);
+  });
+
+  it('does not enter a provider that was replaced after the opt-in preparation fence', async () => {
+    const x = fixture(), refs = [{ itemId: 'utc', revision: 1 }];
+    const run = vi.fn(async () => ({ refs })), replacement = vi.fn(async () => ({ refs }));
+    let reads = 0;
+    const hooks: MemoryConsolidationHooks = {
+      snapshot: x.snapshot, now: () => Date.parse(stamp), provider: { id: 'fixture-provider', run },
+      readOptionalInferencePolicy: source => {
+        if (++reads === 2) hooks.provider = { id: 'replacement-provider', run: replacement };
+        return { ...source, enabled: true, settled: true, foregroundPending: false,
+          processedSourceDigest: null, budget: { remainingCalls: 1, remainingTokens: 10, reservedTokens: 10 } };
+      },
+    };
+    expect(await new MemoryConsolidator(x.store, hooks).consolidate(access)).toMatchObject({ status: 'UPDATED',
+      index: { refs }, optionalInferenceSkip: { reason: 'STALE_PROVIDER', dispatched: false }, usage: { modelCalls: 0, cost: null } });
+    expect(run).not.toHaveBeenCalled();
+    expect(replacement).not.toHaveBeenCalled();
+    expect(x.store.all('projectMemoryAuxiliaryUsage')[0]).toMatchObject({ optionalProviderInvocation: 'NOT_INVOKED' });
+  });
+
+  it('does not reuse an opt-in policy grant from a reader that removes itself at the final fence', async () => {
+    const x = fixture(), refs = [{ itemId: 'utc', revision: 1 }], run = vi.fn(async () => ({ refs }));
+    let reads = 0;
+    const hooks: MemoryConsolidationHooks = {
+      snapshot: x.snapshot, now: () => Date.parse(stamp), provider: { id: 'fixture-provider', run },
+      readOptionalInferencePolicy: source => {
+        if (++reads === 2) delete hooks.readOptionalInferencePolicy;
+        return { ...source, enabled: true, settled: true, foregroundPending: false,
+          processedSourceDigest: null, budget: { remainingCalls: 1, remainingTokens: 10, reservedTokens: 10 } };
+      },
+    };
+    expect(await new MemoryConsolidator(x.store, hooks).consolidate(access)).toMatchObject({ status: 'UPDATED',
+      index: { refs }, optionalInferenceSkip: { reason: 'POLICY_UNAVAILABLE', dispatched: false } });
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('supplies only changed accepted bodies to an optional provider and keeps corrected references', async () => {

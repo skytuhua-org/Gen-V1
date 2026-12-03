@@ -1,0 +1,3 @@
+pnpm exec vitest run tests/selective-commit-staged-v3.test.ts --maxWorkers=1
+Result observed on Windows worktree at 2026-12-01T06:10:43Z: Test Files 1 passed (1); Tests 10 passed (10); exit 0; duration 12.77s.
+Covers unrelated staged entries/hunks, same-size racy index edits, caller-index flags, protected index publication and stale caller-index rejection.

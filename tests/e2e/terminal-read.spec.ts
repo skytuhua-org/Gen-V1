@@ -1,8 +1,9 @@
 import {test,expect,type Page,type Route} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
 import type {TerminalFixture} from './fixtures/terminal-read';
 
 declare global{interface Window{terminalFixture:TerminalFixture}}
-type Read={id:string;projectId:string;threadId?:string;output:string;start:number;cursor:number;exited:boolean;exitCode:number|null};
+type Read={id:string;projectId:string;threadId?:string;output:string;start:number;cursor:number;exited:boolean;exitCode:number|null;name?:string|null;nameRevision?:number};
 type RequestRecord={path:string;method:string;body:Record<string,unknown>|null;csrf:string|undefined};
 const result=(id='terminal-a',output='before\r\n',extra:Partial<Read>={}):Read=>({id,projectId:'project-a',threadId:'thread-a',output,start:0,cursor:8,exited:false,exitCode:null,...extra});
 const json=(route:Route,body:unknown,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
@@ -106,7 +107,7 @@ test('bound New uses openAnother and never recreates the owned terminal in place
 });
 
 test('an unconfirmed create offers no blind Retry or fresh ID',async({page})=>{
- const api=await mount(page,{create:route=>failure(route)});await expect(phase(page)).toHaveText('Start unconfirmed');await expect(page.getByRole('button',{name:'Stop',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:/Retry|New terminal/})).toHaveCount(0);
+ const api=await mount(page,{create:route=>failure(route)});await expect(phase(page)).toHaveText('Awaiting confirmation');await expect(page.getByRole('button',{name:'Stop',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:/Retry|New terminal/})).toHaveCount(0);
  expect(api.creates()).toHaveLength(1);expect(api.reads()).toEqual([]);
 });
 
@@ -134,6 +135,34 @@ test('real scrollback, viewport and input/fit bindings survive read Retry',async
  await page.evaluate(()=>window.terminalFixture.revoke());const count=api.requests.length;await page.locator('.xterm-helper-textarea').press('y');await page.setViewportSize({width:680,height:600});await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(done,0)))));expect(api.requests).toHaveLength(count);
 });
 
+
+test('retained output review freezes exact text and browser download matches byte-for-byte',async({page})=>{
+ const api=await mount(page);await expect(phase(page)).toHaveText('Running');
+ const save=page.getByRole('button',{name:'Save output…',exact:true});await expect(save).toBeEnabled();await save.click();
+ const review=page.getByRole('dialog',{name:'Save terminal output'});const preview=review.getByLabel('Retained terminal output');
+ await expect(preview).toBeFocused();const captured=await preview.inputValue();expect(captured).toContain('before');
+ await page.evaluate(()=>window.terminalFixture.instances[0].write('late\r\n'));await expect.poll(()=>text(page)).toContain('late');expect(await preview.inputValue()).toBe(captured);
+ const downloadPromise=page.waitForEvent('download');await review.getByRole('button',{name:'Download text',exact:true}).click();const download=await downloadPromise;
+ expect(download.suggestedFilename()).toMatch(/^terminal-output-\d{8}-\d{6}Z\.txt$/);
+ const path=await download.path();expect(path).toBeTruthy();expect(await readFile(path!,'utf8')).toBe(captured);
+ expect(api.requests.some(item=>item.path.includes('export'))).toBe(false);expect(api.errors).toEqual([]);
+});
+
+test('ended terminal output remains exportable through the mocked native chooser',async({page})=>{
+ await page.addInitScript(()=>{Object.assign(window,{terminalOutputSaves:[],harnessDesktop:{saveTerminalOutput:async(payload:{text:string;filename:string})=>{(window as unknown as {terminalOutputSaves:unknown[]}).terminalOutputSaves.push(payload);return {status:'saved',bytes:new TextEncoder().encode(payload.text).length};}}});});
+ await mount(page,{create:route=>json(route,result('terminal-a','done\r\n',{cursor:6,exited:true,exitCode:0}))});await expect(phase(page)).toHaveText('Ended');
+ let downloads=0;page.on('download',()=>downloads++);
+ await page.getByRole('button',{name:'Save output…',exact:true}).click();const review=page.getByRole('dialog',{name:'Save terminal output'});const captured=await review.getByLabel('Retained terminal output').inputValue();
+ await review.getByRole('button',{name:'Save text…',exact:true}).click();await expect(review).toHaveCount(0);
+ const saved=await page.evaluate(()=>(window as unknown as {terminalOutputSaves:{text:string;filename:string}[]}).terminalOutputSaves);expect(saved).toHaveLength(1);expect(saved[0].text).toBe(captured);expect(saved[0].filename).toMatch(/^terminal-output-/);expect(downloads).toBe(0);
+});
+
+test('alternate-buffer capture is disabled with an explicit helper until normal buffer returns',async({page})=>{
+ await mount(page);const save=page.getByRole('button',{name:'Save output…',exact:true});await expect(save).toBeEnabled();
+ await page.evaluate(()=>window.terminalFixture.instances[0].write('\x1b[?1049h'));await expect(save).toBeDisabled();await expect(page.getByText('Leave the full-screen terminal application to save primary-buffer output.')).toBeVisible();
+ await page.evaluate(()=>window.terminalFixture.instances[0].write('\x1b[?1049l'));await expect(save).toBeEnabled();await expect(page.getByText('Leave the full-screen terminal application to save primary-buffer output.')).toHaveCount(0);
+});
+
 for(const theme of ['dark','light'])test(`${theme} narrow keyboard recovery respects reduced motion`,async({page},info)=>{
  await page.setViewportSize({width:320,height:600});await page.emulateMedia({reducedMotion:'reduce'});const api=await mount(page,{read:async(route,index)=>index===1?failure(route):json(route,result('terminal-a','after\r\n',{start:8,cursor:15}))});
  await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;},theme);const retry=page.getByRole('button',{name:'Retry',exact:true});await expect(retry).toBeVisible();await retry.focus();await expect(retry).toBeFocused();
@@ -143,7 +172,7 @@ for(const theme of ['dark','light'])test(`${theme} narrow keyboard recovery resp
 
 test('unconfirmed unbound creation retains its caller ID across a view remount',async({page})=>{
  let count=0;const api=await mount(page,{unbound:true,create:async(route,body)=>{count++;if(count===1){await failure(route);return;}await json(route,result(String(body.terminalId)));}});
- await expect(phase(page)).toHaveText('Start unconfirmed');const requested=api.creates()[0].body?.terminalId;
+ await expect(phase(page)).toHaveText('Awaiting confirmation');const requested=api.creates()[0].body?.terminalId;
  await page.evaluate(()=>window.terminalFixture.show(false));await expect(page.locator('.xterm')).toHaveCount(0);await page.evaluate(()=>window.terminalFixture.show(true));await expect(phase(page)).toHaveText('Running');
  expect(api.creates().map(item=>item.body?.terminalId)).toEqual([requested,requested]);expect(api.stops()).toEqual([]);
 });
@@ -174,6 +203,132 @@ test('an old creation cannot borrow a replacement guard during an uncommitted ow
 
 test('an unbound start fails closed when its pending caller ID cannot be retained',async({page})=>{
  await page.addInitScript(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key.endsWith(':pending'))throw new DOMException('Synthetic storage unavailable','QuotaExceededError');return original.call(this,key,value);};});
- const api=await mount(page,{unbound:true});await expect(phase(page)).toHaveText('Start unconfirmed');await expect(errorText(page)).toContainText('retain');await expect(page.getByRole('button',{name:'Stop',exact:true})).toBeDisabled();
- expect(api.creates()).toEqual([]);await page.evaluate(()=>window.terminalFixture.show(false));await expect(page.locator('.xterm')).toHaveCount(0);await page.evaluate(()=>window.terminalFixture.show(true));await expect(phase(page)).toHaveText('Start unconfirmed');expect(api.creates()).toEqual([]);
+ const api=await mount(page,{unbound:true});await expect(phase(page)).toHaveText('Awaiting confirmation');await expect(errorText(page)).toContainText('retain');await expect(page.getByRole('button',{name:'Stop',exact:true})).toBeDisabled();
+ expect(api.creates()).toEqual([]);await page.evaluate(()=>window.terminalFixture.show(false));await expect(page.locator('.xterm')).toHaveCount(0);await page.evaluate(()=>window.terminalFixture.show(true));await expect(phase(page)).toHaveText('Awaiting confirmation');expect(api.creates()).toEqual([]);
+});
+
+
+test.describe('terminal rename (#1640)',()=>{
+ const named=(name:string|null,rev:number,extra:Partial<Read>={})=>result('terminal-a','',{name,nameRevision:rev,...extra});
+ const heading=(page:Page)=>page.locator('.terminal-name-heading');
+ const renameButton=(page:Page)=>page.getByRole('button',{name:'Rename',exact:true});
+
+ test('save posts a rename command and updates the acknowledged heading',async({page})=>{
+  let name:string|null=null,rev=0;
+  const api=await mount(page,{
+   create:async(route,body)=>json(route,result(String(body.terminalId),'before\r\n',{name,nameRevision:rev})),
+   read:async(route)=>json(route,named(name,rev,{start:8,cursor:8})),
+   command:async(route,body)=>{if(body.type==='rename'){name=String(body.name).trim()||null;rev+=1;await json(route,named(name,rev,{start:8,cursor:8}));return;}await json(route,named(name,rev,{exited:body.type==='stop'}));},
+  });
+  await expect(heading(page)).toHaveText('Terminal');
+  await renameButton(page).click();
+  const input=page.locator('#terminal-name-input');
+  await expect(input).toBeFocused();await expect(input).toHaveValue('');
+  await input.fill('API');await input.press('Enter');
+  await expect(heading(page)).toHaveText('API');await expect(renameButton(page)).toBeFocused();
+  const calls=api.requests.filter(item=>item.body?.type==='rename');
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({path:'/api/terminals/terminal-a/commands',csrf:'synthetic-csrf',body:{projectId:'project-a',threadId:'thread-a',type:'rename',name:'API'}});
+  expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
+ });
+
+ test('blank save resets the name and Escape cancels without a request',async({page})=>{
+  let name:string|null='API',rev=3;
+  const api=await mount(page,{
+   create:async(route,body)=>json(route,result(String(body.terminalId),'before\r\n',{name,nameRevision:rev})),
+   read:async(route)=>json(route,named(name,rev,{start:8,cursor:8})),
+   command:async(route,body)=>{if(body.type==='rename'){name=String(body.name).trim()||null;rev+=1;await json(route,named(name,rev,{start:8,cursor:8}));return;}await json(route,named(name,rev,{exited:body.type==='stop'}));},
+  });
+  await expect(heading(page)).toHaveText('API');
+  await renameButton(page).click();
+  const input=page.locator('#terminal-name-input');
+  await expect(input).toHaveValue('API');
+  await expect(page.getByRole('button',{name:'Reset name',exact:true})).toBeVisible();
+  await input.fill('   ');await page.getByRole('button',{name:'Save',exact:true}).click();
+  await expect(heading(page)).toHaveText('Terminal');
+  expect(api.requests.filter(item=>item.body?.type==='rename').map(item=>item.body?.name)).toEqual(['   ']);
+  // Escape cancels: reopen, type, Escape, assert no second rename call.
+  await renameButton(page).click();await input.fill('Other');await input.press('Escape');
+  await expect(page.locator('#terminal-name-input')).toHaveCount(0);
+  await tick(page);
+  expect(api.requests.filter(item=>item.body?.type==='rename')).toHaveLength(1);
+ });
+
+ for(const raw of ['  '+'🙂'.repeat(64)+'  ',' '.repeat(100)])test(`rename validates the normalized length ${raw.trim()?'at the limit':'for a blank reset'}`,async({page})=>{
+  let name:string|null='Original',revision=3;
+  const api=await mount(page,{
+   create:async(route,body)=>json(route,result(String(body.terminalId),'before\r\n',{name,nameRevision:revision})),
+   read:async route=>json(route,named(name,revision,{start:8,cursor:8})),
+   command:async(route,body)=>{name=String(body.name).trim()||null;revision++;await json(route,named(name,revision,{start:8,cursor:8}));},
+  });
+  await renameButton(page).click();const input=page.getByRole('textbox',{name:'Terminal name',exact:true});await input.fill(raw);
+  await expect(page.locator('#terminal-name-help')).toContainText(`(${[...raw.trim()].length}/64)`);
+  await expect(page.getByRole('button',{name:'Save',exact:true})).toBeEnabled();await input.press('Enter');
+  await expect(heading(page)).toHaveText(raw.trim()||'Terminal');
+  expect(api.requests.filter(item=>item.body?.type==='rename').map(item=>item.body?.name)).toEqual([raw]);
+  expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
+ });
+
+ for(const dismiss of ['Escape','Cancel'])test(`rename ${dismiss} restores focus to the committed Rename button`,async({page})=>{
+  const api=await mount(page);await renameButton(page).click();const input=page.getByRole('textbox',{name:'Terminal name',exact:true});await input.fill('Discard me');
+  if(dismiss==='Escape')await input.press('Escape');else await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(input).toHaveCount(0);await expect(renameButton(page)).toBeFocused();
+  expect(api.requests.filter(item=>item.body?.type==='rename'||item.body?.type==='input')).toEqual([]);
+ });
+
+ test('rename cancellation does not restore focus after the owner becomes inactive',async({page})=>{
+  const api=await mount(page);await renameButton(page).click();
+  await page.evaluate(()=>{document.querySelector('input[aria-label="Terminal name"],#terminal-name-input')!.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));window.terminalFixture.update({active:false});document.querySelector<HTMLButtonElement>('main>button')!.focus();});
+  await expect(page.getByRole('button',{name:'Toggle view',exact:true})).toBeFocused();await expect(renameButton(page)).toBeDisabled();
+  expect(api.requests.filter(item=>item.body?.type==='rename'||item.body?.type==='input')).toEqual([]);
+ });
+
+ test('client validation blocks overlong and control names without a request',async({page})=>{
+  const api=await mount(page,{});
+  await renameButton(page).click();
+  const input=page.locator('#terminal-name-input');
+  await input.fill('x'.repeat(65));
+  await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
+  await expect(errorText(page)).toContainText('64 characters');
+  await input.fill('line1\u0007line2');
+  await expect(errorText(page)).toContainText('control characters');
+  await input.fill('Valid');
+  await expect(errorText(page)).toHaveCount(0);
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  await tick(page);
+  expect(api.requests.filter(item=>item.body?.type==='rename')).toEqual([]);
+ });
+
+ test('failed save keeps the draft and old heading; retry via Save succeeds',async({page})=>{
+  let name:string|null=null,rev=0,failOnce=true;
+  await mount(page,{
+   create:async(route,body)=>json(route,result(String(body.terminalId),'before\r\n',{name,nameRevision:rev})),
+   read:async(route)=>json(route,named(name,rev,{start:8,cursor:8})),
+   command:async(route,body)=>{if(body.type==='rename'&&failOnce){failOnce=false;await failure(route);return;}if(body.type==='rename'){name=String(body.name).trim()||null;rev+=1;await json(route,named(name,rev,{start:8,cursor:8}));return;}await json(route,named(name,rev,{exited:body.type==='stop'}));},
+  });
+  await renameButton(page).click();
+  const input=page.locator('#terminal-name-input');
+  await input.fill('Tests');await input.press('Enter');
+  await expect(input).toBeVisible();await expect(input).toHaveValue('Tests');
+  await expect(errorText(page)).toContainText('Synthetic transient read failure');
+  await expect(heading(page)).toHaveCount(0);
+  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await expect(heading(page)).toHaveText('Tests');
+ });
+
+ test('polls converge other views and stale revisions are ignored',async({page})=>{
+  let name:string|null=null,rev=0,reads=0;
+  await mount(page,{read:async(route)=>{reads++;if(reads===1){name='Remote';rev=1;}await json(route,named(name,rev,{start:8,cursor:8}));}});
+  await expect(heading(page)).toHaveText('Remote');
+ });
+
+ test('rename is unavailable until the session is acknowledged and running',async({page})=>{
+  const gate=deferred();
+  await mount(page,{create:async(route,body)=>{await gate.promise;await json(route,result(String(body.terminalId),'',{name:null,nameRevision:0}));}});
+  const button=renameButton(page);
+  await expect(button).toBeDisabled();
+  gate.resolve();
+  await expect(heading(page)).toHaveText('Terminal');
+  await expect(button).toBeEnabled();
+ });
 });

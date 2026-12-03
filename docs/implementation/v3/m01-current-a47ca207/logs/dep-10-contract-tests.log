@@ -1,0 +1,10 @@
+argv: ["C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe","C:\\hostedtoolcache\\node\\24.22.2\\x64\\node_modules\\corepack\\dist\\pnpm.js","exec","vitest","run","--config","C:\\Users\\Administrator\\repos\\m01-evidence-run-r2\\dependency-receipt\\vitest.config.mjs"]
+cwd: C:\Users\Administrator\repos\Gen-V1-m01-current
+executable: C:\hostedtoolcache\node\24.22.2\x64\node.exe
+status: PASS
+termination: NONE
+exitCode: 0
+--- stdout ---
+JSON report written to C:/Users/Administrator/repos/m01-evidence-run-r2/dependency-receipt/.raw-vitest.json
+
+--- stderr ---
