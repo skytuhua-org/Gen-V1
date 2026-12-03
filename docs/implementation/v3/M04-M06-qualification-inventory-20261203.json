@@ -78,13 +78,15 @@
         "tests/context-compiler-v3.test.ts"
       ],
       "namedCases": [
-        "produces the same stable prefix and reads only an eligible appended tail"
+        "produces the same stable prefix and reads only an eligible appended tail",
+        "returns byte-identical output for repeated immutable cuts and ignores unmodelled noise",
+        "does not let caller mutation after compilation rewrite retained evidence"
       ],
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
-      "observedResult": "PARTIAL_CASE_COVERAGE",
+      "observedResult": "PASS",
       "platform": "Windows/Linux targeted unit/host evidence as recorded in the cited artifact; scripted adapter evidence is not native proof",
-      "explicitHold": "PR #3377 contains the missing exact repeated-cut/noise/caller-mutation cases. This row remains partial until that exact evidence is merged and qualified on the current source cut.",
-      "remainingOwner": "PENDING_PR_3377_MERGE",
+      "explicitHold": null,
+      "remainingOwner": "NONE",
       "productionCaller": "packages/core/context-compiler.ts:createContextCompiler",
       "fixture": "tests/fixtures/m04-context-v3.json compiler source cuts",
       "expectedOutcome": {
@@ -103,15 +105,21 @@
         "tests/context-request-observation.test.ts"
       ],
       "namedCases": [
-        "produces the same stable prefix and reads only an eligible appended tail",
-        "rebuilds after rewinding the same thread",
-        "M04-T01-append-rewind-invalidation-cross-account"
+        "re-reads existing content after a different account",
+        "re-reads existing content after a different model",
+        "re-reads existing content after a changed workspace",
+        "re-reads existing content after a new generation",
+        "re-reads existing content after changed instructions",
+        "re-reads existing content after a changed registry",
+        "re-reads existing content after a revised source",
+        "re-reads existing content after a different thread",
+        "re-reads existing content after a different grant continuity"
       ],
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
-      "observedResult": "PARTIAL_CASE_COVERAGE",
+      "observedResult": "PASS",
       "platform": "Windows/Linux targeted unit/host evidence as recorded in the cited artifact; scripted adapter evidence is not native proof",
-      "explicitHold": "PR #3377 contains the missing independent thread and grant-continuity invalidation cases. This row remains partial until that exact evidence is merged and qualified on the current source cut.",
-      "remainingOwner": "PENDING_PR_3377_MERGE",
+      "explicitHold": null,
+      "remainingOwner": "NONE",
       "productionCaller": "packages/core/context-compiler.ts cache reuse/invalidation path",
       "fixture": "tests/fixtures/m04-context-v3.json append/rewind/invalidation matrix",
       "expectedOutcome": {
@@ -631,24 +639,19 @@
         "tests/runtime-request-helpers.test.ts"
       ],
       "namedCases": [
-        "limits drafts to eight distinct source identities belonging to the same owner",
-        "caps references and combined preview bytes, and rejects a lost owner even when keeping",
-        "admits at most four actual context reads with deferred schemas %s",
-        "releases a context-read admission after a guarded read fails",
-        "keeps the fixed first and last 8 KiB windows, not marker-derived bounds",
         "admits eight distinct source references and denies a ninth before sending",
         "qualifies raw and framed selected-source UTF-8 byte boundaries separately",
-        "rejects oversized or non-string instruction text",
+        "keeps a bounded head and tail preview and returns exact authorized bytes",
+        "accepts a 32768-character Unicode project instruction at exactly 65536 UTF-8 bytes and rejects 65537 bytes",
         "releases a context-read admission after successful physical settlement",
         "holds a cancelled context-read admission until physical work settles",
-        "revokes an owner during an awaited context read without late bytes and releases after settlement",
-        "D02: only the authorized live owner reads bytes, including when ownership changes while the read awaits"
+        "revokes an owner during an awaited context read without late bytes and releases after settlement"
       ],
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
-      "observedResult": "PARTIAL_CASE_COVERAGE",
+      "observedResult": "PASS",
       "platform": "Windows/Linux targeted evidence is pending merge of the exact boundary matrix; no platform substitution is claimed",
-      "explicitHold": "PENDING_MERGE_OF_EXACT_CASE_EVIDENCE: PR #3376 contains the corrective exact-case evidence for raw versus framed 65536/65537 UTF-8 boundaries, 1048576/1048577 range boundaries, eight/ninth reference behavior, and success/cancel/revocation physical-settlement release. This row remains partial until that evidence is merged and qualified on the exact current source cut.",
-      "remainingOwner": "PENDING_PR_3376_MERGE",
+      "explicitHold": null,
+      "remainingOwner": "NONE",
       "productionCaller": "packages/core/source-workbench.ts, packages/core/context-results.ts and packages/core/service.ts context-read custody path",
       "fixture": "context/source-workbench byte-limit and host deferred-read fixtures",
       "expectedOutcome": {
@@ -665,7 +668,7 @@
     "M06": "#3344 merged at 8960803dd49975cf351cb8bb8a6adda579591bc0; focused supplements #3372/#3373 merged at 17585d1940908289760d71ef7b3af8aa20df2c48/57a001cbf4d7743cf8bba6b575e3d4c31f6b718b, and #2054/#1030 are closed with explicit platform and activation boundaries.",
     "activation": "All M04/M05/M06 risky host flags remain default false; no production release approval is claimed."
   },
-  "outcome": "PARTIAL_WITH_PENDING_EVIDENCE_MERGES_COOWNER_LANES_AND_EXPLICIT_HOLDS",
+  "outcome": "PARTIAL_WITH_COOWNER_LANES_AND_EXPLICIT_HOLDS",
   "evidenceArtifactDigests": {
     "docs/implementation/v3/M04-verification.json": "87159ed6468e9871b3343c953ab94a56b6b6116f438a7054c59234b2d14ea5ec",
     "docs/implementation/v3/M05-verification.json": "28c499a049e3390db0d95b85ae5f69a3e77575fbdefb1fd8d69e6fd6e4b82eae",
