@@ -21,6 +21,7 @@ export interface HostedOpenAIProviderRequest {
   receivedAt: string;
   responseStatus?: number;
   responseBodyBytes?: number;
+  responseTerminal?: true;
   upstreamError?: string;
 }
 export interface HostedOpenAIProviderFixture {
@@ -40,7 +41,11 @@ const openssl = (args: string[], cwd: string) => execFileAsync('openssl', args, 
  * verification run only, that name is loopback-mapped to this process, a local CA
  * terminates TLS, exact request metadata/body bytes are measured without recording
  * credential values, and every request is forwarded to the real api.openai.com
- * upstream using DNS addresses resolved before the hosts mapping is installed. */
+ * upstream using DNS addresses resolved before the hosts mapping is installed.
+ * The first inference response stream is held only so the harness can queue
+ * AFTER_CURRENT input while the first run is genuinely active; forwarded event
+ * bytes are not altered. Terminal response events are then closed locally so
+ * verification processes cannot be kept alive by idle keep-alive sockets. */
 export async function startHostedOpenAIProviderFixture(directory: string): Promise<HostedOpenAIProviderFixture> {
   const fixtureDir = join(resolve(directory), 'owned-openai-hosted-fixture');
   await mkdir(fixtureDir, {recursive: true});
@@ -69,6 +74,8 @@ export async function startHostedOpenAIProviderFixture(directory: string): Promi
 
   const caSha256 = createHash('sha256').update(await readFile(caCrt)).digest('hex');
   const requests: HostedOpenAIProviderRequest[] = [];
+  let releaseFirst!: () => void;
+  const firstRelease = new Promise<void>(accept => { releaseFirst = accept; });
   const server: Server = createServer({key: await readFile(serverKey), cert: await readFile(serverCrt)}, (clientRequest, clientResponse) => {
     const chunks: Buffer[] = [];
     let bodyBytes = 0;
@@ -91,6 +98,7 @@ export async function startHostedOpenAIProviderFixture(directory: string): Promi
         receivedAt: new Date().toISOString(),
       };
       requests.push(record);
+      const inferenceOrdinal = record.method === 'POST' && record.url.startsWith('/v1/responses') ? requests.filter(entry => entry.method === 'POST' && entry.url.startsWith('/v1/responses')).length : 0;
       void writeFile(join(fixtureDir, 'provider-requests.json'), JSON.stringify(requests.map(({body: _body, ...safe}) => safe), null, 2)).catch(() => {});
       const headers: Record<string, string | string[] | undefined> = {...clientRequest.headers, host};
       delete headers.connection;
@@ -107,10 +115,36 @@ export async function startHostedOpenAIProviderFixture(directory: string): Promi
       }, upstreamResponse => {
         record.responseStatus = upstreamResponse.statusCode;
         let responseBodyBytes = 0;
-        upstreamResponse.on('data', chunk => { responseBodyBytes += chunk.length; });
-        upstreamResponse.on('end', () => { record.responseBodyBytes = responseBodyBytes; });
-        clientResponse.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.headers);
-        upstreamResponse.pipe(clientResponse);
+        let sseText = '';
+        let clientFinished = false;
+        const finishClient = () => {
+          if (clientFinished) return;
+          clientFinished = true;
+          record.responseTerminal = true;
+          record.responseBodyBytes = responseBodyBytes;
+          if (!clientResponse.writableEnded) clientResponse.end();
+          upstreamResponse.destroy();
+        };
+        const forward = () => {
+          upstreamResponse.on('data', chunk => {
+            const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            responseBodyBytes += buffer.length;
+            record.responseBodyBytes = responseBodyBytes;
+            let terminalEventComplete = false;
+            if (inferenceOrdinal > 0 && sseText.length < 4 * 1024 * 1024) {
+              sseText = (sseText + buffer.toString('utf8')).slice(-4 * 1024 * 1024);
+              const terminal = /event:\s*response\.(?:completed|incomplete|failed|cancelled)/.exec(sseText);
+              if (terminal && /\r?\n\r?\n/.test(sseText.slice(terminal.index))) terminalEventComplete = true;
+            }
+            clientResponse.write(buffer, () => { if (terminalEventComplete) finishClient(); });
+          });
+          upstreamResponse.on('end', finishClient);
+          upstreamResponse.on('error', finishClient);
+        };
+        clientResponse.shouldKeepAlive = false;
+        clientResponse.writeHead(upstreamResponse.statusCode ?? 502, {...upstreamResponse.headers, connection: 'close'});
+        if (inferenceOrdinal === 1) void firstRelease.then(forward);
+        else forward();
       });
       upstream.on('error', error => {
         record.upstreamError = error.message.slice(0, 500);
@@ -133,10 +167,11 @@ export async function startHostedOpenAIProviderFixture(directory: string): Promi
     hostsPath,
     hostsMapped: true,
     requests,
-    releaseFirst: () => {},
+    releaseFirst,
     close: async () => {
       if (closed) return;
       closed = true;
+      releaseFirst();
       try { await writeFile(hostsPath, originalHosts, 'utf8'); }
       finally {
         server.closeAllConnections();

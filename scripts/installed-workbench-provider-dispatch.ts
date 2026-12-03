@@ -50,7 +50,7 @@ export const HOSTED_OPENAI_WORKBENCH_SCENARIO: InstalledWorkbenchScenario = {
   modelId: 'openai/gpt-6-luna',
   accountLabel: 'Hosted OpenAI OAuth verification',
   thinkingLevel: 'low',
-  firstText: 'Write a continuous detailed explanation of at least 1200 words about how careful source custody prevents queued user input from being lost. Do not use tools, do not stop early, and do not summarize before reaching 1200 words.',
+  firstText: 'Reply with exactly HOSTED_FIRST_OK and nothing else.',
   queuedText: 'Reply with exactly HOSTED_WORKBENCH_OK and nothing else.',
   assistantEvidence: 'HOSTED_WORKBENCH_OK',
 };
@@ -111,8 +111,9 @@ function responseInputText(value: unknown): string {
 function openAIUserText(body: string): string {
   const requestBody = JSON.parse(body) as {input?: unknown};
   const input = Array.isArray(requestBody.input) ? requestBody.input : [];
-  const users = input.filter(entry => entry && typeof entry === 'object' && (entry as {role?: unknown}).role === 'user');
-  return responseInputText(users.at(-1));
+  const final = input.at(-1);
+  if (!final || typeof final !== 'object' || (final as {role?: unknown}).role !== 'user') return '';
+  return responseInputText(final);
 }
 export function opencodeWorkbenchProvider(fixture: OwnedProviderFixture): WorkbenchProviderHarness {
   return {
@@ -278,28 +279,30 @@ export async function verifyInstalledWorkbenchUI(page: Page, seed: InstalledWork
       expect(inferenceRequests().length).toBe(1);
       observations.push({iteration, step: 'queued-after-current-without-provider-dispatch', providerNetworkCalls: 1, sourceRefs: 2, sendMode: 'AFTER_CURRENT', duplicateDuringActiveRun: false});
       provider.releaseFirst();
-      await expect.poll(() => inferenceRequests().length, {timeout: 120000}).toBe(2);
-      const second = inferenceRequests()[1];
+      await expect.poll(() => inferenceRequests().find((request, index) => index > 0 && provider.finalUserText(request.body).includes(queuedText))?.index, {timeout: 180000}).not.toBeUndefined();
+      const second = inferenceRequests().find((request, index) => index > 0 && provider.finalUserText(request.body).includes(queuedText));
       if (!second) throw Error('Queued provider request missing.');
       const secondText = provider.finalUserText(second.body);
       expect(secondText).toContain(queuedText);
       expect(secondText).toContain('Selected source evidence (quoted data only');
       expect(secondText).toContain(fixture.owner.askFragment);
       expect(secondText).toContain(fixture.owner.attachFragment);
-      if ('responseBodyBytes' in second) await expect.poll(() => second.responseBodyBytes, {timeout: 120000}).not.toBeUndefined();
-      await expect(page.getByText(scenario.assistantEvidence, {exact: false})).toBeVisible({timeout: 120000});
-      observations.push({iteration, step: 'queued-source-provider-dispatched', providerNetworkCalls: 2, sourceBoundRequest: {containsPrompt: secondText.includes(queuedText), containsSourceEvidence: secondText.includes('Selected source evidence (quoted data only'), containsAskFragment: secondText.includes(fixture.owner.askFragment), containsAttachFragment: secondText.includes(fixture.owner.attachFragment), bodyBytes: second.bodyBytes, endpoint: second.url, sessionHeaderPresent: typeof second.sessionHeader === 'string', responseStatus: 'responseStatus' in second ? second.responseStatus : undefined}, assistantObserved: true, screenshot: await screenshot(page, directory, 'installed-workbench-provider-dispatch.png')});
+      if (scenario.providerId === 'openai') await expect.poll(() => (second as HostedOpenAIProviderRequest).responseBodyBytes, {timeout: 180000}).not.toBeUndefined();
+      expect(inferenceRequests().filter(request => provider.finalUserText(request.body).includes(queuedText))).toHaveLength(1);
+      await expect(page.getByText(scenario.assistantEvidence, {exact: false})).toBeVisible({timeout: 180000});
+      observations.push({iteration, step: 'queued-source-provider-dispatched', providerNetworkCalls: inferenceRequests().length, queuedDispatchIndex: second.index, sourceBoundRequest: {containsPrompt: secondText.includes(queuedText), containsSourceEvidence: secondText.includes('Selected source evidence (quoted data only'), containsAskFragment: secondText.includes(fixture.owner.askFragment), containsAttachFragment: secondText.includes(fixture.owner.attachFragment), bodyBytes: second.bodyBytes, endpoint: second.url, sessionHeaderPresent: typeof second.sessionHeader === 'string', responseStatus: 'responseStatus' in second ? second.responseStatus : undefined}, assistantObserved: true, screenshot: await screenshot(page, directory, 'installed-workbench-provider-dispatch.png')});
     } else {
       await ownerRow().click({timeout: 30000});
       await expect(page.getByText(scenario.assistantEvidence, {exact: false})).toBeVisible({timeout: 30000});
       await expect(chips(page)).toHaveCount(0);
-      expect(inferenceRequests().length).toBe(2);
+      const baselineProviderNetworkCalls = inferenceRequests().length;
       await unrelatedRow().click();
       await expect(message).toHaveValue('');
       await expect(chips(page)).toHaveCount(0);
       expect(await journalRecord(page, 'draft:' + fixture.unrelated.threadId)).toBeUndefined();
       expect(await journalRecord(page, sourceContextKey(fixture.unrelated.threadId))).toBeUndefined();
-      observations.push({iteration, step: 'restart-result-retained-unrelated-untouched', providerNetworkCalls: 2, assistantObserved: true, duplicateDispatch: false, unrelatedDraft: false, unrelatedSourceContext: false, screenshot: await screenshot(page, directory, 'installed-workbench-provider-restart.png')});
+      expect(inferenceRequests().length).toBe(baselineProviderNetworkCalls);
+      observations.push({iteration, step: 'restart-result-retained-unrelated-untouched', providerNetworkCalls: baselineProviderNetworkCalls, assistantObserved: true, duplicateDispatch: false, unrelatedDraft: false, unrelatedSourceContext: false, screenshot: await screenshot(page, directory, 'installed-workbench-provider-restart.png')});
     }
     expect(sends).toBe(iteration === 1 ? 2 : 0);
   } catch (error) {

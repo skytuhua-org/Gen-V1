@@ -78,11 +78,13 @@ export async function runM15OpenAIHostedDispatchVerification(input: {setup: stri
     });
     if (!seed) throw Error('M15 hosted OpenAI seed was not created.');
     const inferenceRequests = provider.inferenceRequests();
+    const firstDispatches = inferenceRequests.filter(request => provider.finalUserText(request.body).includes(scenario.firstText));
+    const queuedDispatches = inferenceRequests.filter(request => provider.finalUserText(request.body).includes(scenario.queuedText));
     const storage = await observeInstalledWorkbenchStorage(seed, 2, inferenceRequests.length);
     const evidence = {
       version: 1,
       createdAt: new Date().toISOString(),
-      passed: result.receipt.passed === true && inferenceRequests.length === 2 && inferenceRequests.every(request => 'responseStatus' in request && request.responseStatus === 200),
+      passed: result.receipt.passed === true && firstDispatches.length === 1 && queuedDispatches.length === 1 && inferenceRequests.every(request => 'responseStatus' in request && request.responseStatus === 200),
       scope: 'M15 issue #1033 provider dispatch from the installed packaged product using real hosted OpenAI inference: queued AFTER_CURRENT source-aware input dispatches exactly once after the active run settles; request content is source-bound; result and custody survive restart; unrelated task remains untouched.',
       sourceSha: productSourceSha,
       harnessSourceSha,
@@ -95,11 +97,12 @@ export async function runM15OpenAIHostedDispatchVerification(input: {setup: stri
       interceptedProviderRequests: fixture.requests.length,
       providerRequests: fixture.requests.map(request => ({...request, body: parseBody(request.body)})),
       inferenceRequestIndexes: inferenceRequests.map(request => request.index),
+      initialUserDispatchIndexes: {first: firstDispatches.map(request => request.index), queued: queuedDispatches.map(request => request.index)},
       observations,
       storage,
       installedVerificationDirectory: result.directory,
       flags: {uiSourceWorkbenchV1ProductionDefault: false, activatedOnlyForDisposableInstalledProfile: true, reviewerApproval: false},
-      limitations: ['The product target remains https://api.openai.com and upstream inference is real hosted OpenAI, but TLS is terminated for measurement by a verification-owned local forwarder using a temporary hosts-file mapping and disposable local CA. This measures exact provider request bytes and real hosted responses; it is not an untouched direct network path.'],
+      limitations: ['The product target remains https://api.openai.com and upstream inference is real hosted OpenAI, but TLS is terminated for measurement by a verification-owned local forwarder using a temporary hosts-file mapping and disposable local CA. This measures exact provider request bytes and real hosted responses; it is not an untouched direct network path.', 'The forwarder holds only the first inference response stream so AFTER_CURRENT input can be queued while that run is genuinely active, and closes response streams after terminal OpenAI events to prevent idle keep-alive verification hangs. Forwarded request/response event content is not altered.'],
     };
     await writeFile(join(result.directory, 'm15-openai-hosted-dispatch-evidence.json'), JSON.stringify(evidence, null, 2));
     return {evidence, verification: result};
