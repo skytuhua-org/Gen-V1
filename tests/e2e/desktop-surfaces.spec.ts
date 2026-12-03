@@ -263,7 +263,7 @@ for(const resize of [{edge:'left',dx:-80,dy:0,cancel:false},{edge:'top',dx:0,dy:
   if(resize.cancel)await page.keyboard.press('Escape');
  }finally{await page.mouse.up();}
  await expect(chat).toHaveAttribute('data-tracking','false');const after=await measure();
- if(resize.cancel){expect(after.width).toBe(before.width);expect(after.height).toBe(before.height);expect(await page.evaluate(key=>localStorage.getItem(key),CHAT_LAYOUT_KEY)).toBe(saved);}
+ if(resize.cancel){await expect.poll(async()=>(await measure()).width).toBe(before.width);await expect.poll(async()=>(await measure()).height).toBe(before.height);expect(await page.evaluate(key=>localStorage.getItem(key),CHAT_LAYOUT_KEY)).toBe(saved);}
  else{expect(after.width).toBeGreaterThan(before.width+40);expect(JSON.parse((await page.evaluate(key=>localStorage.getItem(key),CHAT_LAYOUT_KEY))!).popup.width).toBeGreaterThan(before.width+40);}
  expect(await node!.evaluate(element=>element===document.querySelector('textarea[aria-label="Message"]'))).toBe(true);await expect(input).toHaveCount(1);await expect(input).toHaveValue('Keep this draft and selection');expect(await input.evaluate(element=>[(element as HTMLTextAreaElement).selectionStart,(element as HTMLTextAreaElement).selectionEnd])).toEqual([5,9]);
 });
