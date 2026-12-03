@@ -1,5 +1,5 @@
 import {test as base, expect} from '@playwright/test';
-import {randomUUID} from 'node:crypto';
+import {randomBytes, randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -7,7 +7,7 @@ import {buildServer} from '../apps/server/server.ts';
 import {launchHost, type RunningHost} from '../apps/server/host.ts';
 import {Service} from '../packages/core/service.ts';
 import {Store} from '../packages/storage/store.ts';
-import {testEffectAuthenticator} from './fixtures/effect-authenticator.ts';
+import {createEffectAuthenticator} from '../packages/core/host-effect-authenticator.ts';
 import {ProjectTrustLedger} from '../packages/core/project-trust.ts';
 import {SecretReferenceLedger} from '../packages/core/secret-references.ts';
 import {digestFileSha256} from '../packages/core/execution-policy.ts';
@@ -84,7 +84,7 @@ export class VerificationHostFixture {
       createService: (store, runtime, capabilities) => {
         this.store = store;
         return this.service = new Service(store, runtime, {verificationExecutor: capabilities?.verificationExecutor,
-          verificationQaRuntimeFactory: policy => this.qaRuntime(policy), toolEffectAuthenticator: testEffectAuthenticator()});
+          verificationQaRuntimeFactory: policy => this.qaRuntime(policy), toolEffectAuthenticator: createEffectAuthenticator(randomBytes(32), randomUUID())});
       },
       buildServer: async (service, options) => {
         const app = await buildServer(service, options);
@@ -170,7 +170,7 @@ export const test = base.extend<{verificationHost: VerificationHostFixture; veri
       try {
         await writeFile(info.outputPath('verification-host-observations.json'), JSON.stringify({fixture: VERIFICATION_FIXTURE_LABEL,
           scope: 'Production built App, HTTP session/CSRF, Service, SQLite, M02 approval, executor policy/seals and artifact viewer. Foreground, QA and executor outputs are injected contract observations. No native confinement, installed platform or provider proof.',
-          configured: host.configured, ports: [5561, 5562], requests: host.requests, launches: host.launches, qa: host.qa,
+          configured: host.configured, ports: [5600, 5601], requests: host.requests, launches: host.launches, qa: host.qa,
           deliveries: host.runtime?.deliveries, preparedFromComposer: host.runtime?.prepared, snapshot: host.store?.db.isOpen ? host.store.snapshot() : null}, null, 2));
       } finally {
         try {await host.close(); await rm(folder, {recursive: true, force: true, maxRetries: 5});}
