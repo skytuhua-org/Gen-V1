@@ -247,7 +247,8 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
         event.preventDefault(); shortcuts.current.toggleShortcuts(); return;
       }
       if (document.querySelector('dialog[open]')) return;
-      if (!event.ctrlKey && !event.metaKey && !event.altKey && editableTarget) return;
+      const stopEscape = preferences.keybindings.stop === 'Escape' && matchesShortcut(event, 'Escape');
+      if (!stopEscape && !event.ctrlKey && !event.metaKey && !event.altKey && editableTarget) return;
       if (matchesShortcut(event, preferences.keybindings.openSettings)) {event.preventDefault(); shortcuts.current.openSettings();}
       else if (matchesShortcut(event, preferences.keybindings.newThread)) {event.preventDefault(); shortcuts.current.action('new-thread');}
       else if (matchesShortcut(event, preferences.keybindings.search)) {event.preventDefault(); setOpen(true); setLayout(value => ({...value, sidebarCollapsed: false})); setSearchFocusRequest(value => value + 1);}

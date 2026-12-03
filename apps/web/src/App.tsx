@@ -1131,7 +1131,8 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
       event.preventDefault(); setSettingsOpen(false); return;
     }
     if (document.querySelector('dialog[open]')) return;
-    if (!event.ctrlKey && !event.metaKey && !event.altKey && editableTarget) return;
+    const stopEscape = preferences.keybindings.stop === 'Escape' && matchesShortcut(event, 'Escape');
+    if (!stopEscape && !event.ctrlKey && !event.metaKey && !event.altKey && editableTarget) return;
     if (matchesShortcut(event, preferences.keybindings.search)) { event.preventDefault(); setSidebarOpen(true); setLayout(value => ({ ...value, sidebarCollapsed: false })); setSearchFocusRequest(value => value + 1); }
     else if (matchesShortcut(event, preferences.keybindings.newThread)) { event.preventDefault(); if (!composerPending.current) void newThreadRef.current().catch(error => reportError(messageOf(error))); }
     else if (matchesShortcut(event, preferences.keybindings.toggleSidebar)) { event.preventDefault(); if (mobile) setSidebarOpen(value => !value); else setLayout(value => ({ ...value, sidebarCollapsed: !value.sidebarCollapsed })); }
