@@ -12,7 +12,7 @@ export interface Migration {
 }
 
 /** Highest schema version this binary understands. Bump when adding a Migration. */
-export const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 1;
 
 const KEEP_BACKUPS = 5;
 const BACKUP_NAME = /^harness-v\d+-pre-v\d+-\d{8}T\d{6}Z\.sqlite$/;
