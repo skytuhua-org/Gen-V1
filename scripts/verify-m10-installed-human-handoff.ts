@@ -84,7 +84,7 @@ async function runInstalledHumanScenario(page:Page,directory:string,iteration:nu
  await expect(answerCard).toBeVisible({timeout:30000});await expect(declineCard).toBeVisible({timeout:30000});
  if(iteration===1){
   await expect(answerCard).toContainText(ANSWER_REQUEST);await expect(answerCard).toContainText('revision 1');await expect(answerCard.locator('.background-state').first()).toHaveText('Waiting for you');
-  const answer=answerCard.getByLabel('Answer');await answer.fill('han');await answer.focus();
+  const answer=answerCard.getByRole('textbox',{name:'Answer',exact:true});await answer.fill('han');await answer.focus();
   await answer.evaluate(element=>element.dispatchEvent(new CompositionEvent('compositionstart',{data:'han',bubbles:true})));
   await page.keyboard.press('Enter');await page.waitForTimeout(500);
   if(posts.filter(type=>type==='background.human.respond').length!==0)throw Error('Composition-active Enter submitted a human response.');
