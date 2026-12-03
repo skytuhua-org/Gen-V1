@@ -150,14 +150,18 @@ test("svg previews as image and Source shows the xml text", async ({
 		toggle(page).getByRole("button", { name: "Source" }),
 	).toBeVisible();
 	await toggle(page).getByRole("button", { name: "Source" }).click();
-	await expect(preview(page).locator("pre")).toContainText(
+	const source = preview(page).getByRole("region", {
+		name: "Numbered file text",
+		exact: true,
+	});
+	await expect(source).toContainText(
 		'<svg xmlns="http://www.w3.org/2000/svg"',
 	);
 	await expect(
 		toggle(page).getByRole("button", { name: "Source" }),
 	).toHaveAttribute("aria-pressed", "true");
 	const barBox = await page.locator(".files-image-bar").boundingBox();
-	const sourceBox = await preview(page).locator("pre").boundingBox();
+	const sourceBox = await preview(page).locator(".files-text-preview").boundingBox();
 	expect(barBox).not.toBeNull();
 	expect(sourceBox).not.toBeNull();
 	expect(barBox!.height).toBeLessThan(60);
@@ -180,7 +184,11 @@ test("search text match on an svg presets source mode", async ({ page }) => {
 	const hit = page.locator(".project-search-hit").first();
 	await expect(hit).toBeVisible();
 	await hit.click();
-	await expect(preview(page).locator("pre")).toContainText("<svg");
+	const searchSource = preview(page).getByRole("region", {
+		name: "Numbered file text",
+		exact: true,
+	});
+	await expect(searchSource).toContainText("<svg");
 	await expect(
 		toggle(page).getByRole("button", { name: "Source" }),
 	).toHaveAttribute("aria-pressed", "true");
