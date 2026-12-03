@@ -3119,13 +3119,14 @@ export class Service {
     if (!thread || thread.mode === "plan" || ["stopped", "interrupted"].includes(thread.status) || this.store.get("archivedThread", threadId) || this.hasGate(threadId) || this.effects.admissionsDisabled()) return;
     for (const op of this.store.all<Operation>("operation", threadId).filter(o => o.approved && o.status === "prepared" && o.kind!==managedChildAllocationOperationKind)) this.background(this.dispatchOperation(op.id));
   }
-  private async readVerificationBasis(threadId: string): Promise<VerificationReadBasis | null> {
-    const signal = this.aborts.get(threadId)?.signal ?? new AbortController().signal;
+  private async readVerificationBasis(threadId: string, requestSignal?: AbortSignal): Promise<VerificationReadBasis | null> {
+    const signal = requestSignal ?? this.aborts.get(threadId)?.signal ?? new AbortController().signal;
     return this.verification.readBasis(threadId, signal, () => {if (this.closed || this.updateClosing) throw new HarnessError('HOST_CLOSING', 'Verification evidence is unavailable while the host closes.');});
   }
-  async verificationPanel(threadId: string): Promise<VerificationPanelModel> {
-    const basis = await this.readVerificationBasis(threadId);
-    return {...(await verificationPanelModel(this.store, threadId, basis)), workflow: this.verificationRepair.view(threadId, this.verificationQa.available())};
+  async verificationPanel(threadId: string, requestSignal?: AbortSignal): Promise<VerificationPanelModel> {
+    const basis = await this.readVerificationBasis(threadId, requestSignal), workflow = this.verificationRepair.view(threadId, this.verificationQa.available());
+    const managed = this.store.get('verificationManaged', threadId);
+    return {...(await verificationPanelModel(this.store, threadId, basis, requestSignal)), ...(managed || workflow ? {workflow} : {})};
   }
   async prepareVerification(threadId: string, input: unknown, ctx?: RunContext, command?: HostCommand, repair?: PreparedRepair): Promise<Operation> {
     const duplicate = command && this.store.receipt(command); if (duplicate) return duplicate.result as Operation;

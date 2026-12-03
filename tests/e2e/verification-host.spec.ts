@@ -180,6 +180,7 @@ test('ordinary approval records injected checks and advisory QA; primary convers
   await page.getByRole('button', {name: 'New thread', exact: true}).click();
   await page.getByRole('dialog', {name: 'Select project', exact: true}).getByRole('option', {name: 'Verification contract project', exact: true}).click();
   await expect(page.getByRole('dialog', {name: 'Select project', exact: true})).toHaveCount(0);
+  await expect.poll(() => host.store.snapshot().threads.some(value => value.title === 'New thread')).toBe(true);
   await expect(panel(page)).toHaveCount(0);
   await page.getByRole('textbox', {name: 'Message', exact: true}).fill('Alternate conversation without verification evidence.');
   await page.getByRole('button', {name: 'Send message', exact: true}).click();

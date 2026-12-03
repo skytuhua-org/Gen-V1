@@ -48,7 +48,6 @@ import {registerSessionBranchReadRoutes} from './session-branch-routes.ts';
 import {ToolEffectReadModels} from '../../packages/core/tool-effect-read-models.ts';
 import {readCompactionModelRequests} from '../../packages/core/compaction-model-requests.ts';
 import {registeredCapabilityFlags} from '../../packages/core/capability-flags.ts';
-import {verificationPanelModel} from '../../packages/core/verification-read-models.ts';
 import {VerificationArtifactStore} from '../../packages/core/verification-artifacts.ts';
 import {AgentProjection} from '../../packages/agent-projection/index.ts';
 import type {PersonalAgentInventory} from '../../packages/contracts/agent-inventory.ts';
@@ -247,7 +246,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     reply.raw.once('close', close);
     try {
       if (request.raw.aborted || reply.raw.destroyed) abort();
-      const verification = await verificationPanelModel(service.store, id, controller.signal);
+      const verification = await service.verificationPanel(id, controller.signal);
       controller.signal.throwIfAborted();
       assertThreadAvailable();
       return { seq: service.store.sequence, verification };

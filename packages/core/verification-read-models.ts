@@ -169,9 +169,10 @@ function findingRows(store: Store, threadId: string, rootPath: string | null): {
   return { rows, omitted: Math.max(0, all.length - FINDINGS_CAP) };
 }
 
-export async function verificationPanelModel(store: Store, threadId: string, basisOrSignal?: VerificationReadBasis | AbortSignal | null): Promise<VerificationPanelModel> {
-  const signal = basisOrSignal && typeof (basisOrSignal as AbortSignal).throwIfAborted === 'function' ? basisOrSignal as AbortSignal : undefined;
-  const basis = signal ? null : basisOrSignal as VerificationReadBasis | null | undefined;
+export async function verificationPanelModel(store: Store, threadId: string, basisOrSignal?: VerificationReadBasis | AbortSignal | null, requestSignal?: AbortSignal): Promise<VerificationPanelModel> {
+  const legacySignal = basisOrSignal && typeof (basisOrSignal as AbortSignal).throwIfAborted === 'function' ? basisOrSignal as AbortSignal : undefined;
+  const signal = requestSignal ?? legacySignal;
+  const basis = legacySignal ? null : basisOrSignal as VerificationReadBasis | null | undefined;
   signal?.throwIfAborted();
   let declaration = store.get<VerificationDeclarationV1>('verificationDeclaration', threadId);
   // Re-digest the declared inputs on each read. A lost root, changed input
