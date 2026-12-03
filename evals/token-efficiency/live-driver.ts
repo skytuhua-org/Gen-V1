@@ -1,9 +1,9 @@
 import { createServer } from 'node:net';
 import { createHash, scryptSync } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -37,7 +37,8 @@ type HostSide = {
   arm: Arm;
   dataDir: string;
   authPath: string;
-  host: RunningHost;
+  origin: string;
+  close: () => Promise<void>;
   client: HostClient;
   rows: Row[];
   threads: Map<string, string>;
@@ -135,28 +136,138 @@ async function writeEvaluationCredential(dataDir: string, key: string): Promise<
   return authPath;
 }
 
-async function startSide(arm: Arm, root: string, key: string, modelId: string, signal: AbortSignal): Promise<HostSide> {
+type SideProcessConfig = {
+  arm: Arm;
+  dataDir: string;
+  pluginDir: string;
+  modelId: string;
+};
+
+const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
+const driverPath = fileURLToPath(import.meta.url);
+
+async function startSideInProcess(config: SideProcessConfig, key: string): Promise<HostSide> {
   const hostStartRequestedAt = new Date().toISOString();
-  const dataDir = join(root, arm);
-  const authPath = await writeEvaluationCredential(dataDir, key);
+  const authPath = await writeEvaluationCredential(config.dataDir, key);
   let host: RunningHost | undefined;
   try {
     const [port, widgetPort] = await Promise.all([freePort(), freePort()]);
     host = await launchHost({
-      dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true,
-      pluginDir: join(root, arm + '-empty-plugins'),
-      capabilityFlags: { 'context.compilerV1': arm === 'candidate' },
+      dataDir: config.dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true,
+      pluginDir: config.pluginDir,
+      capabilityFlags: { 'context.compilerV1': config.arm === 'candidate' },
     });
-    const client = await HostClient.connect(host.origin, signal);
+    const client = await HostClient.connect(host.origin, new AbortController().signal);
     const models = await client.request<{ models: { id: string; thinkingLevels?: string[] }[]; error?: string }>('/api/models');
-    const model = models.models.find(row => row.id === modelId);
-    if (!model?.thinkingLevels?.includes('low')) throw new Error(`Authorized model is unavailable without low effort: ${models.error ?? modelId}`);
-    return { arm, dataDir, authPath, host, client, rows: [], threads: new Map(), hostStartRequestedAt, hostReadyAt: new Date().toISOString() };
+    const model = models.models.find(row => row.id === config.modelId);
+    if (!model?.thinkingLevels?.includes('low')) throw new Error(`Authorized model is unavailable without low effort: ${models.error ?? config.modelId}`);
+    const close = async () => {
+      await host!.close();
+      await rm(authPath, { force: true });
+    };
+    return { arm: config.arm, dataDir: config.dataDir, authPath, origin: host.origin, close, client, rows: [], threads: new Map(), hostStartRequestedAt, hostReadyAt: new Date().toISOString() };
   } catch (error) {
     if (host) await host.close().catch(() => undefined);
     await rm(authPath, { force: true }).catch(() => undefined);
     throw error;
   }
+}
+
+function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve(true);
+  return new Promise(resolve => {
+    const timer = setTimeout(() => {
+      child.off('exit', done);
+      resolve(false);
+    }, timeoutMs);
+    const done = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    child.once('exit', done);
+  });
+}
+
+async function closeSideProcess(child: ChildProcess): Promise<void> {
+  if (child.exitCode === null && child.signalCode === null) {
+    if (child.connected) {
+      try { child.send({ type: 'close' }); } catch { /* Parent cleanup still continues. */ }
+    }
+    if (!await waitForExit(child, 10_000)) {
+      child.kill();
+      await waitForExit(child, 5_000);
+    }
+  }
+}
+
+async function startSide(arm: Arm, root: string, modelId: string, signal: AbortSignal): Promise<HostSide> {
+  const hostStartRequestedAt = new Date().toISOString();
+  const dataDir = join(root, arm);
+  const authPath = join(dataDir, 'pi', 'auth.json');
+  const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId };
+  const child = spawn(process.execPath, ['--import', 'tsx', driverPath, '--internal-host-side', JSON.stringify(config)], {
+    cwd: repositoryRoot, env: process.env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
+  });
+  let stderr = '';
+  child.stderr?.on('data', chunk => { stderr = (stderr + String(chunk)).slice(-4000); });
+  child.stdout?.on('data', () => {});
+  try {
+    const ready = await new Promise<{ origin: string; hostReadyAt: string }>((resolveReady, rejectReady) => {
+      const timer = setTimeout(() => rejectReady(new Error('Timed out waiting for isolated eval host startup')), 60_000);
+      const fail = (error: unknown) => {
+        clearTimeout(timer);
+        rejectReady(error instanceof Error ? error : new Error(String(error)));
+      };
+      child.once('error', fail);
+      child.once('exit', (code, signalCode) => fail(new Error(`Isolated eval host exited before readiness (${code ?? signalCode}): ${stderr.slice(-1000)}`)));
+      child.on('message', message => {
+        const value = message as { type?: string; origin?: string; hostReadyAt?: string; message?: string };
+        if (value?.type === 'ready' && typeof value.origin === 'string' && typeof value.hostReadyAt === 'string') {
+          clearTimeout(timer);
+          resolveReady({ origin: value.origin, hostReadyAt: value.hostReadyAt });
+        } else if (value?.type === 'error') {
+          fail(new Error(value.message ?? 'Isolated eval host startup failed'));
+        }
+      });
+    });
+    child.removeAllListeners('exit');
+    const client = await HostClient.connect(ready.origin, signal);
+    const close = async () => {
+      await closeSideProcess(child);
+      await rm(authPath, { force: true });
+    };
+    return { arm, dataDir, authPath, origin: ready.origin, close, client, rows: [], threads: new Map(), hostStartRequestedAt, hostReadyAt: ready.hostReadyAt };
+  } catch (error) {
+    await closeSideProcess(child);
+    await rm(authPath, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function runInternalHostSide(serialized: string): Promise<void> {
+  const config = JSON.parse(serialized) as SideProcessConfig;
+  const key = process.env.OPENAI_API_KEY;
+  if (!key) throw new Error('OPENAI_API_KEY is required in the isolated host environment');
+  let side: HostSide;
+  try {
+    side = await startSideInProcess(config, key);
+  } catch (error) {
+    const message = error instanceof Error ? error.message.slice(0, 1000) : 'Isolated eval host startup failed';
+    if (process.send) await new Promise<void>(done => process.send!({ type: 'error', message }, () => done()));
+    process.exit(1);
+  }
+  if (!process.send) throw new Error('Isolated eval host requires an IPC channel');
+  process.send({ type: 'ready', origin: side.origin, hostReadyAt: side.hostReadyAt });
+  let closing = false;
+  const closeAndExit = () => {
+    if (closing) return;
+    closing = true;
+    void side.close().catch(() => undefined).finally(() => process.exit(0));
+  };
+  process.on('message', message => {
+    if ((message as { type?: string })?.type === 'close') closeAndExit();
+  });
+  process.on('disconnect', closeAndExit);
 }
 
 function terminalStatus(snapshot: Snapshot, threadId: string): string | null {
@@ -385,7 +496,7 @@ export async function runLiveSmoke(options: {
   await mkdir(root);
   const sides = new Map<Arm, HostSide>();
   try {
-    for (const arm of ['baseline', 'candidate'] as const) sides.set(arm, await startSide(arm, root, process.env.OPENAI_API_KEY, options.modelId, controller.signal));
+    for (const arm of ['baseline', 'candidate'] as const) sides.set(arm, await startSide(arm, root, options.modelId, controller.signal));
     const rows: Row[] = [];
     let spent = 0;
     let stopped: string | null = null;
@@ -416,12 +527,18 @@ export async function runLiveSmoke(options: {
     return { rows, stopped };
   } finally {
     controller.abort();
-    await Promise.allSettled([...sides.values()].map(side => side.host.close()));
+    await Promise.allSettled([...sides.values()].map(side => side.close()));
     await Promise.allSettled([...sides.values()].map(side => rm(side.authPath, { force: true })));
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+const internalHostSideIndex = process.argv.indexOf('--internal-host-side');
+if (internalHostSideIndex >= 0 && process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  void runInternalHostSide(process.argv[internalHostSideIndex + 1] ?? '').catch(error => {
+    console.error(error instanceof Error ? error.message : 'Isolated eval host failed');
+    process.exitCode = 1;
+  });
+} else if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const values = new Map<string, string>();
   for (let index = 2; index < process.argv.length; index += 2) values.set(process.argv[index]!, process.argv[index + 1] ?? '');
   const manifestPath = values.get('--manifest'), out = values.get('--out');
