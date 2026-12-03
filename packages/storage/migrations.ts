@@ -33,8 +33,8 @@ export function applyMigrations(db: DatabaseSync, dataDir: string, migrations: r
     seen.add(migration.version);
   }
   const pending = migrations.filter(migration => migration.version > from && migration.version <= targetVersion).sort((a, b) => a.version - b.version);
-  // Pending steps must be gap-free from `from + 1` through targetVersion.
-  if (pending.some((migration, index) => migration.version !== from + index + 1)) throw new HarnessError("MIGRATION_FAILED", "Migration registry is not contiguous");
+  // Pending steps must cover every version from `from + 1` through targetVersion.
+  if (pending.length !== Math.max(0, targetVersion - from) || pending.some((migration, index) => migration.version !== from + index + 1)) throw new HarnessError("MIGRATION_FAILED", "Migration registry is not contiguous");
   let backupPath: string | null = null;
   if (pending.length && fileBacked(db)) backupPath = backupDatabaseSync(db, dataDir, targetVersion);
   for (const migration of pending) {

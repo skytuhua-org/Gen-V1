@@ -104,13 +104,15 @@ describe("crash-safe migrations", () => {
       expect(() => restoreBackup(d, name)).toThrowError(expect.objectContaining({ code: "RESTORE_INVALID_BACKUP" }));
     });
 
-  it("rejects a non-contiguous registry before any write", () => {
+  it.each([
+    ["skipped interior version", [{ version: 2, name: "v2", up: () => {} }, { version: 4, name: "skipped v3", up: () => {} }]],
+    ["missing target version", [{ version: 2, name: "v2", up: () => {} }, { version: 3, name: "v3", up: () => {} }]],
+  ])("rejects a non-contiguous registry before any write: %s", (_name, migrations) => {
     const d = dir();
     const seeded = new Store(d);
     seeded.close();
-    const v4: Migration = { version: 4, name: "skipped v3", up: () => {} };
     const db = database(d);
-    expect(() => applyMigrations(db, d, [v2, v4], 4)).toThrowError(expect.objectContaining({ code: "MIGRATION_FAILED" }));
+    expect(() => applyMigrations(db, d, migrations, 4)).toThrowError(expect.objectContaining({ code: "MIGRATION_FAILED" }));
     expect(currentVersion(db)).toBe(1);
     expect(listBackups(d)).toEqual([]);
     db.close();
