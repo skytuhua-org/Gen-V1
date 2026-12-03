@@ -23,7 +23,7 @@ export async function createProtectedHermesService(store: Store, native: Runtime
   overrides: Partial<EffectServiceFactories> = {}): Promise<Service> {
   const make = { initializeKey: initializeEffectKey, openKey: openEffectKey, createService: createHermesService, ...overrides };
   const flags = createToolEffectFlags(options.toolEffectFlags), toolEffectFlags = flags.snapshot();
-  if (!flags.enabled('audit.effectsV1') && !flags.enabled('security.authorityV1')) return make.createService(store, native, { toolEffectFlags, captureModelAttemptUsage: options.captureModelAttemptUsage === true, approvedBackendId: options.approvedBackendId ?? null, backends: options.backends ?? [] });
+  if (!flags.enabled('audit.effectsV1') && !flags.enabled('security.authorityV1')) return make.createService(store, native, { toolEffectFlags, ...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),approvedBackendId: options.approvedBackendId ?? null, backends: options.backends ?? [] });
 
   let custody: EffectKeyCustody | undefined, authenticator: EffectAuthenticator | undefined, custodyClosing: Promise<void> | undefined;
   const closeCustody = () => custodyClosing ??= (async () => { await custody?.close(); })();
@@ -60,7 +60,7 @@ export async function createProtectedHermesService(store: Store, native: Runtime
   }
 
   let service: Service;
-  try { service = make.createService(store, native, { toolEffectFlags, captureModelAttemptUsage: options.captureModelAttemptUsage === true, approvedBackendId: options.approvedBackendId ?? null, backends: options.backends ?? [], ...(authenticator ? { toolEffectAuthenticator: authenticator } : {}) }); }
+  try { service = make.createService(store, native, { toolEffectFlags, ...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),approvedBackendId: options.approvedBackendId ?? null, backends: options.backends ?? [], ...(authenticator ? { toolEffectAuthenticator: authenticator } : {}) }); }
   catch (error) {
     try { await closeCustody(); } catch (cleanup) { throw new AggregateError([error, cleanup], 'Product Service setup and key cleanup failed.'); }
     throw error;
