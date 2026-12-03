@@ -309,3 +309,13 @@ it('fails closed for an unclassified replay value', async () => {
     { ...definition, replayClass: 'FUTURE' as typeof definition.replayClass }, true))
     .toEqual({ retry: false, reason: 'unclassified_replay' });
 });
+
+
+it('fails closed when a stored effect key does not match its durable identity', async () => {
+  const { store, ledger } = await fixture();
+  await ledger.invoke({ call: call('identity-corrupt'), ctx, thread: thread(), role: 'run' }, async () => 1);
+  const effect = store.get<Record<string, unknown>>('toolEffect', 'identity-corrupt')!;
+  store.internal('fixture.mismatched-effect', 'thread-1', () => store.put('toolEffect', 'identity-corrupt', 'thread-1', { ...effect, invocationId: 'different-invocation' }));
+  expect(() => recoverEffects(store)).toThrowError(expect.objectContaining({ code: 'EFFECT_STORE_INVALID' }));
+  expect(() => reconcileEffect(store, 'identity-corrupt')).toThrowError(expect.objectContaining({ code: 'EFFECT_STORE_INVALID' }));
+});
