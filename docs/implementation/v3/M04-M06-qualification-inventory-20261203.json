@@ -59,8 +59,8 @@
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
       "observedResult": "PARTIAL_CASE_COVERAGE",
       "platform": "Windows/Linux targeted unit/host evidence as recorded in the cited artifact; scripted adapter evidence is not native proof",
-      "explicitHold": "Current host/scripted-adapter evidence is present, but scripted adapter evidence is not native proof; the installed/native acceptance lane remains an explicit boundary rather than a PASS.",
-      "remainingOwner": "OPEN_NATIVE_INSTALLED_EVIDENCE_GAP",
+      "explicitHold": "Current host/scripted-adapter evidence is present, but scripted adapter evidence is not native proof; the installed/native acceptance lane is tracked explicitly in #3385 rather than converted into a PASS.",
+      "remainingOwner": "#3385",
       "productionCaller": "packages/core/service.ts request observation projection and packages/runtime-hermes adapter boundary",
       "fixture": "in-test Service/runtime observation fixture",
       "expectedOutcome": {
@@ -227,8 +227,8 @@
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
       "observedResult": "PARTIAL_MEASUREMENT_SCOPE",
       "platform": "Windows/Linux targeted unit/host evidence as recorded in the cited artifact; scripted adapter evidence is not native proof",
-      "explicitHold": "Current tests preserve unknown/null measurements, but incomplete provider/cache measurement provenance stays partial and must be reconciled with #1972; no cache or token measurement is manufactured.",
-      "remainingOwner": "#1972",
+      "explicitHold": "Current tests preserve unknown/null measurements, but incomplete provider/cache measurement provenance stays partial and is tracked explicitly in #3386; no cache or token measurement is manufactured.",
+      "remainingOwner": "#3386",
       "productionCaller": "packages/core/context-compiler.ts:calculateNextContextBudget",
       "fixture": "tests/fixtures/m04-context-v3.json budget fixture plus compaction measurement fixtures",
       "expectedOutcome": {
@@ -257,8 +257,8 @@
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
       "observedResult": "PARTIAL_CASE_COVERAGE",
       "platform": "Windows/Linux targeted evidence plus current real-host App browser evidence; installed/native/provider lanes remain separate where explicitly held",
-      "explicitHold": "Current App workbench evidence exists, but #1975 remains the active owner for project-context state consistency across scope changes; host tests alone are not treated as final current-App acceptance.",
-      "remainingOwner": "#1975",
+      "explicitHold": "Current App workbench evidence exists and #1975 implementation evidence is closed as merged, but exact preview-byte display evidence remains pending in unmerged PR #3383; host tests alone are not treated as final current-App acceptance.",
+      "remainingOwner": "PR_3383_PENDING_MERGE",
       "productionCaller": "apps/web/src/SourceWorkbench.tsx and packages/core/source-workbench.ts",
       "fixture": "actual App workbench fixture in tests/e2e/workbench-app.spec.ts and host source-workbench fixture",
       "expectedOutcome": {
@@ -283,8 +283,8 @@
       "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
       "observedResult": "PASS_WITH_EXPLICIT_HOLDS",
       "platform": "Windows/Linux targeted evidence plus current real-host App browser evidence; installed/native/provider lanes remain separate where explicitly held",
-      "explicitHold": "Actual field provenance and unknown/zero behavior are covered, while stale milestone/evidence claims remain coordinated with #1972; unavailable provider cache data is not invented.",
-      "remainingOwner": "#1972",
+      "explicitHold": "Actual field provenance and unknown/zero behavior are covered, while remaining provider/cache provenance is tracked explicitly in #3386; unavailable provider cache data is not invented.",
+      "remainingOwner": "#3386",
       "productionCaller": "apps/web/src/UsageDialog.tsx and packages/core compaction/model-request read models",
       "fixture": "usage-context real-host fixture with recorded request/compaction observations",
       "expectedOutcome": {
