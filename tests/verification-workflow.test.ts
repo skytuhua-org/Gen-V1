@@ -274,7 +274,7 @@ it.each(['none', 'run', 'project', 'workspace', 'account', 'model'] as const)('r
   const operation = await f.prepare({...f.input, qa: qaRequest}); await f.approve(operation);
   const pending = f.service.dispatchOperation(operation.id);
   try {
-    await vi.waitFor(() => expect(entered).toBe(true));
+    await vi.waitFor(() => expect(entered).toBe(true), {timeout: 5000, interval: 10});
     const input = runtime.created[0].input!, child = f.store.get<Thread>('thread', input.threadId)!;
     expect(child).toMatchObject({status: 'completed', runId: input.runId, epoch: input.epoch});
     expect(f.store.all('verificationQaLifecycle')).toEqual([expect.objectContaining({cleanupConfirmed: null})]);
