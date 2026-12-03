@@ -1,0 +1,3 @@
+pnpm exec vitest run tests/workspace-m08-routes.test.ts tests/file-checkpoints.test.ts tests/pr-check-retry.test.ts tests/pull-requests-body.test.ts --maxWorkers=1
+Result observed on Windows worktree at 2026-12-01T05:40:51Z: Test Files 3 passed (3); Tests 73 passed (73); exit 0; duration 15.80s. tests/workspace-m08-routes.test.ts additionally passed with selective tests at 2026-12-01T05:41:33Z: 2 files / 17 tests, exit 0.
+Covers user save points, truthful coverage metadata, exact host approval/commit routes, checkpoint path validation, source-bound PR observations and one-shot manual refresh.

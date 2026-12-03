@@ -1,0 +1,5 @@
+
+> gen-v1@0.6.5 typecheck /home/ubuntu/repos/Gen-V1
+> bun check --no-script
+
+✓ No type errors in 1,797 files [1003.67ms]

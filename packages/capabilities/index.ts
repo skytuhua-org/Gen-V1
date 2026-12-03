@@ -1,31 +1,40 @@
 import { z } from "zod";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256Hex } from "../core/hash.ts";
 import { readdir, stat, lstat, open, realpath } from "node:fs/promises";
 import { dirname, join, relative, basename } from "node:path";
 import { HarnessError, type DataRecord, type Operation } from "../contracts/index.ts";
 import { toolSchemas, descriptions, type ToolName, type PdfArgs } from "./schemas.ts";
 import { databaseJob, validateStatements } from "./database.ts";
 import { inspectPdf, renderPdf } from "./pdf.ts";
-import { gitExecutable, runProcess } from "./process.ts";
+import { gitExecutable, runProcess, type ForegroundProcessTimeoutDecision, type ForegroundProcessTimeoutOffer } from "./process.ts";
 import { readBoundFile, removeOwnedFile, replaceOwnedFile, withPathGuard } from "../core/file-access.ts";
 import { withGitMetadata, type ManagedGitFamily } from "./git-access.ts";
 import { validateCanonicalPng } from './signature-png.ts';
-import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding } from './repository-test-binding.ts';
+import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding, REPOSITORY_TEST_FOREGROUND_WAIT_MS } from './repository-test-binding.ts';
+import { CodeIntelligence } from '../core/code-intelligence.ts';
+import { renamePlanV1Schema } from '../contracts/code-intelligence.ts';
 export interface DomainContext {
   threadId: string;
   signal: AbortSignal;
   resolveResource(id: string, relativePath?: string, write?: boolean): Promise<string>;
+  denyFilePath?(grantRelativePath: string): boolean;
   withResource?<T>(id: string, relativePath: string | undefined, write: boolean, action: (path: string) => Promise<T>): Promise<T>;
+  /** Host-owned byte read. The logical source path is preserved separately from
+   * any platform descriptor used to obtain the bytes. */
+  readResource?(id: string, relativePath: string | undefined, maxBytes: number): Promise<{ path: string; bytes: Buffer }>;
   managedGitFamily?(cwd: string): ManagedGitFamily | undefined | Promise<ManagedGitFamily | undefined>;
   publishData(value: unknown, provenance: string): DataRecord;
   prepareOperation(kind: string, args: Record<string, unknown>, resourceIds: string[], preconditions: Record<string, string>, description: string): Operation;
   progress(message: string, counts?: Record<string, number>): void;
   assertRepositoryTestTrust?(operation: Operation, binding: import('./repository-test-binding.ts').RepositoryTestBinding): void;
+  foregroundProcessTimeout?(offer: ForegroundProcessTimeoutOffer): Promise<ForegroundProcessTimeoutDecision>;
   completedWrite?(evidence:{path:string;sha256:string;bytes:number}):void;
   preWrite?(evidence:{path:string;bytes:Uint8Array;sha256:string}):Promise<void>;
+  harnessDataDir?: string;
 }
 export const DOMAIN_TOOLS = Object.entries(toolSchemas).map(([name, schema]) => ({ name, description: descriptions[name as ToolName], parameters: z.toJSONSchema(schema) as Record<string, unknown> }));
-const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
+
 function active(ctx: DomainContext) { if (ctx.signal.aborted) throw new HarnessError("CANCELLED", "Operation cancelled"); }
 function parse<N extends ToolName>(name: N, args: unknown): z.infer<(typeof toolSchemas)[N]> {
   const result = toolSchemas[name].safeParse(args);
@@ -40,9 +49,15 @@ async function access<T>(ctx: DomainContext, id: string, path: string | undefine
   return withPathGuard([{ path: filename, leaf: !write }], ctx.signal, async () => { active(ctx); return action(filename); });
 }
 async function readResource(ctx: DomainContext, resourceId: string, path?: string, maxBytes = 8 * 1024 * 1024) {
+  if (ctx.readResource) {
+    active(ctx);
+    const source = await ctx.readResource(resourceId, path, maxBytes);
+    active(ctx);
+    return { filename: source.path, bytes: source.bytes, sha256: sha256Hex(source.bytes) };
+  }
   return access(ctx, resourceId, path, false, async filename => {
     const bytes = await readBoundFile(filename, maxBytes); active(ctx);
-    return { filename, bytes, sha256: sha256(bytes) };
+    return { filename, bytes, sha256: sha256Hex(bytes) };
   });
 }
 function pdfResources(args: PdfArgs): string[] {
@@ -65,7 +80,7 @@ function publish(ctx: DomainContext, value: unknown, source: string) {
   return ctx.publishData(JSON.parse(JSON.stringify(value, (_, v) => typeof v === "bigint" ? v.toString() : v instanceof Uint8Array ? { base64: Buffer.from(v).toString("base64") } : v)), source);
 }
 const gitPrefix = ["--no-pager", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "diff.external=", "-c", "core.pager=cat", "-c", "core.hooksPath=", "-c", "core.untrackedCache=false", "-c", "core.attributesFile=", "-c", "core.excludesFile=", "-c", "mailmap.file=", "-c", "mailmap.blob=", "-c", "log.showSignature=false", "-c", "protocol.allow=never"];
-async function git(ctx: DomainContext, resourceId: string, args: string[]) {
+async function gitExec(ctx: DomainContext, resourceId: string, args: string[]) {
   return access(ctx, resourceId, undefined, false, async cwd => {
   return withGitMetadata(cwd, ctx.signal, async (metadata, worktree,signal) => {
   const prefix = [...gitPrefix, `--git-dir=${metadata}`, `--work-tree=${worktree}`];
@@ -73,10 +88,48 @@ async function git(ctx: DomainContext, resourceId: string, args: string[]) {
   if (top.exitCode !== 0 || top.cancelled || top.timedOut) throw new HarnessError("GIT_ERROR", "Selected resource is not an available repository", top);
   const [grantedRoot, gitRoot] = await Promise.all([realpath(worktree), realpath(top.stdout.trim())]);
   if (relative(grantedRoot, gitRoot) !== "") throw new HarnessError("GRANT_REQUIRED", "Grant the repository root explicitly");
-  const result = await runProcess(gitExecutable(), [...prefix, ...args], worktree, signal, m => ctx.progress(m));
-  return publish(ctx, result, `resource:${resourceId}; git ${args[0]}; actual exit:${result.exitCode}`);
+  return runProcess(gitExecutable(), [...prefix, ...args], worktree, signal, m => ctx.progress(m));
   }, await ctx.managedGitFamily?.(cwd));
   });
+}
+async function git(ctx: DomainContext, resourceId: string, args: string[]) {
+  const result = await gitExec(ctx, resourceId, args);
+  return publish(ctx, result, `resource:${resourceId}; git ${args[0]}; actual exit:${result.exitCode}`);
+}
+function unquoteGitPath(raw: string): string {
+  if (!raw.startsWith('"')) return raw;
+  const bytes: number[] = [], backslash = String.fromCharCode(92);
+  let index = 1;
+  while (index < raw.length && raw[index] !== '"') {
+    const ch = raw[index++]!;
+    if (ch !== backslash) { bytes.push(...Buffer.from(ch, "utf8")); continue; }
+    const escaped = raw[index++];
+    if (escaped === undefined) break;
+    const simple: Record<string, string> = { a: String.fromCharCode(7), b: String.fromCharCode(8), f: String.fromCharCode(12), n: String.fromCharCode(10), r: String.fromCharCode(13), t: String.fromCharCode(9), v: String.fromCharCode(11) };
+    if (escaped === backslash || escaped === '"') bytes.push(...Buffer.from(escaped, "utf8"));
+    else if (simple[escaped] !== undefined) bytes.push(...Buffer.from(simple[escaped], "utf8"));
+    else if (/[0-7]/.test(escaped)) {
+      const octal = escaped + raw.slice(index, index + 2);
+      if (/^[0-7]{3}$/.test(octal)) { bytes.push(parseInt(octal, 8)); index += 2; }
+    }
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+function diffPath(line: string): string | null {
+  const raw = unquoteGitPath(line.slice(4).split(String.fromCharCode(9))[0]!);
+  if (raw === "/dev/null") return null;
+  const prefix = raw.startsWith("a/") ? "a/" : raw.startsWith("b/") ? "b/" : null;
+  return prefix ? raw.slice(2) : null;
+}
+function assertDiffPatchAllowed(ctx: DomainContext, patch: string): void {
+  let inHunk = false;
+  for (const line of patch.split(String.fromCharCode(10))) {
+    if (line.startsWith("diff --git ")) inHunk = false;
+    else if (line.startsWith("@@ ")) { inHunk = true; continue; }
+    if (inHunk || (!line.startsWith("--- ") && !line.startsWith("+++ "))) continue;
+    const path = diffPath(line);
+    if (path && ctx.denyFilePath?.(path)) throw new HarnessError("CAPABILITY_DENIED", "The repository diff includes a file denied by agent file policy");
+  }
 }
 export async function handleDomainTool(name: string, rawArgs: unknown, ctx: DomainContext): Promise<unknown> {
   active(ctx);
@@ -91,6 +144,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
           if ([".git", "node_modules"].includes(entry.name) || entry.isSymbolicLink()) continue;
           if (++visited > 10_000 || entries.length >= (a.limit ?? 500)) { truncated = true; return; }
           const child = path ? `${path}/${entry.name}` : entry.name;
+          if (ctx.denyFilePath?.(child)) continue;
           if (entry.isDirectory()) await walk(child);
           else if (entry.isFile()) { const bytes = await access(ctx, a.resourceId, child, false, async resolved => (await stat(resolved)).size); entries.push({ path: child, bytes }); }
           if (truncated) return;
@@ -111,7 +165,14 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       return publish(ctx, { title: a.title, value: a.value, sources }, `Derived synthesis; ${sources.map(s => provenance(s.resourceId, s.path, s.sha256)).join("; ")}`);
     }
     case "repository_status": { const a = parse("repository_status", rawArgs); return git(ctx, a.resourceId, ["status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=all"]); }
-    case "repository_diff": { const a = parse("repository_diff", rawArgs); if (a.path) await ctx.resolveResource(a.resourceId, a.path, false); return git(ctx, a.resourceId, ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", ...(a.staged ? ["--cached"] : []), "--", ...(a.path ? [a.path] : [])]); }
+    case "repository_diff": {
+      const a = parse("repository_diff", rawArgs), base = ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", ...(a.staged ? ["--cached"] : [])];
+      const selectors = ["--", ...(a.path ? [a.path] : [])];
+      if (a.path) await ctx.resolveResource(a.resourceId, a.path, false);
+      const result = await gitExec(ctx, a.resourceId, [...base, ...selectors]);
+      if (ctx.denyFilePath && result.exitCode === 0 && !result.cancelled && !result.timedOut) assertDiffPatchAllowed(ctx, result.stdout);
+      return publish(ctx, result, `resource:${a.resourceId}; git diff; actual exit:${result.exitCode}`);
+    }
     case "repository_log": { const a = parse("repository_log", rawArgs); return git(ctx, a.resourceId, ["log", `-n${a.limit ?? 10}`, "--format=%H%x09%aI%x09%s", "--no-decorate"]); }
     case "file_replace_prepare": {
       const a = parse("file_replace_prepare", rawArgs), source = await readResource(ctx, a.resourceId, a.path); utf8(source.bytes);
@@ -125,7 +186,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
         const testPath = await ctx.resolveResource(a.resourceId, a.testFile, false);
         return withRepositoryTestBinding(cwd, testPath, a.testFile, ctx.signal, async binding =>
           ctx.prepareOperation("repository.test", { ...a, recipe: "node-test", executionBinding: binding }, [a.resourceId],
-            { testSha256: binding.test.sha256 }, `Run exactly ${binding.executable.path} --test -- ${a.testFile} in ${binding.cwd.path}; this executes granted project code with local user privileges`));
+            { testSha256: binding.test.sha256 }, `Run exactly ${binding.executable.path} --test -- ${a.testFile} in ${binding.cwd.path}; this executes granted project code with local user privileges. Foreground waiting ends after ${binding.runtime.foregroundWaitMs / 1000} seconds; total runtime is hard-limited to ${binding.runtime.hardRuntimeMs / 1000} seconds from process start, including any approved background continuation`));
       });
     }
     case "database_inspect": {
@@ -146,7 +207,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       const a = parse("pdf_prepare", rawArgs), source = await readResource(ctx, a.resourceId, a.path, 32 * 1024 * 1024);
       const marks = await signatureImages(ctx, a);
       const rendered = await renderPdf(source.bytes, a, marks.images, ctx.signal); // Validate before offering approval; no writes.
-      return ctx.prepareOperation("pdf.export", a, pdfResources(a), { sha256: source.sha256, ...marks.hashes, output: "absent", outputSha256: sha256(rendered) }, `Fill PDF and place ${(a.signatures ?? []).length} visual signature marks in new local export ${a.outputPath}; no certificate or delivery`);
+      return ctx.prepareOperation("pdf.export", a, pdfResources(a), { sha256: source.sha256, ...marks.hashes, output: "absent", outputSha256: sha256Hex(rendered) }, `Fill PDF and place ${(a.signatures ?? []).length} visual signature marks in new local export ${a.outputPath}; no certificate or delivery`);
     }
   }
 }
@@ -174,9 +235,9 @@ export async function executeDomainOperation(operation: Operation, ctx: DomainCo
         const preimage = await readResource(ctx, a.resourceId, a.path);
         if (preimage.sha256 !== operation.preconditions.sha256) throw new HarnessError("PRECONDITION_FAILED", "File changed immediately before replacement");
         await ctx.preWrite?.({path:source.filename,bytes:preimage.bytes,sha256:preimage.sha256});
-        await replaceOwnedFile(temp, filename, identity, sha256(a.content), ctx.signal, operation.preconditions.sha256); moved = true;
+        await replaceOwnedFile(temp, filename, identity, sha256Hex(a.content), ctx.signal, operation.preconditions.sha256); moved = true;
       } finally { await file.close().catch(() => {}); if (!moved) await removeOwnedFile(temp, identity, new AbortController().signal).catch(() => {}); }
-      const result = { resourceId: a.resourceId, path: a.path ?? null, sha256: sha256(a.content), bytes: Buffer.byteLength(a.content) };
+      const result = { resourceId: a.resourceId, path: a.path ?? null, sha256: sha256Hex(a.content), bytes: Buffer.byteLength(a.content) };
       ctx.completedWrite?.({path:filename,sha256:result.sha256,bytes:result.bytes});
       publish(ctx, result, `operation:${operation.id}; ${provenance(a.resourceId, a.path, result.sha256)}`); ctx.progress("File replacement complete", { completed: 1, total: 1 }); return result;
       });
@@ -189,7 +250,7 @@ export async function executeDomainOperation(operation: Operation, ctx: DomainCo
         return withRepositoryTestBinding(cwd, testPath, a.testFile, ctx.signal, async (binding, signal) => {
           requireRepositoryTestBinding(a.executionBinding, binding, operation.preconditions.testSha256);
           ctx.assertRepositoryTestTrust?.(operation, binding);
-          const result = await runProcess(binding.executable.path, binding.argv, binding.cwd.path, signal, m => ctx.progress(m));
+          const result = await runProcess(binding.executable.path, binding.argv, binding.cwd.path, signal, m => ctx.progress(m), REPOSITORY_TEST_FOREGROUND_WAIT_MS, {}, 256 * 1024, undefined, ctx.foregroundProcessTimeout);
           publish(ctx, result, `operation:${operation.id}; resource:${a.resourceId}; node --test -- ${a.testFile}; test sha256:${binding.test.sha256}`); return result;
         });
       });
@@ -210,12 +271,37 @@ export async function executeDomainOperation(operation: Operation, ctx: DomainCo
       const marks = await signatureImages(ctx, a, operation.preconditions);
       return access(ctx, a.exportResourceId, a.outputPath, true, async output => {
       const bytes = await renderPdf(source.bytes, a, marks.images, ctx.signal); active(ctx);
-      if (sha256(bytes) !== operation.preconditions.outputSha256) throw new HarnessError("PRECONDITION_FAILED", "Rendered PDF differs from prepared export hash");
+      if (sha256Hex(bytes) !== operation.preconditions.outputSha256) throw new HarnessError("PRECONDITION_FAILED", "Rendered PDF differs from prepared export hash");
       const file = await open(output, "wx");
       try { await file.writeFile(bytes); await file.sync(); } finally { await file.close(); }
-      const result = { resourceId: a.exportResourceId, path: a.outputPath, sha256: sha256(bytes), bytes: bytes.length, fieldsFilled: Object.keys(a.fields ?? {}).length, signaturesPlaced: a.signatures?.length ?? 0 };
+      const result = { resourceId: a.exportResourceId, path: a.outputPath, sha256: sha256Hex(bytes), bytes: bytes.length, fieldsFilled: Object.keys(a.fields ?? {}).length, signaturesPlaced: a.signatures?.length ?? 0 };
       publish(ctx, result, `operation:${operation.id}; source ${provenance(a.resourceId, a.path, source.sha256)}; exported ${provenance(a.exportResourceId, a.outputPath, result.sha256)}`); ctx.progress("PDF exported locally", { completed: 1, total: 1 }); return result;
       });
+    }
+    case "code-intelligence.rename.apply": {
+      const args = z.strictObject({
+        plan: renamePlanV1Schema,
+        workspaceIdentity: z.string().min(1).max(512),
+        exactApprovalId: z.string().min(1).max(256),
+        grantedRoots: z.array(z.string().min(1).max(4096)).min(1).max(32),
+      }).parse(operation.args);
+      if (args.plan.exactApprovalId !== args.exactApprovalId || args.plan.workspaceIdentity !== args.workspaceIdentity)
+        throw new HarnessError("PRECONDITION_FAILED", "The approved rename plan does not match its exact approval binding");
+      if (!ctx.harnessDataDir) throw new HarnessError("CAPABILITY_UNAVAILABLE", "Rename recovery storage is unavailable");
+      // The normal operation admission is the authorization. `exactApprovalId`
+      // is the immutable approval-binding token embedded in both the reviewed
+      // plan and these approved operation arguments; it is not caller-supplied
+      // at execution time.
+      const intelligence = new CodeIntelligence(() => { throw new HarnessError("UNSUPPORTED", "Rename apply does not launch a language server"); });
+      try {
+        const result = await intelligence.applyRename({
+          plan: args.plan, approvalId: args.exactApprovalId, journalRoot: ctx.harnessDataDir,
+          grantedRoots: args.grantedRoots, signal: ctx.signal,
+        });
+        if (result.state === 'PARTIAL_RECOVERY_REQUIRED')
+          throw new HarnessError('OPERATION_FAILED', 'The rename stopped with per-file recovery required; inspect the retained journal before retrying.', result);
+        return result;
+      } finally { await intelligence.dispose(); }
     }
     default: throw new HarnessError("UNKNOWN_OPERATION", `Unknown domain operation ${operation.kind}`);
   }
@@ -230,7 +316,7 @@ export async function reconcileDomainOperation(operation: Operation, ctx: Domain
     case "file.replace": {
       const a = parse("file_replace_prepare", operation.args); operationResources(operation, [a.resourceId]);
       const current = await readResource(ctx, a.resourceId, a.path);
-      if (current.sha256 === sha256(a.content)) return { status: "succeeded", basis: "postcondition", result: { sha256: current.sha256, bytes: current.bytes.length }, message: "Current file matches the prepared replacement. This establishes the current postcondition, not which actor wrote it." };
+      if (current.sha256 === sha256Hex(a.content)) return { status: "succeeded", basis: "postcondition", result: { sha256: current.sha256, bytes: current.bytes.length }, message: "Current file matches the prepared replacement. This establishes the current postcondition, not which actor wrote it." };
       return unknown(current.sha256 === operation.preconditions.sha256 ? "File matches its before hash; execution history remains unknown. No automatic retry." : "File matches neither before nor after hash; preserve concurrent edits. No automatic retry.", { sha256: current.sha256 });
     }
     case "pdf.export": {
@@ -259,7 +345,7 @@ export async function reconcileDomainOperation(operation: Operation, ctx: Domain
     default: return unknown(`No read-only reconciliation is defined for ${operation.kind}`);
   } } catch (error) {
     const code = error instanceof HarnessError ? error.code : (error as NodeJS.ErrnoException).code;
-    if (["ENOENT", "INVALID_RESOURCE", "DATABASE_ERROR", "DATABASE_TIMEOUT"].includes(code ?? "")) return unknown(`Resource observation is unavailable: ${error instanceof Error ? error.message : String(error)}. Outcome remains unknown; no automatic retry.`);
+    if (["ENOENT", "INVALID_RESOURCE", "CAPABILITY_DENIED", "DATABASE_ERROR", "DATABASE_TIMEOUT"].includes(code ?? "")) return unknown(`Resource observation is unavailable: ${error instanceof Error ? error.message : String(error)}. Outcome remains unknown; no automatic retry.`);
     throw error;
   }
 }

@@ -32,9 +32,9 @@ describe('editable-target guard (#1704 T01)', () => {
     await page.addScriptTag({content: script});
   });
   afterAll(async () => { await browser?.close(); }, 45000);
-  const blocked = (selector: string, event: object) => page.evaluate(([sel, ev]) => {
+  const blocked = (selector: string, event: {key?: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey?: boolean}) => page.evaluate(([sel, ev]) => {
     const target = document.querySelector(sel);
-    return window.guard.editableShortcutTarget(target) && !(ev.ctrlKey || ev.metaKey || ev.altKey);
+    return (window as unknown as {guard: {editableShortcutTarget(target: EventTarget | null): boolean}}).guard.editableShortcutTarget(target) && !(ev.ctrlKey || ev.metaKey || ev.altKey);
   }, [selector, event] as const);
   const bare = {key: 'k', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false};
 
@@ -47,7 +47,7 @@ describe('editable-target guard (#1704 T01)', () => {
   it('a modifier chord still matches inside a textarea', async () => {
     const ctrl = {...bare, ctrlKey: true};
     expect(await blocked('#t', ctrl)).toBe(false);
-    expect(await page.evaluate(() => window.guard.matchesShortcut({key: 'K', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false}, 'Ctrl+K'))).toBe(true);
+    expect(await page.evaluate(() => (window as unknown as {guard: {matchesShortcut(event: {key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean}, chord: string): boolean}}).guard.matchesShortcut({key: 'K', ctrlKey: true, metaKey: false, shiftKey: false, altKey: false}, 'Ctrl+K'))).toBe(true);
   });
   it('shift alone still counts as a bare key inside editable targets', async () => {
     expect(await blocked('#t', {...bare, shiftKey: true, key: 'K'})).toBe(true);

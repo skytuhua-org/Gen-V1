@@ -1,0 +1,25 @@
+##[group]Run python -I -S -B tests/hermes_atomic_controls.py -v
+2026-11-30T18:22:29.2838722Z [36;1mpython -I -S -B tests/hermes_atomic_controls.py -v[0m
+2026-11-30T18:22:29.2878983Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-11-30T18:22:29.2879355Z env:
+2026-11-30T18:22:29.2879540Z   GIT_CONFIG_COUNT: 1
+2026-11-30T18:22:29.2879772Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-11-30T18:22:29.2880026Z   GIT_CONFIG_VALUE_0: true
+2026-11-30T18:22:29.2880332Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-11-30T18:22:29.2880751Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:22:29.2881209Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-11-30T18:22:29.2881671Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:22:29.2882094Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:22:29.2882540Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:22:29.2882989Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-11-30T18:22:29.2883374Z ##[endgroup]
+2026-11-30T18:22:32.8209255Z test_failed_atomic_writer_leaves_all_controls_unchanged (__main__.AtomicControls.test_failed_atomic_writer_leaves_all_controls_unchanged) ... ok
+2026-11-30T18:22:32.8798691Z test_later_writer_failure_cannot_leave_half_a_protection_state (__main__.AtomicControls.test_later_writer_failure_cannot_leave_half_a_protection_state) ... ok
+2026-11-30T18:22:32.9579212Z test_legacy_metrics_are_preserved_once_without_resetting_later_source_use (__main__.AtomicControls.test_legacy_metrics_are_preserved_once_without_resetting_later_source_use) ... ok
+2026-11-30T18:22:33.0364300Z test_matching_existing_source_keeps_its_newer_activity (__main__.AtomicControls.test_matching_existing_source_keeps_its_newer_activity) ... ok
+2026-11-30T18:22:33.0403436Z 
+2026-11-30T18:22:33.0403978Z ----------------------------------------------------------------------
+2026-11-30T18:22:33.0404586Z Ran 4 tests in 3.279s
+2026-11-30T18:22:33.0404750Z 
+2026-11-30T18:22:33.0404852Z OK
+2026-11-30T18:22:33.3412256Z 

@@ -259,3 +259,16 @@ it('rejects unrestricted profiles, foreign roots, arbitrary executable ids and b
   f.profile.writeRoots = []; f.profile.profileId = 'TRUSTED_HOST';
   await expect(f.authority.describe({ ...f.input, profileId: 'TRUSTED_HOST' })).rejects.toThrow(/confined/);
 });
+
+it('refuses secret references for a backend that delivers no secret material before any resolution', async () => {
+  const f = await fixture();
+  f.backend.secretDelivery = 'none';
+  f.profile.secretRefs = ['api-token'];
+  const resolve = vi.spyOn(f.config.secrets, 'resolve'), approve = vi.spyOn(f.config.secrets, 'approve');
+  const authority = createVerificationBindingAuthority({ ...f.config, flags: { ...f.config.flags, HARNESS_FLAG_SECURITY_SECRET_REFS_V1: '1' } });
+  await expect(authority.describe(f.input)).rejects.toMatchObject({ code: 'SECRET_REFS_UNSUPPORTED' });
+  expect(approve).not.toHaveBeenCalled();
+  expect(resolve).not.toHaveBeenCalled();
+  expect(f.backend.launchObserved).not.toHaveBeenCalled();
+  expect(f.backend.launch).not.toHaveBeenCalled();
+});

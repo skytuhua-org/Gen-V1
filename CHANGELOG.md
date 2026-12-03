@@ -33,6 +33,7 @@ Expect Windows SmartScreen to show a
 
 ### Workspace and UI
 
+- Refresh repository and application branding with the purple Halftone logo, desktop icons and usage guidance.
 - Add a durable split workspace with existing-thread dragging, retained editors,
   in-app floating conversations, parked-view recovery, undo/redo and named layouts;
   preserve legacy canvases and exact saved-layout ownership.
@@ -44,6 +45,9 @@ Expect Windows SmartScreen to show a
   states, motion, keyboard navigation, touch controls and polite live regions.
 - Retire the built-in Code Review, Research, Custom and Visuals presets without
   discarding saved canvas records; keep optional visual tools separate.
+- Make Ask/Attach/Open source selections creatable from the keyboard, without a
+  pointer. (#949)
+- Meet 3:1 non-text contrast for control boundaries in both themes. (#972)
 
 ### Conversations and agents
 
@@ -81,6 +85,11 @@ Expect Windows SmartScreen to show a
   inspectable provenance and protected MCP output.
 - Add a separately gated isolated-extension worker lane with leased lifecycle and
   declared-tool registration; activation requires a proven confined backend.
+- Verify saved GitHub Copilot sign-ins with a bounded Copilot token exchange;
+  the issued token is validated and discarded, never stored.
+- Verify saved Kimi Code keys with a bounded authenticated account check;
+  refused keys show **Not accepted**. Other saved credentials stay
+  **Saved, not verified**.
 
 ### Git, worktrees and developer tools
 
@@ -150,19 +159,17 @@ Expect Windows SmartScreen to show a
   valid issues in the same batch. (#920)
 - Bound optional composer prediction context by its serialized size, including
   escaped characters, so JSON-heavy chats stay within the limit. (#933)
+- Retain a known-bad integration denial when an advisory refresh fails, instead
+  of losing the prior denial during a failed refresh. (#936)
 
 ### Pending 0.6.5 freeze gates (not yet merged)
 
 These items are in 0.6.5 scope but not merged and ship only if they pass freeze gates.
 
-- Keyboard-created source selections so Ask/Attach/Open do not require a pointer
-  (#788), control boundaries meeting 3:1 non-text contrast in both themes (#789),
-  and layout-resilience verification at UI zoom and OS text scaling (#589).
+- Layout-resilience verification at UI zoom and OS text scaling (#589).
 - UI acceptance repairs (#896): preserve main selection when detaching a non-main
   conversation, improve dock previews and keyboard float resizing, and refine
   compact composer, plan and workspace-surface behavior.
-- Retain a known-bad integration denial when advisory refresh fails (#936),
-  rather than losing the prior denial during a failed refresh.
 - Independent installed-Windows memory retention and opt-in qualification (#782):
   draft CI-only work, not completed acceptance or a user-facing feature.
 
@@ -217,6 +224,6 @@ See [the prerelease notes](https://github.com/skytuhua-org/Gen-V1/releases/tag/v
 - Enable generated-app **Preview** discovery and execution after actual-host checkpoint, recovery, startup-failure and responsiveness checks.
 - Preserve the original Hermes conversation/skill-learning implementation and pinned source custody.
 
-Verification included 1,040 passing application checks, 14 packaged native checks and genuine packaged OpenAI/Hermes task/restart acceptance. Other provider sign-ins, installer upgrade acceptance and physical multi-monitor checks remain open. See [the acceptance report](docs/2026-11-01-product-completion.md).
+Verification included 1,040 passing application checks, 14 packaged native checks and genuine packaged OpenAI/Hermes task/restart acceptance. Other provider sign-ins, installer upgrade acceptance and physical multi-monitor checks remain open. See [the acceptance report](docs/archive/2026-11-01-product-completion.md).
 
 Earlier development milestones retain their original evidence in the historical documentation. They should not be treated as validation of later changes.
