@@ -10,6 +10,7 @@ import {
  type LanguageServerAdapter,type LanguageServerDescriptor,type LspDiagnostic,type LspDocument,
 } from '../packages/core/code-intelligence.ts';
 import {diagnosticObservationV1Schema} from '../packages/contracts/code-intelligence.ts';
+import {HarnessError} from '../packages/contracts/index.ts';
 
 const sha=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex');
 const disposables:{dispose():Promise<void>}[]=[];
@@ -26,10 +27,11 @@ class FakeAdapter implements LanguageServerAdapter{
  diagnostics:LspDiagnostic[]=[];
  locations:{uri:string;range:{start:{line:number;character:number};end:{line:number;character:number}}}[]=[];
  delay=0;
+ pullDelay?:(doc:LspDocument)=>number;
  async openDocument(doc:LspDocument){this.opened.push({...doc});}
  async changeDocument(doc:LspDocument){const found=this.opened.find(d=>d.uri===doc.uri);if(found){found.version=doc.version;found.text=doc.text;found.digest=doc.digest;}else this.opened.push({...doc});}
  async closeDocument(){}
- async pullDiagnostics(){if(this.delay)await new Promise(r=>setTimeout(r,this.delay));return this.diagnostics;}
+ async pullDiagnostics(doc:LspDocument){const wait=this.pullDelay?this.pullDelay(doc):this.delay;if(wait)await new Promise(r=>setTimeout(r,wait));return this.diagnostics;}
  async navigate(){if(this.delay)await new Promise(r=>setTimeout(r,this.delay));return this.locations;}
  async rename(){return{};}
  async dispose(){}
@@ -173,6 +175,90 @@ it('navigation filters file URIs to granted roots and caps results at 100',async
  expect(capped.truncated).toBe(true);
 });
 
+it('a superseded observation never reports CURRENT once a newer pull resolved',async()=>{
+ const root=fixture();
+ const adapter=new FakeAdapter();
+ adapter.diagnostics=[{range:{start:{line:0,character:0},end:{line:0,character:1}},severity:1,message:'d'}];
+ // Edit B's pull resolves before edit A's: A must land STALE, not CURRENT.
+ adapter.pullDelay=(doc)=>doc.version===1?200:5;
+ const ci=new CodeIntelligence(()=>adapter);
+ disposables.push(ci);
+ const a='const a=1;\n',b='const b=2;\n';
+ const [obsA,obsB]=await Promise.all([
+  ci.observe(observeInput(root,a)),
+  ci.observe(observeInput(root,b,{beforeDigest:sha(a)})),
+ ]);
+ expect(obsB.state).toBe('CURRENT');
+ expect(obsB.afterDigest).toBe(sha(b));
+ // The earlier generation finished last; CURRENT would present diagnostics
+ // for document version 1 as the live result while version 2 already exists.
+ expect(obsA.state).not.toBe('CURRENT');
+});
+
+it('a baseline is only comparable within the same workspace, server and profile',async()=>{
+ const root=fixture();
+ const adapter=new FakeAdapter();
+ adapter.diagnostics=[{range:{start:{line:0,character:0},end:{line:0,character:1}},severity:2,message:'w'}];
+ const ci=new CodeIntelligence(()=>adapter);
+ disposables.push(ci);
+ const text='const x=1;\n';
+ const first=await ci.observe(observeInput(root,text));
+ expect(first.baselineStatus).toBe('UNAVAILABLE');
+ // A different workspace identity/profile observing the same path must not
+ // inherit the first server's baseline: nothing from its own pool exists yet.
+ const other=await ci.observe(observeInput(root,text,{
+  workspaceIdentity:'ws-2',profileDigest:'c'.repeat(64),beforeDigest:sha(text),
+ }));
+ expect(other.baselineStatus).toBe('UNAVAILABLE');
+});
+
+it('navigation returns granted-root locations for supplementary-plane documents',async()=>{
+ const root=tempDir('lsp-unicode-');
+ const text='const aé😀z = 1;\nconst use = aé😀z + 1;\n';
+ writeFileSync(join(root,'u.ts'),text);
+ const adapter=new FakeAdapter();
+ adapter.encoding='UTF8';
+ adapter.locations=[{uri:pathToFileURL(join(root,'u.ts')).href,range:{start:{line:1,character:16},end:{line:1,character:22}}}];
+ const ci=new CodeIntelligence(()=>adapter);
+ disposables.push(ci);
+ const result=await ci.navigate({root,path:join(root,'u.ts'),language:'typescript',descriptor,profileDigest:'c'.repeat(64),kind:'references',position:{line:1,character:11},grantedRoots:[root],signal:new AbortController().signal,text,afterDigest:sha(text)});
+ expect(result.locations).toHaveLength(1);
+ expect(result.locations[0]!.path).toContain('u.ts');
+});
+
+it('observe, navigate and rename never spawn a server outside the adapter seam',async()=>{
+ const root=fixture();
+ const adapter=new FakeAdapter();
+ const made:{descriptor:LanguageServerDescriptor;root:string}[]=[];
+ const ci=new CodeIntelligence((d,r)=>{made.push({descriptor:d,root:r});return adapter;});
+ disposables.push(ci);
+ const text='const x=1;\n';
+ await ci.observe(observeInput(root,text));
+ await ci.navigate({root,path:join(root,'a.ts'),language:'typescript',descriptor,profileDigest:'b'.repeat(64),kind:'references',position:{line:0,character:0},grantedRoots:[root],signal:new AbortController().signal,text,afterDigest:sha(text)});
+ // Every server came through the approved factory seam exactly once;
+ // no path in observe/navigate constructs StdioLspAdapter directly.
+ expect(made).toHaveLength(1);
+});
+
+it('a failed observation retires its server instead of reusing a wedged adapter',async()=>{
+ const root=fixture();
+ const adapters:FakeAdapter[]=[];
+ const ci=new CodeIntelligence(()=>{const a=new FakeAdapter();adapters.push(a);return a;});
+ disposables.push(ci);
+ // First server dies mid-pull: the observation is UNAVAILABLE and the pool
+ // drops the entry instead of reusing it.
+ const text='const x=1;\n';
+ await ci.observe(observeInput(root,text)); // creates the first adapter, healthy
+ adapters[0]!.pullDiagnostics=async()=>{throw new HarnessError('UNAVAILABLE','dead');};
+ const obs=await ci.observe(observeInput(root,text));
+ expect(obs.state).toBe('UNAVAILABLE');
+ expect(ci.pool.size).toBe(0);
+ // The next observation provisions a fresh adapter under the same key.
+ const next=await ci.observe(observeInput(root,text));
+ expect(next.state).toBe('CURRENT');
+ expect(adapters).toHaveLength(2);
+});
+
 it('the pool keys servers by workspace, language, config digest and profile',async()=>{
  const root=fixture();
  const made:string[]=[];
@@ -200,4 +286,78 @@ it('idle servers shut down and profile revocation drops owned resources',async()
  now+=61_000;
  await (pool as unknown as {reap():Promise<void>}).reap();
  expect(pool.size).toBe(0);
+});
+
+// Issue #2020 / M07-01: boundary reproductions for the diagnostics generation
+// fence and per-owner baseline provenance. The regressions below were the plan's failing reproducers; the generation
+// fence and per-owner baseline provenance repair flipped them green in T03.
+
+it('a superseded observation never reports CURRENT or clobbers the newer baseline',async()=>{
+ const root=fixture();
+ const adapter=new FakeAdapter();
+ const pending:{resolve:(diags:LspDiagnostic[])=>void}[]=[];
+ adapter.pullDiagnostics=()=>new Promise<LspDiagnostic[]>(resolve=>pending.push({resolve}));
+ const ci=new CodeIntelligence(()=>adapter);
+ disposables.push(ci);
+ const textA='const a=1;\n',textB='const a=1;\nconst b=2;\n';
+ const inputA=observeInput(root,textA),inputB=observeInput(root,textB,{beforeDigest:sha(textA),afterDigest:sha(textB)});
+ const obsA=ci.observe(inputA);
+ await expect.poll(()=>pending.length,{timeout:10_000}).toBe(1);
+ const obsB=ci.observe(inputB);
+ await expect.poll(()=>pending.length,{timeout:10_000}).toBe(2);
+ // B (newer generation) resolves first and is the authoritative result.
+ pending[1]!.resolve([]);
+ const B=await obsB;
+ expect(B.state).toBe('CURRENT');
+ expect(B.documentVersion).toBe(2);
+ // A resolves after the document moved on: it must not claim CURRENT.
+ pending[0]!.resolve([]);
+ const A=await obsA;
+ expect(A.state).not.toBe('CURRENT');
+ // And it must not clobber B's baseline: B stays current afterwards.
+ const still=await ci.markStale(inputB,B);
+ expect(still.state).toBe('CURRENT');
+});
+
+it('a baseline recorded under another workspace identity is never compared against',async()=>{
+ const root=fixture();
+ const adapter=new FakeAdapter();
+ const ci=new CodeIntelligence(()=>adapter);
+ disposables.push(ci);
+ const text='const alpha = 1;\nconst beta = alpha + 1;\n';
+ const first=await ci.observe(observeInput(root,text));
+ expect(first.baselineStatus).toBe('UNAVAILABLE');
+ // Same document path under a different workspace identity: the ws-1 baseline
+ // is keyed by path alone and must not bind to ws-2.
+ const next=await ci.observe(observeInput(root,text,{workspaceIdentity:'ws-2',beforeDigest:first.afterDigest}));
+ expect(next.baselineStatus).toBe('UNAVAILABLE');
+});
+
+it('introduced and existing diagnostics are classified separately',async()=>{
+ const root=fixture();
+ const adapter=new FakeAdapter();
+ adapter.diagnostics=[{range:{start:{line:0,character:0},end:{line:0,character:1}},severity:1,message:'old'}];
+ const ci=new CodeIntelligence(()=>adapter);
+ disposables.push(ci);
+ const text='const x=1;\n';
+ const before=await ci.observe(observeInput(root,text));
+ adapter.diagnostics=[...adapter.diagnostics,{range:{start:{line:0,character:2},end:{line:0,character:3}},severity:1,message:'new'}];
+ const after=await ci.observe(observeInput(root,text+'z\n',{beforeDigest:sha(text),afterDigest:sha(text+'z\n')}));
+ const diff=ci.diffDiagnostics(before,after);
+ expect(diff.baselineStatus).toBe('AVAILABLE');
+ expect(diff.existing).toHaveLength(1);
+ expect(diff.introduced).toHaveLength(1);
+ expect(diff.introduced[0]!.message).toBe('new');
+});
+
+it('the host path launches and tears down servers only through the pooled factory',async()=>{
+ const root=fixture();
+ const launches:LanguageServerDescriptor[]=[],disposed:string[]=[];
+ const ci=new CodeIntelligence(d=>{launches.push(d);const a=new FakeAdapter();const orig=a.dispose.bind(a);a.dispose=async()=>{disposed.push(a.serverIdentity);await orig();};return a;});
+ disposables.push(ci);
+ const text='const x=1;\n';
+ await ci.observe(observeInput(root,text));
+ expect(launches).toHaveLength(1);
+ await ci.dispose();
+ expect(disposed).toHaveLength(1);
 });

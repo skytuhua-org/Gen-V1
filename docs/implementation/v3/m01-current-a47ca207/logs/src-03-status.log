@@ -1,0 +1,9 @@
+argv: ["git", "status", "--porcelain", "--untracked-files=all"]
+cwd: C:/Users/Administrator/repos/Gen-V1-m01-current
+executable: git
+status: PASS
+termination: NONE
+exitCode: 0
+--- stdout ---
+
+--- stderr ---
