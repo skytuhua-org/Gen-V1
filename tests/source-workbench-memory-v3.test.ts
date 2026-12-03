@@ -9,7 +9,7 @@ import {SourceWorkbench} from '../packages/core/source-workbench.ts';
 import {__setCapabilityFlagForTests, registeredCapabilityFlags} from '../packages/core/capability-flags.ts';
 import {SUPPLEMENTAL_EVIDENCE_HEADER} from '../packages/core/request-custody.ts';
 import type {ArtifactRecord, DataRecord, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
-import {memoryFixture} from './project-memory-fixture.ts';
+import {memoryFixture, useTestModelThreads} from './project-memory-fixture.ts';
 
 // Real Service, Store, source capture and ProjectMemory custody. The recording
 // adapter observes host dispatch only; it is not native Hermes/provider evidence.
@@ -91,9 +91,7 @@ it('reports effective M04 custody after the same M05 preparation and retained M1
   __setCapabilityFlagForTests('memory.projectV1', true);
   __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true);
   __setCapabilityFlagForTests('context.compilerV1', false);
-  const seeded = await memoryFixture(store => store.internal('fixture.combined-owner', null, () => {
-    for (const id of ['thread', 'other']) store.put('thread', id, id, {...store.get<Thread>('thread', id)!, accountId: null, modelId: 'test/model'});
-  }));
+  const seeded = await memoryFixture(store => store.internal('fixture.combined-owner', null, () => useTestModelThreads(store)));
   // Seed accepted evidence before constructing Service. All preparation, source
   // reads and dispatch below use its actual host-owned instances and one Store.
   const accepted = seeded.accept('SQLite persistence must preserve reviewed source identity.');
@@ -151,9 +149,7 @@ it('reports effective M04 custody after the same M05 preparation and retained M1
 
 async function memoryReadFixture(records: 'none' | 'accepted' | 'forgotten' = 'none') {
   __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true);
-  const seeded = await memoryFixture(store => store.internal('fixture.memory-read-owner', null, () => {
-    for (const id of ['thread', 'other']) store.put('thread', id, id, {...store.get<Thread>('thread', id)!, accountId: null, modelId: 'test/model'});
-  }));
+  const seeded = await memoryFixture(store => store.internal('fixture.memory-read-owner', null, () => useTestModelThreads(store)));
   const accepted = records === 'none' ? null : seeded.accept('This private SQLite memory body stays behind its owning reader.');
   if (records === 'forgotten') seeded.act({action: 'forget', itemId: accepted!.id, baseRevision: accepted!.revision});
   const f = recordingService(seeded.root, seeded.store), memory = f.service.projectMemory;
