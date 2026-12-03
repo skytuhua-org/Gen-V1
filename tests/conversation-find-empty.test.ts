@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, it } from 'vitest';
-import { build } from 'esbuild';
-import { chromium, expect as browserExpect, type Browser, type Page } from '@playwright/test';
-import { resolve } from 'node:path';
+import { expect as browserExpect, type Browser, type Page } from '@playwright/test';
+import { createStyledBrowserFixture, mountStyledFixture } from './fixtures/styled-browser-fixture.ts';
 
 // Issue #1724: the find trigger is disabled with an explanatory title while the
 // transcript has no messages, the Ctrl+F shortcut is a no-op then, and the bar
@@ -26,19 +25,11 @@ createRoot(document.getElementById('root')!).render(<App />);
 `;
 
 let browser: Browser, javascript: string, css: string;
-beforeAll(async () => {
-  const bundle = await build({ stdin: { contents: entry, resolveDir: resolve('.'), loader: 'tsx' }, bundle: true, write: false, outfile: 'fixture.js', format: 'iife', platform: 'browser', jsx: 'automatic', jsxImportSource: 'react', define: { 'process.env.NODE_ENV': '"production"' } });
-  javascript = bundle.outputFiles.find(file => file.path.endsWith('.js'))!.text;
-  css = bundle.outputFiles.find(file => file.path.endsWith('.css'))?.text ?? '';
-  browser = await chromium.launch({ headless: true, ...(process.env.GEN_TEST_CHROMIUM_EXECUTABLE ? { executablePath: process.env.GEN_TEST_CHROMIUM_EXECUTABLE } : {}) });
-}, 30_000);
+beforeAll(async () => { ({ browser, javascript, css } = await createStyledBrowserFixture(entry)); }, 30_000);
 afterAll(async () => { await browser?.close(); });
 
 async function mount(): Promise<Page> {
-  const page = await browser.newPage();
-  await page.setContent('<div id="root"></div>');
-  await page.addStyleTag({ content: css });
-  await page.addScriptTag({ content: javascript });
+  const page = await mountStyledFixture(browser, { css, javascript });
   await page.getByRole('button', { name: 'Find in conversation' }).waitFor();
   return page;
 }
