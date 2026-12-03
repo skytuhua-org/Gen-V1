@@ -1,4 +1,4 @@
-import {requiresMemoryCheckpoint} from '../runtime/memory-checkpoint.ts';
+import {requiresMemoryCheckpoint,routeMemoryCheckpoint} from '../runtime/memory-checkpoint.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { rm, stat } from 'node:fs/promises';
@@ -172,6 +172,7 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     }
     if (authority.provider === 'cursor-sdk') return (await import('./cursor.ts')).openCursor(ctx, dependencies.spawn ?? spawn, modelId, maintenance,
       observeUsage ? ({ wireId, ...receipt }) => reportNativeUsage(authority, wireId, receipt) : undefined);
+    if (authority.provider === 'local-openai') return (await import('./local-openai.ts')).openLocalOpenAi(ctx, modelId);
     throw new HarnessError('OFFICIAL_PROVIDER_UNAVAILABLE', 'The official runtime provider is unknown.');
   }
   async function deliver(authority: Authority, input: StartRun): Promise<void> {
@@ -179,16 +180,18 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     if(modelOnly)assertModelOnlyInput(input,purpose);
     if (input.modelId !== `${authority.provider}/${providerModel(input.modelId).modelId}`) throw new HarnessError('OFFICIAL_SESSION_MISMATCH', 'A follow-up cannot switch official providers.');
     if (authority.modelId !== input.modelId) throw new HarnessError('OFFICIAL_MODEL_MISMATCH', 'Stop the active run before changing models.');
-    const text = encodeInput(input);
+    const text = authority.provider === 'local-openai' ? input.prompt : encodeInput(input);
     const uuid = randomUUID();
     const ids = [...new Set(input.inputIds ?? [input.inputId])];
     authority.manifest!.value.inputs[uuid] = { inputIds: ids, runId: authority.ctx.runId, epoch: authority.ctx.epoch, observed: false };
     await saveManifest(authority.manifest!); assert(authority);
-    await authority.driver!.submit({ uuid, text, inputIds: ids }); assert(authority);
+    await authority.driver!.submit({ uuid, text, inputIds: ids, ...(input.memory !== undefined ? { memory: input.memory } : {}) }); assert(authority);
   }
   function queue(input: StartRun, compact: boolean): Promise<void> {
-    if(purpose==='memory-extraction')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_UNSUPPORTED','This external adapter cannot provide an ephemeral memory extraction session.'));
-    try{if(requiresMemoryCheckpoint(input.memoryCheckpoint))throw new HarnessError('MEMORY_CHECKPOINT_UNSUPPORTED','This external adapter cannot enforce required native memory checkpoints.');}catch(error){return Promise.reject(error);}
+    let admissionProvider: OfficialProvider | undefined;
+    try { admissionProvider = providerModel(input.modelId).provider; } catch { /* The normal model validation below returns the same refusal. */ }
+    if(purpose==='memory-extraction'&&admissionProvider!=='local-openai')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_UNSUPPORTED','This external adapter cannot provide an ephemeral memory extraction session.'));
+    try{if(requiresMemoryCheckpoint(input.memoryCheckpoint)&&admissionProvider!=='local-openai')throw new HarnessError('MEMORY_CHECKPOINT_UNSUPPORTED','This external adapter cannot enforce required native memory checkpoints.');}catch(error){return Promise.reject(error);}
     if (disposed) return Promise.reject(new HarnessError('OFFICIAL_DISPOSED', 'Official runtime is disposed.'));
     if (!callbacks) return Promise.reject(new HarnessError('OFFICIAL_NOT_CONFIGURED', 'Configure runtime callbacks before starting work.'));
     if(modelOnly){try{assertModelOnlyInput(input,purpose);}catch(error){return Promise.reject(error);}}
@@ -209,7 +212,13 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
         const ctx = await context(authority, snapshot.sessionPath, snapshot.memory,snapshot.thinkingLevel,snapshot.programTools); assert(authority);
         await open(authority, ctx, model.modelId,compact); assert(authority);
         callbacks?.onEvent({ ...authority.ctx, type: 'session', sessionPath: ctx.manifest.path });
-        if (compact) await authority.driver!.compact(); else await deliver(authority, snapshot);
+        if (compact) {
+          if (authority.provider === 'local-openai' && requiresMemoryCheckpoint(snapshot.memoryCheckpoint)) {
+            const binding = {adapterId: 'local-openai' as const, ctx: authority.ctx, sessionPath: ctx.manifest.path, modelId: snapshot.modelId, accountId: snapshot.accountId ?? null};
+            await routeMemoryCheckpoint({...binding, apiVersion: 2, requestId: randomUUID(), reason: 'manual'}, binding, callbacks?.onMemoryCheckpoint, () => assert(authority));
+          }
+          await authority.driver!.compact();
+        } else await deliver(authority, snapshot);
       } catch (error) { await stop(authority); throw error; }
     });
   }
@@ -230,6 +239,9 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
         for (let index = 0; index < providers.length; index += 2) {
           if (disposed) throw new HarnessError('OFFICIAL_DISPOSED', 'Official runtime is disposed.');
           values.push(...await Promise.allSettled(providers.slice(index, index + 2).map(provider => auxiliary(provider, async authority => {
+            if (provider === 'local-openai') {
+              try { return (await import('./local-openai.ts')).discoverLocalOpenAiModels(); } catch { return []; }
+            }
             if (provider === 'cursor-sdk') {
               // An empty private profile must not import the SDK or start a worker.
               try { if (!(await stat(join(officialRuntimeHome(storage, provider), 'sdk-browser-login.json'))).isFile()) return []; }
@@ -262,7 +274,6 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     start(input) { return queue(input, false); },
     followUp(input) {
       if(purpose==='memory-extraction')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_SESSION_UNSUPPORTED','Memory extraction cannot continue a conversation.'));
-      try{if(requiresMemoryCheckpoint(input.memoryCheckpoint))throw new HarnessError('MEMORY_CHECKPOINT_UNSUPPORTED','This external adapter cannot enforce required native memory checkpoints.');}catch(error){return Promise.reject(error);}
       if(purpose==='prediction')return Promise.reject(new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot continue a conversation.'));
       return serial(input.threadId, async () => {
         const authority = runs.get(input.threadId);
