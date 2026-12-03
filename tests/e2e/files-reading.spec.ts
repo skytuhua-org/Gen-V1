@@ -1215,7 +1215,7 @@ for (const path of [
 		expect(await clipboard(page)).toEqual([]);
 	});
 
-test("keyboard reaches the copy control before the preview body and each key writes once", async ({
+test("keyboard reaches the copy controls before the preview body and each key writes once", async ({
 	page,
 }) => {
 	await page
@@ -1239,8 +1239,12 @@ test("keyboard reaches the copy control before the preview body and each key wri
 		})
 		.click();
 	const copy = page.getByRole("button", { name: "Copy relative path" });
+	const contentCopy = page.getByRole("button", { name: "Copy file contents" });
 	await expect(copy).toBeVisible();
+	await expect(contentCopy).toBeVisible();
 	await page.locator(".files-preview-content").focus();
+	await page.keyboard.press("Shift+Tab");
+	await expect(contentCopy).toBeFocused();
 	await page.keyboard.press("Shift+Tab");
 	await expect(copy).toBeFocused();
 	await page.keyboard.press("Enter");
