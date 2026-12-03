@@ -106,7 +106,15 @@ export function ThreadHoverCard<Target>({facts, loadFacts, cache: suppliedCache,
       onPointerLeave: () => interaction.pointerLeave('trigger'),
       onPointerDown: dismiss,
       onContextMenu: dismiss,
-      onFocus: event => {if (canOpen() && event.currentTarget.matches(':focus-visible')) interaction.focus(true);},
+      onFocus: event => {
+        if (!canOpen()) return;
+        const trigger = event.currentTarget;
+        // Chromium applies :focus-visible after the focus event; inspect it once
+        // style is current so keyboard focus cannot miss the entry while mouse focus stays closed.
+        requestAnimationFrame(() => {
+          if (trigger.isConnected && trigger.ownerDocument.activeElement === trigger && trigger.matches(':focus-visible') && canOpen()) interaction.focus(true);
+        });
+      },
       onBlur: blur,
       onKeyDown: event => {
         if (!visible || event.nativeEvent.isComposing || event.keyCode === 229) return;
