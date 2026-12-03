@@ -10,7 +10,6 @@ import { createStoreScreeningCache } from '../packages/plugins/screening-cache.t
 import { installPluginPackage, readPluginIndex } from '../packages/plugins/installation.ts';
 
 const identity = { name: 'example-plugin', version: '1.0.0', digest: 'a'.repeat(64) };
-// Advisory snapshots have a strict 24h freshness bound; use current test time so CI does not time-bomb.
 const responseDate = new Date().toUTCString();
 const responseIso = new Date(responseDate).toISOString();
 
@@ -26,11 +25,11 @@ function screeningRecord(overrides: Partial<PackageScreeningV1>): PackageScreeni
     screeningId: 'screen-test',
     pkg: { ...identity },
     source: { kind: 'registry', locator: 'current-db' },
-    advisory: { database: 'osv.dev:npm:v1-query', asOf: responseIso },
+    advisory: { database: 'osv.dev:npm:v1-query', asOf: '2026-12-02T03:00:00.000Z' },
     status: 'KNOWN_BAD',
     decision: 'DENY',
     reason: 'test',
-    checkedAt: responseIso,
+    checkedAt: '2026-12-02T03:00:00.000Z',
     cacheAgeMs: 0,
     ...overrides,
   };
@@ -115,7 +114,7 @@ describe('M03 OSV advisory composition', () => {
       expect(cache.get(key)).toMatchObject({ status: 'KNOWN_BAD', decision: 'DENY' });
       cache.put(key, screeningRecord({
         status: 'NO_KNOWN_MATCH', decision: 'ALLOW',
-        advisory: { database: 'osv.dev:npm:v1-query', asOf: new Date(Date.parse(responseIso) + 60_000).toISOString() },
+        advisory: { database: 'osv.dev:npm:v1-query', asOf: '2026-12-02T03:01:00.000Z' },
       }));
       expect(cache.get(key)).toMatchObject({ status: 'NO_KNOWN_MATCH', decision: 'ALLOW' });
     } finally {

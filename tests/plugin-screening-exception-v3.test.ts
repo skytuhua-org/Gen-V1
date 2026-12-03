@@ -14,7 +14,7 @@ import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
 import { initializeEffectKey } from '../packages/core/host-effect-authenticator.ts';
 
 const unavailable: AdvisoryDatabase = { database: 'offline-db', query: async () => ({ status: 'UNAVAILABLE' }) };
-const knownBad: AdvisoryDatabase = { database: 'offline-db', query: async () => ({ status: 'MATCH', advisoryIds: ['GHSA-test'], asOf: new Date().toISOString() }) };
+const knownBad: AdvisoryDatabase = { database: 'offline-db', query: async () => ({ status: 'MATCH', advisoryIds: ['GHSA-test'], asOf: '2026-12-02T03:00:00.000Z' }) };
 const operator = { actor: 'local-operator', account: 'fixture-account', reason: 'Approved offline validation window.' };
 
 async function fixture(root: string) {
