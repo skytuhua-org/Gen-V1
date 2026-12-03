@@ -118,16 +118,16 @@ async function osImeAnswerSubmission(answer:ReturnType<Page['locator']>,pid:numb
  await run([{type:'key',key:'escape'}]);await answer.fill('');
  await resetImeEvents(answer);
  await answer.click();
- await run([{type:'text',text:'nihon'},{type:'sleep',seconds:.7}]);
+ await run([{type:'text',text:'sakura'},{type:'sleep',seconds:.7}]);
  const composing=await imeEvents(answer);
  if(!composing.some(event=>event.type==='compositionstart')||composing.some(event=>event.type==='compositionend'))throw Error('Operating-system IME composition was not observed before Enter.');
  await run([{type:'key',key:'enter'},{type:'sleep',seconds:.7}]);
  if(posts.filter(type=>type==='background.human.respond').length!==0)throw Error('Operating-system IME composition Enter submitted a human response.');
  const committed=await answer.inputValue(),afterCommit=await imeEvents(answer);
- if(committed!=='にほん')throw Error('Operating-system IME committed unexpected text: '+JSON.stringify(committed));
+ if(committed!=='さくら')throw Error('Operating-system IME committed unexpected text: '+JSON.stringify(committed));
  if(!afterCommit.some(event=>event.type==='compositionend'))throw Error('Operating-system IME compositionend was not observed.');
  await run([{type:'key',key:'enter'},{type:'sleep',seconds:.7}]);
- return {inputMethod:'Microsoft Japanese IME',inputLanguage:'ja-JP',romajiInput:'nihon',committedText:committed,compositionGuard:'PASS',explicitSubmission:'PASS',initialLayout:layout.initialLayout,finalLayout:layout.finalLayout,events:afterCommit.slice(0,24)};
+ return {inputMethod:'Microsoft Japanese IME',inputLanguage:'ja-JP',romajiInput:'sakura',committedText:committed,compositionGuard:'PASS',explicitSubmission:'PASS',initialLayout:layout.initialLayout,finalLayout:layout.finalLayout,events:afterCommit.slice(0,24)};
 }
 
 async function runInstalledHumanScenario(page:Page,directory:string,iteration:number,pid:number|null){
