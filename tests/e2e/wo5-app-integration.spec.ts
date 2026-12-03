@@ -165,9 +165,9 @@ test('Settings Escape cancels shortcut capture and only records it for Stop',asy
  await expect(capture).toHaveValue(original);
  await expect(row).toContainText('Add a modifier: shortcuts must use Ctrl, Alt or Shift.');
  expect(h.commands.filter(command=>command.type==='settings.update')).toHaveLength(0);
- await page.keyboard.press('F12');
- await expect(capture).toHaveValue('F12');
- expect(h.commands.at(-1)).toMatchObject({type:'settings.update',payload:{preferences:{keybindings:{toggleSidebar:'F12'}}}});
+ await page.keyboard.press('F2');
+ await expect(capture).toHaveValue('F2');
+ expect(h.commands.at(-1)).toMatchObject({type:'settings.update',payload:{preferences:{keybindings:{toggleSidebar:'F2'}}}});
  await row.getByRole('button',{name:`Reset Toggle sidebar to ${original}`,exact:true}).click();
  await expect(capture).toHaveValue(original);
  await capture.focus();
