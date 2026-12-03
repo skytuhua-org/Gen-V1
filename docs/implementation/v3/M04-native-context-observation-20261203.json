@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "bundleId": "M04",
+  "kind": "native-context-observation-evidence",
+  "generatedAt": "2026-12-03T20:17:07Z",
+  "scope": "Q02 positive native observation evidence only. It exercises the real Service, real Hermes engine/worker/ACP/broker/context capture and the real local-openai wire adapter against a controlled unauthenticated loopback endpoint. It is not external-provider, model-quality, production-routing, or installed-desktop evidence.",
+  "source": {
+    "repository": "skytuhua-org/Gen-V1",
+    "baseMain": "2059f0126671ee25c891e34225c9bfd93ac823ef",
+    "worktreeHeadBeforeEvidenceCommit": "2059f0126671ee25c891e34225c9bfd93ac823ef",
+    "platform": "Windows 11 x64",
+    "node": "v24.22.2",
+    "python": "3.13.12"
+  },
+  "flags": {
+    "context.compilerV1": "enabled only in the test process",
+    "productionDefault": "unchanged/off"
+  },
+  "artifacts": [
+    {
+      "path": "tests/hermes-native-context-observation.test.ts",
+      "sha256": "f5c9b1840b116873f62b036116c347289e8577587938790e2a6d6c53c9d6fad6",
+      "role": "executable native observation proof"
+    }
+  ],
+  "cases": [
+    {
+      "id": "hermes-native-opaque-context-observation",
+      "command": "corepack pnpm exec vitest run tests/hermes-native-context-observation.test.ts --maxWorkers=1",
+      "result": "PASS",
+      "observations": [
+        "first request persisted Service usage.lastRequest with visibility OPAQUE_NATIVE_CONTEXT, source hermes, sequence 1, positive promptBytes, knownInputs 1, nativeSources source ORIGINAL_ACP_MESSAGES, measurement BYTE_ONLY, generation 1, change RESET, reusedSources 0, every native source carrying only category/id/revision/utf8Bytes/sha256",
+        "second request persisted sequence 2 with change APPEND, reusedSources equal to the first sourceCount, positive compiledSources below sourceCount, and greater promptBytes",
+        "the controlled loopback endpoint received at least two real local-openai chat-completions requests through the native transport",
+        "serialized observations did not contain the private marker input text"
+      ]
+    },
+    {
+      "id": "hermes-native-service-composition-regression",
+      "command": "corepack pnpm exec vitest run tests/hermes-native-context-observation.test.ts tests/hermes-original-integration.test.ts --maxWorkers=1",
+      "result": "PASS: 2 files, 5 tests",
+      "observations": [
+        "existing scripted-adapter stale-owner and projection regression coverage remains passing; it is not counted as native proof"
+      ]
+    },
+    {
+      "id": "typecheck",
+      "command": "corepack pnpm typecheck",
+      "result": "PASS: no type errors in 2053 files"
+    }
+  ],
+  "boundaries": [
+    "the production Hermes task pool deliberately routes local-openai directly, so this proof uses the exported real Hermes engine composition to exercise the supported Service-to-native-worker observation path",
+    "the controlled endpoint is loopback fixture output; no external provider or credential was contacted",
+    "the installed desktop lane is not claimed by this artifact and remains a separate explicit platform hold until a supported native runtime is available in that lane"
+  ]
+}
