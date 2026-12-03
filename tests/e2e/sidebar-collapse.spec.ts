@@ -7,8 +7,8 @@ const shell = (page: Page) => page.locator('.app-shell').first();
 const sidebar = (page: Page) => shell(page).locator(':scope > .sidebar');
 const overlay = (page: Page) => page.locator('.sidebar-collapse-overlay');
 const collapse = (page: Page) => sidebar(page).getByRole('button', {name: 'Collapse sidebar', exact: true});
-const open = (page: Page) => shell(page).getByRole('button', {name: 'Open sidebar', exact: true});
-async function fixture(page: Page, preferences: Record<string, unknown> = {}, monitor = false) {
+const open = (page: Page) => shell(page).getByRole('button', {name: 'Expand sidebar', exact: true});
+async function fixture(page: Page, preferences: Record<string, unknown> = {}, monitor = false, workingAt?: string) {
   await page.emulateMedia({reducedMotion: 'no-preference'});
   await page.addInitScript(() => {
     localStorage.setItem('harness:shell-layout:v1', JSON.stringify({sidebarCollapsed: false, sidebarWidth: 248}));
@@ -26,6 +26,7 @@ async function fixture(page: Page, preferences: Record<string, unknown> = {}, mo
   });
   const snapshot = taskFixture({root: 'text', elements: {text: {type: 'Text', props: {text: 'Sidebar geometry fixture'}}}});
   snapshot.settings = {theme: 'dark', modelId: 'test/model', preferences: {showUsageFooter: false, ...preferences}};
+  if (workingAt) Object.assign(snapshot.threads[0], {status: 'working', updatedAt: workingAt});
   await serveTaskFixture(page, snapshot);
   await page.route('**/api/shell/navigation?*', route => route.fulfill({json: {
     sequence: 1, total: 1, items: snapshot.threads, nextCursor: null, order: 'created-desc',
@@ -44,7 +45,7 @@ async function fixture(page: Page, preferences: Record<string, unknown> = {}, mo
   }
   await page.goto('/');
   await expect(collapse(page)).toBeVisible();
-  await expect(sidebar(page).getByRole('button', {name: 'Source-bound task fixture Ready', exact: true})).toBeVisible();
+  await expect(sidebar(page).getByRole('button', {name: workingAt ? 'Source-bound task fixture Working' : 'Source-bound task fixture Ready', exact: true})).toBeVisible();
 }
 async function motions(page: Page) {
   return page.evaluate(() => (window as unknown as MotionWindow).sidebarAnimations.map(animation => ({
@@ -155,6 +156,43 @@ for (const width of [768, 1024, 1440]) {
   });
 }
 
+test('search chord ignores inert copies and follows the rebound chord', async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 1000});
+  await fixture(page, {keybindings: {search: 'Ctrl+E'}});
+  await page.evaluate(() => {
+    const real = document.querySelector<HTMLElement>('.app-shell > .sidebar');
+    if (!real) throw Error('The fixture sidebar did not mount.');
+    const copy = real.cloneNode(true) as HTMLElement;
+    copy.inert = true;
+    copy.setAttribute('aria-hidden', 'true');
+    copy.dataset.searchCopy = 'true';
+    real.before(copy);
+  });
+  await page.keyboard.press('Control+k');
+  await expect(sidebar(page).getByRole('textbox', {name: 'Search threads'})).not.toBeFocused();
+  await page.keyboard.press('Control+e');
+  const focused = await page.evaluate(() => {
+    const active = document.activeElement;
+    return {
+      copy: Boolean(active instanceof Element && active.closest('[data-search-copy]')),
+      real: active instanceof Element && Boolean(active.closest('.app-shell > .sidebar')),
+    };
+  });
+  expect(focused).toEqual({copy: false, real: true});
+});
+
+test('mobile search chord preserves escape focus restoration', async ({page}) => {
+  await page.setViewportSize({width: 1024, height: 844});
+  await fixture(page);
+  await page.setViewportSize({width: 390, height: 844});
+  const composer = page.getByRole('textbox', {name: 'Message', exact: true});
+  await composer.click();
+  await page.keyboard.press('Control+k');
+  await expect(sidebar(page).getByRole('textbox', {name: 'Search threads'})).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(composer).toBeFocused();
+});
+
 test('pointer handoffs finish naturally and release the snapshot without moving the conversation', async ({page}, info) => {
   await fixture(page);
   for (const closed of [true, false]) {
@@ -250,3 +288,41 @@ for (const policy of ['os', 'reduced', 'off', 'panels', 'resize'] as const) {
     expect((await motions(page)).at(-1)!.state).toBe('idle'); await noLayoutTween(page);
   });
 }
+
+test('working age updates while visible and resumes as soon as the document returns', async ({page}) => {
+  const time = new Date('2026-11-25T12:00:00Z');
+  await page.clock.install({time});
+  await fixture(page, {}, false, time.toISOString());
+  const age = sidebar(page).locator('time');
+  const badge = sidebar(page).locator('.thread-run-badge');
+  await expect(age).toHaveText('now');
+  await expect(badge).toHaveCSS('animation-name', 'spin');
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await expect(badge).toBeVisible();
+  await expect(badge).toHaveCSS('animation-name', 'none');
+  await page.clock.fastForward(60_000);
+  await expect(age).toHaveText('1m');
+  const setHidden = (hidden: boolean) => page.evaluate(value => {
+    Object.defineProperty(document, 'hidden', {configurable: true, value});
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  await setHidden(true);
+  await page.clock.fastForward(180_000);
+  await expect(age).toHaveText('1m');
+  await setHidden(false);
+  await expect(age).toHaveText('4m');
+});
+
+test('sidebar recovery describes its state and configured shortcut', async ({page}) => {
+  await fixture(page, {keybindings: {toggleSidebar: 'Ctrl+E'}});
+  await expect(collapse(page)).toHaveAttribute('title', 'Collapse sidebar (Ctrl+E)');
+  await expect(collapse(page)).toHaveAttribute('aria-expanded', 'true');
+  await collapse(page).focus();
+  await page.keyboard.press('Control+e');
+  const recovery = shell(page).getByRole('button', {name: 'Expand sidebar', exact: true});
+  await expect(recovery).toBeFocused();
+  await expect(recovery).toHaveAttribute('title', 'Expand sidebar (Ctrl+E)');
+  await expect(recovery).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Enter');
+  await expect(collapse(page)).toBeVisible();
+});

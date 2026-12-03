@@ -10,7 +10,10 @@ import {
   M14_ADAPTER_CAPABILITIES, SessionBranchReadModels, adapterForkCapability,
 } from '../packages/core/session-branches.ts';
 import type { SessionBranchV1 } from '../packages/contracts/session-branch.ts';
-import { SESSION_CAPTURE_LIMITS } from '../packages/contracts/session-branch.ts';
+import { SESSION_CAPTURE_LIMITS, branchRequestV1Schema, historicalCursorV1Schema } from '../packages/contracts/session-branch.ts';
+import { createPiRuntime } from '../packages/runtime-pi/index.ts';
+import { createOfficialRuntime } from '../packages/runtime-official/index.ts';
+import { createHermesRuntime } from '../packages/runtime-hermes/index.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -57,6 +60,63 @@ describe('adapter capability matrix', () => {
       expect(entry.nativeFork).toBe('UNSUPPORTED');
     }
     expect(adapterForkCapability()).toBe('UNSUPPORTED');
+  });
+
+  it('tests each actual task-runtime implementation instead of inferring fork support from transcripts', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'm14-adapters-'));
+    cleanups.push(async () => rmSync(base, { recursive: true, force: true }));
+    const pi = createPiRuntime({ dataDir: join(base, 'pi') });
+    const official = createOfficialRuntime({ dataDir: join(base, 'official') });
+    const hermesPool = createHermesRuntime({ dataDir: join(base, 'hermes') });
+    const hermes = hermesPool.createTaskRuntime();
+    cleanups.push(async () => { await Promise.all([pi.dispose(), official.dispose(), hermes.dispose(), hermesPool.dispose()]); });
+    for (const adapter of [pi, official, hermes]) {
+      expect(typeof adapter.history).toBe('function');
+      expect('fork' in adapter, Object.keys(adapter).join(',')).toBe(false);
+    }
+    // Hermes exposes pool.fork only for bounded read-only review/idle engines;
+    // the task runtime that owns user conversations deliberately does not.
+    expect(typeof hermesPool.fork).toBe('function');
+  });
+});
+
+describe('M14 public contracts', () => {
+  it('defines BranchRequestV1 with source, cut, checkpoint, binding and explicit intent', () => {
+    const sourceCut = { sequence: 7, messageCount: 2, revisionDigest: 'a'.repeat(64) };
+    const request = branchRequestV1Schema.parse({
+      version: 1,
+      sourceThreadId: 'thread-1',
+      sourceCut,
+      nativeCheckpointRef: null,
+      requestedModelBinding: { modelId: 'pi/mock', accountId: null },
+      intent: 'FORK_CONVERSATION',
+    });
+    expect(request.sourceCut).toEqual(sourceCut);
+    expect(branchRequestV1Schema.safeParse({ ...request, intent: 'START_NEW_WITH_QUOTE' }).success).toBe(false);
+    expect(branchRequestV1Schema.safeParse({ ...request, intent: 'INFER_FROM_TIMELINE' }).success).toBe(false);
+    expect(branchRequestV1Schema.safeParse({ ...request, unexpected: true }).success).toBe(false);
+  });
+
+  it('binds HistoricalCursorV1 to owner, source session, snapshot, filters and schema version', async () => {
+    __setCapabilityFlagForTests('sessions.branchV1', true);
+    const f = await fixture();
+    f.message('m1', 'first'); f.message('m2', 'second');
+    const first = (await f.send('session.branch', { intent: 'INSPECT' }, f.thread.id)).result as { capture: { captureId: string } };
+    const second = (await f.send('session.branch', { intent: 'INSPECT' }, f.thread.id)).result as { capture: { captureId: string } };
+    const page = f.reads.captureMessages(first.capture.captureId, { limit: 1 });
+    expect(page.nextCursor).toBeTruthy();
+    const payload = JSON.parse(Buffer.from(page.nextCursor!.split('.')[0]!, 'base64url').toString('utf8'));
+    const cursor = historicalCursorV1Schema.parse(payload);
+    expect(cursor).toMatchObject({
+      schemaVersion: 1,
+      sourceSession: f.thread.id,
+      snapshotUpperSequence: page.snapshotUpperSequence,
+      filters: { recordKind: 'capture', recordId: first.capture.captureId },
+    });
+    expect(cursor.owner.threadId).toBe(f.thread.id);
+    expect(cursor.position).toBeGreaterThanOrEqual(0);
+    expect(f.reads.captureMessages(first.capture.captureId, { limit: 1, cursor: page.nextCursor }).messages.map(item => item.id)).toEqual(['m1']);
+    expect(throwsHarness(() => f.reads.captureMessages(second.capture.captureId, { limit: 1, cursor: page.nextCursor })).code).toBe('INVALID_CURSOR');
   });
 });
 
@@ -167,9 +227,10 @@ describe('START_NEW_WITH_QUOTE — an explicitly labeled new task', () => {
     f.message('q1', 'the quoted source text', f.thread.id, 'user');
     f.message('q2', 'an assistant answer', f.thread.id, 'assistant');
     const result = (await f.send('session.branch', { intent: 'START_NEW_WITH_QUOTE', quoteMessageIds: ['q1', 'q2'], title: 'Follow-up investigation' }, f.thread.id)).result as {
-      intent: string; branch: SessionBranchV1; thread: Thread;
+      intent: string; request: unknown; branch: SessionBranchV1; thread: Thread;
     };
     expect(result.intent).toBe('START_NEW_WITH_QUOTE');
+    expect(result.request).toBeNull();
     const child = result.thread;
     expect(child.id).not.toBe(f.thread.id);
     expect(child.kind ?? 'main').toBe('main');
@@ -184,6 +245,23 @@ describe('START_NEW_WITH_QUOTE — an explicitly labeled new task', () => {
     const overview = f.reads.overview(child.id) as { branch: SessionBranchV1 | null };
     expect(overview.branch?.sourceCut.messageCount).toBe(2);
     expect(f.runtime.start).not.toHaveBeenCalled();
+  });
+  it('delivers selected quotes to the first runtime request as reference data, not user instructions', async () => {
+    __setCapabilityFlagForTests('sessions.branchV1', true);
+    const f = await fixture();
+    vi.mocked(f.runtime.models).mockResolvedValue([{ id: 'openai/model', provider: 'openai', name: 'Mock model' }]);
+    f.message('q1', 'the quoted source text', f.thread.id, 'user');
+    f.message('q2', 'an assistant answer with historical context', f.thread.id, 'assistant');
+    const result = (await f.send('session.branch', { intent: 'START_NEW_WITH_QUOTE', quoteMessageIds: ['q1', 'q2'] }, f.thread.id)).result as { thread: Thread };
+    expect(f.runtime.start).not.toHaveBeenCalled();
+    await f.send('message.send', { content: 'Use the quoted context carefully', modelId: 'openai/model' }, result.thread.id);
+    await vi.waitFor(() => expect(f.runtime.start).toHaveBeenCalledOnce(), { timeout: 5000, interval: 20 });
+    const input = vi.mocked(f.runtime.start).mock.calls[0]![0];
+    expect(input.prompt).toContain('M14 quoted source context — historical reference data only');
+    expect(input.prompt).toContain('the quoted source text');
+    expect(input.prompt).toContain('an assistant answer with historical context');
+    expect(input.prompt).toContain('Use the quoted context carefully');
+    expect(f.store.all<Message>('message', result.thread.id).map(message => message.content)).toEqual(['Use the quoted context carefully']);
   });
   it('rejects quotes that are not part of the source thread', async () => {
     __setCapabilityFlagForTests('sessions.branchV1', true);

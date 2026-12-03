@@ -8,10 +8,11 @@ import {useSecureArtifact} from './secure-artifact-context';
 import '@fontsource/caveat/400.css';
 import '@fontsource/dancing-script/400.css';
 import './document-preview.css';
+import {clamp} from '../../../packages/ui-shell/format-utils';
 export { readVisualSignature } from '../../../packages/ui-catalog/signature-data';
 export type { SignaturePoint, VisualSignature } from '../../../packages/ui-catalog/signature-data';
 export const documentStatePath = (key: string) => `/values/${key.replace(/~/g, '~0').replace(/\//g, '~1')}`;
-const clamp = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 100_000) / 100_000;
+const clampUnit = (value: number) => Math.round(clamp(value, 0, 1) * 100_000) / 100_000;
 const fromDataUrl = (url: string) => Uint8Array.from(atob(url.split(',')[1]), character => character.charCodeAt(0));
 const styles = [{ label: 'Handwritten', font: 'Caveat' }, { label: 'Flowing', font: 'Dancing Script' }];
 function canonicalCanvas() { const canvas = document.createElement('canvas'); canvas.width = 960; canvas.height = 320; return canvas; }
@@ -26,6 +27,8 @@ export function SignaturePad({ stateKey, label = 'Your signature', initialMode =
   const [name, setName] = useState(signature?.kind === 'typed' ? signature.text : sourceName);
   const [style, setStyle] = useState(0), [ready, setReady] = useState(false), [error, setError] = useState(''), [imageUrl, setImageUrl] = useState('');
   const [editingName, setEditingName] = useState(!name);
+  const [previewOnly, setPreviewOnly] = useState(false), [previewDataUrl, setPreviewDataUrl] = useState('');
+  const previewBytes = useRef<Uint8Array | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null), drawing = useRef<{ pointerId: number | null; strokes: SignaturePoint[][] } | null>(null);
   const cursor = useRef<SignaturePoint>({ x: .2, y: .5 }), keyboard = useRef(false), uploadGeneration = useRef(0), id = useId();
   const paint = useRef<(() => void) | null>(null), ink = useRef(signature); ink.current = signature;
@@ -40,7 +43,8 @@ export function SignaturePad({ stateKey, label = 'Your signature', initialMode =
   useEffect(() => { if (!generatedInitial.current && nameStateKey) setName(sourceName); }, [sourceName, nameStateKey]);
   useEffect(() => { let alive = true; void Promise.all(styles.map(item => document.fonts.load(`64px "${item.font}"`))).then(() => { if (alive) setReady(true); }).catch(() => { if (alive) setError('Signature fonts could not load. Draw or upload a PNG instead.'); }); return () => { alive = false; }; }, []);
   useEffect(() => { let alive = true; setImageUrl(''); if (signature?.kind === 'image' && assets) void assets.get(signature.resourceId).then(bytes => { if (alive) setImageUrl(pngDataUrl(bytes)); }).catch(cause => { if (alive) setError((cause as Error).message); }); return () => { alive = false; }; }, [serialized, assets]);
-  const write = (next: VisualSignature | null) => { uploadGeneration.current++; assets?.clear(stateKey); ink.current = next; store.set(path, next); };
+  const clearPreview = () => { previewBytes.current = null; setPreviewDataUrl(''); setPreviewOnly(false); };
+  const write = (next: VisualSignature | null) => { uploadGeneration.current++; clearPreview(); assets?.clear(stateKey); ink.current = next; store.set(path, next); };
   const markStrokes = () => drawing.current?.strokes ?? (signature?.kind === 'drawn' ? signatureStrokes(signature) : []);
   const saveStrokes = () => { const strokes = markStrokes().map(stroke => [...stroke]); write(strokes.length === 1 ? { kind: 'drawn', points: strokes[0] } : strokes.length ? { kind: 'drawn', strokes } : null); };
   const flushOnUnmount = useRef<() => void>(() => {});
@@ -51,7 +55,7 @@ export function SignaturePad({ stateKey, label = 'Your signature', initialMode =
   // must see it until generate() hands the mark to the signature journal.
   const cancelQueuedGenerate = () => { clearTimeout(nameTimer.current); nameTimer.current = undefined; namePreparation.current?.(); namePreparation.current = undefined; };
   const queueGenerate = (text: string) => { generatedInitial.current = true; setName(text); clearTimeout(nameTimer.current); namePreparation.current ??= assets?.beginPreparation(); nameTimer.current = setTimeout(() => { nameTimer.current = undefined; try { generate(text); } finally { namePreparation.current?.(); namePreparation.current = undefined; } }, 250); };
-  const generate = (text: string, choice = style) => {
+  const generate = (text: string, choice = style, persist = true) => {
     generatedInitial.current = true; setError(''); setName(text); setStyle(choice); uploadGeneration.current++; revealRequest.current++;
     if (!text.trim()) { write(null); return; }
     if (!assets) { setError('Signature resources are unavailable in this document.'); return; }
@@ -64,11 +68,19 @@ export function SignaturePad({ stateKey, label = 'Your signature', initialMode =
       let left = target.width, right = 0;
       for (let y = 0; y < target.height; y++) for (let x = 0; x < target.width; x++) if (pixels[(y * target.width + x) * 4 + 3] > 8) { left = Math.min(left, x); right = Math.max(right, x + 1); }
       inkBounds.current = { left: Math.max(0, left - 2) / target.width, right: Math.min(target.width, right + 2) / target.width };
-      assets.save(stateKey, fromDataUrl(target.toDataURL('image/png')));
+      const dataUrl = target.toDataURL('image/png'), bytes = fromDataUrl(dataUrl);
+      if (persist) { clearPreview(); assets.save(stateKey, bytes); }
+      else { previewBytes.current = bytes; setPreviewDataUrl(dataUrl); setPreviewOnly(true); }
     } catch (cause) { setError((cause as Error).message); }
   };
+  const persistPreview = () => {
+    const bytes = previewBytes.current;
+    if (!bytes || !assets) return;
+    try { uploadGeneration.current++; assets.save(stateKey, bytes); clearPreview(); }
+    catch (cause) { setError((cause as Error).message); }
+  };
   useEffect(() => {
-    if (editable && visible && mode === 'generate' && ready && !signature && !pendingUrl && name.trim() && !generatedInitial.current) generate(nameStateKey && !editingName ? sourceName : name);
+    if (editable && visible && mode === 'generate' && ready && !signature && !pendingUrl && name.trim() && !generatedInitial.current) generate(nameStateKey && !editingName ? sourceName : name, style, false);
   }, [visible, mode, ready, serialized, pendingUrl, name, sourceName, nameStateKey, editingName, editable]);
   const upload = async (file: File | undefined) => {
     if (!file) return; const generation = ++uploadGeneration.current; setError('');
@@ -82,7 +94,7 @@ export function SignaturePad({ stateKey, label = 'Your signature', initialMode =
         if (generation !== uploadGeneration.current) return;
         const target = canonicalCanvas(), context = target.getContext('2d'); if (!context) throw new Error('The signature canvas is unavailable.');
         const scale = Math.min(920 / bitmap.width, 280 / bitmap.height); context.drawImage(bitmap, (960 - bitmap.width * scale) / 2, (320 - bitmap.height * scale) / 2, bitmap.width * scale, bitmap.height * scale);
-        assets.save(stateKey, fromDataUrl(target.toDataURL('image/png')));
+        clearPreview(); assets.save(stateKey, fromDataUrl(target.toDataURL('image/png')));
       } finally { bitmap.close(); }
     } catch (cause) { if (generation === uploadGeneration.current) setError((cause as Error).message); } finally {finishPreparation?.();}
   };
@@ -98,7 +110,7 @@ export function SignaturePad({ stateKey, label = 'Your signature', initialMode =
     paint.current = redraw; redraw(); const resize = new ResizeObserver(redraw); resize.observe(target); const theme = new MutationObserver(redraw); theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
     return () => { if (paint.current === redraw) paint.current = null; resize.disconnect(); theme.disconnect(); };
   }, [mode, serialized]);
-  const pointAt = (event: PointerEvent<HTMLCanvasElement>) => { const bounds = event.currentTarget.getBoundingClientRect(); return { x: clamp((event.clientX - bounds.left) / Math.max(1, bounds.width)), y: clamp((event.clientY - bounds.top) / Math.max(1, bounds.height)) }; };
+  const pointAt = (event: PointerEvent<HTMLCanvasElement>) => { const bounds = event.currentTarget.getBoundingClientRect(); return { x: clampUnit((event.clientX - bounds.left) / Math.max(1, bounds.width)), y: clampUnit((event.clientY - bounds.top) / Math.max(1, bounds.height)) }; };
   const start = (event: PointerEvent<HTMLCanvasElement>) => {
     if (!event.isPrimary || event.button !== 0 || drawing.current?.pointerId != null) return; event.preventDefault(); event.currentTarget.focus(); event.currentTarget.setPointerCapture(event.pointerId); keyboard.current = false; paint.current?.();
     const strokes = markStrokes().map(stroke => [...stroke]); if (strokes.flat().length > MAX_SIGNATURE_POINTS - 2) { setError('The signature reached 2000 points. Undo a stroke or clear it.'); return; }
@@ -116,11 +128,11 @@ export function SignaturePad({ stateKey, label = 'Your signature', initialMode =
     if (event.key === 'Delete') { clear(); return; } if (event.key === 'Backspace') { undo(); return; } if (event.key === 'Escape') { drawing.current = null; keyboard.current = false; paint.current?.(); return; }
     keyboard.current = true;
     if (event.key === 'Enter' || event.key === ' ') { if (drawing.current) drawing.current = null; else { const strokes = markStrokes(); if (strokes.flat().length > MAX_SIGNATURE_POINTS - 2) { paint.current?.(); return; } drawing.current = { pointerId: null, strokes: [...strokes, [cursor.current, cursor.current]] }; saveStrokes(); } paint.current?.(); return; }
-    const step = event.shiftKey ? .05 : .01; cursor.current = { x: clamp(cursor.current.x + (event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0)), y: clamp(cursor.current.y + (event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0)) };
+    const step = event.shiftKey ? .05 : .01; cursor.current = { x: clampUnit(cursor.current.x + (event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0)), y: clampUnit(cursor.current.y + (event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0)) };
     if (drawing.current && drawing.current.strokes.flat().length < MAX_SIGNATURE_POINTS) { drawing.current.strokes.at(-1)!.push(cursor.current); saveStrokes(); }
     paint.current?.();
   };
-  const preview = pendingUrl || imageUrl;
+  const preview = pendingUrl || imageUrl || previewDataUrl;
   const revealGenerated = (image: HTMLImageElement) => {
     if (mode !== 'generate' || revealRequest.current === revealed.current) return;
     revealed.current = revealRequest.current; revealAnimation.current?.cancel();
@@ -140,7 +152,8 @@ export function SignaturePad({ stateKey, label = 'Your signature', initialMode =
       {mode === 'draw' ? <canvas ref={canvas} className="signature-canvas" tabIndex={0} role="application" aria-label="Draw visual signature" aria-describedby={`${id}-help`} onPointerDown={start} onPointerMove={move} onPointerUp={finish} onPointerCancel={finish} onLostPointerCapture={finish} onKeyDown={keyDown} /> : mode === 'generate' ? <div ref={reveal} className="signature-image-preview">{imagePreview}</div> : <label className={`signature-upload ${preview ? 'has-signature' : ''}`}>{preview ? imagePreview : <><Upload size={20} /><strong>Upload your signature</strong><span>PNG up to 2 MiB</span></>}<input type="file" accept="image/png" aria-label="Upload PNG signature" onChange={event => { void upload(event.target.files?.[0]); event.target.value = ''; }} /></label>}
       <div className="signature-well-tools">{mode === 'generate' ? <button type="button" disabled={!ready || !name.trim()} onClick={() => generate(name, (style + 1) % styles.length)}>Another style</button> : <>{mode === 'draw' && <button type="button" aria-label="Undo last signature stroke" disabled={signature?.kind !== 'drawn'} onClick={undo}><Undo2 size={12} />Undo</button>}<button type="button" onClick={clear}><Eraser size={12} />Clear</button></>}</div>
     </div>
-    <div className="signature-controls">{pendingUrl && <span role="status">Saving signature…</span>}{mode === 'generate' && <button type="button" aria-expanded={editingName} aria-controls={`${id}-name-editor`} onClick={() => setEditingName(value => !value)}>Edit name</button>}</div>
+    {previewOnly && <div className="signature-preview-caption">Preview — choose "Use this signature" to save</div>}
+    <div className="signature-controls">{pendingUrl && <span role="status">Saving signature…</span>}{previewOnly && mode === 'generate' && <button type="button" className="signature-use-preview" onClick={persistPreview}>Use this signature</button>}{mode === 'generate' && <button type="button" aria-expanded={editingName} aria-controls={`${id}-name-editor`} onClick={() => setEditingName(value => !value)}>Edit name</button>}</div>
     {mode === 'generate' && editingName && <div id={`${id}-name-editor`} className="signature-name-editor"><label htmlFor={`${id}-name`}>Type your name</label><input id={`${id}-name`} className="signature-name-input" maxLength={200} value={name} placeholder="Your full name" autoComplete="name" disabled={!ready} onChange={event => queueGenerate(event.target.value)} /></div>}
     {(stateError || error || assets?.error(stateKey)) && <p className="document-error" role="status">{stateError || error || assets?.error(stateKey)}{assets?.error(stateKey) && <button type="button" onClick={() => assets.retry()}>Retry signature upload</button>}</p>}
     <details className="signature-help"><summary>Signature help</summary><p id={`${id}-help`}>Draw with your pointer, or use arrow keys to move, Enter to start or end a stroke, Backspace to undo and Delete to clear. A visual mark only; no certificate or digital signature.</p></details>

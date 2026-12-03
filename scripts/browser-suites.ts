@@ -1,10 +1,16 @@
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const repoRoot = resolve(fileURLToPath(new URL('../', import.meta.url)));
+
 export interface BrowserSuite { name:string; config:string; specs:string[]; project?:string; env?:Record<string,string> }
 
 export const rootBrowserSpecs = [
   'operation-execution-advice.spec.ts',
   'artifact-acknowledgment.spec.ts', 'clarity-data-work.spec.ts', 'dark-default.spec.ts',
   'integration-secret-references.spec.ts',
-  'document-window.spec.ts', 'host-loop.spec.ts', 'journal-reload.spec.ts', 'latency.spec.ts',
+  'document-window.spec.ts', 'host-loop.spec.ts', 'background-work-host.spec.ts', 'journal-reload.spec.ts', 'latency.spec.ts',
   'map-theme.spec.ts', 'migration-redesign.spec.ts', 'operational-motion.spec.ts', 'overnight-shell.spec.ts',
   'plan-timeline.spec.ts', 'review-capture-theme.spec.ts', 'shell-micro-motion.spec.ts',
   'signing-motion.spec.ts', 'skills.spec.ts', 'tool-effect-details.spec.ts', 'tool-effects-host.spec.ts', 'project-trust-review.spec.ts',
@@ -23,11 +29,15 @@ export const browserSuites:BrowserSuite[] = [
   suite('artifact-settle', ['artifact-settle.spec.ts']),
   suite('browser-action'),
   suite('background-work'),
-  suite('compact-model-picker', ['compact-model-picker.spec.ts', 'model-composer-refinement.spec.ts', 'subscription-accounts.spec.ts']),
+  suite('compact-model-picker', ['compact-model-picker.spec.ts', 'model-composer-refinement.spec.ts', 'subscription-accounts.spec.ts', 'project-model-defaults.spec.ts']),
   suite('ui-shell-overlays'),
   suite('file-checkpoints'),
-  suite('m08-restore', ['m08-restore-ui.spec.ts', 'm08-pr-checks.spec.ts']),
+  suite('m08-restore', ['m08-restore-ui.spec.ts', 'm08-pr-checks.spec.ts', 'ci-failure-panel.spec.ts','ci-fix.spec.ts']),
   suite('files-reading', undefined, {project:'files-reading'}),
+  suite('project-files-image'),
+  suite('file-policy-mentions'),
+	suite('settings-file-policy'),
+  suite('files-editing'),
   suite('generated-selects', ['generated-selects.spec.ts', 'inline-diagrams.spec.ts', 'work-objects.spec.ts'], {project:'generated-controls'}),
   suite('graph-popovers'),
   suite('inbox-controls'),
@@ -36,34 +46,40 @@ export const browserSuites:BrowserSuite[] = [
   suite('saved-drafts'),
   suite('saved-layout-chooser'),
   suite('scoped-conversation'),
-  suite('settings-leaf-selects', ['settings-controls.spec.ts', 'settings-leaf-selects.spec.ts', 'settings-loading.spec.ts']),
+  suite('prompt-history'),
+  suite('settings-leaf-selects', ['appearance-theme.spec.ts', 'settings-controls.spec.ts', 'settings-leaf-selects.spec.ts', 'settings-loading.spec.ts', 'settings-search-targeting.spec.ts']),
+  suite('settings-appearance-guard'),
+  suite('settings-fontsize'),
   suite('sidebar-collapse', ['sidebar-collapse.spec.ts']),
   suite('sidebar-shared-menu', ['sidebar-compact.spec.ts', 'sidebar-shared-menu.spec.ts'], {project:'sidebar-menu'}),
   suite('terminal-excerpts'),
   suite('terminal-read'),
+  suite('tool-programs'),
   suite('thread-hover'),
   suite('thread-move', ['thread-move.spec.ts']),
-  suite('usage-app-integration', ['mobile-navigation.spec.ts', 'shell-error-ownership.spec.ts', 'usage-app-integration.spec.ts']),
+  suite('usage-app-integration', ['mobile-navigation.spec.ts', 'shell-error-ownership.spec.ts', 'workspace-notifications.spec.ts', 'usage-app-integration.spec.ts']),
   suite('workspace-host'),
   suite('memory-recovery-app', undefined, {config:'tests/e2e/memory-recovery.playwright.config.ts', env:{GEN_MEMORY_MODE:'app'}}),
   suite('memory-recovery-journal', undefined, {config:'tests/e2e/memory-recovery.playwright.config.ts', env:{GEN_MEMORY_MODE:'journal'}}),
   suite('frontend-refinement', ['artifact-style.spec.ts', 'canvas-clarity.spec.ts', 'composer-app-refinement.spec.ts', 'context-compact.spec.ts', 'document-smoothness.spec.ts', 'drag-detach.spec.ts', 'floating-windows.spec.ts', 'free-floating.spec.ts', 'frontend-refinement.spec.ts', 'no-detach-canvas.spec.ts', 'reserved-rail.spec.ts', 'right-tools.spec.ts']),
-  suite('conversation-find'),
+  suite('conversation-find', ['conversation-find.spec.ts', 'message-day-headers.spec.ts']),
   suite('conversation-scroll'),
-  suite('micro-motion', ['composer-integration.spec.ts', 'composer-motion.spec.ts', 'markdown.spec.ts', 'micro-motion.spec.ts', 'proactive-copy.spec.ts', 'progressive-fidelity.spec.ts', 'shared-motion.spec.ts', 'shared-smoothness.spec.ts']),
+  suite('micro-motion', ['composer-image-paste.spec.ts', 'composer-integration.spec.ts', 'composer-motion.spec.ts', 'markdown.spec.ts', 'micro-motion.spec.ts', 'proactive-copy.spec.ts', 'progressive-fidelity.spec.ts', 'shared-motion.spec.ts', 'shared-smoothness.spec.ts']),
   suite('motion-tokens', ['document-pair-layout.spec.ts', 'motion-tokens.spec.ts']),
+  suite('changes-remote-sync'),
   suite('clarity-software', ['clarity-software.spec.ts', 'software-clarity.spec.ts', 'software-development.spec.ts', 'task-software.spec.ts']),
   suite('clarity-review-parameters', ['clarity-review-parameters.spec.ts', 'interaction-tools.spec.ts', 'task-reviewing.spec.ts']),
   suite('clarity-schedule-logs', ['clarity-schedule-logs.spec.ts', 'exploration-ui.spec.ts', 'task-scheduling.spec.ts']),
   suite('fidelity', ['graph-fidelity.spec.ts', 'signing-fidelity.spec.ts']),
   suite('model-picker', ['composer-reference.spec.ts', 'model-picker.spec.ts']),
-  suite('workspace', ['workspace-components.spec.ts', 'workspace-ui.spec.ts']),
+  suite('workspace', ['workspace-components.spec.ts', 'workspace-ui.spec.ts', 'code-intelligence.spec.ts']),
   suite('chart-coordinates'),
   suite('compact-settings'),
   suite('compact-tools-cleanup'),
   suite('composer-commands'),
   suite('composer-prediction'),
   suite('composer-press', ['composer-press.spec.ts']),
+  suite('connect-project'),
   suite('context-connections'),
   suite('desktop-surfaces'),
   suite('everyday', ['everyday-ui.spec.ts']),
@@ -77,13 +93,18 @@ export const browserSuites:BrowserSuite[] = [
   suite('project-search'),
   suite('project-memory'),
   suite('project-memory-host'),
+  suite('composer-model-catalog'),
   suite('wo5-app-integration'),
+  suite('history-menu'),
+  suite('resume-interruption'),
   suite('runtime-presentation'),
+  suite('turn-duration'),
   suite('shared-panels'),
   suite('shell', ['frontend.spec.ts']),
   suite('short-tool-overflow'),
+  suite('workspace-panel-focus'),
   suite('side-chat'),
-  suite('chat-view-modes', ['chat-view-modes.spec.ts','chat-view-escape.spec.ts']),
+  suite('chat-view-modes', ['chat-view-modes.spec.ts','chat-view-escape.spec.ts','chat-view-layer.spec.ts']),
   suite('smooth-operational', ['operational-smoothness.spec.ts']),
   suite('smooth-pdf', ['image-compare.spec.ts']),
   suite('snapshot-performance'),
@@ -96,6 +117,8 @@ export const browserSuites:BrowserSuite[] = [
   suite('ui-shell-controls'),
   suite('usage-context'),
   suite('wo8'),
+  suite('network-proxy-settings'),
+  suite('verification-host'),
 ];
 
 export function validateBrowserSuites(specs:string[], suites=browserSuites):void {
@@ -105,4 +128,23 @@ export function validateBrowserSuites(specs:string[], suites=browserSuites):void
   const missing=specs.filter(spec=>!counts.has(spec)), unknown=assigned.filter(spec=>!specs.includes(spec));
   if(new Set(suites.map(value=>value.name)).size!==suites.length)throw Error('Duplicate browser suite name.');
   if(duplicates.length||missing.length||unknown.length)throw Error(`Browser spec coverage: missing [${missing.join(', ')}]; duplicate [${duplicates.join(', ')}]; unknown [${unknown.join(', ')}].`);
+  // Every fixture must own its loopback port exclusively: a shared claim lets a
+  // lingering or foreign server answer a later suite's probes, so the runner
+  // fails fast here rather than testing an unintended host. A suite's
+  // globalSetup can own a port its config never names (e.g. a vite server it
+  // builds itself), so setup files are scanned for `port:` claims as well.
+  const claims=new Map<string,string>();
+  for(const config of new Set(suites.map(value=>value.config))){
+    const text=readFileSync(resolve(repoRoot,config),'utf8');
+    const scan=(source:string,pattern:RegExp)=>{
+      for(const match of source.matchAll(pattern)){
+        const port=match[1]!,claimed=claims.get(port);
+        if(claimed&&claimed!==config)throw Error(`Browser fixture port ${port} is claimed by both ${claimed} and ${config}.`);
+        claims.set(port,config);
+      }
+    };
+    scan(text,/(?:baseURL|url)\s*:\s*[^,}]*?127\.0\.0\.1:(\d+)/g);
+    const setup=text.match(/globalSetup\s*:\s*['"](\.\/[^'"]+)['"]/);
+    if(setup)scan(readFileSync(resolve(repoRoot,config,'..',setup[1]!),'utf8'),/\bport\s*:\s*(\d+)/g);
+  }
 }
