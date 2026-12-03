@@ -112,7 +112,7 @@ export function reconcileEffect(store: Store, invocationId: string): { invocatio
 /** Observation freshness: separate from outcome. A page read at a sequence
  * fence older than the store is STALE; a record whose owner scope can no
  * longer be verified is INDETERMINATE. */
-export function observationFreshness(store: Store, fencedSequence: number | null): ObservationFreshness {
+export function effectReadFreshness(store: Store, fencedSequence: number | null): ObservationFreshness {
   if (fencedSequence === null) return "INDETERMINATE";
   if (fencedSequence < store.sequence) return "STALE";
   return "CURRENT";

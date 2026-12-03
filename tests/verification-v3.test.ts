@@ -8,7 +8,7 @@ import {
  ProjectVerificationService,recipeDigest,recipeApprovalCommitment,sourceDigest,environmentId,
  type VerificationLauncher,type LaunchedProcess,type ListenerProbe,
 } from '../packages/core/project-verification';
-import {BoundedRepairLoop,computeAssessment,observationFreshness} from '../packages/core/verification-gate';
+import {BoundedRepairLoop,computeAssessment,observationDigestFreshness} from '../packages/core/verification-gate';
 import {verificationRecipeV1Schema,type CheckObservationV1,type VerificationRecipeV1} from '../packages/contracts/verification';
 import type {ApprovalV1,ToolEffectRecord,ToolOwner} from '../packages/contracts/tool-effects';
 import {hostFlagEnabled} from '../packages/core/host-flags';
@@ -240,10 +240,10 @@ it('freshness is derived from the current source cut and never rewrites the reco
  const result=await service.runRecipe(o,request('recipe-1'),launcher([{exitCode:0},{exitCode:0},{exitCode:0,stayAlive:true}]).fn,{probe:async()=>({reachable:true,ownerPid:4003})});
  const obs=result.observations[0];
  const current={codeDigest:await sourceDigest(root,['app.ts']),dependencyDigest:await sourceDigest(root,['pnpm-lock.yaml']),environmentId:environmentId(r)};
- expect(observationFreshness(obs,current)).toBe('CURRENT');
+ expect(observationDigestFreshness(obs,current)).toBe('CURRENT');
  writeFileSync(join(root,'app.ts'),'export const v=2; // edited after the check\n');
  const drifted={...current,codeDigest:await sourceDigest(root,['app.ts'])};
- expect(observationFreshness(obs,drifted)).toBe('STALE');
+ expect(observationDigestFreshness(obs,drifted)).toBe('STALE');
  // The stored observation keeps its original outcome and digest.
  const stored=store.get<CheckObservationV1>('checkObservation',obs.checkId)!;
  expect(stored.outcome).toBe('PASS');expect(stored.codeDigest).toBe(obs.codeDigest);
