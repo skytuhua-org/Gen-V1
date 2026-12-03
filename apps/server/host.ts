@@ -33,7 +33,7 @@ import {controlDriverManifestV1Schema,type ControlDriverRegistrationV1} from '..
 import {HarnessError} from '../../packages/contracts/index.ts';
 import {z} from 'zod';
 
-export interface HostOptions {dataDir:string;port:number;widgetPort:number;dev:boolean;pluginDir?:string;launchToken?:string;capabilityFlags?:Readonly<Partial<Record<CapabilityFlagKey,boolean>>>;toolEffectFlags?:EffectServiceOptions['toolEffectFlags'];approvedBackendId?:string;isolationBackends?:readonly ExecutionBackend[];appContainerComposition?:WindowsAppContainerHostComposition;controlChannel?:ControlSidecarChannel;remoteTransport?:unknown}
+export interface HostOptions {dataDir:string;port:number;widgetPort:number;dev:boolean;pluginDir?:string;launchToken?:string;capabilityFlags?:Readonly<Partial<Record<CapabilityFlagKey,boolean>>>;toolEffectFlags?:EffectServiceOptions['toolEffectFlags'];approvedBackendId?:string;isolationBackends?:readonly ExecutionBackend[];appContainerComposition?:WindowsAppContainerHostComposition;controlChannel?:ControlSidecarChannel;remoteTransport?:unknown;captureModelAttemptUsage?:boolean;verificationExecutor?:EffectServiceOptions['verificationExecutor'];verificationQaRuntimeFactory?:EffectServiceOptions['verificationQaRuntimeFactory']}
 export interface RunningHost {attentionRead?():Promise<AttentionDelivery>;attentionAction?(type:'open'|'dismiss',eventId:string):Promise<{threadId?:string;dismissed?:boolean}>;origin:string;widgetOrigin:string;pid:number;close():Promise<void>;nativeLayout?:DesktopLayout;stopAll():Promise<{stopped:number;errors?:string[]}>;saveNativeLayout(layout:unknown):Promise<void>;validatePluginSurface?(surface:unknown):Promise<boolean>;pluginCompatibility?(version:string):Promise<{allowed:boolean}>;updateReadiness?():Promise<{idle:boolean}>;prepareUpdateClose?():Promise<{idle:boolean}>;controlAttach?(manifest:unknown):Promise<{registered:boolean}>}
 export interface HostFactories {
  acquireProfile:typeof acquireProfileLease;
@@ -151,7 +151,7 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   // accepted only when its backend/proof source blobs and live daemon/image/CLI
   // custody still match exactly; otherwise no backend is synthesized.
   const {configuredBackends,approvedBackendId}=await selectIsolationBackends(options,()=>capabilityEnabled('plugins.isolatedV1')?loadProvenWindowsContainerBackend({}):Promise.resolve(null));
-  service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,approvedBackendId:options.approvedBackendId??null,backends:options.isolationBackends??[]});
+  service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),approvedBackendId:options.approvedBackendId??null,backends:options.isolationBackends??[],...(options.verificationExecutor?{verificationExecutor:options.verificationExecutor}:{}),...(options.verificationQaRuntimeFactory?{verificationQaRuntimeFactory:options.verificationQaRuntimeFactory}:{})});
   const pluginRoot=resolve(options.pluginDir??process.env.HARNESS_PLUGIN_DIR??join(process.env.LOCALAPPDATA??homedir(),'GenV1','plugins'));
   const version=JSON.parse(await readFile(fileURLToPath(new URL('../../package.json',import.meta.url)),'utf8')).version as string;
   try{plugins=await make.loadPlugins(pluginRoot,version);}catch{pluginLoadFailed=true;}

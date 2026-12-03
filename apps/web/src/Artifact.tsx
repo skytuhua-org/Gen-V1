@@ -1,9 +1,9 @@
 import {SecureArtifactProvider} from './secure-artifact-context';
 import {ArtifactInline} from './task-context';
-import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { StateProvider } from '@json-render/react';
 import {ArtifactPresentation} from './ArtifactPresentation';
-import { Archive, Check, CircleDot, LoaderCircle, TriangleAlert, Code2, Maximize2, Minimize2, Pin, RotateCcw, X, PanelRightOpen } from 'lucide-react';
+import { Archive, Check, CircleDot, LoaderCircle, TriangleAlert, Code2, Maximize2, Minimize2, Pin, X, PanelRightOpen } from 'lucide-react';
 import { validateSchema } from './schema-validator';
 import type { ArtifactRecord, Snapshot, UserStateRecord } from '../../../packages/contracts';
 import { ApiError, command } from './api';
@@ -18,16 +18,10 @@ import { DocumentEvidenceProvider, type DocumentHandoffState } from './document-
 import { animateTask, useArtifactEntrance } from './task-motion';
 import { readMotionPolicy } from './motion-policy';
 import { PendingStatus } from './LoadingState';
+import {SurfaceBoundary} from './SurfaceBoundary';
 import {useDesktop,useDesktopCloseGuard,useDetachedSurface,usePendingSurface} from './desktop-context';
 import {journalFlush} from './journal';
 
-class ArtifactBoundary extends Component<{ children: ReactNode; resetKey: string }, { error: string }> {
-  state = { error: '' };
-  static getDerivedStateFromError(error: Error) { return { error: error.message }; }
-  componentDidCatch(_error: Error, _info: ErrorInfo) { /* Failure is isolated to this artifact. */ }
-  componentDidUpdate(previous: { resetKey: string }) { if (previous.resetKey !== this.props.resetKey && this.state.error) this.setState({ error: '' }); }
-  render() { return this.state.error ? <div className="notice" role="alert">This artifact could not be displayed. Your conversation and saved state are retained.<details><summary>Error details</summary>{this.state.error}</details><button className="secondary" onClick={() => this.setState({ error: '' })}><RotateCcw size={14} />Retry rendering</button></div> : this.props.children; }
-}
 export function ArtifactUndoRow({ artifact, focusUndo, refresh, onRestored, onExpired, announce }: { artifact: ArtifactRecord; focusUndo: boolean; refresh: (snapshot?: Snapshot) => Promise<void>; onRestored: (artifactId: string) => void; onExpired: (artifactId: string) => void; announce: (text: string) => void }) {
  const row = useRef<HTMLDivElement>(null), undo = useRef<HTMLButtonElement>(null), expired = useRef(false);
  const [leaving, setLeaving] = useState(false), [pending, setPending] = useState(false), [failure, setFailure] = useState<'retry' | 'missing' | ''>('');
@@ -250,6 +244,6 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
     {error && <div role="alert" className="notice">{error}<button className="icon-button" aria-label="Dismiss artifact error" onClick={() => setError('')}><X size={14} /></button></div>}
     {archiveGuard && <div className="notice" role="alert"><div>Checkpoint your widget edits before archiving, or explicitly discard them.<div className="decision-actions"><button className="secondary" onClick={() => { setArchiveGuard(false); section.current?.querySelector<HTMLElement>('.widget-container button, .widget-container iframe')?.focus(); }}>Return to checkpoint</button><button className="quiet" disabled={archiving} onClick={() => void discardAndArchive()}>Discard edits and archive</button></div></div></div>}
     {blockedRevision !== null && noticeRevision === blockedRevision && <p className="notice">An updated interface is ready. Save your edits to load it; this version remains open.</p>}
-    {detached&&<p className="notice">Editing in a detached window.</p>}<div ref={entranceBody} className="artifact-body" inert={editorHeld} aria-busy={!ready || undefined}><div className="artifact-content" data-conversation-text={`artifact:${artifact.id}`} inert={!ready} aria-hidden={!ready || undefined}><ArtifactTitle value={artifact.title}><ArtifactBoundary resetKey={`${artifact.id}:${artifact.revision}`}><ArtifactActions value={submit}>{artifact.kind === 'widget' ? <Widget key={widgetGeneration} ref={widget} onEscape={() => { if (expanded) void act('artifact.expand', { expanded: false }); }} artifact={artifact} inputs={inputs} values={effectiveRecord?.values ?? {}} stateRevision={effectiveRecord?.revision ?? 0} theme={theme} onAction={submit} onDirty={dirtyChanged} onAccepted={(values, revision) => { setWidgetRecord({ id: artifact.stateId, threadId: artifact.threadId, revision, schemaVersion: artifact.widget?.stateSchemaVersion ?? 1, values }); void refresh(); }} /> : <StateProvider store={state.store}><DocumentAssetProvider threadId={artifact.threadId} stateId={artifact.stateId} active={ready}><DocumentEvidenceProvider value={documentEvidence}><SecureArtifactProvider value={{artifactId:artifact.id,threadId:artifact.threadId,revision:artifact.revision,active:active&&ready,editable:!editorHeld&&ready,saveStatus:state.status}}><ArtifactPresentation spec={artifact.spec}/></SecureArtifactProvider></DocumentEvidenceProvider></DocumentAssetProvider></StateProvider>}</ArtifactActions></ArtifactBoundary></ArtifactTitle></div>{!ready && <div className="artifact-restoring"><PendingStatus pending label={`Restoring ${artifact.title}…`} /></div>}</div>
+    {detached&&<p className="notice">Editing in a detached window.</p>}<div ref={entranceBody} className="artifact-body" inert={editorHeld} aria-busy={!ready || undefined}><div className="artifact-content" data-conversation-text={`artifact:${artifact.id}`} inert={!ready} aria-hidden={!ready || undefined}><ArtifactTitle value={artifact.title}><SurfaceBoundary label="artifact" resetKey={`${artifact.id}:${artifact.revision}`}><ArtifactActions value={submit}>{artifact.kind === 'widget' ? <Widget key={widgetGeneration} ref={widget} onEscape={() => { if (expanded) void act('artifact.expand', { expanded: false }); }} artifact={artifact} inputs={inputs} values={effectiveRecord?.values ?? {}} stateRevision={effectiveRecord?.revision ?? 0} theme={theme} onAction={submit} onDirty={dirtyChanged} onAccepted={(values, revision) => { setWidgetRecord({ id: artifact.stateId, threadId: artifact.threadId, revision, schemaVersion: artifact.widget?.stateSchemaVersion ?? 1, values }); void refresh(); }} /> : <StateProvider store={state.store}><DocumentAssetProvider threadId={artifact.threadId} stateId={artifact.stateId} active={ready}><DocumentEvidenceProvider value={documentEvidence}><SecureArtifactProvider value={{artifactId:artifact.id,threadId:artifact.threadId,revision:artifact.revision,active:active&&ready,editable:!editorHeld&&ready,saveStatus:state.status}}><ArtifactPresentation spec={artifact.spec}/></SecureArtifactProvider></DocumentEvidenceProvider></DocumentAssetProvider></StateProvider>}</ArtifactActions></SurfaceBoundary></ArtifactTitle></div>{!ready && <div className="artifact-restoring"><PendingStatus pending label={`Restoring ${artifact.title}…`} /></div>}</div>
   </section></ArtifactInline>;
 }

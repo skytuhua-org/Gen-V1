@@ -1,6 +1,9 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {EventEmitter} from 'node:events';
 import {createHash} from 'node:crypto';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {runInNewContext} from 'node:vm';
 import type {DesktopMemoryExportResult, DesktopSurface} from '../packages/desktop-contract/index.ts';
 import type {MemoryExport} from '../packages/contracts/project-memory.ts';
@@ -49,6 +52,8 @@ class NativeDownload extends EventEmitter {
   getFilename() {return this.filename;}
   getInitiatorOrigin() {return this.origin;}
   getReceivedBytes() {return this.received;}
+  savePath = '';
+  getSavePath() {return this.savePath;}
   setSaveDialogOptions(options: Record<string, unknown>) {this.dialog = options;}
   cancel() {this.cancelled = true;}
 }
@@ -150,6 +155,26 @@ it('expires an unused grant and never authorizes a late matching download', asyn
 it('cancels a hung admitted save within its separate completion bound', async () => {
   const f = await fixture(), pending = f.request(); await Promise.resolve(); const {item} = f.download();
   await vi.advanceTimersByTimeAsync(300_000); expect((await pending).error).toBeInstanceOf(Error); expect(item.cancelled).toBe(true); expect(vi.getTimerCount()).toBe(0);
+});
+
+it('recovers a fully received interrupted save only at the exact user-selected target', async () => {
+  const f = await fixture(), pending = f.request(); await Promise.resolve();
+  const {item} = f.download(), directory = await mkdtemp(join(tmpdir(), 'memory-export-recovery-'));
+  try {
+    const request = f.contents.requests[0], expected = Buffer.from(request.url.split(',', 2)[1], 'base64').toString('utf8');
+    item.savePath = join(directory, 'chosen.json');
+    item.emit('updated', {}, 'progressing');
+    item.received = 0;
+    item.emit('done', {}, 'interrupted');
+    expect(await pending).toEqual({result: {status: 'saved', admitted: true, filename: request.filename, bytes: Buffer.byteLength(expected), sha256: createHash('sha256').update(expected).digest('hex')}});
+    expect((await readFile(item.savePath)).toString('utf8')).toBe(expected);
+  } finally {await rm(directory, {recursive: true, force: true});}
+});
+
+it('does not rewrite an interrupted save before the complete export was received', async () => {
+  const f = await fixture(), pending = f.request(); await Promise.resolve();
+  const {item} = f.download(); item.received = 0; item.emit('updated', {}, 'progressing');
+  item.emit('done', {}, 'interrupted'); expect((await pending).error).toBeInstanceOf(Error);
 });
 
 it('reports native cancellation without claiming the file was saved', async () => {

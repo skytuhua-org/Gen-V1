@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { HarnessError, type ModelInfo, type RunContext, type RuntimeAdapter, type RuntimeCallbacks, type StartRun } from "../contracts/index.ts";
 import { attemptUsageInputV1Schema } from '../contracts/token-efficiency.ts';
 import { messageInputIds } from "./input-envelope.ts";
-import { routeToolCall, sameContext, type ToolRequest } from "./ipc.ts";
+import { parseWorkerHostMessage, routeToolCall, sameContext, type ToolRequest } from "./ipc.ts";
 import { safeError } from "./sdk.ts";
 import { taskPaths, validateSessionPath } from "./session.ts";
 import { terminateProcessTree } from "./process-tree.ts";
@@ -28,7 +28,7 @@ interface Worker {
 interface RunAuthority { ctx: RunContext; revoked: boolean; settled?: boolean; worker?: Worker }
 const failedTransport = () => new HarnessError("PI_WORKER_TRANSPORT_FAILED", "Pi worker transport failed before completing the request.");
 const piAttemptUsageSchema = attemptUsageInputV1Schema.pick({
-  attemptId: true, phase: true, attemptScope: true, dispatch: true, outcome: true, source: true, format: true, raw: true, measurementRef: true,
+  attemptId: true, phase: true, attemptScope: true, dispatch: true, outcome: true, source: true, format: true, raw: true, pricing: true, measurementRef: true,
 }).extend({ providerId: z.string().min(1).max(200), modelId: z.string().min(1).max(300) });
 
 export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,projectSemanticInput }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean }): RuntimeAdapter {
@@ -92,8 +92,9 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,p
     const worker: Worker = { process: child, ctx, authority, allowed: new Set(), active: !!ctx, stopping: false, pending: new Map(), exited: new Promise(resolve => { didExit = resolve; }) };
     if (authority) authority.worker = worker;
     workers.add(worker);
-    child.on("message", (message: any) => {
-      if (!message || typeof message !== "object") return;
+    child.on("message", (rawMessage: unknown) => {
+      const message = parseWorkerHostMessage(rawMessage);
+      if (!message) return;
       if (message.type === "response") {
         const pending = worker.pending.get(message.requestId);
         if (!pending) return;

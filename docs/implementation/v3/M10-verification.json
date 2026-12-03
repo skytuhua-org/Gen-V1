@@ -2358,7 +2358,7 @@
         {
           "id": "#2016-T04 actual App/browser/installed-native acceptance",
           "status": "NOT_RUN",
-          "evidence": "Focused synthetic background drawer browser lane passes 13/13, but no real App installed-native foreground-transfer lane exists on this host."
+          "evidence": "Merged exact-main actual App/browser foreground-transfer lane passes 24/24 on merge commit 4e31e112093d90eaf81380cd1be8ec4e47ffc27f, including same-PID continuation and focus-race supersede coverage. The installed-native production acceptance portion remains NOT_RUN; no production-model credential or installed foreground-transfer driver receipt exists."
         },
         {
           "id": "#2048 live exact process identity boundaries",
@@ -2468,6 +2468,27 @@
           "status": "PASS",
           "boundedLogRef": "logs/m10-current/build.log",
           "logDigest": "b634da108d95be09d9ca7f913e34a7c6f3da588efd96913262f98e443ac47498"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "playwright",
+            "test",
+            "tests/e2e/background-work-host.spec.ts",
+            "--config",
+            "playwright.config.ts"
+          ],
+          "cwdIdentity": "<checkout>",
+          "executableIdentity": "node v24.22.2; pnpm 10.30.3",
+          "startedAt": "2026-12-03T01:42:11.292975Z",
+          "endedAt": "2026-12-03T01:42:52.477135Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "logs/m10-current/foreground-transfer-main.log",
+          "logDigest": "863d55227991104bca16f5e914784eaca985ae4910442309df91988311067e21"
         }
       ],
       "artifactRefs": [
@@ -2475,7 +2496,8 @@
         "logs/m10-current/browser-background.log",
         "logs/m10-current/typecheck.log",
         "logs/m10-current/lint.log",
-        "logs/m10-current/build.log"
+        "logs/m10-current/build.log",
+        "logs/m10-current/foreground-transfer-main.log"
       ]
     },
     {
@@ -2948,9 +2970,14 @@
           "evidence": "t05-r10-focus-final-host.log and t05-r10-focus-final-direct.log cover loading, empty, unavailable, denied/stale error recovery, cancellation, offline retry, success/error transitions, refresh, reorder, and removal focus fallback; installed OS/native receipts remain separately NOT_RUN"
         },
         {
-          "id": "installed OS IME and native human-delivery receipts",
+          "id": "installed OS IME receipt",
+          "status": "PASS",
+          "evidence": "M10-installed-os-ime-human-evidence-eed198db.json: exact owned installed Windows app, Microsoft Japanese IME ja-JP, romaji sakura composed to さくら; composition Enter issued zero human response commands and post-composition Enter submitted once; restart persistence PASS."
+        },
+        {
+          "id": "native human-delivery receipts",
           "status": "NOT_RUN",
-          "evidence": "requires separate installed/native environment proof"
+          "evidence": "requires separate native delivery proof; the installed UI/IME receipt does not prove production native accepted/handled delivery or restart custody."
         }
       ],
       "commands": [
@@ -3339,7 +3366,8 @@
         "logs/m10-current/t05-r10-focus-final-public.times",
         "logs/m10-current/t05-r10-focus-final-evidence-validation.log",
         "logs/m10-current/t05-r10-focus-final-lint.log",
-        "logs/m10-current/t05-r10-focus-final-build.log"
+        "logs/m10-current/t05-r10-focus-final-build.log",
+        "docs/implementation/v3/M10-installed-os-ime-human-evidence-eed198db.json"
       ]
     },
     {
@@ -3591,7 +3619,8 @@
     "logs/m10-current/t04-intake-a01-final-lint.exit",
     "logs/m10-current/t03-fork-api-current-tests.log",
     "logs/m10-current/t03-fork-api-current-tests.times",
-    "logs/m10-current/t03-fork-api-current-tests.exit"
+    "logs/m10-current/t03-fork-api-current-tests.exit",
+    "logs/m10-current/foreground-transfer-main.log"
   ],
   "dependencyContracts": [
     {
@@ -3706,6 +3735,7 @@
     }
   ],
   "remainingGates": [
+    "PR #3301 exact-main verification PASS: built-app/actual-host foreground-transfer lane 24/24 on merge commit 4e31e112093d90eaf81380cd1be8ec4e47ffc27f; installed-native production acceptance remains unresolved.",
     "PR #3085 exact-main post-merge verification PASS: core lane 86/86, typecheck PASS, actual host/App browser 22/22, background-work browser 15/15 on merge commit 47185bcd49a903b63ea8784e0032a7406f5c046c.",
     "HOLD_SUPERVISOR: APPROVED_SERVICE lifetime unavailable; no installed supervisor with target-platform PASS evidence.",
     "HOLD_FORK_LIVE_ACCEPTANCE: deterministic review-fork custody passes on the merged cut (242/242 focused tests), and production idle review admits only finite registered read-only repository/import tools under exact authority/grant revalidation; no operator-supplied approved auxiliary model/budget/API/native proof exists for live acceptance.",

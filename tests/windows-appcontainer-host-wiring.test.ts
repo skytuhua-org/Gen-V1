@@ -25,7 +25,7 @@ const BLOBS={
 const evidence=new Map<string,Buffer>();
 type Approved={launcherSha256:string;launcherSourceBlobSha:string;backendSourceBlobSha:string;proofScriptBlobSha:string;osRelease:string};
 function artifact(approved:Approved,over:Record<string,unknown>={}){
-  return{schemaVersion:2,proofKind:'WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK',nativeTokenProof:true,backendId:'windows-appcontainer-v1',status:'PASS',worktreeCleanBeforeProof:true,
+  return{schemaVersion:3,proofKind:'WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK',nativeTokenProof:true,backendId:'windows-appcontainer-v1',status:'PASS',worktreeCleanBeforeProof:true,
     candidateOnly:true,reviewerApproval:false,host:{platform:'win32',osRelease:approved.osRelease},hostTokenContext:{integrityLevel:'Medium',elevated:false,administratorsGroupMember:false},
     approvedConfiguration:{launcherSha256:approved.launcherSha256,launcherSourceBlobSha:approved.launcherSourceBlobSha,backendSourceBlobSha:approved.backendSourceBlobSha,proofScriptBlobSha:approved.proofScriptBlobSha},
     cases:REQUIRED_NATIVE_PROOF_CASE_IDS.map(caseId=>({caseId,status:'PASS'})),...over};
@@ -131,6 +131,17 @@ describe('windows-appcontainer-v1 operator host composition',()=>{
       expect(hold(ENV,hostConfig({blobs:{...BLOBS,[field]:'a'.repeat(40)}}))).toBe('SOURCE_MISMATCH');
     expect(hold(ENV,hostConfig(),{readBytes:path=>{if(path===WINDOWS_APPCONTAINER_SOURCE_FILES.backendSourceBlobSha)throw new Error('absent');return evidence.get(path)??readFileSync(path);}})).toBe('SOURCE_UNVERIFIABLE');
   });
+  it('rejects a schemaVersion 2 (31-case) native proof and asks for regeneration',()=>{
+    const hardened=['runtime-junction-create','host-junction-swap-midrun','cwd-outside-roots-refused','no-ambient-secret','environment-allowlist-delivery','concurrent-second-user-workspace','concurrent-second-user-staging','concurrent-second-user-profile','concurrent-kill-isolation'];
+    expect(hardened.every(id=>(REQUIRED_NATIVE_PROOF_CASE_IDS as readonly string[]).includes(id))).toBe(true);
+    const legacy=[...REQUIRED_NATIVE_PROOF_CASE_IDS.filter(id=>!hardened.includes(id)),'junction-swap'].map(caseId=>({caseId,status:'PASS'}));
+    expect(legacy).toHaveLength(31);
+    const composed=composeWindowsAppContainerHost(ENV,io(hostConfig({artifact:{schemaVersion:2,cases:legacy}})));
+    expect(composed).toMatchObject({status:'HELD',hold:'EVIDENCE_MISMATCH'});
+    expect(composed.status==='HELD'?composed.reason:'').toContain('schemaVersion 2; schemaVersion 3');
+    expect(hold(ENV,hostConfig({artifact:{cases:legacy}}))).toBe('EVIDENCE_MISMATCH');
+    expect(hold(ENV,hostConfig())).toBe('COMPOSED');
+  });
   it('requires a digest-pinned all-PASS standard-user native proof artifact for the same launcher and sources',()=>{
     expect(hold(ENV,hostConfig({evidencePath:'C:/operator/missing-proof.json'}),{readBytes:path=>{if(path==='C:/operator/missing-proof.json')throw new Error('absent');return readFileSync(path);}})).toBe('EVIDENCE_UNREADABLE');
     const pinned=hostConfig();
@@ -157,20 +168,19 @@ describe('windows-appcontainer-v1 operator host composition',()=>{
     expect(hold(ENV,{...config,stagingRoot:'C:/gen/other'})).toBe('COMPOSED');
     expect(seen[1]!.configurationSha256).not.toBe(seen[0]!.configurationSha256);
   });
-  it('rejects the committed candidate proof once the backend source changed, until the proof is regenerated',()=>{
+  it('accepts the committed candidate proof only while it binds the current schema, launcher, backend and proof-script sources',()=>{
     const committed=join(process.cwd(),'docs','implementation','v3','m03-windows-appcontainer-native-proof.json');
     const bytes=readFileSync(committed),proof=JSON.parse(bytes.toString('utf8')),recorded=proof.approvedConfiguration,osRelease=proof.host.osRelease;
     expect(proof).toMatchObject({candidateOnly:true,reviewerApproval:false,independentSecurityReview:'ABSENT',operatorSourceLockApproval:'ABSENT',hostTokenContext:{integrityLevel:'Medium',elevated:false,administratorsGroupMember:false}});
-    expect({launcherSourceBlobSha:recorded.launcherSourceBlobSha,proofScriptBlobSha:recorded.proofScriptBlobSha}).toEqual({launcherSourceBlobSha:BLOBS.launcherSourceBlobSha,proofScriptBlobSha:BLOBS.proofScriptBlobSha});
-    expect(recorded.backendSourceBlobSha).not.toBe(BLOBS.backendSourceBlobSha);
+    const current=proof.schemaVersion===3&&recorded.launcherSourceBlobSha===BLOBS.launcherSourceBlobSha&&recorded.backendSourceBlobSha===BLOBS.backendSourceBlobSha&&recorded.proofScriptBlobSha===BLOBS.proofScriptBlobSha;
     const base=hostConfig({launcherSha256:recorded.launcherSha256}),approvedConfiguration={...base.approvedConfiguration,osRelease};
     const config={...base,approvedConfiguration,
       proof:{...base.proof,backendConfigurationSha256:windowsAppContainerConfigurationSha256(approvedConfiguration),evidenceRef:committed,evidenceSha256:sha256(bytes)},
       approvalRecord:base.approvalRecord};
     const real={readBytes:readFileSync,osRelease:()=>osRelease,fileSha256:()=>recorded.launcherSha256};
     const {approvalRecord,...withoutApproval}=config;
-    expect(hold(ENV,withoutApproval,real)).toBe('EVIDENCE_MISMATCH');
-    expect(hold(ENV,config,real)).toBe('EVIDENCE_MISMATCH');
+    expect(hold(ENV,withoutApproval,real)).toBe(current?'APPROVAL_RECORD_ABSENT':'EVIDENCE_MISMATCH');
+    expect(hold(ENV,config,real)).toBe(current?'COMPOSED':'EVIDENCE_MISMATCH');
     expect(hold(ENV,config,{...real,fileSha256:()=>'0'.repeat(64)})).toBe('LAUNCHER_DIGEST_MISMATCH');
   });
   it('rejects a worker binding whose bytes changed',()=>{

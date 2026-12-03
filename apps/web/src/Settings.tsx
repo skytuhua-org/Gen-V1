@@ -5,7 +5,7 @@ import {notifyAccountAuthChanged,onAccountCatalogChanged,mergeAccountModels} fro
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
 import { Bell, Boxes, Check, Database, ExternalLink, Folder, GitBranch, Globe, Info, Keyboard, MessageSquare, MoreHorizontal, Palette, Plug, RotateCcw, Search, Settings2, type LucideIcon } from 'lucide-react';
 import type { ModelInfo, Snapshot } from '../../../packages/contracts';
-import { getPreferences, type UiPreferences } from '../../../packages/contracts/preferences';
+import { getPreferences, DEFAULT_PREFERENCES, type UiPreferences } from '../../../packages/contracts/preferences';
 import { Select } from '../../../packages/ui-shell/Select';
 import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
 import { toast } from '../../../packages/ui-shell/Toast';
@@ -172,24 +172,43 @@ function PreferenceControl({ item, preferences, update, busy, disabled }: { item
   if (definition.options) return <Select aria-label={item.title} disabled={off} value={String(value)} onValueChange={next => void update({ [definition.key]: next })} options={definition.options.map((option, index) => ({ value: option, label: definition.labels?.[index] ?? option }))}/>;
   return <button type="button" role="switch" aria-label={item.title} aria-checked={Boolean(value)} disabled={off} className="settings-switch" onClick={() => void update({ [definition.key]: !value })}><span/></button>;
 }
-function ShortcutInput({ action, label, value, save, busy }: { action: string; label: string; value: string; save: (key: string, value: string) => void; busy: boolean }) {
+function ShortcutInput({ action, label, value, bindings, save, busy }: { action: keyof UiPreferences['keybindings']; label: string; value: string; bindings: UiPreferences['keybindings']; save: (key: string, value: string) => void; busy: boolean }) {
   const desktop = useDesktop();
-  const [error, setError] = useState(''), clear = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => { if (clear.current) clearTimeout(clear.current); }, []);
-  return <div style={{display: 'flex', flexDirection: 'column'}}>
-    <input aria-label={`${label} shortcut`} title={desktop ? 'Focus and press a shortcut' : "Focus and press a shortcut. Browser-reserved keys can't be used."} readOnly value={value} disabled={busy} onKeyDown={event => {
-      if (event.nativeEvent.isComposing || event.keyCode === 229 || event.key === 'Tab') return;
-      event.preventDefault(); event.stopPropagation();
-      if (['Control', 'Meta', 'Alt', 'Shift'].includes(event.key)) return;
-      setError(''); if (clear.current) { clearTimeout(clear.current); clear.current = null; }
-      const key = event.key === ',' ? 'Comma' : event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key;
-      const chord = [event.ctrlKey ? 'Ctrl' : '', event.metaKey ? 'Meta' : '', event.altKey ? 'Alt' : '', event.shiftKey ? 'Shift' : '', key].filter(Boolean).join('+');
-      // Browser-reserved only: the desktop app registers real accelerators and may honor chords Chrome keeps.
-      if (!desktop && isReservedChord(chord)) { setError('Chrome keeps that shortcut. Pick another.'); clear.current = setTimeout(() => setError(''), 4000); return; }
-      save(action, chord);
-    }}/>
-    <span role="alert" className="error-text" style={{minHeight: 14}}>{error}</span>
-  </div>;
+  const [error, setError] = useState(''), [conflict, setConflict] = useState<{chord: string; label: string} | null>(null);
+  useEffect(() => { if (!error) return; const timer = setTimeout(() => setError(''), 4000); return () => clearTimeout(timer); }, [error]);
+  const defaultValue = DEFAULT_PREFERENCES.keybindings[action];
+  const commit = (chord: string) => {
+    const clash = PREFERENCE_BINDINGS.find(binding => binding.preference !== action && bindings[binding.preference] === chord);
+    if (clash) { setConflict({ chord, label: clash.label }); setError(''); return; }
+    setConflict(null); setError(''); save(action, chord);
+  };
+  const capture = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.key === 'Tab') return;
+    event.preventDefault(); event.stopPropagation();
+    if (['Control', 'Meta', 'Alt', 'Shift'].includes(event.key)) return;
+    const key = event.key === ',' ? 'Comma' : event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key;
+    const modified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
+    const reserved = ['Backspace', 'Delete', 'Enter', 'Escape', ' '].includes(event.key);
+    const reject = (message: string) => { setConflict(null); setError(message); };
+    if (!modified) {
+      if (event.key === 'Escape' && action === 'stop') { commit('Escape'); return; }
+      if (/^F(?:[1-9]|1[0-2])$/.test(key)) { if (!desktop && isReservedChord(key)) return reject('Chrome keeps that shortcut. Pick another.'); commit(key); return; }
+      return reject(reserved ? "That key can't be a shortcut." : 'Add a modifier: shortcuts must use Ctrl, Alt or Shift.');
+    }
+    if (reserved && !(event.key === ' ' && action === 'quickAsk')) return reject("That key can't be a shortcut.");
+    const chord = [event.ctrlKey ? 'Ctrl' : '', event.metaKey ? 'Meta' : '', event.altKey ? 'Alt' : '', event.shiftKey ? 'Shift' : '', key].filter(Boolean).join('+');
+    // Browser-reserved only: the desktop app registers real accelerators and may honor chords Chrome keeps.
+    if (!desktop && isReservedChord(chord)) return reject('Chrome keeps that shortcut. Pick another.');
+    commit(chord);
+  };
+  return <span className="settings-shortcut-field">
+    <span className="settings-shortcut-input-row">
+      <input aria-label={`${label} shortcut`} title={desktop ? 'Focus and press a shortcut' : "Focus and press a shortcut. Browser-reserved keys can't be used."} readOnly value={value} disabled={busy} onKeyDown={capture}/>
+      {value !== defaultValue && <button type="button" className="settings-shortcut-reset" aria-label={`Reset ${label} to ${defaultValue}`} disabled={busy} onClick={() => { setConflict(null); setError(''); save(action, defaultValue); }}>Reset</button>}
+    </span>
+    {error && <span className="settings-shortcut-error" role="alert">{error}</span>}
+    {conflict && <span className="settings-shortcut-confirm" role="alert">Already used by {conflict.label}. <button type="button" disabled={busy} onClick={() => { save(action, conflict.chord); setConflict(null); }}>Use anyway</button><button type="button" disabled={busy} onClick={() => setConflict(null)}>Cancel</button></span>}
+  </span>;
 }
 export interface LeaveGuardChannel { current: {dirty: () => boolean; pending: () => boolean; confirm: (proceed: () => void) => void} | null; }
 export interface SettingsActions {
@@ -431,7 +450,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
     if (item.id === 'thread-notifications') return { description: desktop ? preferenceRows[item.id]!.description : `${preferenceRows[item.id]!.description} Desktop notifications and sounds only work in the Windows app.`, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy} disabled={!desktop}/> };
     if (item.id === 'in-app-notifications') return { description: preferenceRows[item.id]!.description, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy} disabled={busy}/> };
     if (preferenceRows[item.id]) return { description: preferenceRows[item.id]!.description, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy}/> };
-    if (item.id.startsWith('harness-keybinding-')) { const action = item.id.slice('harness-keybinding-'.length) as keyof UiPreferences['keybindings']; return { description: desktop ? 'Focus and press a shortcut.' : "Focus and press a shortcut. Browser-reserved keys can't be used.", control: <ShortcutInput action={action} label={item.title} value={preferences.keybindings[action]} busy={busy} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/> }; }
+    if (item.id.startsWith('harness-keybinding-')) { const action = item.id.slice('harness-keybinding-'.length) as keyof UiPreferences['keybindings']; return { description: desktop ? 'Focus and press a shortcut.' : "Focus and press a shortcut. Browser-reserved keys can't be used.", control: <ShortcutInput action={action} label={item.title} value={preferences.keybindings[action]} bindings={preferences.keybindings} busy={busy} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/> }; }
     if (item.id.startsWith('license-')) { const notice = DEPENDENCY_NOTICES.find(([name]) => name === item.title)!; return { description: `Version ${notice[1]} · ${notice[2]}. Complete LICENSE and NOTICE files remain in the installed package.`, control: <a href={`https://www.npmjs.com/package/${encodeURIComponent(notice[0])}/v/${notice[1]}`} target="_blank" rel="noreferrer" aria-label={`Package notice for ${notice[0]}`}>Package notice<ExternalLink size={12} aria-hidden="true" focusable="false"/></a> }; }
     switch (item.id) {
       case 'harness-local-models': return { description: `${newTaskModels.length} ${newTaskModels.length === 1 ? 'model' : 'models'} reported by connected runtimes.`, control: <button type="button" className="secondary" disabled={busy} onClick={() => void refreshModels(true)}>Refresh models</button> };
@@ -476,7 +495,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
         {rows.length === 0 && <p className="settings-empty">No matching settings.</p>}
       </> : <>
       {desktop && matches('quick-ask-enabled') && <section className="settings-row" data-setting-id="quick-ask-enabled"><div className="settings-row-copy"><h2>Quick ask</h2><p>Press the shortcut in any app to ask Gen V1 without switching windows.</p></div><div className="settings-row-control"><button type="button" role="switch" aria-label="Quick ask" aria-checked={preferences.quickAskEnabled} disabled={busy} className="settings-switch" onClick={() => void update({ quickAskEnabled: !preferences.quickAskEnabled })}><span/></button></div></section>}
-      {desktop && matches('quick-ask-shortcut') && <section className="settings-row" data-setting-id="quick-ask-shortcut"><div className="settings-row-copy"><h2>Quick ask shortcut</h2>{quickAskStatusText && <p>{quickAskStatusText}</p>}</div><div className="settings-row-control"><ShortcutInput action="quickAsk" label="Quick ask" value={preferences.keybindings.quickAsk} busy={busy || !preferences.quickAskEnabled} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/></div></section>}
+      {desktop && matches('quick-ask-shortcut') && <section className="settings-row" data-setting-id="quick-ask-shortcut"><div className="settings-row-copy"><h2>Quick ask shortcut</h2>{quickAskStatusText && <p>{quickAskStatusText}</p>}</div><div className="settings-row-control"><ShortcutInput action="quickAsk" label="Quick ask" value={preferences.keybindings.quickAsk} bindings={preferences.keybindings} busy={busy || !preferences.quickAskEnabled} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/></div></section>}
       {rows.filter(item => !customRows.has(item.id)).map(item => { const { description, control } = details(item); const row = <section key={item.id} className="settings-row" data-setting-id={item.id==='harness-runtime'?'harness-runtime-summary':item.id} tabIndex={item.id.startsWith('harness-keybinding-')?-1:undefined}><div className="settings-row-copy"><h2>{item.title}</h2>{description&&<p>{description}</p>}</div><div className="settings-row-control">{control}</div></section>; return item.id === 'archive' || item.id === 'project-overview' || item.id === 'project-model-defaults' ? <div key={item.id} className="settings-row-group">{row}{item.id === 'archive' ? archiveRecords : item.id === 'project-overview' ? grantRecords : projectDefaultRecords}</div> : row; })}
       {matches('harness-keyboard-reference') && <div data-setting-id="harness-keyboard-reference"><KeyboardReference keybindings={preferences.keybindings} desktop={Boolean(desktop)} quickAskEnabled={preferences.quickAskEnabled}/></div>}
       {matches('harness-notification-controls') && <div data-setting-id="harness-notification-controls"><NotificationSettings preferences={preferences} busy={busy} update={update} desktop={Boolean(desktop)}/></div>}
