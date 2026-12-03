@@ -166,6 +166,7 @@ it.each(['stop', 'failure'] as const)('lets only the opted-in service persist ow
   const previous = native();
   const baseline = new Service(store, previous.runtime);
   expect(previous.callbacks.onAttemptUsage).toBeUndefined();
+  expect(previous.callbacks.onNativeAttemptUsage).toBeUndefined();
   await baseline.dispose();
   const run = native();
   const service = new Service(store, run.runtime, { captureModelAttemptUsage: true });
@@ -185,7 +186,11 @@ it.each(['stop', 'failure'] as const)('lets only the opted-in service persist ow
     capture?.({ ...receipt, binding: { ...receipt.binding, accountId: 'wrong-account' }, attemptId: 'wrong-account' });
     capture?.({ ...receipt, binding: { ...receipt.binding, modelId: 'openai/wrong-model' }, attemptId: 'wrong-model' });
     capture?.(receipt);
-    expect(new TaskAttemptEvidenceLog(store).report(current.threadId).totals.dispatched).toBe(1);
+    const nativeCapture = run.callbacks.onNativeAttemptUsage;
+    expect(nativeCapture).toBeTypeOf('function');
+    nativeCapture?.({ ...current, epoch: current.epoch + 1 }, { ...sample, attemptId: 'native-stale-owner' });
+    nativeCapture?.(current, { ...sample, attemptId: 'native-physical' });
+    expect(new TaskAttemptEvidenceLog(store).report(current.threadId).totals.dispatched).toBe(2);
     const snapshot = JSON.stringify(store.snapshot());
     expect(snapshot).not.toContain('privateTaskModelAttempt');
     expect(snapshot).not.toContain(sample.attemptId);
@@ -204,9 +209,9 @@ it.each(['stop', 'failure'] as const)('lets only the opted-in service persist ow
     }
     capture?.({ ...receipt, attemptId: 'outside-teardown' });
     const stopped = new TaskAttemptEvidenceLog(store).report(current.threadId);
-    expect(stopped.attempts).toHaveLength(2);
+    expect(stopped.attempts).toHaveLength(3);
     expect(stopped.attempts.at(-1)).toMatchObject({ outcome: reason === 'stop' ? 'cancelled' : 'failed', dispatch: 'dispatch_uncertain' });
-    expect(stopped.totals).toMatchObject({ dispatched: 1, unknownAttemptCoverage: 1, logicalTokens: { completeTotal: null } });
+    expect(stopped.totals).toMatchObject({ dispatched: 2, unknownAttemptCoverage: 1, logicalTokens: { completeTotal: null } });
 
   } finally {
     await service.dispose();

@@ -1,3 +1,4 @@
+import {clamp} from './format-utils';
 interface OverlayViewport { left: number; top: number; width: number; height: number }
 export interface OverlayAnchor { left: number; right: number; top: number; bottom: number }
 export type OverlaySide = 'above' | 'below' | 'left' | 'right';
@@ -25,7 +26,6 @@ export function placePopover({ anchor, viewport, width, height, preferredSide = 
   const below = Math.max(0, bottomEdge - origin(anchor.bottom) - 8);
   const desiredHeight = Math.min(size(height), availableHeight);
   const popupWidth = Math.min(size(width), availableWidth);
-  const clamp = (value: number, minimum: number, maximum: number) => Math.max(minimum, Math.min(value, maximum));
   // Horizontal containment inside an optional inner boundary (a layout column
   // the popup must not overlap, such as the workarea beside the sidebar). When
   // the region is narrower than the requested width the popup shrinks to fit

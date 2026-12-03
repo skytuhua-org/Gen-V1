@@ -3,7 +3,7 @@ import { types } from 'node:util';
 import type { ContextResultOwnerV1, ToolResultHandleV1 } from '../contracts/request-context.ts';
 
 export const CONTEXT_PREVIEW_CAP_BYTES = 16 * 1024;
-export const CONTEXT_RANGE_CAP_BYTES = 1024 * 1024;
+const CONTEXT_RANGE_CAP_BYTES = 1024 * 1024;
 export const RESULT_CAP_BYTES = 16 * 1024 * 1024;
 export const MAX_TRACKED_RESULTS = 128;
 // The preview keeps the fixed first and last 8 KiB of source. omittedBytes is
