@@ -10,7 +10,7 @@ import type {CiFailedJob,CiFailureReport,CiStoredFailure,CiStoredJob} from '../.
 const get=<T,>(url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<T>);
 const message=(error:unknown)=>error instanceof Error?error.message:'The failure report could not be loaded.';
 const actionsJobUrl=/^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/actions\/runs\/\d+\/job\/\d+$/;
-export const isActionsCheckUrl=(repo:string,url:string|undefined)=>{const match=url?actionsJobUrl.exec(url):null;return !!match&&match[1].toLowerCase()===repo.toLowerCase();};
+const isActionsCheckUrl=(repo:string,url:string|undefined)=>{const match=url?actionsJobUrl.exec(url):null;return !!match&&match[1].toLowerCase()===repo.toLowerCase();};
 
 /** Reads the host flag snapshot once; the panel stays identical to baseline while off. */
 export function useCiFixEnabled(active:boolean){
