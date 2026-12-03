@@ -44,3 +44,22 @@ it('requires the desktop launch token before minting a session', async () => {
   expect(response.json()).toMatchObject({csrfToken: expect.any(String)});
   expect(response.headers['set-cookie']).toContain('harness_session=');
 });
+
+it('converges replacement sessions for concurrent bootstrap requests with the same invalid cookie', async () => {
+  const app = await fixture();
+  const stale = 'harness_session=' + 'a'.repeat(64);
+  const [first, second] = await Promise.all([
+    app.inject({url: '/api/bootstrap', headers: {...host, cookie: stale}}),
+    app.inject({url: '/api/bootstrap', headers: {...host, cookie: stale}}),
+  ]);
+  expect(first.statusCode).toBe(200);
+  expect(second.statusCode).toBe(200);
+  expect(second.headers['set-cookie']).toBe(first.headers['set-cookie']);
+  expect(second.json().csrfToken).toBe(first.json().csrfToken);
+  const distinct = await app.inject({url: '/api/bootstrap', headers: {...host, cookie: 'harness_session=' + 'b'.repeat(64)}});
+  expect(distinct.statusCode).toBe(200);
+  expect(distinct.headers['set-cookie']).not.toBe(first.headers['set-cookie']);
+  const probe = await app.inject({method: 'POST', url: '/api/commands', headers: {...host, cookie: String(first.headers['set-cookie']).split(';')[0], 'x-harness-csrf': second.json().csrfToken}, payload: {}});
+  expect(probe.statusCode).toBe(400);
+  expect(probe.json().error.code).not.toBe('CSRF_REQUIRED');
+});
