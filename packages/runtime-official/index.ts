@@ -16,7 +16,7 @@ import { createHostMcp, type HostMcp } from './mcp.ts';
 import { bounded, type DriverContext, type HistoryReceipt, type OfficialDriver } from './internal.ts';
 import {assertModelOnlyInput,PREDICTION_MAX_OUTPUT_BYTES,type ModelPurpose} from '../runtime/model-only.ts';
 
-export { officialRuntimeCommand, officialRuntimeHome, officialRuntimeEnvironment } from './environment.ts';
+export { officialRuntimeHome } from './environment.ts';
 export type { OfficialProvider } from './environment.ts';
 export interface OfficialRuntimeDependencies {
   claudeSdk?: ClaudeSdk;
