@@ -308,7 +308,7 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
   const argvDigest = sha256(JSON.stringify(process.argv.slice(2)));
   for (const armName of ['baseline', 'candidate'] as const) {
     const arm = config.arms[armName];
-    if (arm.harness !== 'gen-v1' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'gen-v1-openai-live-smoke-v1' || arm.driver.argvDigest !== argvDigest) throw new Error(`Frozen ${armName} driver identity does not match this invocation`);
+    if (arm.harness !== 'gen-v1-production-host' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'gen-v1-openai-live-smoke-v1' || arm.driver.argvDigest !== argvDigest) throw new Error(`Frozen ${armName} driver identity does not match this invocation`);
     const expected = armName === 'candidate';
     if (!isDeepStrictEqual(arm.flags, { 'context.compilerV1': expected })) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
     const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
