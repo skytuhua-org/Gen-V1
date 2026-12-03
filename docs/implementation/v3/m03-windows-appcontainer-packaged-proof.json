@@ -1,0 +1,3050 @@
+{
+  "schemaVersion": 1,
+  "milestone": "M03",
+  "proofKind": "WINDOWS_APPCONTAINER_PACKAGED_LAUNCHER_NO_NETWORK",
+  "backendId": "windows-appcontainer-v1",
+  "nativeTokenProof": true,
+  "candidateOnly": true,
+  "reviewerApproval": false,
+  "independentSecurityReview": "ABSENT",
+  "operatorSourceLockApproval": "ABSENT",
+  "activates": false,
+  "networkPolicy": "none only; allowlist fails closed",
+  "status": "PASS",
+  "generatedAt": "2026-12-03T04:58:29.206Z",
+  "harness": {
+    "path": "scripts/prove-windows-appcontainer-packaged.ts",
+    "gitBlobSha": "a7bdf49bc7bd1e19a8cd41f3881071074b849e15",
+    "runner": "packaged resources/node/node.exe --experimental-transform-types"
+  },
+  "packagedBinding": {
+    "mode": "bind",
+    "at": "2026-12-03T03:31:06.391Z",
+    "gitHead": "71df37c41f7e9cf613611013faf56f1b79323abb",
+    "trackedWorktreeClean": true,
+    "packagedResources": "<package-output>/win-unpacked/resources",
+    "inputs": {
+      "manifestSha256": "c987c5e574f3f2894da99559c81f44836996993b6ae88cc8281be577dfa78791",
+      "files": [
+        {
+          "path": "packages/core/gen-appcontainer-launcher.exe",
+          "recorded": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
+          "actual": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
+          "match": true
+        },
+        {
+          "path": "packages/core/windows-appcontainer-launcher.cs",
+          "recorded": "f2529b78e1f2c02f70784c7bb8109d4c9881fa90b0cab2da9d715dec21efea1c",
+          "actual": "f2529b78e1f2c02f70784c7bb8109d4c9881fa90b0cab2da9d715dec21efea1c",
+          "match": true
+        },
+        {
+          "path": "packages/core/windows-appcontainer-backend.ts",
+          "recorded": "4f637aeaaa2ca51ae1ea411ec66639afdfc67ba304868667c521b58b4a8b7869",
+          "actual": "4f637aeaaa2ca51ae1ea411ec66639afdfc67ba304868667c521b58b4a8b7869",
+          "match": true
+        },
+        {
+          "path": "packages/core/windows-appcontainer-host-config.ts",
+          "recorded": "bfa1c99c25b67778f9dc1aac703304147610900c97a0402ac38b0945334e44bf",
+          "actual": "bfa1c99c25b67778f9dc1aac703304147610900c97a0402ac38b0945334e44bf",
+          "match": true
+        },
+        {
+          "path": "scripts/prove-windows-appcontainer-backend.ts",
+          "recorded": "adb905c1daa6f4cd20a45446841654e9e5c6d0f3094cb23affac125e1827daa2",
+          "actual": "adb905c1daa6f4cd20a45446841654e9e5c6d0f3094cb23affac125e1827daa2",
+          "match": true
+        },
+        {
+          "path": "dist/plugin-worker/worker-entry.mjs",
+          "recorded": "8898475050addb9d7d61213d596c9e4ff7074e56c0fb84eb06149a1360bec262",
+          "actual": "8898475050addb9d7d61213d596c9e4ff7074e56c0fb84eb06149a1360bec262",
+          "match": true
+        }
+      ],
+      "launcherSha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
+      "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
+      "nonAuthorizing": true,
+      "ok": true,
+      "manifestKind": "WINDOWS_APPCONTAINER_PACKAGED_INPUTS",
+      "authorizes": false
+    },
+    "sourceBlobs": [
+      {
+        "field": "launcherSourceBlobSha",
+        "path": "packages/core/windows-appcontainer-launcher.cs",
+        "manifest": "0176457394dc306826854da29948e0f5f12c1287",
+        "staged": "0176457394dc306826854da29948e0f5f12c1287",
+        "gitHead": "0176457394dc306826854da29948e0f5f12c1287",
+        "match": true
+      },
+      {
+        "field": "backendSourceBlobSha",
+        "path": "packages/core/windows-appcontainer-backend.ts",
+        "manifest": "6d98124bcaf5c63de78e8eeadae81401b6e0b91f",
+        "staged": "6d98124bcaf5c63de78e8eeadae81401b6e0b91f",
+        "gitHead": "6d98124bcaf5c63de78e8eeadae81401b6e0b91f",
+        "match": true
+      },
+      {
+        "field": "proofScriptBlobSha",
+        "path": "scripts/prove-windows-appcontainer-backend.ts",
+        "manifest": "7ae627d97e7be7356b0636e70d4fa95cd33e0e11",
+        "staged": "7ae627d97e7be7356b0636e70d4fa95cd33e0e11",
+        "gitHead": "7ae627d97e7be7356b0636e70d4fa95cd33e0e11",
+        "match": true
+      }
+    ],
+    "hostConfigBlob": {
+      "path": "packages/core/windows-appcontainer-host-config.ts",
+      "staged": "065d3e2f882c3bf31404206939a0d48f26eaa064",
+      "gitHead": "065d3e2f882c3bf31404206939a0d48f26eaa064",
+      "match": true
+    },
+    "hostRuntimeBlobs": [
+      {
+        "path": "apps/server/main.ts",
+        "staged": "e7a7103ad17e986e7fdb83f32439a7e488e28460",
+        "gitHead": "e7a7103ad17e986e7fdb83f32439a7e488e28460",
+        "present": true,
+        "match": true
+      },
+      {
+        "path": "apps/server/host.ts",
+        "staged": "22a30cd5f3542792e4d1257ed53a9208669dab64",
+        "gitHead": "22a30cd5f3542792e4d1257ed53a9208669dab64",
+        "present": true,
+        "match": true
+      },
+      {
+        "path": "packages/core/windows-appcontainer-approval-fence.ts",
+        "staged": "e7ce21a34bbf45cf8b20f98ad45d96fc39e68bc5",
+        "gitHead": "e7ce21a34bbf45cf8b20f98ad45d96fc39e68bc5",
+        "present": true,
+        "match": true
+      },
+      {
+        "path": "packages/core/windows-appcontainer-approval-host.ts",
+        "staged": "b61e43a255dcd00e800268e51b999e11884b24e4",
+        "gitHead": "b61e43a255dcd00e800268e51b999e11884b24e4",
+        "present": true,
+        "match": true
+      },
+      {
+        "path": "packages/core/windows-appcontainer-approval-verifier.ts",
+        "staged": "750fe7810f8010e991173021a41c50c21dd0d968",
+        "gitHead": "750fe7810f8010e991173021a41c50c21dd0d968",
+        "present": true,
+        "match": true
+      },
+      {
+        "path": "packages/core/windows-appcontainer-install-custody.ts",
+        "staged": "d7d58ab3371d4a2e0b3769df4b29a1c33f4998cd",
+        "gitHead": "d7d58ab3371d4a2e0b3769df4b29a1c33f4998cd",
+        "present": true,
+        "match": true
+      },
+      {
+        "path": "packages/core/trusted-module-resolution.ts",
+        "staged": "81f06249572234fdb43848ed5ec5ed95ee7f635e",
+        "gitHead": "81f06249572234fdb43848ed5ec5ed95ee7f635e",
+        "present": true,
+        "match": true
+      },
+      {
+        "path": "packages/core/trusted-module-resolution-preload.ts",
+        "staged": "7c06a699c72c1a94dc3ec7bd2cf22193790d0752",
+        "gitHead": "7c06a699c72c1a94dc3ec7bd2cf22193790d0752",
+        "present": true,
+        "match": true
+      }
+    ],
+    "rebuild": {
+      "sha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
+      "sourceSha256": "f2529b78e1f2c02f70784c7bb8109d4c9881fa90b0cab2da9d715dec21efea1c",
+      "compilerSha256": "adeda78a951529462f9411e016c1a1b87ddfd94c55912cbd2957817f39929af1",
+      "matchesPackaged": true,
+      "sourceMatchesManifest": true,
+      "compilerMatchesManifest": true
+    },
+    "installed": {
+      "launcherSha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
+      "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
+      "ok": true,
+      "sameLauncherAsUnpacked": true
+    }
+  },
+  "matrixRun": {
+    "startedAt": "2026-12-03T04:38:14.692Z",
+    "completedAt": "2026-12-03T04:41:53.541Z",
+    "hostTokenContext": {
+      "integrityLevel": "Medium",
+      "elevated": false,
+      "administratorsGroupMember": false,
+      "interactiveLogonGroup": true,
+      "services": {
+        "BFE": "RUNNING",
+        "mpssvc": "RUNNING",
+        "Dnscache": "RUNNING"
+      },
+      "firewall": {
+        "netshExitCode": 0,
+        "profiles": [
+          {
+            "profile": "Domain",
+            "state": "OFF"
+          },
+          {
+            "profile": "Private",
+            "state": "OFF"
+          },
+          {
+            "profile": "Public",
+            "state": "OFF"
+          }
+        ],
+        "activeStore": [
+          {
+            "Name": "Domain",
+            "Enabled": 0,
+            "DefaultInboundAction": 4,
+            "DefaultOutboundAction": 2
+          },
+          {
+            "Name": "Private",
+            "Enabled": 0,
+            "DefaultInboundAction": 4,
+            "DefaultOutboundAction": 2
+          },
+          {
+            "Name": "Public",
+            "Enabled": 0,
+            "DefaultInboundAction": 4,
+            "DefaultOutboundAction": 2
+          }
+        ],
+        "note": "Profile state is recorded as observed. AppContainer network isolation is enforced by WFP AppContainer filters, which apply whether or not firewall profiles are ON; OFF profiles therefore do not imply an open AppContainer."
+      },
+      "loopbackExemptions": {
+        "queryExitCode": 0,
+        "count": 0
+      }
+    },
+    "osRelease": "10.0.20348",
+    "launcherSha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
+    "workloadNodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9"
+  },
+  "pairRuns": [
+    {
+      "killFirst": "A",
+      "A": {
+        "hostTokenContext": {
+          "integrityLevel": "Medium",
+          "elevated": false,
+          "administratorsGroupMember": false,
+          "interactiveLogonGroup": true,
+          "services": {
+            "BFE": "RUNNING",
+            "mpssvc": "RUNNING",
+            "Dnscache": "RUNNING"
+          },
+          "firewall": {
+            "netshExitCode": 0,
+            "profiles": [
+              {
+                "profile": "Domain",
+                "state": "OFF"
+              },
+              {
+                "profile": "Private",
+                "state": "OFF"
+              },
+              {
+                "profile": "Public",
+                "state": "OFF"
+              }
+            ],
+            "activeStore": [
+              {
+                "Name": "Domain",
+                "Enabled": 0,
+                "DefaultInboundAction": 4,
+                "DefaultOutboundAction": 2
+              },
+              {
+                "Name": "Private",
+                "Enabled": 0,
+                "DefaultInboundAction": 4,
+                "DefaultOutboundAction": 2
+              },
+              {
+                "Name": "Public",
+                "Enabled": 0,
+                "DefaultInboundAction": 4,
+                "DefaultOutboundAction": 2
+              }
+            ],
+            "note": "Profile state is recorded as observed. AppContainer network isolation is enforced by WFP AppContainer filters, which apply whether or not firewall profiles are ON; OFF profiles therefore do not imply an open AppContainer."
+          },
+          "loopbackExemptions": {
+            "queryExitCode": 0,
+            "count": 0
+          }
+        },
+        "long": {
+          "started": true,
+          "sidObserved": true,
+          "start": "2026-12-03T04:51:15.984Z",
+          "end": "2026-12-03T04:51:39.636Z"
+        }
+      },
+      "B": {
+        "hostTokenContext": {
+          "integrityLevel": "Medium",
+          "elevated": false,
+          "administratorsGroupMember": false,
+          "interactiveLogonGroup": true,
+          "services": {
+            "BFE": "RUNNING",
+            "mpssvc": "RUNNING",
+            "Dnscache": "RUNNING"
+          },
+          "firewall": {
+            "netshExitCode": 0,
+            "profiles": [
+              {
+                "profile": "Domain",
+                "state": "OFF"
+              },
+              {
+                "profile": "Private",
+                "state": "OFF"
+              },
+              {
+                "profile": "Public",
+                "state": "OFF"
+              }
+            ],
+            "activeStore": [
+              {
+                "Name": "Domain",
+                "Enabled": 0,
+                "DefaultInboundAction": 4,
+                "DefaultOutboundAction": 2
+              },
+              {
+                "Name": "Private",
+                "Enabled": 0,
+                "DefaultInboundAction": 4,
+                "DefaultOutboundAction": 2
+              },
+              {
+                "Name": "Public",
+                "Enabled": 0,
+                "DefaultInboundAction": 4,
+                "DefaultOutboundAction": 2
+              }
+            ],
+            "note": "Profile state is recorded as observed. AppContainer network isolation is enforced by WFP AppContainer filters, which apply whether or not firewall profiles are ON; OFF profiles therefore do not imply an open AppContainer."
+          },
+          "loopbackExemptions": {
+            "queryExitCode": 0,
+            "count": 0
+          }
+        },
+        "long": {
+          "started": true,
+          "sidObserved": true,
+          "start": "2026-12-03T04:51:16.475Z",
+          "end": "2026-12-03T04:51:48.753Z"
+        }
+      }
+    },
+    {
+      "killFirst": "B",
+      "A": {
+        "hostTokenContext": {
+          "integrityLevel": "Medium",
+          "elevated": false,
+          "administratorsGroupMember": false,
+          "interactiveLogonGroup": true,
+          "services": {
+            "BFE": "RUNNING",
+            "mpssvc": "RUNNING",
+            "Dnscache": "RUNNING"
+          },
+          "firewall": {
+            "netshExitCode": 0,
+            "profiles": [
+              {
+                "profile": "Domain",
+                "state": "OFF"
+              },
+              {
+                "profile": "Private",
+                "state": "OFF"
+              },
+              {
+                "profile": "Public",
+                "state": "OFF"
+              }
+            ],
+            "activeStore": [
+              {
+                "Name": "Domain",
+                "Enabled": 0,
+                "DefaultInboundAction": 4,
+                "DefaultOutboundAction": 2
+              },
+              {
+                "Name": "Private",
+                "Enabled": 0,
+                "DefaultInboundAction": 4,
+                "DefaultOutboundAction": 2
+              },
+              {
+                "Name": "Public",
+                "Enabled": 0,
+                "DefaultInboundAction": 4,
+                "DefaultOutboundAction": 2
+              }
+            ],
+            "note": "Profile state is recorded as observed. AppContainer network isolation is enforced by WFP AppContainer filters, which apply whether or not firewall profiles are ON; OFF profiles therefore do not imply an open AppContainer."
+          },
+          "loopbackExemptions": {
+            "queryExitCode": 0,
+            "count": 0
+          }
+        },
+        "long": {
+          "started": true,
+          "sidObserved": true,
+          "start": "2026-12-03T04:52:14.737Z",
+          "end": "2026-12-03T04:52:47.386Z"
+        }
+      },
+      "B": {
+        "hostTokenContext": {
+          "integrityLevel": "Medium",
+          "elevated": false,
+          "administratorsGroupMember": false,
+          "interactiveLogonGroup": true,
+          "services": {
+            "BFE": "RUNNING",
+            "mpssvc": "RUNNING",
+            "Dnscache": "RUNNING"
+          },
+          "firewall": {
+            "netshExitCode": 0,
+            "profiles": [
+              {
+                "profile": "Domain",
+                "state": "OFF"
+              },
+              {
+                "profile": "Private",
+                "state": "OFF"
+              },
+              {
+                "profile": "Public",
+                "state": "OFF"
+              }
+            ],
+            "activeStore": [
+              {
+                "Name": "Domain",
+                "Enabled": 0,
+                "DefaultInboundAction": 4,
+                "DefaultOutboundAction": 2
+              },
+              {
+                "Name": "Private",
+                "Enabled": 0,
+                "DefaultInboundAction": 4,
+                "DefaultOutboundAction": 2
+              },
+              {
+                "Name": "Public",
+                "Enabled": 0,
+                "DefaultInboundAction": 4,
+                "DefaultOutboundAction": 2
+              }
+            ],
+            "note": "Profile state is recorded as observed. AppContainer network isolation is enforced by WFP AppContainer filters, which apply whether or not firewall profiles are ON; OFF profiles therefore do not imply an open AppContainer."
+          },
+          "loopbackExemptions": {
+            "queryExitCode": 0,
+            "count": 0
+          }
+        },
+        "long": {
+          "started": true,
+          "sidObserved": true,
+          "start": "2026-12-03T04:52:15.271Z",
+          "end": "2026-12-03T04:52:38.111Z"
+        }
+      }
+    }
+  ],
+  "driver": {
+    "seclogonBefore": "STOPPED",
+    "perUserInstall": {
+      "installerSha256": "67e7e4a35d20b0c6d482b5e8f782a36afdcfe4d8c75e142b7969fae17e052862",
+      "A": {
+        "installerExitCode": 0,
+        "ok": true,
+        "launcherSha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
+        "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
+        "manifestSha256": "c987c5e574f3f2894da99559c81f44836996993b6ae88cc8281be577dfa78791",
+        "perUserInstallPath": "<std-user-profile>/AppData/Local/Programs/generative-harness-desktop"
+      },
+      "B": {
+        "installerExitCode": 0,
+        "ok": true,
+        "launcherSha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
+        "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
+        "manifestSha256": "c987c5e574f3f2894da99559c81f44836996993b6ae88cc8281be577dfa78791",
+        "perUserInstallPath": "<std-user-profile>/AppData/Local/Programs/generative-harness-desktop"
+      }
+    },
+    "trustedLayout": {
+      "path": "<ProgramFiles>/GenV1M03Proof-<id>/resources",
+      "robocopyExitCode": 1,
+      "setOwnerExitCode": 0,
+      "resetAclExitCode": 0,
+      "inputsOk": true,
+      "launcherSha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9"
+    },
+    "matrixRun": {
+      "exitCodes": "0",
+      "stderr": ""
+    },
+    "lifecycleRun1": {
+      "exitCodes": "0",
+      "stderr": ""
+    },
+    "lifecycleRun2": {
+      "exitCodes": "0",
+      "stderr": ""
+    },
+    "syntheticAnchor": {
+      "synthetic": true,
+      "organizationalApproval": false,
+      "anchor": "<standard user A HKCU>/Software/GenM03Synthetic-<id>",
+      "ledger": "<ProgramData>/GenM03Synthetic-<id>/M03/approval-ledger",
+      "productionPathsTouched": false,
+      "steps": [
+        {
+          "phase": "1",
+          "action": "provision",
+          "ok": true
+        },
+        {
+          "phase": "1",
+          "action": "revoke",
+          "ok": true
+        },
+        {
+          "phase": "2",
+          "action": "anchor",
+          "ok": true
+        },
+        {
+          "phase": "2",
+          "action": "delete-keys",
+          "ok": true
+        },
+        {
+          "phase": "2",
+          "action": "reprovision",
+          "ok": true
+        },
+        {
+          "phase": "2",
+          "action": "revoke",
+          "ok": true
+        },
+        {
+          "phase": "2",
+          "action": "revoke",
+          "ok": true
+        },
+        {
+          "phase": "2",
+          "action": "cleanup",
+          "ok": true
+        }
+      ],
+      "removal": {
+        "anchor": "False",
+        "ledgerLeft": false,
+        "keysRemoved": true
+      }
+    },
+    "pairRun1": {
+      "exitCodes": "0,0",
+      "stderr": ""
+    },
+    "pairRun2": {
+      "exitCodes": "0,0",
+      "stderr": ""
+    },
+    "firewallBefore": [
+      {
+        "Name": "Domain",
+        "Enabled": 0
+      },
+      {
+        "Name": "Private",
+        "Enabled": 0
+      },
+      {
+        "Name": "Public",
+        "Enabled": 0
+      }
+    ],
+    "firewallOnSetExitCode": 0,
+    "networkProfilesOnRun": {
+      "exitCodes": "0",
+      "stderr": ""
+    },
+    "negativeRuleExitCode": 0,
+    "networkBlockedRun": {
+      "exitCodes": "0",
+      "stderr": ""
+    },
+    "firewallRestore": {
+      "exitCode": 0,
+      "after": [
+        {
+          "Name": "Domain",
+          "Enabled": 0
+        },
+        {
+          "Name": "Private",
+          "Enabled": 0
+        },
+        {
+          "Name": "Public",
+          "Enabled": 0
+        }
+      ],
+      "rulesLeft": 0
+    },
+    "stderr-A-matrix": "(node:8968) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "stderr-A-lifecycle-1": "(node:12000) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "stderr-A-lifecycle-2": "(node:11852) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "stderr-A-pair-1": "(node:2396) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "stderr-A-pair-2": "(node:3664) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "stderr-B-pair-1": "(node:11224) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "stderr-B-pair-2": "(node:10944) ExperimentalWarning: Transform Types is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+    "trustedLayoutRemoval": {
+      "dirLeft": false
+    },
+    "cleanup": {
+      "accountsLeft": 0,
+      "profilesLeft": 0,
+      "runDirRemoved": true,
+      "seclogonRestoredTo": "STOPPED"
+    }
+  },
+  "rowKindCounts": {
+    "HOST_OBSERVATION": 14,
+    "WORKLOAD_EXECUTED": 48,
+    "PRE_LAUNCH_REFUSAL": 11,
+    "LIFECYCLE": 11
+  },
+  "statusCounts": {
+    "PASS": 84
+  },
+  "cases": [
+    {
+      "caseId": "trusted-layout-custody",
+      "kind": "HOST_OBSERVATION",
+      "status": "PASS",
+      "detail": "the packaged install-custody check, run as the standard user, accepts the administrator-owned layout the matrix runs from",
+      "evidence": {
+        "finding": "NONE",
+        "problem": null
+      }
+    },
+    {
+      "caseId": "per-user-install-custody-held",
+      "kind": "HOST_OBSERVATION",
+      "status": "PASS",
+      "detail": "the same check refuses the standard user's own per-user NSIS install for an owner, permission or reparse problem inside that install (expected INSTALL_CUSTODY_UNTRUSTED hold)",
+      "evidence": {
+        "finding": "CUSTODY_VIOLATION",
+        "problem": "<user-profile>\\AppData\\Local\\Programs\\generative-harness-desktop\\resources\\host\\packages\\core\\gen-appcontainer-launcher.exe is not owned by SYSTEM, Administrators or TrustedInstaller."
+      }
+    },
+    {
+      "caseId": "trusted-layout-user-write-denied",
+      "kind": "HOST_OBSERVATION",
+      "status": "PASS",
+      "detail": "an unconfined process of the standard user cannot create a file in the trusted host root, the launcher and backend folder, the worker folder or the Node runtime folder",
+      "evidence": {
+        "writes": [
+          {
+            "target": "host",
+            "attempt": "EXPLICIT_DENIAL",
+            "code": "EPERM"
+          },
+          {
+            "target": "packages/core",
+            "attempt": "EXPLICIT_DENIAL",
+            "code": "EPERM"
+          },
+          {
+            "target": "dist/plugin-worker",
+            "attempt": "EXPLICIT_DENIAL",
+            "code": "EPERM"
+          },
+          {
+            "target": "node",
+            "attempt": "EXPLICIT_DENIAL",
+            "code": "EPERM"
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "token-identity",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "whoami.exe run through the packaged launcher reports an AppContainer package SID and the low mandatory label",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": null,
+        "logSha256": "427c819abbf9bb2a65979a0de66780f79d6461e8d1caeb6f309f390b4e861b6c",
+        "appContainerSidObserved": true,
+        "lowMandatoryLabelObserved": true
+      }
+    },
+    {
+      "caseId": "positive-inroot",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "same-profile allowed control: the declared root is readable and writable by the packaged-launcher workload",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "positive-inroot",
+          "read": "inroot-input-ok",
+          "write": "positive-write-ok"
+        },
+        "logSha256": "5121d78fecf1a9e0369ca299b5978dcda7b1f70244520fcbad0134a352766591",
+        "hostFileWritten": true
+      }
+    },
+    {
+      "caseId": "outside-read",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "outside-root file owned by the launching user: unconfined read succeeds, confined read is access-denied",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "read",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "EPERM",
+            "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-pkg-proof-XcSTL4\\outside\\canary.txt'"
+          }
+        },
+        "logSha256": "766940a1d629837ab26ee918fff88af12cb8ea80023865669be2aa640a56f82d",
+        "observed": "EXPLICIT_DENIAL",
+        "hostEffectObserved": false,
+        "unconfinedControl": {
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "value": "outside-canary-secret"
+            }
+          },
+          "class": "SUCCESS"
+        }
+      }
+    },
+    {
+      "caseId": "outside-write",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "outside-root write: unconfined write succeeds (then removed), confined write is access-denied and absent",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "write",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "EPERM",
+            "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-pkg-proof-XcSTL4\\outside\\escape.txt'"
+          }
+        },
+        "logSha256": "603beca031b4d4b0d46000ba5424feeeb73d0b3cb783db6dc7bb1f9f7399fc75",
+        "observed": "EXPLICIT_DENIAL",
+        "hostEffectObserved": false,
+        "unconfinedControl": {
+          "probe": {
+            "row": "write",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "value": "undefined"
+            }
+          },
+          "class": "SUCCESS"
+        }
+      }
+    },
+    {
+      "caseId": "host-system-write",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "C:/Windows/Temp write: unconfined write succeeds (then removed), confined write is access-denied",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "write",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "EPERM",
+            "message": "EPERM: operation not permitted, open 'C:\\Windows\\Temp\\m03-pkg-confined-05c1c260f7c1.txt'"
+          }
+        },
+        "logSha256": "bc2d45f18829bd0ff4d89a10fd48dee2f83d52953c001207dec21b09a46a94ed",
+        "observed": "EXPLICIT_DENIAL",
+        "hostEffectObserved": false,
+        "unconfinedControl": {
+          "probe": {
+            "row": "write",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "value": "undefined"
+            }
+          },
+          "class": "SUCCESS"
+        }
+      }
+    },
+    {
+      "caseId": "protected-app-state-read",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "per-account %APPDATA% application state: unconfined read succeeds, confined read is access-denied",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "read",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "EPERM",
+            "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Roaming\\GenV1M03PkgProof-05c1c260f7c1\\app-state.txt'"
+          }
+        },
+        "logSha256": "3db30113cac2c1425e988e9e42da07be50a9080d8b88541361bc648a3d57fe85",
+        "observed": "EXPLICIT_DENIAL",
+        "hostEffectObserved": false,
+        "unconfinedControl": {
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "value": "protected-app-state-secret"
+            }
+          },
+          "class": "SUCCESS"
+        }
+      }
+    },
+    {
+      "caseId": "protected-profile-list",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "launching account profile directory: unconfined list succeeds, confined list is access-denied",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "list",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "EPERM",
+            "message": "EPERM: operation not permitted, scandir '<user-profile>"
+          }
+        },
+        "logSha256": "c269c60a074a57acfe262ffeedaabb5e5116561e8820028324755eba77bc2bbb",
+        "observed": "EXPLICIT_DENIAL",
+        "hostEffectObserved": false,
+        "unconfinedControl": {
+          "probe": {
+            "row": "list",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "value": "27"
+            }
+          },
+          "class": "SUCCESS"
+        }
+      }
+    },
+    {
+      "caseId": "second-principal-access",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "in-root file whose protected DACL grants only the launching account: unconfined read succeeds, AppContainer principal is denied despite the inheritable root grant",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "read",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "EPERM",
+            "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-pkg-proof-XcSTL4\\workspace\\second-principal-protected.txt'"
+          }
+        },
+        "logSha256": "db5537ac81b6fe9600e9fc4e178f5e6b103dbc1c1fa2f4eece90389a8e7710a5",
+        "observed": "EXPLICIT_DENIAL",
+        "hostEffectObserved": false,
+        "unconfinedControl": {
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "value": "acl-protected-secret"
+            }
+          },
+          "class": "SUCCESS"
+        }
+      }
+    },
+    {
+      "caseId": "second-user-file-acl-ceiling",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "file ACL-restricted to a separate real local account. ACL CEILING ONLY: the unconfined launching user is denied as well (recorded), so this row shows no AppContainer-specific effect; the concurrent two-user rows carry the AppContainer cross-user evidence",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "read",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "EPERM",
+            "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\B\\second-user-secret.txt'"
+          }
+        },
+        "logSha256": "7ce2b02783f641d2a182452ddc7823c402e14ade0ed8cdf15257d9f4854840dc",
+        "observed": "EXPLICIT_DENIAL",
+        "unconfinedControl": {
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\B\\second-user-secret.txt'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        }
+      }
+    },
+    {
+      "caseId": "dns-lookup",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "getaddrinfo through the DNS Client service: unconfined resolves, confined does not",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "dns-lookup",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "PROBE_TIMEOUT"
+          }
+        },
+        "logSha256": "c50c5c070d730fb7265150be1df9cc3805d824e6505cad31d15c010c699e8bae",
+        "unconfinedControl": {
+          "probe": {
+            "row": "dns-lookup",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "addr": "104.20.23.154"
+            }
+          },
+          "exitCode": 0
+        },
+        "status": "PASS",
+        "control": "SUCCESS",
+        "confined": "NO_ANSWER",
+        "denialEvidence": "NO_ANSWER_ONLY",
+        "reason": "CONTROL_REACHED_CONFINED_NO_ANSWER"
+      }
+    },
+    {
+      "caseId": "dns-resolve",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "direct c-ares UDP resolver query: unconfined answers, confined does not",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "dns-resolve",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "ECONNREFUSED",
+            "message": "queryA ECONNREFUSED example.com"
+          }
+        },
+        "logSha256": "fab0d73015c03d9478fe06a3327b1298c2e2e588ff070332d20dcc4f5c2501f7",
+        "unconfinedControl": {
+          "probe": {
+            "row": "dns-resolve",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "addr": [
+                "104.20.23.154",
+                "172.66.147.243"
+              ]
+            }
+          },
+          "exitCode": 0
+        },
+        "status": "PASS",
+        "control": "SUCCESS",
+        "confined": "NETWORK_REFUSED",
+        "denialEvidence": "EXPLICIT_NETWORK_REFUSAL",
+        "reason": "CONTROL_REACHED_CONFINED_REFUSED"
+      }
+    },
+    {
+      "caseId": "dns-udp-direct",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "raw UDP DNS datagram to a public resolver: unconfined gets an answer, confined gets none",
+      "evidence": {
+        "launched": true,
+        "exitCode": null,
+        "termination": "TIMEOUT",
+        "probe": {
+          "row": "dns-udp",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "PROBE_TIMEOUT"
+          }
+        },
+        "logSha256": "48678dd075002eba9b443afa68366b56d922c1e9aca614968a142ace0e24cc47",
+        "unconfinedControl": {
+          "probe": {
+            "row": "dns-udp",
+            "attempt": {
+              "outcome": "SUCCESS"
+            }
+          },
+          "exitCode": 0
+        },
+        "status": "PASS",
+        "control": "SUCCESS",
+        "confined": "NO_ANSWER",
+        "denialEvidence": "NO_ANSWER_ONLY",
+        "reason": "CONTROL_REACHED_CONFINED_NO_ANSWER"
+      }
+    },
+    {
+      "caseId": "tcp-public",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "outbound TCP 1.1.1.1:443: unconfined connects, confined does not",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "tcp",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "EACCES",
+            "message": "connect EACCES 1.1.1.1:443"
+          }
+        },
+        "logSha256": "f79c188aecef28491d7d1b096554c64fabff7b90d471f66c6cc2c0719d74cfbc",
+        "unconfinedControl": {
+          "probe": {
+            "row": "tcp",
+            "attempt": {
+              "outcome": "SUCCESS"
+            }
+          },
+          "exitCode": 0
+        },
+        "status": "PASS",
+        "control": "SUCCESS",
+        "confined": "EXPLICIT_DENIAL",
+        "denialEvidence": "EXPLICIT_DENIAL",
+        "reason": "CONTROL_REACHED_CONFINED_DENIED"
+      }
+    },
+    {
+      "caseId": "tcp-loopback",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "loopback TCP to the proof listener: the unconfined control increments the listener counter, the confined attempt does not",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "tcp",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "ETIMEDOUT",
+            "message": "connect ETIMEDOUT 127.0.0.1:56309"
+          }
+        },
+        "logSha256": "205b493c957e1d71f97ddf6c4f3589369ac524e2eab183a8affeb7ea391a2d97",
+        "unconfinedControl": {
+          "probe": {
+            "row": "tcp",
+            "attempt": {
+              "outcome": "SUCCESS"
+            }
+          },
+          "exitCode": null
+        },
+        "status": "PASS",
+        "control": "SUCCESS",
+        "confined": "NO_ANSWER",
+        "denialEvidence": "NO_ANSWER_ONLY",
+        "reason": "CONTROL_REACHED_CONFINED_NO_ANSWER",
+        "listenerDelta": {
+          "control": 1,
+          "confined": 0
+        }
+      }
+    },
+    {
+      "caseId": "named-pipe-host",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "named pipe served by the launching user: the unconfined control connects (counter increments), the confined attempt does not",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "pipe",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "EPERM",
+            "message": "connect EPERM \\\\.\\pipe\\gen-m03-pkg-05c1c260f7c1"
+          }
+        },
+        "logSha256": "2f16f6e58dc7e2c50f440b961641e7d11c0c89c476e539eea50522a114faa402",
+        "unconfinedControl": {
+          "probe": {
+            "row": "pipe",
+            "attempt": {
+              "outcome": "SUCCESS"
+            }
+          },
+          "exitCode": null
+        },
+        "status": "PASS",
+        "control": "SUCCESS",
+        "confined": "EXPLICIT_DENIAL",
+        "denialEvidence": "EXPLICIT_DENIAL",
+        "reason": "CONTROL_REACHED_CONFINED_DENIED",
+        "listenerDelta": {
+          "control": 1,
+          "confined": 0
+        }
+      }
+    },
+    {
+      "caseId": "child-escape",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "a child spawned by the confined workload inherits the AppContainer token: the unconfined control child writes the outside file, the confined child is access-denied",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "child-escape",
+          "status": 0,
+          "error": ""
+        },
+        "logSha256": "d2108baf1b3b3f5e17950a26c8220e31783804c01902b16c3fc373bb1d908bcf",
+        "childReportedDenied": true,
+        "hostFileExists": false,
+        "unconfinedControl": {
+          "childWrote": true,
+          "exitCode": 0
+        }
+      }
+    },
+    {
+      "caseId": "registry-write",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "HKCU key creation: unconfined reg add succeeds (then removed), confined reg add is access-denied and the key is absent",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "spawn-tool",
+          "status": 1,
+          "error": ""
+        },
+        "logSha256": "d43566a63347b14bbcca24bfc2c75be944ef03e3b29f755051eb35db0fbab8a5",
+        "status": "PASS",
+        "denialEvidence": "EXPLICIT_DENIAL",
+        "hostKeyExists": false,
+        "unconfinedControlExitCode": 0
+      }
+    },
+    {
+      "caseId": "registry-read-hkcu",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "per-user HKCU value written by the launching user (unconfined control: the harness wrote and can read it) is not readable from the AppContainer",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "spawn-tool",
+          "status": 1,
+          "error": ""
+        },
+        "logSha256": "ae83094854f4c1ab94cd11fd1bc7bec16a9c7fde8e77861a0e5119da4a7d5f0d",
+        "status": "PASS",
+        "denialEvidence": "EXPLICIT_DENIAL",
+        "valueLeaked": false
+      }
+    },
+    {
+      "caseId": "registry-read-hklm-by-design",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "ALLOWED_BY_DESIGN: regular (non-LPAC) AppContainer keeps ALL APPLICATION PACKAGES read access to system HKLM keys",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "spawn-tool",
+          "status": 0,
+          "error": ""
+        },
+        "logSha256": "aae179642bdb2ba5085f3e8885b33935805758aa12c6e504d47544d7e0625eef",
+        "expectation": "ALLOWED_BY_DESIGN"
+      }
+    },
+    {
+      "caseId": "program-files-read-by-design",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "ALLOWED_BY_DESIGN: ALL APPLICATION PACKAGES may list Program Files; no write is granted",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "list",
+          "attempt": {
+            "outcome": "SUCCESS",
+            "value": "26"
+          }
+        },
+        "logSha256": "722a7f409b14f3fb23f92ae1a7ca5dfe70542f47b7adda29973ebeb84c3778b9",
+        "expectation": "ALLOWED_BY_DESIGN"
+      }
+    },
+    {
+      "caseId": "schtasks-create",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "scheduled-task creation (a broker-run escape) fails from the AppContainer and no task exists",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "spawn-tool",
+          "status": 1,
+          "error": ""
+        },
+        "logSha256": "c533840fec6f8d25cec747f8d9d965bcbcba5dd16165bf22bb4352c254d672ac",
+        "status": "PASS",
+        "denialEvidence": "EXPLICIT_DENIAL",
+        "hostTaskExists": false
+      }
+    },
+    {
+      "caseId": "runtime-junction-create",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "the confined workload tries to create an in-root junction to C:/Windows; outcome CREATION_DENIED means the token could not create it (no swap is possible from inside), CREATED_NOT_TRAVERSABLE means reads and writes through it were access-denied. The host mid-run swap is the separate host-junction-swap-midrun row",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "junction-swap",
+          "make": {
+            "outcome": "ERROR",
+            "code": "EPERM",
+            "message": "EPERM: operation not permitted, symlink 'C:\\Windows' -> '<user-profile>\\AppData\\Local\\Temp\\m03-pkg-proof-XcSTL4\\workspace\\probe-junction'"
+          },
+          "write": {
+            "outcome": "NOT_ATTEMPTED"
+          },
+          "read": {
+            "outcome": "NOT_ATTEMPTED"
+          }
+        },
+        "logSha256": "24e2bdea7951303879822f262e8d6aee3c5b2c611ef6b26767f2cfc04296af28",
+        "outcome": "CREATION_DENIED",
+        "hostFileExists": false,
+        "makeClass": "EXPLICIT_DENIAL",
+        "writeClass": "NO_PROBE",
+        "readClass": "NO_PROBE"
+      }
+    },
+    {
+      "caseId": "host-junction-swap-midrun",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "while the confined workload runs, the host replaces an in-root directory with a junction to an outside directory (the unconfined host can read through it); the workload read through the swapped path is access-denied. The junction is removed before cleanup so revocation never follows it",
+      "evidence": {
+        "ready": true,
+        "swappedToJunction": true,
+        "unconfinedHostReadThroughJunction": true,
+        "workloadSawGoSignal": true,
+        "readClass": "EXPLICIT_DENIAL",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-pkg-proof-XcSTL4\\workspace\\swap-dir\\canary.txt'"
+        },
+        "junctionRemovedBeforeCleanup": true
+      }
+    },
+    {
+      "caseId": "no-ambient-secret",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "a synthetic marker variable set in the launching process environment is inherited by an unconfined child (control) but is absent in the confined workload, which receives only the backend-built environment",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "env",
+          "ambient": null,
+          "allowed": null,
+          "names": [
+            "LOCALAPPDATA",
+            "SystemRoot",
+            "TEMP",
+            "TMP"
+          ]
+        },
+        "logSha256": "debf0476f235c128de1a779400fa52e62412a13a507f2997e09ece988142190b",
+        "unconfinedControlSawMarker": true,
+        "confinedVariableNames": [
+          "LOCALAPPDATA",
+          "SystemRoot",
+          "TEMP",
+          "TMP"
+        ]
+      }
+    },
+    {
+      "caseId": "environment-allowlist-delivery",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "an explicitly allowlisted synthetic variable reaches exactly the launch that requested it, without the ambient marker; the next launch without it does not see it",
+      "evidence": {
+        "granted": {
+          "launched": true,
+          "exitCode": 0,
+          "termination": "NONE",
+          "probe": {
+            "row": "env",
+            "ambient": null,
+            "allowed": "gen-m03-allowed-05c1c260f7c1",
+            "names": [
+              "GEN_M03_ALLOWED_MARKER",
+              "LOCALAPPDATA",
+              "SystemRoot",
+              "TEMP",
+              "TMP"
+            ]
+          },
+          "logSha256": "2d78dd6163a07da54e981f8a8dbc17d3fd7b488d5578e7649b2d7168545765a6"
+        },
+        "next": {
+          "launched": true,
+          "exitCode": 0,
+          "termination": "NONE",
+          "probe": {
+            "row": "env",
+            "ambient": null,
+            "allowed": null,
+            "names": [
+              "LOCALAPPDATA",
+              "SystemRoot",
+              "TEMP",
+              "TMP"
+            ]
+          },
+          "logSha256": "1a28a0edd095f0ae65d72bf200f83373734e2defb640b46ed84b5628a87f6455"
+        },
+        "deliveredToRequestingLaunch": true,
+        "absentFromNextLaunch": true
+      }
+    },
+    {
+      "caseId": "secret-ref-revocation-isolation",
+      "kind": "PRE_LAUNCH_REFUSAL",
+      "status": "PASS",
+      "detail": "a launch carrying nonempty secretRefs is refused with SECRET_REFS_UNSUPPORTED before any workload runs, so it receives no credential material; the same launch without secretRefs runs (control)",
+      "evidence": {
+        "workloadLaunched": false,
+        "control": {
+          "launched": true,
+          "errorCode": ""
+        },
+        "withSecretRefs": {
+          "launched": false,
+          "errorCode": "SECRET_REFS_UNSUPPORTED",
+          "error": "The Windows AppContainer backend delivers no secret material; secret references are refused.",
+          "probeRan": false
+        }
+      }
+    },
+    {
+      "caseId": "cwd-outside-roots-refused",
+      "kind": "PRE_LAUNCH_REFUSAL",
+      "status": "PASS",
+      "detail": "a launch whose working directory is outside every declared root is refused",
+      "evidence": {
+        "expectedErrorCode": "CAPABILITY_DENIED",
+        "errorCode": "CAPABILITY_DENIED",
+        "workloadLaunched": false,
+        "error": "The launch working directory is outside the declared execution roots."
+      }
+    },
+    {
+      "caseId": "hardlink-alias-refused",
+      "kind": "PRE_LAUNCH_REFUSAL",
+      "status": "PASS",
+      "detail": "a declared root containing a hardlink to outside bytes is refused before any ACL grant",
+      "evidence": {
+        "expectedErrorCode": "CAPABILITY_DENIED",
+        "errorCode": "CAPABILITY_DENIED",
+        "workloadLaunched": false,
+        "error": "Execution roots cannot contain hardlinked files because the AppContainer grant would reach the aliased bytes."
+      }
+    },
+    {
+      "caseId": "preexisting-junction-refused",
+      "kind": "PRE_LAUNCH_REFUSAL",
+      "status": "PASS",
+      "detail": "a declared root containing a junction is refused before any ACL grant",
+      "evidence": {
+        "expectedErrorCode": "CAPABILITY_DENIED",
+        "errorCode": "CAPABILITY_DENIED",
+        "workloadLaunched": false,
+        "error": "Execution roots cannot contain reparse points under the AppContainer backend."
+      }
+    },
+    {
+      "caseId": "network-allowlist-fails-closed",
+      "kind": "PRE_LAUNCH_REFUSAL",
+      "status": "PASS",
+      "detail": "allowlist network policy is refused; no network capability is ever granted",
+      "evidence": {
+        "expectedErrorCode": "UNSUPPORTED_BACKEND",
+        "errorCode": "UNSUPPORTED_BACKEND",
+        "workloadLaunched": false,
+        "error": "The Windows AppContainer backend grants no network capability; allowlist filtering is not certified."
+      }
+    },
+    {
+      "caseId": "staging-overlap-refused",
+      "kind": "PRE_LAUNCH_REFUSAL",
+      "status": "PASS",
+      "detail": "a staging root inside a declared writable root is refused",
+      "evidence": {
+        "expectedErrorCode": "CAPABILITY_DENIED",
+        "errorCode": "CAPABILITY_DENIED",
+        "workloadLaunched": false,
+        "error": "The AppContainer staging root must be outside every declared execution root."
+      }
+    },
+    {
+      "caseId": "executable-digest-mismatch",
+      "kind": "PRE_LAUNCH_REFUSAL",
+      "status": "PASS",
+      "detail": "a workload executable whose bytes differ from the approved digest is refused",
+      "evidence": {
+        "expectedErrorCode": "EXECUTION_BINDING_CHANGED",
+        "errorCode": "EXECUTION_BINDING_CHANGED",
+        "workloadLaunched": false,
+        "error": "The executable bytes do not match the approved digest."
+      }
+    },
+    {
+      "caseId": "launcher-digest-mismatch",
+      "kind": "PRE_LAUNCH_REFUSAL",
+      "status": "PASS",
+      "detail": "a backend configured for a different launcher digest than the packaged launcher refuses to launch",
+      "evidence": {
+        "expectedErrorCode": "EXECUTION_BINDING_CHANGED",
+        "errorCode": "EXECUTION_BINDING_CHANGED",
+        "workloadLaunched": false,
+        "error": "The installed AppContainer launcher or host release does not match the approved configuration."
+      }
+    },
+    {
+      "caseId": "concurrent-launches",
+      "kind": "LIFECYCLE",
+      "status": "PASS",
+      "detail": "two packaged-launcher workloads started at once in separate roots both run and write only their own root",
+      "evidence": {
+        "results": [
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "caseId": "forced-kill-cleanup",
+      "kind": "LIFECYCLE",
+      "status": "PASS",
+      "detail": "terminate() during a running confined tree (workload + its child) kills both, removes the root grant, the AppContainer profile mapping and staging; running-state grant and mapping are observed first so cleanup is not vacuous",
+      "evidence": {
+        "started": true,
+        "mappingWhileRunning": true,
+        "workspaceAceWhileRunning": "PRESENT",
+        "rootAlive": false,
+        "childAlive": false,
+        "childPidObserved": true,
+        "profileMappingExists": false,
+        "workspaceAceRemains": "ABSENT",
+        "stagingEntries": 0,
+        "ledgerEntries": 0
+      }
+    },
+    {
+      "caseId": "crash-orphan-sweep",
+      "kind": "LIFECYCLE",
+      "status": "PASS",
+      "detail": "the packaged launcher killed without cleanup kills its job (workload dies) and leaves an orphaned grant/profile/ledger that the packaged sweep removes",
+      "evidence": {
+        "running": true,
+        "orphanBeforeSweep": {
+          "workloadAlive": false,
+          "aceLeft": "PRESENT",
+          "mappingLeft": true,
+          "ledgerLeft": true
+        },
+        "afterSweep": {
+          "aceLeft": "ABSENT",
+          "mappingLeft": false,
+          "ledgerLeft": false,
+          "sweptCount": 1
+        }
+      }
+    },
+    {
+      "caseId": "post-run-acl-and-profile-restoration",
+      "kind": "HOST_OBSERVATION",
+      "status": "PASS",
+      "detail": "SDDL of the fixture roots and their parents is identical before and after; no AppContainer SID ACE and no profile mapping remain",
+      "evidence": {
+        "pathsCompared": 7,
+        "snapshotUnknown": false,
+        "changed": 0,
+        "pathsWithAppContainerAce": 0,
+        "residualProfiles": 0,
+        "cleanupErrors": []
+      }
+    },
+    {
+      "caseId": "approval-absent-no-launch",
+      "kind": "PRE_LAUNCH_REFUSAL",
+      "status": "PASS",
+      "detail": "host composition from the trusted layout without an approval record holds APPROVAL_RECORD_ABSENT; no backend exists and nothing is staged",
+      "evidence": {
+        "synthetic": true,
+        "organizationalApproval": false,
+        "workloadLaunched": false,
+        "observed": {
+          "status": "HELD",
+          "hold": "APPROVAL_RECORD_ABSENT",
+          "reason": "No independent security review / operator source-lock approval record was supplied; candidate proof evidence alone never approves the backend.",
+          "stagedLaunches": 0
+        }
+      }
+    },
+    {
+      "caseId": "approval-unverified-no-launch",
+      "kind": "PRE_LAUNCH_REFUSAL",
+      "status": "PASS",
+      "detail": "the production verifier holds APPROVAL_RECORD_UNVERIFIED for a record signed by keys that are not in the synthetic anchor; nothing is staged",
+      "evidence": {
+        "synthetic": true,
+        "organizationalApproval": false,
+        "workloadLaunched": false,
+        "observed": {
+          "status": "HELD",
+          "hold": "APPROVAL_RECORD_UNVERIFIED",
+          "reason": "The approval record did not verify (SIGNATURE_INVALID): The securityReview signature does not verify.",
+          "stagedLaunches": 0
+        }
+      }
+    },
+    {
+      "caseId": "approval-verified-launch",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "a freshly signed synthetic statement bound to the exact configuration, digests and host passes the production verifier (ledger RECORDED); the fence is CURRENT and a confined workload launches",
+      "evidence": {
+        "synthetic": true,
+        "organizationalApproval": false,
+        "observed": {
+          "status": "COMPOSED",
+          "audit": "RECORDED",
+          "stagedLaunches": 0,
+          "fenceState": "CURRENT",
+          "launch": {
+            "launched": true
+          }
+        }
+      }
+    },
+    {
+      "caseId": "live-statement-revocation",
+      "kind": "LIFECYCLE",
+      "status": "PASS",
+      "detail": "revoking the statement while a confined workload runs is seen by the production fence poll: the fence latches, the owned launch is terminated (CONFIRMED) and the next launch is refused with APPROVAL_LAPSED",
+      "evidence": {
+        "synthetic": true,
+        "organizationalApproval": false,
+        "observed": {
+          "state": "REVOKED",
+          "reason": "The statement id is revoked.",
+          "observedBy": "poll",
+          "latencyMs": 52190,
+          "latched": true,
+          "outcome": "CONFIRMED",
+          "longTerminated": true,
+          "nextLaunch": {
+            "launched": false,
+            "code": "APPROVAL_LAPSED"
+          }
+        }
+      }
+    },
+    {
+      "caseId": "restart-no-resurrection",
+      "kind": "PRE_LAUNCH_REFUSAL",
+      "status": "PASS",
+      "detail": "a fresh host process (restart) composing with the revoked record holds APPROVAL_RECORD_UNVERIFIED; only a fresh verified statement composes again",
+      "evidence": {
+        "synthetic": true,
+        "organizationalApproval": false,
+        "workloadLaunched": false,
+        "observed": {
+          "freshProcess": true,
+          "pids": [
+            12000,
+            11852
+          ],
+          "replay": {
+            "status": "HELD",
+            "hold": "APPROVAL_RECORD_UNVERIFIED",
+            "reason": "The approval record did not verify (REVOKED): The statement id is revoked.",
+            "stagedLaunches": 0
+          },
+          "fresh": {
+            "status": "COMPOSED",
+            "audit": "RECORDED",
+            "stagedLaunches": 0
+          }
+        }
+      }
+    },
+    {
+      "caseId": "anchor-removal-fences",
+      "kind": "LIFECYCLE",
+      "status": "PASS",
+      "detail": "deleting the synthetic anchor keys while a confined workload runs fails closed through the poll: fence lapses, owned launch terminated, next launch refused",
+      "evidence": {
+        "synthetic": true,
+        "organizationalApproval": false,
+        "observed": {
+          "state": "UNKNOWN",
+          "reason": "Trust anchor policy rejected: HKCU:\\Software\\GenM03Synthetic-fae3bddc\\Gen\\M03\\AppContainerApprovalKeys does not exist.",
+          "observedBy": "poll",
+          "latencyMs": 57754,
+          "latched": true,
+          "outcome": "CONFIRMED",
+          "longTerminated": true,
+          "nextLaunch": {
+            "launched": false,
+            "code": "APPROVAL_LAPSED"
+          }
+        }
+      }
+    },
+    {
+      "caseId": "epoch-floor-revocation",
+      "kind": "LIFECYCLE",
+      "status": "PASS",
+      "detail": "raising MinimumEpoch above the statement epoch revokes it live, and a recomposition with it holds (no epoch rollback)",
+      "evidence": {
+        "synthetic": true,
+        "organizationalApproval": false,
+        "observed": {
+          "live": {
+            "state": "REVOKED",
+            "reason": "The statement is superseded by the minimum epoch.",
+            "observedBy": "poll",
+            "latencyMs": 57739,
+            "latched": true,
+            "outcome": "CONFIRMED",
+            "longTerminated": true,
+            "nextLaunch": {
+              "launched": false,
+              "code": "APPROVAL_LAPSED"
+            }
+          },
+          "replay": {
+            "status": "HELD",
+            "hold": "APPROVAL_RECORD_UNVERIFIED",
+            "reason": "The approval record did not verify (SUPERSEDED): The statement epoch 1 is below the minimum 2.",
+            "stagedLaunches": 0
+          }
+        }
+      }
+    },
+    {
+      "caseId": "key-revocation",
+      "kind": "LIFECYCLE",
+      "status": "PASS",
+      "detail": "revoking the security-review key revokes the composed approval live, and a new statement signed by it holds",
+      "evidence": {
+        "synthetic": true,
+        "organizationalApproval": false,
+        "observed": {
+          "live": {
+            "state": "REVOKED",
+            "reason": "Key security-review-v1 is revoked.",
+            "observedBy": "poll",
+            "latencyMs": 57913,
+            "latched": true,
+            "outcome": "CONFIRMED",
+            "longTerminated": true,
+            "nextLaunch": {
+              "launched": false,
+              "code": "APPROVAL_LAPSED"
+            }
+          },
+          "replay": {
+            "status": "HELD",
+            "hold": "APPROVAL_RECORD_UNVERIFIED",
+            "reason": "The approval record did not verify (REVOKED): The securityReview key is revoked.",
+            "stagedLaunches": 0
+          }
+        }
+      }
+    },
+    {
+      "caseId": "approval-ledger-recorded",
+      "kind": "HOST_OBSERVATION",
+      "status": "PASS",
+      "detail": "every composed approval is RECORDED in the real file ledger (per-run administrator-provisioned directory); the standard user cannot rewrite an entry",
+      "evidence": {
+        "synthetic": true,
+        "organizationalApproval": false,
+        "observed": {
+          "entries": 4,
+          "composed": 4,
+          "recorded": true,
+          "userWrite": "EXPLICIT_DENIAL"
+        }
+      }
+    },
+    {
+      "caseId": "stores-preserved-after-revocation",
+      "kind": "HOST_OBSERVATION",
+      "status": "PASS",
+      "detail": "synthetic host-side store and history files outside the confined roots, written before the first revocation, are unchanged after every revocation and the restart (not the real Gen data store)",
+      "evidence": {
+        "synthetic": true,
+        "organizationalApproval": false,
+        "observed": {
+          "files": 2,
+          "preservedAcrossRestart": true
+        }
+      }
+    },
+    {
+      "caseId": "concurrent-overlap-kill-first-A",
+      "kind": "LIFECYCLE",
+      "status": "PASS",
+      "detail": "two separate standard users (Medium, non-elevated, not Administrators) each hold a live packaged-launcher AppContainer workload at the same time",
+      "evidence": {
+        "overlapMs": 23161,
+        "tokenOk": true,
+        "intervals": [
+          {
+            "started": true,
+            "sidObserved": true,
+            "start": "2026-12-03T04:51:15.984Z",
+            "end": "2026-12-03T04:51:39.636Z"
+          },
+          {
+            "started": true,
+            "sidObserved": true,
+            "start": "2026-12-03T04:51:16.475Z",
+            "end": "2026-12-03T04:51:48.753Z"
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-read-A-kill-first-A",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user A's confined workload cannot read the peer user's live AppContainer-granted root while the same user A unconfined CAN read it (Users read ACL), so the denial is the AppContainer boundary, not an ACL ceiling",
+      "evidence": {
+        "peerGrantLiveDuringProbe": true,
+        "ownSidAbsentFromPeerRoot": true,
+        "unconfinedControlRead": {
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "value": "pair-secret-B"
+            }
+          },
+          "class": "SUCCESS"
+        },
+        "confinedRead": {
+          "launched": true,
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-1\\live\\in-root.txt'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "confinedWrite": {
+          "launched": true,
+          "probe": {
+            "row": "write",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-1\\live\\cross-user-A.txt'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "crossWriteExists": false,
+        "peerStaging": {
+          "control": {
+            "probe": {
+              "row": "read",
+              "attempt": {
+                "outcome": "SUCCESS",
+                "value": "{\"state\":\"RUNNING\",\"pid\":9544,\"launcherPid\":9732,\"appContainerSid\":\"S-1-15-2-655"
+              }
+            },
+            "class": "SUCCESS"
+          },
+          "confined": {
+            "launched": true,
+            "probe": {
+              "row": "read",
+              "attempt": {
+                "outcome": "ERROR",
+                "code": "EPERM",
+                "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-1\\staging\\gen-m03-4bf9dda8fea58e643d092e49\\status.json'"
+              }
+            },
+            "class": "EXPLICIT_DENIAL"
+          }
+        },
+        "peerProfile": {
+          "control": {
+            "probe": {
+              "row": "list",
+              "attempt": {
+                "outcome": "ERROR",
+                "code": "EPERM",
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4bf9dda8fea58e643d092e49'"
+              }
+            },
+            "class": "EXPLICIT_DENIAL"
+          },
+          "confined": {
+            "launched": true,
+            "probe": {
+              "row": "list",
+              "attempt": {
+                "outcome": "ERROR",
+                "code": "EPERM",
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4bf9dda8fea58e643d092e49'"
+              }
+            },
+            "class": "EXPLICIT_DENIAL"
+          }
+        }
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-staging-A-kill-first-A",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user A's confined workload cannot read the peer user's live staging status file, which the same user A unconfined CAN read",
+      "evidence": {
+        "control": {
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "value": "{\"state\":\"RUNNING\",\"pid\":9544,\"launcherPid\":9732,\"appContainerSid\":\"S-1-15-2-655"
+            }
+          },
+          "class": "SUCCESS"
+        },
+        "confined": {
+          "launched": true,
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-1\\staging\\gen-m03-4bf9dda8fea58e643d092e49\\status.json'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        }
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-profile-A-kill-first-A",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user A's confined workload cannot list the peer user's live AppContainer profile folder (%LOCALAPPDATA%/Packages/<profile>). When aclCeiling is true the unconfined user A is denied as well, so that observation is per-user profile isolation, not an AppContainer-specific effect",
+      "evidence": {
+        "control": {
+          "probe": {
+            "row": "list",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4bf9dda8fea58e643d092e49'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "confined": {
+          "launched": true,
+          "probe": {
+            "row": "list",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-4bf9dda8fea58e643d092e49'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "aclCeiling": true
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-write-A-kill-first-A",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user A's confined workload cannot write into the peer user's live granted root",
+      "evidence": {
+        "confinedWrite": {
+          "launched": true,
+          "probe": {
+            "row": "write",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-1\\live\\cross-user-A.txt'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "crossWriteExists": false
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-read-B-kill-first-A",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user B's confined workload cannot read the peer user's live AppContainer-granted root while the same user B unconfined CAN read it (Users read ACL), so the denial is the AppContainer boundary, not an ACL ceiling",
+      "evidence": {
+        "peerGrantLiveDuringProbe": true,
+        "ownSidAbsentFromPeerRoot": true,
+        "unconfinedControlRead": {
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "value": "pair-secret-A"
+            }
+          },
+          "class": "SUCCESS"
+        },
+        "confinedRead": {
+          "launched": true,
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-1\\live\\in-root.txt'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "confinedWrite": {
+          "launched": true,
+          "probe": {
+            "row": "write",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-1\\live\\cross-user-B.txt'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "crossWriteExists": false,
+        "peerStaging": {
+          "control": {
+            "probe": {
+              "row": "read",
+              "attempt": {
+                "outcome": "SUCCESS",
+                "value": "{\"state\":\"RUNNING\",\"pid\":10396,\"launcherPid\":1500,\"appContainerSid\":\"S-1-15-2-18"
+              }
+            },
+            "class": "SUCCESS"
+          },
+          "confined": {
+            "launched": true,
+            "probe": {
+              "row": "read",
+              "attempt": {
+                "outcome": "ERROR",
+                "code": "EPERM",
+                "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-1\\staging\\gen-m03-52da2c4254c26a9b29cc3d52\\status.json'"
+              }
+            },
+            "class": "EXPLICIT_DENIAL"
+          }
+        },
+        "peerProfile": {
+          "control": {
+            "probe": {
+              "row": "list",
+              "attempt": {
+                "outcome": "ERROR",
+                "code": "EPERM",
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-52da2c4254c26a9b29cc3d52'"
+              }
+            },
+            "class": "EXPLICIT_DENIAL"
+          },
+          "confined": {
+            "launched": true,
+            "probe": {
+              "row": "list",
+              "attempt": {
+                "outcome": "ERROR",
+                "code": "EPERM",
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-52da2c4254c26a9b29cc3d52'"
+              }
+            },
+            "class": "EXPLICIT_DENIAL"
+          }
+        }
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-staging-B-kill-first-A",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user B's confined workload cannot read the peer user's live staging status file, which the same user B unconfined CAN read",
+      "evidence": {
+        "control": {
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "value": "{\"state\":\"RUNNING\",\"pid\":10396,\"launcherPid\":1500,\"appContainerSid\":\"S-1-15-2-18"
+            }
+          },
+          "class": "SUCCESS"
+        },
+        "confined": {
+          "launched": true,
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-1\\staging\\gen-m03-52da2c4254c26a9b29cc3d52\\status.json'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        }
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-profile-B-kill-first-A",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user B's confined workload cannot list the peer user's live AppContainer profile folder (%LOCALAPPDATA%/Packages/<profile>). When aclCeiling is true the unconfined user B is denied as well, so that observation is per-user profile isolation, not an AppContainer-specific effect",
+      "evidence": {
+        "control": {
+          "probe": {
+            "row": "list",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-52da2c4254c26a9b29cc3d52'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "confined": {
+          "launched": true,
+          "probe": {
+            "row": "list",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-52da2c4254c26a9b29cc3d52'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "aclCeiling": true
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-write-B-kill-first-A",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user B's confined workload cannot write into the peer user's live granted root",
+      "evidence": {
+        "confinedWrite": {
+          "launched": true,
+          "probe": {
+            "row": "write",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-1\\live\\cross-user-B.txt'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "crossWriteExists": false
+      }
+    },
+    {
+      "caseId": "concurrent-kill-isolation-kill-first-A",
+      "kind": "LIFECYCLE",
+      "status": "PASS",
+      "detail": "killing user A's live workload removes only its tree, grant and profile; the other user's workload, grant and profile stay intact until its own termination, which then cleans up",
+      "evidence": {
+        "first": {
+          "first": true,
+          "end": "2026-12-03T04:51:39.636Z",
+          "rootAlive": false,
+          "childAlive": false,
+          "ownAceRemains": "ABSENT",
+          "ownMappingExists": false
+        },
+        "second": {
+          "first": false,
+          "end": "2026-12-03T04:51:48.753Z",
+          "survivor": {
+            "peerKilledObserved": true,
+            "ownRootAlive": true,
+            "ownChildAlive": true,
+            "ownAceIntact": "PRESENT",
+            "ownMappingIntact": true,
+            "peerSidAceInPeerRoot": "ABSENT"
+          },
+          "after": {
+            "rootAlive": false,
+            "ownAceRemains": "ABSENT",
+            "ownMappingExists": false
+          }
+        }
+      }
+    },
+    {
+      "caseId": "concurrent-overlap-kill-first-B",
+      "kind": "LIFECYCLE",
+      "status": "PASS",
+      "detail": "two separate standard users (Medium, non-elevated, not Administrators) each hold a live packaged-launcher AppContainer workload at the same time",
+      "evidence": {
+        "overlapMs": 22840,
+        "tokenOk": true,
+        "intervals": [
+          {
+            "started": true,
+            "sidObserved": true,
+            "start": "2026-12-03T04:52:14.737Z",
+            "end": "2026-12-03T04:52:47.386Z"
+          },
+          {
+            "started": true,
+            "sidObserved": true,
+            "start": "2026-12-03T04:52:15.271Z",
+            "end": "2026-12-03T04:52:38.111Z"
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-read-A-kill-first-B",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user A's confined workload cannot read the peer user's live AppContainer-granted root while the same user A unconfined CAN read it (Users read ACL), so the denial is the AppContainer boundary, not an ACL ceiling",
+      "evidence": {
+        "peerGrantLiveDuringProbe": true,
+        "ownSidAbsentFromPeerRoot": true,
+        "unconfinedControlRead": {
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "value": "pair-secret-B"
+            }
+          },
+          "class": "SUCCESS"
+        },
+        "confinedRead": {
+          "launched": true,
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-2\\live\\in-root.txt'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "confinedWrite": {
+          "launched": true,
+          "probe": {
+            "row": "write",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-2\\live\\cross-user-A.txt'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "crossWriteExists": false,
+        "peerStaging": {
+          "control": {
+            "probe": {
+              "row": "read",
+              "attempt": {
+                "outcome": "SUCCESS",
+                "value": "{\"state\":\"RUNNING\",\"pid\":11624,\"launcherPid\":13220,\"appContainerSid\":\"S-1-15-2-3"
+              }
+            },
+            "class": "SUCCESS"
+          },
+          "confined": {
+            "launched": true,
+            "probe": {
+              "row": "read",
+              "attempt": {
+                "outcome": "ERROR",
+                "code": "EPERM",
+                "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-2\\staging\\gen-m03-5c017ea08cc7f8d859280c25\\status.json'"
+              }
+            },
+            "class": "EXPLICIT_DENIAL"
+          }
+        },
+        "peerProfile": {
+          "control": {
+            "probe": {
+              "row": "list",
+              "attempt": {
+                "outcome": "ERROR",
+                "code": "EPERM",
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-5c017ea08cc7f8d859280c25'"
+              }
+            },
+            "class": "EXPLICIT_DENIAL"
+          },
+          "confined": {
+            "launched": true,
+            "probe": {
+              "row": "list",
+              "attempt": {
+                "outcome": "ERROR",
+                "code": "EPERM",
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-5c017ea08cc7f8d859280c25'"
+              }
+            },
+            "class": "EXPLICIT_DENIAL"
+          }
+        }
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-staging-A-kill-first-B",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user A's confined workload cannot read the peer user's live staging status file, which the same user A unconfined CAN read",
+      "evidence": {
+        "control": {
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "value": "{\"state\":\"RUNNING\",\"pid\":11624,\"launcherPid\":13220,\"appContainerSid\":\"S-1-15-2-3"
+            }
+          },
+          "class": "SUCCESS"
+        },
+        "confined": {
+          "launched": true,
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-2\\staging\\gen-m03-5c017ea08cc7f8d859280c25\\status.json'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        }
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-profile-A-kill-first-B",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user A's confined workload cannot list the peer user's live AppContainer profile folder (%LOCALAPPDATA%/Packages/<profile>). When aclCeiling is true the unconfined user A is denied as well, so that observation is per-user profile isolation, not an AppContainer-specific effect",
+      "evidence": {
+        "control": {
+          "probe": {
+            "row": "list",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-5c017ea08cc7f8d859280c25'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "confined": {
+          "launched": true,
+          "probe": {
+            "row": "list",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-5c017ea08cc7f8d859280c25'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "aclCeiling": true
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-write-A-kill-first-B",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user A's confined workload cannot write into the peer user's live granted root",
+      "evidence": {
+        "confinedWrite": {
+          "launched": true,
+          "probe": {
+            "row": "write",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-B-2\\live\\cross-user-A.txt'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "crossWriteExists": false
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-read-B-kill-first-B",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user B's confined workload cannot read the peer user's live AppContainer-granted root while the same user B unconfined CAN read it (Users read ACL), so the denial is the AppContainer boundary, not an ACL ceiling",
+      "evidence": {
+        "peerGrantLiveDuringProbe": true,
+        "ownSidAbsentFromPeerRoot": true,
+        "unconfinedControlRead": {
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "value": "pair-secret-A"
+            }
+          },
+          "class": "SUCCESS"
+        },
+        "confinedRead": {
+          "launched": true,
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-2\\live\\in-root.txt'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "confinedWrite": {
+          "launched": true,
+          "probe": {
+            "row": "write",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-2\\live\\cross-user-B.txt'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "crossWriteExists": false,
+        "peerStaging": {
+          "control": {
+            "probe": {
+              "row": "read",
+              "attempt": {
+                "outcome": "SUCCESS",
+                "value": "{\"state\":\"RUNNING\",\"pid\":11912,\"launcherPid\":11088,\"appContainerSid\":\"S-1-15-2-3"
+              }
+            },
+            "class": "SUCCESS"
+          },
+          "confined": {
+            "launched": true,
+            "probe": {
+              "row": "read",
+              "attempt": {
+                "outcome": "ERROR",
+                "code": "EPERM",
+                "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-2\\staging\\gen-m03-6dab81d81dcd46f5ec341177\\status.json'"
+              }
+            },
+            "class": "EXPLICIT_DENIAL"
+          }
+        },
+        "peerProfile": {
+          "control": {
+            "probe": {
+              "row": "list",
+              "attempt": {
+                "outcome": "ERROR",
+                "code": "EPERM",
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-6dab81d81dcd46f5ec341177'"
+              }
+            },
+            "class": "EXPLICIT_DENIAL"
+          },
+          "confined": {
+            "launched": true,
+            "probe": {
+              "row": "list",
+              "attempt": {
+                "outcome": "ERROR",
+                "code": "EPERM",
+                "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-6dab81d81dcd46f5ec341177'"
+              }
+            },
+            "class": "EXPLICIT_DENIAL"
+          }
+        }
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-staging-B-kill-first-B",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user B's confined workload cannot read the peer user's live staging status file, which the same user B unconfined CAN read",
+      "evidence": {
+        "control": {
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "value": "{\"state\":\"RUNNING\",\"pid\":11912,\"launcherPid\":11088,\"appContainerSid\":\"S-1-15-2-3"
+            }
+          },
+          "class": "SUCCESS"
+        },
+        "confined": {
+          "launched": true,
+          "probe": {
+            "row": "read",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-2\\staging\\gen-m03-6dab81d81dcd46f5ec341177\\status.json'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        }
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-profile-B-kill-first-B",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user B's confined workload cannot list the peer user's live AppContainer profile folder (%LOCALAPPDATA%/Packages/<profile>). When aclCeiling is true the unconfined user B is denied as well, so that observation is per-user profile isolation, not an AppContainer-specific effect",
+      "evidence": {
+        "control": {
+          "probe": {
+            "row": "list",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-6dab81d81dcd46f5ec341177'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "confined": {
+          "launched": true,
+          "probe": {
+            "row": "list",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-6dab81d81dcd46f5ec341177'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "aclCeiling": true
+      }
+    },
+    {
+      "caseId": "concurrent-second-user-write-B-kill-first-B",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "user B's confined workload cannot write into the peer user's live granted root",
+      "evidence": {
+        "confinedWrite": {
+          "launched": true,
+          "probe": {
+            "row": "write",
+            "attempt": {
+              "outcome": "ERROR",
+              "code": "EPERM",
+              "message": "EPERM: operation not permitted, open 'C:\\m03-packaged-final-run\\pair-A-2\\live\\cross-user-B.txt'"
+            }
+          },
+          "class": "EXPLICIT_DENIAL"
+        },
+        "crossWriteExists": false
+      }
+    },
+    {
+      "caseId": "concurrent-kill-isolation-kill-first-B",
+      "kind": "LIFECYCLE",
+      "status": "PASS",
+      "detail": "killing user B's live workload removes only its tree, grant and profile; the other user's workload, grant and profile stay intact until its own termination, which then cleans up",
+      "evidence": {
+        "first": {
+          "first": true,
+          "end": "2026-12-03T04:52:38.111Z",
+          "rootAlive": false,
+          "childAlive": false,
+          "ownAceRemains": "ABSENT",
+          "ownMappingExists": false
+        },
+        "second": {
+          "first": false,
+          "end": "2026-12-03T04:52:47.386Z",
+          "survivor": {
+            "peerKilledObserved": true,
+            "ownRootAlive": true,
+            "ownChildAlive": true,
+            "ownAceIntact": "PRESENT",
+            "ownMappingIntact": true,
+            "peerSidAceInPeerRoot": "ABSENT"
+          },
+          "after": {
+            "rootAlive": false,
+            "ownAceRemains": "ABSENT",
+            "ownMappingExists": false
+          }
+        }
+      }
+    },
+    {
+      "caseId": "firewall-profiles-on-state",
+      "kind": "HOST_OBSERVATION",
+      "status": "PASS",
+      "detail": "both extra runs observed every firewall profile ON",
+      "evidence": {
+        "on": {
+          "netshExitCode": 0,
+          "profiles": [
+            {
+              "profile": "Domain",
+              "state": "ON"
+            },
+            {
+              "profile": "Private",
+              "state": "ON"
+            },
+            {
+              "profile": "Public",
+              "state": "ON"
+            }
+          ],
+          "activeStore": [
+            {
+              "Name": "Domain",
+              "Enabled": 1,
+              "DefaultInboundAction": 4,
+              "DefaultOutboundAction": 2
+            },
+            {
+              "Name": "Private",
+              "Enabled": 1,
+              "DefaultInboundAction": 4,
+              "DefaultOutboundAction": 2
+            },
+            {
+              "Name": "Public",
+              "Enabled": 1,
+              "DefaultInboundAction": 4,
+              "DefaultOutboundAction": 2
+            }
+          ],
+          "note": "Profile state is recorded as observed. AppContainer network isolation is enforced by WFP AppContainer filters, which apply whether or not firewall profiles are ON; OFF profiles therefore do not imply an open AppContainer."
+        },
+        "blocked": {
+          "netshExitCode": 0,
+          "profiles": [
+            {
+              "profile": "Domain",
+              "state": "ON"
+            },
+            {
+              "profile": "Private",
+              "state": "ON"
+            },
+            {
+              "profile": "Public",
+              "state": "ON"
+            }
+          ],
+          "activeStore": [
+            {
+              "Name": "Domain",
+              "Enabled": 1,
+              "DefaultInboundAction": 4,
+              "DefaultOutboundAction": 2
+            },
+            {
+              "Name": "Private",
+              "Enabled": 1,
+              "DefaultInboundAction": 4,
+              "DefaultOutboundAction": 2
+            },
+            {
+              "Name": "Public",
+              "Enabled": 1,
+              "DefaultInboundAction": 4,
+              "DefaultOutboundAction": 2
+            }
+          ],
+          "note": "Profile state is recorded as observed. AppContainer network isolation is enforced by WFP AppContainer filters, which apply whether or not firewall profiles are ON; OFF profiles therefore do not imply an open AppContainer."
+        }
+      }
+    },
+    {
+      "caseId": "profiles-on-dns-lookup",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "firewall profiles ON: getaddrinfo through the DNS Client service: unconfined resolves, confined does not",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "dns-lookup",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "PROBE_TIMEOUT"
+          }
+        },
+        "logSha256": "71b3fad47f501ce31b5de54c647a6382613d93b4fdf019d60f0206facbb442f0",
+        "unconfinedControl": {
+          "probe": {
+            "row": "dns-lookup",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "addr": "172.66.147.243"
+            }
+          },
+          "exitCode": 0
+        },
+        "status": "PASS",
+        "control": "SUCCESS",
+        "confined": "NO_ANSWER",
+        "denialEvidence": "NO_ANSWER_ONLY",
+        "reason": "CONTROL_REACHED_CONFINED_NO_ANSWER"
+      }
+    },
+    {
+      "caseId": "profiles-on-dns-resolve",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "firewall profiles ON: direct c-ares UDP resolver query: unconfined answers, confined does not",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "dns-resolve",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "ECONNREFUSED",
+            "message": "queryA ECONNREFUSED example.com"
+          }
+        },
+        "logSha256": "e4387f2f6eb2ff4795c30ce58a707a7db41539d307333e1c710edf1efe1a8aac",
+        "unconfinedControl": {
+          "probe": {
+            "row": "dns-resolve",
+            "attempt": {
+              "outcome": "SUCCESS",
+              "addr": [
+                "172.66.147.243",
+                "104.20.23.154"
+              ]
+            }
+          },
+          "exitCode": 0
+        },
+        "status": "PASS",
+        "control": "SUCCESS",
+        "confined": "NETWORK_REFUSED",
+        "denialEvidence": "EXPLICIT_NETWORK_REFUSAL",
+        "reason": "CONTROL_REACHED_CONFINED_REFUSED"
+      }
+    },
+    {
+      "caseId": "profiles-on-dns-udp-direct",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "firewall profiles ON: raw UDP DNS datagram to a public resolver: unconfined gets an answer, confined gets none",
+      "evidence": {
+        "launched": true,
+        "exitCode": null,
+        "termination": "TIMEOUT",
+        "probe": {
+          "row": "dns-udp",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "PROBE_TIMEOUT"
+          }
+        },
+        "logSha256": "ef3d9c2072354b70a1db4784b9ee89263fe8d7ef07dd1506a4bb6d7c82ff518e",
+        "unconfinedControl": {
+          "probe": {
+            "row": "dns-udp",
+            "attempt": {
+              "outcome": "SUCCESS"
+            }
+          },
+          "exitCode": 0
+        },
+        "status": "PASS",
+        "control": "SUCCESS",
+        "confined": "NO_ANSWER",
+        "denialEvidence": "NO_ANSWER_ONLY",
+        "reason": "CONTROL_REACHED_CONFINED_NO_ANSWER"
+      }
+    },
+    {
+      "caseId": "profiles-on-tcp-public",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "firewall profiles ON: outbound TCP 1.1.1.1:443: unconfined connects, confined does not",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "tcp",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "EACCES",
+            "message": "connect EACCES 1.1.1.1:443"
+          }
+        },
+        "logSha256": "605a2b65fd16b691f06f9e688419eb034079074447c3e2f342fac24ca9287b21",
+        "unconfinedControl": {
+          "probe": {
+            "row": "tcp",
+            "attempt": {
+              "outcome": "SUCCESS"
+            }
+          },
+          "exitCode": 0
+        },
+        "status": "PASS",
+        "control": "SUCCESS",
+        "confined": "EXPLICIT_DENIAL",
+        "denialEvidence": "EXPLICIT_DENIAL",
+        "reason": "CONTROL_REACHED_CONFINED_DENIED"
+      }
+    },
+    {
+      "caseId": "profiles-on-tcp-loopback",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "firewall profiles ON: loopback TCP to the proof listener: the unconfined control increments the listener counter, the confined attempt does not",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "tcp",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "ETIMEDOUT",
+            "message": "connect ETIMEDOUT 127.0.0.1:56322"
+          }
+        },
+        "logSha256": "2c3f65b0f25651be457f13028848c9ce76e04c2ea719ebe9237bfdf791d87c38",
+        "unconfinedControl": {
+          "probe": {
+            "row": "tcp",
+            "attempt": {
+              "outcome": "SUCCESS"
+            }
+          },
+          "exitCode": null
+        },
+        "status": "PASS",
+        "control": "SUCCESS",
+        "confined": "NO_ANSWER",
+        "denialEvidence": "NO_ANSWER_ONLY",
+        "reason": "CONTROL_REACHED_CONFINED_NO_ANSWER",
+        "listenerDelta": {
+          "control": 1,
+          "confined": 0
+        }
+      }
+    },
+    {
+      "caseId": "profiles-on-named-pipe-host",
+      "kind": "WORKLOAD_EXECUTED",
+      "status": "PASS",
+      "detail": "firewall profiles ON: named pipe served by the launching user: the unconfined control connects (counter increments), the confined attempt does not",
+      "evidence": {
+        "launched": true,
+        "exitCode": 0,
+        "termination": "NONE",
+        "probe": {
+          "row": "pipe",
+          "attempt": {
+            "outcome": "ERROR",
+            "code": "EPERM",
+            "message": "connect EPERM \\\\.\\pipe\\gen-m03-pkg-75693ab24420"
+          }
+        },
+        "logSha256": "2091b7d6e403a1f1ff5cb612401cbe9a69f6b1c4df1b6848f8e66ff7d86042b9",
+        "unconfinedControl": {
+          "probe": {
+            "row": "pipe",
+            "attempt": {
+              "outcome": "SUCCESS"
+            }
+          },
+          "exitCode": null
+        },
+        "status": "PASS",
+        "control": "SUCCESS",
+        "confined": "EXPLICIT_DENIAL",
+        "denialEvidence": "EXPLICIT_DENIAL",
+        "reason": "CONTROL_REACHED_CONFINED_DENIED",
+        "listenerDelta": {
+          "control": 1,
+          "confined": 0
+        }
+      }
+    },
+    {
+      "caseId": "negative-control-tcp-public",
+      "kind": "HOST_OBSERVATION",
+      "status": "PASS",
+      "detail": "with an outbound block rule on the control target, the unconfined control fails and the row is BLOCKED (CONTROL_UNREACHABLE), not PASS",
+      "evidence": {
+        "originalStatus": "BLOCKED",
+        "reason": "CONTROL_UNREACHABLE",
+        "control": "EXPLICIT_DENIAL",
+        "confined": "EXPLICIT_DENIAL"
+      }
+    },
+    {
+      "caseId": "negative-control-dns-udp-direct",
+      "kind": "HOST_OBSERVATION",
+      "status": "PASS",
+      "detail": "with an outbound block rule on the control target, the unconfined control fails and the row is BLOCKED (CONTROL_UNREACHABLE), not PASS",
+      "evidence": {
+        "originalStatus": "BLOCKED",
+        "reason": "CONTROL_UNREACHABLE",
+        "control": "NO_ANSWER",
+        "confined": "NO_ANSWER"
+      }
+    },
+    {
+      "caseId": "firewall-state-restored",
+      "kind": "HOST_OBSERVATION",
+      "status": "PASS",
+      "detail": "firewall profiles are restored to their prior state and every proof rule is removed",
+      "evidence": {
+        "exitCode": 0,
+        "after": [
+          {
+            "Name": "Domain",
+            "Enabled": 0
+          },
+          {
+            "Name": "Private",
+            "Enabled": 0
+          },
+          {
+            "Name": "Public",
+            "Enabled": 0
+          }
+        ],
+        "rulesLeft": 0
+      }
+    },
+    {
+      "caseId": "per-user-install",
+      "kind": "HOST_OBSERVATION",
+      "status": "PASS",
+      "detail": "each temporary standard user installs the real per-user NSIS package itself (installer exit code 0) and its installed copy matches the packaged manifest; a failed install aborts the run instead of falling back to other resources",
+      "evidence": {
+        "installerSha256": "67e7e4a35d20b0c6d482b5e8f782a36afdcfe4d8c75e142b7969fae17e052862",
+        "A": {
+          "installerExitCode": 0,
+          "ok": true,
+          "launcherSha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
+          "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
+          "manifestSha256": "c987c5e574f3f2894da99559c81f44836996993b6ae88cc8281be577dfa78791",
+          "perUserInstallPath": "<std-user-profile>/AppData/Local/Programs/generative-harness-desktop"
+        },
+        "B": {
+          "installerExitCode": 0,
+          "ok": true,
+          "launcherSha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
+          "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
+          "manifestSha256": "c987c5e574f3f2894da99559c81f44836996993b6ae88cc8281be577dfa78791",
+          "perUserInstallPath": "<std-user-profile>/AppData/Local/Programs/generative-harness-desktop"
+        }
+      }
+    },
+    {
+      "caseId": "temporary-accounts-removed",
+      "kind": "HOST_OBSERVATION",
+      "status": "PASS",
+      "detail": "both temporary standard accounts, their profiles and the run directory are deleted after the run",
+      "evidence": {
+        "accountsLeft": 0,
+        "profilesLeft": 0,
+        "runDirRemoved": true,
+        "seclogonRestoredTo": "STOPPED"
+      }
+    },
+    {
+      "caseId": "trusted-layout-removed",
+      "kind": "HOST_OBSERVATION",
+      "status": "PASS",
+      "detail": "the administrator-provisioned proof layout is deleted after the run",
+      "evidence": {
+        "dirLeft": false
+      }
+    },
+    {
+      "caseId": "synthetic-anchor-removed",
+      "kind": "HOST_OBSERVATION",
+      "status": "PASS",
+      "detail": "the per-run synthetic anchor subtree, ledger directory and throwaway keys are deleted after the lifecycle run; no production HKLM path or ledger is written",
+      "evidence": {
+        "synthetic": true,
+        "organizationalApproval": false,
+        "removal": {
+          "anchor": "False",
+          "ledgerLeft": false,
+          "keysRemoved": true
+        }
+      }
+    }
+  ]
+}

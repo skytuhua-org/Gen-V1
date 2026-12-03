@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { codeOf } from './fixtures/harness-error.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -13,11 +14,8 @@ import {
   pairingRequestV1Schema,
   type PairingRequestV1,
 } from '../packages/contracts/paired-device.ts';
-import { HarnessError, type RuntimeAdapter, type WorkspaceEvent } from '../packages/contracts/index.ts';
+import type { RuntimeAdapter, WorkspaceEvent } from '../packages/contracts/index.ts';
 
-const codeOf = (fn: () => unknown): string | null => {
-  try { fn(); return null; } catch (error) { return error instanceof HarnessError ? error.code : 'UNEXPECTED'; }
-};
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -34,7 +32,7 @@ function fixture() {
   const dir = join(root, 'data');
   const store = new Store(dir);
   const now = { value: 1_700_000_000_000 };
-  const pairing = new DevicePairingHost(store, { now: () => now.value });
+  const pairing = new DevicePairingHost(store, { now: () => now.value, submitInputAvailable: () => true });
   cleanup.push(() => { try { store.close(); } catch { /* closed */ } rmSync(root, { recursive: true, force: true }); });
   store.internal('fixture.project', null, () => {
     store.put('workspaceProject', 'p1', null, { id: 'p1', name: 'Project One', authority: { kind: 'local' } });
@@ -142,12 +140,17 @@ it('M17-S03 grant binding: authenticate, revoke kills the credential and bumps t
   expect(codeOf(() => pairing.authenticateDevice(deviceToken))).toBe('DEVICE_GRANT_REVOKED');
 });
 
-it('M17-S08/D05 SUBMIT_INPUT can never be approved, even when the device requests it', () => {
+it('M17-S08/D05 SUBMIT_INPUT is default-off and requires an exact explicit grant when enabled', () => {
   const { pairing } = fixture();
   const issued = pairing.issueChallenge('session:host');
   const claimed = pairing.claimChallenge(issued.challenge, IDENTITY, { scopes: ['VIEW_TASKS', 'SUBMIT_INPUT'], projects: ['personal'] }, 'remote:device');
   expect(codeOf(() => pairing.confirmChallenge(claimed.pairingId, { scopes: ['VIEW_TASKS', 'SUBMIT_INPUT'], projects: ['personal'] }, 'host-session-1'))).toBe('REMOTE_INPUT_DISABLED');
   expect(pairing.surfaceModel().devices).toEqual([]);
+
+  __setCapabilityFlagForTests('remote.submitInputV1', true);
+  const enabled = pairDevice(pairing, OTHER_IDENTITY, ['VIEW_TASKS', 'SUBMIT_INPUT'], ['personal']);
+  expect(enabled.grant.scopes).toEqual(['VIEW_TASKS', 'SUBMIT_INPUT']);
+  expect(pairing.surfaceModel().submitInputAvailable).toBe(true);
 });
 
 it('M17-D03 VIEW_EVIDENCE requires separate explicit consent', () => {

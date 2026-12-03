@@ -1,25 +1,30 @@
 import type { FastifyInstance } from 'fastify';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { accessSync, constants as fsConstants, readFileSync, statSync } from 'node:fs';
 import { z } from 'zod';
+import { Sha256Hex } from '../../packages/contracts/hashing.ts';
 import type { Service } from '../../packages/core/service.ts';
 import { HarnessError } from '../../packages/contracts/index.ts';
 import { workspaceHost } from './workspace-host.ts';
 import {
-  CodeIntelligence, StdioLspAdapter, requireCodeIntelligenceFlag,
+  CodeIntelligence, extractTextEdit, requireCodeIntelligenceFlag,
   type LanguageServerAdapter, type LanguageServerDescriptor,
 } from '../../packages/core/code-intelligence.ts';
 import { EditPreviewRegistry } from '../../packages/core/edit-preview.ts';
-import { DebugRegistry, type DebugAdapter } from '../../packages/core/debug-session.ts';
-import { assertProvenBackend, type ExecutionBackend } from '../../packages/core/execution-policy.ts';
+import { DebugRegistry, debugOwnerKey, type DebugAdapter } from '../../packages/core/debug-session.ts';
+import { hasCurrentPlatformProof, selectBackend, type ExecutionBackend } from '../../packages/core/execution-policy.ts';
 import { hostFlagEnabled, type RegisteredHostFlag } from '../../packages/core/host-flags.ts';
 import { ProjectVerificationService } from '../../packages/core/project-verification.ts';
 import type { CheckObservationV1 } from '../../packages/contracts/verification.ts';
 import { approvalSchema, type ApprovalV1, type ToolOwner } from '../../packages/contracts/tool-effects.ts';
-import type { Operation, Thread } from '../../packages/contracts/index.ts';
+import type { Operation, ResourceGrant, Thread } from '../../packages/contracts/index.ts';
 import { actionCommitment } from '../../packages/core/tool-effects.ts';
-import { renamePlanV1Schema } from '../../packages/contracts/code-intelligence.ts';
+import { CODE_INTELLIGENCE_LIMITS, DEBUG_EFFECT_COMMANDS, diagnosticObservationV1Schema, renamePlanIdSchema, renamePlanV1Schema, renameRecoveryResultSchema, type CodeDiagnostic, type DiagnosticObservationV1 } from '../../packages/contracts/code-intelligence.ts';
+import { readBoundFile } from '../../packages/core/file-access.ts';
+import { canonical, inside } from '../../packages/core/security.ts';
+import { realpath } from 'node:fs/promises';
+import { join, relative, resolve, sep } from 'node:path';
 import { digest } from '../../packages/storage/store.ts';
 import { randomUUID } from 'node:crypto';
 
@@ -37,13 +42,23 @@ const APPROVED_SERVERS: Record<string, { executable: string; argv: string[] }> =
 };
 
 function installedExecutable(name: string): string | null {
-  try {
-    const command = process.platform === 'win32' ? 'where' : 'command';
-    const args = process.platform === 'win32' ? [name] : ['-v', name];
-    const out = execFileSync(command, args, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-    const first = out.split(/\r?\n/).find(line => line.trim());
-    return first?.trim() || null;
-  } catch { return null; }
+  if (process.platform === 'win32') {
+    try {
+      const out = execFileSync('where', [name], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      const first = out.split(/\r?\n/).find(line => line.trim());
+      return first?.trim() || null;
+    } catch { return null; }
+  }
+  for (const directory of (process.env.PATH ?? '').split(':')) {
+    if (!directory) continue;
+    const candidate = join(directory, name);
+    try {
+      if (!statSync(candidate).isFile()) continue;
+      accessSync(candidate, fsConstants.X_OK);
+      return candidate;
+    } catch { /* try the next PATH entry */ }
+  }
+  return null;
 }
 
 function languageServerDescriptor(language: string): LanguageServerDescriptor {
@@ -56,6 +71,50 @@ function languageServerDescriptor(language: string): LanguageServerDescriptor {
   catch { throw new HarnessError('UNSUPPORTED', `The approved ${language} language server binary is unreadable on this host.`); }
   return { language, executable, argv: approved.argv, configDigest };
 }
+
+interface DiagnosticRecordV1 {
+  version: 1;
+  id: string;
+  projectId: string;
+  threadId: string | null;
+  path: string;
+  relativePath: string;
+  operationId: string | null;
+  observation: DiagnosticObservationV1;
+  introduced: CodeDiagnostic[];
+  existing: CodeDiagnostic[];
+  recordedAt: string;
+}
+
+interface PreviewOperationV1 {
+  version: 1;
+  operationId: string;
+  previewId: string;
+  projectId: string;
+  threadId: string;
+  path: string;
+  proposedDigest: string;
+  createdAt: string;
+}
+
+const diagnosticRecordKind = 'codeIntelligenceObservation';
+const previewOperationKind = 'codeIntelligencePreviewOperation';
+const fileReplaceSchemaDigest = sha('file_replace_prepare:{files:[{path,content}]}');
+const languageForPath = (path: string): string | null => {
+  if (/\.(ts|tsx|mts|cts)$/i.test(path)) return 'typescript';
+  if (/\.(js|jsx|mjs|cjs)$/i.test(path)) return 'javascript';
+  if (/\.py$/i.test(path)) return 'python';
+  return null;
+};
+const renameJournalPath = (journalRoot: string, planId: string): string => {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(planId))
+    throw new HarnessError('INVALID_INPUT', 'A rename plan ID must be a UUID v4.');
+  const renameRoot = resolve(journalRoot, 'code-intelligence', 'rename');
+  const journalPath = resolve(renameRoot, planId, 'journal.json');
+  if (!journalPath.startsWith(renameRoot + sep))
+    throw new HarnessError('CAPABILITY_DENIED', 'The rename journal path escapes its recovery root.');
+  return journalPath;
+};
 
 export interface CodeIntelligenceHostOptions {
   /** Test seam: supply a factory to replace the real stdio adapter. */
@@ -75,16 +134,34 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
   const projects = workspaceHost(service).projects;
   const env = options.env ?? process.env;
   const gate = (flag: Extract<RegisteredHostFlag, `coding.${string}`>) => requireCodeIntelligenceFlag(flag, env);
-  // A real language server only launches under the project execution profile:
-  // an installed, approved backend with a PASS platform proof recorded for this
-  // host platform. An injected adapterFactory is a test seam and bypasses this gate.
-  const requireProvenBackend = () => assertProvenBackend(options.backends ?? [], options.approvedBackendId);
+  // The current execution-backend contract exposes termination custody but no
+  // confined interactive stdio channel. Until such a backend exists, production
+  // language-server execution is honestly UNSUPPORTED rather than a direct host
+  // spawn; an injected adapterFactory is a test seam only.
+  const languageServerExecutionAvailable = options.adapterFactory !== undefined;
   const intelligence = new CodeIntelligence(
-    options.adapterFactory ?? ((descriptor, root) => { requireProvenBackend(); return new StdioLspAdapter(descriptor, root); }));
+    options.adapterFactory ?? (() => { throw new HarnessError('UNSUPPORTED', 'No approved execution backend exposes confined interactive stdio custody for a language server on this host.'); }));
   const previews = new EditPreviewRegistry();
+  // A cancelled or failed run discards every preview its thread opened; the
+  // buffers never outlive the run that streamed them. Partial-service hosts
+  // (test composition seams without the run lifecycle) never stream previews,
+  // so they have nothing to discard.
+  if (typeof service.onRunEnd === 'function') {
+    service.onRunEnd(threadId => {
+      const thread = service.store.get<Thread>('thread', threadId);
+      if (thread?.projectId) previews.discardOwner(sha(`${thread.projectId}:${threadId}`));
+    });
+  }
   const debug = options.debugAdapterFor
     ? new DebugRegistry(options.backends ?? [], options.approvedBackendId ?? '', options.debugAdapterFor)
     : null;
+  // A debug owner is fenced to the current run generation whenever the caller
+  // is acting for a thread. A later epoch cannot inherit or address handles
+  // owned by an earlier run; project-level hosts keep a project-scoped owner.
+  const debugOwner = (projectId: string, threadId?: string) => {
+    const thread = threadId ? service.store.get<Thread>('thread', threadId) : undefined;
+    return debugOwnerKey({ projectId, threadId, runId: thread?.runId ?? null, epoch: thread?.epoch ?? 0 });
+  };
   const journalRoot = service.store.dataDir;
   const profileDigest = sha('workspace-execute-no-network');
   const verification = new ProjectVerificationService(service.store, env);
@@ -137,60 +214,320 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     return { root: bound.path, workspaceIdentity };
   };
 
+  const unavailableObservation = (input: { workspaceIdentity: string; language: string; beforeDigest: string | null; afterDigest: string; editInvocationId: string | null }): DiagnosticObservationV1 =>
+    diagnosticObservationV1Schema.parse({
+      version: 1, workspaceIdentity: input.workspaceIdentity, language: input.language, serverIdentity: 'unavailable',
+      editInvocationId: input.editInvocationId, documentVersion: 0, beforeDigest: input.beforeDigest,
+      afterDigest: input.afterDigest, rangeEncoding: 'UTF16', baselineStatus: 'UNAVAILABLE', diagnostics: [],
+      state: 'UNAVAILABLE', observedAt: new Date().toISOString(),
+    });
+
+  const recordObservation = (input: { projectId: string; threadId?: string; root: string; path: string; operationId?: string | null; observation: DiagnosticObservationV1 }): DiagnosticRecordV1 => {
+    const threadId = input.threadId ?? null;
+    const id = sha([input.projectId, threadId, input.observation.workspaceIdentity, input.path].join('\0'));
+    const prior = service.store.get<DiagnosticRecordV1>(diagnosticRecordKind, id);
+    const diff = intelligence.diffDiagnostics(prior?.observation ?? null, input.observation);
+    const relativePath = relative(input.root, input.path).split(sep).join('/') || input.path;
+    const record: DiagnosticRecordV1 = {
+      version: 1, id, projectId: input.projectId, threadId, path: input.path, relativePath,
+      operationId: input.operationId ?? null, observation: input.observation,
+      introduced: diff.introduced, existing: diff.existing, recordedAt: new Date().toISOString(),
+    };
+    service.store.internal('code-intelligence.observation.recorded', threadId, () => {
+      service.store.put(diagnosticRecordKind, id, threadId, record);
+      const rows = service.store.all<DiagnosticRecordV1>(diagnosticRecordKind)
+        .filter(row => row.projectId === input.projectId)
+        .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
+      for (const stale of rows.slice(200)) service.store.remove(diagnosticRecordKind, stale.id);
+      return { id };
+    });
+    return record;
+  };
+
+  const feedDiagnosticObservation = (projectId: string, threadId: string | undefined, bound: { root: string; workspaceIdentity: string }, descriptor: LanguageServerDescriptor, result: DiagnosticObservationV1, startedAt: string) => {
+    const errors = result.diagnostics.filter(d => d.severity === 'error').length;
+    feed(advisoryOwner(projectId, threadId, bound), {
+      version: 1, executionId: `intel-${randomUUID()}`, codeDigest: result.afterDigest,
+      dependencyDigest: descriptor.configDigest, recipeDigest: advisoryRecipeDigest('diagnostics', inputLanguage(result)),
+      environmentId: advisoryEnvironment(), argv: [descriptor.executable, ...descriptor.argv], cwdIdentity: bound.root,
+      phase: 'BUILD', startedAt, endedAt: new Date().toISOString(), exitCode: null,
+      outcome: errors > 0 ? 'FAIL' : result.baselineStatus === 'UNAVAILABLE' ? 'UNKNOWN' : 'PASS',
+      artifactRefs: [],
+      detail: `diagnostics=${result.diagnostics.length} errors=${errors} state=${result.state} baseline=${result.baselineStatus}`.slice(0, 2000),
+    });
+  };
+  const inputLanguage = (result: DiagnosticObservationV1) => result.language;
+
+  /** Connect the production guarded file-write caller to the inert preview
+   * registry. The operation itself remains the sole write path; the preview is
+   * created only after final exact arguments are known and can never execute. */
+  const writeTargetForOperation = (operation: Operation) => {
+    if (operation.kind !== 'file.replace') return null;
+    const args = operation.args as { resourceId?: unknown; path?: unknown; content?: unknown; expectedSha256?: unknown };
+    if (typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return null;
+    let targetPath = typeof args.path === 'string' ? args.path : null;
+    let grantedRoot: string | null = null;
+    let grantKind: 'file' | 'project' | null = null;
+    let grantPath: string | null = null;
+    if (typeof args.resourceId === 'string') {
+      const grant = service.store.get<ResourceGrant>('resource', args.resourceId);
+      if (!grant || grant.threadId !== operation.threadId || (grant.kind !== 'file' && grant.kind !== 'project')) return null;
+      grantKind = grant.kind;
+      grantPath = grant.path;
+      if (grant.kind === 'file') targetPath = grant.path;
+      else {
+        if (typeof args.path !== 'string') return null;
+        grantedRoot = grant.path;
+        targetPath = resolve(grant.path, args.path);
+      }
+    }
+    if (!targetPath) return null;
+    return { content: args.content, expectedSha256: args.expectedSha256, targetPath, grantedRoot, grantKind, grantPath };
+  };
+  const canonicalWriteTarget = async (target: NonNullable<ReturnType<typeof writeTargetForOperation>>): Promise<string | null> => {
+    const canonicalTarget = await canonical(target.targetPath, true).catch(() => null);
+    if (!canonicalTarget) return null;
+    if (target.grantKind === 'file' && target.grantPath) {
+      const canonicalGrant = await canonical(target.grantPath).catch(() => null);
+      if (!canonicalGrant || canonicalGrant !== canonicalTarget) return null;
+    } else if (target.grantKind === 'project' && target.grantPath) {
+      const canonicalRoot = await canonical(target.grantPath).catch(() => null);
+      if (!canonicalRoot || !inside(canonicalRoot, canonicalTarget)) return null;
+    }
+    return canonicalTarget;
+  };
+  const buildPreviewForOperation = async (operation: Operation, expectedPath?: string): Promise<boolean> => {
+    const thread = service.store.get<Thread>('thread', operation.threadId);
+    if (!thread?.projectId) return false;
+    const target = writeTargetForOperation(operation);
+    if (!target) return false;
+    const owner = sha(`${thread.projectId}:${operation.threadId}`);
+    let previewId: string | null = null;
+    try {
+      const canonicalTarget = await canonicalWriteTarget(target);
+      if (!canonicalTarget || (expectedPath && canonicalTarget !== expectedPath)) return false;
+      const raw = JSON.stringify({ files: [{ path: canonicalTarget, content: target.content }] });
+      const preview = previews.begin(owner, fileReplaceSchemaDigest);
+      previewId = preview.previewId;
+      previews.append(preview.previewId, owner, raw);
+      await previews.seal(preview.previewId, owner, async path => {
+        const current = await readBoundFile(path, 32 * 1024 * 1024).catch(() => null);
+        return current ? sha(current) : null;
+      });
+      previews.validateFinal(preview.previewId, owner, sha(raw));
+      const record: PreviewOperationV1 = {
+        version: 1, operationId: operation.id, previewId: preview.previewId,
+        projectId: thread.projectId, threadId: operation.threadId, path: canonicalTarget,
+        proposedDigest: sha(target.content), createdAt: new Date().toISOString(),
+      };
+      service.store.internal('code-intelligence.preview.prepared', operation.threadId, () => {
+        service.store.put(previewOperationKind, operation.id, operation.threadId, record);
+        return { operationId: operation.id };
+      });
+      return true;
+    } catch {
+      if (previewId) try { previews.discard(previewId, owner); } catch { /* already terminal or discarded */ }
+      return false;
+    }
+  };
+  const previewBuilds = new Map<string, Promise<boolean>>();
+  const ensurePreviewForOperation = (operation: Operation): Promise<boolean> => {
+    const existingLink = service.store.get<PreviewOperationV1>(previewOperationKind, operation.id);
+    if (existingLink?.threadId === operation.threadId) {
+      const owner = sha(`${existingLink.projectId}:${existingLink.threadId}`);
+      if (previews.get(existingLink.previewId, owner)) return Promise.resolve(true);
+    }
+    const pending = previewBuilds.get(operation.id);
+    if (pending) return pending;
+    const build = buildPreviewForOperation(operation, existingLink?.path).finally(() => previewBuilds.delete(operation.id));
+    previewBuilds.set(operation.id, build);
+    return build;
+  };
+  const previewForPreparedOperation = (operation: Operation) => {
+    if (!hostFlagEnabled('coding.intelligenceV1', env) || operation.kind !== 'file.replace') return;
+    void ensurePreviewForOperation(operation);
+  };
+  const preparedOperationUnsubscribe = typeof service.onOperationPrepared === 'function'
+    ? service.onOperationPrepared(previewForPreparedOperation)
+    : () => {};
+  const discardPreviewForTerminalOperation = (operation: Operation) => {
+    if (operation.kind !== 'file.replace' || operation.status === 'succeeded') return;
+    const link = service.store.get<PreviewOperationV1>(previewOperationKind, operation.id);
+    if (!link || link.threadId !== operation.threadId) return;
+    const owner = sha(`${link.projectId}:${link.threadId}`);
+    try { previews.discard(link.previewId, owner); } catch { /* already settled or discarded */ }
+  };
+  const terminalOperationUnsubscribe = typeof service.onOperationTerminal === 'function'
+    ? service.onOperationTerminal(discardPreviewForTerminalOperation)
+    : () => {};
+
+  /** Approval is available only after the host-created preview has complete
+   * validated arguments and every target still carries the exact preimage the
+   * preview showed. Retrying after a mutation requires a fresh prepared
+   * operation/preview; this guard never writes and never approves by itself. */
+  const guardPreviewApproval = async (operation: Operation) => {
+    if (!hostFlagEnabled('coding.intelligenceV1', env) || operation.kind !== 'file.replace') return;
+    const thread = service.store.get<Thread>('thread', operation.threadId);
+    // Code-intelligence previews are project/workspace scoped. Legacy edits in
+    // threads without a project never entered this surface and remain governed
+    // by their ordinary operation approval and execution preconditions.
+    if (!thread?.projectId) return;
+    if (!(await ensurePreviewForOperation(operation)))
+      throw new HarnessError('APPROVAL_REQUIRED', 'The exact edit preview is unavailable; prepare the write again.');
+    const link = service.store.get<PreviewOperationV1>(previewOperationKind, operation.id);
+    if (!link || link.threadId !== operation.threadId)
+      throw new HarnessError('APPROVAL_REQUIRED', 'Wait for the exact edit preview before approving this write.');
+    const owner = sha(`${link.projectId}:${link.threadId}`);
+    const preview = previews.get(link.previewId, owner);
+    if (!preview || preview.state !== 'READY_UNAPPLIED' || !preview.finalArgumentsDigest)
+      throw new HarnessError('APPROVAL_REQUIRED', 'The exact edit preview is not ready; rebuild it before approval.');
+    const target = writeTargetForOperation(operation);
+    if (!target || sha(target.content) !== link.proposedDigest)
+      throw new HarnessError('PRECONDITION_FAILED', 'The approved write no longer matches its preview; prepare it again.');
+    const canonicalTarget = await canonicalWriteTarget(target);
+    if (!canonicalTarget)
+      throw new HarnessError('CAPABILITY_DENIED', 'The edit preview target no longer resolves inside its grant.');
+    const current = await readBoundFile(canonicalTarget, 32 * 1024 * 1024).catch(() => null);
+    const previewTarget = preview.targetFiles.find(file => file.path === canonicalTarget);
+    if (!current || !previewTarget?.beforeDigest || sha(current) !== previewTarget.beforeDigest || sha(current) !== target.expectedSha256)
+      throw new HarnessError('PRECONDITION_FAILED', 'The file changed after preview; prepare a fresh exact edit preview.');
+  };
+  const approvalGuardUnsubscribe = typeof service.onOperationApprovalGuard === 'function'
+    ? service.onOperationApprovalGuard(guardPreviewApproval)
+    : () => {};
+
+  const settlePreviewForCompletedWrite = (operation: Operation, evidence: { path: string; sha256: string; bytes: number }) => {
+    const link = service.store.get<PreviewOperationV1>(previewOperationKind, operation.id);
+    if (!link || link.threadId !== operation.threadId) return;
+    const owner = sha(`${link.projectId}:${link.threadId}`);
+    const preview = previews.get(link.previewId, owner);
+    if (!preview || preview.state !== 'READY_UNAPPLIED') return;
+    try { previews.settle(link.previewId, owner, evidence.sha256 === link.proposedDigest ? 'APPLIED' : 'CONFLICT'); }
+    catch { /* a superseded or invalidated preview remains truthful */ }
+  };
+
+  const observeCompletedWrite = async (operation: Operation, evidence: { path: string; sha256: string; bytes: number }) => {
+    if (!hostFlagEnabled('coding.intelligenceV1', env) || operation.kind !== 'file.replace' || operation.status !== 'succeeded') return;
+    const thread = service.store.get<Thread>('thread', operation.threadId);
+    if (!thread?.projectId || !thread.workspaceId) return;
+    const language = languageForPath(evidence.path);
+    if (!language) return;
+    const bound = await binding(thread.projectId, thread.id);
+    const root = await realpath(bound.root).catch(() => null);
+    const path = await realpath(evidence.path).catch(() => null);
+    if (!root || !path || (path !== root && !path.startsWith(root + sep))) return;
+    const args = operation.args as { expectedSha256?: unknown };
+    const beforeDigest = Sha256Hex.safeParse(args.expectedSha256).success ? args.expectedSha256 as string : operation.preconditions.sha256 ?? null;
+    let observation: DiagnosticObservationV1;
+    let descriptor: LanguageServerDescriptor | null = null;
+    try {
+      const bytes = await readBoundFile(path, 4 * 1024 * 1024);
+      if (sha(bytes) !== evidence.sha256) throw new HarnessError('UNAVAILABLE', 'The completed write changed before diagnostics could observe it.');
+      descriptor = languageServerDescriptor(language);
+      const startedAt = new Date().toISOString();
+      observation = await intelligence.observe({
+        workspaceIdentity: bound.workspaceIdentity, root: bound.root, language, descriptor, profileDigest,
+        path, beforeDigest, afterDigest: evidence.sha256, text: bytes.toString('utf8'),
+        editInvocationId: operation.id, wait: 'delayed', signal: signal(),
+      });
+      feedDiagnosticObservation(thread.projectId, thread.id, bound, descriptor, observation, startedAt);
+    } catch {
+      observation = unavailableObservation({ workspaceIdentity: bound.workspaceIdentity, language, beforeDigest, afterDigest: evidence.sha256, editInvocationId: operation.id });
+    }
+    recordObservation({ projectId: thread.projectId, threadId: thread.id, root: bound.root, path, operationId: operation.id, observation });
+  };
+  const completedWriteUnsubscribe = typeof service.onCompletedWrite === 'function'
+    ? service.onCompletedWrite((operation, evidence) => {
+      settlePreviewForCompletedWrite(operation, evidence);
+      void observeCompletedWrite(operation, evidence).catch(() => {});
+    })
+    : () => {};
+
   const observeSchema = z.strictObject({
     threadId: identifier.optional(), language: z.string().min(1).max(64), path: z.string().min(1).max(4096),
-    text: z.string().max(4 * 1024 * 1024), beforeDigest: z.string().regex(/^[a-f0-9]{64}$/).nullable().optional(),
+    text: z.string().max(4 * 1024 * 1024), beforeDigest: Sha256Hex.nullable().optional(),
     editInvocationId: z.string().max(256).nullable().optional(), wait: z.enum(['inline', 'delayed']).optional(),
   });
   const navigateSchema = z.strictObject({
     threadId: identifier.optional(), language: z.string().min(1).max(64), path: z.string().min(1).max(4096),
-    text: z.string().max(4 * 1024 * 1024), kind: z.enum(['definition', 'references', 'implementation', 'hover']),
+    text: z.string().max(4 * 1024 * 1024).optional(), kind: z.enum(['definition', 'references', 'implementation', 'hover']),
     position: z.strictObject({ line: z.number().int().nonnegative(), character: z.number().int().nonnegative() }),
   });
   const previewSchema = z.strictObject({
     threadId: identifier.optional(), previewId: z.string().max(128).optional(),
-    schemaDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(), chunk: z.string().max(1024 * 1024).optional(),
-    finalArgumentsDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(), outcome: z.enum(['APPLIED', 'CONFLICT']).optional(),
+    schemaDigest: Sha256Hex.optional(), chunk: z.string().max(1024 * 1024).optional(),
+    finalArgumentsDigest: Sha256Hex.optional(), outcome: z.enum(['APPLIED', 'CONFLICT']).optional(),
+    operationIds: z.array(identifier).max(64).optional(),
     command: z.enum(['begin', 'append', 'seal', 'validate', 'settle', 'discard']),
   });
   const renameSchema = z.strictObject({
-    threadId: identifier.optional(), language: z.string().min(1).max(64), path: z.string().min(1).max(4096),
-    text: z.string().max(4 * 1024 * 1024), position: z.strictObject({ line: z.number().int().nonnegative(), character: z.number().int().nonnegative() }),
-    newName: z.string().min(1).max(512), approvalId: z.string().min(1).max(256), plan: z.unknown().optional(), planId: z.string().max(128).optional(),
-    command: z.enum(['plan', 'apply', 'recover']),
+    threadId: identifier.optional(), language: z.string().min(1).max(64).optional(), path: z.string().max(4096).optional(),
+    text: z.string().max(4 * 1024 * 1024).optional(), position: z.strictObject({ line: z.number().int().nonnegative(), character: z.number().int().nonnegative() }).optional(),
+    newName: z.string().max(512).optional(), approvalId: z.string().min(1).max(256).optional(), plan: z.unknown().optional(), planId: renamePlanIdSchema.optional(),
+    command: z.enum(['plan', 'prepare', 'apply', 'recover', 'inspect']),
   });
   const debugSchema = z.strictObject({
     threadId: identifier.optional(), sessionId: z.string().max(128).optional(), approvalId: z.string().min(1).max(256).optional(),
-    recipe: z.strictObject({ recipeId: z.string().min(1).max(256), executableDigest: z.string().regex(/^[a-f0-9]{64}$/), confinementProfile: z.string().min(1).max(256) }).optional(),
+    recipe: z.strictObject({ recipeId: z.string().min(1).max(256), executableDigest: Sha256Hex, confinementProfile: z.string().min(1).max(256) }).optional(),
     command: z.string().min(1).max(64), args: z.record(z.string(), z.unknown()).optional(),
   });
 
   app.register(async scope => {
     scope.addHook('onSend', async (_request, reply, payload) => { reply.header('Cache-Control', 'no-store'); return payload; });
 
+    scope.get('/api/projects/:projectId/intelligence/capability', async request => {
+      const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
+      z.strictObject({ threadId: identifier.optional() }).parse(request.query);
+      const backendSelection = selectBackend(options.approvedBackendId, options.backends ?? []);
+      return {
+        projectId,
+        intelligence: hostFlagEnabled('coding.intelligenceV1', env),
+        rename: hostFlagEnabled('coding.renameV1', env),
+        debugger: hostFlagEnabled('coding.debuggerV1', env),
+        languageServers: Object.fromEntries(Object.keys(APPROVED_SERVERS).map(language => [language, languageServerExecutionAvailable && installedExecutable(APPROVED_SERVERS[language]!.executable) !== null])),
+        executionBackend: backendSelection.status === 'SELECTED' && backendSelection.backend && hasCurrentPlatformProof(backendSelection.backend) ? 'available' : backendSelection.status,
+        debuggerBackend: debug !== null,
+      };
+    });
+
+    scope.get('/api/projects/:projectId/intelligence/problems', async request => {
+      gate('coding.intelligenceV1');
+      const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
+      const query = z.strictObject({ threadId: identifier.optional() }).parse(request.query);
+      await binding(projectId, query.threadId);
+      const rows = service.store.all<DiagnosticRecordV1>(diagnosticRecordKind)
+        .filter(row => row.projectId === projectId && (query.threadId === undefined || row.threadId === query.threadId))
+        .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)).slice(0, 100);
+      return { problems: rows };
+    });
+
+    scope.get('/api/projects/:projectId/previews', async request => {
+      gate('coding.intelligenceV1');
+      const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
+      const query = z.strictObject({ threadId: identifier.optional() }).parse(request.query);
+      await binding(projectId, query.threadId);
+      return { previews: previews.list(sha(`${projectId}:${query.threadId ?? ''}`)) };
+    });
+
     scope.post('/api/projects/:projectId/intelligence/diagnostics', { bodyLimit: 8 * 1024 * 1024 }, async request => {
       gate('coding.intelligenceV1');
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = observeSchema.parse(request.body);
       const bound = await binding(projectId, input.threadId);
+      const resolved = resolve(bound.root, input.path);
+      const canonicalTarget = await canonical(resolved, true).catch(() => null);
+      if (!canonicalTarget || (canonicalTarget !== bound.root && !canonicalTarget.startsWith(bound.root + sep)))
+        throw new HarnessError('CAPABILITY_DENIED', 'Diagnostics require a file path inside the project.');
       const descriptor = languageServerDescriptor(input.language);
       const startedAt = new Date().toISOString();
       const result = await intelligence.observe({
         workspaceIdentity: bound.workspaceIdentity, root: bound.root, language: input.language,
         descriptor, profileDigest,
-        path: input.path, beforeDigest: input.beforeDigest ?? null, afterDigest: sha(input.text), text: input.text,
+        path: canonicalTarget, beforeDigest: input.beforeDigest ?? null, afterDigest: sha(input.text), text: input.text,
         editInvocationId: input.editInvocationId ?? null, wait: input.wait ?? 'delayed', signal: signal(),
       });
-      const errors = result.diagnostics.filter(d => d.severity === 'error').length;
-      feed(advisoryOwner(projectId, input.threadId, bound), {
-        version: 1, executionId: `intel-${randomUUID()}`, codeDigest: result.afterDigest,
-        dependencyDigest: descriptor.configDigest, recipeDigest: advisoryRecipeDigest('diagnostics', input.language),
-        environmentId: advisoryEnvironment(), argv: [descriptor.executable, ...descriptor.argv], cwdIdentity: bound.root,
-        phase: 'BUILD', startedAt, endedAt: new Date().toISOString(), exitCode: null,
-        outcome: errors > 0 ? 'FAIL' : result.baselineStatus === 'UNAVAILABLE' ? 'UNKNOWN' : 'PASS',
-        artifactRefs: [],
-        detail: `diagnostics=${result.diagnostics.length} errors=${errors} state=${result.state} baseline=${result.baselineStatus}`.slice(0, 2000),
-      });
+      feedDiagnosticObservation(projectId, input.threadId, bound, descriptor, result, startedAt);
+      recordObservation({ projectId, threadId: input.threadId, root: bound.root, path: canonicalTarget, operationId: input.editInvocationId ?? null, observation: result });
       return result;
     });
 
@@ -199,18 +536,40 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = navigateSchema.parse(request.body);
       const bound = await binding(projectId, input.threadId);
+      const resolved = resolve(bound.root, input.path);
+      const canonicalTarget = await canonical(resolved).catch(() => null);
+      if (!canonicalTarget || (canonicalTarget !== bound.root && !canonicalTarget.startsWith(bound.root + sep)))
+        throw new HarnessError('CAPABILITY_DENIED', 'Navigation requires an existing file inside the project.');
+      const text = input.text ?? (await readBoundFile(canonicalTarget, 4 * 1024 * 1024)).toString('utf8');
       return intelligence.navigate({
-        root: bound.root, path: input.path, language: input.language, descriptor: languageServerDescriptor(input.language),
+        root: bound.root, path: canonicalTarget, language: input.language, descriptor: languageServerDescriptor(input.language),
         profileDigest, kind: input.kind, position: input.position, grantedRoots: [bound.root],
-        signal: signal(), text: input.text, afterDigest: sha(input.text),
+        signal: signal(), text, afterDigest: sha(text),
       });
     });
 
-    scope.post('/api/projects/:projectId/previews', { bodyLimit: 2 * 1024 * 1024 }, async request => {
+    scope.post('/api/projects/:projectId/previews', { bodyLimit: 2 * 1024 * 1024, config: { desktopRequestBudget: 'preview' } }, async request => {
       gate('coding.intelligenceV1');
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = previewSchema.parse(request.body);
-      const owner = sha(projectId);
+      // Ownership is scoped to the streaming thread inside the project; a
+      // sibling thread is a different owner and can never address the preview.
+      const bound = await binding(projectId, input.threadId);
+      const owner = sha(`${projectId}:${input.threadId ?? ''}`);
+      // Bound read of a preview target's current preimage under the admitted
+      // project root; a missing or unreadable target keeps its baseline
+      // unknown rather than guessing it. Containment is proven on canonical
+      // paths so a link inside the project cannot fingerprint an outside file.
+      const boundRoot = await realpath(bound.root);
+      const boundDigest = async (path: string): Promise<string | null> => {
+        const resolved = resolve(boundRoot, path);
+        if (resolved !== boundRoot && !resolved.startsWith(boundRoot + sep)) return null;
+        try {
+          const canonical = await realpath(resolved);
+          if (canonical !== boundRoot && !canonical.startsWith(boundRoot + sep)) return null;
+          return sha(await readBoundFile(canonical, CODE_INTELLIGENCE_LIMITS.previewBufferBytes));
+        } catch { return null; }
+      };
       switch (input.command) {
         case 'begin': {
           if (!input.schemaDigest) throw new HarnessError('INVALID_INPUT', 'A preview requires the tool schema digest.');
@@ -222,15 +581,57 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         }
         case 'seal': {
           if (!input.previewId) throw new HarnessError('INVALID_INPUT', 'Seal requires a previewId.');
-          return previews.seal(input.previewId, owner, () => null);
+          return previews.seal(input.previewId, owner, boundDigest);
         }
         case 'validate': {
           if (!input.previewId || !input.finalArgumentsDigest) throw new HarnessError('INVALID_INPUT', 'Validate requires a previewId and the final arguments digest.');
           return previews.validateFinal(input.previewId, owner, input.finalArgumentsDigest);
         }
         case 'settle': {
-          if (!input.previewId || !input.outcome) throw new HarnessError('INVALID_INPUT', 'Settle requires a previewId and an outcome.');
-          return previews.settle(input.previewId, owner, input.outcome);
+          if (!input.previewId) throw new HarnessError('INVALID_INPUT', 'Settle requires a previewId.');
+          const preview = previews.get(input.previewId, owner);
+          if (!preview) throw new HarnessError('NOT_FOUND', 'Unknown edit preview.');
+          // The outcome is host-derived, never client-declared: APPLIED is
+          // reachable only through committed approved writes covering every
+          // sealed target — the receipt must have landed on this workspace's
+          // file and the file must still hold exactly the proposed bytes.
+          // Anything else is drift and settles CONFLICT.
+          if (input.outcome === 'CONFLICT') return previews.settle(input.previewId, owner, 'CONFLICT');
+          const receipts = input.operationIds ?? [];
+          const covered = async (target: { path: string; beforeDigest: string | null; proposedDigest: string }): Promise<boolean> => {
+            const sealedAt = await realpath(resolve(boundRoot, target.path)).catch(() => null);
+            for (const id of receipts) {
+              const operation = service.store.get<Operation>('operation', id);
+              const args = operation?.args as { resourceId?: unknown; path?: unknown; expectedSha256?: unknown; content?: unknown } | undefined;
+              if (!operation || operation.kind !== 'file.replace' || operation.status !== 'succeeded' || !operation.approved
+                || operation.threadId !== input.threadId || args?.path !== target.path
+                || args.expectedSha256 !== target.beforeDigest
+                || typeof args.content !== 'string' || sha(args.content) !== target.proposedDigest
+                || typeof args.resourceId !== 'string') continue;
+              const grant = service.store.get<ResourceGrant>('resource', args.resourceId);
+              if (!grant || grant.threadId !== input.threadId) continue;
+              // `executeDomainOperation` resolves args.path against the
+              // operation's grant, not the preview's workspace: the receipt
+              // only covers this target when both resolve to the same file.
+              const wrote = await realpath(resolve(grant.path, args.path as string)).catch(() => null);
+              if (wrote !== null && wrote === sealedAt) return true;
+            }
+            return false;
+          };
+          let uncovered = false;
+          for (const target of preview.targetFiles) {
+            const current = await boundDigest(target.path);
+            if (await covered(target)) {
+              // The approved write changed the file legitimately; only a
+              // post-write mutation counts as conflict.
+              if (current !== target.proposedDigest) return previews.settle(input.previewId, owner, 'CONFLICT');
+            } else if (current !== target.beforeDigest) {
+              return previews.settle(input.previewId, owner, 'CONFLICT');
+            } else uncovered = true;
+          }
+          if (uncovered)
+            throw new HarnessError('APPROVAL_REQUIRED', 'An edit preview settles APPLIED only through committed approved writes covering every sealed target.');
+          return previews.settle(input.previewId, owner, 'APPLIED');
         }
         case 'discard': {
           if (!input.previewId) throw new HarnessError('INVALID_INPUT', 'Discard requires a previewId.');
@@ -241,26 +642,106 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     });
 
     scope.post('/api/projects/:projectId/intelligence/rename', { bodyLimit: 8 * 1024 * 1024 }, async request => {
-      gate('coding.renameV1');
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = renameSchema.parse(request.body);
+      if (input.command !== 'inspect') gate('coding.renameV1');
       const bound = await binding(projectId, input.threadId);
       switch (input.command) {
-        case 'plan':
-          return intelligence.planRename({
+        case 'plan': {
+          if (!input.language || !input.path || !input.position || !input.newName)
+            throw new HarnessError('INVALID_INPUT', 'Plan requires language, path, position and newName.');
+          const resolved = resolve(bound.root, input.path);
+          const canonicalTarget = await canonical(resolved).catch(() => null);
+          if (!canonicalTarget || (canonicalTarget !== bound.root && !canonicalTarget.startsWith(bound.root + sep)))
+            throw new HarnessError('CAPABILITY_DENIED', 'Rename planning requires an existing file inside the project.');
+          const text = input.text ?? (await readBoundFile(canonicalTarget, 4 * 1024 * 1024)).toString('utf8');
+          const plan = await intelligence.planRename({
             root: bound.root, descriptor: languageServerDescriptor(input.language), profileDigest,
-            path: input.path, language: input.language, position: input.position, newName: input.newName,
-            grantedRoots: [bound.root], workspaceIdentity: bound.workspaceIdentity, approvalId: input.approvalId,
-            signal: signal(), text: input.text, afterDigest: sha(input.text),
+            path: canonicalTarget, language: input.language, position: input.position, newName: input.newName,
+            grantedRoots: [bound.root], workspaceIdentity: bound.workspaceIdentity, approvalId: input.approvalId ?? randomUUID(),
+            signal: signal(), text, afterDigest: sha(text),
           });
-        case 'apply': {
-          if (!input.plan) throw new HarnessError('INVALID_INPUT', 'Apply requires the reviewed plan.');
+          const review = [];
+          for (const target of plan.textEdits) {
+            const bytes = await readBoundFile(target.path, 32 * 1024 * 1024);
+            const source = bytes.toString('utf8');
+            review.push({
+              path: target.path,
+              beforeDigest: sha(bytes),
+              hunks: target.edits.map(edit => ({ range: edit.range, beforeText: extractTextEdit(source, edit.range, 'UTF16'), afterText: edit.newText })),
+            });
+          }
+          return { plan, review };
+        }
+        case 'prepare': {
+          if (!input.threadId) throw new HarnessError('INVALID_INPUT', 'Preparing rename approval requires a threadId.');
+          if (!input.plan) throw new HarnessError('INVALID_INPUT', 'Prepare requires the reviewed plan.');
           const plan = renamePlanV1Schema.parse(input.plan);
-          if (plan.exactApprovalId !== input.approvalId)
-            throw new HarnessError('APPROVAL_REQUIRED', 'The supplied approval does not match the approved plan.');
+          if (plan.workspaceIdentity !== bound.workspaceIdentity)
+            throw new HarnessError('PRECONDITION_FAILED', 'The reviewed rename plan belongs to another workspace.');
+          const args = {
+            plan, workspaceIdentity: bound.workspaceIdentity,
+            exactApprovalId: plan.exactApprovalId, grantedRoots: [bound.root],
+          };
+          return service.prepareCodeIntelligenceOperation(input.threadId, 'code-intelligence.rename.apply', args,
+            { planDigest: digest(plan), workspaceIdentity: bound.workspaceIdentity },
+            `Apply reviewed rename ${plan.planId} across ${plan.textEdits.length} file${plan.textEdits.length === 1 ? '' : 's'} with exact preimages and recovery journal`);
+        }
+        case 'apply': {
+          if (!input.plan || !input.approvalId) throw new HarnessError('INVALID_INPUT', 'Apply requires the reviewed plan and approval.');
+          const plan = renamePlanV1Schema.parse(input.plan);
           consumeApproval(advisoryOwner(projectId, input.threadId, bound), input.approvalId,
-            'code-intelligence.rename.apply', { planDigest: digest(plan), workspaceIdentity: bound.workspaceIdentity });
-          return intelligence.applyRename({ plan, approvalId: input.approvalId, journalRoot, grantedRoots: [bound.root], signal: signal() });
+            'code-intelligence.rename.apply', { plan, workspaceIdentity: bound.workspaceIdentity, exactApprovalId: plan.exactApprovalId, grantedRoots: [bound.root] });
+          return intelligence.applyRename({ plan, approvalId: plan.exactApprovalId, journalRoot, grantedRoots: [bound.root], signal: signal() });
+        }
+        case 'inspect': {
+          if (!input.planId) throw new HarnessError('INVALID_INPUT', 'Inspect requires a planId.');
+          const planId = input.planId;
+          const journalPath = renameJournalPath(journalRoot, planId);
+          let raw: unknown;
+          try { raw = JSON.parse(readFileSync(journalPath, 'utf8')); }
+          catch { throw new HarnessError('NOT_FOUND', 'No rename journal exists for this plan.'); }
+          const journal = z.object({
+            planId: renamePlanIdSchema,
+            resolved: z.boolean(),
+            entries: z.array(z.object({
+              path: z.string().min(1).max(4096),
+              preimage: Sha256Hex,
+              postimage: Sha256Hex.nullable(),
+              disposition: z.enum(['Applied', 'Restored', 'Unchanged', 'Conflict']),
+            })).max(256),
+          }).parse(raw);
+          const entries = [];
+          const canonicalRoot = await canonical(bound.root);
+          for (const record of journal.entries) {
+            if (!inside(bound.root, record.path))
+              throw new HarnessError('CAPABILITY_DENIED', 'The recovery journal targets a file outside the project root.');
+            let disposition = record.disposition, detail: string | undefined;
+            if (!journal.resolved && disposition === 'Unchanged') {
+              const resolvedTarget = await canonical(record.path).catch(() => null);
+              if (!resolvedTarget || !inside(canonicalRoot, resolvedTarget)) {
+                disposition = 'Conflict';
+                detail = resolvedTarget ? 'The file resolves outside the project root; manual recovery is required.' : 'The file is missing.';
+              } else {
+                const current = await readBoundFile(resolvedTarget, 32 * 1024 * 1024).catch(() => null);
+                const currentDigest = current ? sha(current) : null;
+                if (record.postimage !== null && currentDigest === record.postimage) {
+                  disposition = 'Conflict';
+                  detail = 'The durable journal did not record completion; current bytes match the postimage. Run recovery to reconcile.';
+                } else if (currentDigest !== record.preimage) {
+                  disposition = 'Conflict';
+                  detail = currentDigest === null ? 'The file is missing.' : 'The file matches neither recorded image; manual recovery is required.';
+                }
+              }
+            }
+            entries.push({ path: record.path, disposition, ...(detail ? { detail } : {}) });
+          }
+          const conflicted = entries.some(record => record.disposition === 'Conflict');
+          return renameRecoveryResultSchema.parse({
+            planId: journal.planId,
+            state: conflicted || !journal.resolved ? 'PARTIAL_RECOVERY_REQUIRED' : entries.some(record => record.disposition === 'Restored') ? 'RECOVERED' : 'APPLIED',
+            entries,
+          });
         }
         case 'recover': {
           if (!input.planId) throw new HarnessError('INVALID_INPUT', 'Recover requires a planId.');
@@ -273,37 +754,71 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       gate('coding.debuggerV1');
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = debugSchema.parse(request.body);
-      const owner = sha(projectId);
+      const owner = debugOwner(projectId, input.threadId);
       if (!debug) throw new HarnessError('UNSUPPORTED', 'No proven debugger backend is installed on this host.');
-      const feedDebug = (command: string, outcome: 'PASS' | 'FAIL' | 'UNKNOWN', detail: string) =>
+      const debugEvidence = (recipe: { recipeId: string; executableDigest: string; confinementProfile: string }) => {
+        const selection = selectBackend(options.approvedBackendId, options.backends ?? []);
+        const backend = selection.status === 'SELECTED' ? selection.backend : null;
+        const proof = backend?.proof ?? null;
+        const backendRecord = {
+          version: 1, kind: 'debug-backend-environment', backendId: backend?.backendId ?? null,
+          platform: backend?.platform ?? null, platformProofRef: proof?.platformProofRef ?? null,
+          proofStatus: proof?.status ?? null, proofRecordedAt: proof?.recordedAt ?? null,
+        };
+        return {
+          codeDigest: recipe.executableDigest,
+          dependencyDigest: sha(JSON.stringify(backendRecord)),
+          recipeDigest: digest(recipe),
+          environmentId: `debug-env-${sha(JSON.stringify(backendRecord)).slice(0, 32)}`,
+        };
+      };
+      const feedDebug = (command: string, outcome: 'PASS' | 'FAIL' | 'UNKNOWN', detail: string, recipe: { recipeId: string; executableDigest: string; confinementProfile: string }) => {
+        const evidence = debugEvidence(recipe);
         feed({ threadId: input.threadId ?? projectId, runId: null, epoch: 0, projectId, workspaceId: null, accountBinding: null }, {
-          version: 1, executionId: `debug-${randomUUID()}`, codeDigest: sha(command), dependencyDigest: sha('debug-adapter'),
-          recipeDigest: input.recipe ? sha(JSON.stringify(input.recipe)) : advisoryRecipeDigest('debug'),
-          environmentId: advisoryEnvironment(), argv: ['debug', command], cwdIdentity: projectId,
+          version: 1, executionId: `debug-${randomUUID()}`, codeDigest: evidence.codeDigest, dependencyDigest: evidence.dependencyDigest,
+          recipeDigest: evidence.recipeDigest,
+          environmentId: evidence.environmentId, argv: ['debug', command], cwdIdentity: projectId,
           phase: 'TEST', startedAt: new Date().toISOString(), endedAt: new Date().toISOString(), exitCode: null,
           outcome, artifactRefs: [], detail: detail.slice(0, 2000),
         });
+      };
+      const sessionRecipe = (sessionId: string) => {
+        const session = debug.get(sessionId, owner);
+        return session ? { recipeId: session.approvedRecipe, executableDigest: session.executableIdentity, confinementProfile: session.confinementProfile } : null;
+      };
       if (input.command === 'launch') {
         if (!input.recipe || !input.approvalId) throw new HarnessError('INVALID_INPUT', 'Launch requires the approved recipe and its approval.');
         const bound = await binding(projectId, input.threadId);
         consumeApproval(advisoryOwner(projectId, input.threadId, bound), input.approvalId,
           'code-intelligence.debug.launch', { recipeDigest: digest(input.recipe), workspaceIdentity: bound.workspaceIdentity });
         const launched = await debug.launch({ owner, recipe: input.recipe, signal: signal() });
-        feedDebug('launch', launched.state === 'UNKNOWN' ? 'UNKNOWN' : 'PASS', `debug launch recipe=${input.recipe.recipeId} state=${launched.state}`);
+        feedDebug('launch', launched.state === 'UNKNOWN' ? 'UNKNOWN' : 'PASS', `debug launch recipe=${input.recipe.recipeId} state=${launched.state}`, input.recipe);
         return launched;
       }
       if (!input.sessionId) throw new HarnessError('INVALID_INPUT', 'The command requires a sessionId.');
       if ((['threads', 'stackTrace', 'scopes', 'variables'] as const).includes(input.command as never)) {
         const inspected = await debug.inspect(input.sessionId, owner, input.command as 'threads', input.args ?? {}, signal());
-        feedDebug(input.command, 'PASS', `debug inspect ${input.command}`);
+        const recipeForEvidence = sessionRecipe(input.sessionId);
+        if (recipeForEvidence) feedDebug(input.command, 'PASS', `debug inspect ${input.command}`, recipeForEvidence);
         return inspected;
       }
-      if (input.command === 'terminate') { await debug.terminate(input.sessionId, owner, signal()); feedDebug('terminate', 'PASS', 'debug session terminated'); return { terminated: true }; }
-      const effected = await debug.effect(input.sessionId, owner, input.command as 'continue', input.args ?? {}, signal());
-      feedDebug(input.command, 'PASS', `debug effect ${input.command}`);
+      if (input.command === 'terminate') { const recipeForEvidence = sessionRecipe(input.sessionId); await debug.terminate(input.sessionId, owner, signal()); if (recipeForEvidence) feedDebug('terminate', 'PASS', 'debug session terminated', recipeForEvidence); return { terminated: true }; }
+      if (!(DEBUG_EFFECT_COMMANDS as readonly string[]).includes(input.command))
+        throw new HarnessError('CAPABILITY_DENIED', 'Unknown debug command.');
+      if (!input.approvalId) throw new HarnessError('APPROVAL_REQUIRED', 'Effectful debug commands require current approval.');
+      const bound = await binding(projectId, input.threadId);
+      const effectInput = {
+        sessionId: input.sessionId, command: input.command,
+        argsDigest: digest(input.args ?? {}), workspaceIdentity: bound.workspaceIdentity,
+      };
+      const admission = () => consumeApproval(advisoryOwner(projectId, input.threadId, bound), input.approvalId!,
+        'code-intelligence.debug.effect', effectInput);
+      const effected = await debug.effect(input.sessionId, owner, input.command as 'continue', input.args ?? {}, signal(), admission);
+      const recipeForEvidence = sessionRecipe(input.sessionId);
+      if (recipeForEvidence) feedDebug(input.command, 'PASS', `debug effect ${input.command}`, recipeForEvidence);
       return effected;
     });
   });
 
-  app.addHook('onClose', async () => { await intelligence.dispose(); await debug?.dispose(signal()); });
+  app.addHook('onClose', async () => { completedWriteUnsubscribe(); preparedOperationUnsubscribe(); terminalOperationUnsubscribe(); approvalGuardUnsubscribe(); await intelligence.dispose(); await debug?.dispose(signal()); });
 }

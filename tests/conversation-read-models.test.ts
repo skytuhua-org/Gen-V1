@@ -214,6 +214,15 @@ it('returns invalidations for only the requested transcript and current compact 
   expect(() => f.reads.updates({...scope, checkpoint: quiet.checkpoint + 'x'})).toThrow(/cursor/i);
 });
 
+it('does not re-admit conversation scopes for artifact-only ui_present events', () => {
+  const f = fixture(), context = f.reads.context(f.target), scope = {...f.target, scopeKey: context.scopeKey};
+  const ownerStatement = (f.reads as unknown as {ownerStmt: {get: (...args: unknown[]) => unknown}}).ownerStmt;
+  const get = vi.spyOn(ownerStatement, 'get');
+  f.store.internal('ui_present', 'main', () => f.store.put('artifact', 'artifact', 'main', {id: 'artifact', threadId: 'main'}));
+  expect(get).not.toHaveBeenCalled();
+  expect(f.reads.updates({...scope, checkpoint: context.checkpoint})).toMatchObject({owner: null, transcriptChanged: true});
+});
+
 it('requires resync after an unobserved external commit or an expired update checkpoint', () => {
   const f = fixture(), context = f.reads.context(f.target), scope = {...f.target, scopeKey: context.scopeKey};
   for (let i = 0; i < 513; i++) f.store.internal('unrelated', 'other', () => {});
@@ -250,4 +259,13 @@ it('fails closed after disposal or synchronous host revocation', () => {
   const context = reads.context(f.target); active = false;
   expect(() => reads.history({...f.target, scopeKey: context.scopeKey})).toThrow(/revoked/i);
   f.reads.dispose(); expect(() => f.reads.context(f.target)).toThrow(/unavailable/i);
+});
+
+it('bounds per-event admission work for open scopes', () => {
+  const f = fixture();
+  f.reads.context(f.target);
+  const spy = vi.spyOn(f.store.db, 'prepare');
+  for (let i = 0; i < 10; i++) f.message('m' + i, 'chunk' + i);
+  // Admission statements are static; preparing them per event is unbounded.
+  expect(spy.mock.calls.length).toBeLessThanOrEqual(4);
 });

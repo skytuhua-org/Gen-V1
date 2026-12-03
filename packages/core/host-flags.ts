@@ -1,3 +1,5 @@
+import { HarnessError } from '../contracts/index.ts';
+
 /** The shared finite registry of host-owned security flags. Only these keys
  * exist; default is false for every key. Flags are host process configuration —
  * never strict UI preferences and never writable by agents, tools or plug-ins.
@@ -47,14 +49,20 @@ export const HOST_FLAG_NAMES = Object.keys(HOST_FLAG_REGISTRY) as RegisteredHost
 /** Environment channel: HARNESS_FLAG_<KEY uppercased, '.'/'-' as '_',
  * camelCase humps as '_'>. Only the exact values 1/true enable a flag;
  * anything else stays disabled. */
-function hostFlagEnvName(name: RegisteredHostFlag): string {
+export function hostFlagEnvName(name: RegisteredHostFlag): string {
   return 'HARNESS_FLAG_' + name
     .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
     .replace(/[^a-zA-Z0-9]+/g, '_')
     .toUpperCase();
 }
 
+function assertRegisteredHostFlag(name: unknown): asserts name is RegisteredHostFlag {
+  if (typeof name !== 'string' || !Object.hasOwn(HOST_FLAG_REGISTRY, name))
+    throw new HarnessError('UNKNOWN_CAPABILITY_FLAG', 'Unknown host capability flag.');
+}
+
 export function hostFlagEnabled(name: RegisteredHostFlag, env: Readonly<Record<string, string | undefined>> = process.env): boolean {
+  assertRegisteredHostFlag(name);
   const value = env[hostFlagEnvName(name)];
   return value === '1' || value === 'true';
 }

@@ -9,6 +9,31 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
 describe('desktop distribution custody',()=>{
+ it.each([false,true])('preflights invalid wheel input without changing the output root (occupied=%s)',async occupied=>{
+  const root=await mkdtemp(join(tmpdir(),'gen-package-preflight-')),argv=process.argv;
+  const platform=Object.getOwnPropertyDescriptor(process,'platform')!,arch=Object.getOwnPropertyDescriptor(process,'arch')!;
+  vi.resetModules();
+  vi.doMock('electron-builder',()=>({build:vi.fn()}));
+  vi.doMock('../scripts/hermes-assets.ts',()=>({discoverHermesPython:async()=>({}),collectHermesPayload:async()=>({})}));
+  try{
+   Object.defineProperty(process,'platform',{...platform,value:'win32'});
+   Object.defineProperty(process,'arch',{...arch,value:'x64'});
+   process.argv=['node','package-desktop.ts','--output-root',root];
+   vi.stubEnv('HARNESS_INTEGRATION_WHEELS','relative-input');
+   const {version}=JSON.parse(await readFile('package.json','utf8'));
+   const release='desktop-release-'+version,receipt=join(root,release,'receipt.txt');
+   if(occupied){await mkdir(join(root,release));await writeFile(receipt,'preserve this release');}
+   await expect(import('../scripts/package-desktop.ts')).rejects.toThrow(occupied
+    ?'The desktop release destination already exists'
+    :'HARNESS_INTEGRATION_WHEELS must name an explicit absolute archive directory');
+   expect(await readdir(root)).toEqual(occupied?[release]:[]);
+   if(occupied)expect(await readFile(receipt,'utf8')).toBe('preserve this release');
+  }finally{
+   process.argv=argv;Object.defineProperty(process,'platform',platform);Object.defineProperty(process,'arch',arch);
+   vi.unstubAllEnvs();vi.doUnmock('electron-builder');vi.doUnmock('../scripts/hermes-assets.ts');
+   await rm(root,{recursive:true,force:true,maxRetries:5});
+  }
+ });
  it('never adopts an earlier stage with the same timestamp',async()=>{
   const root=await mkdtemp(join(tmpdir(),'gen-stage-'));
   try{
@@ -125,11 +150,47 @@ describe('desktop distribution custody',()=>{
   expect(config.asar).toBe(true);
   expect(config.compression).toBe('normal');
   expect(config.win.target).toEqual([{target:'nsis',arch:['x64']}]);
-  expect(config.nsis).toMatchObject({perMachine:false,oneClick:true,allowElevation:false,useZip:false,differentialPackage:false,runAfterFinish:false,deleteAppDataOnUninstall:false});
+  expect(config.win.icon).toBe('C:/build/desktop-app/icon.ico');
+  expect(config.files).toEqual(expect.arrayContaining(['icon.ico','icon.png']));
+  expect(config.nsis).toMatchObject({perMachine:false,oneClick:true,allowElevation:false,useZip:false,differentialPackage:false,runAfterFinish:false,deleteAppDataOnUninstall:false,include:'C:/build/desktop-installer/explorer-integration.nsh'});
   expect(config.npmRebuild).toBe(false);expect(config.files).toContain('!node_modules/**/*');
   expect(config.extraResources.map(row=>row.to)).toEqual(['host','host/node_modules','host/.harness-hermes-python-deps','host/.harness-integrations-python-deps','host/.harness-tool-bundles','node']);
   expect(config.directories.app).toBe('C:/build/desktop-app');
   expect(JSON.stringify(config)).not.toMatch(/userdata|auth\.json|\.codex/);
+ });
+ it('stays unsigned unless Azure signing is selected, keeping the current default shape and bundled icon',()=>{
+  const config=desktopBuilderConfig('C:/build');
+  expect(config.forceCodeSigning).toBe(false);
+  expect(config.win).toEqual({target:[{target:'nsis',arch:['x64']}],icon:'C:/build/desktop-app/icon.ico',signAndEditExecutable:false});
+ });
+ it.each(['signtool','','Azure'])('rejects signing mode %j',signing=>{
+  expect(()=>desktopBuilderConfig('C:/build',undefined,signing)).toThrow('HARNESS_WINDOWS_SIGNING must be azure or unset.');
+ });
+ it('maps the Azure Artifact Signing environment into the builder config',()=>{
+  try{
+   vi.stubEnv('HARNESS_WINDOWS_SIGNING','azure');
+   vi.stubEnv('HARNESS_WINDOWS_PUBLISHER_NAME','Example Org');
+   vi.stubEnv('HARNESS_AZURE_SIGNING_ENDPOINT','https://eus.codesigning.azure.net/');
+   vi.stubEnv('HARNESS_AZURE_SIGNING_ACCOUNT','gen-signing');
+   vi.stubEnv('HARNESS_AZURE_SIGNING_PROFILE','gen-public-trust');
+   const config=desktopBuilderConfig('C:/build');
+   expect(config.forceCodeSigning).toBe(true);
+   expect(config.win.signAndEditExecutable).toBe(true);
+   expect(config.win.azureSignOptions).toEqual({publisherName:'Example Org',endpoint:'https://eus.codesigning.azure.net/',codeSigningAccountName:'gen-signing',certificateProfileName:'gen-public-trust'});
+   expect(config.win).not.toHaveProperty('signtoolOptions');
+   expect(config.win.target).toEqual([{target:'nsis',arch:['x64']}]);
+  }finally{vi.unstubAllEnvs();}
+ });
+ it.each(['HARNESS_WINDOWS_PUBLISHER_NAME','HARNESS_AZURE_SIGNING_ENDPOINT','HARNESS_AZURE_SIGNING_ACCOUNT','HARNESS_AZURE_SIGNING_PROFILE'])('names missing Azure variable %s and never the other values',missing=>{
+  const values={HARNESS_WINDOWS_PUBLISHER_NAME:'publisher-secret-value',HARNESS_AZURE_SIGNING_ENDPOINT:'https://eus.codesigning.azure.net/',HARNESS_AZURE_SIGNING_ACCOUNT:'account-secret-value',HARNESS_AZURE_SIGNING_PROFILE:'profile-secret-value'};
+  try{
+   vi.stubEnv('HARNESS_WINDOWS_SIGNING','azure');
+   for(const [name,value] of Object.entries(values))vi.stubEnv(name,name===missing?undefined:value);
+   let message='';
+   try{desktopBuilderConfig('C:/build');}catch(error){message=(error as Error).message;}
+   expect(message).toContain(missing);
+   for(const [name,value] of Object.entries(values))if(name!==missing)expect(message).not.toContain(value);
+  }finally{vi.unstubAllEnvs();}
  });
 });
 
@@ -139,16 +200,18 @@ it.skipIf(process.platform==='win32')('runs JavaScript build tasks with the same
   mkdirSync(join(root,'scripts'));
   mkdirSync(join(root,'bin'));
   copyFileSync(new URL('../scripts/build.mjs',import.meta.url),join(root,'scripts','build.mjs'));
-  for(const name of ['build-widgets','build-plugin-runtime']){
+  for(const name of ['build-widgets','build-plugin-runtime','build-plugin-worker']){
    writeFileSync(join(root,'scripts',name+'.mjs'),`import {writeFileSync} from 'node:fs';writeFileSync('${name}.node-path',process.execPath);`);
   }
-  for(const [name,line] of [['node','exit 23'],['pnpm','exit 0']]){
+  mkdirSync(join(root,'node_modules/vite/bin'),{recursive:true});
+  writeFileSync(join(root,'node_modules/vite/bin/vite.js'),`import {writeFileSync} from 'node:fs';writeFileSync('vite.node-path',process.execPath);`);
+  for(const name of ['node','pnpm']){
    const file=join(root,'bin',name);
-   writeFileSync(file,'#!/bin/sh\n'+line+'\n');
+   writeFileSync(file,'#!/bin/sh\nexit 23\n');
    chmodSync(file,0o755);
   }
   expect(()=>execFileSync(process.execPath,['scripts/build.mjs'],{cwd:root,env:{...process.env,PATH:join(root,'bin')},stdio:'pipe'})).not.toThrow();
-  for(const name of ['build-widgets','build-plugin-runtime']){
+  for(const name of ['build-widgets','build-plugin-runtime','build-plugin-worker','vite']){
    expect(readFileSync(join(root,name+'.node-path'),'utf8')).toBe(process.execPath);
   }
  }finally{
