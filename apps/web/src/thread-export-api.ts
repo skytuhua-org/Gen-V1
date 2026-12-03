@@ -1,11 +1,12 @@
 import {z} from 'zod';
+import {Sha256Hex} from '../../../packages/contracts/hashing.ts';
 import {slugFilename} from '../../../packages/core/thread-markdown';
 import type {DesktopThreadExportResult} from '../../../packages/desktop-contract/index';
 import {ApiError, authenticated, read} from './api';
 
 const MAX_BYTES = 32 * 1024 * 1024;
 const FILENAME = /^[a-z0-9-]{1,60}-\d{4}-\d{2}-\d{2}\.md$/;
-const nativeExportResult = z.strictObject({status: z.enum(['saved', 'cancelled']), admitted: z.literal(true), filename: z.string().max(240), bytes: z.number().int().nonnegative().max(MAX_BYTES), sha256: z.string().regex(/^[a-f0-9]{64}$/)});
+const nativeExportResult = z.strictObject({status: z.enum(['saved', 'cancelled']), admitted: z.literal(true), filename: z.string().max(240), bytes: z.number().int().nonnegative().max(MAX_BYTES), sha256: Sha256Hex});
 const revoked = () => new ApiError('CAPABILITY_DENIED', 'The thread changed before the export finished. Export it again from the current thread.');
 const invalid = () => new ApiError('INVALID_RESPONSE', 'The thread export could not be verified. Nothing was saved.');
 
