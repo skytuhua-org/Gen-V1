@@ -8,6 +8,11 @@ describe('terminal excerpts v1 frozen schema',()=>{
   expect(excerpt.version).toBe(1);expect(excerpt.originalBytes).toBe(40000);expect(excerpt.truncated).toBe(true);expect(new TextEncoder().encode(excerpt.text).length).toBeLessThanOrEqual(TERMINAL_EXCERPT_MAX_BYTES);expect(excerpt.text).not.toContain('\uFFFD');
   const edited=editTerminalExcerpt(excerpt,'Reviewed text');expect(edited.originalText).toBe(excerpt.originalText);expect(edited).toMatchObject({...owner,text:'Reviewed text'});
  });
+ it('canonicalizes platform terminal selection line endings before capture',()=>{
+  const excerpt=captureTerminalExcerpt({...owner,selection:'first\r\nsecond\rthird\n'});
+  expect(excerpt.originalText).toBe('first\nsecond\nthird\n');expect(excerpt.text).toBe(excerpt.originalText);
+  expect(excerpt.originalBytes).toBe(new TextEncoder().encode(excerpt.originalText).length);expect(excerpt.truncated).toBe(false);
+ });
  it('serializes reviewed text once as ordinary prompt text, never the original after editing',()=>{
   const excerpt=editTerminalExcerpt(captureTerminalExcerpt({...owner,selection:'private-original'}),'reviewed');
   const text=serializeTerminalExcerpts('Question',[excerpt]);expect(text).toContain('Question');expect(text).toContain('reviewed');expect(text).toContain('Terminal excerpt');expect(text).not.toContain('private-original');

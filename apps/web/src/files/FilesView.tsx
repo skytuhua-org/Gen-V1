@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Select } from "../../../../packages/ui-shell/Select";
 import { CopyButton } from "../CopyButton";
+import { formatExactBytes, formatFileSize } from "./file-size";
 import type { FilesRead } from "./useFilesRead";
 import {
 	slotItems,
@@ -27,22 +28,6 @@ import {
 	type SlotResult,
 } from "./pinned-previews";
 import "./files.css";
-
-const byteCount = new Intl.NumberFormat();
-const sizeUnits = ["KB", "MB", "GB", "TB"] as const;
-
-export function formatFileSize(bytes: number): string {
-	if (!Number.isFinite(bytes) || bytes < 0) return "0 B";
-	if (bytes < 1024) return `${byteCount.format(bytes)} B`;
-	let value = bytes, unit = "KB";
-	for (const next of sizeUnits) {
-		unit = next;
-		value /= 1024;
-		if (value < 1024 || next === "TB") break;
-	}
-	const rounded = value < 10 ? Math.round(value * 10) / 10 : Math.round(value);
-	return `${rounded} ${unit}`;
-}
 
 // Keep file identity raw for reads; render invisible filename characters explicitly.
 export function displayFilePath(path: string): string {
@@ -397,7 +382,7 @@ export function FilesView({
 												{entry.kind === "directory" ? (
 													<ChevronRight size={12} />
 												) : entry.bytes !== undefined ? (
-													<small title={`${byteCount.format(entry.bytes)} bytes`}>
+													<small title={formatExactBytes(entry.bytes)}>
 														{formatFileSize(entry.bytes)}
 													</small>
 												) : null}
