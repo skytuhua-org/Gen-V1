@@ -20,7 +20,7 @@ export function createLoginItem(host:LoginItemHost,options:{available:boolean;re
   if(!available)return {available:false,openAtLogin:false,enabledByWindows:true,startHidden};
   const settings=host.getLoginItemSettings({path:host.execPath,args:[LOGIN_ITEM_ARG]});
   const executable=(value:string)=>value.replace(/\//g,'\\').toLowerCase();
-  const item=settings.launchItems?.find(entry=>entry.name===LOGIN_ITEM_NAME&&typeof entry.path==='string'&&executable(entry.path)===executable(host.execPath)&&Array.isArray(entry.args)&&entry.args.length===1&&entry.args[0]===LOGIN_ITEM_ARG);
+  const item=settings.launchItems?.find(entry=>entry.name===LOGIN_ITEM_NAME&&typeof entry.path==='string'&&executable(entry.path)===executable(host.execPath));
   return {available:true,openAtLogin:item!==undefined,enabledByWindows:item?.enabled??true,startHidden};
  }
  return {

@@ -41,6 +41,12 @@ it('ignores Electron default entries when reading the named startup registration
  expect(item.read()).toMatchObject({openAtLogin:false,enabledByWindows:true});
 });
 
+it('accepts the named startup registration even when reported arguments are absent',()=>{
+ const {stub}=host({getLoginItemSettings:()=>({openAtLogin:false,launchItems:[{name:LOGIN_ITEM_NAME,path:stub.execPath,enabled:true}]})});
+ const item=createLoginItem(stub,{available:true,readHidden:()=>false,writeHidden:vi.fn()});
+ expect(item.read()).toMatchObject({openAtLogin:true,enabledByWindows:true});
+});
+
 it('throws when Windows refuses the login-item change',()=>{
  const {stub}=host({getLoginItemSettings:()=>({openAtLogin:false,launchItems:[]})});
  const item=createLoginItem(stub,{available:true,readHidden:()=>false,writeHidden:vi.fn()});
