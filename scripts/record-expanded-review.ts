@@ -19,7 +19,7 @@ const button=(page:Page,name:string)=>page.getByRole('button',{name,exact:true})
 async function idle(host:Host,id:string){await expect.poll(()=>host.service.thread(id).runId,{timeout:30000}).toBeNull();}
 async function tab(page:Page,name:string){await humanClick(page,page.getByRole('tab',{name,exact:true}),1000);}
 async function inspectAppearance(page:Page,captureTheme:'light'|'dark'){
-  await humanClick(page,button(page,'Settings'),500);await page.getByRole('searchbox',{name:'Search all settings'}).fill('Color scheme');
+  await humanClick(page,button(page,'App controls'),500);await humanClick(page,page.getByRole('menuitem',{name:'Settings',exact:true}),400);await page.getByRole('searchbox',{name:'Search all settings'}).fill('Color scheme');
   await expect(page.getByRole('combobox',{name:'Color scheme',exact:true})).toHaveValue(captureTheme);await page.waitForTimeout(800);await humanClick(page,button(page,'Close settings'),650);
 }
 async function show(page:Page,locator:Locator){await locator.scrollIntoViewIfNeeded();await expect(locator).toBeVisible();await page.waitForTimeout(800);}
@@ -81,8 +81,8 @@ async function actions(name:ExpandedScenario,page:Page,host:Host,id:string,chapt
     await chapter('Custom decision and durable continuation');await humanClick(page,question.getByRole('button',{name:'Add my own option',exact:true}),450);await question.getByRole('textbox',{name:'Your option',exact:true}).pressSequentially('Fix quantity only, then verify both tests.',{delay:30});await page.waitForTimeout(900);await humanClick(page,question.getByRole('button',{name:'Continue',exact:true}),650);await idle(host,id);
     await chapter('Floating reported usage and preference');await humanClick(page,button(page,'Show live usage'),400);const usage=page.getByRole('region',{name:'Live usage',exact:true});await humanClick(page,usage.getByRole('button',{name:'Inspect live usage',exact:true}),1100);await moveWindow(page,usage.getByRole('button',{name:'Move Live usage',exact:true}),0,-34);await humanClick(page,usage.getByRole('button',{name:'Close live usage details',exact:true}),700);
     await humanClick(page,button(page,'Thread options'),350);await humanClick(page,button(page,'Show plan'),500);await expect(planWindow).toBeVisible();await chapter('Reopen Plan from Thread options');await humanClick(page,planWindow.getByRole('button',{name:'Close Task plan',exact:true}),500);
-    await humanClick(page,button(page,'Settings'),500);await page.getByRole('searchbox',{name:'Search all settings'}).fill('Live usage');await humanClick(page,page.getByRole('switch',{name:'Live usage',exact:true}),700);await humanClick(page,button(page,'Close settings'),700);await expect(usage).toHaveCount(0);
-    await humanClick(page,button(page,'Settings'),500);await page.getByRole('searchbox',{name:'Search all settings'}).fill('Live usage');await humanClick(page,page.getByRole('switch',{name:'Live usage',exact:true}),600);await humanClick(page,button(page,'Close settings'),700);await expect(usage).toBeVisible();
+    await humanClick(page,button(page,'App controls'),500);await humanClick(page,page.getByRole('menuitem',{name:'Settings',exact:true}),400);await page.getByRole('searchbox',{name:'Search all settings'}).fill('Live usage');await humanClick(page,page.getByRole('switch',{name:'Live usage',exact:true}),700);await humanClick(page,button(page,'Close settings'),700);await expect(usage).toHaveCount(0);
+    await humanClick(page,button(page,'App controls'),500);await humanClick(page,page.getByRole('menuitem',{name:'Settings',exact:true}),400);await page.getByRole('searchbox',{name:'Search all settings'}).fill('Live usage');await humanClick(page,page.getByRole('switch',{name:'Live usage',exact:true}),600);await humanClick(page,button(page,'Close settings'),700);await expect(usage).toBeVisible();
   }
 }
 
