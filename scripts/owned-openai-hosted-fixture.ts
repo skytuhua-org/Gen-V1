@@ -10,6 +10,7 @@ import {promisify} from 'node:util';
 
 const execFileAsync = promisify(execFile);
 const host = 'api.openai.com';
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export interface HostedOpenAIProviderRequest {
   index: number;
   method: string;
@@ -70,7 +71,7 @@ export async function startHostedOpenAIProviderFixture(directory: string): Promi
 
   const hostsPath = process.env.SystemRoot ? join(process.env.SystemRoot, 'System32', 'drivers', 'etc', 'hosts') : 'C:\\Windows\\System32\\drivers\\etc\\hosts';
   const originalHosts = await readFile(hostsPath, 'utf8');
-  if (new RegExp('^\\s*127\\.0\\.0\\.1\\s+' + host.replace(/\./g, '\\.') + '(\\s|$)', 'm').test(originalHosts)) throw Error(host + ' is already loopback-mapped; refusing ambiguous provider measurement.');
+  if (new RegExp('^\\s*127\\.0\\.0\\.1\\s+' + escapeRegExp(host) + '(\\s|$)', 'm').test(originalHosts)) throw Error(host + ' is already loopback-mapped; refusing ambiguous provider measurement.');
 
   const caSha256 = createHash('sha256').update(await readFile(caCrt)).digest('hex');
   const requests: HostedOpenAIProviderRequest[] = [];
