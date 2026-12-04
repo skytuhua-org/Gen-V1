@@ -503,6 +503,7 @@
 	color: var(--muted);
 	font-size: .92em;
 	overflow-wrap: anywhere;
+}
 .files-text-preview {
 	display: flex;
 	flex-direction: column;

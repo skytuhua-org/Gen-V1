@@ -1,5 +1,4 @@
 import {
-	useCallback,
 	useEffect,
 	useId,
 	useMemo,
@@ -133,24 +132,6 @@ export function FilesMarkdownPreview({
 		const slash = path.lastIndexOf("/");
 		return slash === -1 ? "" : path.slice(0, slash);
 	}, [path]);
-	const ids = useMemo(() => createFilesHeadingIds("fm-" + prefix), [prefix]);
-	const focusFragment = useCallback(
-		(fragment: string): boolean => {
-			const id = ids.lookup(fragment),
-				heading = id
-					? article.current?.querySelector<HTMLElement>(
-							"#" + CSS.escape(id),
-						)
-					: undefined;
-			if (!heading) {
-				setStatus(`Heading “${fragment}” is not in this document.`);
-				return false;
-			}
-			heading.focus();
-			return true;
-		},
-		[ids],
-	);
 	// In-flight slots and the per-path response cache live exactly as long as
 	// this accepted document revision; re-reads refetch through fresh state.
 	const media = useMemo(() => {
@@ -189,8 +170,27 @@ export function FilesMarkdownPreview({
 		admitted.current.clear();
 		excess.current.clear();
 	}
-	const policy = useMemo<MarkdownPolicy>(
-		() => ({
+	// Heading ids are positional only within one document parse: a fresh issuer
+	// per memo keeps duplicate suffixes stable across re-renders, and the stable
+	// memoized element lets React skip re-rendering Markdown (and re-issuing
+	// ids) when nothing about the document changed.
+	const render = useMemo(() => {
+		const ids = createFilesHeadingIds("fm-" + prefix);
+		const focusFragment = (fragment: string): boolean => {
+			const id = ids.lookup(fragment),
+				heading = id
+					? article.current?.querySelector<HTMLElement>(
+							"#" + CSS.escape(id),
+						)
+					: undefined;
+			if (!heading) {
+				setStatus(`Heading “${fragment}” is not in this document.`);
+				return false;
+			}
+			heading.focus();
+			return true;
+		};
+		const policy: MarkdownPolicy = {
 			headingId: (heading) => ids.issue(heading),
 			link: (target, label) => {
 				const reference = classifyFilesReference(target, baseDir);
@@ -243,15 +243,15 @@ export function FilesMarkdownPreview({
 					/>
 				);
 			},
-		}),
-		[baseDir, ids, focusFragment, onNavigate, media],
-	);
+		};
+		return { focusFragment, body: <Markdown text={text} policy={policy} /> };
+	}, [text, prefix, baseDir, onNavigate, media]);
 	// Cross-file heading navigation resolves once every heading id for this
 	// render has been issued; a missing heading never takes focus.
 	useEffect(() => {
 		if (pendingFragment === null) return;
-		onFragmentHandled(focusFragment(pendingFragment));
-	}, [pendingFragment, focusFragment, onFragmentHandled]);
+		onFragmentHandled(render.focusFragment(pendingFragment));
+	}, [pendingFragment, render, onFragmentHandled]);
 	return (
 		<div className="files-preview-article" ref={article}>
 			{status && (
@@ -259,7 +259,7 @@ export function FilesMarkdownPreview({
 					{status}
 				</p>
 			)}
-			<Markdown text={text} policy={policy} />
+			{render.body}
 		</div>
 	);
 }

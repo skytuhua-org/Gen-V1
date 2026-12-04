@@ -1336,7 +1336,7 @@ test("local links navigate through the file selection and carry heading fragment
 	await page.getByRole("button", { name: "README.md", exact: true }).click();
 	await article(page).getByRole("button", { name: "notes" }).click();
 	await expect(preview(page).locator("header strong")).toHaveText("notes.txt");
-	await expect(preview(page).locator("pre")).toContainText("plain text body");
+	await expect(preview(page).locator(".files-text-preview")).toContainText("plain text body");
 	await expect(modeButtons(page)).toHaveCount(0);
 	// A denied target surfaces the read error inside the preview.
 	await page.getByRole("button", { name: "README.md", exact: true }).click();
@@ -1528,6 +1528,7 @@ test("mixed-case extensions and CRLF bodies still open in Preview", async ({
 	await page.route("**/api/projects/*/files?*", (route) =>
 		route.fulfill({
 			json: {
+				bindingId: "b".repeat(64),
 				entries: new URL(route.request().url()).searchParams.has("path")
 					? []
 					: [
