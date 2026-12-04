@@ -1,7 +1,38 @@
+import { z } from 'zod';
 import type { Store } from '../storage/store.ts';
 import { HarnessError, type ActionDefinition, type ArtifactPresentation, type ArtifactRecord, type DataBinding, type DataRecord, type InputRequest, type Operation, type ResourceGrant, type SurfaceSpec } from '../contracts/index.ts';
 import { admitSchema } from './widgets.ts';
 import { documentExportEvidence } from '../ui-catalog/document-export-evidence.ts';
+
+
+function invalidUiState(): never {throw new HarnessError('UI_STORE_INVALID','Durable UI admission state is invalid.');}
+function uiJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidUiState();}}
+function uiRow(store:Store,kind:string,id:string):{threadId:string|null;value:unknown}|null{
+ const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind,id) as {threadId:string|null;body:string}|undefined;
+ return row===undefined?null:{threadId:row.threadId,value:uiJson(row.body)};
+}
+function checkedUiState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidUiState();return parsed.data;}
+const uiDataSchema=z.looseObject({id:z.string().min(1),threadId:z.string().min(1),revision:z.number().int().positive(),value:z.unknown(),provenance:z.string(),createdAt:z.string()});
+function storedUiData(store:Store,id:string,revision?:number):DataRecord|null{
+ const key=revision===undefined?id:`${id}@${revision}`,row=uiRow(store,revision===undefined?'data':'dataVersion',key);if(!row)return null;
+ const data=checkedUiState(uiDataSchema,row.value) as DataRecord;
+ if(data.id!==id||data.threadId!==row.threadId||(revision!==undefined&&data.revision!==revision))invalidUiState();return data;
+}
+const uiResourceSchema=z.looseObject({id:z.string().min(1),threadId:z.string().min(1),kind:z.enum(['project','file','database','export','attachment']),path:z.string(),label:z.string(),writable:z.boolean(),createdAt:z.string(),identity:z.looseObject({dev:z.string(),ino:z.string()}).optional()});
+function storedUiResource(store:Store,id:string):ResourceGrant|null{
+ const row=uiRow(store,'resource',id);if(!row)return null;const resource=checkedUiState(uiResourceSchema,row.value) as ResourceGrant;
+ if(resource.id!==id||resource.threadId!==row.threadId)invalidUiState();return resource;
+}
+const uiOperationSchema=z.looseObject({id:z.string().min(1),threadId:z.string().min(1),revision:z.number().int().nonnegative(),kind:z.string().min(1),description:z.string(),args:z.record(z.string(),z.unknown()),resourceIds:z.array(z.string()),preconditions:z.record(z.string(),z.string()),status:z.enum(['prepared','running','succeeded','failed','cancelled','unknown']),approved:z.boolean(),createdAt:z.string()});
+function storedUiOperation(store:Store,id:string):Operation|null{
+ const row=uiRow(store,'operation',id);if(!row)return null;const operation=checkedUiState(uiOperationSchema,row.value) as unknown as Operation;
+ if(operation.id!==id||operation.threadId!==row.threadId)invalidUiState();return operation;
+}
+const uiRequestSchema=z.looseObject({id:z.string().min(1),threadId:z.string().min(1),revision:z.number().int().positive(),status:z.enum(['pending','accepted','withdrawn','superseded'])});
+function storedUiRequest(store:Store,id:string):InputRequest|null{
+ const row=uiRow(store,'request',id);if(!row)return null;const request=checkedUiState(uiRequestSchema,row.value) as unknown as InputRequest;
+ if(request.id!==id||request.threadId!==row.threadId)invalidUiState();return request;
+}
 
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HarnessError('INVALID_INPUT', 'Expected an object');
@@ -9,7 +40,7 @@ const object = (value: unknown): Record<string, unknown> => {
 };
 
 export function threadData(store: Store, threadId: string, id: string, revision?: number): DataRecord {
-  const data = revision === undefined ? store.get<DataRecord>('data', id) : store.get<DataRecord>('dataVersion', `${id}@${revision}`);
+  const data = storedUiData(store, id, revision);
   if (!data || data.threadId !== threadId) throw new HarnessError('INVALID_DATA_REF', 'Data reference is unavailable to this thread');
   return data;
 }
@@ -53,15 +84,15 @@ export function admitArtifactContents(store: Store, threadId: string, args: Reco
   for (const [nodeId, node] of Object.entries(spec?.elements ?? {})) {
     if(node.type==='CredentialEntry'){const key=String(node.props.slotKey);if(credentialSlots.has(key))throw new HarnessError('INVALID_SPEC','Credential slots must have unique keys');credentialSlots.add(key);}
     for (const resourceKey of ['resourceId', 'beforeResourceId', 'afterResourceId']) if (typeof node.props[resourceKey] === 'string') {
-      const resource = store.get<ResourceGrant>('resource', node.props[resourceKey] as string);
+      const resource = storedUiResource(store, node.props[resourceKey] as string);
       if (!resource || resource.threadId !== threadId) throw new HarnessError('CAPABILITY_DENIED', 'Component resource is not granted to this thread');
     }
     if (node.type === 'DocumentPreview' && typeof node.props.exportOperationId === 'string') {
-      const operation = store.get<Operation>('operation', node.props.exportOperationId);
+      const operation = storedUiOperation(store, node.props.exportOperationId);
       const old = existing?.spec?.elements[nodeId];
       try {
         const ids = operation ? operation.resourceIds : [];
-        documentExportEvidence(threadId, node.props.exportOperationId, operation ? [operation] : [], ids.map(id => store.get<ResourceGrant>('resource', id)).filter((grant): grant is ResourceGrant => Boolean(grant)), { resourceId: String(node.props.resourceId), resourcePath: node.props.resourcePath as string | undefined }, old?.type === 'DocumentPreview' ? { resourceId: String(old.props.resourceId), resourcePath: old.props.resourcePath as string | undefined } : undefined);
+        documentExportEvidence(threadId, node.props.exportOperationId, operation ? [operation] : [], ids.map(id => storedUiResource(store, id)).filter((grant): grant is ResourceGrant => Boolean(grant)), { resourceId: String(node.props.resourceId), resourcePath: node.props.resourcePath as string | undefined }, old?.type === 'DocumentPreview' ? { resourceId: String(old.props.resourceId), resourcePath: old.props.resourcePath as string | undefined } : undefined);
       } catch { throw new HarnessError('CAPABILITY_DENIED', 'Completed PDF export is not available for this preview'); }
     }
     for (const key of ['actionId', 'onOpenActionId', 'feedbackActionId']) if (typeof node.props[key] === 'string' && !Object.hasOwn(actions, node.props[key])) throw new HarnessError('INVALID_SPEC', 'Component references an undeclared action');
@@ -72,11 +103,11 @@ export function admitArtifactContents(store: Store, threadId: string, args: Reco
     if (!['agent', 'operation', 'request'].includes(action.kind)) throw new HarnessError('INVALID_SPEC', 'Unknown action route');
     if (action.schema) admitSchema(action.schema);
     if (action.kind === 'operation') {
-      const operation = store.get<Operation>('operation', action.operationId ?? '');
+      const operation = storedUiOperation(store, action.operationId ?? '');
       if (!operation || operation.threadId !== threadId) throw new HarnessError('CAPABILITY_DENIED', 'Action operation is not available');
     }
     if (action.kind === 'request') {
-      const request = store.get<InputRequest>('request', action.requestId ?? '');
+      const request = storedUiRequest(store, action.requestId ?? '');
       if (!request || request.threadId !== threadId) throw new HarnessError('CAPABILITY_DENIED', 'Action request is not available');
       if(args.actions!==undefined||!existing){
         if(action.requestRevision!==undefined&&action.requestRevision!==request.revision)throw new HarnessError('STALE_REQUEST','Refresh the decision before publishing this action');
