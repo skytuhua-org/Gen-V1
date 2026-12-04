@@ -295,3 +295,33 @@ test('prompt navigation ignores composer editing and hidden owners never dispatc
  await page.keyboard.press('Alt+ArrowDown');
  await expect(page.locator('[data-prompt-row]:focus')).toHaveCount(1);
 });
+
+test('capture prompt navigation visual states',async({page},testInfo)=>{
+ test.setTimeout(60000);
+ const snapshot=shellSnapshot();
+ const filler='Assistant reply with enough content to create scrollable distance between prompts. '.repeat(8);
+ snapshot.messages=Array.from({length:10},(_,i)=>({...snapshot.messages[0],id:'m'+i,role:i%2===0?'user':'assistant',content:i%2===0?`Prompt number ${i/2+1} please review.`:`${filler}${i}`}));
+ for(const theme of ['dark','light'] as const){
+  snapshot.settings.theme=theme;
+ }
+ await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await serveTaskSplitLayout(page,snapshot);await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
+ // dark: focused target state
+ await page.locator('.conversation-scroll').focus();
+ await page.keyboard.press('Alt+ArrowDown');
+ await expect(page.locator('[data-prompt-row]:focus')).toHaveCount(1);
+ await page.waitForTimeout(300);
+ await page.screenshot({path:testInfo.outputPath('prompt-nav-dark-focused.png')});
+ // boundary: first prompt -> previous disabled
+ for(let step=0;step<6;step++){
+  const current=await page.evaluate(()=>document.activeElement?.getAttribute('data-message-id'));
+  if(current==='m0')break;
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.waitForTimeout(280);
+ }
+ await expect(page.getByRole('button',{name:'Previous prompt',exact:true})).toBeDisabled();
+ await page.screenshot({path:testInfo.outputPath('prompt-nav-dark-first-disabled.png')});
+ // narrow width
+ await page.setViewportSize({width:560,height:800});
+ await page.waitForTimeout(200);
+ await page.screenshot({path:testInfo.outputPath('prompt-nav-dark-narrow.png')});
+});
