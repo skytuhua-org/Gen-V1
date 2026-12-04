@@ -1944,7 +1944,8 @@ export class Service {
       if (!/^[a-zA-Z0-9+/]*={0,2}$/.test(base64)) throw new HarnessError("INVALID_INPUT", "Invalid attachment encoding");
       const bytes = Buffer.from(base64, "base64"); if (bytes.length > 20 * 1024 * 1024) throw new HarnessError("INVALID_INPUT", "Attachments are limited to 20 MiB");
       const folder = join(this.store.dataDir, "attachments", thread.id); await mkdir(folder, { recursive: true });
-      const path = join(folder, command.id + "-" + name); try { await writeFile(path, bytes, { flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; if (!(await readPathBounded(path, 20 * 1024 * 1024).catch(() => null))?.equals(bytes)) throw new HarnessError("DUPLICATE_COMMAND", "Upload ID already has different content"); }
+      if (command.id.length > 200) throw new HarnessError("INVALID_INPUT", "Command IDs are limited to 200 characters");
+      const uploadKey = command.id.replace(/[^a-zA-Z0-9._-]/g, "_"), path = join(folder, uploadKey + "-" + name); try { await writeFile(path, bytes, { flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; if (!(await readPathBounded(path, 20 * 1024 * 1024).catch(() => null))?.equals(bytes)) throw new HarnessError("DUPLICATE_COMMAND", "Upload ID already has different content"); }
       const grant: ResourceGrant = { id: command.id, threadId: thread.id, path, label: name, kind: "attachment", writable: false, createdAt: now() };
       return this.store.command(command, () => { this.store.put("resource", grant.id, thread.id, grant); return grant; });
     }
