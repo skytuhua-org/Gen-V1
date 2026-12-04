@@ -25,13 +25,22 @@ function normalized(value: unknown): unknown {
   return value;
 }
 export function digest(value: unknown): string { return createHash("sha256").update(JSON.stringify(normalized(value))).digest("hex"); }
+function invalidStoreJson(details: Record<string, unknown>): never {
+  throw new HarnessError('STORE_INVALID', 'Durable store JSON is invalid.', details);
+}
+function parseDurableJson(body: string, details: Record<string, unknown>): unknown {
+  try { return JSON.parse(body); }
+  catch { invalidStoreJson(details); }
+}
+const sqliteJson = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_extract(${column},'${path}') END`;
+const sqliteJsonType = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_type(${column},'${path}') END`;
 /** Joins an existing transaction; otherwise records one private host event atomically. */
 export function writeStoreEvent<T>(store: Store, type: string, apply: () => T): T {
   return store.inTransaction ? apply() : store.internal(type, null, apply) as T;
 }
 
-const COMPACTION_JOINED = "FROM entities a LEFT JOIN entities u ON u.kind='compactionUsage' AND u.id=a.id AND u.thread_id=a.thread_id WHERE a.kind='compactionAttempt' AND a.thread_id=? AND json_extract(a.body,'$.ownerKey')=?";
-const PROVED = "(json_extract(u.body,'$.nativeReceipt.status')='APPLIED' AND json_extract(u.body,'$.nativeReceipt.candidateId')=a.id)";
+const COMPACTION_JOINED = `FROM entities a LEFT JOIN entities u ON u.kind='compactionUsage' AND u.id=a.id AND u.thread_id=a.thread_id WHERE a.kind='compactionAttempt' AND a.thread_id=? AND ${sqliteJson('a.body','$.ownerKey')}=?`;
+const PROVED = `(${sqliteJson('u.body','$.nativeReceipt.status')}='APPLIED' AND ${sqliteJson('u.body','$.nativeReceipt.candidateId')}=a.id)`;
 
 export class Store {
   private readonly connection: DatabaseSync;
@@ -70,6 +79,10 @@ export class Store {
     sequence: ReturnType<DatabaseSync['prepare']>;
     compactionCounts: ReturnType<DatabaseSync['prepare']>;
     compactionRows: ReturnType<DatabaseSync['prepare']>;
+    validateEntityKind: ReturnType<DatabaseSync['prepare']>;
+    validateEntityKindThread: ReturnType<DatabaseSync['prepare']>;
+    validateLinkedCompactionUsage: ReturnType<DatabaseSync['prepare']>;
+    validateReceipts: ReturnType<DatabaseSync['prepare']>;
   };
   constructor(dataDir: string, options?: { readonly migrations?: readonly Migration[] }) {
     mkdirSync(dataDir, { recursive: true });
@@ -84,20 +97,30 @@ export class Store {
       throw error;
     }
   }
+  private ensureWakeupIndexes(): void {
+    const existing = new Map((this.connection.prepare("SELECT name,sql FROM sqlite_master WHERE type='index' AND name IN ('wakeup_expired_claims','wakeup_backfill_turn')").all() as {name:string;sql:string}[]).map(row => [row.name, row.sql]));
+    const replace = (name: string, create: string): void => {
+      if (existing.get(name)?.toLowerCase().includes('json_valid')) return;
+      this.connection.exec(`DROP INDEX IF EXISTS ${name}`);
+      this.connection.exec(create);
+    };
+    // Scheduler queries pin these names with INDEXED BY. Narrower JSON-derived
+    // predicates would make the partial indexes unusable there, so they stay
+    // kind-local while the indexed extraction remains guarded.
+    replace('wakeup_expired_claims', `CREATE INDEX IF NOT EXISTS wakeup_expired_claims ON entities(${sqliteJson('body','$.leaseExpiresAtMs')}) WHERE kind='backgroundOccurrence'`);
+    replace('wakeup_backfill_turn', `CREATE INDEX IF NOT EXISTS wakeup_backfill_turn ON entities(${sqliteJson('body','$.turn')}) WHERE kind='backgroundOccurrenceBackfill'`);
+  }
   private initialize(migrations: readonly Migration[]): { backupPath: string | null; statements: Store['statements'] } {
     this.connection.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
     this.connection.exec(`
       CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS entities (kind TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id));
       CREATE INDEX IF NOT EXISTS entities_thread ON entities(kind,thread_id);
-      CREATE INDEX IF NOT EXISTS wakeup_expired_claims ON entities(json_extract(body,'$.leaseExpiresAtMs'))
-        WHERE kind='backgroundOccurrence' AND json_extract(body,'$.state')='CLAIMED';
-      CREATE INDEX IF NOT EXISTS wakeup_backfill_turn ON entities(json_extract(body,'$.turn'))
-        WHERE kind='backgroundOccurrenceBackfill';
       CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, type TEXT NOT NULL, thread_id TEXT, payload TEXT NOT NULL, occurred_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, hash TEXT NOT NULL, body TEXT NOT NULL);
       INSERT OR IGNORE INTO migrations(version) VALUES (1);
     `);
+    this.ensureWakeupIndexes();
     const backupPath = applyMigrations(this.connection, this.dataDir, migrations).backupPath;
     return { backupPath, statements: {
       get: this.connection.prepare("SELECT body FROM entities WHERE kind=? AND id=?"),
@@ -138,15 +161,19 @@ export class Store {
       eventsAfterLimit: this.connection.prepare("SELECT * FROM events WHERE seq>? ORDER BY seq LIMIT ?"),
       sequence: this.connection.prepare("SELECT COALESCE(MAX(seq),0) AS seq FROM events"),
       // Prepared once: snapshot() evaluates a compaction projection per usage row.
-      compactionCounts: this.connection.prepare(`SELECT COUNT(*) AS attempts, COALESCE(SUM(CASE WHEN json_extract(a.body,'$.candidate.status')='FAILED' AND COALESCE(${PROVED},0)=0 THEN 1 ELSE 0 END),0) AS failed, COALESCE(SUM(CASE WHEN json_extract(a.body,'$.candidate.status')='DISCARDED' AND COALESCE(${PROVED},0)=0 THEN 1 ELSE 0 END),0) AS discarded ${COMPACTION_JOINED}`),
+      compactionCounts: this.connection.prepare(`SELECT COUNT(*) AS attempts, COALESCE(SUM(CASE WHEN ${sqliteJson('a.body','$.candidate.status')}='FAILED' AND COALESCE(${PROVED},0)=0 THEN 1 ELSE 0 END),0) AS failed, COALESCE(SUM(CASE WHEN ${sqliteJson('a.body','$.candidate.status')}='DISCARDED' AND COALESCE(${PROVED},0)=0 THEN 1 ELSE 0 END),0) AS discarded ${COMPACTION_JOINED}`),
       compactionRows: this.connection.prepare(`SELECT a.body, u.body AS usage ${COMPACTION_JOINED} ORDER BY a.rowid DESC LIMIT 8`),
+      validateEntityKind: this.connection.prepare("SELECT 1 AS found FROM entities WHERE kind=? AND CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1"),
+      validateEntityKindThread: this.connection.prepare("SELECT 1 AS found FROM entities WHERE kind=? AND thread_id=? AND CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1"),
+      validateLinkedCompactionUsage: this.connection.prepare("SELECT 1 AS found FROM entities u WHERE u.kind='compactionUsage' AND u.thread_id=? AND CASE WHEN json_valid(u.body)<>1 THEN 1 WHEN json_type(u.body)<>'object' THEN 1 ELSE 0 END = 1 AND EXISTS (SELECT 1 FROM entities a WHERE a.kind='compactionAttempt' AND a.thread_id=u.thread_id AND a.id=u.id) LIMIT 1"),
+      validateReceipts: this.connection.prepare("SELECT 1 AS found FROM receipts WHERE CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1"),
     }};
   }
   get<T = unknown>(kind: string, id: string): T | null {
     this.reconcileIfNeeded();
     const row = this.statements.get.get(kind, id) as { body: string } | undefined;
     if (!row) return null;
-    const value = JSON.parse(row.body);
+    const value = parseDurableJson(row.body, { table: 'entities', kind, id }) as { value?: RuntimeUsage };
     if (kind === 'usage' && value?.value && typeof value.value === 'object') {
       // A cached projection cannot follow a changed project, account or session.
       // Pre-ledger projections remain stored, but their historical owner is unknown.
@@ -163,12 +190,14 @@ export class Store {
     // its absent legacy field means null; it never uses the selected default.
     if (!thread?.modelId) return;
     const ownerKey = compactionOwnerKey(thread, thread.modelId, thread.accountId ?? null);
+    this.assertValidEntityJson('compactionAttempt', threadId);
+    if (this.statements.validateLinkedCompactionUsage.get(threadId)) invalidStoreJson({ table: 'entities', kind: 'compactionUsage', threadId });
     const counts = this.statements.compactionCounts.get(threadId, ownerKey) as {attempts: number; failed: number; discarded: number};
     if (!counts.attempts) return;
     const rows = this.statements.compactionRows.all(threadId, ownerKey) as {body: string; usage: string | null}[];
     const candidates = rows.reverse().map(row => {
-      const entry = JSON.parse(row.body) as CompactionAttemptRecord;
-      const usage = row.usage ? JSON.parse(row.usage) as {nativeReceipt?: NativeCompactionReceiptV1} : null;
+      const entry = parseDurableJson(row.body, { table: 'entities', kind: 'compactionAttempt', threadId }) as CompactionAttemptRecord;
+      const usage = row.usage ? parseDurableJson(row.usage, { table: 'entities', kind: 'compactionUsage', threadId }) as {nativeReceipt?: NativeCompactionReceiptV1} : null;
       const proof = usage?.nativeReceipt?.status === 'APPLIED' && usage.nativeReceipt.candidateId === entry.id ? usage.nativeReceipt : undefined;
       return {metadata: entry.metadata, status: proof ? 'APPLIED' as const : entry.candidate.status,
         verdict: proof ? 'APPLIED' as const : entry.verdict, retainedConstraints: [...entry.candidate.retained], toolPairs: entry.candidate.toolPairs.length,
@@ -179,7 +208,7 @@ export class Store {
   all<T = unknown>(kind: string, threadId?: string): T[] {
     this.reconcileIfNeeded();
     const rows = (threadId === undefined ? this.statements.allKind.all(kind) : this.statements.allKindThread.all(kind, threadId)) as { body: string }[];
-    return rows.map(row => JSON.parse(row.body) as T);
+    return rows.map(row => parseDurableJson(row.body, { table: 'entities', kind }) as T);
   }
   private timelineStatements = new Map<string, ReturnType<DatabaseSync['prepare']>>();
   /** One chronological read across entity kinds for thread export. Kind values
@@ -194,7 +223,7 @@ export class Store {
       this.timelineStatements.set(key, statement);
     }
     const rows = statement.all(threadId, ...kinds) as { kind: string; body: string }[];
-    return rows.map(row => ({ kind: row.kind, value: JSON.parse(row.body) }));
+    return rows.map(row => ({ kind: row.kind, value: parseDurableJson(row.body, { table: 'entities', kind: row.kind }) }));
   }
   put(kind: string, id: string, threadId: string | null, value: unknown): void {
     if (!this.transactionOpen) throw new Error("Projection writes require a command transaction");
@@ -216,12 +245,19 @@ export class Store {
     if (this.connection.isTransaction) throw new HarnessError('STORE_INCONSISTENT', 'A previous transaction is still open and its uncommitted writes are visible; reopen the store.');
     this.reconcileRequired = false;
   }
+  private assertValidEntityJson(kind: string, threadId?: string): void {
+    const row = threadId === undefined ? this.statements.validateEntityKind.get(kind) : this.statements.validateEntityKindThread.get(kind, threadId);
+    if (row) invalidStoreJson({ table: 'entities', kind, threadId: threadId ?? null });
+  }
+  private assertValidReceiptJson(): void {
+    if (this.statements.validateReceipts.get()) invalidStoreJson({ table: 'receipts' });
+  }
   receipt(command: HostCommand): CommandReceipt | null {
     this.reconcileIfNeeded();
     const row = this.statements.receipt.get(command.id) as { hash: string; body: string } | undefined;
     if (!row) return null;
     if (row.hash !== digest(command)) throw new HarnessError("DUPLICATE_COMMAND", "Command ID reused with different content");
-    return JSON.parse(row.body) as CommandReceipt;
+    return parseDurableJson(row.body, { table: 'receipts', id: command.id }) as CommandReceipt;
   }
   command(command: HostCommand, apply: () => unknown): CommandReceipt {
     const existing = this.receipt(command); if (existing) return existing;
@@ -312,7 +348,7 @@ export class Store {
     this.reconcileIfNeeded();
     if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)) throw new HarnessError('INVALID_INPUT', 'Event page size must be between 1 and 1000');
     const rows = (limit === undefined ? this.statements.eventsAfter.all(seq) : this.statements.eventsAfterLimit.all(seq, limit)) as unknown as { seq: number; id: string; type: string; thread_id: string | null; payload: string; occurred_at: string }[];
-    return rows.map(row => ({ seq: row.seq, id: row.id, type: row.type, threadId: row.thread_id, payload: JSON.parse(row.payload), occurredAt: row.occurred_at }));
+    return rows.map(row => ({ seq: row.seq, id: row.id, type: row.type, threadId: row.thread_id, payload: parseDurableJson(row.payload, { table: 'events', id: row.id, seq: row.seq }), occurredAt: row.occurred_at }));
   }
   get sequence(): number { this.reconcileIfNeeded(); return Number((this.statements.sequence.get() as { seq: number }).seq); }
   /** Oldest retained event seq; consumers holding a lower cursor have lost the
@@ -324,7 +360,8 @@ export class Store {
    * persisted `reportWatermark` and read `seq > watermark`, so rows at or
    * below the minimum watermark are expendable. */
   private retentionWatermarkFloor(): number {
-    const row = this.db.prepare("SELECT MIN(json_extract(body,'$.reportWatermark')) AS watermark FROM entities WHERE kind='planExtension' AND json_type(body,'$.reportWatermark')='integer'").get() as { watermark: number | null };
+    this.assertValidEntityJson('planExtension');
+    const row = this.db.prepare(`SELECT MIN(${sqliteJson('body','$.reportWatermark')}) AS watermark FROM entities WHERE kind='planExtension' AND ${sqliteJsonType('body','$.reportWatermark')}='integer'`).get() as { watermark: number | null };
     return row.watermark ?? Number.MAX_SAFE_INTEGER;
   }
   /** Bounded, resumable deletion of replayable event history and expiry of
@@ -349,7 +386,11 @@ export class Store {
     const floor = Math.max(0, Math.min(this.sequence - keep, this.retentionWatermarkFloor()));
     if (floor <= 0) return { floor, removedEvents: 0, removedReceipts: 0, batches: 0 };
     const removeEvents = this.db.prepare("DELETE FROM events WHERE seq IN (SELECT seq FROM events WHERE seq<=? LIMIT ?)");
-    const expireReceipts = this.db.prepare("UPDATE receipts SET body=json_object('commandId',id,'eventSeq',json_extract(body,'$.eventSeq'),'result',null,'expired',json('true')) WHERE id IN (SELECT id FROM receipts WHERE json_extract(body,'$.eventSeq')<=? AND COALESCE(json_extract(body,'$.expired'),0)!=1 AND id NOT IN (SELECT json_extract(body,'$.command.id') FROM entities WHERE kind IN ('workspaceAction','workspaceActionOutcome') AND json_type(body,'$.command.id')='text' UNION SELECT json_extract(body,'$.threadCommandId') FROM entities WHERE kind='intakeApprovalClaim' AND json_type(body,'$.threadCommandId')='text' UNION SELECT json_extract(body,'$.messageCommandId') FROM entities WHERE kind='intakeApprovalClaim' AND json_type(body,'$.messageCommandId')='text') LIMIT ?)");
+    this.assertValidReceiptJson();
+    this.assertValidEntityJson('workspaceAction');
+    this.assertValidEntityJson('workspaceActionOutcome');
+    this.assertValidEntityJson('intakeApprovalClaim');
+    const expireReceipts = this.db.prepare(`UPDATE receipts SET body=json_object('commandId',id,'eventSeq',${sqliteJson('body','$.eventSeq')},'result',null,'expired',json('true')) WHERE id IN (SELECT id FROM receipts WHERE ${sqliteJson('body','$.eventSeq')}<=? AND COALESCE(${sqliteJson('body','$.expired')},0)!=1 AND id NOT IN (SELECT ${sqliteJson('body','$.command.id')} FROM entities WHERE kind IN ('workspaceAction','workspaceActionOutcome') AND ${sqliteJsonType('body','$.command.id')}='text' UNION SELECT ${sqliteJson('body','$.threadCommandId')} FROM entities WHERE kind='intakeApprovalClaim' AND ${sqliteJsonType('body','$.threadCommandId')}='text' UNION SELECT ${sqliteJson('body','$.messageCommandId')} FROM entities WHERE kind='intakeApprovalClaim' AND ${sqliteJsonType('body','$.messageCommandId')}='text') LIMIT ?)`);
     let removedEvents = 0, removedReceipts = 0, batches = 0;
     while (options.maxBatches === undefined || batches < options.maxBatches) {
       this.db.exec("BEGIN IMMEDIATE"); this.transactionOpen = true;
@@ -400,10 +441,10 @@ export class Store {
   }
   private visibleEntities() {
     const archivedRows = this.connection.prepare("SELECT id,body FROM entities WHERE kind=?").all("archivedThread") as { id: string; body: string }[];
-    const archived = new Set(archivedRows.filter(row => JSON.parse(row.body)).map(row => row.id));
+    const archived = new Set(archivedRows.filter(row => parseDurableJson(row.body, { table: 'entities', kind: 'archivedThread', id: row.id })).map(row => row.id));
     const archivedIds = JSON.stringify([...archived]);
     const rows = this.connection.prepare("SELECT body FROM entities WHERE kind=? AND (thread_id IS NULL OR thread_id NOT IN (SELECT value FROM json_each(?))) ORDER BY rowid");
-    const visible = <T>(kind: string): T[] => (rows.all(kind, archivedIds) as {body: string}[]).map(row => JSON.parse(row.body) as T);
+    const visible = <T>(kind: string): T[] => (rows.all(kind, archivedIds) as {body: string}[]).map(row => parseDurableJson(row.body, { table: 'entities', kind }) as T);
     return {archived, archivedIds, visible};
   }
   /** Inbox and desktop notification polling need no transcripts or artifact history. */
@@ -428,20 +469,21 @@ export class Store {
     const data = visible<Snapshot["data"][number]>("data"), seen = new Set(data.map(d => d.id + "@" + d.revision));
     const refs = [...artifacts.flatMap(a => Object.values(a.bindings).flatMap(b => b.mode === "snapshot" ? [b.ref] : [])), ...requests.flatMap(r => r.basis)];
     for (const ref of refs) { const key = ref.id + "@" + ref.revision; if (!seen.has(key)) { const item = this.get<Snapshot["data"][number]>("dataVersion", key); if (item) { data.push(item); seen.add(key); } } }
-    const skillUsage=new Map((this.connection.prepare('SELECT id,body FROM entities WHERE kind=?').all('skillUsage') as {id:string;body:string}[]).map(row=>[row.id,JSON.parse(row.body) as {count:number;lastUsedAt:string}]));
+    const skillUsage=new Map((this.connection.prepare('SELECT id,body FROM entities WHERE kind=?').all('skillUsage') as {id:string;body:string}[]).map(row=>[row.id,parseDurableJson(row.body, { table: 'entities', kind: 'skillUsage', id: row.id }) as {count:number;lastUsedAt:string}]));
     // Locate each visible thread's cutoff using the index, then read retained bodies.
     // Keep global insertion order for consumers that combine messages across threads.
     const rows = this.statements.snapshotMessages.all({archivedIds, windowSize: MESSAGE_WINDOW}) as {body:string; total:number}[];
     const messagesTruncated: Record<string, number> = {};
     const messages = rows.map(row => {
-      const message = JSON.parse(row.body) as Message;
+      const message = parseDurableJson(row.body, { table: 'entities', kind: 'message' }) as Message;
       if (row.total > MESSAGE_WINDOW) messagesTruncated[message.threadId] = row.total - MESSAGE_WINDOW;
       return message;
     });
+    this.assertValidEntityJson('skillProposal');
     return {
       seq: this.sequence, threads, archivedThreads: allThreads.filter(thread => archived.has(thread.id)), messages, messagesTruncated, artifacts, userStates: visible("userState"),
 
-      data, requests, accounts: this.all('account'), skills:this.all<import('../contracts/skills.ts').SkillSummary>('skill').map(skill=>{const usage=skillUsage.get(skill.name);return usage?{...skill,useCount:usage.count,lastUsedAt:usage.lastUsedAt}:skill;}),skillProposals:(this.db.prepare("SELECT json_remove(body,'$.operations') AS body FROM entities WHERE kind=? AND json_extract(body,'$.status')='pending'").all('skillProposal') as {body:string}[]).map(row=>JSON.parse(row.body)),learning:this.get('learningStatus','global')??{supported:false,status:'idle',lastReview:null},operations: visible("operation"), resources: visible("resource"), memory: visible('taskMemory'), turnTimings: visible('turnTiming'),
+      data, requests, accounts: this.all('account'), skills:this.all<import('../contracts/skills.ts').SkillSummary>('skill').map(skill=>{const usage=skillUsage.get(skill.name);return usage?{...skill,useCount:usage.count,lastUsedAt:usage.lastUsedAt}:skill;}),skillProposals:(this.db.prepare(`SELECT json_remove(CASE WHEN json_valid(body)=1 THEN body END,'$.operations') AS body FROM entities WHERE kind=? AND ${sqliteJson('body','$.status')}='pending'`).all('skillProposal') as {body:string}[]).map(row=>parseDurableJson(row.body, { table: 'entities', kind: 'skillProposal' }) as import('../contracts/skills.ts').SkillProposalSummary),learning:this.get('learningStatus','global')??{supported:false,status:'idle',lastReview:null},operations: visible("operation"), resources: visible("resource"), memory: visible('taskMemory'), turnTimings: visible('turnTiming'),
       usage: Object.fromEntries((() => {
         // Batch: reuse the loaded threads instead of a get()+projection per row.
         const threadsById = new Map(allThreads.map(thread => [thread.id, thread]));
@@ -469,7 +511,7 @@ export class Store {
       rows = this.statements.messageBefore.all(threadId, cursor.rowid, cap) as { body: string }[];
       count = this.statements.messageCountBefore.get(threadId, cursor.rowid) as { count: number };
     }
-    return { messages: rows.reverse().map(row => JSON.parse(row.body) as Message), truncated: count.count - rows.length };
+    return { messages: rows.reverse().map(row => parseDurableJson(row.body, { table: 'entities', kind: 'message', threadId }) as Message), truncated: count.count - rows.length };
   }
   subscribe(listener: (event: WorkspaceEvent) => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   close(): void { this.listeners.clear(); this.committedEvents.length = 0; this.connection.close(); }
