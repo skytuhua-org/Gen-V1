@@ -325,3 +325,4 @@ test('capture prompt navigation visual states',async({page},testInfo)=>{
  await page.waitForTimeout(200);
  await page.screenshot({path:testInfo.outputPath('prompt-nav-dark-narrow.png')});
 });
+
