@@ -8,7 +8,7 @@ async function openAppearance(page: Page, theme: 'dark' | 'light' | 'system' = '
   const host = await serveTaskFixture(page, snapshot);
   await page.route('**/api/environment', route => route.fulfill({ json: { revision: 0, entries: [], secretStorageAvailable: false } }));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'App controls', exact: true }).click(); await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('tablist', { name: 'Settings sections' }).getByRole('tab', { name: 'Appearance', exact: true }).click();
@@ -41,7 +41,7 @@ test('a saved light theme still applies after a reload', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.reload();
-  await page.getByRole('button', { name: 'Settings', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'App controls', exact: true }).waitFor();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
 

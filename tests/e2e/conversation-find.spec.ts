@@ -225,7 +225,7 @@ test('the shortcut remains inactive from chrome when the conversation is empty',
 
 test('the shortcut leaves an active modal in control',async({page})=>{
  await setup(page);
- await page.getByRole('button',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
  await expect(dialog).toBeVisible();
  await page.keyboard.press('Control+f');

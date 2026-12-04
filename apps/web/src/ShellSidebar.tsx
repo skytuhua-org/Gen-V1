@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   Circle,
+  Download,
   ExternalLink,
   FileDown,
   FolderPlus,
@@ -31,7 +32,7 @@ import type { UiPreferences } from '../../../packages/contracts/preferences';
 import type { ShellLayout } from './shell-layout';
 import { ariaKeyShortcuts, shortcutKeys } from './keyboard-bindings';
 import { MotionRegion } from './task-motion';
-import { UpdateControl } from './UpdateControl';
+import { useUpdateControl } from './UpdateControl';
 import { useWorkspace } from './workspace-context';
 import { useDesktop } from './desktop-context';
 import './sidebar-context.css';
@@ -199,6 +200,7 @@ export function ShellSidebar({
   const canExportThreads = desktop?.context.surface.kind !== 'navigation';
   const [hoverCache]=useState(createThreadHoverCache<ThreadHoverPRTarget>);
   const [menuId, setMenuId] = useState<string | null>(null);
+  const [appMenuOpen,setAppMenuOpen]=useState(false),update=useUpdateControl();
   const menuFocusInside = useRef(false);
   const [filter, setFilter] = useState<'all' | 'working' | 'waiting'>('all');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -576,6 +578,15 @@ export function ShellSidebar({
           <GenMark />
         </span>
         <strong>Gen V1</strong>
+        <span className="sidebar-app-actions">
+          <ActionMenu label="App controls" icon={<Settings2 size={16}/>} iconOnly open={appMenuOpen} onOpenChange={setAppMenuOpen} items={[
+            {id:'settings',label:'Settings',accessibleLabel:'Settings',shortcut:shortcutKeys(preferences.keybindings.openSettings),onSelect:settings},
+            {id:'pull-requests',label:'Pull requests',icon:<GitPullRequest size={15}/>,onSelect:onOpenPullRequests??(()=>workspace.setActiveTab('linked-pull-requests'))},
+            {id:'usage',label:'Usage',icon:<BarChart3 size={15}/>,onSelect:onOpenUsage??(()=>workspace.setActiveTab('usage'))},
+            {id:'updates',label:update.ready?'Restart to update':'Check for updates',icon:<Download size={15}/>,title:update.message,disabled:update.disabled,onSelect:()=>void update.run()},
+          ]}/>
+          {update.available&&<span className="sidebar-update-dot" role="status" aria-label="Update available"/>}
+        </span>
         <button
           type="button"
           className="icon-button sidebar-close"
@@ -753,31 +764,6 @@ export function ShellSidebar({
         {pageControls}
       </nav>
       {navigation}
-      <div className="sidebar-footer" aria-label="App controls">
-        <button type="button" onClick={settings} aria-label="Settings" title={`Settings (${shortcutKeys(preferences.keybindings.openSettings)})`} aria-keyshortcuts={ariaKeyShortcuts(['open-settings'], preferences.keybindings)}>
-          <Settings2 size={16} />
-          <span>Settings</span>
-        </button>
-        <button
-          type="button"
-          onClick={onOpenPullRequests ?? (() => workspace.setActiveTab('linked-pull-requests'))}
-          aria-label="Pull requests"
-          title="Pull requests"
-        >
-          <GitPullRequest size={16} />
-          <span>PRs</span>
-        </button>
-        <button
-          type="button"
-          onClick={onOpenUsage ?? (() => workspace.setActiveTab('usage'))}
-          aria-label="Usage"
-          title="Usage"
-        >
-          <BarChart3 size={16} />
-          <span>Usage</span>
-        </button>
-        <UpdateControl compact />
-      </div>
     </aside>
   );
 }

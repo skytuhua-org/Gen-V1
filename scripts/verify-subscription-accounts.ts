@@ -49,8 +49,8 @@ async function launch(){
  });
  page.on('request',request=>{if(new URL(request.url()).pathname==='/api/commands'){const command=request.postDataJSON();if(command?.type?.startsWith('account.'))commands.push({request:command});}});
  page.on('response',response=>{if(new URL(response.url()).pathname==='/api/commands')void response.json().then(value=>commands.push({response:value,status:response.status()})).catch(()=>{});});
- await expect(page.getByRole('button',{name:'Settings',exact:true})).toBeVisible({timeout:45000});
- await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Models & Accounts',exact:true}).click();
+ await expect(page.getByRole('button',{name:'App controls',exact:true})).toBeVisible({timeout:45000});
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Models & Accounts',exact:true}).click();
  return page;
 }
 async function stop(){

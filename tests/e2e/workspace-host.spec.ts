@@ -187,7 +187,7 @@ test('compact Settings reserves sections while metadata loads and retains its se
   let release!: () => void;
   let gate = new Promise<void>(resolve => {release = resolve;});
   await page.route('**/api/shell/settings', async route => {await gate; await route.fallback();});
-  await page.getByRole('button', {name: 'Settings', exact: true}).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
   try {
     await expect(dialog.getByRole('status').filter({hasText: 'Opening settings'})).toBeVisible();
@@ -216,7 +216,7 @@ test('compact Settings metadata timeout moves focus to the dialog heading', asyn
   const gate = new Promise<void>(resolve => {release = resolve;});
   await page.route('**/api/shell/settings', async route => {await gate; await route.fallback();});
   try {
-    await page.getByRole('button', {name: 'Settings', exact: true}).click();
+    await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
     const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
     await expect(dialog.getByRole('alert')).toContainText("Settings didn't load. Check your connection and try again.", {timeout: 11_000});
     await expect(dialog.locator('h2', {hasText: 'Settings'})).toBeFocused();
@@ -227,7 +227,7 @@ test('compact Settings metadata timeout moves focus to the dialog heading', asyn
 test('Settings opens over the monitor with compact metadata and preserves the owner', async ({page}) => {
   const h = await fixture(page);
   await expect(page.getByRole('region', {name: 'Agent workspace', exact: true})).toBeVisible();
-  await page.getByRole('button', {name: 'Settings', exact: true}).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
   await expect(dialog.getByRole('tablist', {name: 'Settings sections'})).toBeVisible();
   await dialog.getByRole('tab', {name: 'Appearance', exact: true}).click();
@@ -282,7 +282,7 @@ test('a native attention destination opens its exact conversation from the monit
 
 test('compact Settings Add resource opens the existing resource grant flow', async ({page}) => {
   await fixture(page);
-  await page.getByRole('button', {name: 'Settings', exact: true}).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const settings = page.getByRole('dialog', {name: 'Settings', exact: true});
   await settings.getByRole('tab', {name: 'Projects & Working Copies', exact: true}).click();
   await settings.getByRole('button', {name: 'Add resource', exact: true}).click();
@@ -291,7 +291,7 @@ test('compact Settings Add resource opens the existing resource grant flow', asy
 
 for(const [kind,label] of [['file','File'],['database','SQLite database'],['export','Export folder']])test(`resource kind ${kind} uses the modal-owned shared selector and preserves exact grant`,async({page})=>{
  const h=await fixture(page,{working:false});await page.getByRole('button',{name:'Open conversation Project investigation',exact:true}).click();
- await page.getByRole('button',{name:'Settings',exact:true}).click();const settings=page.getByRole('dialog',{name:'Settings',exact:true});
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();const settings=page.getByRole('dialog',{name:'Settings',exact:true});
  await settings.getByRole('tab',{name:'Projects & Working Copies',exact:true}).click();await settings.getByRole('button',{name:'Add resource',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Add a resource',exact:true}),type=dialog.getByRole('combobox',{name:'Resource type',exact:true});
  await type.click();await expect(dialog.getByRole('listbox',{name:'Resource type',exact:true})).toBeVisible();
@@ -314,7 +314,7 @@ test('a finished resource grant does not close a reopened picker', async ({page}
   return route.fulfill({json:{commandId:input.id,seq:++h.snapshot.seq,result:{}}});
  });
  const openPicker=async()=>{
-  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const settings=page.getByRole('dialog',{name:'Settings',exact:true});
   await settings.getByRole('tab',{name:'Projects & Working Copies',exact:true}).click();
   await settings.getByRole('button',{name:'Add resource',exact:true}).click();
@@ -466,7 +466,7 @@ test('a rejected overlapping handoff preserves the accepted New thread intent', 
 
 test('Settings close waits for an accepted preference save before applying monitor confirmation', async ({page}) => {
   const h = await fixture(page, {working: false, archiveConfirmation: false});
-  await page.getByRole('button', {name: 'Settings', exact: true}).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
   await dialog.getByRole('tab', {name: 'General', exact: true}).click();
   let release!: () => void, started = false;
@@ -599,7 +599,7 @@ test('review: restored archived conversation becomes available in monitor naviga
  await page.route('**/api/shell/navigation?*',route=>route.fulfill({json:{sequence:2,total:restored?1:0,items:restored?[row]:[],nextCursor:null,order:'created-desc',stats:{pinned:0,working:0,waiting:0,settled:1,minOrder:0,maxOrder:0}}}));
  await page.route('**/api/shell/navigation/restored-thread', route=>route.fulfill({json:row}));
  await page.route('**/api/commands',async route=>{if(route.request().postDataJSON().type==='thread.restore'){restored=true;h.snapshot.threads.push({...h.snapshot.threads[0],...row,projectId:undefined});}await route.fallback();});
- await page.getByRole('button',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
  await dialog.getByRole('tab',{name:'Data & Recovery',exact:true}).click();
  await dialog.getByRole('button',{name:'Restore thread',exact:true}).click();
@@ -879,14 +879,14 @@ test('monitor Settings code loads only on open and remains reusable after closin
  const opening=fixture(page),monitor=page.getByRole('region',{name:'Agent workspace',exact:true});
  try{
   await Promise.race([monitor.waitFor({state:'visible'}),firstChunk]);expect(chunks).toEqual([]);
-  const h=await opening,opener=page.getByRole('button',{name:'Settings',exact:true}),dialog=page.getByRole('dialog',{name:'Settings',exact:true});
-  await opener.click();await expect(dialog.getByRole('status').filter({hasText:'Opening settings'})).toBeVisible();expect(chunks).toEqual(['/src/CompactSettings.tsx']);
+  const h=await opening,opener=page.getByRole('button',{name:'App controls',exact:true}),dialog=page.getByRole('dialog',{name:'Settings',exact:true});
+  await opener.click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await expect(dialog.getByRole('status').filter({hasText:'Opening settings'})).toBeVisible();expect(chunks).toEqual(['/src/CompactSettings.tsx']);
   await expect(dialog.locator('.loading-state-skeleton .settings-navigation')).toBeVisible();
   await expect(dialog.locator('.loading-state-skeleton .settings-row')).toHaveCount(3);
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(dialog).toHaveCount(0);await expect(opener).toBeFocused();
-  await opener.click();await expect(dialog.getByRole('status').filter({hasText:'Opening settings'})).toBeVisible();expect(chunks).toEqual(['/src/CompactSettings.tsx']);
+  await opener.click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await expect(dialog.getByRole('status').filter({hasText:'Opening settings'})).toBeVisible();expect(chunks).toEqual(['/src/CompactSettings.tsx']);
   release();await expect(dialog.getByRole('searchbox',{name:'Search all settings',exact:true})).toBeVisible();
-  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await opener.click();await expect(dialog.getByRole('searchbox',{name:'Search all settings',exact:true})).toBeVisible();
+  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await opener.click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await expect(dialog.getByRole('searchbox',{name:'Search all settings',exact:true})).toBeVisible();
   expect(chunks).toEqual(['/src/CompactSettings.tsx','/src/Settings.tsx']);expect(h.requests.some(path=>path.startsWith('/api/snapshot'))).toBe(false);
  }finally{release();await opening.catch(()=>{});}
 });
@@ -895,7 +895,7 @@ test('monitor Settings chunk failure remains manual without reloading the app',a
  let requests=0;
  await page.route('**/src/CompactSettings.tsx*',route=>{requests++;void route.abort('failed');});
  const h=await fixture(page);await expect(page.getByRole('region',{name:'Agent workspace',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Settings',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
  await expect(dialog.getByRole('alert')).toContainText("Settings didn't load. Check your connection and try again.");
  await expect(dialog.getByRole('alert')).toContainText('If this keeps happening, reload the app.');
  await expect(dialog.locator('h2',{hasText:'Settings'})).toBeFocused();
@@ -1041,7 +1041,7 @@ test('closing Settings returns focus to the invoker', async ({page}) => {
   await expect(search).toBeFocused();
 });
 
-test('closing Settings with a gone invoker falls back to the sidebar Settings button', async ({page}) => {
+test('closing Settings with a gone invoker falls back to the sidebar App controls button', async ({page}) => {
   await fixture(page);
   const search = page.getByRole('textbox', {name: 'Search threads'});
   await search.focus();
@@ -1051,7 +1051,7 @@ test('closing Settings with a gone invoker falls back to the sidebar Settings bu
   await page.evaluate(() => document.querySelector('input[aria-label="Search threads"]')?.remove());
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole('button', {name: 'Settings', exact: true})).toBeFocused();
+  await expect(page.getByRole('button', {name: 'App controls', exact: true})).toBeFocused();
 });
 
 test('Workspace artifact picker is disabled with an explanatory empty state when no artifacts exist',async({page})=>{
