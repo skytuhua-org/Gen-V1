@@ -1,13 +1,9 @@
-import {afterAll,beforeAll,expect,it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium,type Browser,type Page} from '@playwright/test';
-import {createServer,type Server} from 'node:http';
-import type {AddressInfo} from 'node:net';
+import {expect,it} from 'vitest';
+import {useBundledBrowserServer} from './fixtures/bundled-browser-server.ts';
+import type {Page} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 
-let browser:Browser,server:Server,origin:string,bundle:string;
-beforeAll(async()=>{
- const result=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+const browserFixture=useBundledBrowserServer(`
   import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
   import {ShellSidebar} from './apps/web/src/ShellSidebar';
   import {DesktopProvider} from './apps/web/src/desktop-context';
@@ -27,16 +23,10 @@ beforeAll(async()=>{
    return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark" data-sidebar-collapsed={collapsed}><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={matching} selectedId="t1" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
   }
   createRoot(document.getElementById('root')).render(<Fixture/>);
- `},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
- bundle=result.outputFiles[0]!.text;
- server=createServer((request,response)=>{if(request.url==='/bundle.js'){response.setHeader('Content-Type','text/javascript');response.end(bundle);}else{response.setHeader('Content-Type','text/html');response.end('<!doctype html><div id="root"></div><script src="/bundle.js"></script>');}});
- await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));origin=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
- browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})});
-});
-afterAll(async()=>{await browser?.close();if(server)await new Promise<void>(resolve=>server.close(()=>resolve()));});
+ `,{edgeOnWindows:true});
 async function openPage():Promise<Page>{
- const page=await browser.newPage();
- await page.goto(`${origin}/`);
+ const page=await browserFixture.browser.newPage();
+ await page.goto(`${browserFixture.origin}/`);
  await page.addStyleTag({content:readFileSync('apps/web/src/sidebar-context.css','utf8')});
  await page.addStyleTag({content:readFileSync('apps/web/src/styles.css','utf8')});
  await page.addStyleTag({content:'.sidebar{width:178px!important;flex-basis:178px!important}'});

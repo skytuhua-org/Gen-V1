@@ -1,12 +1,7 @@
-import {afterAll,beforeAll,expect,it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium,type Browser} from '@playwright/test';
-import {createServer,type Server} from 'node:http';
-import type {AddressInfo} from 'node:net';
+import {expect,it} from 'vitest';
+import {useBundledBrowserServer} from './fixtures/bundled-browser-server.ts';
 
-let browser:Browser,server:Server,origin:string,bundleText:string;
-beforeAll(async()=>{
- const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+const browserFixture=useBundledBrowserServer(`
   import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
   import {ShellSidebar} from './apps/web/src/ShellSidebar';
   import {DesktopProvider} from './apps/web/src/desktop-context';
@@ -31,19 +26,13 @@ beforeAll(async()=>{
    return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:false,projectGrouping:false,projectOrder:'manual',panelAnimations:false}} matching={matching} selectedId="alpha" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>{}} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={presentation} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
   }
   createRoot(document.getElementById('root')).render(<Fixture/>);
- `},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
- bundleText=bundle.outputFiles[0]!.text;
- server=createServer((request,response)=>{if(request.url==='/bundle.js'){response.setHeader('Content-Type','text/javascript');response.end(bundleText);}else{response.setHeader('Content-Type','text/html');response.end('<!doctype html><div id="root"></div><script src="/bundle.js"></script>');}});
- await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));origin=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
- browser=await chromium.launch({headless:true});
-});
-afterAll(async()=>{await browser?.close();if(server)await new Promise<void>(resolve=>server.close(()=>resolve()));});
+ `);
 
 const rowOrder=async(page:import('@playwright/test').Page)=>page.locator('.sidebar-thread-row').evaluateAll(nodes=>nodes.map(node=>(node as HTMLElement).dataset.threadId));
 
 it('moves rows from the options menu with boundary and search disabled states',async()=>{
- const page=await browser.newPage();try{
-  await page.goto(`${origin}/`);
+ const page=await browserFixture.browser.newPage();try{
+  await page.goto(`${browserFixture.origin}/`);
   await expect.poll(()=>rowOrder(page)).toEqual(['alpha','beta','gamma']);
 
   await page.getByRole('button',{name:'Options for Alpha'}).click();
