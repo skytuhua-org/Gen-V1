@@ -348,24 +348,32 @@ describe("M10-S01/T01 scheduler claims and restart", () => {
     expect(f.store.get<{ state: string }>("backgroundOccurrence", key)?.state).toBe("UNKNOWN");
   });
 
-  it("fails closed when an admission receipt does not match occurrence custody", async () => {
+  it("surfaces a corrupt held admission after unrelated healthy recovery", async () => {
     const f = fixture();
-    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
-    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    const delivered: string[] = [];
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async delivery => { delivered.push(delivery.wakeup.wakeupId); return { status: "DELIVERED" as const }; } });
     cleanups.push(() => scheduler.stop());
     const dueAtMs = f.now() + 60_000;
-    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs } });
-    const key = occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, dueAtMs), stamp = new Date(f.now()).toISOString();
-    f.store.internal("fixture.mismatched-admission", null, () => {
-      f.store.put("backgroundOccurrence", key, null, {
-        occurrenceKey: key, wakeupId: wakeup.wakeupId, scheduleRevision: wakeup.scheduleRevision,
+    const corrupt = scheduler.register(command("background.wakeup.register"), { wakeupId: "corrupt-held", taskId: "task-corrupt", trigger: { kind: "AT_UTC", dueAtMs } });
+    const healthy = scheduler.register(command("background.wakeup.register"), { wakeupId: "healthy-held", taskId: "task-healthy", trigger: { kind: "AT_UTC", dueAtMs } });
+    const corruptKey = occurrenceKeyForTime(corrupt.wakeupId, corrupt.scheduleRevision, dueAtMs), healthyKey = occurrenceKeyForTime(healthy.wakeupId, healthy.scheduleRevision, dueAtMs), stamp = new Date(f.now()).toISOString();
+    f.store.internal("fixture.held-recovery", null, () => {
+      for (const wakeup of [corrupt, healthy]) f.store.put("backgroundWakeup", wakeup.wakeupId, null, { ...wakeup, state: "PENDING", occurrenceKey: null, nextDueAtMs: null, leaseExpiresAtMs: null });
+      f.store.put("backgroundOccurrence", corruptKey, null, {
+        occurrenceKey: corruptKey, wakeupId: corrupt.wakeupId, scheduleRevision: corrupt.scheduleRevision,
         scheduledDueAtMs: dueAtMs, hostEventId: null, state: "PENDING", dispatch: "NOT_DISPATCHED", claimGeneration: 1,
         admissionId: "admission-correct", leaseExpiresAtMs: null, createdAt: stamp, updatedAt: stamp,
       });
-      f.store.put("backgroundAdmission", key, null, { occurrenceKey: key, admissionId: "admission-wrong", wakeupId: wakeup.wakeupId, admittedAt: stamp });
+      f.store.put("backgroundAdmission", corruptKey, null, { occurrenceKey: corruptKey, admissionId: "admission-wrong", wakeupId: corrupt.wakeupId, admittedAt: stamp });
+      f.store.put("backgroundOccurrence", healthyKey, null, {
+        occurrenceKey: healthyKey, wakeupId: healthy.wakeupId, scheduleRevision: healthy.scheduleRevision,
+        scheduledDueAtMs: dueAtMs, hostEventId: null, state: "PENDING", dispatch: "NOT_DISPATCHED", claimGeneration: 1,
+        admissionId: null, leaseExpiresAtMs: null, createdAt: stamp, updatedAt: stamp,
+      });
     });
-    expect(() => scheduler.recover()).not.toThrow();
-    expect(deliver).not.toHaveBeenCalled();
+    expect(() => scheduler.recover()).toThrow(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
+    await waitFor(() => delivered.includes(healthy.wakeupId));
+    expect(delivered).toEqual([healthy.wakeupId]);
   });
 
   it("fails closed when an occurrence storage key disagrees with its canonical identity", async () => {

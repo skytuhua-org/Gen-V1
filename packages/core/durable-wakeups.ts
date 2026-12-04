@@ -437,13 +437,6 @@ export class DurableWakeupScheduler {
 
   /** One synchronous claim transaction per occurrence. Re-reads inside the
    * transaction so two racing schedulers produce exactly one admission. */
-  private claimIsolated(wakeupId: string, key: string, input: { scheduledDueAtMs: number | null; hostEventId: string | null; intervalAnchor?: { anchorMs: number; intervalMs: number } }): WakeupDelivery | null {
-    try { return this.claimOccurrence(wakeupId, key, input); }
-    catch (error) {
-      if ((error as HarnessError)?.code === "BACKGROUND_STORE_INVALID") return null;
-      throw error;
-    }
-  }
   private claimOccurrence(wakeupId: string, key: string, input: { scheduledDueAtMs: number | null; hostEventId: string | null; intervalAnchor?: { anchorMs: number; intervalMs: number } }): WakeupDelivery | null {
     return this.store.internal("background.occurrence.claimed", null, () => {
       const wakeup = this.getWakeup(wakeupId);
@@ -691,8 +684,18 @@ export class DurableWakeupScheduler {
     });
     // A host interruption can strand a held firing: the resume committed the
     // wakeup PENDING but deliverHeld never claimed its deferred occurrence.
-    // Redeliver any held occurrence bound to a live wakeup.
-    for (const wakeup of this.recoveryWakeups()) this.deliverHeld(wakeup);
+    // Redeliver every held occurrence bound to a live wakeup. Corruption in
+    // one claim must not strand unrelated claims, but it still surfaces after
+    // those healthy claims have been dispatched.
+    let recoveryFailure: unknown;
+    for (const wakeup of this.recoveryWakeups()) {
+      try { this.deliverHeld(wakeup); }
+      catch (error) {
+        if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error;
+        recoveryFailure ??= error;
+      }
+    }
+    if (recoveryFailure) throw recoveryFailure;
   }
 
   reconcile(command: HostCommand, occurrenceKey: string, receipt: { observed: "DELIVERED" | "NOT_DISPATCHED"; receiptRef?: string }): BackgroundOccurrenceV1 {
@@ -770,13 +773,21 @@ export class DurableWakeupScheduler {
    * executes — the occurrence stays durable for an enabled resume/recover. */
   private deliverHeld(wakeup: WakeupRecord): void {
     if (this.draining || !this.enabled() || wakeup.paused || wakeup.state !== "PENDING") return;
+    let claimFailure: unknown;
     for (const occurrence of this.heldOccurrences(wakeup.wakeupId)) {
-      const delivery = this.claimIsolated(wakeup.wakeupId, occurrence.occurrenceKey, {
-        scheduledDueAtMs: occurrence.scheduledDueAtMs, hostEventId: occurrence.hostEventId,
-        ...(wakeup.trigger.kind === "INTERVAL_UTC" ? { intervalAnchor: wakeup.trigger } : {}),
-      });
+      let delivery: WakeupDelivery | null = null;
+      try {
+        delivery = this.claimOccurrence(wakeup.wakeupId, occurrence.occurrenceKey, {
+          scheduledDueAtMs: occurrence.scheduledDueAtMs, hostEventId: occurrence.hostEventId,
+          ...(wakeup.trigger.kind === "INTERVAL_UTC" ? { intervalAnchor: wakeup.trigger } : {}),
+        });
+      } catch (error) {
+        if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error;
+        claimFailure ??= error;
+      }
       if (delivery) this.dispatch(delivery);
     }
+    if (claimFailure) throw claimFailure;
   }
 
   /** Auto-resume only wakeups parked for a specific reason (for example a
@@ -791,7 +802,15 @@ export class DurableWakeupScheduler {
       }
       return out;
     }) as WakeupRecord[];
-    for (const wakeup of resumed) this.deliverHeld(wakeup);
+    let claimFailure: unknown;
+    for (const wakeup of resumed) {
+      try { this.deliverHeld(wakeup); }
+      catch (error) {
+        if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error;
+        claimFailure ??= error;
+      }
+    }
+    if (claimFailure) throw claimFailure;
   }
   cancel(command: HostCommand, wakeupId: string): WakeupRecord {
     return this.store.command(command, () => this.cancelRecord(wakeupId)).result as WakeupRecord;
