@@ -185,11 +185,26 @@ test('saving settings restores focus at narrow width', async ({page}) => {
 
 test('rapid repeated activation queues only one settings write and restores focus', async ({page}) => {
   const {dialog, commands} = await openSettings(page);
+  let releaseWrite!: () => void;
+  const pendingWrite = new Promise<void>(resolve => { releaseWrite = resolve; });
+  await page.route('**/api/commands', async route => {
+    const command = route.request().postDataJSON() as HostCommand;
+    if (command.type === 'settings.update') await pendingWrite;
+    await route.fallback();
+  });
   const unpin = dialog.getByRole('switch', {name: 'Unpin confirmation', exact: true});
   await unpin.focus();
-  await page.keyboard.press('Space');
-  await page.keyboard.press('Space');
+  try {
+    await page.keyboard.press('Space');
+    await expect(unpin).toBeDisabled();
+    await expect(unpin).toBeFocused({timeout: 2000});
+    await page.keyboard.press('Space');
+    await expect(dialog).toBeVisible();
+  } finally {
+    releaseWrite();
+  }
   await expect(dialog.getByText('Saved', {exact: true})).toBeVisible();
+  await expect(unpin).toHaveAttribute('aria-checked', 'true');
   expect(commands.filter(command => command.type === 'settings.update')).toHaveLength(1);
   await expect(unpin).toBeFocused();
 });
