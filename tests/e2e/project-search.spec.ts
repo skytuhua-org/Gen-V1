@@ -1228,6 +1228,7 @@ async function markdownFiles(
 				text: entry.text ?? "",
 				binary: entry.binary ?? false,
 				sha256: (entry.sha ?? "a").repeat(64),
+				bindingId: "b".repeat(64),
 			},
 		});
 	});
@@ -1274,8 +1275,9 @@ test("markdown preview renders headings, lists, code, tables and a mode control"
 		fullPage: true,
 	});
 	await modeButtons(page).filter({ hasText: "Source" }).click();
-	const raw = await preview(page).locator("pre").first().textContent();
-	expect(raw).toContain("# Title\n## Setup");
+	const raw = await preview(page).locator(".files-text-preview").textContent();
+	expect(raw).toContain("# Title");
+	expect(raw).toContain("## Setup");
 	await page.screenshot({
 		path: testInfo.outputPath("markdown-source-mode.png"),
 		fullPage: true,
@@ -1553,7 +1555,7 @@ test("markdown over the render bound stays in source with a status note", async 
 	});
 	await page.getByRole("button", { name: "README.md", exact: true }).click();
 	await expect(preview(page)).toContainText("Too large to render");
-	await expect(preview(page).locator("pre")).toContainText("# Big");
+	await expect(preview(page).locator(".files-text-preview")).toContainText("# Big");
 	await expect(article(page)).toHaveCount(0);
 });
 

@@ -146,7 +146,7 @@ function blocks(text:string,policy?:MarkdownPolicy,headings?:ReplyHeading[]):Rea
     if(first&&first.indent<4){const rendered=list(lines,index,key,0,policy);nodes.push(rendered.node);index=rendered.next;continue;}
     const paragraph=[lines[index++]!];
     while(index<lines.length&&lines[index]!.trim()&&!fence(lines[index]!)&&!heading(lines[index]!)&&!tableStart(lines,index)&&!startsList(lines[index]!))paragraph.push(lines[index++]!);
-    nodes.push(<p key={key}>{inline(paragraph.join('\n'))}</p>);
+    nodes.push(<p key={key}>{inline(paragraph.join('\n'),policy)}</p>);
   }
   return nodes;
 }

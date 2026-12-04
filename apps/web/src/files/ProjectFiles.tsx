@@ -283,6 +283,46 @@ function ProjectFilesReader({
 		const timer = setTimeout(() => setSlowSave(true), 200);
 		return () => clearTimeout(timer);
 	}, [editorUi?.saving]);
+	// A new file resets the default view mode; a pending heading target survives
+	// only while it still names the selected document.
+	useEffect(() => {
+		setModeOverride(null);
+		setPendingFragment((current) =>
+			current && current.path !== selected?.path ? null : current,
+		);
+	}, [selected?.path]);
+	const markdown = !!selected && isMarkdownFileName(selected.name),
+		effectiveMode: "preview" | "source" =
+			selectedMatch?.kind === "text"
+				? "source"
+				: (modeOverride ?? (markdown ? "preview" : "source"));
+	const changeMode = (next: "preview" | "source") => {
+		if (next === "preview") setSelectedMatch(null);
+		setModeOverride(next);
+	};
+	// Markdown links navigate through the same Files selection path; the target
+	// keeps the existing read authority, and a fragment resolves after render.
+	const navigateMarkdown = useCallback(
+		(target: string, fragment: string | null) => {
+			setSelectedMatch(null);
+			setPendingFragment(fragment ? { path: target, fragment } : null);
+			if (target !== selected?.path) {
+				const open = () =>
+					apply({
+						kind: "open",
+						entry: {
+							name: target.split("/").at(-1)!,
+							path: target,
+							kind: "file",
+						},
+					});
+				if (editing && editorApi.current?.isDirty())
+					setConfirm({ name: selected?.name ?? "file", action: open });
+				else open();
+			}
+		},
+		[selected?.path, apply, editing],
+	);
 	if (folder.errorCode === "PROJECT_NOT_CONNECTED") return fallback;
 	const line =
 		selectedMatch?.kind === "text" && !stale ? selectedMatch.line : undefined;
@@ -326,43 +366,6 @@ function ProjectFilesReader({
 			setConfirm({ name: selected?.name ?? "file", action });
 		else action();
 	};
-	// A new file resets the default view mode; a pending heading target survives
-	// only while it still names the selected document.
-	useEffect(() => {
-		setModeOverride(null);
-		setPendingFragment((current) =>
-			current && current.path !== selected?.path ? null : current,
-		);
-	}, [selected?.path]);
-	const markdown = !!selected && isMarkdownFileName(selected.name),
-		effectiveMode: "preview" | "source" =
-			selectedMatch?.kind === "text"
-				? "source"
-				: (modeOverride ?? (markdown ? "preview" : "source"));
-	const changeMode = (next: "preview" | "source") => {
-		if (next === "preview") setSelectedMatch(null);
-		setModeOverride(next);
-	};
-	// Markdown links navigate through the same Files selection path; the target
-	// keeps the existing read authority, and a fragment resolves after render.
-	const navigateMarkdown = useCallback(
-		(target: string, fragment: string | null) => {
-			setSelectedMatch(null);
-			setPendingFragment(fragment ? { path: target, fragment } : null);
-			if (target !== selected?.path)
-				guarded(() =>
-					apply({
-						kind: "open",
-						entry: {
-							name: target.split("/").at(-1)!,
-							path: target,
-							kind: "file",
-						},
-					}),
-				);
-		},
-		[selected?.path, apply],
-	);
 	const exitEdit = () => setEditing(false);
 	const requestExit = () => {
 		if (editorApi.current?.isDirty())
@@ -478,7 +481,7 @@ function ProjectFilesReader({
 				onForceExit={exitEdit}
 			/>
 		) : (
-			<>
+			<div key={effectiveMode} className="files-mode-enter">
 				{imageKind === "svg" && imageMode === "source" && (
 					<div className="files-image-bar">
 						<FilesModeToggle
@@ -564,7 +567,7 @@ function ProjectFilesReader({
 					</>
 				)}
 				<small className="files-checksum">SHA-256 {file.sha256}</small>
-			</>
+			</div>
 		)
 	) : null;
 	const openEntry = (entry: FilesEntry, match: ProjectSearchMatch | null = null) => {
