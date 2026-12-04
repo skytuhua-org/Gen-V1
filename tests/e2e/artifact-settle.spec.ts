@@ -418,9 +418,9 @@ test('the conversation host animates a live publication once and keeps restored 
   const snapshot = taskFixture({ root: 'note', elements: { note: { type: 'Input', props: { label: 'Live note', stateKey: 'note' } } } }, {}, { note: 'Saved from the host' });
   const artifact = snapshot.artifacts[0]; snapshot.artifacts = [];
   const host = await serveTaskFixture(page, snapshot); await page.goto('/');
-  // Full-App cold start on the dev server can exceed the default 5s expect timeout
-  // while Vite transforms the module graph; the assertion itself is unchanged.
-  await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible({ timeout: 30_000 });
+  // The composer can mount before the embedded conversation applies its initial snapshot.
+  const conversation = page.locator('[data-split-view="thread:task-thread"]');
+  await expect(conversation.getByText(snapshot.messages[0].content, { exact: true })).toBeVisible({ timeout: 30_000 });
   snapshot.artifacts = [artifact]; await host.publish();
   await expect(page.getByRole('textbox', { name: 'Live note', exact: true })).toHaveValue('Saved from the host');
   expect(await records(page)).toHaveLength(1); expect((await records(page))[0].target).toBe('artifact-body');
