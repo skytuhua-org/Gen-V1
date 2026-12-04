@@ -1,5 +1,5 @@
-import { lstat, realpath, unlink, writeFile } from 'node:fs/promises';
-import { lstatSync, readFileSync, realpathSync, renameSync } from 'node:fs';
+import { lstat, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { SdkCredentialStore, StoredSdkCredentials } from '@cursor/sdk';
@@ -39,14 +39,14 @@ export function cursorCredentialStore(dataDir: string, browserLogin = false, cod
     const temporary = join(dirname(path), `.browser-login-${randomUUID()}.tmp`);
     try {
       await writeFile(temporary, serialized, { mode: 0o600, flag: 'wx' });
-      const commit = () => {
+      const commit = async () => {
         if (previous !== undefined) {
-          const info = lstatSync(path);
-          if (!info.isFile() || info.isSymbolicLink() || info.size > 32_768 || !within(realpathSync(resolve(dataDir)), realpathSync(path)) || readFileSync(path, 'utf8') !== previous) return;
+          const info = await lstat(path);
+          if (!info.isFile() || info.isSymbolicLink() || info.size > 32_768 || !within(realpathSync(resolve(dataDir)), realpathSync(path)) || (await readBoundFile(path, 32_768)).toString('utf8') !== previous) return;
         }
-        renameSync(temporary, path);
+        await rename(temporary, path);
       };
-      if (previous === undefined) commit();
+      if (previous === undefined) await commit();
       else await mutateCredential(path, commit);
     } finally { await unlink(temporary).catch(() => {}); }
   };

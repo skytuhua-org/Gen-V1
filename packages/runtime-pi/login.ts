@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmod, link, mkdir, open, readFile, unlink } from "node:fs/promises";
+import { chmod, link, mkdir, open, unlink } from "node:fs/promises";
+import { createReadStream } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,11 +13,19 @@ import { isPlanProvider, registerPlanKeyProvider } from './plan-keys.ts';
 import { createLiteralCredentialStore } from './credentials.ts';
 
 type Interaction = Parameters<ModelRuntime["login"]>[2];
+async function readDeviceId(path: string): Promise<string> {
+  let value = "";
+  for await (const chunk of createReadStream(path, { encoding: "utf8", start: 0, end: 64 })) {
+    value += chunk;
+    if (Buffer.byteLength(value, "utf8") > 64) break;
+  }
+  return validateDeviceId(value);
+}
 export async function getOrCreateDeviceId(dataDir: string): Promise<string> {
   const { agentDir } = taskPaths(dataDir, "login");
   await mkdir(agentDir, { recursive: true, mode: 0o700 });
   const path = join(agentDir, "device-id");
-  try { return validateDeviceId(await readFile(path, "utf8")); }
+  try { return await readDeviceId(path); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
   const id = randomUUID(), temporary = join(agentDir, `.device-id-${id}.tmp`);
   const handle = await open(temporary, "wx", 0o600);
@@ -27,12 +36,12 @@ export async function getOrCreateDeviceId(dataDir: string): Promise<string> {
     await handle.close();
     try { await link(temporary, path); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
-    stored = validateDeviceId(await readFile(path, "utf8"));
+    await unlink(temporary);
+    stored = await readDeviceId(path);
   } catch (error) {
     await unlink(temporary).catch(() => {});
     throw error;
   }
-  await unlink(temporary);
   return stored;
 }
 function validateDeviceId(id: string) {
