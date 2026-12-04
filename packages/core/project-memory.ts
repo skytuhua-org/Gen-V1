@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { HarnessError, type HostCommand, type Message, type ResourceGrant, type RunContext, type Thread } from '../contracts/index.ts';
 import type { ProjectSummary } from '../contracts/workspace.ts';
-import { PROJECT_MEMORY_LIMITS as LIMITS, memoryActionSchema, memoryItemV1Schema, memoryRecallV1Schema, memorySourceRefV1Schema, memoryTombstoneV1Schema, memoryScope, type MemoryAccess, type MemoryAction, type MemoryExport, type MemoryForgetPreview, type MemoryItemV1, type MemoryMutationResult, type MemoryRecallV1, type MemorySourceDetail, type MemorySourceRefV1, type MemorySourceSnapshot, type MemoryTombstoneV1, type ProjectMemoryView, type StoredMemory } from '../contracts/project-memory.ts';
+import { PROJECT_MEMORY_LIMITS as LIMITS, memoryActionSchema, memoryItemV1Schema, memoryRecallV1Schema, memoryRevisionRefSchema, memorySourceRefV1Schema, memoryTombstoneV1Schema, memoryScope, type MemoryAccess, type MemoryAction, type MemoryExport, type MemoryForgetPreview, type MemoryItemV1, type MemoryMutationResult, type MemoryRecallV1, type MemorySourceDetail, type MemorySourceRefV1, type MemorySourceSnapshot, type MemoryTombstoneV1, type ProjectMemoryView, type StoredMemory } from '../contracts/project-memory.ts';
 import { digest, Store } from '../storage/store.ts';
 import { ProjectTools, type WorkspaceBinding } from '../workspace/tools.ts';
 import { capabilityEnabled } from './capability-flags.ts';
@@ -30,6 +30,7 @@ const storedMemorySchema = z.strictObject({ item: memoryItemV1Schema, profileId:
 const deletionSchema = z.strictObject({ profileId: z.string().min(1), projectId: z.string().min(1), accountId: z.string().nullable(), tombstone: memoryTombstoneV1Schema });
 const configSchema = z.strictObject({ id: z.string().min(1), revision: z.number().int().nonnegative(), enabled: z.boolean(), sourceThreadIds: z.array(z.string().min(1)).max(200), watermark: z.number().int().nonnegative() });
 const memorySourceSnapshotSchema = z.strictObject({ ref: memorySourceRefV1Schema, projectIdentity: z.string().min(1), accountId: z.string().nullable(), content: z.string(), label: z.string(), fileGrant: z.strictObject({ resourceId: z.string().min(1), grantDigest: z.string().min(1) }).optional() });
+const derivedSchema = z.looseObject({ id: z.string().min(1), projectIdentity: z.string().min(1), accountId: z.string().nullable(), refs: z.array(memoryRevisionRefSchema).max(LIMITS.items), valid: z.boolean() });
 function invalidStoredMemory(): never { fail('Stored project memory is invalid.', 'INVALID_MEMORY'); }
 function parseStoredMemoryJson<T>(schema: z.ZodType<T>, body: string): T {
   try { return schema.parse(JSON.parse(body)); }
@@ -350,14 +351,26 @@ export class ProjectMemory {
     for (const index of this.derived(identity, accountId)) if (index.refs?.some(ref => ref.itemId === itemId)) this.store.put('projectMemoryDerived', index.id, null, { ...index, valid: false });
   }
   private derived(identity: string, accountId: string | null): Derived[] {
-    const rows = this.store.db.prepare("SELECT body FROM entities WHERE kind='projectMemoryDerived' AND json_extract(body,'$.projectIdentity')=? AND json_extract(body,'$.accountId') IS ? LIMIT 501").all(identity, accountId) as { body: string }[];
-    if (rows.length > 500) fail('The project derived-artifact limit was exceeded.');
-    return rows.map(row => JSON.parse(row.body) as Derived);
+    const rows = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='projectMemoryDerived' ORDER BY rowid").iterate();
+    const selected: Derived[] = [];
+    for (const value of rows) {
+      const row = value as { id: string; threadId: string | null; body: string };
+      let parsed: unknown;
+      try { parsed = JSON.parse(row.body); } catch { invalidStoredMemory(); }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+      const candidate = parsed as { projectIdentity?: unknown; accountId?: unknown };
+      if ((candidate.projectIdentity !== undefined && candidate.projectIdentity !== identity) || (candidate.accountId !== undefined && candidate.accountId !== accountId)) continue;
+      const index = checkedStoredMemory(derivedSchema, parsed) as Derived;
+      if (index.id !== row.id || row.threadId !== null) invalidStoredMemory();
+      selected.push(index);
+    }
+    if (selected.length > 500) fail('The project derived-artifact limit was exceeded.');
+    return selected;
   }
   private itemSourceRefs(access: MemoryAccess, itemId: string): MemorySourceRefV1[] {
     const rows = this.store.db.prepare("SELECT DISTINCT json(source.value) AS body FROM entities AS entity, json_each(entity.body,'$.item.sourceRefs') AS source WHERE entity.kind='projectMemoryRevision' AND json_extract(entity.body,'$.item.projectIdentity')=? AND json_extract(entity.body,'$.accountId') IS ? AND json_extract(entity.body,'$.item.id')=? LIMIT 257").all(access.projectIdentity, access.accountId, itemId) as { body: string }[];
     if (rows.length > 256) fail('The source provenance limit was exceeded.');
-    return rows.map(row => memorySourceRefV1Schema.parse(JSON.parse(row.body)));
+    return rows.map(row => parseStoredMemoryJson(memorySourceRefV1Schema, row.body));
   }
   private affectedArtifacts(identity: string, accountId: string | null, itemId: string, refs: MemorySourceRefV1[]): string[] {
     const rows = this.store.db.prepare("SELECT DISTINCT json_extract(entity.body,'$.item.id') AS id FROM entities AS entity INDEXED BY project_memory_revisions_scope, json_each(entity.body,'$.item.sourceRefs') AS source WHERE entity.kind='projectMemoryRevision' AND json_extract(entity.body,'$.item.projectIdentity')=? AND json_extract(entity.body,'$.accountId') IS ? AND json_extract(source.value,'$.digest') IN (SELECT value FROM json_each(?)) LIMIT 501").all(identity, accountId, JSON.stringify(refs.map(ref => ref.digest))) as { id: string }[];
