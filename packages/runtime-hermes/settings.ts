@@ -88,7 +88,7 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  ]:hostTools;
  const modules=options?.promptModules===true&&!work?currentPromptModules(store,input,hostTools):undefined;
  return {
-  config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...(options?.promptModules===true?{agent:{tool_use_enforcement:false,execution_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false}}:{})},
+  config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...(options?.promptModules===true?{agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true}}:{})},
   skillPolicy:{enabled:true,allowWrites:!readOnly,disabledNames:disabled,protectedNames},
   systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:hostSystemPrompt(input?.memory,modules),
   hostTools:childTools,

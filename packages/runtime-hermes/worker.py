@@ -363,9 +363,25 @@ class Worker:
         config["plugins"] = {"enabled": False}
         from agent.safe_worker_policy import _bind_worker_config
         _bind_worker_config(config)
-        if (config.get("agent") or {}).get("runtime_environment") is False:
+        agent_config = config.get("agent") or {}
+        if agent_config.get("runtime_environment") is False:
             import agent.prompt_builder as prompt_builder
             prompt_builder.build_environment_hints = lambda: ""
+        if agent_config.get("prompt_compression") is True:
+            import agent.system_prompt as system_prompt
+            system_prompt.DEFAULT_AGENT_IDENTITY = (
+                "You are Hermes Agent inside Generative Harness. Be direct, accurate and complete; "
+                "verify before claiming effects, keep user authority and never invent unavailable capabilities."
+            )
+            system_prompt.HERMES_AGENT_HELP_GUIDANCE = (
+                "For Hermes configuration or troubleshooting, load the hermes-agent skill with skill_view before answering."
+            )
+            system_prompt.HERMES_AGENT_HELP_GUIDANCE_NO_SKILLS = (
+                "For Hermes configuration or troubleshooting, use installed documentation or qualified help rather than guessing."
+            )
+            def compressed_profile_line(agent):
+                return "Active isolated Hermes profile; do not modify another profile's skills, plugins, cron or memories."
+            system_prompt._active_profile_line = compressed_profile_line
         from agent.acp_client import ACPClient
         from agent.acp_openai_bridge import extract_tool_calls_from_text
         from agent.think_scrubber import StreamingThinkScrubber

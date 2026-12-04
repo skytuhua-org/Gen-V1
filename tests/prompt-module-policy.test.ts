@@ -50,7 +50,7 @@ it('keeps the default host prefix byte-identical and preserves the original tool
   expect(createHash('sha256').update(legacy.systemPrompt!).digest('hex')).toBe(controlDigest);
   const candidate = await hermesSettings(store, input, optedIn);
   expect(candidate.hostTools).toEqual(legacy.hostTools);
-  expect(candidate.config).toEqual({...legacy.config,agent:{tool_use_enforcement:false,execution_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false}});
+  expect(candidate.config).toEqual({...legacy.config,agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true}});
   expect(candidate.skillPolicy).toEqual(legacy.skillPolicy);
   expect(candidate.hostTools?.find(tool => tool.name === 'plan_update')?.description).toBe(PLAN_RUNTIME_GUIDANCE);
 });
