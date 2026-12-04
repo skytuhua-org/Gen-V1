@@ -1,8 +1,27 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {ZOOM_INDICATOR_TIMING,ZoomIndicator,ZoomIndicatorView,createZoomIndicatorClock,zoomIndicatorUpdate} from '../apps/web/src/ZoomIndicator';
+import {ZOOM_INDICATOR_TIMING,ZoomIndicator,ZoomIndicatorView,createZoomIndicatorClock,zoomCommandForKey,zoomIndicatorUpdate} from '../apps/web/src/ZoomIndicator';
 
 const view=(factor:number,leaving=false)=>renderToStaticMarkup(<ZoomIndicatorView factor={factor} sequence={7} leaving={leaving} onCommand={()=>{}} onHold={()=>{}}/>);
+
+describe('zoomCommandForKey',()=>{
+ const key=(part:Partial<Parameters<typeof zoomCommandForKey>[0]>)=>({key:'',code:'',ctrlKey:true,metaKey:false,altKey:false,shiftKey:false,...part});
+ it('maps the zoom chords',()=>{
+  expect(zoomCommandForKey(key({key:'='}))).toBe('in');
+  expect(zoomCommandForKey(key({key:'+',shiftKey:true}))).toBe('in');
+  expect(zoomCommandForKey(key({key:'-',metaKey:true,ctrlKey:false}))).toBe('out');
+  expect(zoomCommandForKey(key({key:'0'}))).toBe('reset');
+  expect(zoomCommandForKey(key({code:'NumpadAdd'}))).toBe('in');
+  expect(zoomCommandForKey(key({code:'NumpadSubtract'}))).toBe('out');
+  expect(zoomCommandForKey(key({code:'Numpad0'}))).toBe('reset');
+ });
+ it('ignores non-chords, Alt combinations and bare keys',()=>{
+  expect(zoomCommandForKey(key({altKey:true,key:'='}))).toBeNull();
+  expect(zoomCommandForKey(key({ctrlKey:false,metaKey:false,key:'='}))).toBeNull();
+  expect(zoomCommandForKey(key({key:'x'}))).toBeNull();
+  expect(zoomCommandForKey(key({key:'=',shiftKey:true,code:''}))).toBeNull();
+ });
+});
 
 describe('zoomIndicatorUpdate',()=>{
  it('ignores the first state and any state without a new sequence',()=>{
