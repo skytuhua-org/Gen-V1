@@ -214,3 +214,40 @@ it('ignores a reading jump after dispose',()=>{
  f.scroll.dispose();
  expect(f.scroll.jumpToReadingPosition(50)).toEqual({top:600,tail:false});
 });
+
+it('animates prompt navigation once and reports the landing',()=>{
+ const f=fixture();f.scroll.update('one',{top:0,tail:true});expect(f.element.scrollTop).toBe(600);
+ const landed=vi.fn();f.scroll.navigateTo(200,landed);
+ expect(f.element.scrollTop).toBe(600);expect(f.frames.size).toBe(1);
+ f.tick(14);expect(f.element.scrollTop).toBe(200);expect(f.frames.size).toBe(0);
+ expect(landed).toHaveBeenCalledTimes(1);expect(f.scroll.position().tail).toBe(false);f.scroll.dispose();
+});
+
+it('retargets prompt navigation from the live position and only the latest intent lands',()=>{
+ const f=fixture();f.scroll.update('one',{top:0,tail:true});
+ const first=vi.fn(),second=vi.fn();
+ f.scroll.navigateTo(100,first);f.tick(3);const midway=f.element.scrollTop;
+ expect(midway).toBeGreaterThan(100);expect(midway).toBeLessThan(600);
+ f.scroll.navigateTo(400,second);f.tick(14);
+ expect(f.element.scrollTop).toBe(400);expect(first).not.toHaveBeenCalled();expect(second).toHaveBeenCalledTimes(1);f.scroll.dispose();
+});
+
+it('settles prompt navigation immediately for reduced motion, hidden documents and negligible moves',()=>{
+ const f=fixture();f.scroll.update('one',{top:0,tail:true});
+ const landed=vi.fn();f.preference.matches=true;f.scroll.navigateTo(300,landed);
+ expect(f.element.scrollTop).toBe(300);expect(f.frames.size).toBe(0);expect(landed).toHaveBeenCalledTimes(1);
+ f.preference.matches=false;f.page.visibilityState='hidden';f.scroll.navigateTo(100,landed);
+ expect(f.element.scrollTop).toBe(100);expect(f.frames.size).toBe(0);expect(landed).toHaveBeenCalledTimes(2);
+ f.page.visibilityState='visible';f.element.scrollTop=99.5;f.scroll.navigateTo(100,landed);
+ expect(f.element.scrollTop).toBe(100);expect(landed).toHaveBeenCalledTimes(3);f.scroll.dispose();
+});
+
+it('settles an in-flight prompt move when the document hides or motion policy drops',()=>{
+ const f=fixture();f.scroll.update('one',{top:0,tail:true});
+ const landed=vi.fn();f.scroll.navigateTo(400,landed);f.tick(2);
+ f.page.visibilityState='hidden';f.page.dispatchEvent(new Event('visibilitychange'));
+ expect(f.element.scrollTop).toBe(400);expect(landed).toHaveBeenCalledTimes(1);expect(f.frames.size).toBe(0);
+ f.page.visibilityState='visible';f.element.scrollTop=0;const again=vi.fn();
+ f.scroll.navigateTo(400,again);f.tick(2);f.motion('off');
+ expect(f.element.scrollTop).toBe(400);expect(again).toHaveBeenCalledTimes(1);expect(f.frames.size).toBe(0);f.scroll.dispose();
+});
