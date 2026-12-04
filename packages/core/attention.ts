@@ -29,30 +29,30 @@ const word=(value:string,limit:number)=>value.replace(/\s+/g,' ').trim().slice(0
 /** A durable read projection of the personal Store. No task, approval or scheduler authority. */
 export class AttentionRepository {
  constructor(private readonly store:Store,private readonly now:()=>Date=()=>new Date()){}
- private entityRows(kind:string,threadId?:string):{id:string;value:unknown}[]{
+ private entityRows(kind:string,threadId?:string):{id:string;threadId:string|null;value:unknown}[]{
   const rows=threadId===undefined
-   ?this.store.db.prepare('SELECT id, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id:string;body:string}[]
-   :this.store.db.prepare('SELECT id, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind,threadId) as {id:string;body:string}[];
-  return rows.map(row=>({id:row.id,value:parseAttentionJson(row.body)}));
+   ?this.store.db.prepare('SELECT id, thread_id AS sqlThreadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id:string;sqlThreadId:string|null;body:string}[]
+   :this.store.db.prepare('SELECT id, thread_id AS sqlThreadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind,threadId) as {id:string;sqlThreadId:string|null;body:string}[];
+  return rows.map(row=>({id:row.id,threadId:row.sqlThreadId,value:parseAttentionJson(row.body)}));
  }
  private storedAttentionRows():StoredAttention[]{
-  return this.entityRows('attentionItem').map(({id,value})=>{
+  return this.entityRows('attentionItem').map(({id,threadId,value})=>{
    const saved=checkedAttentionState(storedAttentionSchema,value);
-   if(saved.item.id!==id)invalidAttentionState();
+   if(saved.item.id!==id||threadId!==saved.item.threadId)invalidAttentionState();
    return saved;
   });
  }
  private storedAttention(id:string):StoredAttention|null{
-  const row=this.store.get('attentionItem',id);
-  if(row===null)return null;
-  const saved=checkedAttentionState(storedAttentionSchema,row);
-  if(saved.item.id!==id)invalidAttentionState();
+  const row=this.store.db.prepare('SELECT thread_id AS sqlThreadId, body FROM entities WHERE kind=? AND id=?').get('attentionItem',id) as {sqlThreadId:string|null;body:string}|undefined;
+  if(!row)return null;
+  const saved=checkedAttentionState(storedAttentionSchema,parseAttentionJson(row.body));
+  if(saved.item.id!==id||row.sqlThreadId!==saved.item.threadId)invalidAttentionState();
   return saved;
  }
  private runFailures(threadId:string):RunFailure[]{
-  return this.entityRows('runFailure',threadId).map(({id,value})=>{
+  return this.entityRows('runFailure',threadId).map(({id,threadId:sqlThreadId,value})=>{
    const failure=checkedAttentionState(runFailureSchema,value);
-   if(failure.runId!==id)invalidAttentionState();
+   if(failure.runId!==id||sqlThreadId!==threadId||failure.threadId!==threadId)invalidAttentionState();
    return failure;
   });
  }
@@ -82,7 +82,7 @@ export class AttentionRepository {
   for(const thread of snapshot.threads){
    let failedEpoch=false;
    for(const failure of this.runFailures(thread.id)){
-    if(failure.threadId!==thread.id||failure.projectId!==(thread.projectId??null))continue;
+    if(failure.projectId!==(thread.projectId??null))continue;
     if(typeof failure.runId!=='string'||!/^[A-Za-z0-9_.:-]{1,200}$/.test(failure.runId)||!Number.isSafeInteger(failure.epoch)||failure.epoch<0||failure.epoch>thread.epoch)continue;
     if(!attentionItemSchema.shape.createdAt.safeParse(failure.occurredAt).success||this.store.get<{kind?:string}>('runtimeIntent',failure.runId)?.kind==='compaction')continue;
     if(failure.epoch===thread.epoch)failedEpoch=true;
