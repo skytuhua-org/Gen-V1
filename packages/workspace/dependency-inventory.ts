@@ -97,11 +97,19 @@ async function readCandidate(c: Candidate, budget: {remaining: number}, limits: 
   }
 }
 
+interface RegistryConfig {
+  npmrc?: string;
+  pnpmWorkspace?: string;
+  npmrcUnknown?: boolean;
+  pnpmWorkspaceUnknown?: boolean;
+}
+
 /** True only when every npm/lock indicator agrees the public registry. Unknown/custom config = not public. */
-function publicRegistry(registryConfig: {npmrc?: string; pnpmWorkspace?: string}): boolean {
+function publicRegistry(registryConfig: RegistryConfig): boolean {
+  if (registryConfig.npmrcUnknown || registryConfig.pnpmWorkspaceUnknown) return false;
   const texts = [registryConfig.npmrc, registryConfig.pnpmWorkspace].filter((t): t is string => Boolean(t));
   for (const text of texts) for (const line of text.split('\n')) {
-    const match = line.trim().match(/^registry\s*[:=]\s*(\S+)/);
+    const match = line.trim().match(/^(?:@[^\s:=]+:)?registry\s*[:=]\s*(\S+)/);
     if (match && match[1] !== REGISTRY_DEFAULT && match[1] !== 'https://registry.npmjs.org/') return false;
   }
   return true;
@@ -229,12 +237,47 @@ function parsePnpmLock(rel: string, doc: ReturnType<typeof parseDocument>, sink:
   return {ok: true, privateRegistry};
 }
 
-async function readJson(path: string): Promise<unknown | null> {
-  try { return JSON.parse(await readFile(path, 'utf8')); } catch { return null; }
+interface BoundedRead { file: FileRead | null; missing: boolean; unknown: boolean }
+
+async function readBoundedFile(path: string, maxBytes: number, budget?: {remaining: number}): Promise<BoundedRead> {
+  let stat;
+  try { stat = await lstat(path); }
+  catch (error) { return {file: null, missing: (error as NodeJS.ErrnoException).code === 'ENOENT', unknown: (error as NodeJS.ErrnoException).code !== 'ENOENT'}; }
+  if (stat.isSymbolicLink() || !stat.isFile() || stat.size > maxBytes || (budget && stat.size > budget.remaining)) return {file: null, missing: false, unknown: true};
+  let bytes: Buffer;
+  try { bytes = await readFile(path); }
+  catch (error) { return {file: null, missing: (error as NodeJS.ErrnoException).code === 'ENOENT', unknown: (error as NodeJS.ErrnoException).code !== 'ENOENT'}; }
+  if (bytes.length > maxBytes || (budget && bytes.length > budget.remaining)) return {file: null, missing: false, unknown: true};
+  if (budget) budget.remaining -= bytes.length;
+  return {file: {bytes, digest: sha256Hex(bytes)}, missing: false, unknown: false};
 }
 
-async function manifestDirectNames(root: string, lockDir: string): Promise<Set<string> | null> {
-  const manifest = asRecord(await readJson(join(root, lockDir === '.' ? 'package.json' : `${lockDir}/package.json`)));
+const CONFIG_FILE_BYTES = 64 * 1024;
+async function readRegistryConfig(root: string): Promise<RegistryConfig> {
+  const readConfig = async (name: '.npmrc' | 'pnpm-workspace.yaml') => {
+    const read = await readBoundedFile(join(root, name), CONFIG_FILE_BYTES);
+    return {text: read.file?.bytes.toString('utf8'), unknown: read.unknown};
+  };
+  const npmrc = await readConfig('.npmrc'), pnpmWorkspace = await readConfig('pnpm-workspace.yaml');
+  return {
+    ...(npmrc.text === undefined ? {} : {npmrc: npmrc.text}),
+    ...(pnpmWorkspace.text === undefined ? {} : {pnpmWorkspace: pnpmWorkspace.text}),
+    ...(npmrc.unknown ? {npmrcUnknown: true} : {}),
+    ...(pnpmWorkspace.unknown ? {pnpmWorkspaceUnknown: true} : {}),
+  };
+}
+
+interface ManifestRead { json: UnknownRecord | null; digest: string }
+async function readManifest(root: string, lockDir: string, budget: {remaining: number}, limits: InventoryLimits): Promise<ManifestRead | null> {
+  const relativePath = lockDir === '.' ? 'package.json' : `${lockDir}/package.json`;
+  const read = await readBoundedFile(join(root, relativePath), limits.maxFileBytes, budget);
+  if (!read.file) return null;
+  let json: unknown = null;
+  try { json = JSON.parse(read.file.bytes.toString('utf8')); } catch { /* An unreadable manifest only downgrades directness evidence. */ }
+  return {json: asRecord(json), digest: read.file.digest};
+}
+
+function manifestDirectNames(manifest: UnknownRecord | null): Set<string> | null {
   if (!manifest) return null;
   const names = new Set<string>();
   for (const section of ['dependencies', 'devDependencies', 'optionalDependencies'] as const) {
@@ -258,9 +301,7 @@ export async function inventoryDependencies(root: string, options: DependencyInv
   const sink: OccurrenceSink = {occurrences: [], overflow: false};
   const inputParts: string[] = [];
 
-  const npmrc = await readFile(join(root, '.npmrc'), 'utf8').catch(() => undefined);
-  const pnpmWorkspace = await readFile(join(root, 'pnpm-workspace.yaml'), 'utf8').catch(() => undefined);
-  const isPublicRegistry = publicRegistry({npmrc, pnpmWorkspace});
+  const isPublicRegistry = publicRegistry(await readRegistryConfig(root));
 
   for (const c of candidates) {
     const file = await readCandidate(c, budget, limits, coverage);
@@ -276,9 +317,9 @@ export async function inventoryDependencies(root: string, options: DependencyInv
       const format = npmVersionLock(asRecord(json)?.lockfileVersion);
       if (!json || !format) { coverage.push({relativePath: c.relativePath, format: c.format, status: 'unreadable', reason: 'invalid-lock-json'}); continue; }
       const dir = c.relativePath.includes('/') ? c.relativePath.split('/').slice(0, -1).join('/') : '.';
-      const manifestNames = await manifestDirectNames(root, dir);
-      const manifest = await readFile(join(root, dir === '.' ? 'package.json' : `${dir}/package.json`), 'utf8').catch(() => null);
-      if (manifest) inputParts.push(`${dir === '.' ? 'package.json' : dir + '/package.json'}:${sha256Hex(manifest)}`);
+      const manifest = await readManifest(root, dir, budget, limits);
+      if (manifest) inputParts.push(`${dir === '.' ? 'package.json' : dir + '/package.json'}:${manifest.digest}`);
+      const manifestNames = manifestDirectNames(manifest?.json ?? null);
       const {ok, privateRegistry} = parseNpmLock(c.relativePath, json, manifestNames, sink, limits);
       if (!ok) { coverage.push({relativePath: c.relativePath, format, status: 'unreadable', reason: 'invalid-packages-map'}); continue; }
       if (privateRegistry) { coverage.push({relativePath: c.relativePath, format, status: 'private_registry', reason: 'non-default-resolved'}); continue; }
