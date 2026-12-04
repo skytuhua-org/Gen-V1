@@ -8,7 +8,7 @@ import { sha256Hex as sha } from '../packages/core/hash.ts';
 import Fastify from 'fastify';
 import { Store } from '../packages/storage/store.ts';
 import { Service } from '../packages/core/service.ts';
-import type { Operation, RuntimeAdapter } from '../packages/contracts/index.ts';
+import { HarnessError, type Operation, type RuntimeAdapter } from '../packages/contracts/index.ts';
 import { registerCodeIntelligenceRoutes } from '../apps/server/code-intelligence-routes.ts';
 import type { LanguageServerAdapter, LspDiagnostic, LspDocument } from '../packages/core/code-intelligence.ts';
 
@@ -27,6 +27,7 @@ async function fixture(){
  await writeFile(join(bin,process.platform==='win32'?'typescript-language-server.cmd':'typescript-language-server'),process.platform==='win32'?'@echo off\n':'#!/bin/sh\nexit 0\n',{mode:0o755});
  process.env.PATH=bin+(process.platform==='win32'?';':':')+(originalPath??'');
  const app=Fastify(),store=new Store(join(dir,'store')),service=new Service(store,runtime);
+ app.setErrorHandler((error,_request,reply)=>{const known=error instanceof HarnessError;reply.code(known?400:500).send({error:{code:known?error.code:'HOST_ERROR',message:known?error.message:'The host could not complete this request'}})});
  const root=await realpath(dir),info=await lstat(root,{bigint:true}),stamp=new Date().toISOString(),identity={dev:String(info.dev),ino:String(info.ino)};
  store.internal('fixture.seed',null,()=>{
   store.put('workspaceProject','project-1',null,{id:'project-1',name:'p',rootPath:root,authority:{kind:'local'},createdAt:stamp});
@@ -151,6 +152,19 @@ it('a reviewed rename prepares one ordinary operation approval and approval appl
  const finalReceipt=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
  expect(finalReceipt.json().state).toBe('APPLIED');
  expect(finalReceipt.json().entries).toEqual([{path,disposition:'Unchanged'}]);
+ const originalBackup=journal.entries[0].backup;
+ journal.planId=randomUUID();await writeFile(journalPath,JSON.stringify(journal));
+ const invalidIdentity=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
+ expect(invalidIdentity.json().error.code).toBe('RENAME_JOURNAL_INVALID');
+ journal.planId=plan.planId;journal.entries[0].backup=join(f.dir,'outside-backup');await writeFile(journalPath,JSON.stringify(journal));
+ const invalidBackup=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
+ expect(invalidBackup.json().error.code).toBe('RENAME_JOURNAL_INVALID');
+ journal.entries[0].backup=originalBackup;journal.entries[0].postimage=7;await writeFile(journalPath,JSON.stringify(journal));
+ const invalidShape=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
+ expect(invalidShape.json().error.code).toBe('RENAME_JOURNAL_INVALID');
+ await writeFile(journalPath,'{"planId":');
+ const malformedJson=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
+ expect(malformedJson.json().error.code).toBe('RENAME_JOURNAL_INVALID');
  const controlled=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',language:'typescript',path:'a.ts',position:{line:0,character:6},newName:'gamma',command:'plan'}});
  expect(controlled.statusCode).not.toBe(200);
 });
