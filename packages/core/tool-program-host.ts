@@ -1,12 +1,13 @@
+import { z } from 'zod';
 import { HarnessError, type CommandReceipt, type HostCommand, type RunContext, type ToolCall } from '../contracts/index.ts';
 import { toolOwnerSchema, type ToolOwner } from '../contracts/tool-effects.ts';
 import { sameToolOwner } from '../contracts/tool-results.ts';
-import type { ProgramExecutor, PythonKernelIdentity, ToolProgramV1, PythonKernelV1 } from '../contracts/tool-program.ts';
+import type { ProgramExecutor, PythonKernelIdentity } from '../contracts/tool-program.ts';
 import { Store, digest } from '../storage/store.ts';
 import { ToolDisclosure } from './tool-disclosure.ts';
 import { PrivateToolResults } from './tool-results.ts';
-import { ToolPrograms, type ToolProgramResult } from './tool-programs.ts';
-import { PythonKernels, PYTHON_RESET_NOTICE, pythonKernelKey, type PythonKernelFactory } from './python-kernels.ts';
+import { ToolPrograms, storedToolPrograms, toolProgramStoreRow, type ToolProgramResult } from './tool-programs.ts';
+import { PythonKernels, PYTHON_RESET_NOTICE, pythonKernelKey, storedPythonKernels, type PythonKernelFactory } from './python-kernels.ts';
 import { createToolProgramFlags, type M12FlagKey } from './capability-flags.ts';
 import type { ToolAuthority } from './tool-authority.ts';
 import type { ToolEffectLedger } from './tool-effects.ts';
@@ -30,6 +31,36 @@ interface ProgramRequest {
   commitment: string;
   state: 'CLAIMED' | 'FINISHED' | 'FAILED';
   result?: ToolProgramResult & { kernelId?: string; generation?: number };
+}
+const programIdSchema = z.string().min(1).max(200);
+const programErrorSchema = z.strictObject({ code: programIdSchema, message: z.string().max(2048), originalResultRef: programIdSchema.nullable() });
+const programRequestResultSchema = z.strictObject({
+  programId: programIdSchema,
+  state: z.enum(['PREPARED', 'RUNNING', 'WAITING_TOOL', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'UNKNOWN']),
+  resultRef: programIdSchema.nullable(),
+  sourceRefs: z.array(programIdSchema).max(128),
+  sourceRefsOmitted: z.number().int().nonnegative().optional(),
+  aggregate: z.unknown().optional(),
+  error: programErrorSchema.nullable(),
+  usage: z.strictObject({ nestedCalls: z.number().int().min(0).max(64), elapsedMs: z.number().int().nonnegative(), visibleBytes: z.number().int().nonnegative() }),
+  kernelId: programIdSchema.optional(),
+  generation: z.number().int().positive().optional(),
+});
+const programRequestSchema = z.strictObject({
+  owner: toolOwnerSchema,
+  commitment: z.string().regex(/^[a-f0-9]{64}$/),
+  state: z.enum(['CLAIMED', 'FINISHED', 'FAILED']),
+  result: programRequestResultSchema.optional(),
+}).refine(request => request.state === 'FINISHED' ? request.result !== undefined : request.result === undefined);
+function invalidProgramRequestState(): never { throw new HarnessError('PROGRAM_STORE_INVALID', 'Durable tool-program state is invalid.'); }
+function storedProgramRequest(store: Store, key: string): ProgramRequest | null {
+  const row = toolProgramStoreRow(store, 'toolProgramRequest', key);
+  if (row === null) return null;
+  const parsed = programRequestSchema.safeParse(row.value);
+  if (!parsed.success) invalidProgramRequestState();
+  const request = parsed.data as ProgramRequest;
+  if (row.threadId !== request.owner.threadId) invalidProgramRequestState();
+  return request;
 }
 export class ToolProgramHost {
   readonly programs: ToolPrograms;
@@ -79,7 +110,7 @@ export class ToolProgramHost {
     }
     const args = (call.name === 'python_cell' ? pythonCellArguments : programArguments).parse(call.args);
     const key = digest({ owner, commandId: args.commandId }), commitment = digest({ name: call.name, args });
-    const previous = this.store.get<ProgramRequest>('toolProgramRequest', key);
+    const previous = storedProgramRequest(this.store, key);
     if (previous) {
       if (!sameToolOwner(previous.owner, owner) || previous.commitment !== commitment) throw new HarnessError('DUPLICATE_PROGRAM_REQUEST', 'Program command ID was reused with different content');
       if (!previous.result) throw new HarnessError('PROGRAM_OUTCOME_UNKNOWN', 'The earlier program request has no confirmed result. It will not be automatically rerun');
@@ -126,14 +157,14 @@ export class ToolProgramHost {
     }
   }
   view(threadId: string) {
-    const allPrograms = this.store.all<ToolProgramV1>('toolProgram', threadId), allKernels = this.store.all<PythonKernelV1>('pythonKernel', threadId);
+    const allPrograms = storedToolPrograms(this.store, threadId), allKernels = storedPythonKernels(this.store, threadId);
     const authorized = (owner: ToolOwner) => { try { this.hooks.retainedOwner(owner); return true; } catch { return false; } };
     return { programs: allPrograms.filter(program => authorized(program.owner)).slice(-100).map(program => this.programs.inspect(program.programId, program.owner)),
       kernels: allKernels.filter(kernel => authorized(kernel.identity.owner)).slice(-100), available: this.available(), resetNotice: PYTHON_RESET_NOTICE };
   }
   async range(threadId: string, programId: string, resultRef: string, range: { offset: number; limit: number }) {
-    const program = this.store.get<ToolProgramV1>('toolProgram', programId);
-    if (!program || program.owner.threadId !== threadId) throw new HarnessError('PROGRAM_OWNER_REVOKED', 'Program is unavailable for this thread');
+    const program = storedToolPrograms(this.store, threadId).find(candidate => candidate.programId === programId);
+    if (!program) throw new HarnessError('PROGRAM_OWNER_REVOKED', 'Program is unavailable for this thread');
     this.hooks.retainedOwner(program.owner);
     const view = this.programs.inspect(programId, program.owner);
     if (![program.resultRef, program.error?.originalResultRef, ...program.inputRefs, ...view.sourceRefs].includes(resultRef)) throw new HarnessError('RESULT_ACCESS_DENIED', 'Result is not a retained source of this program');
@@ -163,10 +194,10 @@ export class ToolProgramHost {
   async cancelOwner(owner: ToolOwner) { await Promise.all([this.programs.cancelOwner(owner), this.kernels.stopOwner(owner)]); }
   async cancelRun(ctx: RunContext) {
     const owners = new Map<string, ToolOwner>();
-    for (const program of this.store.all<ToolProgramV1>('toolProgram', ctx.threadId)) {
+    for (const program of storedToolPrograms(this.store, ctx.threadId)) {
       if (program.owner.runId === ctx.runId && program.owner.epoch === ctx.epoch) owners.set(digest(program.owner), program.owner);
     }
-    for (const kernel of this.store.all<PythonKernelV1>('pythonKernel', ctx.threadId)) {
+    for (const kernel of storedPythonKernels(this.store, ctx.threadId)) {
       const owner = kernel.identity.owner;
       if (owner.runId === ctx.runId && owner.epoch === ctx.epoch) owners.set(digest(owner), owner);
     }
