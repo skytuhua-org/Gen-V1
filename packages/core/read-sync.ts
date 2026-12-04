@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { HarnessError, type CommandReceipt, type HostCommand } from '../contracts/index.ts';
+import { Sha256Hex } from '../contracts/hashing.ts';
 import {
   CURSOR_KEY_UNAVAILABLE,
   DEVICE_GRANT_REVOKED,
@@ -37,7 +38,7 @@ interface CursorKeyRecord { version: number; current: CursorKey; previous: Curso
 const CURSOR_KEY_ENTITY = 'readSyncCursorKey';
 const EVIDENCE_EVENT = /artifact|verification|checkpoint|evidence/i;
 
-const cursorKeySchema = z.strictObject({ keyId: z.string().regex(/^[a-f0-9]{16}$/), material: z.string().regex(/^[a-f0-9]{64}$/) });
+const cursorKeySchema = z.strictObject({ keyId: z.string().regex(/^[a-f0-9]{16}$/), material: Sha256Hex });
 const cursorKeyRecordSchema = z.strictObject({ version: z.number().int().positive(), current: cursorKeySchema, previous: cursorKeySchema.nullable() });
 const syncThreadProjectionSchema = z.object({
   id: z.string().min(1), title: z.string(), status: z.string().min(1), epoch: z.number().int().nonnegative(),
