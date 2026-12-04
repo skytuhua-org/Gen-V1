@@ -8,7 +8,7 @@ import type {SourceRefV1} from '../packages/contracts/source-selection.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {Service, type ServiceOptions} from '../packages/core/service.ts';
 import {digest} from '../packages/storage/store.ts';
-import {memoryFixture} from './project-memory-fixture.ts';
+import {memoryFixture, useTestModelThreads} from './project-memory-fixture.ts';
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const cleanups: (() => Promise<void>)[] = [];
@@ -22,9 +22,7 @@ afterEach(async () => {
 async function fixture(options: ServiceOptions = {}) {
   __setCapabilityFlagForTests('memory.projectV1', true);
   __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true);
-  const f = await memoryFixture(store => store.internal('fixture.accounts', null, () => {
-    for (const id of ['thread', 'other']) store.put('thread', id, id, {...store.get<Thread>('thread', id)!, accountId: null, modelId: 'test/model'});
-  }));
+  const f = await memoryFixture(store => store.internal('fixture.accounts', null, () => useTestModelThreads(store)));
   let callbacks!: RuntimeCallbacks;
   const starts: StartRun[] = [];
   const runtime: RuntimeAdapter = {configure(value) {callbacks = value;}, models: async () => [{id: 'test/model', name: 'Fixture', provider: 'test'}],

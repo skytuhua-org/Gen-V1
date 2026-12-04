@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {sha256Hex as hash} from '../packages/core/hash.ts';
 import {mkdtemp,mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -8,7 +8,6 @@ import {IsolatedExtensionHost,type WorkerExit,type WorkerTransport} from '../pac
 import {admitIsolatedPackage,evaluateMigrationPlan,updatePreview} from '../packages/plugins/lifecycle.ts';
 import type {ExecutionBackend} from '../packages/core/execution-policy.ts';
 
-const hash=(value:string|Uint8Array)=>createHash('sha256').update(value).digest('hex');
 const manifest=(over:Record<string,unknown>={})=>pluginManifestV2Schema.parse({manifestVersion:2,pluginId:'sample-ext',version:'1.0.0',packageDigest:hash('package'),protocolVersion:1,declaredCapabilities:['tools.invoke','data.read','data.write'],toolSchemas:[{name:'echo',parameters:{type:'object'}},{name:'secretProbe',parameters:{type:'object'}}],dataNamespace:'sample-ext',executionProfileRef:'WORKSPACE_EXECUTE_NO_NETWORK',...over});
 const plan=(over:Record<string,unknown>={})=>({planId:'migration-1',inputVersion:'1.0.0',outputVersion:'2.0.0',backupDigest:hash('backup'),executableSha256:hash('migrator'),approvedAt:new Date().toISOString(),validationReceipt:'receipt-1',...over});
 

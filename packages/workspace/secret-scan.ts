@@ -10,7 +10,7 @@ const LONG_LINE_LIMIT = 4096;
 export const SECRET_SCAN_FILE_CAP_BYTES = 1024 * 1024;
 const SECRET_SCAN_TOTAL_CAP_BYTES = 16 * 1024 * 1024;
 
-export interface SecretScanRule {
+interface SecretScanRule {
   id: string;
   label: string;
   confidence: "high" | "medium";

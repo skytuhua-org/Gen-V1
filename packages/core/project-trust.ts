@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
+import { z } from 'zod';
 import { join } from 'node:path';
 import { HarnessError } from '../contracts/index.ts';
 import { sha256File } from './hash.ts';
@@ -117,17 +118,19 @@ export function trustScopeCovers(granted: ProjectTrustScopeV1, requested: Projec
 }
 
 interface TrustEnvelope { version: 1; record: ProjectTrustV1; revokedAt: string | null }
+const trustEnvelopeSchema = z.strictObject({ version: z.literal(1), record: projectTrustV1Schema, revokedAt: z.string().nullable() });
 
 /** Durable trust ledger. Records and revocations persist through the host Store
  * (sole SQLite writer); history is retained, never deleted. */
 export class ProjectTrustLedger {
   private readonly records = new Map<string, TrustEnvelope>();
   constructor(private readonly store?: Store) {
-    for (const raw of store?.all<TrustEnvelope>('projectTrust') ?? []) {
+    const rows = store?.db.prepare('SELECT id, body FROM entities WHERE kind=? ORDER BY rowid').all('projectTrust') as { id: string; body: string }[] | undefined;
+    for (const row of rows ?? []) {
       try {
-        const envelope = raw as TrustEnvelope;
-        projectTrustV1Schema.parse(envelope.record);
-        this.records.set(envelope.record.trustId, Object.freeze({ ...envelope }));
+        const parsed = trustEnvelopeSchema.safeParse(JSON.parse(row.body));
+        if (!parsed.success || parsed.data.record.trustId !== row.id) continue;
+        this.records.set(row.id, Object.freeze({ ...parsed.data }));
       } catch { /* A malformed stored record cannot authorize anything. */ }
     }
   }

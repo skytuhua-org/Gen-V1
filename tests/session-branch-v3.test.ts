@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Service, type ServiceOptions } from '../packages/core/service.ts';
 import { Store } from '../packages/storage/store.ts';
-import { HarnessError, type Message, type RuntimeAdapter, type Thread } from '../packages/contracts/index.ts';
+import type { Message, RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
+import { rejectsHarness, throwsHarness } from './fixtures/harness-error.ts';
 import {
   M14_ADAPTER_CAPABILITIES, SessionBranchReadModels, adapterForkCapability,
 } from '../packages/core/session-branches.ts';
@@ -42,14 +43,6 @@ async function fixture(options: ServiceOptions = {}) {
   return { base, store, runtime, service, reads, thread, send, create, message };
 }
 
-const throwsHarness = (work: () => unknown): HarnessError => {
-  try { work(); } catch (e) { expect(e).toBeInstanceOf(HarnessError); return e as HarnessError; }
-  return expect.unreachable('expected a HarnessError') as never;
-};
-const rejectsHarness = async (work: Promise<unknown>): Promise<HarnessError> => {
-  try { await work; } catch (e) { expect(e).toBeInstanceOf(HarnessError); return e as HarnessError; }
-  return expect.unreachable('expected a HarnessError') as never;
-};
 
 describe('adapter capability matrix', () => {
   it('reports receipt history and records the tested absence of a native fork API', () => {
@@ -304,5 +297,24 @@ describe('branch and file authority', () => {
       expect(f.store.all(kind, f.thread.id)).toEqual([]);
     expect(f.runtime.start).not.toHaveBeenCalled();
     expect(f.runtime.compact).not.toHaveBeenCalled();
+  });
+});
+
+describe('durable session history state validation', () => {
+  it('fails closed on identity-inconsistent capture and branch rows', async () => {
+    __setCapabilityFlagForTests('sessions.branchV1', true);
+    const f = await fixture();
+    f.message('m1', 'source');
+    const inspect = (await f.send('session.branch', { intent: 'INSPECT' }, f.thread.id)).result as { capture: { captureId: string } };
+    const capture = f.store.get<Record<string, unknown>>('sessionCapture', inspect.capture.captureId)!;
+    f.store.internal('fixture.bad-capture', f.thread.id, () => f.store.put('sessionCapture', inspect.capture.captureId, f.thread.id, { ...capture, captureId: 'different-capture' }));
+    expect(throwsHarness(() => f.reads.captureMessages(inspect.capture.captureId)).code).toBe('HISTORY_STORE_INVALID');
+
+    const g = await fixture();
+    g.message('q1', 'quote', g.thread.id, 'user');
+    const quoted = (await g.send('session.branch', { intent: 'START_NEW_WITH_QUOTE', quoteMessageIds: ['q1'] }, g.thread.id)).result as { branch: SessionBranchV1; thread: Thread };
+    const branch = g.store.get<Record<string, unknown>>('sessionBranch', quoted.branch.branchId)!;
+    g.store.internal('fixture.bad-branch', quoted.thread.id, () => g.store.put('sessionBranch', quoted.branch.branchId, quoted.thread.id, { ...branch, childThreadId: 'different-child' }));
+    expect(throwsHarness(() => g.reads.overview(quoted.thread.id)).code).toBe('HISTORY_STORE_INVALID');
   });
 });

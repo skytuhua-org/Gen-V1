@@ -1,4 +1,5 @@
 import { HarnessError } from '../contracts/index.ts';
+import type { M10FlagKey } from '../contracts/background-work.ts';
 
 // Shared host-injected capability registry. The key set is finite and fixed at
 // construction by the owning bundle; unknown keys reject and every flag
@@ -104,17 +105,6 @@ export type M14FlagKey = (typeof M14_FLAG_KEYS)[number];
 
 export const M15_FLAG_KEYS = ["ui.sourceWorkbenchV1"] as const;
 export type M15FlagKey = (typeof M15_FLAG_KEYS)[number];
-
-// M10 flag set: durable background work and human handoffs. Each risky
-// sub-capability keeps its own key and proof; contracts and ordinary RUN jobs
-// never unlock service lifetime, idle review forks or external intake.
-export const M10_FLAG_KEYS = [
-  "jobs.backgroundV1",
-  "jobs.serviceLifetimeV1",
-  "jobs.idleReviewV1",
-  "integrations.intakeV1",
-] as const;
-export type M10FlagKey = (typeof M10_FLAG_KEYS)[number];
 
 // M16 flag set: consented browser/desktop control. Each risky sub-capability
 // keeps its own key and its own proof; one core test never unlocks both.
