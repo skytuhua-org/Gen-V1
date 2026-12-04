@@ -13,7 +13,7 @@ import {
 import { verificationIntentSchema } from '../contracts/verification-workflow.ts';
 import { computeAssessment, observationDigestFreshness, observationMatchesThreadOwner, SecurityFindingLedger } from './verification-gate.ts';
 import { assertVerificationSourceRoot, readVerificationSourceCut } from './project-verification.ts';
-import {storedVerificationDeclaration, storedVerificationObservations, storedVerificationThread} from './verification-state.ts';
+import {checkedVerificationState as checkedVerificationReadState, invalidVerificationState as invalidVerificationReadState, storedVerificationDeclaration, storedVerificationObservations, storedVerificationThread, verificationStateRow as verificationReadRow, verificationStateRows as verificationReadRows} from './verification-state.ts';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { join, sep } from 'node:path';
@@ -98,25 +98,6 @@ const short = (value: string) => (value.length > 12 ? value.slice(0, 12) : value
 /* Durable verification read-model rows decide freshness, evidence ownership,
  * unresolved-effect risk and managed completion. Validate interpreted fields
  * plus exact storage key/custody before projecting them. */
-function invalidVerificationReadState(): never {
-  throw new HarnessError('VERIFICATION_STORE_INVALID', 'Durable verification state is invalid.');
-}
-function checkedVerificationReadState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidVerificationReadState();
-  return parsed.data;
-}
-function verificationReadJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidVerificationReadState(); }
-}
-function verificationReadRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
-  return row === undefined ? null : {threadId: row.threadId, value: verificationReadJson(row.body)};
-}
-function verificationReadRows(store: Store, kind: string, threadId: string): {id: string; threadId: string | null; value: unknown}[] {
-  const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId) as {id: string; threadId: string | null; body: string}[];
-  return rows.map(row => ({id: row.id, threadId: row.threadId, value: verificationReadJson(row.body)}));
-}
 const managedVerificationReadSchema = z.strictObject({
   operationId: z.string().min(1), intent: verificationIntentSchema,
   status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']), outcome: z.unknown().optional(), cleanupFailures: z.array(z.string()).optional(),

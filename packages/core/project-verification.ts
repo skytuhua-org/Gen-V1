@@ -16,7 +16,7 @@ import { digest, type Store } from '../storage/store.ts';
 import { VerificationArtifactStore } from './verification-artifacts.ts';
 import { runBrowserChecklist, type BrowserDriver } from './browser-verification.ts';
 import { observationMatchesThreadOwner } from './verification-gate.ts';
-import {storedVerificationApproval, storedVerificationRecipe, storedVerificationRecipes, storedVerificationThread} from './verification-state.ts';
+import {checkedVerificationState, invalidVerificationState, storedVerificationApproval, storedVerificationRecipe, storedVerificationRecipes, storedVerificationThread, verificationStateRow, verificationStateRows} from './verification-state.ts';
 
 /** M06 project verification: approved recipes run through a fixed phase order
  * against an explicit, previously approved workspace identity. Every check
@@ -30,27 +30,6 @@ const now = () => new Date().toISOString();
 /* Durable verification rows decide source authority, recipe custody, approval
  * consumption and observation evidence. Validate interpreted fields plus exact
  * storage key/custody before those decisions. */
-function invalidVerificationState(): never {
-  throw new HarnessError('VERIFICATION_STORE_INVALID', 'Durable verification state is invalid.');
-}
-function checkedVerificationState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidVerificationState();
-  return parsed.data;
-}
-function verificationStateJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidVerificationState(); }
-}
-function verificationStateRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
-  return row === undefined ? null : {threadId: row.threadId, value: verificationStateJson(row.body)};
-}
-function verificationStateRows(store: Store, kind: string, threadId?: string): {id: string; threadId: string | null; value: unknown}[] {
-  const rows = (threadId === undefined
-    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
-    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId)) as {id: string; threadId: string | null; body: string}[];
-  return rows.map(row => ({id: row.id, threadId: row.threadId, value: verificationStateJson(row.body)}));
-}
 const verificationProjectSchema = z.looseObject({id: z.string().min(1), authority: z.looseObject({kind: z.string().min(1)})});
 const verificationIdentitySchema = z.strictObject({dev: z.string().min(1), ino: z.string().min(1)});
 const verificationRootSchema = z.looseObject({path: z.string().min(1), identity: verificationIdentitySchema});

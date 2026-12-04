@@ -10,6 +10,7 @@ import {
   deliverableAssessmentV1Schema, securityFindingV1Schema, checkObservationV1Schema, visualObservationV1Schema, type VisualObservationV1,
 } from '../contracts/verification.ts';
 import { digest, type Store } from '../storage/store.ts';
+import {checkedVerificationState, invalidVerificationState, verificationStateRow as verificationRow, verificationStateRows as verificationRows} from './verification-state.ts';
 
 /** M06 verification gate: the additive completion read model, the bounded
  * test-fix-retest loop, the read-only QA delegation role and the security
@@ -124,28 +125,6 @@ const repairStateSchema = z.strictObject({
   stopped: z.enum(['VERIFIED', 'UNCHANGED_FAILURE', 'BUDGET', 'REVOKED', 'CONFLICT', 'BLOCKED', 'CANCELLED']).nullable(),
 }).refine(state => state.attempts.every((attempt, index) => attempt.attempt === index + 1 && digest([...attempt.requirementIds].sort()) === digest([...state.requirementIds].sort())));
 
-function invalidVerificationState(): never {
-  throw new HarnessError('VERIFICATION_STORE_INVALID', 'Durable verification state is invalid.');
-}
-function checkedVerificationState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidVerificationState();
-  return parsed.data;
-}
-function verificationJson(body: string): unknown {
-  try { return JSON.parse(body); }
-  catch { invalidVerificationState(); }
-}
-function verificationRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
-  return row === undefined ? null : {threadId: row.threadId, value: verificationJson(row.body)};
-}
-function verificationRows(store: Store, kind: string, threadId?: string): {id: string; threadId: string | null; value: unknown}[] {
-  const rows = threadId === undefined
-    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
-    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId);
-  return (rows as {id: string; threadId: string | null; body: string}[]).map(row => ({id: row.id, threadId: row.threadId, value: verificationJson(row.body)}));
-}
 function storedRepairState(store: Store, key: string, owner: ToolOwner, recipeId: string): RepairState | null {
   const row = verificationRow(store, 'repair', key);
   if (!row) return null;
