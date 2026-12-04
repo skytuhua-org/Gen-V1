@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { HarnessError, type Thread, type ToolCall } from '../contracts/index.ts';
+import { Sha256Hex } from '../contracts/hashing.ts';
 import type { ToolEffectRecord, ToolOwner } from '../contracts/tool-effects.ts';
 import { TOOL_RESULT_LIMITS, type ToolResultGrantV1 } from '../contracts/tool-results.ts';
 import {
@@ -36,7 +37,7 @@ export interface PrepareToolProgram {
   limits?: Partial<ProgramLimits>;
 }
 interface PythonRetainedState { retainedGrants: ToolResultGrantV1[] }
-const digestHexSchema = z.string().regex(/^[a-f0-9]{64}$/);
+const digestHexSchema = Sha256Hex;
 const privateProgramSchema = z.strictObject({
   source: z.string().min(1).refine(value => Buffer.byteLength(value, 'utf8') <= 128 * 1024),
   requestedAggregate: z.string().min(1).refine(value => Buffer.byteLength(value, 'utf8') <= 2048),
@@ -85,7 +86,7 @@ function storedProgramJournal(store: Store, programId: string, owner: ToolOwner)
   const row = toolProgramStoreRow(store, 'programJournal', programId);
   if (row === null) return null;
   const journal = checkedProgramState(programJournalV1Schema, row.value);
-  if (journal.programId !== programId || row.threadId !== owner.threadId) invalidProgramState();
+  if (row.threadId !== owner.threadId) invalidProgramState();
   return journal;
 }
 function checkedNestedCall(value: unknown, invocationId: string, threadId: string | null): NestedCallV1 {
@@ -100,6 +101,16 @@ function storedNestedCall(store: Store, invocationId: string): NestedCallV1 | nu
 export function storedNestedCalls(store: Store, threadId?: string): NestedCallV1[] {
   return toolProgramStoreRows(store, 'nestedCall', threadId).map(({ id, threadId: storedThreadId, value }) => checkedNestedCall(value, id, storedThreadId));
 }
+
+const executionProgramSchema = toolProgramV1Schema.extend({ inputRefs: z.array(z.string().min(1).max(160)).max(128) });
+function storedExecutionProgram(store: Store, programId: string, owner: ToolOwner): ToolProgramV1 {
+  const row = toolProgramStoreRow(store, 'toolProgram', programId);
+  if (row === null || row.threadId !== owner.threadId) throw new HarnessError('PROGRAM_NOT_FOUND', 'The program is unavailable to this owner');
+  const program = checkedProgramState(executionProgramSchema, row.value) as ToolProgramV1;
+  if (program.programId !== programId || !sameOwner(program.owner, owner)) throw new HarnessError('PROGRAM_NOT_FOUND', 'The program is unavailable to this owner');
+  return program;
+}
+
 export interface ToolProgramResult {
   programId: string;
   state: ToolProgramV1['state'];
@@ -247,7 +258,7 @@ export class ToolPrograms {
 
   async run(programId: string, owner: ToolOwner, executor: ProgramExecutor, options: { replay?: boolean; pythonState?: PythonRetainedState; onExecutionStarted?: () => void } = {}): Promise<ToolProgramResult> {
     this.assertOwner(owner);
-    const program = this.require(programId, owner);
+    const program = storedExecutionProgram(this.store, programId, owner);
     if (this.active.has(programId)) throw new HarnessError('PROGRAM_BUSY', 'The program already has an owned executor');
     if ([...this.active.keys()].some(id => {
       const other = storedToolProgram(this.store, id);
@@ -268,7 +279,7 @@ export class ToolPrograms {
   }
 
   private async execute(programId: string, owner: ToolOwner, executor: ProgramExecutor, controller: AbortController, replay: boolean, pythonState?: PythonRetainedState, onExecutionStarted?: () => void): Promise<ToolProgramResult> {
-    let program = this.require(programId, owner);
+    let program = storedExecutionProgram(this.store, programId, owner);
     // Reject older/corrupted duplicate lists before any write or payload read.
     // They cannot be persisted again under the current strict program schema.
     if (!programInputRefsSchema.safeParse(program.inputRefs).success)

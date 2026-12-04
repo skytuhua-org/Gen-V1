@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Sha256Hex } from '../contracts/hashing.ts';
 import { HarnessError, type CommandReceipt, type HostCommand, type RunContext, type ToolCall } from '../contracts/index.ts';
 import { toolOwnerSchema, type ToolOwner } from '../contracts/tool-effects.ts';
 import { sameToolOwner } from '../contracts/tool-results.ts';
@@ -48,7 +49,7 @@ const programRequestResultSchema = z.strictObject({
 });
 const programRequestSchema = z.strictObject({
   owner: toolOwnerSchema,
-  commitment: z.string().regex(/^[a-f0-9]{64}$/),
+  commitment: Sha256Hex,
   state: z.enum(['CLAIMED', 'FINISHED', 'FAILED']),
   result: programRequestResultSchema.optional(),
 }).refine(request => request.state === 'FINISHED' ? request.result !== undefined : request.result === undefined);

@@ -89,6 +89,9 @@ describe('M12 unique input reference admission', () => {
     expect(f.store.sequence).toBe(before);
     expect(read).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalled();
+    f.store.internal('m12.input.fixture.restore', REPLAY_OWNER.threadId, () => {
+      f.store.put('toolProgram', program.programId, REPLAY_OWNER.threadId, program);
+    });
   });
 });
 
