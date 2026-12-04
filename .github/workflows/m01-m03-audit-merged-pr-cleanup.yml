@@ -6,7 +6,7 @@ on:
 
 permissions: {}
 
-# Cancel the closed PR's obsolete audit without a runner or API token.
+# Cancel the closed PR's obsolete audit with a one-minute no-op job and no API token.
 # A reopened PR triggers fresh CI through the source workflow's reopened event.
 concurrency:
   group: ${{ format('m01-m03-audit-refs/pull/{0}/merge', github.event.pull_request.number) }}
@@ -14,7 +14,6 @@ concurrency:
 
 jobs:
   cleanup:
-    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
