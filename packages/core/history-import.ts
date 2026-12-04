@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { HarnessError } from '../contracts/index.ts';
 import {
   ARCHIVE_V1_LIMITS,
@@ -45,10 +46,12 @@ function importRows(store: Store, kind: string, threadId: string): {id: string; 
   return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId) as {id: string; threadId: string | null; body: string}[])
     .map(row => ({id: row.id, threadId: row.threadId, value: parseImportJson(row.body)}));
 }
-function storedImportStaging(store: Store, importId: string): ImportStagingV1 | null {
+const legacyStagingSchema = importStagingV1Schema.extend({ scrubbed: z.boolean().optional() });
+type StoredImportStaging = Omit<ImportStagingV1, 'scrubbed'> & { scrubbed?: boolean };
+function storedImportStaging(store: Store, importId: string): StoredImportStaging | null {
   const row = importValue(store, 'importStaging', importId);
   if (!row) return null;
-  const staging = checkedImportState(importStagingV1Schema, row.value);
+  const staging = checkedImportState(legacyStagingSchema, row.value);
   if (staging.importId !== importId || staging.owner.threadId !== row.threadId || staging.ownerKey !== importOwnerKey(staging.owner)) invalidImportState();
   return staging;
 }
@@ -66,11 +69,12 @@ function storedImportIndex(store: Store, importId: string, ownerThreadId: string
   if (index.importId !== importId || row.threadId !== ownerThreadId) invalidImportState();
   return index;
 }
+const legacyImportedConversationSchema = importedConversationV1Schema.extend({ commitSequence: z.number().int().nonnegative().optional() });
 function storedImportedConversations(store: Store, threadId: string): ImportedConversationV1[] {
   return importRows(store, 'importedConversation', threadId).map(({id, threadId: storedThreadId, value}) => {
-    const conversation = checkedImportState(importedConversationV1Schema, value);
-    if (conversation.conversationId !== id || conversation.owner.threadId !== storedThreadId) invalidImportState();
-    return conversation;
+    const stored = checkedImportState(legacyImportedConversationSchema, value);
+    if (stored.conversationId !== id || stored.owner.threadId !== storedThreadId) invalidImportState();
+    return { ...stored, commitSequence: stored.commitSequence ?? 0 };
   });
 }
 const formatError = (reason: string, detail: string) =>
