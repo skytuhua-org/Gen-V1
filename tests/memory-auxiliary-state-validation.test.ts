@@ -29,6 +29,14 @@ it('rejects malformed prepared-memory receipts before captured recall reuse', as
   await host.dispose();
 });
 
+it.each(['{malformed', 'null'])('rejects invalid prepared-memory receipt JSON before captured recall reuse: %s', async body => {
+  const f = await fixture(), item = f.accept(), host = new ProjectMemoryHost(f.store, { memory: f.memory });
+  f.store.internal('fixture.receipt', 'thread', () => f.store.put('projectMemoryPreparedReceipt', 'request-1', 'thread', receipt(f, item.id, item.revision)));
+  f.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run(body, 'projectMemoryPreparedReceipt', 'request-1');
+  await expect(host.latest('project', 'thread')).rejects.toMatchObject({ code: 'MEMORY_AUXILIARY_STORE_INVALID' });
+  await host.dispose();
+});
+
 it('rejects malformed memory revisions before captured recall reuse', async () => {
   const f = await fixture(), item = f.accept(), host = new ProjectMemoryHost(f.store, { memory: f.memory });
   f.store.internal('fixture.receipt', 'thread', () => f.store.put('projectMemoryPreparedReceipt', 'request-1', 'thread', receipt(f, item.id, item.revision)));

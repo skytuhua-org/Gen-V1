@@ -16,6 +16,10 @@ function memoryAuxiliaryRow(store: Store, kind: string, id: string): { threadId:
   const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
   return row === undefined ? null : { threadId: row.threadId, value: memoryAuxiliaryJson(row.body) };
 }
+export function assertMemoryAuxiliaryJsonRows(store: Store, kind: string, threadId: string): void {
+  const malformed = store.db.prepare("SELECT 1 AS found FROM entities WHERE kind=? AND thread_id=? AND CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1").get(kind, threadId);
+  if (malformed) invalidMemoryAuxiliaryState();
+}
 function checkedMemoryAuxiliaryState<T>(schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value);
   if (!parsed.success) invalidMemoryAuxiliaryState();

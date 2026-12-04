@@ -60,8 +60,8 @@ export class ServiceContextResults {
 			// Limit both the query and its projection. If history overflows this
 			// window, unknown older work is protected rather than scanned or assumed settled.
 			const unresolved = (kind: string, pending: readonly string[]) => {
-				const rows = this.host.store.db.prepare("SELECT json_extract(body,'$.status') AS status FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid DESC LIMIT 129").all(kind, thread.id) as { status: unknown }[];
-				return rows.length > 128 || rows.some(row => typeof row.status !== 'string' || pending.includes(row.status));
+				const rows = this.host.store.db.prepare("SELECT CASE WHEN json_valid(body)=1 THEN json_extract(body,'$.status') END AS status, json_valid(body) AS valid FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid DESC LIMIT 129").all(kind, thread.id) as { status: unknown; valid: number }[];
+				return rows.length > 128 || rows.some(row => row.valid !== 1 || typeof row.status !== 'string' || pending.includes(row.status));
 			};
 			const protect = unresolved('request', ['pending']) || unresolved('operation', ['prepared', 'running', 'unknown']);
 			return this.observer.observe(owner, sequence, protect);
