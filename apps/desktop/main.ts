@@ -143,6 +143,7 @@ function setAppZoom(factor:number,origin?:WindowRecord){
    record.window.webContents.setZoomFactor(factor);
    const docked=record.dockedBrowser;
    if(docked?.lastCssBounds)try{docked.view.setBounds(nativeBrowserBounds(docked.lastCssBounds,record.window.getContentSize(),factor));}catch{try{docked.view.setBounds({x:0,y:0,width:0,height:0});}catch{}}
+   if(record.browser&&!record.browser.view.webContents.isDestroyed())try{const [width,height]=record.window.getContentSize(),chrome=Math.round(96*factor);record.browser.view.setBounds({x:0,y:chrome,width,height:Math.max(0,height-chrome)});}catch{}
   }
  }
  persist();broadcast(undefined,origin?.id);
@@ -187,7 +188,7 @@ function moveBrowser(browser:BrowserRecord,owner:WindowRecord,docked:boolean){
  const previous=browser.owner;
  if(previous&&!previous.window.isDestroyed())detachOwnedBrowser(previous,browser,value=>previous.window.contentView.removeChildView(value.view));
  browser.owner=owner;if(docked)owner.dockedBrowser=browser;else owner.browser=browser;
- owner.window.contentView.addChildView(browser.view);const [width,height]=owner.window.getContentSize();browser.view.setBounds(docked?{x:Math.max(0,width-520),y:100,width:Math.min(520,width),height:Math.max(0,height-100)}:{x:0,y:96,width,height:Math.max(0,height-96)});broadcast();
+ owner.window.contentView.addChildView(browser.view);const [width,height]=owner.window.getContentSize(),zoomFactor=owner.window.webContents.getZoomFactor(),chrome=Math.round(96*zoomFactor);browser.view.setBounds(docked?{x:Math.max(0,width-520),y:100,width:Math.min(520,width),height:Math.max(0,height-100)}:{x:0,y:chrome,width,height:Math.max(0,height-chrome)});broadcast();
 }
 function loseBrowserOwner(record:WindowRecord){
  const failures=releaseOwnedBrowsers(record,browsers,browser=>{
@@ -208,7 +209,7 @@ async function openSurface(raw:unknown,sourceBounds?:DesktopBounds):Promise<Desk
  const size=surfaceSize(surface),previous=saved.find(entry=>desktopSurfaceKey(entry.surface)===key),all=displays(),placement=previous?.placement??(previous?captureDesktopPlacement(previous.bounds,all):undefined),bounds=restoreDesktopPlacement(placement,all,size,sourceBounds),id=randomUUID(),url=trustedUrl(id);
  const native=new BrowserWindow({...bounds,...nativeTitlebarOptions(process.platform),minWidth:Math.min(320,bounds.width),minHeight:Math.min(160,bounds.height),show:false,alwaysOnTop:previous?.alwaysOnTop===true,title:displayTitle(surface),backgroundColor:'#0f0f0f',autoHideMenuBar:true,icon:join(dirname(fileURLToPath(import.meta.url)),'icon.png'),webPreferences:{preload,partition:'persist:harness',sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false,spellcheck:false}});
  native.on('query-session-end',()=>{osSessionEnding=true;});native.on('session-end',()=>{osSessionEnding=true;});
- native.webContents.once('did-finish-load',()=>{if(!native.isDestroyed())native.webContents.setZoomFactor(appZoom);});watchZoomKeys(native.webContents,()=>record);native.webContents.on('zoom-changed',(_event,direction)=>zoom(direction,record));
+ native.webContents.once('did-finish-load',()=>{if(!native.isDestroyed())native.webContents.setZoomFactor(appZoom);});native.webContents.on('zoom-changed',(_event,direction)=>zoom(direction,record));
  let resolveReady!:(value:DesktopWindowInfo)=>void,rejectReady!:(error:Error)=>void;
  const readyPromise=new Promise<DesktopWindowInfo>((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});void readyPromise.catch(()=>{});
  const record:WindowRecord={id,surface,window:native,url,ready:false,settled:false,visible:previous?.visible!==false&&!(hiddenLaunch&&restoringLayout),launchHidden:hiddenLaunch&&restoringLayout||undefined,normalBounds:createNormalBounds(bounds),placement:placement??captureDesktopPlacement(bounds,all),appliedBounds:bounds,monitorRescued:!!placement&&!all.some(display=>display.id===placement.displayId),resolveReady,rejectReady,readyPromise,readyTimer:setTimeout(()=>{if(record.ready)return;if(surface.kind==='main')startupDiagnostic('main-deadline');record.settled=true;record.rejectReady(Error('The detached window did not become ready. Your original view remains available.'));loseBrowserOwner(record);native.destroy();},20000)};
@@ -221,7 +222,7 @@ async function openSurface(raw:unknown,sourceBounds?:DesktopBounds):Promise<Desk
  if(surface.kind==='main'){const reset=()=>openProjectDelivery.rendererNotReady();native.webContents.on('did-navigate',reset);native.webContents.on('render-process-gone',reset);native.on('closed',reset);}
  native.on('close',event=>{if(!quitting){event.preventDefault();void requestClose(record).then(allow=>{if(allow)destroyWindow(record);else cancelClose(record);}).catch(()=>cancelClose(record));}});
  native.on('closed',()=>{clearTimeout(record.readyTimer);if(surface.kind==='main')openProjectDelivery.rendererNotReady();if(!record.settled){record.settled=true;record.rejectReady(Error('The detached window closed before it was ready'));}windows.delete(id);if(record.closeRequest){clearTimeout(record.closeRequest.timer);record.closeRequest.resolve(false);}if(!quitting&&!quitPending&&!windows.size)attentionPopups?.stop();broadcast();});
- const resized=()=>{remember(record);if(record.browser){const [width,height]=native.getContentSize();record.browser.view.setBounds({x:0,y:96,width,height:Math.max(0,height-96)});}};
+ const resized=()=>{remember(record);if(record.browser){const [width,height]=native.getContentSize(),chrome=Math.round(96*native.webContents.getZoomFactor());record.browser.view.setBounds({x:0,y:chrome,width,height:Math.max(0,height-chrome)});}};
  const manuallyPlaced=(_event:unknown,next:DesktopBounds)=>{
   if(!record.ready||native.isMaximized()||native.isMinimized()||native.isFullScreen())return;
   record.normalBounds.observe(next,{manual:true,normal:true});record.placement=captureDesktopPlacement(record.normalBounds.read(),displays());record.appliedBounds=record.normalBounds.read();record.monitorRescued=false;remember(record);
