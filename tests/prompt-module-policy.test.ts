@@ -166,6 +166,7 @@ it('admits only a first-turn self-contained structured answer into the eval ever
   const plainInput: StartRun = {
     ...input,
     prompt: 'For multi-step work, maintain plan_update at real transitions.\nCurrent plan revision: 0\n\nInput input:\nConvert 2.50 bar to kilopascals. Return JSON with numeric key kPa. Produce only the requested JSON object as the answer artifact.',
+    requestContext: { requestId: 'request:fixture' } as never,
   };
   const plain = await hermesSettings(store, plainInput, optedIn);
   expect(plain.plainAnswerLane).toBe(true);

@@ -72,7 +72,7 @@ function plainAnswerEveryday(store: Store, input: StartRun | undefined, thread: 
     || thread.mode === 'plan' || (thread.status !== 'working' && thread.status !== 'awaiting_input')
     || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
     || (thread.accountId ?? null) !== (input.accountId ?? null) || input.memory || input.resources.length
-    || input.completedWrites?.length || input.sourceRefs?.length || input.requestContext || input.approvedProjectContext
+    || input.completedWrites?.length || input.sourceRefs?.length || input.approvedProjectContext
     || (input.inputIds ?? [input.inputId]).length !== 1 || input.sessionPath !== null || hasActiveArtifact(store, thread)) return false;
   const currentMessages = new Set((input.inputIds ?? [input.inputId])
     .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter(Boolean));
