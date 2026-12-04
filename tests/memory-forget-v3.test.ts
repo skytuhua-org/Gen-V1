@@ -27,6 +27,18 @@ it('forgets immediately, invalidates derived references and rejects source repla
   expect(() => f.memory.source(f.access, item.id, item.revision, f.ref.digest)).toThrow();
 });
 
+it('rejects malformed derived indexes before forget provenance decisions', async () => {
+  const f = await fixture(), item = f.accept('Memory with corrupt derived provenance');
+  f.store.internal('derive-corrupt', null, () => f.store.put('projectMemoryDerived', 'corrupt-index', null, { id: 'corrupt-index', projectIdentity: f.access.projectIdentity, accountId: f.access.accountId, refs: [{ itemId: item.id, revision: String(item.revision) }], valid: true }));
+  expect(() => f.memory.forgetPreview(f.access, item.id, item.revision)).toThrow(expect.objectContaining({ code: 'INVALID_MEMORY' }));
+});
+
+it('rejects derived-index custody mismatches before forget provenance decisions', async () => {
+  const f = await fixture(), item = f.accept('Memory with miscustodied derived provenance');
+  f.store.internal('derive-miscustodied', 'thread', () => f.store.put('projectMemoryDerived', 'miscustodied-index', 'thread', { id: 'miscustodied-index', projectIdentity: f.access.projectIdentity, accountId: f.access.accountId, refs: [{ itemId: item.id, revision: item.revision }], valid: true }));
+  expect(() => f.memory.forgetPreview(f.access, item.id, item.revision)).toThrow(expect.objectContaining({ code: 'INVALID_MEMORY' }));
+});
+
 it('invalidates derived references to every claim whose shared source becomes excluded', async () => {
   const f = await fixture(), forgotten = f.accept('Forget this source-linked decision'), related = f.accept('Related claim from the same source');
   f.store.internal('derive-shared-source', null, () => f.store.put('projectMemoryDerived', 'related-index', null, { id: 'related-index', projectIdentity: f.access.projectIdentity, accountId: f.access.accountId, refs: [{ itemId: related.id, revision: related.revision }], valid: true }));
