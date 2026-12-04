@@ -1,20 +1,15 @@
 import {deferred} from './fixtures/deferred.ts';
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Service } from '../packages/core/service.ts';
-import { Store } from '../packages/storage/store.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import type { Operation, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts/index.ts';
 import * as domain from '../packages/capabilities/index.ts';
 
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); vi.restoreAllMocks(); });
+afterEach(() => {vi.restoreAllMocks();});
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'harness-operation-queue-')), store = new Store(join(root, 'state'));
   let callbacks!: RuntimeCallbacks; const starts: StartRun[] = [];
   const runtime: RuntimeAdapter = { configure: value => { callbacks = value; }, models: async () => [{ id: 'test/model', provider: 'test', name: 'Test' }], start: async input => { starts.push(input); }, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime);
+  const { store, service } = serviceTestFixture('harness-operation-queue-', { runtime, storePath: path => join(path, 'state'), removeRoot: true });
   const command = (type: string, threadId?: string, payload: Record<string, unknown> = {}) => service.command({ id: crypto.randomUUID(), type, payload, threadId });
   const first = (await command('thread.create')).result as Thread;
   const second = (await command('thread.create')).result as Thread;
@@ -23,7 +18,6 @@ async function fixture() {
     store.internal('fixture.operation', threadId, () => store.put('operation', id, threadId, op));
     return op;
   }
-  cleanups.push(async () => { await service.dispose(); store.close(); await rm(root, { recursive: true, force: true }); });
   return { service, store, command, first, second, operation, starts, get callbacks() { return callbacks; } };
 }
 

@@ -92,15 +92,17 @@ type ServiceTestFixtureOptions = {
   serviceOptions?: ServiceOptions;
   removeRoot?: boolean;
   disposeService?: boolean;
+  cleanup?: (() => Promise<void>)[];
+  removeRootRetries?: number;
 };
 
 export function serviceTestFixture(prefix: string, options: ServiceTestFixtureOptions = {}) {
   const root = mkdtempSync(join(tmpdir(), prefix)), store = new Store(options.storePath?.(root) ?? root);
   const runtime = options.runtime ?? emptyRuntime(), service = new Service(store, runtime, options.serviceOptions);
-  close.push(async () => {
+  (options.cleanup ?? close).push(async () => {
     if (options.disposeService !== false) await service.dispose();
     store.close();
-    if (options.removeRoot) rmSync(root, { recursive: true, force: true });
+    if (options.removeRoot) rmSync(root, { recursive: true, force: true, ...(options.removeRootRetries === undefined ? {} : { maxRetries: options.removeRootRetries }) });
   });
   return { root, store, runtime, service };
 }
