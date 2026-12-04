@@ -11,6 +11,7 @@ import { createHostRelevanceObserver } from './context-relevance-host.ts';
 import { createRepositoryMapReader } from './repository-map-host.ts';
 import { modelProvider } from './accounts.ts';
 import { projectToolResult, type ToolResultProjectionInput } from './tool-result-projection.ts';
+import { storedExecutionThread } from './execution-context-state.ts';
 
 export type ModelResultSelection = ToolResultProjectionInput['selection'];
 const MODEL_RESULT_MAX_BYTES = 8 * 1024;
@@ -82,7 +83,7 @@ export class ServiceContextResults {
 				const proof = this.authorities.get(invocation);
 				if (!proof || proof.expiresAtMs <= Date.now()) { this.authorities.delete(invocation); return false; }
 				const current = () => {
-					const thread = this.host.store.get<Thread>('thread', owner.threadId);
+					const thread = storedExecutionThread(this.host.store, owner.threadId);
 					if (this.host.isClosed() || !this.enabled() || !thread?.runId || !['working', 'awaiting_input'].includes(thread.status) || thread.kind === 'delegate' || thread.sideParentId || this.host.store.get('archivedThread', thread.id)) return false;
 					const binding = this.owner(thread);
 					return invocation.startsWith(this.invocation(thread) + ':') && binding.workspaceId === owner.workspaceId && binding.accountId === owner.accountId;
@@ -106,7 +107,7 @@ export class ServiceContextResults {
 	 * legacy access. */
 	async publishOutput(input: BackgroundOutputPublicationV1): Promise<ToolResultHandleV1 | null> {
 		if (this.host.isClosed() || !this.enabled()) return null;
-		const thread = this.host.store.get<Thread>("thread", input.owner.threadId);
+		const thread = storedExecutionThread(this.host.store, input.owner.threadId);
 		if (!thread || this.host.store.get("archivedThread", input.owner.threadId)) return null;
 		const owner: ContextResultOwnerV1 = { threadId: input.owner.threadId, workspaceId: JSON.stringify([input.owner.workspaceId ?? null, input.owner.projectId ?? null]), accountId: input.owner.accountBinding };
 		const now = Date.now(), expiresAtMs = now + BACKGROUND_SCHEDULER_LIMITS.outputHandleTtlMs;
@@ -117,7 +118,7 @@ export class ServiceContextResults {
 			digest: createHash("sha256").update(input.bytes).digest("hex"), bytes: input.bytes.length,
 			mediaType: "text/plain", expiresAtMs, operation: "read-result-range" };
 		this.authorities.set(invocationId, { expiresAtMs, authorized: async () => {
-			const current = this.host.store.get<Thread>("thread", input.owner.threadId);
+			const current = storedExecutionThread(this.host.store, input.owner.threadId);
 			if (!current || this.host.isClosed() || this.host.store.get("archivedThread", input.owner.threadId)) return false;
 			const binding = this.owner(current);
 			return binding.workspaceId === owner.workspaceId && binding.accountId === owner.accountId;
