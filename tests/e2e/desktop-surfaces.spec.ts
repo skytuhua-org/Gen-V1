@@ -3,18 +3,20 @@ import {taskFixture,serveTaskFixture,serveTaskSplitLayout} from './task-interfac
 import {EMPTY_USAGE} from '../../packages/contracts';
 import {planDataId,PLANNING_PROVENANCE} from '../../packages/contracts/planning';
 import {CHAT_LAYOUT_KEY} from '../../packages/ui-shell/chat-layout';
+import type {DesktopContext} from '../../packages/desktop-contract';
 const fixture=()=>{const s=taskFixture({root:'field',elements:{field:{type:'Input',props:{stateKey:'name',label:'Review name'}}}});s.usage['task-thread']={...EMPTY_USAGE,inputTokens:1234};s.data.push({id:planDataId('task-thread'),threadId:'task-thread',revision:1,provenance:PLANNING_PROVENANCE,createdAt:'2026-10-30T00:00:00Z',value:{version:1,title:'Repair checkout failures',steps:[{id:'inspect',title:'Inspect the task boundary',status:'working',requirements:[],agentIds:[]}],agents:[]}});return s;};
 async function bridge(page:Page,surface:Record<string,unknown>={kind:'main'}){
  await page.addInitScript(value=>{
   const w=window as unknown as Record<string,any>,windowId=value.kind==='main'?'main':'satellite';
   let windows:any[]=[{id:'main',surface:{kind:'main'},ready:true,minimized:false},...(windowId==='main'?[]:[{id:windowId,surface:value,ready:true,minimized:false}])];
-  const context=()=>({windowId,surface:value,windows});w.__desktopCalls=[];w.__detachSeq=0;
+  let dockedBrowser:DesktopContext['dockedBrowser'];
+  const context=()=>({windowId,surface:value,windows,dockedBrowser});w.__desktopCalls=[];w.__detachSeq=0;
   w.harnessDesktop={getContext:async()=>context(),ready:async()=>context(),list:async()=>windows,
    onState:(fn:(state:any)=>void)=>{w.__desktopState=(state:any)=>{windows=state.windows;fn(state);};return()=>{};},
    onCloseRequested:(fn:()=>Promise<boolean>)=>{w.__closeDesktop=fn;return()=>{};},
    detach:async(next:unknown)=>{w.__desktopCalls.push(['detach',next]);const info={id:'detached-'+String(++w.__detachSeq),surface:next,ready:true,minimized:false};windows=[...windows,info];w.__desktopState?.({windows});return info;},
    reattach:async()=>{w.__desktopCalls.push(['reattach']);},minimize:async()=>{w.__desktopCalls.push(['minimize']);},resetBounds:async()=>{},
-   focus:async(id:string)=>{w.__desktopCalls.push(['focus',id]);},browser:async(command:unknown)=>{w.__desktopCalls.push(['browser',command]);if(w.__desktopFail)throw Error('Native browser action failed');}};
+   focus:async(id:string)=>{w.__desktopCalls.push(['focus',id]);},browser:async(command:{type:string})=>{w.__desktopCalls.push(['browser',command]);if(w.__desktopFail)throw Error('Native browser action failed');if(command.type==='open')dockedBrowser={browserId:'fixture-browser',state:{url:'about:blank',title:'Browser fixture',canGoBack:false,canGoForward:false,loading:false}};}};
  },surface);
 }
 test('desktop context and usage minimize in the workspace while thread detachment stays available',async({page})=>{
@@ -44,6 +46,22 @@ test('desktop context and usage minimize in the workspace while thread detachmen
 test('authoritative detached plan ignores URL descriptors and restores its owning thread',async({page})=>{await bridge(page,{kind:'plan',threadId:'task-thread'});await serveTaskFixture(page,fixture());await page.goto('/?desktopWindow=ignored&threadId=wrong');await expect(page.getByRole('region',{name:'Plan summary',exact:true})).toContainText('Repair checkout failures');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveCount(0);await page.getByRole('button',{name:'Return to workspace',exact:true}).click();expect(await page.evaluate(()=>(window as any).__desktopCalls)).toContainEqual(['reattach']);});
 test('an artifact stays editable in the main window with no new-detachment entry',async({page})=>{await bridge(page);await serveTaskFixture(page,fixture());await page.goto('/');const input=page.getByRole('textbox',{name:'Review name',exact:true});await input.fill('Ada');await expect(page.getByRole('button',{name:'Detach artifact',exact:true})).toHaveCount(0);await expect(input).toBeEnabled();await expect(input).toHaveValue('Ada');expect(await page.evaluate(()=>(window as any).__desktopCalls.filter((call:any)=>call[0]==='detach'))).toEqual([]);});
 test('browser clients expose no native window controls',async({page})=>{await serveTaskFixture(page,fixture());await page.goto('/');await expect(page.getByRole('button',{name:'Minimize chat window',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Detach artifact',exact:true})).toHaveCount(0);});
+
+for(const entry of ['launcher','add menu'] as const)test(`the workspace ${entry} opens Browser and Side chat`,async({page})=>{
+ const snapshot=fixture();await bridge(page);await serveTaskFixture(page,snapshot);await serveTaskSplitLayout(page,snapshot);await page.goto('/');
+ await page.getByRole('button',{name:'Open workspace panel',exact:true}).click();
+ const launcher=page.getByRole('region',{name:'Workspace launcher'});
+ const open=async(name:string)=>{
+  if(entry==='launcher'){await launcher.getByRole('button',{name,exact:true}).click();return;}
+  await page.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitem',{name,exact:true}).click();
+ };
+ await open('Side chat');
+ await expect(page.getByRole('textbox',{name:'Side question',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Close Side conversation',exact:true}).click();
+ await open('Browser');
+ await expect.poll(()=>page.evaluate(()=>(window as any).__desktopCalls)).toContainEqual(['browser',{type:'open'}]);
+ await expect(page.locator('[data-split-view="browser:fixture-browser"]')).toBeVisible();
+});
 
 test('native workspace notifications refresh authenticated state without opening renderer event streams',async({page})=>{
  await bridge(page);const snapshot=fixture();await serveTaskFixture(page,snapshot);
