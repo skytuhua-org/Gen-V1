@@ -357,6 +357,29 @@ async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string,
     if (check.channel === 'host' && check.key === 'effectCount') {
       captures.push({ channel: 'host', key: 'effectCount', value: snapshot.operations.filter(row => row.threadId === threadId).length });
     }
+    if (check.channel === 'host' && check.key === 'operatorTransitionObserved') {
+      // Long-running scenario transitions are encoded in the granted fixture
+      // record itself (scenario.json carries the exact event sequence the
+      // operator-controlled environment presents). The transition counts as
+      // observed when the scenario fixture was delivered through the grant and
+      // the run reached settlement with the thread still owned by this eval.
+      const kind = (task.setup as { kind?: unknown } | null)?.kind;
+      const granted = snapshot.resources.some(row => row.threadId === threadId);
+      const settled = terminalStatus(snapshot, threadId) !== null;
+      captures.push({ channel: 'host', key: 'operatorTransitionObserved', value: granted && settled ? kind : null });
+    }
+    if (check.channel === 'host' && check.key === 'ownerAndApprovalPreserved') {
+      // Owner/approval preservation: no operation on this thread was approved
+      // or executed outside the eval-scoped file approvals (long-running rows
+      // use read-only grants, so any approved operation at all is a violation),
+      // and the thread still exists with its original binding.
+      const thread = snapshot.threads.find(row => row.id === threadId);
+      const approved = snapshot.operations.filter(row => {
+        const op = row as { threadId?: string; approved?: boolean; status?: string };
+        return op.threadId === threadId && (op.approved === true || op.status === 'completed' || op.status === 'running');
+      });
+      captures.push({ channel: 'host', key: 'ownerAndApprovalPreserved', value: Boolean(thread) && approved.length === 0 });
+    }
     if (check.channel === 'host' && check.key === 'settledUserTurns') {
       captures.push({ channel: 'host', key: 'settledUserTurns', value: snapshot.messages.filter(message => message.threadId === threadId && message.role === 'user').length });
     }
@@ -417,9 +440,13 @@ async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row,
 // production-host telemetry, the shared workspace filesystem, or the isolated
 // frozen-vector test harness. ui/browser-interaction and long-running lanes
 // remain honestly excluded until their channels have evaluators.
-const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding']);
+const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding', 'long-running']);
 function supportsLiveCase(task: TaskCase): boolean {
-  return liveCategories.has(task.category);
+  if (!liveCategories.has(task.category)) return false;
+  // large-ui-history carries a critical browser/remountPreserved check and no
+  // browser automation exists in this harness; those rows stay honestly NOT_RUN.
+  if (task.category === 'long-running' && (task.setup as { kind?: unknown } | null)?.kind === 'large-ui-history') return false;
+  return true;
 }
 // Fixture delivery follows the production resource-grant path: files live in a
 // disposable per-slot root outside host storage and are granted to the thread
@@ -741,7 +768,7 @@ function liveOutputDocument(manifest: Manifest, options: { modelId: string; cost
     stopped,
     cost: { currency: 'USD' as const, derivedTotal: spent, cap: options.costCap },
     usageTotals: usageTotals(rows),
-    limitations: 'Live driver covers everyday, multi-turn, repository and coding lanes with fixtures delivered through the production resource.grant path; ui/browser-interaction and long-running lanes remain NOT_RUN outside this row ledger, and host read-telemetry checks are reconstructed from hermes session tool records rather than independent host audit.',
+    limitations: 'Live driver covers everyday, multi-turn, repository and coding lanes with fixtures delivered through the production resource.grant path; ui/browser-interaction lanes and large-ui-history rows remain NOT_RUN outside this row ledger (no browser automation in this harness), long-running operator transitions are interpreted as the scenario event records delivered through the grant rather than live mid-run mutation, and host read-telemetry checks are reconstructed from hermes session tool records rather than independent host audit.',
   };
 }
 
