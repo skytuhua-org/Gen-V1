@@ -33,6 +33,7 @@ import { ariaKeyShortcuts, shortcutKeys } from './keyboard-bindings';
 import { MotionRegion } from './task-motion';
 import { UpdateControl } from './UpdateControl';
 import { useWorkspace } from './workspace-context';
+import { useDesktop } from './desktop-context';
 import './sidebar-context.css';
 import {ThreadHoverCard} from './thread-hover/ThreadHoverCard';
 import {createThreadHoverCache} from './thread-hover/data';
@@ -191,6 +192,8 @@ export function ShellSidebar({
   ensureManualOrder?: () => Promise<boolean>;
 }) {
   const workspace = useWorkspace();
+  const desktop = useDesktop();
+  const canExportThreads = desktop?.context.surface.kind !== 'navigation';
   const [hoverCache]=useState(createThreadHoverCache<ThreadHoverPRTarget>);
   const [menuId, setMenuId] = useState<string | null>(null);
   const menuFocusInside = useRef(false);
@@ -372,7 +375,7 @@ export function ShellSidebar({
             onSelect: () => presentation(item, {pinned: !item.presentation?.pinned})},
           {id: 'unread', label: item.presentation?.unread ? 'Mark as read' : 'Mark as unread', icon: <Circle size={13} />,
             onSelect: () => presentation(item, {unread: !item.presentation?.unread})},
-          {id: 'export', label: 'Export as Markdown…', icon: <FileDown size={13} />, onSelect: () => exportThread(item)},
+          ...(canExportThreads ? [{id: 'export', label: 'Export as Markdown…', icon: <FileDown size={13} />, onSelect: () => exportThread(item)}] : []),
           {id: 'settle', label: item.presentation?.settled ? 'Return to inbox' : 'Settle thread', icon: <Check size={13} />,
             onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread presentation could not save.', {tone: 'error'}); } }},
           {id: 'archive', label: 'Archive thread', icon: <Archive size={13} />, disabled: Boolean(item.runId),

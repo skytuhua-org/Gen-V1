@@ -2,6 +2,7 @@ import {createHash, randomBytes} from 'node:crypto';
 import type {DownloadItem, Session, WebContents, WebFrameMain} from 'electron';
 import type {DesktopSurface, DesktopThreadExportResult} from '../../packages/desktop-contract/index.ts';
 import {desktopId} from '../../packages/desktop-contract/index.ts';
+import {addExportDownloadPending,hasExportDownloadPending} from './export-download-pending.ts';
 
 const MAX_BYTES = 32 * 1024 * 1024, MAX_PENDING = 4, ADMISSION_MS = 10_000, SAVE_MS = 300_000;
 const WORLD = 1702;
@@ -55,7 +56,11 @@ export function createThreadExportDownloads() {
     guarded.add(session);
     session.on('will-download', (event, item, contents, frame) => {
       const entry = pending.get(contents);
-      if (!entry || entry.admitted) {event.preventDefault(); return;}
+      if (!entry) {
+        if (!hasExportDownloadPending(contents)) event.preventDefault();
+        return;
+      }
+      if (entry.admitted) {event.preventDefault(); return;}
       if (!current(entry)) {event.preventDefault(); entry.finish(error('the owning document changed.')); return;}
       try {
         const chain = item.getURLChain();
@@ -86,12 +91,14 @@ export function createThreadExportDownloads() {
       let settled = false;
       const navigation = (details: {isMainFrame?: boolean}, _url?: string, _inPlace?: boolean, mainFrame?: boolean) => {if (details?.isMainFrame ?? mainFrame) entry.finish(error('the owning document navigated.'));};
       const destroyed = () => entry.finish(error('the owning window closed.'));
+      const releasePending = addExportDownloadPending(owner.contents);
       const entry: Pending = {
         owner, frame, origin, url, admitted: false, refusal: 'NO_OWNED_EVENT',
         receipt: {admitted: true, filename: prepared.filename, bytes: prepared.bytes, sha256: prepared.sha256},
         timer: setTimeout(() => entry.finish(error('the native download was not admitted before expiry (refusal=' + entry.refusal + ').')), ADMISSION_MS),
         finish(cause, status) {
           if (settled) return; settled = true;
+          releasePending();
           clearTimeout(entry.timer); pending.delete(owner.contents); entry.url = '';
           owner.contents.removeListener('did-start-navigation', navigation); owner.contents.removeListener('destroyed', destroyed);
           if (entry.item) {entry.item.removeListener('done', entry.done); if (cause) {try {entry.item.cancel();} catch { /* The failed request stays failed if the native item already closed. */ }}}

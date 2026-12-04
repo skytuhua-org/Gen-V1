@@ -1,7 +1,7 @@
 import type { ArtifactRecord, InputRequest, Message, Operation, ResourceGrant, TaskMemory, Thread, ToolEffectRecord } from '../contracts/index.ts';
 import type { PlanRecord } from '../contracts/planning.ts';
 import { agentProgress } from '../contracts/planning.ts';
-import { memoryContainsSecret } from './memory-publication.ts';
+import { memoryContainsSecret, redactMemorySecrets } from './memory-publication.ts';
 
 export const THREAD_EXPORT_MAX_BYTES = 32 * 1024 * 1024;
 const FIELD_MAX_BYTES = 64 * 1024;
@@ -48,10 +48,10 @@ export function redact(text: string, home?: string): string {
     const trimmed = home.replace(/[\\/]+$/, '');
     if (trimmed) { variants.add(trimmed); variants.add(trimmed.replace(/\//g, '\\')); variants.add(trimmed.replace(/\\/g, '/')); }
   }
-  return text.split('\n').map(line => {
+  return redactMemorySecrets(text).split('\n').map(line => {
     let redacted = line;
     for (const variant of variants) redacted = redacted.replace(new RegExp(escapeRegExp(variant) + '(?=[\\\\/])', 'g'), '~');
-    redacted = redacted.split(/(\s+)/).map(part => part.trim() && memoryContainsSecret(part) ? '[redacted]' : part).join('');
+    redacted = redactMemorySecrets(redacted);
     return memoryContainsSecret(redacted) ? '[redacted line]' : redacted;
   }).join('\n');
 }
@@ -66,8 +66,9 @@ export function truncate(text: string, capBytes: number): string {
 }
 
 /** `<slugified title>-<YYYY-MM-DD>.md`; slug is lowercase ASCII [a-z0-9-], ≤60 chars. */
-export function slugFilename(title: string, date: string): string {
-  const slug = (title.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 60).replace(/-+$/, '')) || 'thread';
+export function slugFilename(title: string, date: string, home?: string): string {
+  const safeTitle = redact(title, home);
+  const slug = (safeTitle.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 60).replace(/-+$/, '')) || 'thread';
   return `${slug}-${date}.md`;
 }
 
@@ -103,9 +104,31 @@ function planLines(plan: PlanRecord | null, revision: number, model: ThreadExpor
   return lines;
 }
 
+const sensitiveJsonKey = /(?:api[_-]?key|access[_-]?token|client[_-]?secret|password|passwd|secret|authorization)/i;
+function redactJsonValue(value: unknown, home?: string, sensitive = false): unknown {
+  if (typeof value === 'string') return sensitive ? '[redacted]' : redact(value, home);
+  if (Array.isArray(value)) return value.map(item => redactJsonValue(item, home, sensitive));
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, redactJsonValue(item, home, sensitive || sensitiveJsonKey.test(key))]));
+}
+
 function fenced(label: string, json: unknown, ctx: { home?: string }): string[] {
-  const text = truncate(redact(JSON.stringify(json, null, 2) ?? 'null', ctx.home), FIELD_MAX_BYTES), fence = fenceFor(text);
+  const text = truncate(redact(JSON.stringify(redactJsonValue(json, ctx.home), null, 2) ?? 'null', ctx.home), FIELD_MAX_BYTES), fence = fenceFor(text);
   return [label, `${fence}json`, text, fence];
+}
+
+/** Message bodies stay verbatim, except that an unterminated fence is closed so
+ * later export sections cannot be swallowed into it. */
+function closeOpenFence(text: string): string {
+  let open: { marker: '`' | '~'; length: number } | undefined;
+  for (const line of text.split('\n')) {
+    const match = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (!match) continue;
+    const marker = match[1][0] as '`' | '~', length = match[1].length;
+    if (!open) open = { marker, length };
+    else if (marker === open.marker && length >= open.length && new RegExp('^ {0,3}' + (marker === '`' ? '`' : '~') + '{' + length + ',}\\s*$').test(line)) open = undefined;
+  }
+  return open ? text + '\n' + open.marker.repeat(open.length) : text;
 }
 
 function resourceLines(resource: ResourceGrant, ctx: { home?: string }): string[] {
@@ -157,7 +180,7 @@ export function renderThreadMarkdown(model: ThreadExportModel, options: { home?:
     switch (entry.kind) {
       case 'message': {
         const message = entry.message;
-        out.push(`## ${message.role === 'user' ? 'User' : 'Assistant'} · ${message.createdAt}`, redact(message.content, ctx.home));
+        out.push(`## ${message.role === 'user' ? 'User' : 'Assistant'} · ${message.createdAt}`, closeOpenFence(redact(message.content, ctx.home)));
         const context = contextLine(message, ctx);
         if (context) out.push(context);
         out.push('');
@@ -170,7 +193,7 @@ export function renderThreadMarkdown(model: ThreadExportModel, options: { home?:
           `${redact(operation.description, ctx.home)}  (approved: ${operation.approved ? 'yes' : 'no'})`,
           ...fenced('Args:', operation.args, ctx));
         if (operation.error) out.push(`Error: ${redact(operation.error, ctx.home)}`);
-        else if (operation.result !== undefined) out.push(...fenced('Result:', operation.result, ctx));
+        if (operation.result !== undefined) out.push(...fenced('Result:', operation.result, ctx));
         out.push('');
         break;
       }

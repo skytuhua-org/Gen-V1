@@ -45,6 +45,7 @@
     "apps/desktop/control-bridge.ts",
     "apps/desktop/display-layout.ts",
     "apps/desktop/docked-browser.ts",
+    "apps/desktop/export-download-pending.ts",
     "apps/desktop/github-device-policy.ts",
     "apps/desktop/icon.ico",
     "apps/desktop/icon.png",

@@ -70,6 +70,24 @@ it('keeps an ordinary download denied without an explicit thread export request'
   const f = await fixture(), {event} = f.download(); expect(event.preventDefault).toHaveBeenCalledOnce();
 });
 
+it('does not let the memory export guard veto an admitted thread export', async () => {
+  const threadModule = await implementation();
+  const memoryModule = await import('../apps/desktop/memory-export.ts');
+  const threadPolicy = threadModule.createThreadExportDownloads(), memoryPolicy = memoryModule.createMemoryExportDownloads();
+  const contents = new NativeContents();
+  memoryPolicy.guard(contents.session as never);
+  threadPolicy.guard(contents.session as never);
+  const owner = {contents, documentUrl, surface: {kind: 'main'}, isCurrent: () => true};
+  const pending: Promise<Outcome> = threadPolicy.export(owner as never, payload()).then(result => ({result}), error => ({error: error as Error}));
+  await Promise.resolve();
+  const requested = contents.requests[0], item = Object.assign(new NativeDownload(requested.url, requested.filename), {}), event = {preventDefault: vi.fn()};
+  contents.session.emit('will-download', event, item, contents, contents.mainFrame);
+  expect(event.preventDefault).not.toHaveBeenCalled();
+  expect(item.dialog).toMatchObject({title: 'Export thread'});
+  item.emit('done', {}, 'cancelled');
+  expect((await pending).result?.status).toBe('cancelled');
+});
+
 it('admits the exact Markdown payload once and acknowledges only a completed native save', async () => {
   const f = await fixture(), pending = f.request(); let settled = false; void pending.then(() => {settled = true;});
   await Promise.resolve();

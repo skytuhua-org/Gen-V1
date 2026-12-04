@@ -152,10 +152,41 @@ describe('thread markdown export', () => {
   it('redacts secrets and home paths, and whole lines that still match', () => {
     expect(redact('open /home/leo/work/file.ts now', '/home/leo')).toBe('open ~/work/file.ts now');
     expect(redact('open C:\\Users\\leo\\docs\\x.txt', 'C:/Users/leo')).toBe('open ~\\docs\\x.txt');
-    expect(redact('key is ghp_abcdefghijklmnop1234 ok')).toBe('key is [redacted] ok');
-    expect(redact('api_key: supersecretvalue123')).toBe('[redacted line]');
+    expect(redact('key is ghp_abcdefghijklmnop1234 ok')).toBe('key is [redacted credential] ok');
+    expect(redact('api_key: supersecretvalue123')).toBe('[redacted credential]');
     const output = renderThreadMarkdown(model(), { home: '/home/leo' });
     expect(output).not.toContain('/home/leo');
+  });
+
+  it('redacts private key blocks, structured secrets, and export filenames', () => {
+    const key = '-----BEGIN PRIVATE KEY-----\nMIIBVAPRIVATEKEYMATERIAL\n-----END PRIVATE KEY-----';
+    expect(redact(`before\n${key}\nafter`)).not.toContain('MIIBVAPRIVATEKEYMATERIAL');
+    expect(redact(key)).toContain('[redacted private key]');
+
+    const token = 'ghp_abcdefghijklmnop1234';
+    expect(slugFilename(`token ${token}`, '2026-11-21')).not.toContain(token);
+    expect(slugFilename(`token ${token}`, '2026-11-21')).toBe('token-redacted-credential-2026-11-21.md');
+
+    const output = renderThreadMarkdown(model({ timeline: [{ kind: 'operation', operation: { ...operation, args: { password: 'supersecretvalue123', nested: { access_token: 'secret-token-value' }, authorization: ['array-secret-value'], path: 'C:\\Users\\leo\\secret.txt' } } }] }), { home: 'C:/Users/leo' });
+    expect(output).toContain('"password": "[redacted]"');
+    expect(output).toContain('"access_token": "[redacted]"');
+    expect(output).not.toContain('supersecretvalue123');
+    expect(output).not.toContain('secret-token-value');
+    expect(output).not.toContain('array-secret-value');
+    expect(output).not.toContain('C:\\\\Users\\\\leo');
+  });
+
+  it('keeps failed operation results and closes unfinished message fences', () => {
+    const failed = { ...operation, error: 'Command failed', result: { exitCode: 2, output: 'compiler output' } };
+    const output = renderThreadMarkdown(model({ timeline: [
+      { kind: 'operation', operation: failed },
+      { kind: 'message', message: msg('m-open', 'assistant', '```ts\nconst unfinished = true', '2026-11-21T03:18:00Z') },
+    ] }));
+    expect(output).toContain('Error: Command failed');
+    expect(output).toContain('"exitCode": 2');
+    expect(output).toContain('"output": "compiler output"');
+    expect(output).toContain('const unfinished = true\n```');
+    expect(output.indexOf('const unfinished = true\n```')).toBeLessThan(output.indexOf('## Task memory'));
   });
 
   it('truncates oversized serialized fields with a byte count', () => {

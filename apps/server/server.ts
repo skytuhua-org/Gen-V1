@@ -239,7 +239,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     const model = buildThreadExport(service.store, id, { version, now: new Date().toISOString() });
     const document = renderThreadMarkdown(model, { home: homedir() });
     if (new TextEncoder().encode(document).length > THREAD_EXPORT_MAX_BYTES) throw new HarnessError('EXPORT_TOO_LARGE', 'The thread export exceeds its byte limit.');
-    reply.header('X-Gen-Export-Filename', slugFilename(model.thread.title, model.exportedAt.slice(0, 10)));
+    reply.header('X-Gen-Export-Filename', slugFilename(model.thread.title, model.exportedAt.slice(0, 10), homedir()));
     return reply.type('text/markdown; charset=utf-8').send(document);
   });
   app.get<{Params: {id: string; candidateId: string}; Querystring: {beforeRequestId?: string}}>('/api/threads/:id/compaction/:candidateId/model-requests', async (request, reply) => {
