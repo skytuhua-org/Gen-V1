@@ -299,3 +299,22 @@ describe('branch and file authority', () => {
     expect(f.runtime.compact).not.toHaveBeenCalled();
   });
 });
+
+describe('durable session history state validation', () => {
+  it('fails closed on identity-inconsistent capture and branch rows', async () => {
+    __setCapabilityFlagForTests('sessions.branchV1', true);
+    const f = await fixture();
+    f.message('m1', 'source');
+    const inspect = (await f.send('session.branch', { intent: 'INSPECT' }, f.thread.id)).result as { capture: { captureId: string } };
+    const capture = f.store.get<Record<string, unknown>>('sessionCapture', inspect.capture.captureId)!;
+    f.store.internal('fixture.bad-capture', f.thread.id, () => f.store.put('sessionCapture', inspect.capture.captureId, f.thread.id, { ...capture, captureId: 'different-capture' }));
+    expect(throwsHarness(() => f.reads.captureMessages(inspect.capture.captureId)).code).toBe('HISTORY_STORE_INVALID');
+
+    const g = await fixture();
+    g.message('q1', 'quote', g.thread.id, 'user');
+    const quoted = (await g.send('session.branch', { intent: 'START_NEW_WITH_QUOTE', quoteMessageIds: ['q1'] }, g.thread.id)).result as { branch: SessionBranchV1; thread: Thread };
+    const branch = g.store.get<Record<string, unknown>>('sessionBranch', quoted.branch.branchId)!;
+    g.store.internal('fixture.bad-branch', quoted.thread.id, () => g.store.put('sessionBranch', quoted.branch.branchId, quoted.thread.id, { ...branch, childThreadId: 'different-child' }));
+    expect(throwsHarness(() => g.reads.overview(quoted.thread.id)).code).toBe('HISTORY_STORE_INVALID');
+  });
+});

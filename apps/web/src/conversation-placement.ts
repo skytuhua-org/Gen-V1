@@ -5,10 +5,10 @@ import {applySplitWorkspaceCommand,sameSplitWorkspaceView,splitPaneIds} from '..
 import {clampChatRect,type ChatRect,type ChatViewport} from '../../../packages/ui-shell/chat-layout.ts';
 
 /** Renderer-local placement metadata. It never stores messages, drafts, credentials or account inference. */
-export type MainSelection={kind:'empty'}|{kind:'new'}|{kind:'thread';threadId:string};
-export interface FloatingPlacementEntry{view:SurfaceRef;rect:ChatRect}
+type MainSelection={kind:'empty'}|{kind:'new'}|{kind:'thread';threadId:string};
+interface FloatingPlacementEntry{view:SurfaceRef;rect:ChatRect}
 export interface MainBasis{paneId:string;activeViewId:string|null;viewIds:string[];revision:number}
-export type PlacementIntentKind='detach'|'return'|'dock'|'select'|'join';
+type PlacementIntentKind='detach'|'return'|'dock'|'select'|'join';
 /** Projected durable membership for the affected views only; computed through the canonical split reducer. */
 export interface PlacementExpectation{mainPaneId:string;mainActiveViewId:string|null;locations:Record<string,string|'parked'>;active:string[]}
 export interface PendingPlacementIntent{

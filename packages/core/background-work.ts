@@ -3,7 +3,9 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
+import { z } from "zod";
 import { HarnessError, type HostCommand, type Thread } from "../contracts/index.ts";
+import { Sha256Hex } from "../contracts/hashing.ts";
 import type { ToolOwner } from "../contracts/tool-effects.ts";
 import type { ApprovedLaunch, ExecutionBackend } from "./execution-policy.ts";
 import type { LaunchedProcess } from "./project-verification.ts";
@@ -15,7 +17,7 @@ import { validateJson } from "./widgets.ts";
 import { capabilityEnabled } from "./capability-flags.ts";
 import { DurableWakeupScheduler, waitForBackgroundDrain, type DeliveryOutcome, type WakeupDelivery, type WakeupRecord } from "./durable-wakeups.ts";
 import {
-  BACKGROUND_HOLD_REASONS, BACKGROUND_SCHEDULER_LIMITS, backgroundWorkV1Schema, humanStepV1Schema,
+  BACKGROUND_HOLD_REASONS, BACKGROUND_SCHEDULER_LIMITS, backgroundWorkV1Schema, humanStepV1Schema, intakeV1Schema, wakeupV1Schema,
   type BackgroundOutcome, type BackgroundOutputPublisherV1, type BackgroundWorkKind, type BackgroundWorkV1, type HumanStepV1,
   type M10FlagKey, type ProcessIdentityV1, type ReviewForkApi, type ReviewForkHandleV1, type ReviewForkSourceCutV1,
 } from "../contracts/background-work.ts";
@@ -82,6 +84,175 @@ export interface BackgroundWorkOptions {
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
+
+/* Durable background rows are authority for process custody, exactly-once
+ * replay, owner fencing and historical output. Validate the fields this
+ * coordinator interprets plus exact storage key/custody before use. */
+function invalidBackgroundState(): never {
+  throw new HarnessError("BACKGROUND_STORE_INVALID", "Durable background work state is invalid.");
+}
+function checkedBackgroundState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidBackgroundState();
+  return parsed.data;
+}
+function backgroundJson(body: string): unknown {
+  try { return JSON.parse(body); } catch { invalidBackgroundState(); }
+}
+function backgroundRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
+  const row = store.db.prepare("SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?").get(kind, id) as { threadId: string | null; body: string } | undefined;
+  return row === undefined ? null : { threadId: row.threadId, value: backgroundJson(row.body) };
+}
+function backgroundRows(store: Store, kind: string): { id: string; threadId: string | null; value: unknown }[] {
+  const rows = store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid").all(kind) as { id: string; threadId: string | null; body: string }[];
+  return rows.map(row => ({ id: row.id, threadId: row.threadId, value: backgroundJson(row.body) }));
+}
+
+const safeMs = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const durableId = z.string().min(1).max(200);
+const durableStamp = z.string().min(1);
+const backgroundThreadSchema = z.looseObject({
+  id: z.string().min(1), epoch: z.number().int().nonnegative().optional(), runId: z.string().nullable().optional(),
+  projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(), accountId: z.string().nullable().optional(),
+});
+const backgroundWorkRecordSchema = backgroundWorkV1Schema.extend({
+  title: z.string().max(200),
+  command: z.strictObject({
+    executable: z.string().min(1), argv: z.array(z.string()).max(64), cwd: z.string().min(1),
+    environment: z.record(z.string(), z.string()).optional(),
+  }).nullable(),
+  profileId: durableId.nullable(), intakeId: durableId.nullable(), projectId: durableId.nullable(), idleProfileId: durableId.nullable(), parentThreadId: durableId.nullable(),
+  advisory: z.boolean(), invalidated: z.boolean(),
+  startedAtMs: safeMs.nullable(), settledAtMs: safeMs.nullable(), lastRunAtMs: safeMs.nullable(), error: z.string().nullable(),
+  launchAdmission: z.strictObject({
+    backendId: z.string().min(1), backendConfigurationDigest: z.string().nullable(), platformProofRef: z.string().nullable(),
+    profileId: z.string().min(1), profileVersion: z.number().int().positive(), executableSha256: Sha256Hex,
+    argv: z.array(z.string()), cwd: z.string().min(1), admittedAt: durableStamp,
+  }).optional(),
+  createdAt: durableStamp, updatedAt: durableStamp,
+  history: z.array(z.strictObject({ from: z.string().nullable(), to: z.string().min(1), at: durableStamp, note: z.string().optional() })).max(50),
+});
+const backgroundOutputSchema = z.strictObject({
+  workId: durableId, output: z.string().refine(value => Buffer.byteLength(value, "utf8") <= BACKGROUND_SCHEDULER_LIMITS.outputWindowBytes),
+  start: safeMs, updatedAt: durableStamp,
+});
+const exitReceiptSchema = z.strictObject({
+  pid: z.number().int().positive(), creationToken: z.string().nullable(), exitCode: z.number().int().nullable(), signal: z.string().nullable(), observedAt: durableStamp,
+});
+const idleOptInSchema = z.strictObject({
+  projectId: durableId, profileId: durableId, enabled: z.boolean(),
+  intervalMs: z.number().int().min(BACKGROUND_SCHEDULER_LIMITS.idleMinIntervalMs), updatedAt: durableStamp,
+});
+const humanAnswerReceiptSchema = z.strictObject({
+  responseDigest: Sha256Hex, inputId: z.string().min(1).max(500), requestRevision: z.number().int().positive(), acceptedAt: durableStamp, commandId: z.string().min(1),
+});
+const backgroundRequestSchema = z.looseObject({
+  id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(), status: z.string().min(1),
+});
+const backgroundIntakeSchema = intakeV1Schema.extend({
+  issueUpdatedAt: durableStamp, updatedAt: durableStamp, rejectionReason: z.string().max(200).nullable(),
+  decision: z.strictObject({ commandId: z.string().min(1), at: durableStamp, threadId: z.string().nullable() }).nullable(),
+});
+const backgroundWakeupSchema = wakeupV1Schema.extend({
+  nextDueAtMs: safeMs.nullable(), lastProcessedDueAtMs: safeMs.nullable(), paused: z.boolean(), skippedTotal: z.number().int().min(0),
+  lastRunAtMs: safeMs.nullable(), blockedReason: z.string().nullable(), createdAt: durableStamp, updatedAt: durableStamp,
+});
+
+function checkedWork(value: unknown, rowId: string, rowThreadId: string | null): BackgroundWorkRecord {
+  const work = checkedBackgroundState(backgroundWorkRecordSchema, value) as BackgroundWorkRecord;
+  if (work.workId !== rowId || rowThreadId !== work.owner.threadId) invalidBackgroundState();
+  return work;
+}
+function storedWork(store: Store, workId: string): BackgroundWorkRecord | null {
+  const row = backgroundRow(store, "backgroundWork", workId);
+  return row ? checkedWork(row.value, workId, row.threadId) : null;
+}
+function storedWorks(store: Store): BackgroundWorkRecord[] {
+  return backgroundRows(store, "backgroundWork").map(row => checkedWork(row.value, row.id, row.threadId));
+}
+function checkedOutput(value: unknown, rowId: string, rowThreadId: string | null): z.infer<typeof backgroundOutputSchema> {
+  const output = checkedBackgroundState(backgroundOutputSchema, value);
+  if (output.workId !== rowId || rowThreadId !== null) invalidBackgroundState();
+  return output;
+}
+function storedOutput(store: Store, workId: string): z.infer<typeof backgroundOutputSchema> | null {
+  const row = backgroundRow(store, "backgroundOutput", workId);
+  return row ? checkedOutput(row.value, workId, row.threadId) : null;
+}
+function storedExitReceipt(store: Store, workId: string): ExitReceipt | null {
+  const row = backgroundRow(store, "backgroundExitReceipt", workId);
+  if (!row) return null;
+  const receipt = checkedBackgroundState(exitReceiptSchema, row.value);
+  if (row.threadId !== null) invalidBackgroundState();
+  return receipt;
+}
+function checkedIdleOptIn(value: unknown, rowId: string, rowThreadId: string | null): z.infer<typeof idleOptInSchema> {
+  const optIn = checkedBackgroundState(idleOptInSchema, value);
+  if (rowThreadId !== null || JSON.stringify([optIn.projectId, optIn.profileId]) !== rowId) invalidBackgroundState();
+  return optIn;
+}
+function storedIdleOptIn(store: Store, key: string): z.infer<typeof idleOptInSchema> | null {
+  const row = backgroundRow(store, "backgroundIdleOptIn", key);
+  return row ? checkedIdleOptIn(row.value, key, row.threadId) : null;
+}
+function storedIdleOptIns(store: Store): z.infer<typeof idleOptInSchema>[] {
+  return backgroundRows(store, "backgroundIdleOptIn").map(row => checkedIdleOptIn(row.value, row.id, row.threadId));
+}
+function checkedHumanStep(value: unknown, rowId: string, rowThreadId: string | null): HumanStepV1 {
+  const step = checkedBackgroundState(humanStepV1Schema, value);
+  if (step.requestId !== rowId || rowThreadId !== step.owner.threadId || step.resumeBinding.threadId !== step.owner.threadId) invalidBackgroundState();
+  return step;
+}
+function storedHumanStep(store: Store, requestId: string): HumanStepV1 | null {
+  const row = backgroundRow(store, "humanStep", requestId);
+  return row ? checkedHumanStep(row.value, requestId, row.threadId) : null;
+}
+function storedHumanSteps(store: Store): HumanStepV1[] {
+  return backgroundRows(store, "humanStep").map(row => checkedHumanStep(row.value, row.id, row.threadId));
+}
+function humanReceiptKeyParts(rowId: string): [string, number] {
+  try {
+    const parsed = JSON.parse(rowId) as unknown;
+    if (Array.isArray(parsed) && parsed.length === 2 && typeof parsed[0] === "string" && Number.isSafeInteger(parsed[1]) && parsed[1] > 0) return [parsed[0], parsed[1] as number];
+  } catch { /* handled below */ }
+  invalidBackgroundState();
+}
+function storedHumanAnswerReceipt(store: Store, rowId: string, ownerThreadId: string): z.infer<typeof humanAnswerReceiptSchema> | null {
+  const row = backgroundRow(store, "humanAnswerReceipt", rowId);
+  if (!row) return null;
+  const receipt = checkedBackgroundState(humanAnswerReceiptSchema, row.value);
+  const [requestId, revision] = humanReceiptKeyParts(rowId);
+  if (row.threadId !== ownerThreadId || receipt.requestRevision !== revision || receipt.inputId !== `human:${requestId}:${revision}`) invalidBackgroundState();
+  return receipt;
+}
+function storedRequest(store: Store, requestId: string): { id: string; threadId: string; revision: number; status: string; response?: unknown } | null {
+  const row = backgroundRow(store, "request", requestId);
+  if (!row) return null;
+  const request = checkedBackgroundState(backgroundRequestSchema, row.value) as { id: string; threadId: string; revision: number; status: string; response?: unknown };
+  if (request.id !== requestId || row.threadId !== request.threadId) invalidBackgroundState();
+  return request;
+}
+function storedIntake(store: Store, intakeId: string): z.infer<typeof backgroundIntakeSchema> | null {
+  const row = backgroundRow(store, "intakeRecord", intakeId);
+  if (!row) return null;
+  const intake = checkedBackgroundState(backgroundIntakeSchema, row.value);
+  if (intake.intakeId !== intakeId || row.threadId !== null) invalidBackgroundState();
+  return intake;
+}
+function storedWakeup(store: Store, wakeupId: string): WakeupRecord | null {
+  const row = backgroundRow(store, "backgroundWakeup", wakeupId);
+  if (!row) return null;
+  const wakeup = checkedBackgroundState(backgroundWakeupSchema, row.value) as WakeupRecord;
+  if (wakeup.wakeupId !== wakeupId || row.threadId !== null) invalidBackgroundState();
+  return wakeup;
+}
+function storedThread(store: Store, threadId: string): Thread | null {
+  const row = backgroundRow(store, "thread", threadId);
+  if (!row) return null;
+  const thread = checkedBackgroundState(backgroundThreadSchema, row.value) as unknown as Thread;
+  if (thread.id !== threadId || row.threadId !== threadId) invalidBackgroundState();
+  return thread;
+}
 
 /** Exact creation identity: Linux uses /proc/<pid>/stat starttime (field 22);
  * Windows uses the instance creation time. Other platforms stay unproven so
@@ -165,7 +336,7 @@ export class BackgroundWorkCoordinator {
     this.store = options.store;
     this.now = options.now ?? (() => Date.now());
     this.isEnabled = options.isEnabled ?? (key => capabilityEnabled(key));
-    this.currentThread = options.currentThread ?? (id => this.store.get<Thread>("thread", id));
+    this.currentThread = options.currentThread ?? (id => storedThread(this.store, id));
     this.enqueueFollowUp = options.enqueueFollowUp;
     this.gate = options.gate;
     this.executionGate = options.executionGate;
@@ -212,7 +383,7 @@ export class BackgroundWorkCoordinator {
       throw new HarnessError("INVALID_INPUT", "Idle work is limited to read-only verification or organization proposals.");
     return this.store.command(command, () => {
       const stamp = this.now(), workId = input.workId ?? randomUUID();
-      if (this.store.get("backgroundWork", workId)) throw new HarnessError("DUPLICATE_COMMAND", "Work already admitted.");
+      if (storedWork(this.store, workId)) throw new HarnessError("DUPLICATE_COMMAND", "Work already admitted.");
       let state: BackgroundWorkRecord["state"] = "QUEUED", blockedReason: string | null = null;
       const lifetime = input.lifetime ?? "RUN";
       if (lifetime === "APPROVED_SERVICE") {
@@ -224,7 +395,7 @@ export class BackgroundWorkCoordinator {
       } else if (input.kind === "COMMAND" && (!this.executionGate || !input.command)) {
         state = "BLOCKED"; blockedReason = BACKGROUND_HOLD_REASONS.executionProfile;
       } else if (input.kind === "EXTERNAL_TASK") {
-        const intake = input.intakeId ? this.store.get<{ disposition: string }>("intakeRecord", input.intakeId) : null;
+        const intake = input.intakeId ? storedIntake(this.store, input.intakeId) : null;
         if (!intake || intake.disposition !== "APPROVED") { state = "BLOCKED"; blockedReason = "INTAKE_APPROVAL_REQUIRED"; }
       }
       if (input.kind === "MAINTENANCE" && input.idle) this.assertIdleAdmission(input.idle, workId);
@@ -255,11 +426,11 @@ export class BackgroundWorkCoordinator {
 
   private assertIdleAdmission(idle: { projectId: string; profileId: string; intervalMs: number }, workId: string): void {
     if (!this.isEnabled("jobs.idleReviewV1")) throw new HarnessError("BACKGROUND_DISABLED", "Idle background work is not enabled by this host.");
-    const optIn = this.store.get<{ enabled: boolean; intervalMs: number }>("backgroundIdleOptIn", JSON.stringify([idle.projectId, idle.profileId]));
+    const optIn = storedIdleOptIn(this.store, JSON.stringify([idle.projectId, idle.profileId]));
     if (!optIn?.enabled) throw new HarnessError("IDLE_OPT_IN_REQUIRED", "Idle work requires a persisted per-project/profile opt-in.");
     if (!Number.isSafeInteger(idle.intervalMs) || idle.intervalMs < BACKGROUND_SCHEDULER_LIMITS.idleMinIntervalMs)
       throw new HarnessError("INVALID_INPUT", `Idle interval must be at least ${BACKGROUND_SCHEDULER_LIMITS.idleMinIntervalMs}ms.`);
-    const existing = this.store.all<BackgroundWorkRecord>("backgroundWork").find(work =>
+    const existing = storedWorks(this.store).find(work =>
       work.idleProfileId === idle.profileId && work.projectId === idle.projectId && work.workId !== workId && ["QUEUED", "RUNNING", "WAITING_EVENT"].includes(work.state));
     if (existing) throw new HarnessError("IDLE_LIMIT", "One idle job per profile is allowed.");
   }
@@ -272,7 +443,7 @@ export class BackgroundWorkCoordinator {
       const record = { projectId: input.projectId, profileId: input.profileId, enabled: input.enabled === true, intervalMs: input.intervalMs, updatedAt: iso(this.now()) };
       this.store.put("backgroundIdleOptIn", key, null, record);
       if (!record.enabled) {
-        for (const work of this.store.all<BackgroundWorkRecord>("backgroundWork").filter(work => work.idleProfileId === input.profileId && work.projectId === input.projectId && ["QUEUED", "RUNNING"].includes(work.state)))
+        for (const work of storedWorks(this.store).filter(work => work.idleProfileId === input.profileId && work.projectId === input.projectId && ["QUEUED", "RUNNING"].includes(work.state)))
           this.cancelWorkInternal(work, "Idle opt-in was withdrawn.");
       }
       return record;
@@ -297,7 +468,7 @@ export class BackgroundWorkCoordinator {
   }
 
   private requireWork(workId: string): BackgroundWorkRecord {
-    const work = this.store.get<BackgroundWorkRecord>("backgroundWork", workId);
+    const work = storedWork(this.store, workId);
     if (!work) throw new HarnessError("NOT_FOUND", "Background work unavailable.");
     return work;
   }
@@ -428,7 +599,7 @@ export class BackgroundWorkCoordinator {
         executableIdentity: { dev: String(executableInfo.dev), ino: String(executableInfo.ino) },
         signal: launchControl.signal,
         assertCurrent: () => {
-          const current = this.store.get<BackgroundWorkRecord>("backgroundWork", workId);
+          const current = storedWork(this.store, workId);
           if (!current || current.state === "SETTLED" || current.state === "UNKNOWN" || current.state === "BLOCKED" || this.draining)
             throw new HarnessError("CANCELLED", "The background admission changed before native launch.");
         },
@@ -553,7 +724,7 @@ export class BackgroundWorkCoordinator {
       this.store.internal("background.command.exited", null, () => {
         this.store.put("backgroundExitReceipt", workId, null, session.exitReceipt);
         this.store.put("backgroundOutput", workId, null, { workId, output: session.output, start: session.start, updatedAt: iso(this.now()) });
-        const current = this.store.get<BackgroundWorkRecord>("backgroundWork", workId);
+        const current = storedWork(this.store, workId);
         if (!current || current.state === "SETTLED" || current.state === "UNKNOWN") return;
         if (failure) {
           this.transition(current, "UNKNOWN", { error: failure instanceof Error ? failure.message : String(failure) });
@@ -649,9 +820,9 @@ export class BackgroundWorkCoordinator {
     } else if ((thread.projectId ?? null) !== work.owner.projectId || (thread.workspaceId ?? null) !== work.owner.workspaceId || (thread.accountId ?? null) !== work.owner.accountBinding) {
       throw new HarnessError("CAPABILITY_DENIED", "Output is unavailable: owner scope or account drifted.");
     }
-    const stored = this.store.get<{ output: string; start: number }>("backgroundOutput", workId) ?? { output: "", start: 0 };
+    const stored = storedOutput(this.store, workId) ?? { output: "", start: 0 };
     const output = session ? session.output : stored.output, start = session ? session.start : stored.start;
-    const receipt = this.store.get<ExitReceipt>("backgroundExitReceipt", workId);
+    const receipt = storedExitReceipt(this.store, workId);
     const bytes = Buffer.from(output, "utf8");
     const offset = Math.max(0, Math.min(cursor - start, bytes.length));
     return {
@@ -729,8 +900,8 @@ export class BackgroundWorkCoordinator {
     if (!this.publishOutput || this.outputPublished.has(workId)) return;
     this.outputPublished.add(workId);
     try {
-      const work = this.store.get<BackgroundWorkRecord>("backgroundWork", workId);
-      const stored = this.store.get<{ output: string; start: number }>("backgroundOutput", workId);
+      const work = storedWork(this.store, workId);
+      const stored = storedOutput(this.store, workId);
       const bytes = stored ? Buffer.from(stored.output, "utf8") : Buffer.alloc(0);
       if (!work || work.state !== "SETTLED" || !bytes.length) { this.outputPublished.delete(workId); return; }
       const handle = await this.publishOutput({ workId, owner: work.owner, effectId: work.effectId ?? null, bytes, startByte: stored?.start ?? 0, omittedBytes: stored?.start ?? 0 });
@@ -757,14 +928,14 @@ export class BackgroundWorkCoordinator {
   }
 
   private revalidateDelivery(delivery: WakeupDelivery): { ok: true } | { ok: false; blockedReason: string } {
-    const work = this.store.get<BackgroundWorkRecord>("backgroundWork", delivery.wakeup.taskId);
+    const work = storedWork(this.store, delivery.wakeup.taskId);
     if (!work) return { ok: false, blockedReason: "WORK_UNAVAILABLE" };
     if (work.state === "UNKNOWN" || work.state === "BLOCKED" || (work.state === "SETTLED" && work.outcome !== "FAILED")) return { ok: false, blockedReason: "WORK_NOT_ADMITTED" };
     // A human hold must not be bypassed by a scheduled firing; the parked
     // schedule is released only when respondHumanStep resumes it.
     if (work.state === "WAITING_HUMAN") return { ok: false, blockedReason: "WAITING_HUMAN" };
     if (work.idleProfileId && work.projectId) {
-      const optIn = this.store.get<{ enabled: boolean }>("backgroundIdleOptIn", JSON.stringify([work.projectId, work.idleProfileId]));
+      const optIn = storedIdleOptIn(this.store, JSON.stringify([work.projectId, work.idleProfileId]));
       if (!optIn?.enabled) return { ok: false, blockedReason: "IDLE_OPT_IN_REQUIRED" };
     }
     const owner = this.revalidateOwner(work);
@@ -774,7 +945,7 @@ export class BackgroundWorkCoordinator {
   }
 
   private async deliverWakeup(delivery: WakeupDelivery): Promise<DeliveryOutcome> {
-    const work = this.store.get<BackgroundWorkRecord>("backgroundWork", delivery.wakeup.taskId);
+    const work = storedWork(this.store, delivery.wakeup.taskId);
     if (!work) return { status: "FAILED", error: "Work unavailable." };
     if (work.kind === "COMMAND") {
       const started = await this.startCommand(work.workId);
@@ -784,7 +955,7 @@ export class BackgroundWorkCoordinator {
     }
     if (work.kind === "EXTERNAL_TASK") {
       if (!this.enqueueFollowUp) return { status: "BLOCKED", blockedReason: "FOLLOW_UP_UNAVAILABLE" };
-      const intake = this.store.get<{ disposition: string; proposedTask: { title: string; sourceUrl: string } }>("intakeRecord", work.intakeId ?? "");
+      const intake = storedIntake(this.store, work.intakeId ?? "");
       if (!intake || intake.disposition !== "APPROVED") return { status: "BLOCKED", blockedReason: "INTAKE_APPROVAL_REQUIRED" };
       const inputId = `external:${work.workId}`;
       if (!this.store.get("outbox", inputId)) {
@@ -864,7 +1035,7 @@ export class BackgroundWorkCoordinator {
   noteForegroundAdmission(threadId: string): void {
     if (!this.isEnabled("jobs.backgroundV1")) return;
     this.store.internal("background.idle.preempted", null, () => {
-      for (const work of this.store.all<BackgroundWorkRecord>("backgroundWork")) {
+      for (const work of storedWorks(this.store)) {
         if (work.state === "SETTLED" || work.state === "UNKNOWN") continue;
         if (work.idleProfileId && work.state === "QUEUED") {
           this.cancelWorkInternal(work, "New foreground work cancelled queued idle work.");
@@ -895,7 +1066,7 @@ export class BackgroundWorkCoordinator {
       if (work.owner.threadId !== input.owner.threadId) throw new HarnessError("CAPABILITY_DENIED", "The human step must belong to the work owner.");
       if (input.requiredAction === "credential" && Object.keys(input.responseSchema).length)
         throw new HarnessError("CREDENTIAL_SURFACE_REQUIRED", "Credential entry uses the secure host surface, never plaintext message content.");
-      const previous = this.store.get<HumanStepV1>("humanStep", input.requestId);
+      const previous = storedHumanStep(this.store, input.requestId);
       if (previous && previous.questionRevision >= input.questionRevision && previous.deliveryState === "PENDING")
         throw new HarnessError("STALE_REQUEST", "A newer or equal request revision is already pending.");
       if (previous && previous.deliveryState === "PENDING")
@@ -913,11 +1084,11 @@ export class BackgroundWorkCoordinator {
 
   respondHumanStep(command: HostCommand, input: { requestId: string; revision: number; response: unknown }): { inputId: string; replayed: boolean; requestRevision: number } {
     const accepted = this.store.command(command, () => {
-      const step = this.store.get<HumanStepV1>("humanStep", input.requestId);
+      const step = storedHumanStep(this.store, input.requestId);
       if (!step) throw new HarnessError("NOT_FOUND", "Human step unavailable.");
       if (command.threadId !== step.owner.threadId) throw new HarnessError("CAPABILITY_DENIED", "This response belongs to another task.");
       const receiptKey = JSON.stringify([input.requestId, input.revision]);
-      const prior = this.store.get<{ responseDigest: string; inputId: string; requestRevision: number }>("humanAnswerReceipt", receiptKey);
+      const prior = storedHumanAnswerReceipt(this.store, receiptKey, step.owner.threadId);
       const responseDigest = digest(input.response);
       if (prior) {
         if (prior.responseDigest === responseDigest) return { inputId: prior.inputId, replayed: true, requestRevision: prior.requestRevision };
@@ -942,7 +1113,7 @@ export class BackgroundWorkCoordinator {
       }
       this.store.put("humanAnswerReceipt", receiptKey, step.owner.threadId, { responseDigest, inputId, requestRevision: input.revision, acceptedAt: iso(this.now()), commandId: command.id });
       this.store.put("humanStep", input.requestId, step.owner.threadId, { ...step, deliveryState: "ANSWERED" });
-      const request = this.store.get<{ id: string; threadId: string; revision: number; status: string }>("request", input.requestId);
+      const request = storedRequest(this.store, input.requestId);
       if (request && request.threadId === step.owner.threadId && request.status === "pending" && request.revision === input.revision)
         this.store.put("request", request.id, request.threadId, { ...request, revision: request.revision + 1, status: "accepted", response: input.response });
       if (work.state === "WAITING_HUMAN") this.transition(work, "QUEUED", {}, "Human response accepted; one durable follow-up enqueued.");
@@ -960,7 +1131,7 @@ export class BackgroundWorkCoordinator {
 
   declineHumanStep(command: HostCommand, input: { requestId: string; revision: number }): { declined: true; workId: string } {
     return this.store.command(command, () => {
-      const step = this.store.get<HumanStepV1>("humanStep", input.requestId);
+      const step = storedHumanStep(this.store, input.requestId);
       if (!step) throw new HarnessError("NOT_FOUND", "Human step unavailable.");
       if (command.threadId !== step.owner.threadId) throw new HarnessError("CAPABILITY_DENIED", "This response belongs to another task.");
       if (step.deliveryState !== "PENDING" || input.revision !== step.questionRevision)
@@ -969,7 +1140,7 @@ export class BackgroundWorkCoordinator {
       const owner = this.revalidateOwner(work);
       if (!owner.ok) throw new HarnessError("CAPABILITY_DENIED", `The owning task can no longer receive this response (${owner.blockedReason}).`);
       this.store.put("humanStep", input.requestId, step.owner.threadId, { ...step, deliveryState: "DECLINED" });
-      const request = this.store.get<{ id: string; threadId: string; revision: number; status: string }>("request", input.requestId);
+      const request = storedRequest(this.store, input.requestId);
       if (request && request.threadId === step.owner.threadId && request.status === "pending")
         this.store.put("request", request.id, request.threadId, { ...request, revision: request.revision + 1, status: "withdrawn" });
       // Decline settles the request as declined, never approved; no approval
@@ -982,7 +1153,7 @@ export class BackgroundWorkCoordinator {
   humanSteps(threadId?: string): HumanStepV1[] {
     // Bounded like works(), but pending steps rank first: a step the host is
     // waiting on must never age out of the read surface behind history.
-    return this.store.all<HumanStepV1>("humanStep")
+    return storedHumanSteps(this.store)
       .filter(step => threadId === undefined || step.owner.threadId === threadId)
       .sort((a, b) => (a.deliveryState === "PENDING" ? 0 : 1) - (b.deliveryState === "PENDING" ? 0 : 1))
       .slice(0, 200);
@@ -1023,13 +1194,13 @@ export class BackgroundWorkCoordinator {
   recover(): void {
     this.scheduler.recover();
     this.store.internal("background.work.recovered", null, () => {
-      for (const work of this.store.all<BackgroundWorkRecord>("backgroundWork")) {
+      for (const work of storedWorks(this.store)) {
         if (work.state === "QUEUED" && work.kind === "COMMAND" && work.effectId?.startsWith("operation:")) {
           // A foreground handoff may commit its durable work row and then lose
           // the host before the original child is adopted. That row is proof
           // of interruption, never permission to spawn a replacement.
           this.transition(work, "UNKNOWN", { error: "The host interrupted foreground transfer before process custody was recorded." });
-        } else if (work.state === "RUNNING" && work.kind === "COMMAND" && !this.store.get("backgroundExitReceipt", work.workId)) {
+        } else if (work.state === "RUNNING" && work.kind === "COMMAND" && !storedExitReceipt(this.store, work.workId)) {
           // Host loss: no survival promise. The exact owned-process receipt
           // alone can resolve this uncertainty.
           this.transition(work, "UNKNOWN", { error: "The host restarted before an exit receipt was observed." });
@@ -1039,8 +1210,8 @@ export class BackgroundWorkCoordinator {
       }
       for (const occurrence of this.scheduler.occurrences()) {
         if (occurrence.state !== "UNKNOWN") continue;
-        const wakeup = this.store.get<WakeupRecord>("backgroundWakeup", occurrence.wakeupId);
-        const work = wakeup ? this.store.get<BackgroundWorkRecord>("backgroundWork", wakeup.taskId) : null;
+        const wakeup = storedWakeup(this.store, occurrence.wakeupId);
+        const work = wakeup ? storedWork(this.store, wakeup.taskId) : null;
         if (work && work.state !== "SETTLED" && work.state !== "UNKNOWN") this.transition(work, "UNKNOWN", { error: "A dispatched occurrence is uncertain after restart." });
       }
     });
@@ -1052,7 +1223,7 @@ export class BackgroundWorkCoordinator {
     const wakeups = await this.scheduler.drain(boundedMs);
     let cancelled = 0, uncertain = wakeups.uncertain;
     this.store.internal("background.work.draining", null, () => {
-      for (const work of this.store.all<BackgroundWorkRecord>("backgroundWork")) {
+      for (const work of storedWorks(this.store)) {
         if (work.state === "QUEUED" || work.state === "WAITING_EVENT") {
           this.transition(work, "SETTLED", { outcome: "CANCELLED", settledAtMs: this.now(), error: "Cancelled during shutdown." });
           cancelled++;
@@ -1063,7 +1234,7 @@ export class BackgroundWorkCoordinator {
     await waitForBackgroundDrain(Promise.allSettled(stops), boundedMs);
     this.store.internal("background.work.drained", null, () => {
       for (const [workId, session] of this.sessions) {
-        const work = this.store.get<BackgroundWorkRecord>("backgroundWork", workId);
+        const work = storedWork(this.store, workId);
         if (work && work.state === "RUNNING" && !session.exited) {
           this.transition(work, "UNKNOWN", { error: "Shutdown could not confirm owned teardown." });
           uncertain++;
@@ -1083,7 +1254,7 @@ export class BackgroundWorkCoordinator {
         if (!wakeup.paused && wakeup.state !== "CANCELLED") { this.scheduler.pauseRecord(wakeup.wakeupId); paused++; }
       }
       let stopped = 0, quarantined = 0;
-      for (const work of this.store.all<BackgroundWorkRecord>("backgroundWork")) {
+      for (const work of storedWorks(this.store)) {
         if (work.state === "UNKNOWN") { quarantined++; continue; }
         if (work.state === "RUNNING") {
           if (this.sessions.has(work.workId)) queueMicrotask(() => { void this.stopCommand(work.workId).catch(() => {}); });
@@ -1106,7 +1277,7 @@ export class BackgroundWorkCoordinator {
   }
 
   closeSummary(): { serviceSupervisorProven: boolean; runWorkStopsWithApp: boolean; uncertainWork: number; activeWork: number } {
-    const works = this.store.all<BackgroundWorkRecord>("backgroundWork");
+    const works = storedWorks(this.store);
     return {
       serviceSupervisorProven: false,
       runWorkStopsWithApp: true,
@@ -1116,14 +1287,14 @@ export class BackgroundWorkCoordinator {
   }
 
   works(threadId?: string): BackgroundWorkRecord[] {
-    return this.store.all<BackgroundWorkRecord>("backgroundWork")
+    return storedWorks(this.store)
       .filter(work => threadId === undefined || work.owner.threadId === threadId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 200);
   }
   work(workId: string): BackgroundWorkRecord { return this.requireWork(workId); }
-  exitReceipt(workId: string): ExitReceipt | null { return this.store.get<ExitReceipt>("backgroundExitReceipt", workId); }
+  exitReceipt(workId: string): ExitReceipt | null { return storedExitReceipt(this.store, workId); }
   idleOptIns(): { projectId: string; profileId: string; enabled: boolean; intervalMs: number }[] {
-    return this.store.all("backgroundIdleOptIn");
+    return storedIdleOptIns(this.store);
   }
   dispose(): void {
     this.scheduler.stop();

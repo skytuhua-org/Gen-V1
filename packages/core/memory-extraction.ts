@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { HarnessError, type RunContext, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Thread } from '../contracts/index.ts';
+import { HarnessError, type RunContext, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage } from '../contracts/index.ts';
 import { PROJECT_MEMORY_LIMITS, type MemoryAccess } from '../contracts/project-memory.ts';
 import { digest, type Store } from '../storage/store.ts';
 import type { MemoryAuxiliaryUsage } from './memory-consolidation.ts';
 import { ProjectMemory } from './project-memory.ts';
+import { storedMemoryThread } from './memory-state.ts';
 
 export interface MemoryExtractionJob { access: MemoryAccess; source: RunContext; modelId: string; thinkingLevel?: string | null; signal?: AbortSignal }
 export type MemoryExtractionAdmission = (job: Readonly<MemoryExtractionJob>, signal: AbortSignal) => Promise<() => void>;
@@ -47,7 +48,7 @@ export class MemoryExtractionCoordinator {
     if (this.pending.has(key) || this.pending.size >= this.maxPending) return outcome('BUSY');
     const job: MemoryExtractionJob = {...input, access: Object.freeze(structuredClone(input.access)), source: Object.freeze({...input.source})};
     const assertModel = () => {
-      const sourceThread = this.store.get<Thread>('thread', job.access.threadId);
+      const sourceThread = storedMemoryThread(this.store, job.access.threadId);
       if (!sourceThread || sourceThread.modelId !== job.modelId || (sourceThread.thinkingLevel ?? null) !== (job.thinkingLevel ?? null) || (sourceThread.accountId ?? null) !== job.access.accountId) throw new HarnessError('MEMORY_SOURCE_CHANGED', 'The extraction model or account owner changed.');
     };
     assertModel();

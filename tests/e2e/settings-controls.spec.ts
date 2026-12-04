@@ -322,7 +322,7 @@ test('provider radio group supports roving keyboard selection (#2743 T01/T03)',a
   const {dialog,nav}=await openSettings(page);
   await nav.getByRole('tab',{name:'Models & Accounts',exact:true}).click();
   const group=dialog.getByRole('radiogroup',{name:'Provider',exact:true}),radios=group.getByRole('radio');
-  await expect(radios).toHaveCount(11);
+  await expect(radios).toHaveCount(12);
   await expect(radios.first()).toHaveAttribute('aria-checked','true');
   await expect(radios.first()).toHaveAttribute('tabindex','0');
   await expect(radios.nth(1)).toHaveAttribute('tabindex','-1');

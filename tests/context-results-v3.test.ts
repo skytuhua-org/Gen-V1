@@ -51,12 +51,18 @@ it('keeps a bounded head and tail preview and returns exact authorized bytes', a
   expect(range).toMatchObject({ status: 'OK', offset, totalBytes: fixture.results.expectedBytes, omittedBytes: full.length - 21 });
   if (range.status !== 'OK') throw new Error('Authorized range is not readable');
   expect(digest(range.bytes)).toBe(digest(full.subarray(offset)));
+});
+
+it('allows exactly 1048576 authorized range bytes and rejects 1048577 bytes', async () => {
+  const x = await setup(), result = await x.spill(), full = bytes();
+  expect(result.status).toBe('AVAILABLE');
+  expect(fixture.results.rangeCapBytes).toBe(1_048_576);
   const capped = await x.vault.read({ owner, handle: result.handle!, offset: 0, length: fixture.results.rangeCapBytes });
   expect(capped).toMatchObject({ status: 'OK', offset: 0, totalBytes: fixture.results.expectedBytes, omittedBytes: fixture.results.expectedBytes - fixture.results.rangeCapBytes });
   if (capped.status !== 'OK') throw new Error('Maximum authorized range is not readable');
-  expect(capped.bytes).toHaveLength(fixture.results.rangeCapBytes);
-  expect(digest(capped.bytes)).toBe(digest(full.subarray(0, fixture.results.rangeCapBytes)));
-  expect(await x.vault.read({ owner, handle: result.handle!, offset: 0, length: fixture.results.rangeCapBytes + 1 })).toEqual({ status: 'INVALID_RANGE' });
+  expect(capped.bytes).toHaveLength(1_048_576);
+  expect(digest(capped.bytes)).toBe(digest(full.subarray(0, 1_048_576)));
+  expect(await x.vault.read({ owner, handle: result.handle!, offset: 0, length: 1_048_577 })).toEqual({ status: 'INVALID_RANGE' });
 });
 
 it('does not reveal stored output after grant revocation, deletion, expiry or a change of owner', async () => {

@@ -714,3 +714,20 @@ describe("M10 durable approval identity across crash and rejection races", () =>
     expect(spy).toHaveBeenCalledWith("t1");
   });
 });
+
+describe("durable external intake state validation", () => {
+  it("fails closed on malformed records and identity-inconsistent approval claims", async () => {
+    const f = fixture();
+    await f.intake.pollOnce();
+    const record = f.intake.records()[0]!;
+    const stored = f.store.get<Record<string, unknown>>("intakeRecord", record.intakeId)!;
+    f.store.internal("fixture.bad-record", null, () => f.store.put("intakeRecord", record.intakeId, null, { ...stored, disposition: "BOGUS" }));
+    expect(() => f.intake.records()).toThrowError(expect.objectContaining({ code: "INTAKE_STORE_INVALID" }));
+
+    const g = fixture();
+    await g.intake.pollOnce();
+    const proposed = g.intake.records()[0]!;
+    g.store.internal("fixture.bad-claim", null, () => g.store.put("intakeApprovalClaim", `approve:${proposed.intakeId}`, null, { intakeId: "different", modelId: "test/model", projectId: null, threadCommandId: randomUUID(), messageCommandId: randomUUID(), createdAt: new Date().toISOString() }));
+    await expect(g.intake.approve(command("intake.approve"), { intakeId: proposed.intakeId, modelId: "test/model" })).rejects.toMatchObject({ code: "INTAKE_STORE_INVALID" });
+  });
+});

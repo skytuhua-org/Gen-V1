@@ -500,3 +500,15 @@ it('does not record a successful assertion at an unapproved actual page origin',
  const result=await run(stateStore(),[{kind:'ASSERT_TEXT',selector:'h1',text:'Ready',checklistItemId:'item-1'},{kind:'ASSERT_TEXT',selector:'h1',text:'Ready',checklistItemId:'item-2'}],driver);
  expect(result.outcome).toBe('BLOCKED');expect(result.observations.some(value=>value.outcome==='PASS')).toBe(false);
 });
+
+it('malformed durable owner state cannot yield passing browser evidence',async()=>{
+ const store=stateStore();
+ store.internal('test.corrupt-owner','t1',()=>store.put('thread','t1','t1',{id:'t1',epoch:'corrupt',runId:'r1'}));
+ const result=await run(store,[
+  {kind:'NAVIGATE',url:'http://127.0.0.1:4100/'},
+  {kind:'ASSERT_TEXT',selector:'h1',text:'Welcome home',checklistItemId:'item-1'},
+ ],fakeDriver({texts:{'h1':'Welcome home'}}));
+ expect(result.outcome).toBe('BLOCKED');
+ expect(result.observations.some(obs=>obs.outcome==='PASS')).toBe(false);
+ expect(result.observations.some(obs=>obs.outcome==='BLOCKED')).toBe(true);
+});

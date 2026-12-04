@@ -82,7 +82,7 @@ export function Modal({ open, title, onClose, children, className = '', initialF
         const picker = target instanceof HTMLSelectElement || (target instanceof HTMLInputElement && ['date', 'datetime-local', 'month', 'time', 'week'].includes(target.type));
         if (picker && armedEscape.current !== target) { armedEscape.current = target; event.preventDefault(); }
       } else armedEscape.current = null;
-      if (event.key === 'Tab' && dialog.current) {
+      if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey && dialog.current) {
         const scope = dialog.current;
         const focusable = Array.from(scope.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, summary, [contenteditable="true"], [tabindex]')).filter(element => {
           if (element.tabIndex < 0 || element.matches(':disabled') || element.closest('[inert], [hidden], [aria-hidden="true"]') || !element.getClientRects().length) return false;
