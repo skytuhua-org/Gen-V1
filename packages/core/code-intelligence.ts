@@ -10,11 +10,13 @@ import {
   renamePlanIdSchema,
   renamePlanV1Schema,
   renameRecoveryResultSchema,
+  renameJournalSchema,
   type CodeDiagnostic,
   type CodePosition,
   type CodeRange,
   type DiagnosticObservationV1,
   type RangeEncoding,
+  type RenameJournal,
   type RenamePlanV1,
   type RenameRecoveryEntry,
   type RenameRecoveryResult,
@@ -34,6 +36,24 @@ function renameJournalDir(journalRoot: string, planId: string): string {
   if (!journalDir.startsWith(renameRoot + sep))
     throw new HarnessError("CAPABILITY_DENIED", "The rename journal path escapes its recovery root.");
   return journalDir;
+}
+
+function invalidRenameJournal(): never {
+  throw new HarnessError("RENAME_JOURNAL_INVALID", "The rename recovery journal is invalid.");
+}
+
+async function readRenameJournal(journalDir: string, planId: string): Promise<RenameJournal> {
+  let body: string;
+  try { body = await readFile(join(journalDir, "journal.json"), "utf8"); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new HarnessError("NOT_FOUND", "No rename journal exists for this plan.");
+    invalidRenameJournal();
+  }
+  let raw: unknown;
+  try { raw = JSON.parse(body); } catch { invalidRenameJournal(); }
+  const journal = renameJournalSchema.safeParse(raw);
+  if (!journal.success || journal.data.planId !== planId || journal.data.entries.some(record => !inside(journalDir, record.backup))) invalidRenameJournal();
+  return journal.data;
 }
 
 /** Write-temp-fsync-rename so a torn write never occupies the final path.
@@ -823,7 +843,7 @@ export class CodeIntelligence {
       // Durable journal + backups BEFORE the first change.
       const journalDir = renameJournalDir(input.journalRoot, plan.planId);
       await mkdir(journalDir, { recursive: true });
-      const journal: { planId: string; workspaceIdentity: string; entries: { path: string; preimage: string; postimage: string | null; backup: string; disposition: RenameRecoveryEntry["disposition"] }[]; resolved: boolean } = {
+      const journal: RenameJournal = {
         planId: plan.planId, workspaceIdentity: plan.workspaceIdentity, entries: [], resolved: false,
       };
       const flush = () => writeDurable(join(journalDir, "journal.json"), JSON.stringify(journal));
@@ -892,11 +912,7 @@ export class CodeIntelligence {
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(planIdText))
       throw new HarnessError("INVALID_INPUT", "A rename plan ID must be a UUID v4.");
     const journalDir = renameJournalDir(input.journalRoot, planIdText);
-    const journal = JSON.parse(await readFile(join(journalDir, "journal.json"), "utf8")
-      .catch(() => { throw new HarnessError("NOT_FOUND", "No rename journal exists for this plan."); })) as {
-      planId: string; resolved: boolean; workspaceIdentity?: string;
-      entries: { path: string; preimage: string; postimage: string | null; backup: string; disposition: RenameRecoveryEntry["disposition"] }[];
-    };
+    const journal = await readRenameJournal(journalDir, planIdText);
     // Recovery never writes outside the current project's granted roots.
     for (const record of journal.entries)
       if (!input.grantedRoots.some(root => inside(root, record.path)))
@@ -914,7 +930,7 @@ export class CodeIntelligence {
     return this.underLock(journal.workspaceIdentity ?? planIdText, async () => {
       // The journal may have been resolved while this call waited on the
       // lock; reconcile the durable record, not a stale snapshot.
-      const live = JSON.parse(await readFile(join(journalDir, "journal.json"), "utf8")) as typeof journal;
+      const live = await readRenameJournal(journalDir, planIdText);
       // The durable record read under the lock is what recovery acts on; its
       // targets must re-pass the granted-roots check the unlocked read ran.
       for (const record of live.entries)

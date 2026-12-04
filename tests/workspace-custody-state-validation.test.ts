@@ -95,8 +95,8 @@ it('fails closed when project, thread, script, or Git-family durable custody is 
 
 it('recovers unfinished terminals without stripping thread custody and rejects malformed terminal rows', async () => {
   const { store } = await storeFixture();
-  store.internal('fixture.terminal', 'thread-a', () => {
-    store.put('terminalSession', 'terminal-a', 'thread-a', {
+  store.internal('fixture.terminal-legacy-null-custody', null, () => {
+    store.put('terminalSession', 'terminal-a', null, {
       id: 'terminal-a', projectId: 'project-a', threadId: 'thread-a', exited: false, exitCode: null,
     });
   });
@@ -105,12 +105,18 @@ it('recovers unfinished terminals without stripping thread custody and rejects m
   const recovered = storedWorkspaceTerminalSession(store, 'terminal-a');
   expect(recovered).toMatchObject({ exited: true, exitCode: null, reason: 'Host restarted; the previous terminal is no longer attached.' });
   expect(scanWorkspaceTerminalSessions(store)).toEqual([expect.objectContaining({ id: 'terminal-a', threadId: 'thread-a' })]);
+  expect((store.db.prepare('SELECT thread_id AS threadId FROM entities WHERE kind=? AND id=?').get('terminalSession', 'terminal-a') as { threadId: string | null }).threadId).toBe('thread-a');
 
   store.internal('fixture.terminal-corrupt', 'thread-a', () => {
     store.put('terminalSession', 'terminal-a', 'thread-a', { id: 'terminal-a', projectId: 'project-a', threadId: 'thread-a', exited: false });
   });
   expect(() => new TerminalHost({ store } as unknown as ProjectTools)).toThrowError('Durable workspace custody state is invalid.');
   expect(store.get('terminalSession', 'terminal-a')).toMatchObject({ exited: false });
+
+  store.internal('fixture.terminal-miscustody', null, () => {
+    store.put('terminalSession', 'terminal-a', 'other-thread', { id: 'terminal-a', projectId: 'project-a', threadId: 'thread-a', exited: false, exitCode: null });
+  });
+  expect(() => scanWorkspaceTerminalSessions(store)).toThrowError('Durable workspace custody state is invalid.');
 });
 
 it('rejects malformed or miscustodied script intents instead of trusting positive evidence', async () => {

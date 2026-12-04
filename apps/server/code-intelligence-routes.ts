@@ -20,11 +20,11 @@ import type { CheckObservationV1 } from '../../packages/contracts/verification.t
 import { approvalSchema, type ApprovalV1, type ToolOwner } from '../../packages/contracts/tool-effects.ts';
 import type { Operation, ResourceGrant, Thread } from '../../packages/contracts/index.ts';
 import { actionCommitment } from '../../packages/core/tool-effects.ts';
-import { CODE_INTELLIGENCE_LIMITS, DEBUG_EFFECT_COMMANDS, diagnosticObservationV1Schema, renamePlanIdSchema, renamePlanV1Schema, renameRecoveryResultSchema, type CodeDiagnostic, type DiagnosticObservationV1 } from '../../packages/contracts/code-intelligence.ts';
+import { CODE_INTELLIGENCE_LIMITS, DEBUG_EFFECT_COMMANDS, diagnosticObservationV1Schema, renameJournalSchema, renamePlanIdSchema, renamePlanV1Schema, renameRecoveryResultSchema, type CodeDiagnostic, type DiagnosticObservationV1 } from '../../packages/contracts/code-intelligence.ts';
 import { readBoundFile } from '../../packages/core/file-access.ts';
 import { canonical, inside } from '../../packages/core/security.ts';
 import { realpath } from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { digest } from '../../packages/storage/store.ts';
 import { randomUUID } from 'node:crypto';
 
@@ -698,19 +698,19 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
           if (!input.planId) throw new HarnessError('INVALID_INPUT', 'Inspect requires a planId.');
           const planId = input.planId;
           const journalPath = renameJournalPath(journalRoot, planId);
+          let body: string;
+          try { body = readFileSync(journalPath, 'utf8'); }
+          catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new HarnessError('NOT_FOUND', 'No rename journal exists for this plan.');
+            throw new HarnessError('RENAME_JOURNAL_INVALID', 'The rename recovery journal is invalid.');
+          }
           let raw: unknown;
-          try { raw = JSON.parse(readFileSync(journalPath, 'utf8')); }
-          catch { throw new HarnessError('NOT_FOUND', 'No rename journal exists for this plan.'); }
-          const journal = z.object({
-            planId: renamePlanIdSchema,
-            resolved: z.boolean(),
-            entries: z.array(z.object({
-              path: z.string().min(1).max(4096),
-              preimage: Sha256Hex,
-              postimage: Sha256Hex.nullable(),
-              disposition: z.enum(['Applied', 'Restored', 'Unchanged', 'Conflict']),
-            })).max(256),
-          }).parse(raw);
+          try { raw = JSON.parse(body); }
+          catch { throw new HarnessError('RENAME_JOURNAL_INVALID', 'The rename recovery journal is invalid.'); }
+          const parsedJournal = renameJournalSchema.safeParse(raw), journalDir = dirname(journalPath);
+          if (!parsedJournal.success || parsedJournal.data.planId !== planId || parsedJournal.data.entries.some(record => !inside(journalDir, record.backup)))
+            throw new HarnessError('RENAME_JOURNAL_INVALID', 'The rename recovery journal is invalid.');
+          const journal = parsedJournal.data;
           const entries = [];
           const canonicalRoot = await canonical(bound.root);
           for (const record of journal.entries) {

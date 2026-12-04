@@ -89,15 +89,24 @@ describe('M03 trust authority after a failed durable decision', () => {
     expect(new ProjectTrustLedger(openStore(state.dataDir)).get('subject')).toEqual(state.ledger.get('subject'));
   });
 
-  it('ignores a malformed or key-inconsistent stored envelope as authority', async () => {
+  it('fails closed on a malformed or key-inconsistent stored envelope', async () => {
     const state = await fixture();
     await state.ledger.decide(state.decision);
     const row = state.store.get<Record<string, unknown>>('projectTrust', 'subject')!;
     state.store.internal('fixture.corrupt-envelope', null, () => state.store.put('projectTrust', 'subject', null,
       { ...row, record: { ...(row.record as Record<string, unknown>), trustId: 'different-trust' } }));
-    expect(new ProjectTrustLedger(state.store).get('subject')).toBeNull();
-    expect(await new ProjectTrustLedger(state.store).verify('subject', state.project)).toEqual({
-      status: 'INVALIDATED', reasons: ['unknown-trust-record'],
-    });
+    const reloaded = new ProjectTrustLedger(state.store);
+    expect(() => reloaded.get('subject')).toThrowError(expect.objectContaining({ code: 'PROJECT_TRUST_STORE_INVALID' }));
+    await expect(reloaded.verify('subject', state.project)).rejects.toMatchObject({ code: 'PROJECT_TRUST_STORE_INVALID' });
+    await expect(reloaded.decide(state.decision)).rejects.toMatchObject({ code: 'PROJECT_TRUST_STORE_INVALID' });
+  });
+
+  it('fails closed on syntactically invalid stored envelope JSON without blocking construction', async () => {
+    const state = await fixture();
+    await state.ledger.decide(state.decision);
+    state.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run('{invalid', 'projectTrust', 'subject');
+    const reloaded = new ProjectTrustLedger(state.store);
+    expect(() => reloaded.get('subject')).toThrowError(expect.objectContaining({ code: 'PROJECT_TRUST_STORE_INVALID' }));
+    expect(() => reloaded.list()).toThrowError(expect.objectContaining({ code: 'PROJECT_TRUST_STORE_INVALID' }));
   });
 });

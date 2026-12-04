@@ -236,6 +236,7 @@ test('tab crossfade and shared control press feedback resolve motion tokens and 
   });
   const press = async (point: { x: number; y: number; width: number; height: number }) => {
     await page.mouse.move(point.x + point.width / 2, point.y + point.height / 2); await page.mouse.down();
+    await page.waitForFunction(() => document.querySelector('.ui-action-trigger.motion-contract-probe')?.matches(':active'));
     await page.evaluate(() => new Promise<void>(resolve => {
       const probe = document.querySelector('.ui-action-trigger.motion-contract-probe')!;
       let last = '', still = 0, frames = 0;

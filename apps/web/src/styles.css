@@ -260,6 +260,7 @@ button:has(>svg.lucide-x):hover:not(:disabled),button:has(>svg.lucide-circle-x):
 .surface-layout>* { min-width:0; }
 .surface-split { display:grid; gap:20px; min-width:0; align-items:stretch; }
 .surface-split>* { min-width:0; }
+.surface-split>.surface-image { align-self:start; }
 .document-pair-container { container:document-pair / inline-size; min-width:0; width:100%; }
 .document-pair { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:inherit; align-items:start; }
 .document-pair>* { width:100%; }

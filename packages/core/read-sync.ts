@@ -98,7 +98,7 @@ function unapprovedSyncThreadScope(store: Store, threadId: string, approvedProje
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const projectId = (value as {projectId?: unknown}).projectId;
   if (projectId === null || projectId === undefined) return !approvedProjects.includes(PERSONAL_PROJECT_SCOPE);
-  return typeof projectId === 'string' && !approvedProjects.includes(projectId);
+  return typeof projectId === 'string' && projectId.length > 0 && !approvedProjects.includes(projectId);
 }
 function storedSyncThread(store: Store, threadId: string): z.infer<typeof syncThreadProjectionSchema> | null {
   const row = readSyncValue(store, 'thread', threadId);

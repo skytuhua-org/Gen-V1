@@ -125,6 +125,19 @@ it('pages stable message identities chronologically despite concurrent append an
   expect(first.messages[0].revision).toMatch(/^[a-f0-9]{64}$/);
 });
 
+it('keeps intact messages readable when another durable message row has malformed JSON', () => {
+  const f = fixture(); f.message('valid', 'Visible');
+  f.store.db.prepare("INSERT INTO entities(kind,id,thread_id,body) VALUES('message','corrupt-json','main','{malformed')").run();
+  const page = f.reads.history(f.scope());
+  expect(page.messages.map(m => m.id)).toEqual(['valid']);
+});
+
+it('fails closed with a controlled owner error when owner JSON is malformed', () => {
+  const f = fixture();
+  f.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='thread' AND id='main'").run();
+  expect(() => f.reads.context(f.target)).toThrowError(expect.objectContaining({code: 'CAPABILITY_DENIED'}));
+});
+
 it('withholds messages whose index, body owner or canonical ID disagree', () => {
   const f = fixture(); f.message('valid', 'Visible');
   f.message('wrong-index', 'PRIVATE_INDEX', 'main', {}, 'other');
