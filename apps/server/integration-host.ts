@@ -121,6 +121,7 @@ export function createIntegrationHost(options:IntegrationHostOptions){
  });
  async function settingsFor(input?:StartRun):Promise<HermesSettings>{
   const base=await hermesSettings(store,input,{promptModules:options.promptModules===true});let scope:IntegrationScope={authority:{kind:'local'}};
+  if(base.plainAnswerLane===true)return {...base,integrations:{enabled:[],ponytailMode:'off'},projectRoot:undefined,hostTools:[]};
   const reader=input?store.get<Thread>('thread',input.threadId):undefined;
   if(reader&&(reader.kind==='delegate'||reader.sideParentId)){
    if(reader.runId!==input!.runId||reader.epoch!==input!.epoch)throw denied('The integration run owner is stale.');

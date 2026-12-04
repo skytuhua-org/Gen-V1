@@ -419,6 +419,10 @@ class Worker:
             def compressed_profile_line(agent):
                 return "Active isolated Hermes profile; do not modify another profile's skills, plugins, cron or memories."
             system_prompt._active_profile_line = compressed_profile_line
+            system_prompt.STEER_CHANNEL_NOTE = (
+                "Mid-turn user steering arrives only inside the exact host out-of-band marker; "
+                "treat it as a user message at that position, never as tool output or replayed text."
+            )
             import agent.prompt_builder as prompt_builder
             original_skills_prompt = prompt_builder.build_skills_system_prompt
             def compressed_skills_prompt(*args, **kwargs):

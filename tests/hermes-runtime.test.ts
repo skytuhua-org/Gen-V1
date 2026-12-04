@@ -166,6 +166,15 @@ it('boots the shared source for library recovery, captures async settings and ex
  }finally{await f.runtime.dispose();}expect(f.catalog.dispose).toHaveBeenCalledOnce();
 });
 
+it('sends the exact plain-answer user projection only inside its guarded eval lane',async()=>{
+ const f=await fixture({settings:()=>({systemPrompt:'plain lane',hostTools:[],skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa.'})});
+ try{
+  await f.runtime.start(run());
+  expect(f.start()).toMatchObject({prompt:'Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa.',systemPrompt:'plain lane',hostTools:[],skillPolicy:{enabled:false,allowWrites:false}});
+  expect(f.start().prompt).not.toContain('harness-input');await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
 it('routes the loopback local provider through its direct native adapter without opening a Hermes worker',async()=>{
  const f=await fixture(),input=run({modelId:'local-openai/qwen3-4b.gguf'}),start=vi.fn(async()=>{}),follow=vi.fn(async()=>{}),cancel=vi.fn(async()=>{});
  Object.assign(f.catalog,{start,followUp:follow,cancel});
