@@ -155,7 +155,10 @@ const terminalSessionSchema = z.looseObject({
 export type WorkspaceTerminalSessionState = { id: string; projectId: string; threadId?: string; exited: boolean; exitCode: number | null; name?: string | null; nameRevision?: number };
 export function checkedWorkspaceTerminalSession(value: unknown, id: string, custodyThreadId: string | null): WorkspaceTerminalSessionState {
   const session = checkedWorkspaceCustodyState(terminalSessionSchema, value) as WorkspaceTerminalSessionState;
-  if (session.id !== id || custodyThreadId !== (session.threadId ?? null)) invalidWorkspaceCustodyState();
+  // Null SQL custody is retained as legacy terminal storage because older
+  // restart recovery rewrote thread terminals under null ownership. A
+  // mismatched non-null owner remains corruption and must fail closed.
+  if (session.id !== id || (custodyThreadId !== null && custodyThreadId !== (session.threadId ?? null))) invalidWorkspaceCustodyState();
   return session;
 }
 export function storedWorkspaceTerminalSession(store: Store, terminalId: string): WorkspaceTerminalSessionState | null {
@@ -164,5 +167,8 @@ export function storedWorkspaceTerminalSession(store: Store, terminalId: string)
   return checkedWorkspaceTerminalSession(found.value, terminalId, found.threadId);
 }
 export function scanWorkspaceTerminalSessions(store: Store): { id: string; threadId: string | null; session: WorkspaceTerminalSessionState }[] {
-  return storedWorkspaceCustodyRows(store, 'terminalSession').map(found => ({ id: found.id, threadId: found.threadId, session: checkedWorkspaceTerminalSession(found.value, found.id, found.threadId) }));
+  return storedWorkspaceCustodyRows(store, 'terminalSession').map(found => {
+    const session = checkedWorkspaceTerminalSession(found.value, found.id, found.threadId);
+    return { id: found.id, threadId: found.threadId ?? session.threadId ?? null, session };
+  });
 }
