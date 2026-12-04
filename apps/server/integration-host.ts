@@ -128,7 +128,7 @@ export function createIntegrationHost(options:IntegrationHostOptions){
   }
   if(input){const owner=binding({authority:{kind:'local'},threadId:input.threadId,modelId:input.modelId,accountId:input.accountId??null},input);scope=owner.scope;}
   const policy=await manager.workerConfig(scope),{projectRoot,...integrations}=policy;
-  return {...base,integrations,projectRoot,hostTools:[...(base.hostTools??[]),...integrationTools,...(secretReferences.enabled?[prepareTool]:[])]};
+  return {...base,integrations:{...integrations,...(options.promptModules===true?{promptCompression:true}:{})},projectRoot,hostTools:[...(base.hostTools??[]),...integrationTools,...(secretReferences.enabled?[prepareTool]:[])]};
  }
  async function additionalTool(call:ToolCall,ctx:RunContext,host?:HostToolContext){
   const owner=binding({authority:{kind:'local'},threadId:ctx.threadId},ctx),args=call.args;

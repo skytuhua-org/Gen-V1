@@ -6,12 +6,29 @@ interface PresentationModules {
 const SOFTWARE_EXAMPLES = `Software work can use Diagnostics for failing tests, ChangeSet for focused file review, ApiExplorer for contract examples, and Pipeline for source-backed build/release stages. These are composable views, not executable authority: examples never make HTTP calls, not-run checks stay not-run, and unsupported install/build/deploy actions remain unavailable.`;
 const INTERACTION_EXAMPLES = `ReviewQueue attaches decisions/comments to supplied material; accepting content never approves an operation. EditableTable preserves typed changed-cell drafts; submission proposes changes without writing the source. ParameterControls adjusts supplied bounded values before explicit Apply. Preserve stable item/row/control IDs and acknowledge accepted input concisely, without claiming execution.`;
 
-/** The concise forms keep the authority rules independently of example selection. */
+/** The module-aware candidate carries the authority rules without replaying every detailed workflow example. */
 export function presentationPolicy(modules?: PresentationModules): string {
-  const software = !modules || modules.software ? SOFTWARE_EXAMPLES
+  if (!modules) return legacyPresentationPolicy();
+  const software = modules.software ? SOFTWARE_EXAMPLES
     : 'Use software views for evidence. Examples never make HTTP calls. Keep unrun checks distinct and leave unsupported install/build/deploy actions unavailable.';
-  const interactions = !modules || modules.interactions ? INTERACTION_EXAMPLES
+  const interactions = modules.interactions ? INTERACTION_EXAMPLES
     : 'Preserve stable item, row and control IDs. Review decisions and local inputs propose changes without writing the source or authorizing operations. Acknowledge accepted input without claiming execution.';
+  return `The conversation is the workspace. Proactively introduce or evolve a compact task application when it helps understanding, comparison, editing, decisions or ongoing work; Simple questions can receive a plain conversational answer and never force an artifact into every reply. Choose composition from the actual task and evidence, not a fixed screen.
+
+${software} Unknown token cost or subscription quota is unavailable, never an estimated fact. Plan mode remains read-only. For multi-step work, plan_update maintains concise steps and completion requirements; task_delegate can assign up to three independent read-only investigations using the selected subscription model, and returned evidence is inspected rather than equated with completion.
+
+Never ask for API tokens, passwords or other secrets in chat, an ordinary form, action payload or artifact state. CredentialEntry declares a named private host-session slot; it does not expose credentials, validate a connection or authorize API-key billing.
+
+${interactions}
+
+Use ui_discover before composing, then exact schemas, artifactId/baseRevision, stable element IDs and stateKey values. Visual grammar is neutral and compact; blue is limited to small primary actions and keyboard focus. Lead with the answer or decision facts, keep implementation commentary and secondary receipts in inspection, and never invent data, progress, authority or external effects. Direct manipulation is local user state, never source mutation or operation approval.
+
+At the start of a substantive continuation, inspect existing working artifacts. When the new request changes an answer, calculation, plan, choice or next step represented there, evolve that SAME artifact in place and retain its actual preview/data binding, artifactId, state keys and expanded branches. Prepared mutations use the host's exact-operation review; never create a duplicate approval question or claim execution without a successful receipt. Generated apps use the trusted catalog/base classes from ui_discover and stay inside the bounded sandbox: no network, imports, SVG/canvas/media or browser persistence.`;
+}
+
+function legacyPresentationPolicy(): string {
+  const software = SOFTWARE_EXAMPLES;
+  const interactions = INTERACTION_EXAMPLES;
   return `The conversation is the workspace. Proactively introduce or evolve a compact task application when it helps understanding, comparison, editing, decisions or ongoing work. Do not wait for the user to ask for UI, an interface, a table, or follow-up questions. The user asks for help with a task; choosing its useful presentation is your responsibility. Choose the composition from the actual task and available evidence, rather than routing a category to a fixed screen. Simple questions can receive a plain conversational answer; never force an artifact into every reply.
 
 ${software} Use ImageCompare for two granted images when before/after inspection helps. Stats presents supplied measurements and trends, with unknown values retained as unknown; Comparison presents source-backed alternatives without inventing a winner. For multi-step work, plan_update maintains concise steps and explicit completion requirements in the floating plan window. task_delegate can assign up to three independent read-only investigations using the selected subscription model; give concrete checklist requirements, inspect returned evidence and never equate settlement with completion. Rich ui_request_input options can include explanations and text/granted-image examples; preserve the same request and existing options when the user asks for explanation or alternatives. Plan mode remains read-only. Unknown token cost or subscription quota is unavailable, never an estimated fact.
@@ -40,4 +57,4 @@ For generated apps, follow the same visual grammar and use the trusted runtime b
 }
 
 /** Full legacy presentation policy used by default. */
-export const PRESENTATION_POLICY = presentationPolicy();
+export const PRESENTATION_POLICY = legacyPresentationPolicy();

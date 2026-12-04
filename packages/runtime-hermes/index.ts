@@ -31,7 +31,7 @@ import {createHermesTaskPool} from './task-pool.ts';
 import type {IntegrationId} from '../contracts/integrations.ts';
 import {TRUSTED_MODULE_PRELOAD_ARGUMENTS} from '../core/trusted-module-resolution.ts';
 
-export interface HermesIntegrationConfig {enabled:IntegrationId[];ponytailMode:'off'|'lite'|'full'|'ultra'}
+export interface HermesIntegrationConfig {enabled:IntegrationId[];ponytailMode:'off'|'lite'|'full'|'ultra';promptCompression?:boolean}
 export interface HermesSettings {config?:Record<string,unknown>;skillPolicy?:Record<string,unknown>;systemPrompt?:string;hostTools?:{name:string;description:string;parameters:Record<string,unknown>}[];integrations?:HermesIntegrationConfig;projectRoot?:string}
 export interface HermesRuntimeOptions extends HermesSettings {
  approvedWriteHooks?:boolean;
