@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Circle,
   ExternalLink,
+  FileDown,
   FolderPlus,
   GitBranch,
   GitPullRequest,
@@ -32,6 +33,7 @@ import { ariaKeyShortcuts, shortcutKeys } from './keyboard-bindings';
 import { MotionRegion } from './task-motion';
 import { UpdateControl } from './UpdateControl';
 import { useWorkspace } from './workspace-context';
+import { useDesktop } from './desktop-context';
 import './sidebar-context.css';
 import {ThreadHoverCard} from './thread-hover/ThreadHoverCard';
 import {createThreadHoverCache} from './thread-hover/data';
@@ -42,6 +44,7 @@ import { projectColor, threadDragPayload } from './project-colors';
 import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
 import { toast } from '../../../packages/ui-shell/Toast';
 import { useThreadMove } from './sidebar-thread-move';
+import { downloadThreadMarkdown } from './thread-export-api';
 import { REORDER_PAUSED, sectionOf, useThreadReorder, type SidebarSection } from './sidebar-reorder';
 import './sidebar-thread-move.css';
 
@@ -192,6 +195,8 @@ export function ShellSidebar({
   ensureManualOrder?: () => Promise<boolean>;
 }) {
   const workspace = useWorkspace();
+  const desktop = useDesktop();
+  const canExportThreads = desktop?.context.surface.kind !== 'navigation';
   const [hoverCache]=useState(createThreadHoverCache<ThreadHoverPRTarget>);
   const [menuId, setMenuId] = useState<string | null>(null);
   const menuFocusInside = useRef(false);
@@ -346,6 +351,20 @@ export function ShellSidebar({
     win?.requestAnimationFrame(() => { if (!focus()) win.requestAnimationFrame(focus); });
   };
 
+  const matchingRef = useRef(matching); matchingRef.current = matching;
+  const exportBusy = useRef(false);
+  const exportThread = (item: Thread) => {
+    if (exportBusy.current) return;
+    exportBusy.current = true;
+    const current = () => matchingRef.current.some(row => row.id === item.id);
+    void downloadThreadMarkdown({id: item.id, title: item.title}, current).then(result => {
+      if (!current()) return;
+      if (result.status === 'cancelled') toast('Export cancelled.');
+      else toast(result.status === 'saved' ? `Exported "${item.title}" to ${result.filename}` : `Downloaded "${item.title}" as Markdown`);
+    }).catch(cause => { if (current()) toast(cause instanceof Error ? cause.message : 'The thread could not be exported.', {tone: 'error'}); })
+      .finally(() => { exportBusy.current = false; });
+  };
+
   const renderMenu = (item: Thread) => {
     const reorderRows = { pinned, working, flat: orderedRemaining, settled }[sectionOf(item, preferences.showWorkingSection)];
     const reorderIndex = reorderRows.findIndex(row => row.id === item.id);
@@ -367,6 +386,7 @@ export function ShellSidebar({
             onSelect: () => presentation(item, {pinned: !item.presentation?.pinned})},
           {id: 'unread', label: item.presentation?.unread ? 'Mark as read' : 'Mark as unread', icon: <Circle size={13} />,
             onSelect: () => presentation(item, {unread: !item.presentation?.unread})},
+          ...(canExportThreads ? [{id: 'export', label: 'Export as Markdown…', icon: <FileDown size={13} />, onSelect: () => exportThread(item)}] : []),
           {id: 'settle', label: item.presentation?.settled ? 'Return to inbox' : 'Settle thread', icon: <Check size={13} />,
             onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread presentation could not save.', {tone: 'error'}); } }},
           {id: 'archive', label: 'Archive thread', icon: <Archive size={13} />, disabled: Boolean(item.runId),

@@ -31,7 +31,7 @@ test('options open a shared menu without selecting or detaching its thread', asy
   await expect(menu(page)).toBeVisible();
   await expect(options(page)).toHaveAttribute('aria-haspopup', 'menu');
   const items=menu(page).getByRole('menuitem');
-  const names=['Place in workspace','Detach thread','Rename thread','Move up','Move down','Pin thread','Mark as unread','Settle thread','Archive thread'];
+  const names=['Place in workspace','Detach thread','Rename thread','Move up','Move down','Pin thread','Mark as unread','Export as Markdown…','Settle thread','Archive thread'];
   await expect(items).toHaveCount(names.length);
   for(const [index,name] of names.entries())await expect(items.nth(index)).toHaveAccessibleName(name);
   for(const name of names){
