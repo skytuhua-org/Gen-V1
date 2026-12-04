@@ -16,3 +16,4 @@
 ::highlight(conversation-find-all) {background-color:var(--pending);color:var(--canvas);}
 ::highlight(conversation-find-current) {background-color:var(--accent);color:var(--canvas);text-decoration:underline;}
 .conversation-find-trigger:disabled{cursor:default}
+.conversation-frame[data-prompt-nav] .conversation-find {max-width:min(380px,calc(100vw - 32px),calc(100% - 44px));}

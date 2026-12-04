@@ -35,6 +35,8 @@ export const KEYBOARD_BINDINGS: readonly KeyboardBinding[] = [
   {id: 'find-next-match', label: 'Next match', scope: 'Conversation', chords: ['Enter'], handlers: [module('ConversationFind.tsx')]},
   {id: 'find-previous-match', label: 'Previous match', scope: 'Conversation', chords: ['Shift+Enter'], handlers: [module('ConversationFind.tsx')]},
   {id: 'close-find', label: 'Close find', scope: 'Conversation', chords: ['Escape'], handlers: [module('ConversationFind.tsx')]},
+  {id: 'previous-prompt', label: 'Previous prompt', scope: 'Conversation', chords: ['Alt+ArrowUp'], hint: 'Focused conversation; not while editing. Loaded prompts only.', handlers: [module('usePromptNavigation.ts')]},
+  {id: 'next-prompt', label: 'Next prompt', scope: 'Conversation', chords: ['Alt+ArrowDown'], hint: 'Focused conversation; not while editing. Loaded prompts only.', handlers: [module('usePromptNavigation.ts')]},
   {id: 'prompt-history-previous', label: 'Previous prompt from history', scope: 'Conversation', chords: ['ArrowUp'], handlers: [module('usePromptHistory.ts')]},
   {id: 'prompt-history-next', label: 'Next prompt from history', scope: 'Conversation', chords: ['ArrowDown'], handlers: [module('usePromptHistory.ts')]},
   {id: 'prompt-history-search', label: 'Search prompt history', scope: 'Conversation', chords: ['Ctrl+R'], handlers: [module('usePromptHistory.ts')]},
