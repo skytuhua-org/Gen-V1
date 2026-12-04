@@ -12,7 +12,7 @@ function uiRow(store:Store,kind:string,id:string):{threadId:string|null;value:un
  return row===undefined?null:{threadId:row.threadId,value:uiJson(row.body)};
 }
 function checkedUiState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidUiState();return parsed.data;}
-const uiDataSchema=z.looseObject({id:z.string().min(1),threadId:z.string().min(1),revision:z.number().int().positive(),value:z.unknown(),provenance:z.string(),createdAt:z.string()});
+const uiDataSchema=z.looseObject({id:z.string().min(1),threadId:z.string().min(1),revision:z.number().int().positive(),value:z.unknown(),provenance:z.string().optional(),createdAt:z.string()});
 function storedUiData(store:Store,id:string,revision?:number):DataRecord|null{
  const key=revision===undefined?id:`${id}@${revision}`,row=uiRow(store,revision===undefined?'data':'dataVersion',key);if(!row)return null;
  const data=checkedUiState(uiDataSchema,row.value) as DataRecord;
