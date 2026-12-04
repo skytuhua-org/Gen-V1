@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "bundleId": "M04-M06",
   "kind": "evidence-supplement",
-  "generatedAt": "2026-12-04T04:15:38Z",
+  "generatedAt": "2026-12-04T04:18:07Z",
   "base": {
     "repository": "skytuhua-org/Gen-V1",
     "purpose": "Exact merged evidence supplement for issue #1028 Q02/Q03/Q04/Q09/Q23, installed-memory reconciliation, and runner reconciliation. Historical M04/M05/M06 evidence bundles remain immutable and are not rewritten.",

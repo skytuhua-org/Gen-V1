@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "bundleId": "M04-M06",
   "kind": "qualification-inventory",
-  "generatedAt": "2026-12-04T04:15:38Z",
+  "generatedAt": "2026-12-04T04:18:07Z",
   "scope": "Q01-Q23 exact evidence inventory and owner reconciliation for issue #1028. This artifact reconciles existing immutable evidence; it does not activate production flags, contact external providers, or convert held platform/provider lanes into passes.",
   "runnerReconciliation": {
     "status": "PASS_WITH_EXPLICIT_HOLDS",
@@ -676,11 +676,11 @@
     "M05": "#1026 and #2051 closed after merged #2948. Independent enabled installed-memory evidence is recorded in M05-verification.json and reconciled in this supplement; seven-day elapsed retention remains explicitly NOT_RUN under user waiver and the measured local live study outcome is negative rather than beneficial.",
     "M06": "#3344 merged at 8960803dd49975cf351cb8bb8a6adda579591bc0; focused supplements #3372/#3373 merged at 17585d1940908289760d71ef7b3af8aa20df2c48/57a001cbf4d7743cf8bba6b575e3d4c31f6b718b, and #2054/#1030 are closed with explicit platform and activation boundaries.",
     "activation": "All M04/M05/M06 risky host flags remain default false; no production release approval is claimed.",
-    "M04": "Q03/Q04/Q23 exact merged evidence is supplied by #3376/#3377; Q09 exact preview-byte evidence is supplied by #3383; #3382 repairs the verification-host settlement runner wait and browser merge-gate timeout. Remaining native/installed and provider/tokenizer gaps are explicit #3385/#3386 holds."
+    "M04": "Q02 positive native opaque-context observation evidence is supplied by #3427; Q03/Q04/Q23 exact merged evidence is supplied by #3376/#3377; Q09 exact preview-byte evidence is supplied by #3383; #3382 repairs the verification-host settlement runner wait and browser merge-gate timeout. Remaining installed-desktop native and provider/tokenizer gaps are explicit #3385/#3386 holds."
   },
   "outcome": "PARTIAL_WITH_EXPLICIT_HOLDS",
   "evidenceArtifactDigests": {
-    "docs/implementation/v3/M04-M06-evidence-supplement-20261203.json": "80176f613d84de47a9d15377d0aca71d0fcfa21785d38ba4531575dd1752337c",
+    "docs/implementation/v3/M04-M06-evidence-supplement-20261203.json": "6df9fa67fc48085f4dd88b4519e75761a2e47c2573d56503173e7e33b84f008c",
     "docs/implementation/v3/M04-native-context-observation-20261203.json": "9ee8695651a315f61e85ec6fc7bdf5c1ecdde28b27f9f0fda7e3f3a721fa984a",
     "docs/implementation/v3/M04-verification.json": "87159ed6468e9871b3343c953ab94a56b6b6116f438a7054c59234b2d14ea5ec",
     "docs/implementation/v3/M05-verification.json": "28c499a049e3390db0d95b85ae5f69a3e77575fbdefb1fd8d69e6fd6e4b82eae",
