@@ -1,12 +1,12 @@
 import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
-import {ChevronLeft,ChevronRight,Pin,Plus,X} from 'lucide-react';
+import {ChevronLeft,ChevronRight,MessagesSquare,PanelRight,Pin,Plus,X} from 'lucide-react';
 import {Select} from '../../../packages/ui-shell/Select';
 import {ActionMenu} from '../../../packages/ui-shell/ActionMenu';
 import type {ArtifactRecord, Snapshot} from '../../../packages/contracts';
 import type {UiPreferences} from '../../../packages/contracts/preferences';
 import {useWorkspace,type WorkspaceTab} from './workspace-context';
 import type {ShellLayout} from './shell-layout';
-import {WorkspaceLauncher,deviceUnavailableReason} from './WorkspacePanelBodies';
+import {WorkspaceLauncher,deviceUnavailableReason,type WorkspaceWindowAction} from './WorkspacePanelBodies';
 import type {TerminalExcerptComposer} from './TerminalBody';
 import {WorkspaceSurfaceBody, type ReviewRequest} from './WorkspaceSurfaceBody';
 import {ApiError, command} from './api';
@@ -91,7 +91,7 @@ function ArchivedArtifacts({ snapshot, threadId, refresh }: { snapshot: Snapshot
   </>;
 }
 
-export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWidth, resizeBounds, close, preferredResourceId, standalone=false,refresh=async()=>{},excerptComposer,leaving=false,onLeave,reviewRequest,onReviewHandled,onConnect,regionRef }: { regionRef?:RefObject<HTMLElement | null>; reviewRequest?:ReviewRequest; onReviewHandled?:(id:number)=>void; onConnect?:()=>void; excerptComposer?:TerminalExcerptComposer; leaving?:boolean; onLeave?:()=>void; refresh?:()=>Promise<void>; standalone?:boolean; preferredResourceId?:string; snapshot: Snapshot; threadId?: string; preferences: UiPreferences; layout: ShellLayout; setWidth: (width: number) => void; resizeBounds?: ReturnType<typeof workspacePanelBounds>; close?: () => void }) {
+export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWidth, resizeBounds, close, preferredResourceId, standalone=false,refresh=async()=>{},excerptComposer,leaving=false,onLeave,reviewRequest,onReviewHandled,onConnect,regionRef,onOpenBrowser,onOpenSideChat }: { regionRef?:RefObject<HTMLElement | null>; reviewRequest?:ReviewRequest; onReviewHandled?:(id:number)=>void; onConnect?:()=>void; onOpenBrowser?:()=>void; onOpenSideChat?:()=>void; excerptComposer?:TerminalExcerptComposer; leaving?:boolean; onLeave?:()=>void; refresh?:()=>Promise<void>; standalone?:boolean; preferredResourceId?:string; snapshot: Snapshot; threadId?: string; preferences: UiPreferences; layout: ShellLayout; setWidth: (width: number) => void; resizeBounds?: ReturnType<typeof workspacePanelBounds>; close?: () => void }) {
   const workspace = useWorkspace();
   const content = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -227,7 +227,10 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
   const [addOpen,setAddOpen]=useState(false);
   const addable: WorkspaceTab[] = (Object.keys(tabLabels) as WorkspaceTab[]).filter(tab => tab !== 'artifact');
   const closedAddable = addable.filter(tab => tab === 'usage' && !standalone ? true : !openTabs.includes(tab));
-  const allSurfacesOpen = addable.every(tab => tab === 'usage' && !standalone ? true : openTabs.includes(tab));
+  const windowActions:WorkspaceWindowAction[]=[];
+  if(onOpenBrowser)windowActions.push({id:'browser',label:'Browser',description:'Docked browser window',icon:<PanelRight size={18}/>,open:onOpenBrowser});
+  if(onOpenSideChat)windowActions.push({id:'side-chat',label:'Side chat',description:'A conversation beside the main task',icon:<MessagesSquare size={18}/>,open:onOpenSideChat});
+  const allSurfacesOpen = windowActions.length===0&&addable.every(tab => tab === 'usage' && !standalone ? true : openTabs.includes(tab));
   const addItems = [
     {id:'open-views-heading',label:'Open views',disabled:true,onSelect:()=>{}},
     ...openTabs.map(tab=>({
@@ -239,6 +242,7 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
     })),
     {id:'add-surfaces-heading',label:'Add surfaces',disabled:true,onSelect:()=>{}},
     ...(allSurfacesOpen?[{id:'add-empty',label:'All surfaces open',disabled:true,onSelect:()=>{}}]:[]),
+    ...windowActions.map(({id,label,description,open})=>({id:'add-'+id,label,title:description,onSelect:open})),
     ...closedAddable.map(tab => {
       const usageDialog = tab === 'usage' && !standalone;
       const checked = tab === 'usage' ? undefined : false;
@@ -277,7 +281,7 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
     ]} menuClassName="workspace-tab-menu" menuWidth={220}/>;})()}
     {handoffError&&<p role="status" className="error-text">{handoffError}</p>}
     <div ref={content} className="workspace-panel-content" role="tabpanel" id={`workspace-view-${workspace.activeTab}`} aria-labelledby={`workspace-tab-${workspace.activeTab}`}>
-      {workspace.activeTab === 'artifact' && <><div className="panel-toolbar"><span className="panel-artifact-picker" title={artifacts.length === 0 ? 'No artifacts yet' : undefined}><Select aria-label="Workspace artifact" disabled={artifacts.length === 0} value={activeArtifact?.id ?? ''} onValueChange={workspace.requestOpenArtifact} options={[{value:'',label:'Choose an artifact'},...artifacts.map(artifact=>({value:artifact.id,label:artifact.title}))]}/></span>{artifacts.length === 0 && <small className="panel-artifact-empty">Artifacts the agent creates appear here.</small>}</div><ArchivedArtifacts snapshot={snapshot} threadId={threadId} refresh={refresh} />{!activeArtifact && <WorkspaceLauncher />}</>}
+      {workspace.activeTab === 'artifact' && <><div className="panel-toolbar"><span className="panel-artifact-picker" title={artifacts.length === 0 ? 'No artifacts yet' : undefined}><Select aria-label="Workspace artifact" disabled={artifacts.length === 0} value={activeArtifact?.id ?? ''} onValueChange={workspace.requestOpenArtifact} options={[{value:'',label:'Choose an artifact'},...artifacts.map(artifact=>({value:artifact.id,label:artifact.title}))]}/></span>{artifacts.length === 0 && <small className="panel-artifact-empty">Artifacts the agent creates appear here.</small>}</div><ArchivedArtifacts snapshot={snapshot} threadId={threadId} refresh={refresh} />{!activeArtifact && <WorkspaceLauncher windowActions={windowActions}/>}</>}
       {workspace.activeTab !== 'artifact' && <WorkspaceSurfaceBody reviewRequest={reviewRequest} onReviewHandled={onReviewHandled} excerptComposer={excerptComposer} kind={workspace.activeTab} binding={{authority:{kind:'local'},...(threadId?{threadId}:{}),...(preferredResourceId?{resourceId:preferredResourceId}:{})}} snapshot={snapshot} refresh={refresh} preferences={preferences} onConnect={onConnect}/>}
     </div>
   </aside>;
