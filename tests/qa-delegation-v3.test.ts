@@ -134,3 +134,37 @@ it('isolates identical findings recorded by different owners',()=>{
  expect(ledger.all('t1')[0].observation).toBe('x'); // t2 must not overwrite t1's row
  expect(ledger.all('t2')[0].observation).toBe('different observation');
 });
+
+it('fails closed on malformed or custody-inconsistent durable repair state',()=>{
+ const store=stateStore(),key=`repair-${owner.threadId}-recipe-1`;
+ new BoundedRepairLoop(store,owner,'recipe-1',['req-a']);
+ const valid=store.get('repair',key)!;
+ store.internal('fixture.corrupt.repair',owner.threadId,()=>store.put('repair',key,owner.threadId,{...valid,attempts:'corrupt'}));
+ expect(code(()=>new BoundedRepairLoop(store,owner,'recipe-1',['req-a']))).toBe('VERIFICATION_STORE_INVALID');
+ store.internal('fixture.corrupt.repair.custody','other-owner',()=>store.put('repair',key,'other-owner',valid));
+ expect(code(()=>new BoundedRepairLoop(store,owner,'recipe-1',['req-a']))).toBe('VERIFICATION_STORE_INVALID');
+});
+
+it('fails closed on malformed durable observations before using repair evidence',()=>{
+ const store=stateStore(),loop=new BoundedRepairLoop(store,owner,'recipe-1',['req-a']);
+ store.internal('fixture.corrupt.observation',owner.threadId,()=>store.put('checkObservation','c1',owner.threadId,{version:1,checkId:'c1'}));
+ expect(code(()=>loop.recordAttempt({requirementIds:['req-a'],failures:[{checkId:'c1',outcome:'FAIL'}],outcome:'FAIL'}))).toBe('VERIFICATION_STORE_INVALID');
+});
+
+it('fails closed on malformed or custody-inconsistent durable security findings',()=>{
+ const store=stateStore(),ledger=new SecurityFindingLedger(store);
+ const base={version:1 as const,findingId:'f-invalid',source:{path:'src/app.ts',blobSha:'a'.repeat(40),line:12},authorizedScope:'workspace t1',observation:'x',impact:'y',status:'OPEN' as const,reproduction:null,createdAt:new Date().toISOString()};
+ ledger.record(base,'t1');
+ const id=`finding-${digest({owner:'t1',source:base.source,findingId:base.findingId}).slice(0,24)}`,valid=store.get('securityFinding',id)!;
+ store.internal('fixture.corrupt.finding','t1',()=>store.put('securityFinding',id,'t1',{...valid,status:'corrupt'}));
+ expect(code(()=>ledger.all('t1'))).toBe('VERIFICATION_STORE_INVALID');
+ store.internal('fixture.corrupt.finding.custody','t2',()=>store.put('securityFinding',id,'t2',valid));
+ expect(code(()=>ledger.record(base,'t1'))).toBe('VERIFICATION_STORE_INVALID');
+});
+
+it('fails closed when a persisted repair row disappears before a later decision',()=>{
+ const store=stateStore(),key=`repair-${owner.threadId}-recipe-1`;
+ const loop=new BoundedRepairLoop(store,owner,'recipe-1',['req-a']);
+ store.internal('fixture.remove.repair',owner.threadId,()=>store.remove('repair',key));
+ expect(code(()=>loop.nextDecision())).toBe('VERIFICATION_STORE_INVALID');
+});

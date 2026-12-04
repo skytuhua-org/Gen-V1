@@ -134,9 +134,10 @@ export class VerificationArtifactStore {
   private root(create: boolean): VerificationArtifactRoot {
     const storage = directory(this.store.dataDir);
     if (!sameIdentity(storage, this.initialStorage)) throw denied('Verification storage root was replaced.');
-    const retained = this.store.get(rootKind, rootId);
+    const retained = this.store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(rootKind, rootId) as {threadId: string | null; body: string} | undefined;
     if (retained) {
-      const expected = verificationArtifactRootSchema.parse(retained);
+      if (retained.threadId !== null) throw denied('Verification artifact storage custody changed.');
+      const expected = verificationArtifactRootSchema.parse(JSON.parse(retained.body));
       if (!sameIdentity(expected.storage, storage) || !sameIdentity(expected.artifacts, directory(this.parent)) || !sameIdentity(expected.namespace, directory(this.namespace, true)))
         throw denied('Verification artifact storage identity changed.');
       return expected;
@@ -159,8 +160,10 @@ export class VerificationArtifactStore {
 
   private metadata(ref: string): VerificationArtifactRecord {
     verificationArtifactRefSchema.parse(ref);
-    const record = verificationArtifactRecordSchema.parse(this.store.get(artifactKind, ref));
-    if (record.ref !== ref) throw denied('Verification artifact reference changed.');
+    const row = this.store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(artifactKind, ref) as {threadId: string | null; body: string} | undefined;
+    if (!row) throw denied('Verification artifact metadata is unavailable.');
+    const record = verificationArtifactRecordSchema.parse(JSON.parse(row.body));
+    if (record.ref !== ref || row.threadId !== record.owner.threadId) throw denied('Verification artifact reference or custody changed.');
     return record;
   }
 
