@@ -195,6 +195,27 @@ jobs:
           $sha512 = [Convert]::ToBase64String([System.Security.Cryptography.SHA512]::HashData([System.IO.File]::ReadAllBytes($installer)))
           if ($feedHashes -notcontains $sha512) { throw 'Feed checksum does not match the installer' }
 
+      - name: Verify the unsigned preview clean install
+        id: preview-clean
+        if: ${{ steps.release.outputs.signing == 'unsigned-preview' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = Join-Path $PWD ('.harness-release-package/desktop-release-' + $env:RELEASE_VERSION)
+          $installer = Join-Path $release ('Gen-V1-Setup-' + $env:RELEASE_VERSION + '-win-x64.exe')
+          $unpacked = Join-Path $release 'win-unpacked'
+          pnpm exec tsx scripts/verify-installed-desktop.ts $installer $unpacked --project-memory-retention
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Preserve unsigned preview clean-install evidence
+        if: ${{ !cancelled() && (steps.preview-clean.outcome == 'success' || steps.preview-clean.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-preview-clean
+          path: .harness-e-*/verification.json
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
+
       - name: Stage release assets and identity metadata
         run: |
           $ErrorActionPreference = 'Stop'

@@ -130,6 +130,15 @@ describe('draft desktop release workflow',()=>{
   expect(verify).toContain('Feed checksum does not match the installer');
   expect(verify).toContain('vars.HARNESS_WINDOWS_PUBLISHER_NAME');
  });
+ it('qualifies the exact unsigned installer before transferring the release assets',()=>{
+  const clean=workflow.indexOf('- name: Verify the unsigned preview clean install');
+  const preserve=workflow.indexOf('- name: Preserve unsigned preview clean-install evidence');
+  expect(clean).toBeGreaterThan(workflow.indexOf('- name: Verify Authenticode signatures'));
+  expect(preserve).toBeGreaterThan(clean);
+  expect(preserve).toBeLessThan(workflow.indexOf('- name: Stage release assets'));
+  expect(workflow.slice(clean,preserve)).toContain('scripts/verify-installed-desktop.ts $installer $unpacked --project-memory-retention');
+  expect(workflow.slice(preserve)).toContain('path: .harness-e-*/verification.json');
+ });
  it('retires the unsigned signing placeholder',()=>{
   expect(workflow).not.toContain('Signing hook (unsigned placeholder)');
   expect(workflow).not.toMatch(/WINDOWS_CSC/);

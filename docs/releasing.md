@@ -24,6 +24,10 @@ on the prerelease channel. Review the draft and its artifacts before publishing.
 To stage the unsigned v0.6.5 preview, dispatch the workflow from `main` with
 `channel=prerelease` and `signing=unsigned-preview`. This signing mode is
 limited to v0.6.5. Tag pushes and default dispatches use Azure signing.
+The workflow runs a clean install against the preview package before staging
+it and saves the receipt in the `unsigned-preview-clean` Actions artifact.
+Match the receipt's installer SHA-256 to the downloaded draft installer
+before using it for the v0.6.1 upgrade test.
 
 `HARNESS_RELEASE_CHANNEL=stable` selects `latest.yml`; `prerelease` selects
 `beta.yml`. Unset defaults to the stable feed; other values (including empty)
