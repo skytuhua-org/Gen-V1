@@ -63,7 +63,7 @@ export interface StoredCheckpoint extends CheckpointV1 {
 }
 
 /** Per-path restore receipt: what happened to each selected path. */
-export interface RestorePathResult {
+interface RestorePathResult {
   path: string;
   status: "applied" | "conflict" | "not_applied" | "rolled_back" | "left_written" | "skipped" | "uncertain";
 }

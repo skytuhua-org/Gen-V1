@@ -9,7 +9,7 @@ import {
 
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 
-export interface StreamedEditTarget {
+interface StreamedEditTarget {
   path: string;
   /** Proposed postimage bytes as text. Never executed. */
   proposedContent: string;

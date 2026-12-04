@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
-export type TaskProfile = 'everyday' | 'standard' | 'advanced';
+type TaskProfile = 'everyday' | 'standard' | 'advanced';
 type TaskPhase = 'answer' | 'investigate' | 'plan' | 'execute' | 'verify';
 type TaskIntent = 'plain_answer' | 'grounded_work' | 'complex_work' | 'ambiguous';
 type ModuleKind = 'retrieval' | 'recall' | 'presentation' | 'planning' | 'verification' | 'child' | 'review';
