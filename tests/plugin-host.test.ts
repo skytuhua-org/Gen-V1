@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {describe,expect,it,vi} from 'vitest';
 import {installPluginPackage,loadInstalledPlugins,removePlugin,type PluginRegistry} from '../packages/plugins/host.ts';
+import {verifyPluginPackage} from '../packages/plugins/installation.ts';
 import {pluginManifestSchema,pluginSurfaceSchema} from '../packages/plugins/contracts.ts';
 
 const manifest={id:'example-company',name:'Example company',version:'1.0.0',apiVersion:1,compatibleGenVersions:'>=0.6.3 <0.7.0',frontendEntry:'frontend/index.html',hostEntry:'host/main.mjs'};
@@ -89,6 +90,31 @@ describe('trusted separately installed plug-ins',()=>{
 
 it('checks a newly installed plugin against an already loaded registry without activating it twice',async()=>{const f=await fixture();const registry=await loadInstalledPlugins(f.root,'0.6.3');await installPluginPackage(f.source,f.root,f.digest,'0.6.3');expect(await registry.compatibleWith('0.7.0')).toMatchObject({compatible:false});await registry.close();});
 it('counts a dispatch as busy while its package verification is still pending',async()=>{const f=await fixture();await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3');const result=registry.dispatch(manifest.id,'echo',{},new AbortController().signal);expect(await registry.isBusy()).toBe(true);await result;await registry.close();});
+
+it('rejects inventory opened-file size and EOF instability while preserving a valid package',async()=>{
+ const f=await fixture();
+ for(const mode of ['initial-size','final-size','short-read'] as const){
+  const g=await fixture(),originalOpen=fs.open;
+  const opened=vi.spyOn(fs,'open').mockImplementation((async(path:string)=>{
+   const handle=await originalOpen(path,'r');
+   if(String(path)!==join(g.source,'plugin-files.json'))return handle;
+   const stat=handle.stat.bind(handle),read=handle.read.bind(handle),close=handle.close.bind(handle);let stats=0;
+   return {
+    stat:async(...statArgs:unknown[])=>{stats++;const info=await stat(...statArgs as []);if(mode==='initial-size'||(mode==='final-size'&&stats>1))return Object.assign(Object.create(Object.getPrototypeOf(info)),info,{size:info.size+1});return info;},
+    read:async(buffer:Buffer,offset:number,length:number,position:number)=>{
+     if(mode==='short-read'&&position===0)return{bytesRead:0,buffer};
+     return read(buffer,offset,length,position);
+    },
+    close,
+   } as never;
+  }) as never);
+  syncBuiltinESMExports();
+  try{await expect(verifyPluginPackage(g.source,g.digest)).rejects.toThrow(/integrity/i);}
+  finally{opened.mockRestore();syncBuiltinESMExports();await rm(g.directory,{recursive:true,force:true});}
+ }
+ await expect(verifyPluginPackage(f.source,f.digest)).resolves.toMatchObject({manifest,digest:f.digest});
+ await rm(f.directory,{recursive:true,force:true});
+});
 
 it('verifies payload files twice during dispatch without reading them into whole-file buffers',async()=>{
  const f=await fixture({frontend:'<p>Company records</p>\n'.repeat(4000)});

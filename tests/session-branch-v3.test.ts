@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Service, type ServiceOptions } from '../packages/core/service.ts';
-import { Store } from '../packages/storage/store.ts';
+import type { ServiceOptions } from '../packages/core/service.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import type { Message, RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import { rejectsHarness, throwsHarness } from './fixtures/harness-error.ts';
@@ -25,13 +25,12 @@ afterEach(async () => {
 });
 
 async function fixture(options: ServiceOptions = {}) {
-  const base = mkdtempSync(join(tmpdir(), 'm14-branch-')), store = new Store(join(base, 'profile'));
   const runtime: RuntimeAdapter = {
     configure() {}, models: vi.fn(async () => []),
     start: vi.fn(async () => {}), followUp: vi.fn(async () => {}), cancel: vi.fn(async () => {}),
     compact: vi.fn(async () => {}), history: vi.fn(async () => []), dispose: vi.fn(async () => {}),
   };
-  const service = new Service(store, runtime, options);
+  const { root: base, store, service } = serviceTestFixture('m14-branch-', { runtime, serviceOptions: options, storePath: path => join(path, 'profile'), removeRoot: true, cleanup: cleanups });
   const reads = new SessionBranchReadModels(store);
   const send = (type: string, payload: Record<string, unknown> = {}, threadId?: string, id: string = crypto.randomUUID()) =>
     service.command({ id, type, threadId, payload });
@@ -39,7 +38,6 @@ async function fixture(options: ServiceOptions = {}) {
   const thread = await create();
   const message = (id: string, content: string, threadId = thread.id, role: Message['role'] = 'assistant') =>
     store.internal('fixture.message', threadId, () => store.put('message', id, threadId, { id, threadId, role, content, createdAt: new Date().toISOString(), runId: null }));
-  cleanups.push(async () => { await service.dispose(); store.close(); rmSync(base, { recursive: true, force: true }); });
   return { base, store, runtime, service, reads, thread, send, create, message };
 }
 

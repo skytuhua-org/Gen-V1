@@ -1,21 +1,13 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, it } from "vitest";
 import { join } from "node:path";
-import { Service } from "../packages/core/service.ts";
-import { Store } from "../packages/storage/store.ts";
+import { serviceTestFixture } from "./fixtures/server-test-app.ts";
 import type { ArtifactRecord, RuntimeAdapter, RuntimeCallbacks, RunContext, StartRun, Thread } from "../packages/contracts/index.ts";
 
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
 async function setup() {
- const base = mkdtempSync(join(tmpdir(), "harness-artifact-restore-"));
- const store = new Store(join(base, "state"));
  let callbacks: RuntimeCallbacks; let run: StartRun;
  const runtime: RuntimeAdapter = { configure: c => { callbacks = c; }, models: async () => [{ id: "test/model", provider: "test", name: "Test model" }], start: async r => { run = r; }, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
- const service = new Service(store, runtime); await service.recover();
- cleanups.push(async () => { await service.dispose(); store.close(); rmSync(base, { recursive: true, force: true }); });
+ const { store, service } = serviceTestFixture("harness-artifact-restore-", { runtime, storePath: path => join(path, "state"), removeRoot: true }); await service.recover();
  const send = (type: string, payload: Record<string, unknown> = {}, threadId?: string, id = crypto.randomUUID()) => service.command({ id, type, payload, threadId });
  const first = await send("thread.create", { title: "A" }); const threadId = (first.result as Thread).id;
  return { service, store, send, threadId, events: () => callbacks!, run: () => run!, ctx: () => ({ threadId, runId: run.runId, epoch: run.epoch }) as RunContext };

@@ -3,9 +3,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Service } from '../packages/core/service.ts';
 import { Store } from '../packages/storage/store.ts';
 import { buildToolRegistry, ToolAuthority } from '../packages/core/tool-authority.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import { ToolEffectLedger, createToolEffectFlags, type ToolEffectFlag } from '../packages/core/tool-effects.ts';
 import type { ApprovalV1, ToolEffectRecord } from '../packages/contracts/tool-effects.ts';
 import type { Operation, RunContext, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread, ToolCall } from '../packages/contracts/index.ts';
@@ -34,12 +34,10 @@ async function ledgerFixture() {
 }
 
 async function serviceFixture(toolEffectFlags: Partial<Record<ToolEffectFlag, boolean>> = { 'audit.effectsV1': true, 'security.authorityV1': true }) {
-  const root = await mkdtemp(join(tmpdir(), 'harness-tool-effects-svc-'));
-  const store = new Store(join(root, 'state'));
   let callbacks!: RuntimeCallbacks;
   const runtime: RuntimeAdapter = { configure: value => { callbacks = value; }, models: async () => [{ id: 'test/model', provider: 'test', name: 'Test' }], start: async (_input: StartRun) => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
   const authenticator = testEffectAuthenticator();
-  const service = new Service(store, runtime, { toolEffectFlags, toolEffectAuthenticator: authenticator });
+  const { store, service } = serviceTestFixture('harness-tool-effects-svc-', { runtime, serviceOptions: { toolEffectFlags, toolEffectAuthenticator: authenticator }, storePath: path => join(path, 'state'), removeRoot: true, cleanup: cleanups });
   const command = (type: string, threadId?: string, payload: Record<string, unknown> = {}) => service.command({ id: crypto.randomUUID(), type, payload, threadId });
   const first = (await command('thread.create')).result as Thread;
   const operation = (id: string) => {
@@ -47,7 +45,6 @@ async function serviceFixture(toolEffectFlags: Partial<Record<ToolEffectFlag, bo
     store.internal('fixture.operation', first.id, () => store.put('operation', id, first.id, op));
     return op;
   };
-  cleanups.push(async () => { await service.dispose(); store.close(); await rm(root, { recursive: true, force: true }); });
   return { service, store, command, first, operation, authenticator, get callbacks() { return callbacks; } };
 }
 
