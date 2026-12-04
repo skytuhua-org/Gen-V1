@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type BigIntStats } from 'node:fs';
 import { lstat, open, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { HarnessError, type Thread } from '../contracts/index.ts';
+import { HarnessError } from '../contracts/index.ts';
 import type { ProjectSummary } from '../contracts/workspace.ts';
 import { approvalSchema, type ApprovalV1, type ToolOwner } from '../contracts/tool-effects.ts';
 import {
@@ -16,6 +16,7 @@ import { digest, type Store } from '../storage/store.ts';
 import { VerificationArtifactStore } from './verification-artifacts.ts';
 import { runBrowserChecklist, type BrowserDriver } from './browser-verification.ts';
 import { observationMatchesThreadOwner } from './verification-gate.ts';
+import {storedVerificationRecipe, storedVerificationRecipes, storedVerificationThread} from './verification-state.ts';
 
 /** M06 project verification: approved recipes run through a fixed phase order
  * against an explicit, previously approved workspace identity. Every check
@@ -50,23 +51,12 @@ function verificationStateRows(store: Store, kind: string, threadId?: string): {
     : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId)) as {id: string; threadId: string | null; body: string}[];
   return rows.map(row => ({id: row.id, threadId: row.threadId, value: verificationStateJson(row.body)}));
 }
-const verificationThreadSchema = z.looseObject({
-  id: z.string().min(1), epoch: z.number().int().nonnegative(), runId: z.string().nullable(), projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(),
-  kind: z.enum(['main', 'side', 'delegate']).optional(), sideParentId: z.string().nullable().optional(),
-});
 const verificationProjectSchema = z.looseObject({id: z.string().min(1), authority: z.looseObject({kind: z.string().min(1)})});
 const verificationIdentitySchema = z.strictObject({dev: z.string().min(1), ino: z.string().min(1)});
 const verificationRootSchema = z.looseObject({path: z.string().min(1), identity: verificationIdentitySchema});
 const verificationWorkspaceSchema = z.looseObject({
   id: z.string().min(1), threadId: z.string().min(1), projectId: z.string().min(1), path: z.string().min(1), identity: verificationIdentitySchema,
 });
-function storedVerificationThread(store: Store, threadId: string): Thread | null {
-  const row = verificationStateRow(store, 'thread', threadId);
-  if (!row) return null;
-  const thread = checkedVerificationState(verificationThreadSchema, row.value) as unknown as Thread;
-  if (thread.id !== threadId || row.threadId !== threadId) invalidVerificationState();
-  return thread;
-}
 function storedVerificationProject(store: Store, projectId: string): ProjectSummary | null {
   const row = verificationStateRow(store, 'workspaceProject', projectId);
   if (!row) return null;
@@ -94,18 +84,6 @@ function storedRecipeApproval(store: Store, approvalId: string): ApprovalV1 | nu
   const approval = checkedVerificationState(approvalSchema, row.value);
   if (approval.approvalId !== approvalId || row.threadId !== approval.owner.threadId) invalidVerificationState();
   return approval;
-}
-function checkedVerificationRecipe(value: unknown, rowId: string, rowThreadId: string | null): VerificationRecipeV1 {
-  const recipe = checkedVerificationState(verificationRecipeV1Schema, value);
-  if (recipe.recipeId !== rowId || rowThreadId === null) invalidVerificationState();
-  return recipe;
-}
-function storedVerificationRecipe(store: Store, recipeId: string): VerificationRecipeV1 | null {
-  const row = verificationStateRow(store, 'verificationRecipe', recipeId);
-  return row ? checkedVerificationRecipe(row.value, recipeId, row.threadId) : null;
-}
-function storedVerificationRecipes(store: Store, threadId: string): VerificationRecipeV1[] {
-  return verificationStateRows(store, 'verificationRecipe', threadId).map(row => checkedVerificationRecipe(row.value, row.id, row.threadId));
 }
 function storedCheckObservations(store: Store, threadId?: string): CheckObservationV1[] {
   return verificationStateRows(store, 'checkObservation', threadId).map(row => {

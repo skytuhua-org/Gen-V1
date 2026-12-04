@@ -2,17 +2,18 @@ import {assertVerificationReadBasis, type ManagedVerificationRecord, type Verifi
 import {attestVerificationArtifacts} from './verification-artifacts.ts';
 import type { Store } from '../storage/store.ts';
 import { z } from 'zod';
-import { HarnessError, type Thread } from '../contracts/index.ts';
+import { HarnessError } from '../contracts/index.ts';
 import { toolEffectSchema, type ToolEffectRecord } from '../contracts/tool-effects.ts';
 import type {VerificationWorkflowView} from '../contracts/verification-repair.ts';
 import {
-  checkObservationV1Schema, deliverableAssessmentV1Schema, verificationDeclarationV1Schema, visualObservationV1Schema,
+  deliverableAssessmentV1Schema,
   type CheckObservationV1, type CompletionLabel, type DeliverableAssessmentV1,
   type VerificationDeclarationV1, type VisualObservationV1,
 } from '../contracts/verification.ts';
 import { verificationIntentSchema } from '../contracts/verification-workflow.ts';
 import { computeAssessment, observationDigestFreshness, observationMatchesThreadOwner, SecurityFindingLedger } from './verification-gate.ts';
 import { assertVerificationSourceRoot, readVerificationSourceCut } from './project-verification.ts';
+import {storedVerificationDeclaration, storedVerificationObservations, storedVerificationThread} from './verification-state.ts';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
 import { join, sep } from 'node:path';
@@ -116,40 +117,15 @@ function verificationReadRows(store: Store, kind: string, threadId: string): {id
   const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId) as {id: string; threadId: string | null; body: string}[];
   return rows.map(row => ({id: row.id, threadId: row.threadId, value: verificationReadJson(row.body)}));
 }
-const verificationReadThreadSchema = z.looseObject({
-  id: z.string().min(1), epoch: z.number().int().nonnegative(), runId: z.string().nullable(), projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(),
-  accountId: z.string().nullable().optional(), kind: z.enum(['main', 'side', 'delegate']).optional(), sideParentId: z.string().nullable().optional(),
-});
 const managedVerificationReadSchema = z.strictObject({
   operationId: z.string().min(1), intent: verificationIntentSchema,
   status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']), outcome: z.unknown().optional(), cleanupFailures: z.array(z.string()).optional(),
 });
-function storedVerificationReadThread(store: Store, threadId: string): Thread | null {
-  const row = verificationReadRow(store, 'thread', threadId);
-  if (!row) return null;
-  const thread = checkedVerificationReadState(verificationReadThreadSchema, row.value) as unknown as Thread;
-  if (thread.id !== threadId || row.threadId !== threadId) invalidVerificationReadState();
-  return thread;
-}
-function storedVerificationDeclaration(store: Store, threadId: string): VerificationDeclarationV1 | null {
-  const row = verificationReadRow(store, 'verificationDeclaration', threadId);
-  if (!row) return null;
-  if (row.threadId !== threadId) invalidVerificationReadState();
-  return checkedVerificationReadState(verificationDeclarationV1Schema.extend({declaredAt: z.string().optional()}), row.value);
-}
 function storedDeliverableAssessments(store: Store, threadId: string): DeliverableAssessmentV1[] {
   return verificationReadRows(store, 'assessment', threadId).map(row => {
     const assessment = checkedVerificationReadState(deliverableAssessmentV1Schema, row.value);
     if (assessment.assessmentId !== row.id || assessment.threadId !== threadId || row.threadId !== threadId) invalidVerificationReadState();
     return assessment;
-  });
-}
-function storedVerificationObservations<T extends CheckObservationV1 | VisualObservationV1>(store: Store, kind: 'checkObservation' | 'visualObservation', threadId: string): T[] {
-  const schema = kind === 'checkObservation' ? checkObservationV1Schema : visualObservationV1Schema;
-  return verificationReadRows(store, kind, threadId).map(row => {
-    const observation = checkedVerificationReadState(schema, row.value) as T;
-    if (observation.checkId !== row.id || observation.owner.threadId !== threadId || row.threadId !== threadId) invalidVerificationReadState();
-    return observation;
   });
 }
 function storedVerificationEffects(store: Store, threadId: string): ToolEffectRecord[] {
@@ -272,7 +248,7 @@ export async function verificationPanelModel(store: Store, threadId: string, bas
   }
   // Read the owner and evidence after the source I/O so in-flight state changes
   // are reflected in the returned projection.
-  const thread = storedVerificationReadThread(store, threadId);
+  const thread = storedVerificationThread(store, threadId);
   const assessments = storedDeliverableAssessments(store, threadId);
   const latest = assessments.at(-1) ?? null;
   const observations: (CheckObservationV1 | VisualObservationV1)[] = [
