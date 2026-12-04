@@ -1,22 +1,9 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
-import type { RuntimeAdapter } from '../packages/contracts/index.ts';
-import { buildServer } from '../apps/server/server.ts';
+import { expect, it } from 'vitest';
+import { serverTestApp } from './fixtures/server-test-app.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 
-const close: (() => Promise<void>)[] = [];
-afterEach(async () => { __setCapabilityFlagForTests('ui.sourceWorkbenchV1', undefined); for (const action of close.splice(0)) await action(); });
 async function fixture() {
-  const store = new Store(await mkdtemp(join(tmpdir(), 'source-workbench-')));
-  const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], invalidateModels: vi.fn(async () => {}), start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, dispose: async () => {}, history: async () => [] };
-  const service = new Service(store, runtime), app = await buildServer(service, { port: 4317, dev: false });
-  close.push(async () => { await app.close(); await service.dispose(); store.close(); });
-  const response = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4317' } }), bootstrap = response.json();
-  const headers = { host: '127.0.0.1:4317', cookie: String(response.headers['set-cookie']).split(';')[0], 'x-harness-csrf': bootstrap.csrfToken };
+  const {store, app, headers} = await serverTestApp('source-workbench-', { beforeClose: () => __setCapabilityFlagForTests('ui.sourceWorkbenchV1', undefined) });
   const seed = () => store.internal('test.workbench.seeded', 'thread-1', () => {
     store.put('thread', 'thread-1', 'thread-1', { id: 'thread-1', title: 'Thread', projectName: null, createdAt: '2026-11-20T00:00:00Z', updatedAt: '2026-11-20T00:00:00Z', status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: null, kind: 'main', projectId: null, workspaceId: null, accountId: null, sideParentId: null });
   });
