@@ -90,6 +90,8 @@ export type WindowsAppContainerHostComposition =
 const held = (hold: WindowsAppContainerHostHold, reason: string): WindowsAppContainerHostComposition => ({status: 'HELD', hold, reason});
 const fileSha256 = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
 const bytesSha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+const OPERATOR_CONFIG_MAX_BYTES = 64 * 1024;
+const NATIVE_PROOF_ARTIFACT_MAX_BYTES = 256 * 1024;
 /** Git blob object id of exact bytes (.gitattributes keeps `* -text`). */
 export const gitBlobSha = (bytes: Buffer) => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 
@@ -148,7 +150,11 @@ export function composeWindowsAppContainerHost(env: NodeJS.ProcessEnv, io: Windo
   if (io.platform() !== 'win32') return held('UNSUPPORTED_PLATFORM', 'The AppContainer backend only exists on Windows.');
   if (!win32.isAbsolute(configPath)) return held('CONFIG_INVALID', 'HARNESS_M03_APPCONTAINER_CONFIG must be an absolute path.');
   let raw: unknown;
-  try { raw = JSON.parse(io.readConfig(configPath)); } catch { return held('CONFIG_UNREADABLE', 'The operator AppContainer configuration could not be read as JSON.'); }
+  try {
+    const text = io.readConfig(configPath);
+    if (Buffer.byteLength(text, 'utf8') > OPERATOR_CONFIG_MAX_BYTES) throw Error('Operator configuration exceeds its byte limit.');
+    raw = JSON.parse(text);
+  } catch { return held('CONFIG_UNREADABLE', 'The operator AppContainer configuration could not be read as JSON.'); }
   const parsed = windowsAppContainerHostConfigSchema.safeParse(raw);
   if (!parsed.success) return held('CONFIG_INVALID', 'The operator AppContainer configuration does not match the exact schema.');
   const config = parsed.data, approved = config.approvedConfiguration;
@@ -174,6 +180,7 @@ export function composeWindowsAppContainerHost(env: NodeJS.ProcessEnv, io: Windo
   }
   let evidenceBytes: Buffer;
   try { evidenceBytes = io.readBytes(proof.evidenceRef); } catch { return held('EVIDENCE_UNREADABLE', 'The native proof artifact named by evidenceRef could not be read.'); }
+  if (evidenceBytes.length > NATIVE_PROOF_ARTIFACT_MAX_BYTES) return held('EVIDENCE_MISMATCH', 'The native proof artifact exceeds its byte limit.');
   if (bytesSha256(evidenceBytes) !== proof.evidenceSha256) return held('EVIDENCE_MISMATCH', 'The native proof artifact bytes do not match evidenceSha256.');
   let artifact: z.infer<typeof nativeProofArtifactSchema>;
   let evidenceJson: unknown;

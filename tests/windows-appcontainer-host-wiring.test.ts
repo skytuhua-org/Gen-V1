@@ -112,6 +112,14 @@ describe('windows-appcontainer-v1 operator host composition',()=>{
     expect(hold(ENV,noEvidence)).toBe('CONFIG_INVALID');
     expect(hold(ENV,{...hostConfig(),approvedConfiguration:{...hostConfig().approvedConfiguration,backendId:'windows-docker-container-v1'}})).toBe('CONFIG_INVALID');
     expect(hold(ENV,{...hostConfig(),proof:{...hostConfig().proof,status:'FAIL'}})).toBe('CONFIG_INVALID');
+    expect(hold(ENV,JSON.stringify(hostConfig())+' '.repeat(64*1024))).toBe('CONFIG_UNREADABLE');
+  });
+  it('rejects an oversized but otherwise valid native proof artifact before parsing it',()=>{
+    const config=hostConfig();
+    const paddedEvidence=Buffer.from(JSON.stringify(artifact(config.approvedConfiguration))+' '.repeat(256*1024));
+    evidence.set(EVIDENCE,paddedEvidence);
+    config.proof.evidenceSha256=sha256(paddedEvidence);
+    expect(hold(ENV,config)).toBe('EVIDENCE_MISMATCH');
   });
   it('rejects a missing or different launcher and a different OS release',()=>{
     expect(hold(ENV,hostConfig(),{exists:()=>false})).toBe('LAUNCHER_MISSING');
