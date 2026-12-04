@@ -103,6 +103,19 @@ it('does not admit a draft reference whose JSON owner disagrees with the canonic
   expect(response.body).not.toContain('FOREIGN_SCHEMA');
 });
 
+it('isolates malformed metadata JSON without changing valid shell projections', async () => {
+  const f = await fixture();
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('thread', 'corrupt-thread', 'corrupt-thread', '{malformed');
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('resource', 'corrupt-resource', 'empty', '{malformed');
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('request', 'corrupt-request', 'empty', '{malformed');
+  const navigation = await f.app.inject({url: '/api/shell/navigation', headers: f.headers});
+  expect(navigation.statusCode).toBe(200); expect(navigation.json()).toMatchObject({total: 2});
+  const settings = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
+  expect(settings.statusCode).toBe(200); expect(settings.json()).toMatchObject({counts: {threads: 2, resources: 1}});
+  const references = await f.app.inject({method: 'POST', url: '/api/shell/draft-references', headers: f.headers, payload: {keys: ['request:corrupt-request:0']}});
+  expect(references.statusCode).toBe(200); expect(references.json().requests).toEqual([]);
+});
+
 it('withholds unknown nested learning and usage fields while keeping reported review metadata', async () => {
   const f = await fixture();
   f.store.internal('learning.fixture', null, () => f.store.put('learningStatus', 'global', null, {supported: true, status: 'idle', lastReview: {sourceThreadId: 'empty', sourceRunId: 'run', modelId: 'test/model', accountId: null, status: 'completed', startedAt: '2026-11-06T00:00:00Z', toolCalls: 1, inputBytes: 4, appliedChanges: 0, rawPrompt: 'NESTED_LEARNING_PRIVATE', usage: {inputTokens: 12, rawPrompt: 'NESTED_USAGE_PRIVATE'}}}));
