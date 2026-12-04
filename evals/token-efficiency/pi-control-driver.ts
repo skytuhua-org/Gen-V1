@@ -217,8 +217,9 @@ function observeUsage(session: AgentSession, slotId: string, model: Parameters<t
       : streams.at(-1);
     if (receipt.attemptScope === 'unresolved' && stream && receipt.outcome !== 'unknown') stream.terminal = true;
     if (receipt.attemptScope === 'physical_attempt' && stream) stream.physicalAttemptIds.add(receipt.attemptId);
+    const receiptInput = Object.fromEntries(Object.entries(receipt).filter(([key]) => key !== 'providerId' && key !== 'modelId')) as Omit<PiAttemptUsage, 'providerId' | 'modelId'>;
     const input = {
-      ...receipt,
+      ...receiptInput,
       version: 1 as const,
       taskKey: slotId,
       requestId: `${slotId}:stream-${Math.max(1, invocation)}`,

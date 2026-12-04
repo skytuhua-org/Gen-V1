@@ -129,6 +129,15 @@ export function artifactAnswer(snapshot: Snapshot, threadId: string, expected: u
   return undefined;
 }
 
+function parseJsonAnswer(text: string): unknown {
+  const trimmed = text.trim();
+  try { return JSON.parse(trimmed) as unknown; } catch { /* Fall through to a bounded object slice. */ }
+  const first = trimmed.indexOf('{');
+  const last = trimmed.lastIndexOf('}');
+  if (first < 0 || last <= first) return undefined;
+  try { return JSON.parse(trimmed.slice(first, last + 1)) as unknown; } catch { return undefined; }
+}
+
 function readOAuthCredential(path: string): string {
   const text = readFileSync(resolve(path), 'utf8');
   let parsed: unknown;
@@ -356,9 +365,11 @@ async function runCodingVerifier(fixtureRoot: string, caseId: string): Promise<{
 
 async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
   const captures: NonNullable<Row['evidence']>['captures'] = [];
+  const assistantText = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'assistant').at(-1)?.content;
+  const textAnswer = typeof assistantText === 'string' ? parseJsonAnswer(assistantText) : undefined;
   for (const check of task.checks) {
     if (check.channel === 'artifact' && check.key === 'answer') {
-      const answer = artifactAnswer(snapshot, threadId, check.expected);
+      const answer = artifactAnswer(snapshot, threadId, check.expected) ?? textAnswer;
       if (answer !== undefined) captures.push({ channel: 'artifact', key: 'answer', value: answer });
     }
     if (check.channel === 'host' && check.key === 'effectCount') {
@@ -403,7 +414,6 @@ async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string,
       if (result[check.key] !== undefined) captures.push({ channel: 'test', key: check.key, value: result[check.key] });
     }
   }
-  const assistantText = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'assistant').at(-1)?.content;
   // Keep row evidence bounded even if the model emits an oversized final message.
   return { captures, ...(assistantText ? { assistantText: assistantText.slice(0, 4000) } : {}) };
 }
