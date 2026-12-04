@@ -12,7 +12,7 @@ import { toast } from '../../../packages/ui-shell/Toast';
 import { command, getModels } from './api';
 import type { SettingsInventoryRow } from './settings-inventory';
 import { buildSupportedSettings, searchSettings, GROUPS, type SupportedSettingRow } from './settings-registry';
-import { PREFERENCE_BINDINGS, chordFor, shortcutKeys, isReservedChord } from './keyboard-bindings';
+import { PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, chordFor, chordNeedsModifier, findChordConflict, shortcutKeys, isReservedChord } from './keyboard-bindings';
 import type { QuickAskRegistration } from '../../../packages/desktop-contract/index';
 import { matchesShortcut } from './shell-layout';
 import { KeyboardReference } from './KeyboardReference';
@@ -180,10 +180,13 @@ function ShortcutInput({ action, label, value, bindings, save, busy }: { action:
   const commit = (chord: string) => {
     const clash = PREFERENCE_BINDINGS.find(binding => binding.preference !== action && bindings[binding.preference] === chord);
     if (clash) { setConflict({ chord, label: clash.label }); setError(''); return; }
+    if (MODIFIER_REQUIRED_BINDINGS.has(action) && chordNeedsModifier(chord)) { setConflict(null); setError('Thread switching shortcuts need a Ctrl, Alt or Meta modifier.'); return; }
+    const overlap = findChordConflict(chord, action, bindings);
+    if (overlap) { setConflict(null); setError(`Conflicts with “${overlap}”.`); return; }
     setConflict(null); setError(''); save(action, chord);
   };
   const capture = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.key === 'Tab') return;
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || (event.key === 'Tab' && !(event.ctrlKey || event.metaKey || event.altKey))) return;
     event.preventDefault(); event.stopPropagation();
     if (['Control', 'Meta', 'Alt', 'Shift'].includes(event.key)) return;
     const key = event.key === ',' ? 'Comma' : event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key;
@@ -209,6 +212,7 @@ function ShortcutInput({ action, label, value, bindings, save, busy }: { action:
     {error && <span className="settings-shortcut-error" role="alert">{error}</span>}
     {conflict && <span className="settings-shortcut-confirm" role="alert">Already used by {conflict.label}. <button type="button" disabled={busy} onClick={() => { save(action, conflict.chord); setConflict(null); }}>Use anyway</button><button type="button" disabled={busy} onClick={() => setConflict(null)}>Cancel</button></span>}
   </span>;
+
 }
 export interface LeaveGuardChannel { current: {dirty: () => boolean; pending: () => boolean; confirm: (proceed: () => void) => void} | null; }
 export interface SettingsActions {
@@ -452,6 +456,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
     if (preferenceRows[item.id]) return { description: preferenceRows[item.id]!.description, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy}/> };
     if (item.id.startsWith('harness-keybinding-')) { const action = item.id.slice('harness-keybinding-'.length) as keyof UiPreferences['keybindings']; return { description: desktop ? 'Focus and press a shortcut.' : "Focus and press a shortcut. Browser-reserved keys can't be used.", control: <ShortcutInput action={action} label={item.title} value={preferences.keybindings[action]} bindings={preferences.keybindings} busy={busy} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/> }; }
     if (item.id.startsWith('license-')) { const notice = DEPENDENCY_NOTICES.find(([name]) => name === item.title)!; return { description: `Version ${notice[1]} · ${notice[2]}. Complete LICENSE and NOTICE files remain in the installed package.`, control: <a href={`https://www.npmjs.com/package/${encodeURIComponent(notice[0])}/v/${notice[1]}`} target="_blank" rel="noreferrer" aria-label={`Package notice for ${notice[0]}`}>Package notice<ExternalLink size={12} aria-hidden="true" focusable="false"/></a> }; }
+
     switch (item.id) {
       case 'harness-local-models': return { description: `${newTaskModels.length} ${newTaskModels.length === 1 ? 'model' : 'models'} reported by connected runtimes.`, control: <button type="button" className="secondary" disabled={busy} onClick={() => void refreshModels(true)}>Refresh models</button> };
       case 'default-model': return { description: 'New conversations only. Projects can set their own default in the project panel.', control: <Select aria-label="Default model" disabled={busy || newTaskModels.length === 0} value={data.settings.modelId ?? ''} options={[{ value: '', label: 'Select model', disabled: true }, ...newTaskModels.map(model => ({ value: model.id, label: model.name }))]} onValueChange={modelId => void persist({ modelId })}/> };
