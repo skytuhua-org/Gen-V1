@@ -418,6 +418,10 @@
 }
 
 /* Project Files Markdown preview (live-files only; granted Files unchanged). */
+/* Narrow panes wrap the header instead of clipping copy/mode actions. */
+.live-files .files-preview > header {
+	flex-wrap: wrap;
+}
 .live-files .files-mode {
 	display: inline-flex;
 	align-items: center;
@@ -440,7 +444,13 @@
 	background: var(--subtle);
 	border-color: var(--control-border);
 }
+/* The wrapper must not interrupt the preview layout chain: contents keeps
+ * text/image/markdown scroll containment exactly as unwrapped, and the enter
+ * fade is applied to the children that actually render boxes. */
 .live-files .files-mode-enter {
+	display: contents;
+}
+.live-files .files-mode-enter > * {
 	animation: files-mode-in var(--ui-motion-insert) var(--ui-ease-enter);
 }
 @keyframes files-mode-in {
@@ -452,7 +462,7 @@
 	}
 }
 @media (prefers-reduced-motion: reduce) {
-	.live-files .files-mode-enter {
+	.live-files .files-mode-enter > * {
 		animation: none;
 	}
 }
