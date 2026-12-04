@@ -2,7 +2,6 @@ import {deferred} from './fixtures/deferred.ts';
 import {fakeSecretCodec} from './fixtures/secret-codec.ts';
 import {afterEach,expect,it,vi} from 'vitest';
 import {syncBuiltinESMExports} from 'node:module';
-import {execFileSync} from 'node:child_process';
 import {inspect} from 'node:util';
 import {lstat,mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
@@ -14,6 +13,7 @@ import {Store} from '../packages/storage/store.ts';
 import {runProcess} from '../packages/capabilities/process.ts';
 import {ProjectTools} from '../packages/workspace/tools.ts';
 import type {TerminalHost} from '../packages/workspace/terminal.ts';
+import {gitProjectFixture} from './fixtures/git-project.ts';
 const cleanup:(()=>Promise<void>)[]=[];afterEach(async()=>{vi.restoreAllMocks();syncBuiltinESMExports();for(const close of cleanup.splice(0).reverse())await close();});
 vi.mock('../packages/capabilities/process.ts',async original=>{
  const actual=await original<typeof import('../packages/capabilities/process.ts')>();
@@ -113,14 +113,8 @@ it('redacts supported-token variants from a failed credential-bearing push',asyn
 });
 
 it('redacts a synthetic token echoed through the real managed-Git/nativeGit boundary',async()=>{
- const root=await mkdtemp(join(tmpdir(),'gen-gh-real-push-')),source=join(root,'source');
- await mkdir(source);
- const executable=process.platform==='win32'?'C:/Program Files/Git/cmd/git.exe':'git',store=new Store(join(root,'data')),tools=new ProjectTools(store,{git:executable});
- cleanup.push(async()=>{await tools.dispose();store.close();await rm(root,{recursive:true,force:true,maxRetries:5});});
- const git=(...args:string[])=>execFileSync(executable,['-C',source,...args],{windowsHide:true,encoding:'utf8'}).trim();
- git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');git('remote','add','origin','https://github.com/example/fixture.git');
- await writeFile(join(source,'one.txt'),'base\n');git('add','.');git('commit','-qm','base');
- const receipt=await tools.connect({id:'connect',type:'workspace.project.connect',payload:{name:'Fixture',path:source}}),projectId=(receipt.result as {projects:{id:string}[]}).projects[0]!.id;
+ const executable=process.platform==='win32'?'C:/Program Files/Git/cmd/git.exe':'git';
+ const {store,tools,projectId}=await gitProjectFixture('gen-gh-real-push-',{files:{'one.txt':'base\n'},commitMessage:'base',remote:true,connectId:'connect',gitExecutable:executable,quiet:true});
  const now=new Date().toISOString(),thread={id:'thread',title:'Thread',projectId,projectName:'Fixture',createdAt:now,updatedAt:now,status:'ready' as const,epoch:0,runId:null,modelId:null,sessionPath:null,kind:'main' as const};
  store.internal('fixture',null,()=>store.put('thread',thread.id,thread.id,thread));
  await tools.prepareWorkspace(thread);
