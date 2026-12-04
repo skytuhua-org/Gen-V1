@@ -210,6 +210,21 @@ it('honors the latest approval when an operation is approved again', async () =>
   expect(() => ledger.verifyOperationApproval(operation, thread())).not.toThrow();
 });
 
+it('does not let a malformed unrelated approval block a healthy operation grant', async () => {
+  const { store, ledger } = await ledgerFixture();
+  const operation: Operation = { id: 'op-healthy-approval', threadId: 'thread-1', revision: 1, kind: 'file.replace', description: '', args: {}, resourceIds: [], preconditions: {}, status: 'prepared', approved: true, createdAt: '' };
+  const approval = ledger.issueApproval(operation, thread());
+  const unrelated: Operation = { ...operation, id: 'op-unrelated-approval' };
+  const corrupt = ledger.issueApproval(unrelated, thread());
+  store.internal('fixture.approvals', 'thread-1', () => {
+    store.put('approval', approval.approvalId, 'thread-1', approval);
+    store.put('approval', corrupt.approvalId, 'thread-1', { ...corrupt, remainingUses: 'one' });
+  });
+  expect(ledger.approvalFor(operation.id)?.approvalId).toBe(approval.approvalId);
+  expect(() => ledger.verifyOperationApproval(operation, thread())).not.toThrow();
+  expect(() => ledger.approvalFor(unrelated.id)).toThrowError(expect.objectContaining({ code: 'APPROVAL_REQUIRED' }));
+});
+
 it('binds learning invocations to the thread\'s current owner after the run settles', async () => {
   const { ledger } = await ledgerFixture();
   const settled = thread({ runId: null });

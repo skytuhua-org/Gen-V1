@@ -73,6 +73,14 @@ function fixture(executeRead: (name: string, args: Record<string, unknown>, sign
 const prepare = (programs: ToolPrograms, executor: ProgramExecutor, extra = {}) => programs.prepare({ owner, language: 'JAVASCRIPT', source: 'synthetic fixture', allowedTools: ['repository_read'], inputRefs: [], requestedAggregate: 'sum requested rows', ...extra }, executor);
 
 describe('M12 non-replaying synthetic host protocol', () => {
+  it('accounts retained result bytes without reparsing stored payload rows', async () => {
+    const f = fixture(async () => null);
+    await f.results.save({ owner, programId: 'program-payload-scan', status: 'SUCCEEDED', value: 'x'.repeat(256), grants: [] });
+    const parse = vi.spyOn(JSON, 'parse');
+    await expect(f.results.save({ owner, programId: 'program-payload-scan', status: 'SUCCEEDED', value: 1, grants: [] })).resolves.toMatch(/^result_/);
+    expect(parse.mock.calls.some(([text]) => typeof text === 'string' && text.includes('"base64"'))).toBe(false);
+  });
+
   it('registers exactly the three requested default-off flags', () => {
     const flags = registeredCapabilityFlags();
     expect(Object.fromEntries(Object.entries(flags).filter(([key]) => key.startsWith('tools.')))).toMatchObject({
