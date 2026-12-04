@@ -34,13 +34,19 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
   const [sourceThreads, setSourceThreads] = useState<string[]>([]), [source, setSource] = useState<MemorySourceDetail>();
   const [editor, setEditor] = useState<MemoryItemV1>(), [editorText, setEditorText] = useState<string>(), [forget, setForget] = useState<{item: MemoryItemV1; preview: MemoryForgetPreview}>();
   const [detailPending, setDetailPending] = useState(false);
-  const active = useRef(false), locked = useRef(false), generation = useRef(0), detailGeneration = useRef(0), focusedMemoryAction = useRef<{label: string; element: HTMLElement} | undefined>(undefined), bodyRef = useRef<HTMLDivElement>(null);
+  const active = useRef(false), locked = useRef(false), generation = useRef(0), detailGeneration = useRef(0), focusedMemoryAction = useRef<{label: string; element: HTMLElement} | undefined>(undefined), bodyRef = useRef<HTMLDivElement>(null), pendingTabFocus = useRef<Tab | undefined>(undefined);
   const scope = useRef<MemoryScope | undefined>(undefined), pendingRead = useRef<AbortController | undefined>(undefined), pendingDetail = useRef<AbortController | undefined>(undefined);
   const configDirty = useRef(false), retry = useRef<{signature: string; commandId: string} | undefined>(undefined);
   const ownerKey = memoryOwnerKey(owner), id = useId();
   const editorDraftKey = (item: MemoryItemV1) => `${ownerKey}:${item.id}:${item.revision}`;
   const clearEditor = (item?: MemoryItemV1) => {if (item) editorDrafts.delete(editorDraftKey(item)); setEditor(undefined); setEditorText(undefined);};
   useLayoutEffect(() => {active.current = true; return () => {active.current = false; generation.current++; detailGeneration.current++; pendingRead.current?.abort(); pendingDetail.current?.abort();};}, []);
+  useLayoutEffect(() => {
+    const wanted = pendingTabFocus.current;
+    if (!wanted || wanted !== tab) return;
+    pendingTabFocus.current = undefined;
+    bodyRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[tabs.indexOf(wanted)]?.focus();
+  }, [tab]);
   const load = useCallback(async (refreshBinding = false) => {
     const version = ++generation.current; pendingRead.current?.abort(); const controller = new AbortController(); pendingRead.current = controller;
     setLoading(true); setError('');
@@ -154,7 +160,7 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
         <div className="project-memory-tabs" role="tablist" aria-label="Project memory states">{tabs.map((value, index) => <button key={value} type="button" role="tab" id={`${id}-${index}`} aria-controls={`${id}-rows`} aria-selected={tab === value} tabIndex={tab === value ? 0 : -1} onClick={() => selectTab(value)} onKeyDown={event => {
           if (isComposing(event)) return;
           const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : null;
-          if (next === null) return; event.preventDefault(); selectTab(tabs[next]); event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+          if (next === null) return; event.preventDefault(); pendingTabFocus.current = tabs[next]; selectTab(tabs[next]);
         }}>{value}</button>)}</div>
         <div role="tabpanel" id={`${id}-rows`} aria-labelledby={`${id}-${tabs.indexOf(tab)}`} aria-busy={blocked}>
           {tab === 'Accepted' && <p className="project-memory-caption">Expired records remain visible here and are excluded from recall.</p>}
