@@ -34,7 +34,7 @@ function verificationStateRows(store: Store, kind: string, threadId: string): {i
 const verificationThreadSchema = z.looseObject({
   id: z.string().min(1), epoch: z.number().int().nonnegative(), runId: z.string().nullable(), projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(),
   accountId: z.string().nullable().optional(), modelId: z.string().nullable().optional(), thinkingLevel: z.string().nullable().optional(), sessionPath: z.string().nullable().optional(),
-  kind: z.enum(['main', 'side', 'delegate']).optional(), sideParentId: z.string().nullable().optional(), mode: z.string().optional(),
+  kind: z.enum(['main', 'side', 'delegate']).optional(), sideParentId: z.string().nullable().optional(), mode: z.enum(['plan', 'build']).optional(),
 });
 export function storedVerificationThread(store: Store, threadId: string): Thread | null {
   const row = verificationStateRow(store, 'thread', threadId);
@@ -80,8 +80,10 @@ export function storedVerificationDeclaration(store: Store, threadId: string): V
 }
 
 const verificationOperationSchema = z.looseObject({
-  id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().nonnegative(), kind: z.string().min(1),
-  args: z.record(z.string(), z.unknown()), status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']), approved: z.boolean(),
+  id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().nonnegative(), kind: z.string().min(1), description: z.string(),
+  args: z.record(z.string(), z.unknown()), resourceIds: z.array(z.string()), preconditions: z.record(z.string(), z.string()),
+  status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']), approved: z.boolean(), createdAt: z.string(),
+  result: z.unknown().optional(), error: z.string().optional(), errorCode: z.string().optional(),
 });
 export function storedVerificationOperation(store: Store, operationId: string): Operation | null {
   const row = verificationStateRow(store, 'operation', operationId);

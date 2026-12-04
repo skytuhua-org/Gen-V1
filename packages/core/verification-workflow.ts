@@ -73,7 +73,7 @@ export class VerificationWorkflow {
     const {executionId} = verificationRerunSchema.parse(raw); this.enabled();
     const thread = this.current(owner), current = storedManagedVerification(this.store, owner.threadId);
     if (!current || current.intent.executionId !== executionId) throw new HarnessError('STALE_REVISION', 'Select the current verification execution before preparing a rerun.');
-    const intent = verificationIntentSchema.parse(current.intent);
+    const intent = current.intent;
     if (!observationMatchesThreadOwner({owner: intent.owner}, thread)) throw new HarnessError('APPROVAL_REQUIRED', 'The retained recipe belongs to a different project, working copy or account.');
     if (!['succeeded', 'failed', 'cancelled'].includes(current.status)) throw new HarnessError('VERIFICATION_BUSY', 'The previous verification must settle before a new run can be prepared.');
     const recipe = this.prior(owner, intent.recipe.recipeId);
@@ -187,7 +187,7 @@ export class VerificationWorkflow {
     const saved = storedManagedVerification(this.store, threadId);
     if (!saved) return null;
     try {
-      const factory = this.enabled(), intent = verificationIntentSchema.parse(saved.intent), thread = storedVerificationThread(this.store, threadId);
+      const factory = this.enabled(), intent = saved.intent, thread = storedVerificationThread(this.store, threadId);
       if (!observationMatchesThreadOwner({owner: intent.owner}, thread)) return null;
       const owner = ownerFor(thread!), managedDigest = digest(saved), declarationDigest = digest(storedVerificationDeclaration(this.store, threadId));
       const assertCurrent = () => {
