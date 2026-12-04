@@ -151,7 +151,7 @@ export const intakeV1Schema = z.strictObject({
 export type IntakeV1 = z.infer<typeof intakeV1Schema>;
 
 /** Auxiliary model budget a fork run must be admitted under. */
-export interface ReviewForkBudgetV1 {
+interface ReviewForkBudgetV1 {
   maxCalls: number;
   maxTokens: number;
 }
