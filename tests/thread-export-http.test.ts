@@ -1,18 +1,9 @@
-import {afterEach, describe, expect, it} from 'vitest';
-import {mkdtemp, realpath, lstat, rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join, resolve, sep} from 'node:path';
-import {buildServer} from '../apps/server/server.ts';
-import {Service} from '../packages/core/service.ts';
-import {Store} from '../packages/storage/store.ts';
-import type {RuntimeAdapter, Thread} from '../packages/contracts/index.ts';
+import {describe, expect, it} from 'vitest';
+import type {Thread} from '../packages/contracts/index.ts';
+import {serverTestApp} from './fixtures/server-test-app.ts';
 
-const cleanup: (() => Promise<void>)[] = [];
-afterEach(async () => {for (const close of cleanup.splice(0).reverse()) await close();});
 async function fixture(messages = 4) {
-  const base = await realpath(tmpdir()), root = await mkdtemp(join(base, 'gen-thread-export-'));
-  const store = new Store(root), runtime: RuntimeAdapter = {configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-  const service = new Service(store, runtime); await service.recover();
+  const {store, app, headers, host} = await serverTestApp('gen-thread-export-', {recover: true, removeRoot: 'guarded', csrf: false});
   const thread: Thread = {id: 'export-me', title: 'Export Demo!', projectName: 'Demo project', createdAt: '2026-11-06T00:00:00Z', updatedAt: '2026-11-06T00:00:00Z', epoch: 1, runId: null, status: 'ready', modelId: null, sessionPath: null};
   store.internal('fixture', thread.id, () => {
     store.put('thread', thread.id, thread.id, thread);
@@ -22,14 +13,6 @@ async function fixture(messages = 4) {
     store.put('dataVersion', `plan:${thread.id}@1`, thread.id, {id: `plan:${thread.id}`, revision: 1, value: {version: 1, title: 'The plan', steps: [{id: 's1', title: 'Step one', status: 'completed', requirements: []}], agents: []}, provenance: 'harness:plan', createdAt: '2026-11-06T00:00:00Z'});
     store.put('operation', 'op-1', thread.id, {id: 'op-1', threadId: thread.id, revision: 1, kind: 'bash', description: 'Ran tests', args: {}, resourceIds: [], preconditions: {}, status: 'succeeded', approved: true, createdAt: '2026-11-06T00:00:00Z'});
   });
-  const app = await buildServer(service, {port: 4317, dev: false});
-  cleanup.push(async () => {
-    await app.close(); await service.dispose(); store.close();
-    if (await realpath(root) !== resolve(root) || !root.startsWith(base + sep) || (await lstat(root)).isSymbolicLink()) throw Error('Unsafe fixture cleanup');
-    await rm(root, {recursive: true, force: true, maxRetries: 5});
-  });
-  const host = {host: '127.0.0.1:4317'}, boot = await app.inject({url: '/api/bootstrap', headers: host});
-  const headers = {...host, cookie: String(boot.headers['set-cookie']).split(';')[0]};
   return {app, store, headers, host};
 }
 const path = '/api/threads/export-me/export.md';
