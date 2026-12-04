@@ -351,15 +351,16 @@ export class ProjectMemory {
     for (const index of this.derived(identity, accountId)) if (index.refs?.some(ref => ref.itemId === itemId)) this.store.put('projectMemoryDerived', index.id, null, { ...index, valid: false });
   }
   private derived(identity: string, accountId: string | null): Derived[] {
-    const rows = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='projectMemoryDerived' ORDER BY rowid").all() as { id: string; threadId: string | null; body: string }[];
+    const rows = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='projectMemoryDerived' ORDER BY rowid").iterate();
     const selected: Derived[] = [];
-    for (const row of rows) {
-      let value: unknown;
-      try { value = JSON.parse(row.body); } catch { invalidStoredMemory(); }
-      if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-      const candidate = value as { projectIdentity?: unknown; accountId?: unknown };
+    for (const value of rows) {
+      const row = value as { id: string; threadId: string | null; body: string };
+      let parsed: unknown;
+      try { parsed = JSON.parse(row.body); } catch { invalidStoredMemory(); }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+      const candidate = parsed as { projectIdentity?: unknown; accountId?: unknown };
       if ((candidate.projectIdentity !== undefined && candidate.projectIdentity !== identity) || (candidate.accountId !== undefined && candidate.accountId !== accountId)) continue;
-      const index = checkedStoredMemory(derivedSchema, value) as Derived;
+      const index = checkedStoredMemory(derivedSchema, parsed) as Derived;
       if (index.id !== row.id || row.threadId !== null) invalidStoredMemory();
       selected.push(index);
     }
