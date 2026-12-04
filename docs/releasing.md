@@ -3,9 +3,7 @@
 The [draft release workflow](../.github/workflows/release.yml) builds the Windows
 x64 installer and stages a **draft** release in `skytuhua-org/Gen-V1`. Publishing
 remains a separate human action. Version 0.6.5 ships as an **unsigned preview**
-on the prerelease channel, not as a stable release. Review the draft and its
-artifacts before publishing; signing activates once the `windows-signing`
-environment exists (see [Signing](#signing)).
+on the prerelease channel. Review the draft and its artifacts before publishing.
 
 ## Trigger and channel
 
@@ -22,6 +20,10 @@ environment exists (see [Signing](#signing)).
   is rejected). Build metadata does not count as a prerelease.
 - The workflow never creates or pushes a Git tag. A missing tag is created by
   GitHub when a maintainer publishes the draft, using the checked-out commit.
+
+To stage the unsigned v0.6.5 preview, dispatch the workflow from `main` with
+`channel=prerelease` and `signing=unsigned-preview`. This signing mode is
+limited to v0.6.5. Tag pushes and default dispatches use Azure signing.
 
 `HARNESS_RELEASE_CHANNEL=stable` selects `latest.yml`; `prerelease` selects
 `beta.yml`. Unset defaults to the stable feed; other values (including empty)
@@ -64,7 +66,7 @@ workflow will not remove assets or modify a published release.
 
 ## Signing
 
-Release builds are Authenticode-signed (SHA-256, RFC 3161 timestamped) with a
+The default release build is Authenticode-signed (SHA-256, RFC 3161 timestamped) with a
 publicly trusted certificate from **Azure Artifact Signing**, Microsoft's
 managed code-signing service (formerly "Trusted Signing"). Signing activates
 once the GitHub environment `windows-signing` exists with every entry below.
@@ -103,8 +105,9 @@ Owner setup (Azure account):
 After packaging, a verification step requires `Get-AuthenticodeSignature` to
 report `Valid` with a timestamp and the expected publisher CN on the installer
 and the unpacked `Gen V1.exe`, and requires the channel feed's `sha512` to
-equal the signed installer's checksum. The step prints names, statuses and
-thumbprints only — never secret values.
+equal the installer's checksum. For the unsigned preview, both executables
+must report `NotSigned`, and the same feed checksum check applies. The step
+prints file names, signature statuses, and signer thumbprints when available.
 
 Updater continuity:
 

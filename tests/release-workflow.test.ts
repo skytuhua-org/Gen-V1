@@ -104,15 +104,30 @@ describe('draft desktop release workflow',()=>{
   const publish=workflow.slice(workflow.indexOf('  publish:'));
   expect(publish).not.toMatch(/AZURE_|HARNESS_AZURE/);
  });
+ it('allows unsigned packaging only for an explicit manual v0.6.5 prerelease',()=>{
+  expect(workflow).toContain('options: [azure, unsigned-preview]');
+  expect(workflow).toContain('default: azure');
+  const identity=workflow.slice(workflow.indexOf('- name: Validate release identity'),workflow.indexOf('- name: Stage pinned integration wheels'));
+  expect(identity).toContain("$signing = 'azure'");
+  expect(identity).toContain("$env:RELEASE_EVENT -cne 'workflow_dispatch' -or $version -cne '0.6.5' -or $channel -cne 'prerelease'");
+  expect(identity).toContain('"signing=$signing" >> $env:GITHUB_OUTPUT');
+  const unsigned=workflow.slice(workflow.indexOf('- name: Package the unsigned Windows preview'),workflow.indexOf('- name: Verify Authenticode signatures'));
+  expect(unsigned).toContain("steps.release.outputs.signing == 'unsigned-preview'");
+  expect(unsigned).toContain('pnpm desktop:package');
+  expect(unsigned).not.toMatch(/AZURE_|HARNESS_WINDOWS_PUBLISHER_NAME/);
+  const signed=workflow.slice(workflow.indexOf('- name: Package the production Windows installer'),workflow.indexOf('- name: Package the unsigned Windows preview'));
+  expect(signed).toContain("steps.release.outputs.signing == 'azure'");
+ });
  it('verifies Authenticode signatures and feed checksums after packaging and before staging',()=>{
   expect(workflow.indexOf('- name: Verify Authenticode signatures and feed checksums')).toBeGreaterThan(workflow.indexOf('- name: Package the production Windows installer'));
   expect(workflow.indexOf('- name: Verify Authenticode signatures and feed checksums')).toBeLessThan(workflow.indexOf('- name: Stage release assets'));
   const verify=workflow.slice(workflow.indexOf('- name: Verify Authenticode signatures'),workflow.indexOf('- name: Stage release assets'));
   expect(verify).toContain('Get-AuthenticodeSignature');
   expect(verify).toContain("'Valid'");
+  expect(verify).toContain("'NotSigned'");
   expect(verify).toContain('TimeStamperCertificate');
   expect(verify).toContain('sha512');
-  expect(verify).toContain('Feed checksum does not match the signed installer');
+  expect(verify).toContain('Feed checksum does not match the installer');
   expect(verify).toContain('vars.HARNESS_WINDOWS_PUBLISHER_NAME');
  });
  it('retires the unsigned signing placeholder',()=>{

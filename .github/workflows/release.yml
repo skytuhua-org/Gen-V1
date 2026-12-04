@@ -11,6 +11,12 @@ on:
         options: [stable, prerelease]
         default: prerelease
         required: true
+      signing:
+        description: Signing mode (unsigned-preview is only for the v0.6.5 prerelease)
+        type: choice
+        options: [azure, unsigned-preview]
+        default: azure
+        required: true
 
 permissions:
   contents: read
@@ -53,6 +59,7 @@ jobs:
           RELEASE_EVENT: ${{ github.event_name }}
           RELEASE_REF: ${{ github.ref_name }}
           RELEASE_CHANNEL: ${{ inputs.channel }}
+          RELEASE_SIGNING: ${{ inputs.signing }}
         run: |
           $ErrorActionPreference = 'Stop'
           $version = (Get-Content -Raw -LiteralPath package.json | ConvertFrom-Json).version
@@ -62,18 +69,25 @@ jobs:
           $tag = 'v' + $version
           $isPrerelease = $null -ne ($version | Select-String '^[0-9]+\.[0-9]+\.[0-9]+-')
           $channel = $env:RELEASE_CHANNEL
+          $signing = $env:RELEASE_SIGNING
           if ($env:RELEASE_EVENT -eq 'push') {
             if ($env:RELEASE_REF -cne $tag) { throw 'Tag must equal v + package.json version' }
             $channel = 'prerelease'
+            $signing = 'azure'
           }
           if ($channel -notin @('stable', 'prerelease')) { throw 'Invalid release channel' }
           if ($channel -eq 'stable' -and $isPrerelease) { throw 'Stable channel requires a version without a semver prerelease' }
+          if ($signing -cnotin @('azure', 'unsigned-preview')) { throw 'Invalid signing mode' }
+          if ($signing -ceq 'unsigned-preview' -and ($env:RELEASE_EVENT -cne 'workflow_dispatch' -or $version -cne '0.6.5' -or $channel -cne 'prerelease')) {
+            throw 'Unsigned packaging is limited to a manually dispatched v0.6.5 prerelease'
+          }
           $sha = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "tag=$tag" >> $env:GITHUB_OUTPUT
           "sha=$sha" >> $env:GITHUB_OUTPUT
           "channel=$channel" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
+          "signing=$signing" >> $env:GITHUB_OUTPUT
           "HARNESS_RELEASE_CHANNEL=$channel" >> $env:GITHUB_ENV
           "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
           "RELEASE_SHA=$sha" >> $env:GITHUB_ENV
@@ -137,6 +151,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package the production Windows installer
+        if: ${{ steps.release.outputs.signing == 'azure' }}
         env:
           HARNESS_WINDOWS_SIGNING: azure
           HARNESS_AZURE_SIGNING_ENDPOINT: ${{ vars.HARNESS_AZURE_SIGNING_ENDPOINT }}
@@ -148,8 +163,13 @@ jobs:
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: pnpm desktop:package --output-root .harness-release-package
 
+      - name: Package the unsigned Windows preview
+        if: ${{ steps.release.outputs.signing == 'unsigned-preview' }}
+        run: pnpm desktop:package --output-root .harness-release-package
+
       - name: Verify Authenticode signatures and feed checksums
         env:
+          RELEASE_SIGNING: ${{ steps.release.outputs.signing }}
           HARNESS_WINDOWS_PUBLISHER_NAME: ${{ vars.HARNESS_WINDOWS_PUBLISHER_NAME }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -160,6 +180,11 @@ jobs:
           foreach ($file in @($installer, $unpacked[0].FullName)) {
             $signature = Get-AuthenticodeSignature -LiteralPath $file
             $name = Split-Path -Leaf $file
+            if ($env:RELEASE_SIGNING -ceq 'unsigned-preview') {
+              if ($signature.Status -ne 'NotSigned') { throw "Expected an unsigned preview artifact: $name" }
+              Write-Output ($name + ': ' + $signature.Status)
+              continue
+            }
             if ($signature.Status -ne 'Valid') { throw "Unsigned or invalid release artifact: $name" }
             if (-not $signature.SignerCertificate.Subject.Contains('CN=' + $env:HARNESS_WINDOWS_PUBLISHER_NAME)) { throw "Unsigned or invalid release artifact: $name" }
             if ($null -eq $signature.TimeStamperCertificate) { throw "Unsigned or invalid release artifact: $name" }
@@ -168,7 +193,7 @@ jobs:
           $feed = if ($env:HARNESS_RELEASE_CHANNEL -eq 'prerelease') { 'beta.yml' } else { 'latest.yml' }
           $feedHashes = [regex]::Matches((Get-Content -Raw -LiteralPath (Join-Path $release $feed)), 'sha512:\s*([A-Za-z0-9+/=]+)') | ForEach-Object { $_.Groups[1].Value }
           $sha512 = [Convert]::ToBase64String([System.Security.Cryptography.SHA512]::HashData([System.IO.File]::ReadAllBytes($installer)))
-          if ($feedHashes -notcontains $sha512) { throw 'Feed checksum does not match the signed installer' }
+          if ($feedHashes -notcontains $sha512) { throw 'Feed checksum does not match the installer' }
 
       - name: Stage release assets and identity metadata
         run: |
