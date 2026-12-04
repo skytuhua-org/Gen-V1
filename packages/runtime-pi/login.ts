@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmod, link, mkdir, open, unlink } from "node:fs/promises";
-import { createReadStream } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,12 +13,17 @@ import { createLiteralCredentialStore } from './credentials.ts';
 
 type Interaction = Parameters<ModelRuntime["login"]>[2];
 async function readDeviceId(path: string): Promise<string> {
-  let value = "";
-  for await (const chunk of createReadStream(path, { encoding: "utf8", start: 0, end: 64 })) {
-    value += chunk;
-    if (Buffer.byteLength(value, "utf8") > 64) break;
-  }
-  return validateDeviceId(value);
+  const handle = await open(path, "r");
+  try {
+    const bytes = Buffer.alloc(65);
+    let length = 0;
+    while (length < bytes.length) {
+      const part = await handle.read(bytes, length, bytes.length - length, length);
+      if (!part.bytesRead) break;
+      length += part.bytesRead;
+    }
+    return validateDeviceId(bytes.toString("utf8", 0, length));
+  } finally { await handle.close(); }
 }
 export async function getOrCreateDeviceId(dataDir: string): Promise<string> {
   const { agentDir } = taskPaths(dataDir, "login");
