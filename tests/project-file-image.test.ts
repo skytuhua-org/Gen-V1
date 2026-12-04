@@ -22,7 +22,7 @@ const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close();});
 
 const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4nGP8//8/AzGAiShVADwKBP9kTnxFAAAAAElFTkSuQmCC','base64');
-const JPEG=Buffer.from([0xff,0xd8,0xff,0xe0,0x00,0x10,0x4a,0x46,0x49,0x46,0x00,0x01,0xff,0xd9]);
+const JPEG=Buffer.from([0xff,0xd8,0xff,0xc0,0x00,0x11,0x08,0x00,0x02,0x00,0x02,0xff,0xd9]);
 const GIF=Buffer.from('GIF89a'+'\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\x00\x00\x00\x21\xf9\x04\x00\x00\x00\x00\x00\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02\x44\x01\x00\x3b','binary');
 const WEBP=Buffer.concat([Buffer.from('RIFF'),Buffer.from([0x1a,0x00,0x00,0x00]),Buffer.from('WEBPVP8 '),Buffer.alloc(14)]);
 const SVG='<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="red"/></svg>';
@@ -47,7 +47,7 @@ async function fixture(){
  await mkdir(path);await mkdir(join(path,'.git'));cleanup.push(async()=>{await tools.dispose();await app.close();store.close();await rm(root,{recursive:true,force:true,maxRetries:5});});
  await writeFile(join(path,'.git','config'),'[core]\n\tbare = false\n');await writeFile(join(path,'.git','secret.png'),PNG);
  await writeFile(join(path,'logo.png'),PNG);await writeFile(join(path,'photo.jpg'),JPEG);await writeFile(join(path,'anim.gif'),GIF);await writeFile(join(path,'pixel.webp'),WEBP);await writeFile(join(path,'icon.svg'),SVG);
- await writeFile(join(path,'notes.txt'),'plain text\n');await writeFile(join(path,'fake.png'),JPEG);await writeFile(join(path,'bad.svg'),'<xml>not svg</xml>');await writeFile(join(path,'big.png'),Buffer.concat([PNG,Buffer.alloc(10*1024*1024)]));await writeFile(join(path,'bomb.png'),BOMB_PNG);await writeFile(join(path,'animated.png'),APNG);await writeFile(join(path,'wide.png'),WIDE_PNG);await writeFile(join(path,'bomb.jpg'),BOMB_JPEG);
+ await writeFile(join(path,'notes.txt'),'plain text\n');await writeFile(join(path,'fake.png'),JPEG);await writeFile(join(path,'bad.svg'),'<xml>not svg</xml>');await writeFile(join(path,'big.png'),Buffer.concat([PNG,Buffer.alloc(10*1024*1024)]));await writeFile(join(path,'bomb.png'),BOMB_PNG);await writeFile(join(path,'animated.png'),APNG);await writeFile(join(path,'wide.png'),WIDE_PNG);await writeFile(join(path,'bomb.jpg'),BOMB_JPEG);await writeFile(join(path,'truncated.png'),Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]));
  await writeFile(join(root,'outside.png'),PNG);await symlink(join(root,'outside.png'),join(path,'link.png'));
  const receipt=await tools.connect({id:'connect',type:'workspace.project.connect',payload:{name:'Fixture',path}}),projectId=(receipt.result as {projects:{id:string}[]}).projects[0]!.id;
  const terminals={dispose:async()=>{}} as TerminalHost,github={details:vi.fn(),list:vi.fn(),repo:vi.fn(),auth:{start:vi.fn(),poll:vi.fn(),cancel:vi.fn()},comparison:vi.fn(),comparisonFile:vi.fn()} as unknown as GitHubTools;
@@ -88,6 +88,11 @@ it('rejects decompression-bomb dimensions and animated PNGs but serves ordinary 
  for(const path of['bomb.png','bomb.jpg','wide.png']){
   const res=await image(app,projectId,path);
   expect(res.json().error.code,path).toBe('RESOURCE_LIMIT');
+ }
+ for(const path of['truncated.png']){
+  const res=await image(app,projectId,path);
+  expect(res.statusCode,path).toBe(400);
+  expect(res.json().error.code,path).toBe('UNSUPPORTED');
  }
  const animated=await image(app,projectId,'animated.png');
  expect(animated.json().error).toMatchObject({code:'UNSUPPORTED',message:'Animated PNG images are not previewed.'});
