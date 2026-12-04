@@ -7,7 +7,7 @@ import { initializeEffectKey, openEffectKey, type EffectAuthenticator, type Effe
 import type { Store } from '../../packages/storage/store.ts';
 import { createHermesService } from './hermes-service.ts';
 
-export type EffectServiceOptions = Pick<ServiceOptions, 'toolEffectFlags' | 'captureModelAttemptUsage' | 'verificationExecutor' | 'verificationQaRuntimeFactory'> & { approvedBackendId?: string | null; backends?: readonly import('../../packages/core/execution-policy.ts').ExecutionBackend[] };
+export type EffectServiceOptions = Pick<ServiceOptions, 'toolEffectFlags' | 'captureModelAttemptUsage' | 'verificationExecutor' | 'verificationQaRuntimeFactory'> & { approvedBackendId?: string | null; backends?: readonly import('../../packages/core/execution-policy.ts').ExecutionBackend[]; promptModules?: boolean; progressiveSchemaCandidate?: boolean };
 interface EffectServiceFactories {
   initializeKey: typeof initializeEffectKey;
   openKey: typeof openEffectKey;
@@ -23,7 +23,7 @@ export async function createProtectedHermesService(store: Store, native: Runtime
   overrides: Partial<EffectServiceFactories> = {}): Promise<Service> {
   const make = { initializeKey: initializeEffectKey, openKey: openEffectKey, createService: createHermesService, ...overrides };
   const flags = createToolEffectFlags(options.toolEffectFlags), toolEffectFlags = flags.snapshot();
-  if (!flags.enabled('audit.effectsV1') && !flags.enabled('security.authorityV1')) return make.createService(store, native, { toolEffectFlags, ...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),approvedBackendId: options.approvedBackendId ?? null, backends: options.backends ?? [], ...(options.verificationExecutor?{verificationExecutor:options.verificationExecutor}:{}), ...(options.verificationQaRuntimeFactory?{verificationQaRuntimeFactory:options.verificationQaRuntimeFactory}:{}) });
+  if (!flags.enabled('audit.effectsV1') && !flags.enabled('security.authorityV1')) return make.createService(store, native, { toolEffectFlags, ...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),approvedBackendId: options.approvedBackendId ?? null, backends: options.backends ?? [], ...(options.verificationExecutor?{verificationExecutor:options.verificationExecutor}:{}), ...(options.verificationQaRuntimeFactory?{verificationQaRuntimeFactory:options.verificationQaRuntimeFactory}:{}),...(options.promptModules===true?{promptModules:true}:{}),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}) });
 
   let custody: EffectKeyCustody | undefined, authenticator: EffectAuthenticator | undefined, custodyClosing: Promise<void> | undefined;
   const closeCustody = () => custodyClosing ??= (async () => { await custody?.close(); })();
@@ -60,7 +60,7 @@ export async function createProtectedHermesService(store: Store, native: Runtime
   }
 
   let service: Service;
-  try { service = make.createService(store, native, { toolEffectFlags, ...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),approvedBackendId: options.approvedBackendId ?? null, backends: options.backends ?? [], ...(options.verificationExecutor?{verificationExecutor:options.verificationExecutor}:{}), ...(options.verificationQaRuntimeFactory?{verificationQaRuntimeFactory:options.verificationQaRuntimeFactory}:{}), ...(authenticator ? { toolEffectAuthenticator: authenticator } : {}) }); }
+  try { service = make.createService(store, native, { toolEffectFlags, ...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),approvedBackendId: options.approvedBackendId ?? null, backends: options.backends ?? [], ...(options.verificationExecutor?{verificationExecutor:options.verificationExecutor}:{}), ...(options.verificationQaRuntimeFactory?{verificationQaRuntimeFactory:options.verificationQaRuntimeFactory}:{}),...(options.promptModules===true?{promptModules:true}:{}),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}), ...(authenticator ? { toolEffectAuthenticator: authenticator } : {}) }); }
   catch (error) {
     try { await closeCustody(); } catch (cleanup) { throw new AggregateError([error, cleanup], 'Product Service setup and key cleanup failed.'); }
     throw error;

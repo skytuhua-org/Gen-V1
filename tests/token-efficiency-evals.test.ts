@@ -7,13 +7,46 @@ import { cases, categories } from '../evals/token-efficiency/cases.ts';
 import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from '../evals/token-efficiency/runner.ts';
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
-import { artifactAnswer, findJsonValue, numericCost, usageTotals } from '../evals/token-efficiency/live-driver.ts';
+import { artifactAnswer, findJsonValue, numericCost, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
+import { persistRotatedPiOAuthCredential } from '../evals/token-efficiency/pi-control-driver.ts';
 import type { Snapshot } from '../packages/contracts/index.ts';
 
 const roots: string[] = [];
 afterEach(async () => {
   vi.unstubAllGlobals();
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
+});
+
+
+it('persists a rotated benchmark OAuth credential before deleting the host copy', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'oauth-rotation-'));
+  try {
+    const source = join(directory, 'source-auth.json'), copy = join(directory, 'copy-auth.json');
+    const original = JSON.stringify({ openai: { type: 'oauth', access: 'old-access', refresh: 'old-refresh', expires: 1, clientId: 'client', scopes: ['chatgpt.tokens.use.direct'] } });
+    const rotated = JSON.stringify({ openai: { type: 'oauth', access: 'new-access', refresh: 'new-refresh', expires: 2, clientId: 'client', scopes: ['chatgpt.tokens.use.direct'] } });
+    await writeFile(source, original, { mode: 0o600 });
+    await writeFile(copy, rotated, { mode: 0o600 });
+    await persistRotatedOAuthCredential(copy, source);
+    expect(await readFile(source, 'utf8')).toBe(rotated);
+    expect((await readdir(directory)).filter(name => name.includes('.rotated-'))).toEqual([]);
+    await writeFile(copy, rotated, { mode: 0o600 });
+    await persistRotatedOAuthCredential(copy, source);
+    expect(await readFile(source, 'utf8')).toBe(rotated);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('persists a rotated standalone-Pi benchmark OAuth credential before deleting its copy', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'pi-oauth-rotation-'));
+  try {
+    const source = join(directory, 'source-auth.json'), copy = join(directory, 'copy-auth.json');
+    const original = JSON.stringify({ openai: { type: 'oauth', access: 'old-access', refresh: 'old-refresh', expires: 1, clientId: 'client', scopes: ['chatgpt.tokens.use.direct'] } });
+    const rotated = JSON.stringify({ openai: { type: 'oauth', access: 'new-access', refresh: 'new-refresh', expires: 2, clientId: 'client', scopes: ['chatgpt.tokens.use.direct'] } });
+    await writeFile(source, original, { mode: 0o600 });
+    await writeFile(copy, rotated, { mode: 0o600 });
+    await persistRotatedPiOAuthCredential(copy, source);
+    expect(await readFile(source, 'utf8')).toBe(rotated);
+    expect((await readdir(directory)).filter(name => name.includes('.rotated-'))).toEqual([]);
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
@@ -100,6 +133,29 @@ it('keeps setup failures, timeouts, cancellations, absent pairs and unknown usag
   expect(() => replay(manifest, { manifestDigest: 'changed', evidenceClass: 'SYNTHETIC_OFFLINE', rows })).toThrow(/manifest/i);
   expect(() => replay(manifest, { manifestDigest: manifest.digest, evidenceClass: 'SYNTHETIC_OFFLINE', rows: [rows[1], rows[1]] })).toThrow(/duplicate/i);
   expect(() => replay(manifest, { manifestDigest: manifest.digest, evidenceClass: 'SYNTHETIC_OFFLINE', rows: [{ ...rows[1], harnessCommit: '0'.repeat(40) }] })).toThrow(/source/i);
+});
+
+it('replays bounded live row ledgers with driver and timing metadata intact', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'token-efficiency-'));
+  roots.push(root);
+  const manifest = await createManifest(join(root, 'A'), { split: 'development' });
+  const slot = manifest.slots[0]!;
+  const row = {
+    slotId: slot.id, execution: 'FAILED', fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.source.commit,
+    elapsedMs: 25, startedAt: '2026-12-04T13:00:00.000Z', firstPublicResponseAt: null, settledAt: null,
+    stopAction: { requestedAt: '2026-12-04T13:00:01.000Z', accepted: true, settledWithinMs: 10 }, error: 'bounded failure',
+  };
+  const result = replay(manifest, {
+    schemaVersion: 1, manifestDigest: manifest.digest, evidenceClass: 'LIVE', driver: 'paired-openai-terra-live-smoke-v1',
+    modelId: 'openai/gpt-6.1-terra', thinkingLevel: 'low',
+    components: { genV1: 'gen-v1-openai-live-smoke-v1', standalonePi: 'pi-standalone-openai-live-smoke-v1' },
+    rows: [row], stopped: null, cost: { currency: 'USD', derivedTotal: 0.01, cap: 1 },
+    usageTotals: { attempts: 1, inputTokens: 10, outputTokens: 2, unresolvedCoverage: 0, unknown: false },
+    limitations: 'bounded smoke pilot',
+  });
+  expect(result.evidenceClass).toBe('LIVE');
+  expect(result.rows[0]).toMatchObject({ slotId: slot.id, startedAt: row.startedAt, stopAction: row.stopAction, error: row.error });
+  expect(result.slots[0]!.status).toBe('FAILED');
 });
 
 it('runs the frozen verifier independently against a broken and a fixed synthetic file', async () => {

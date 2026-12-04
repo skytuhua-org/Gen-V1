@@ -32,13 +32,13 @@ const memoryExtractionTimeout=()=>{
 };
 
 /** Production composition. Injected Service runtimes remain available to embedders/tests. */
-export function createHermesService(store:Store,native:RuntimeAdapter,effectOptions:Pick<ServiceOptions,'toolEffectFlags'|'toolEffectAuthenticator'|'contextAuxiliaryApproval'|'captureModelAttemptUsage'|'verificationExecutor'|'verificationQaRuntimeFactory'>&{approvedBackendId?:string|null;backends?:readonly import('../../packages/core/execution-policy.ts').ExecutionBackend[]}={}):Service{
+export function createHermesService(store:Store,native:RuntimeAdapter,effectOptions:Pick<ServiceOptions,'toolEffectFlags'|'toolEffectAuthenticator'|'contextAuxiliaryApproval'|'captureModelAttemptUsage'|'verificationExecutor'|'verificationQaRuntimeFactory'>&{approvedBackendId?:string|null;backends?:readonly import('../../packages/core/execution-policy.ts').ExecutionBackend[];promptModules?:boolean;progressiveSchemaCandidate?:boolean}={}):Service{
  let service:Service|undefined;
  const projects=new ProjectTools(store);projects.workspace.migrateProjects();
  const managedChildOptions={store,projects,stagingRoot:join(store.dataDir,'managed-child-execution'),get approvedBackendId(){return effectOptions.approvedBackendId??null;},get backends(){return effectOptions.backends??[];}},managedChild=createManagedChildWorkspaceHooks(managedChildOptions);
  let integrations:ReturnType<typeof createIntegrationHost>|undefined;
- const accounts=accountResolver(store),runtime=createHermesRuntime({approvedWriteHooks:true,dataDir:store.dataDir,accounts,nativeCatalog:native,
-  settings:input=>input?.threadId.startsWith('fork-')?hermesSettings(store,input):integrations?integrations.settingsFor(input):hermesSettings(store,input),onSourceEvent:event=>service?.sourceEvent(event),
+ const accounts=accountResolver(store),runtime=createHermesRuntime({approvedWriteHooks:true,dataDir:store.dataDir,accounts,nativeCatalog:native,progressiveSchemaCandidate:effectOptions.progressiveSchemaCandidate===true,
+  settings:input=>input?.threadId.startsWith('fork-')?hermesSettings(store,input,{promptModules:effectOptions.promptModules===true}):integrations?integrations.settingsFor(input):hermesSettings(store,input,{promptModules:effectOptions.promptModules===true}),onSourceEvent:event=>service?.sourceEvent(event),
   initialHistory:async input=>{
    const current=new Set((input.inputIds??[input.inputId]).map(id=>store.get<{messageId?:string}>('outbox',id)?.messageId).filter(Boolean));
    return store.all<Message>('message',input.threadId).filter(message=>message.role!=='activity'&&message.content&&!current.has(message.id)&&message.runId!==input.runId).map(message=>({role:message.role,content:message.content}));
@@ -46,7 +46,7 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
  });
  const library=new HermesSourceLibrary({store,source:{request:(method,params)=>runtime.sourceRequest(method,params)}});
  const packagedPython=fileURLToPath(new URL('../../hermes-python/python.exe',import.meta.url));
- integrations=createIntegrationHost({store,workspace:projects.workspace,runtime,nodeExecutable:process.execPath,...(existsSync(packagedPython)?{pythonExecutable:packagedPython}:{}),resolveProjectRoot:async(scope,thread,project)=>(await projects.binding(project.id,thread?.id??scope.threadId)).path});
+ integrations=createIntegrationHost({store,workspace:projects.workspace,runtime,nodeExecutable:process.execPath,...(existsSync(packagedPython)?{pythonExecutable:packagedPython}:{}),resolveProjectRoot:async(scope,thread,project)=>(await projects.binding(project.id,thread?.id??scope.threadId)).path,promptModules:effectOptions.promptModules===true});
  const backgroundAuth=new GitHubAuth(store.dataDir,networkProxyFetch);
  service=new Service(store,runtime,{...effectOptions,approvedWriteHooks:true,agentWorkRoleProofs:{codeWorktree:managedChild.prove},agentWorkRoleHandlers:{codeWorktree:managedChild.handle},managedChildProfile:()=>managedChildExecutionProfile(managedChildOptions),managedChildLifecycle:{open:workId=>projects.openManagedChildWorkspace(workId),review:workId=>projects.reviewManagedChildWorkspace(workId),release:input=>projects.releaseManagedChildWorkspace(input)},background:{gate:hermesModelCapacity,
   // M03: the policy decides; without an operator-approved profile, trust and

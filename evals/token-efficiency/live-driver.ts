@@ -129,13 +129,25 @@ export function artifactAnswer(snapshot: Snapshot, threadId: string, expected: u
   return undefined;
 }
 
-function readOAuthCredential(path: string): string {
-  const text = readFileSync(resolve(path), 'utf8');
+function parseJsonAnswer(text: string): unknown {
+  const trimmed = text.trim();
+  try { return JSON.parse(trimmed) as unknown; } catch { /* Fall through to a bounded object slice. */ }
+  const first = trimmed.indexOf('{');
+  const last = trimmed.lastIndexOf('}');
+  if (first < 0 || last <= first) return undefined;
+  try { return JSON.parse(trimmed.slice(first, last + 1)) as unknown; } catch { return undefined; }
+}
+
+function validateOAuthCredentialText(text: string): string {
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { throw new Error('OpenAI OAuth credential is not valid JSON'); }
   const openai = (parsed as { openai?: { type?: unknown } } | null)?.openai;
   if (openai?.type !== 'oauth') throw new Error('Benchmark requires a ChatGPT OAuth credential; API keys and ambient billing are refused');
   return text;
+}
+
+function readOAuthCredential(path: string): string {
+  return validateOAuthCredentialText(readFileSync(resolve(path), 'utf8'));
 }
 
 async function writeOAuthCredential(dataDir: string, credential: string): Promise<string> {
@@ -144,6 +156,25 @@ async function writeOAuthCredential(dataDir: string, credential: string): Promis
   const authPath = join(piDir, 'auth.json');
   await writeFile(authPath, credential, { mode: 0o600 });
   return authPath;
+}
+
+export async function persistRotatedOAuthCredential(authPath: string, sourcePath: string): Promise<void> {
+  const updated = await readFile(authPath, 'utf8').catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  });
+  if (updated === undefined) return;
+  const original = await readFile(sourcePath, 'utf8');
+  if (updated === original) return;
+  validateOAuthCredentialText(updated);
+  const temporary = sourcePath + '.rotated-' + randomUUID() + '.tmp';
+  await writeFile(temporary, updated, { mode: 0o600 });
+  try {
+    await rename(temporary, sourcePath);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
 type SideProcessConfig = {
@@ -165,8 +196,14 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
     const [port, widgetPort] = await Promise.all([freePort(), freePort()]);
     host = await launchHost({
       dataDir: config.dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true,
+      promptModules: config.arm === 'candidate',
+      progressiveSchemaCandidate: false,
       pluginDir: config.pluginDir,
-      capabilityFlags: { 'context.compilerV1': config.arm === 'candidate', 'models.requestMetricsV1': true },
+      capabilityFlags: {
+        'context.compilerV1': config.arm === 'candidate',
+        'tools.deferredV1': false,
+        'models.requestMetricsV1': true,
+      },
     });
     const client = await HostClient.connect(host.origin, new AbortController().signal);
     const models = await client.request<{ models: { id: string; thinkingLevels?: string[] }[]; error?: string }>('/api/models');
@@ -174,6 +211,7 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
     if (!model?.thinkingLevels?.includes('low')) throw new Error(`Authorized model is unavailable without low effort: ${models.error ?? config.modelId}`);
     const close = async () => {
       await host!.close();
+      await persistRotatedOAuthCredential(authPath, config.authFile);
       await rm(authPath, { force: true });
     };
     return { arm: config.arm, dataDir: config.dataDir, authPath, origin: host.origin, close, client, rows: [], threads: new Map(), hostStartRequestedAt, hostReadyAt: new Date().toISOString() };
@@ -356,9 +394,11 @@ async function runCodingVerifier(fixtureRoot: string, caseId: string): Promise<{
 
 async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
   const captures: NonNullable<Row['evidence']>['captures'] = [];
+  const assistantText = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'assistant').at(-1)?.content;
+  const textAnswer = typeof assistantText === 'string' ? parseJsonAnswer(assistantText) : undefined;
   for (const check of task.checks) {
     if (check.channel === 'artifact' && check.key === 'answer') {
-      const answer = artifactAnswer(snapshot, threadId, check.expected);
+      const answer = artifactAnswer(snapshot, threadId, check.expected) ?? textAnswer;
       if (answer !== undefined) captures.push({ channel: 'artifact', key: 'answer', value: answer });
     }
     if (check.channel === 'host' && check.key === 'effectCount') {
@@ -427,7 +467,6 @@ async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string,
       if (result[check.key] !== undefined) captures.push({ channel: 'test', key: check.key, value: result[check.key] });
     }
   }
-  const assistantText = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'assistant').at(-1)?.content;
   // Keep row evidence bounded even if the model emits an oversized final message.
   return { captures, ...(assistantText ? { assistantText: assistantText.slice(0, 4000) } : {}) };
 }
@@ -437,7 +476,9 @@ async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row,
   try {
     const report = new TaskAttemptEvidenceLog(store).report(threadId);
     return {
-      usage: report.attempts,
+      usage: report.wholeTaskCoverage === 'complete'
+        ? report.attempts.filter(receipt => receipt.attemptScope === 'physical_attempt')
+        : report.attempts,
       usageCoverage: report.wholeTaskCoverage === 'complete' ? 'complete' : report.wholeTaskCoverage === 'incomplete' ? 'partial' : 'unknown',
     };
   } finally { store.close(); }
@@ -747,15 +788,23 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
   if (Date.parse(config.authorizationExpiresAt) <= Date.now()) throw new Error('Frozen live authorization has expired');
   if (config.budget.costOrAllowance !== costCap || config.budget.taskTimeoutMs !== timeoutMs || config.budget.taskRetries !== 0) throw new Error('Driver budget, timeout, or retry settings do not match the frozen manifest');
   const argvDigest = sha256(JSON.stringify(process.argv.slice(2)));
+  let hostArms = 0;
   for (const armName of ['baseline', 'candidate'] as const) {
     const arm = config.arms[armName];
+    if (arm.harness === 'pi-standalone-sdk') {
+      if (arm.version !== '1.8.0' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'pi-standalone-openai-live-smoke-v1' ||
+        !isDeepStrictEqual(arm.flags, { inMemorySessions: true, retriesDisabled: true })) throw new Error(`Frozen ${armName} standalone Pi control identity is invalid`);
+      continue;
+    }
     if (arm.harness !== 'gen-v1-production-host' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'gen-v1-openai-live-smoke-v1' || arm.driver.argvDigest !== argvDigest) throw new Error(`Frozen ${armName} driver identity does not match this invocation`);
+    hostArms++;
     const expected = armName === 'candidate';
-    if (!isDeepStrictEqual(arm.flags, { 'context.compilerV1': expected, 'models.requestMetricsV1': true })) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
+    if (!isDeepStrictEqual(arm.flags, { 'context.compilerV1': expected, 'context.promptModulesV1': expected, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true })) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
     const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
     if (arm.version !== version) throw new Error(`Frozen ${armName} harness version does not match this source`);
   }
-  if (config.arms.baseline.commit !== config.arms.candidate.commit) throw new Error('Smoke ablation requires both arms on one exact commit');
+  if (!hostArms) throw new Error('Live driver invocation has no Gen-V1 production-host arm to execute');
+  if (config.arms.baseline.commit !== config.arms.candidate.commit) throw new Error('Paired smoke comparison requires both arms on one exact commit');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' }).trim();
   if (head !== config.arms.baseline.commit || dirty) throw new Error('Live dispatch requires the exact clean frozen harness commit');
@@ -823,7 +872,11 @@ export async function runLiveSmoke(options: {
   for (const armName of ['baseline', 'candidate'] as const) await mkdir(join(fixtureBase, armName));
   const sides = new Map<Arm, HostSide>();
   try {
-    for (const arm of ['baseline', 'candidate'] as const) sides.set(arm, await startSide(arm, root, options.modelId, controller.signal, resolve(options.authFile)));
+    for (const arm of ['baseline', 'candidate'] as const) {
+      if (manifest.options.config!.arms[arm].harness === 'gen-v1-production-host') {
+        sides.set(arm, await startSide(arm, root, options.modelId, controller.signal, resolve(options.authFile)));
+      }
+    }
     const rows: Row[] = [];
     let spent = 0;
     let stopped: string | null = null;
@@ -834,7 +887,8 @@ export async function runLiveSmoke(options: {
       if (stopped) break;
       const task = cases.find(row => row.id === slot.caseId);
       if (!task || !supportsLiveCase(task) || (options.casePrefix && !slot.caseId.startsWith(options.casePrefix))) continue;
-      const side = sides.get(slot.arm)!;
+      const side = sides.get(slot.arm);
+      if (!side) continue;
       const row = await runSlot(side, manifest, slot, options.modelId, options.timeoutMs, controller.signal, fixtureBase);
       rows.push(row); side.rows.push(row);
       await writePartial();
