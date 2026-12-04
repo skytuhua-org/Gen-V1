@@ -70,7 +70,7 @@ function checkedToolProgram(value: unknown, programId: string, threadId: string 
   if (program.programId !== programId || program.owner.threadId !== threadId) invalidProgramState();
   return program;
 }
-export function storedToolProgram(store: Store, programId: string): ToolProgramV1 | null {
+function storedToolProgram(store: Store, programId: string): ToolProgramV1 | null {
   const row = toolProgramStoreRow(store, 'toolProgram', programId);
   return row === null ? null : checkedToolProgram(row.value, programId, row.threadId);
 }
@@ -98,7 +98,7 @@ function storedNestedCall(store: Store, invocationId: string): NestedCallV1 | nu
   const row = toolProgramStoreRow(store, 'nestedCall', invocationId);
   return row === null ? null : checkedNestedCall(row.value, invocationId, row.threadId);
 }
-export function storedNestedCalls(store: Store, threadId?: string): NestedCallV1[] {
+function storedNestedCalls(store: Store, threadId?: string): NestedCallV1[] {
   return toolProgramStoreRows(store, 'nestedCall', threadId).map(({ id, threadId: storedThreadId, value }) => checkedNestedCall(value, id, storedThreadId));
 }
 

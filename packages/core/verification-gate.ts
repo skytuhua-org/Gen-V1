@@ -275,7 +275,7 @@ export class SecurityFindingLedger {
 /* Completion projection — additive; it never replaces thread status.   */
 /* ------------------------------------------------------------------ */
 
-export interface RequirementSpec {
+interface RequirementSpec {
   id: string;
   /** Check IDs or observation kinds this requirement accepts as evidence. */
   checkRefs: string[];

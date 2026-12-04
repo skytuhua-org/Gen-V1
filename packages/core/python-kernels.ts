@@ -25,7 +25,7 @@ function checkedPythonKernel(value: unknown, kernelId: string, threadId: string 
     throw new HarnessError('PROGRAM_STORE_INVALID', 'Durable Python-kernel state is invalid.');
   return kernel;
 }
-export function storedPythonKernel(store: Store, kernelId: string): PythonKernelV1 | null {
+function storedPythonKernel(store: Store, kernelId: string): PythonKernelV1 | null {
   const row = toolProgramStoreRow(store, 'pythonKernel', kernelId);
   return row === null ? null : checkedPythonKernel(row.value, kernelId, row.threadId);
 }

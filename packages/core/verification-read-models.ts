@@ -24,7 +24,7 @@ import type { SecurityFindingV1 } from '../contracts/verification.ts';
  * A stale result is a result attached to a different source cut — it never
  * renders as a green badge, and the panel shows a Stale banner. */
 
-export interface VerificationCheckDetails {
+interface VerificationCheckDetails {
   argv: string[];
   cwdIdentity: string;
   codeDigest: string;
@@ -74,7 +74,7 @@ export interface VerificationFindingRow {
   updatedAt: string;
 }
 
-export interface SecurityFindingView extends Omit<SecurityFindingV1, 'provenance' | 'evidenceQuality'> {
+interface SecurityFindingView extends Omit<SecurityFindingV1, 'provenance' | 'evidenceQuality'> {
   evidenceQuality: NonNullable<SecurityFindingV1['evidenceQuality']>;
   freshness: 'CURRENT' | 'STALE' | 'INDETERMINATE';
   scopeAuthority: 'HOST_RECORDED' | 'UNVERIFIED';
