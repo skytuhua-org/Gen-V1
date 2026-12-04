@@ -1,5 +1,5 @@
 import {Store} from '../storage/store.ts';
-import {storedPlanExtension, storedPlanningData} from './planning-state.ts';
+import {storedPlanExtension, storedPlanningData} from './plan-timeline.ts';
 import {HarnessError, type DataRecord, type WorkspaceEvent} from '../contracts/index.ts';
 import {type PlanRecord} from '../contracts/planning.ts';
 import {AGENT_WORK_LIMITS, PlanExtensionV1Schema, type PlanExtensionV1} from '../contracts/agent-work.ts';
