@@ -26,6 +26,7 @@ import { IntegrationSettings } from './IntegrationSettings';
 import { UpdateControl } from './UpdateControl';
 import { AppearanceSettings, NotificationSettings, APPEARANCE_FIELDS, DiscardAppearanceDialog, type AppearanceLeaveGuard } from './AppearanceSettings';
 import { PairedDevicesPanel } from './PairedDevicesPanel';
+import { StartupSettings } from './StartupSettings';
 import { NetworkProxySettings } from './NetworkProxySettings';
 import { AgentFileProtection } from './AgentFileProtection';
 import { version } from '../../../package.json';
@@ -65,6 +66,7 @@ const preferenceRows: Record<string, { key: keyof UiPreferences; options?: reado
 const row = (id: string, title: string, section: string, terms = ''): SettingsInventoryRow => ({ id, title, section, terms });
 const nestedRow = (id: string, title: string, section: string, terms: string, targetId: string, focusLabel = title): SettingsInventoryRow => ({ id, title, section, terms, targetId, searchOnly: true, focusLabel });
 export const SETTINGS_ROWS: SettingsInventoryRow[] = [
+  row('start-at-sign-in', 'Start at sign-in', 'general', 'windows startup tray login boot launch automatic hidden signin'),
   row('time-format', 'Time format', 'general'), row('archive-confirmation', 'Archive confirmation', 'general'), row('unpin-confirmation', 'Unpin confirmation', 'general'),
   row('harness-personalization', 'Appearance', 'appearance', 'theme dark light system accent custom contrast density compact comfortable touch fonts interface prompt code size radius motion speed reduced preview reset'),
   row('chat-width', 'Chat width', 'appearance', '680 760 full comfortable wide message composer'), row('word-wrap', 'Code line wrap', 'appearance'), row('harness-project-colors', 'Project colors', 'appearance', 'palette custom hex'),
@@ -447,7 +449,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const heading = searching ? `Search results (${rows.length})` : visibleSections.find(([id]) => id === section)?.[1];
   const HeadingIcon = searching ? Search : SECTION_ICONS[section] ?? Settings2;
   const quickAskStatusText = quickAskStatus === 'ready' ? `Ready. Press ${shortcutKeys(preferences.keybindings.quickAsk)} in any app.` : quickAskStatus === 'in-use' ? `${shortcutKeys(preferences.keybindings.quickAsk)} is used by another app. Choose another shortcut, for example Ctrl+Alt+Space.` : quickAskStatus === 'invalid' ? 'Use a shortcut with Ctrl, Alt or Win, for example Alt+Space.' : '';
-  const customRows = new Set(['quick-ask-enabled', 'quick-ask-shortcut', 'harness-personalization', 'chat-width', 'word-wrap', 'harness-project-colors', 'harness-notification-controls', 'harness-accounts', 'harness-skills', 'harness-integrations', 'harness-keyboard-reference', 'harness-paired-devices', 'browser-start-page', 'app-version', 'agent-file-protection', 'network-proxy', ...APPEARANCE_FIELDS.map(field => field.id), ...SUBSCRIPTION_CONNECTIONS.map(connection => `provider-${connection.id}`)]);
+  const customRows = new Set(['quick-ask-enabled', 'quick-ask-shortcut', 'harness-personalization', 'chat-width', 'word-wrap', 'harness-project-colors', 'harness-notification-controls', 'harness-accounts', 'harness-skills', 'harness-integrations', 'harness-keyboard-reference', 'harness-paired-devices', 'browser-start-page', 'app-version', 'start-at-sign-in', 'agent-file-protection', 'network-proxy', ...APPEARANCE_FIELDS.map(field => field.id), ...SUBSCRIPTION_CONNECTIONS.map(connection => `provider-${connection.id}`)]);
   const chooseSection = (id: string, after?: () => void) => { if (id === section) { if(id==='providers')setConnectionsOpened(true);setQuery(''); after?.(); return; } requestLeave(() => { if(id==='providers')setConnectionsOpened(true);setQuery(''); setSection(id); after?.(); }); };
   const revealTarget = (item: SupportedSettingRow) => { chooseSection(item.section, () => { if(item.targetId.startsWith('provider-'))setConnectionProvider(item.targetId.slice('provider-'.length)); setPendingTarget({targetId: item.targetId, focusLabel: item.focusLabel, focusId: item.id}); }); };
   const details = (item: SettingsInventoryRow): { description: string; control: ReactNode } => {
@@ -499,6 +501,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
         </div>
         {rows.length === 0 && <p className="settings-empty">No matching settings.</p>}
       </> : <>
+      {matches('start-at-sign-in') && <StartupSettings/>}
       {desktop && matches('quick-ask-enabled') && <section className="settings-row" data-setting-id="quick-ask-enabled"><div className="settings-row-copy"><h2>Quick ask</h2><p>Press the shortcut in any app to ask Gen V1 without switching windows.</p></div><div className="settings-row-control"><button type="button" role="switch" aria-label="Quick ask" aria-checked={preferences.quickAskEnabled} disabled={busy} className="settings-switch" onClick={() => void update({ quickAskEnabled: !preferences.quickAskEnabled })}><span/></button></div></section>}
       {desktop && matches('quick-ask-shortcut') && <section className="settings-row" data-setting-id="quick-ask-shortcut"><div className="settings-row-copy"><h2>Quick ask shortcut</h2>{quickAskStatusText && <p>{quickAskStatusText}</p>}</div><div className="settings-row-control"><ShortcutInput action="quickAsk" label="Quick ask" value={preferences.keybindings.quickAsk} bindings={preferences.keybindings} busy={busy || !preferences.quickAskEnabled} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/></div></section>}
       {rows.filter(item => !customRows.has(item.id)).map(item => { const { description, control } = details(item); const row = <section key={item.id} className="settings-row" data-setting-id={item.id==='harness-runtime'?'harness-runtime-summary':item.id} tabIndex={item.id.startsWith('harness-keybinding-')?-1:undefined}><div className="settings-row-copy"><h2>{item.title}</h2>{description&&<p>{description}</p>}</div><div className="settings-row-control">{control}</div></section>; return item.id === 'archive' || item.id === 'project-overview' || item.id === 'project-model-defaults' ? <div key={item.id} className="settings-row-group">{row}{item.id === 'archive' ? archiveRecords : item.id === 'project-overview' ? grantRecords : projectDefaultRecords}</div> : row; })}
