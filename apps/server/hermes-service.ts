@@ -32,12 +32,12 @@ const memoryExtractionTimeout=()=>{
 };
 
 /** Production composition. Injected Service runtimes remain available to embedders/tests. */
-export function createHermesService(store:Store,native:RuntimeAdapter,effectOptions:Pick<ServiceOptions,'toolEffectFlags'|'toolEffectAuthenticator'|'contextAuxiliaryApproval'|'captureModelAttemptUsage'|'verificationExecutor'|'verificationQaRuntimeFactory'>&{approvedBackendId?:string|null;backends?:readonly import('../../packages/core/execution-policy.ts').ExecutionBackend[];promptModules?:boolean}={}):Service{
+export function createHermesService(store:Store,native:RuntimeAdapter,effectOptions:Pick<ServiceOptions,'toolEffectFlags'|'toolEffectAuthenticator'|'contextAuxiliaryApproval'|'captureModelAttemptUsage'|'verificationExecutor'|'verificationQaRuntimeFactory'>&{approvedBackendId?:string|null;backends?:readonly import('../../packages/core/execution-policy.ts').ExecutionBackend[];promptModules?:boolean;progressiveSchemaCandidate?:boolean}={}):Service{
  let service:Service|undefined;
  const projects=new ProjectTools(store);projects.workspace.migrateProjects();
  const managedChildOptions={store,projects,stagingRoot:join(store.dataDir,'managed-child-execution'),get approvedBackendId(){return effectOptions.approvedBackendId??null;},get backends(){return effectOptions.backends??[];}},managedChild=createManagedChildWorkspaceHooks(managedChildOptions);
  let integrations:ReturnType<typeof createIntegrationHost>|undefined;
- const accounts=accountResolver(store),runtime=createHermesRuntime({approvedWriteHooks:true,dataDir:store.dataDir,accounts,nativeCatalog:native,
+ const accounts=accountResolver(store),runtime=createHermesRuntime({approvedWriteHooks:true,dataDir:store.dataDir,accounts,nativeCatalog:native,progressiveSchemaCandidate:effectOptions.progressiveSchemaCandidate===true,
   settings:input=>input?.threadId.startsWith('fork-')?hermesSettings(store,input,{promptModules:effectOptions.promptModules===true}):integrations?integrations.settingsFor(input):hermesSettings(store,input,{promptModules:effectOptions.promptModules===true}),onSourceEvent:event=>service?.sourceEvent(event),
   initialHistory:async input=>{
    const current=new Set((input.inputIds??[input.inputId]).map(id=>store.get<{messageId?:string}>('outbox',id)?.messageId).filter(Boolean));
