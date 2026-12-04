@@ -8,7 +8,7 @@ import {runProcess} from '../capabilities/process.ts';
 import {copyBoundGitMetadata,readBoundFile,removeOwnedFile,withPathGuard,type GuardEntry} from '../core/file-access.ts';
 
 export type Identity={dev:string;ino:string};
-export interface PrivateGitFamily {projectId:string;commonDirectory:string;commonDirectoryIdentity:Identity;origin?:string;recoveryAttempt?:number}
+export interface PrivateGitFamily {projectId:string;commonDirectory:string;commonDirectoryIdentity:Identity;origin?:string;foreignOrigin?:boolean;recoveryAttempt?:number}
 interface GitImportStage {projectId:string;attempt:number;identity:Identity}
 const MAX_IMPORT_RECOVERY_ATTEMPTS=3;
 function privateGitDirectory(storage:string,projectId:string,attempt=0){
@@ -164,10 +164,10 @@ export async function importGitFamily(store:Store,projectId:string,root:string,w
    await copyBoundGitMetadata(config,capturedConfig,active,s=>{capturedConfigIdentity=s;owned.push({path:capturedConfig,...s,directory:false});});
    let author='';
    try{for(const name of ['user.name','user.email']){try{const value=(await nativeGit(executable,commonDirectory,undefined,['config','--file',capturedConfig,'--get',name],active)).trim();if(value&&value.length<=512&&!/[\r\n\0]/.test(value))author+='\n['+name.split('.')[0]+']\n'+name.split('.')[1]+' = '+JSON.stringify(value)+'\n';}catch{/* Optional scalar. */}}
-    let origin:string|undefined;try{const value=(await nativeGit(executable,commonDirectory,undefined,['config','--file',capturedConfig,'--get','remote.origin.url'],active)).trim();if(/^(?:https:\/\/github\.com\/|git@github\.com:)[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value)&&value.length<=2048)origin=value;}catch{/* No admitted origin. */}
+    let origin:string|undefined,foreignOrigin=false;try{const value=(await nativeGit(executable,commonDirectory,undefined,['config','--file',capturedConfig,'--get','remote.origin.url'],active)).trim();if(/^(?:https:\/\/github\.com\/|git@github\.com:)[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value)&&value.length<=2048)origin=value;else if(value)foreignOrigin=true;}catch{/* No admitted origin. */}
     if(author||origin)await writeFile(join(commonDirectory,'config'),bareConfig+author+(origin?'\n[remote "origin"]\nurl = '+JSON.stringify(origin)+'\nfetch = +refs/heads/*:refs/remotes/origin/*\n':''));
     await nativeGit(executable,commonDirectory,undefined,['fsck','--full','--no-reflogs'],active);
-    return{projectId,commonDirectory,commonDirectoryIdentity:await directoryIdentity(commonDirectory),...(origin?{origin}:{}),...(attempt ? {recoveryAttempt:attempt} : {})};
+    return{projectId,commonDirectory,commonDirectoryIdentity:await directoryIdentity(commonDirectory),...(origin?{origin}:{}),...(foreignOrigin?{foreignOrigin}:{}),...(attempt ? {recoveryAttempt:attempt} : {})};
    }finally{if(capturedConfigIdentity)await removeOwnedFile(capturedConfig,capturedConfigIdentity,new AbortController().signal);}
   },()=>controller.abort(),source?.identity);
   store.internal('workspace.git-family.imported',null,()=>{

@@ -74,6 +74,8 @@ export function FilesView({
 	onPreviewKeyDown,
 	copyTarget,
 	contentCopy,
+	previewActions,
+	previewNote,
 	limitNote,
 	projectSearch,
 	projectPreviews,
@@ -99,6 +101,8 @@ export function FilesView({
 	onPreviewKeyDown?: React.KeyboardEventHandler<HTMLElement>;
 	copyTarget?: { text: string; label: string };
 	contentCopy?: { text: string; label: string };
+	previewActions?: ReactNode;
+	previewNote?: ReactNode;
 	limitNote?: string;
 	projectSearch?: {
 		available: boolean;
@@ -554,6 +558,7 @@ export function FilesView({
 								)}
 								{headerActions}
 								<span className="files-preview-actions">
+									{previewActions}
 									{download && (
 										<a href={download} download={selected.name}>
 											Download
@@ -575,6 +580,7 @@ export function FilesView({
 									)}
 								</span>
 							</header>
+							{previewNote}
 							<div
 								className="files-preview-content"
 								tabIndex={0}

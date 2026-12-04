@@ -146,6 +146,11 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   }:undefined);
   return manualEditSaveResponseV1.parse({sha256:result.sha256,bytes:result.bytes,checkpoint,...(checkpointId?{checkpointId}:{})});
  });
+ app.get('/api/projects/:projectId/file/github-link',async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,path,sha256}=querySchema.extend({sha256:z.string().regex(/^[0-9a-f]{64}$/i)}).parse(request.query);
+  return projects.githubFileLink(projectId,threadId,z.string().min(1).parse(path),sha256);
+ });
  app.get('/api/projects/:projectId/pull-requests',async request=>{
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,linked}=pullQuerySchema.parse(request.query);if(!linked)return github.list(projectId,threadId);
   await projects.binding(projectId,threadId);const{repo}=await github.repo(projectId,threadId);

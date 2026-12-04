@@ -24,6 +24,8 @@ import {detectRunner,suggestScripts} from './script-suggestions.ts';
 import {approvalSchema} from '../contracts/tool-effects.ts';
 import {actionCommitment as operationActionCommitment} from '../core/tool-effects.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildWorkspaceBindingV1Schema,type ManagedChildAllocationInput,type ManagedChildWorkspaceBindingV1} from '../contracts/managed-child-workspace.ts';
+import {gitBlobId,githubBlobUrl,parseGitHubOrigin,upstreamRef} from './github-file-link.ts';
+import type {GitHubFileLink} from '../contracts/github-file-link.ts';
 
 interface Identity{dev:string;ino:string}
 export interface WorkspaceBinding {id:string;threadId:string;projectId:string;familyId?:string;path:string;branch:string;gitDirectory:string;commonDirectory:string;identity:Identity;gitDirectoryIdentity:Identity;commonDirectoryIdentity:Identity}
@@ -485,7 +487,7 @@ export class ProjectTools{
   const family=await importGitFamily(this.store,projectId,binding.path,binding.workspace,this.gitExecutable(),signal);
   return withPathGuard([{path:family.commonDirectory,leaf:false}],signal,async()=>{
    if(!sameIdentity(await directoryIdentity(family.commonDirectory),family.commonDirectoryIdentity))throw new HarnessError('CAPABILITY_DENIED','Private Git family changed.');
-   if(!family.origin)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an enrolled origin hosted on github.com.');return family.origin;
+   if(!family.origin)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an enrolled origin hosted on github.com.',family.foreignOrigin?{foreignOrigin:true}:undefined);return family.origin;
   });
  });}
  async gitComparison(projectId:string,threadId:string|undefined,input:unknown):Promise<ComparisonRead>{
@@ -603,6 +605,61 @@ export class ProjectTools{
   if(targetOffset==='..'||targetOffset.startsWith('..'+sep)||isAbsolute(targetOffset))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
   const resolved=await realpath(target),resolvedOffset=relative(root,resolved);if(!inside(path,resolved)||resolvedOffset==='..'||resolvedOffset.startsWith('..'+sep)||isAbsolute(resolvedOffset)||gitSegment(resolvedOffset)||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
   return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const data=await readBoundFile(target,10*1024*1024);if(!type.signature(data))throw new HarnessError('UNSUPPORTED','This file is not a valid '+type.label+' image.');return{bytes:data,mime:type.mime,sha256:hash(data)};});
+ }
+ async githubFileLink(projectId:string,threadId:string|undefined,relativePath:string,sha256:string):Promise<GitHubFileLink>{
+  const bound=await this.binding(projectId,threadId),root=resolve(bound.path),target=resolve(root,pathName.parse(relativePath)),targetOffset=relative(root,target);
+  if(targetOffset==='..'||targetOffset.startsWith('..'+sep)||isAbsolute(targetOffset))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  let resolved:string|null=null;
+  try{resolved=await realpath(target);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
+  if(resolved!==null&&(!inside(bound.path,resolved)||gitSegment(relative(bound.path,resolved))||gitSegment(relativePath)))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  let origin:string|undefined;try{origin=await this.gitReviewOrigin(projectId,threadId);}catch(error){
+   const code=error instanceof HarnessError?error.code:undefined;
+   if(code==='GITHUB_REMOTE_REQUIRED')return{state:'unavailable',reason:(error as HarnessError).details&&(error as HarnessError).details!==null&&(error as {details?:{foreignOrigin?:boolean}}).details?.foreignOrigin?'origin-not-github':'no-origin'};
+   if(code==='GIT_ERROR')return{state:'unavailable',reason:'no-origin'};
+   if(code==='CAPABILITY_DENIED'||code==='NOT_FOUND'||code==='PROJECT_NOT_CONNECTED'||code==='CANCELLED')throw error;
+   return{state:'unavailable',reason:'check-failed'};
+  }
+  const parsed=origin?parseGitHubOrigin(origin):undefined;
+  if(!parsed)return{state:'unavailable',reason:'origin-not-github'};
+  return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,async(metadata,worktree,signal)=>{
+   const git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,worktree,args,signal);
+   try{
+    let head:string;try{head=(await git(['rev-parse','--verify','--quiet','HEAD^{commit}'])).trim();}catch{return{state:'unavailable',reason:'unborn-head'};}
+    let symbolic:string;try{symbolic=(await git(['rev-parse','--symbolic-full-name','HEAD'])).trim();}catch{return{state:'unavailable',reason:'unborn-head'};}
+    if(symbolic==='HEAD')return{state:'unavailable',reason:'detached-head'} as GitHubFileLink;
+    const branch=symbolic.startsWith('refs/heads/')?symbolic.slice('refs/heads/'.length):symbolic;
+    const listing=await git(['config','--list','--null']),config:{remote?:string;merge?:string}={};
+    for(const entry of listing.split('\0')){const line=entry.split('\n'),name=line[0]??'',value=line.slice(1).join('\n');
+     if(name==='branch.'+branch+'.remote')config.remote=value;else if(name==='branch.'+branch+'.merge')config.merge=value;}
+    const resolution=upstreamRef(branch,config);
+    if('reason' in resolution)return{state:'unavailable',reason:resolution.reason,detail:{branch}};
+    let upstreamOid:string|undefined;
+    for(const row of (await git(['for-each-ref','--format=%(refname)%00%(objectname)','refs/remotes/origin/'])).split('\n')){
+     const[refname,oid]=row.split('\0');if(refname===resolution.ref&&oid)upstreamOid=oid;}
+    if(!upstreamOid)return{state:'unavailable',reason:'no-upstream',detail:{branch}};
+    const ahead=(await git(['rev-list','--max-count=1',upstreamOid+'..'+head])).trim();
+    if(ahead)return{state:'unavailable',reason:'not-on-upstream',detail:{branch,commit:head.slice(0,7),upstream:resolution.refname}};
+    const tree=await git(['--literal-pathspecs','ls-tree','-z','--full-tree',head,'--',relativePath]);
+    let entryOid:string|undefined,entryMode:string|undefined;
+    for(const row of tree.split('\0')){const meta=row.split('\t');if(meta.length===2&&meta[1]===relativePath){const parts=meta[0]!.split(' ');entryMode=parts[0];entryOid=parts[2];}}
+    if(!entryOid||resolved===null)return{state:'unavailable',reason:'untracked'};
+    if(entryMode==='120000'||entryMode==='160000')return{state:'unavailable',reason:'not-regular-file'};
+    const bytes=await withPathGuard([{path:target,leaf:true,readOnly:true}],signal,()=>readBoundFile(target,1024*1024));
+    if(hash(bytes)!==sha256.toLowerCase())return{state:'unavailable',reason:'preview-stale'};
+    if(bytes.includes(0))return{state:'unavailable',reason:'binary'};
+    if(!Buffer.from(bytes.toString('utf8'),'utf8').equals(bytes))return{state:'unavailable',reason:'not-utf8'};
+    if(gitBlobId(bytes)!==entryOid)return{state:'unavailable',reason:'changed'};
+    const headNow=(await git(['rev-parse','--verify','--quiet','HEAD^{commit}'])).trim();
+    let upstreamNow:string|undefined;
+    for(const row of (await git(['for-each-ref','--format=%(refname)%00%(objectname)','refs/remotes/origin/'])).split('\n')){
+     const[refname,oid]=row.split('\0');if(refname===resolution.ref&&oid)upstreamNow=oid;}
+    if(headNow!==head||upstreamNow!==upstreamOid)return{state:'unavailable',reason:'changed-during-check'};
+    return{state:'ready',url:githubBlobUrl(parsed.owner,parsed.repo,head,relativePath),commit:head,repository:parsed.owner+'/'+parsed.repo,upstream:resolution.refname,path:relativePath};
+   }catch(error){
+    if(error instanceof HarnessError&&['CAPABILITY_DENIED','NOT_FOUND','PROJECT_NOT_CONNECTED','CANCELLED','UNSUPPORTED_PATH','RESOURCE_LIMIT'].includes(error.code))throw error;
+    return{state:'unavailable',reason:'check-failed'};
+   }
+  }));
  }
  async dispose(){await Promise.allSettled([...this.queues.values()]);}
 }
