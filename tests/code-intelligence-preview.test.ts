@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { lstat, mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha } from '../packages/core/hash.ts';
 import Fastify from 'fastify';
 import { Store } from '../packages/storage/store.ts';
 import { Service } from '../packages/core/service.ts';
@@ -17,7 +17,6 @@ import { CODE_INTELLIGENCE_LIMITS } from '../packages/contracts/code-intelligenc
 // seal binds no preimage (beforeDigestFor returns null), settle trusts the
 // client outcome, ownership is project-wide, and nothing discards on cancel.
 
-const sha = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const schemaDigest = sha('{"type":"object","properties":{"files":{}}}');
 const args = (path: string, content: string) => JSON.stringify({ files: [{ path, content }] });
 const projectId = 'project-1';

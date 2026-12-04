@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it} from 'vitest';
-import {createHash} from 'node:crypto';
+import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {execFile} from 'node:child_process';
 import {appendFile, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -22,7 +22,6 @@ const prefix = '.harness-integrations-python-deps/';
 const python = process.env.HARNESS_HERMES_PYTHON ?? 'python';
 const execute = promisify(execFile);
 const roots: string[] = [];
-const sha = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 const alpha = 'fixture_alpha-1.0.0.dist-info';
 const beta = 'fixture_beta-1.0.0.dist-info';
 const lockPath = (root: string) => join(root, 'third-party/integrations/PYTHON_LOCK.json');

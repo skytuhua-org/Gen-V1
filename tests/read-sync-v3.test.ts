@@ -1,13 +1,11 @@
 import { deferred } from './fixtures/deferred.ts';
 import { codeOf } from './fixtures/harness-error.ts';
-import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { createM17RemoteFixture, registerM17RemoteCleanup } from './fixtures/m17-remote.ts';
+import { expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { Store } from '../packages/storage/store.ts';
 import { ReadSyncHost, ReadSyncClient, type ReadSyncTransport } from '../packages/core/read-sync.ts';
-import { DevicePairingHost, remoteTransportDecision, buildRemoteReadSyncServer } from '../apps/server/device-pairing.ts';
+import { remoteTransportDecision, buildRemoteReadSyncServer } from '../apps/server/device-pairing.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import {
   syncPageV1Schema,
@@ -20,28 +18,9 @@ import { HarnessError, type HostCommand } from '../packages/contracts/index.ts';
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 const ISO = new Date(1_700_000_000_000).toISOString();
 const cleanup: (() => Promise<void> | void)[] = [];
-afterEach(async () => {
-  vi.restoreAllMocks();
-  for (const fn of cleanup.splice(0).reverse()) await fn();
-  __setCapabilityFlagForTests('remote.readSyncV1', undefined);
-  __setCapabilityFlagForTests('remote.submitInputV1', undefined);
-});
+registerM17RemoteCleanup(cleanup);
 
-function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'm17-sync-'));
-  const dir = join(root, 'data');
-  const store = new Store(dir);
-  const now = { value: 1_700_000_000_000 };
-  const pairing = new DevicePairingHost(store, { now: () => now.value });
-  const sync = new ReadSyncHost(store, { now: () => now.value });
-  cleanup.push(() => { try { store.close(); } catch { /* closed */ } rmSync(root, { recursive: true, force: true }); });
-  store.internal('fixture.projects', null, () => {
-    store.put('workspaceProject', 'p1', null, { id: 'p1', name: 'Project One', authority: { kind: 'local' } });
-    store.put('workspaceProject', 'p2', null, { id: 'p2', name: 'Project Two', authority: { kind: 'local' } });
-  });
-  __setCapabilityFlagForTests('remote.readSyncV1', true);
-  return { root, dir, store, now, pairing, sync };
-}
+const fixture = () => createM17RemoteFixture({ cleanup, prefix: 'm17-sync-' });
 
 let grantSeq = 0;
 function seedGrant(store: Store, overrides: Partial<DeviceGrantV1> = {}): DeviceGrantV1 {
