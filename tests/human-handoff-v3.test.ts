@@ -8,7 +8,7 @@ import { Service } from "../packages/core/service.ts";
 import { BackgroundWorkCoordinator, type BackgroundWorkRecord } from "../packages/core/background-work.ts";
 import { AttentionRepository } from "../packages/core/attention.ts";
 import { __setCapabilityFlagForTests } from "../packages/core/capability-flags.ts";
-import type { RuntimeAdapter, Thread } from "../packages/contracts/index.ts";
+import type { RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from "../packages/contracts/index.ts";
 import type { HumanStepV1 } from "../packages/contracts/background-work.ts";
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -168,6 +168,103 @@ describe("M10 human handoff host binding", () => {
     await new Promise(resolve => setTimeout(resolve, 80));
     expect(starts).toContain(inputId);
     expect(store.get<{ status: string }>("outbox", inputId)!.status).toBe("processing");
+  });
+  it("binds one human follow-up to exact runtime acknowledgment and handling without a duplicate", async () => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-human-native-ack-"));
+    const store = new Store(join(root, "state"));
+    const starts: StartRun[] = [], followUps: StartRun[] = [];
+    let callbacks: RuntimeCallbacks | undefined;
+    const emit = (input: StartRun, type: string, fields: Record<string, unknown> = {}) =>
+      callbacks!.onEvent({ threadId: input.threadId, runId: input.runId, epoch: input.epoch, type, ...fields });
+    const runtime: RuntimeAdapter = {
+      configure: value => { callbacks = value; },
+      models: async () => [{ id: "test/model", provider: "test", name: "Test" }],
+      start: async input => {
+        starts.push(input);
+        emit(input, "session", { sessionPath: join(root, "session.json") });
+        emit(input, "input.processing", { inputIds: input.inputIds });
+      },
+      followUp: async input => { followUps.push(input); },
+      cancel: async () => {}, compact: async () => {}, history: async () => starts.flatMap(input => input.inputIds ?? [input.inputId]), dispose: async () => {},
+    };
+    const service = new Service(store, runtime);
+    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+    __setCapabilityFlagForTests("jobs.backgroundV1", true);
+    const thread = (await service.command(command("thread.create", { title: "Native handoff" }))).result as Thread;
+    store.internal("fixture.model", thread.id, () => store.put("thread", thread.id, thread.id, { ...thread, modelId: "test/model", accountId: null }));
+    const work = (await service.command(command("background.work.admit", { kind: "MAINTENANCE", title: "step" }, thread.id))).result as BackgroundWorkRecord;
+    await service.command(command("background.human.request", { requestId: "req-native", questionRevision: 1, responseSchema: SCHEMA, requiredAction: "answer", workId: work.workId }, thread.id));
+    const answered = await service.command(command("background.human.respond", { requestId: "req-native", revision: 1, response: { answer: "native go" } }, thread.id));
+    const inputId = (answered.result as { inputId: string }).inputId;
+    expect(inputId).toBe("human:req-native:1");
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
+    expect(followUps).toHaveLength(0);
+    expect(starts[0]!.inputIds).toEqual([inputId]);
+    expect(starts[0]!.prompt).toContain("human-step-response");
+    expect(starts[0]!.prompt).toContain("native go");
+    await vi.waitFor(() => expect(store.get<{ enteredRuntime?: boolean; status: string }>("outbox", inputId)).toMatchObject({ enteredRuntime: true, status: "processing" }));
+    emit(starts[0]!, "assistant.message", { messageId: "human-native-answer", content: "Human follow-up handled", inputIds: [inputId] });
+    emit(starts[0]!, "settled", { aborted: false });
+    await vi.waitFor(() => expect(store.get<{ status: string }>("outbox", inputId)).toMatchObject({ status: "handled" }));
+    const replay = await service.command(command("background.human.respond", { requestId: "req-native", revision: 1, response: { answer: "native go" } }, thread.id));
+    expect((replay.result as { replayed: boolean }).replayed).toBe(true);
+    expect(starts).toHaveLength(1);
+    expect(followUps).toHaveLength(0);
+    expect(store.all<{ id: string }>("outbox").filter(input => input.id === inputId)).toHaveLength(1);
+    expect(store.all("approval")).toHaveLength(0);
+    await service.dispose().catch(() => {});
+    const recovered = new Service(store, runtime);
+    cleanups.push(async () => { await recovered.dispose().catch(() => {}); });
+    await recovered.recover();
+    expect(store.get<{ status: string }>("outbox", inputId)).toMatchObject({ status: "handled" });
+    expect(starts).toHaveLength(1);
+    expect(followUps).toHaveLength(0);
+  });
+
+  it("restart custody reconciles an acknowledged unhandled human follow-up without blind resubmission", async () => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-human-native-restart-"));
+    const store = new Store(join(root, "state"));
+    const starts: StartRun[] = [];
+    let callbacks: RuntimeCallbacks | undefined;
+    const emit = (input: StartRun, type: string, fields: Record<string, unknown> = {}) =>
+      callbacks!.onEvent({ threadId: input.threadId, runId: input.runId, epoch: input.epoch, type, ...fields });
+    const runtime: RuntimeAdapter = {
+      configure: value => { callbacks = value; },
+      models: async () => [{ id: "test/model", provider: "test", name: "Test" }],
+      start: async input => {
+        starts.push(input);
+        emit(input, "session", { sessionPath: join(root, "session.json") });
+        if (starts.length === 1) emit(input, "input.processing", { inputIds: input.inputIds });
+      },
+      followUp: async () => { throw new Error("restart must begin a new owned run"); },
+      cancel: async () => {}, compact: async () => {}, history: async () => starts.length ? [starts[0]!.inputId] : [], dispose: async () => {},
+    };
+    const service = new Service(store, runtime);
+    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+    __setCapabilityFlagForTests("jobs.backgroundV1", true);
+    const thread = (await service.command(command("thread.create", { title: "Restart handoff" }))).result as Thread;
+    store.internal("fixture.model", thread.id, () => store.put("thread", thread.id, thread.id, { ...thread, modelId: "test/model", accountId: null }));
+    const work = (await service.command(command("background.work.admit", { kind: "MAINTENANCE", title: "step" }, thread.id))).result as BackgroundWorkRecord;
+    await service.command(command("background.human.request", { requestId: "req-restart", questionRevision: 1, responseSchema: SCHEMA, requiredAction: "answer", workId: work.workId }, thread.id));
+    await service.command(command("background.human.respond", { requestId: "req-restart", revision: 1, response: { answer: "restart answer" } }, thread.id));
+    const inputId = "human:req-restart:1";
+    await vi.waitFor(() => expect(store.get<{ enteredRuntime?: boolean; status: string }>("outbox", inputId)).toMatchObject({ enteredRuntime: true, status: "processing" }));
+    await service.dispose().catch(() => {});
+    const recovered = new Service(store, runtime);
+    cleanups.push(async () => { await recovered.dispose().catch(() => {}); });
+    await recovered.recover();
+    expect(store.get<{ status: string }>("outbox", inputId)).toMatchObject({ status: "persisted" });
+    await recovered.command(command("run.resume", { modelId: "test/model" }, thread.id));
+    await vi.waitFor(() => expect(starts).toHaveLength(2));
+    expect(starts[1]!.inputIds).toEqual([inputId]);
+    expect(starts[1]!.prompt).toContain("Continue the unfinished handling of previously delivered input " + inputId);
+    expect(starts[1]!.prompt).not.toContain("human-step-response");
+    emit(starts[1]!, "input.processing", { inputIds: [inputId] });
+    emit(starts[1]!, "assistant.message", { messageId: "human-restart-answer", content: "Recovered human follow-up handled", inputIds: [inputId] });
+    emit(starts[1]!, "settled", { aborted: false });
+    await vi.waitFor(() => expect(store.get<{ status: string }>("outbox", inputId)).toMatchObject({ status: "handled" }));
+    expect(store.all<{ id: string }>("outbox").filter(input => input.id === inputId)).toHaveLength(1);
+    expect(store.all("approval")).toHaveLength(0);
   });
 });
 describe("M10-U02 dismiss is not completion or approval", () => {
