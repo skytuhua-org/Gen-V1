@@ -41,6 +41,7 @@ class FixtureWindow extends EventEmitter {
       if (channel === channels.closeRequest && typeof value === 'string') this.closeRequest.resolve(value);
     },
     setWindowOpenHandler() {},
+    getZoomFactor: () => 1, setZoomFactor() {},
     session: Object.assign(new EventEmitter(), { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} }),
   });
   async loadURL(url: string) {
