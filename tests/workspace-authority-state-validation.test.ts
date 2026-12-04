@@ -24,7 +24,8 @@ it('fails closed rather than weakening a malformed or miscustodied deny policy',
   const store = fixture();
   store.internal('fixture', null, () => store.put('agentFilePolicy', 'global', null, { revision: 'corrupt', rules: '*.pem' }));
   expect(() => readAgentFilePolicy(store, 'global')).toThrow(invalid);
-  expect(() => saveAgentFilePolicy(store, 'global', 0, '*.pem')).toThrow(invalid);
+  expect(saveAgentFilePolicy(store, 'global', 0, '*.pem')).toMatchObject({ revision: 1 });
+  expect(readAgentFilePolicy(store, 'global')).toMatchObject({ revision: 1, rules: ['*.pem'] });
 
   const isolated = fixture();
   isolated.internal('fixture', null, () => isolated.put('agentFilePolicy', 'global', 'thread-one', { revision: 1, rules: ['*.pem'] }));
@@ -69,6 +70,8 @@ it('fails closed on malformed direct inspection rows and omits mismatched positi
   isolated.internal('fixture', 'mine', () => {
     isolated.put('operation', 'mismatched', 'mine', { ...operation, id: 'different-body' });
     isolated.put('operation', 'corrupt-summary', 'mine', { ...operation, id: 'corrupt-summary', approved: 'corrupt' });
+    isolated.put('operation', 'numeric-approved', 'mine', { ...operation, id: 'numeric-approved', approved: 1 });
+    isolated.put('operation', 'zero-revision', 'mine', { ...operation, id: 'zero-revision', revision: 0 });
     isolated.put('operation', 'valid-summary', 'mine', { ...operation, id: 'valid-summary' });
   });
   const summary = inspectTask(isolated, { id: 'mine' } as never, undefined, {});

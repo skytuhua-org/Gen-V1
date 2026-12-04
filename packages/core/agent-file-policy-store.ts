@@ -50,7 +50,14 @@ export function saveAgentFilePolicy(store: Store, scope: string, baseRevision: n
 	const { rules, errors } = parseAgentFilePolicyRules(rulesText);
 	if (errors.length > 0) throw new HarnessError('INVALID_INPUT', 'Fix the highlighted rules before saving.', errors);
 	return store.internal('agentFilePolicy.save', null, (): { scope: string; revision: number } => {
-		const current = storedAgentFilePolicy(store, scope);
+		let current: AgentFilePolicy | null = null;
+		try { current = storedAgentFilePolicy(store, scope); }
+		catch (error) {
+			// Saving is also the local recovery path for a corrupt policy row:
+			// treat the row as absent so reset/default rules can be written,
+			// while reads and enforcement continue to fail closed until then.
+			if (!(error instanceof HarnessError) || error.code !== 'WORKSPACE_AUTHORITY_STORE_INVALID') throw error;
+		}
 		const revision = current?.revision ?? 0;
 		if (revision !== baseRevision) throw new HarnessError('AGENT_FILE_POLICY_CHANGED', 'File rules changed. Reload before saving.');
 		const next: AgentFilePolicy = { revision: revision + 1, rules };
