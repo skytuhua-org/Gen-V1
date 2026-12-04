@@ -766,7 +766,14 @@ export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 // Account scope custody uses a computationally expensive KDF rather than a fast password-style hash.
-const accountScopeDigest = (key: string) => scryptSync(key, 'openai-account-scope-v1', 32, { N: 16384, r: 8, p: 1 }).toString('hex');
+function accountScopeDigest(key: string): string {
+  const access = (JSON.parse(key) as { openai?: { access?: unknown } }).openai?.access;
+  if (typeof access !== 'string') throw new Error('OAuth credential lacks an access token');
+  const payload = JSON.parse(Buffer.from(access.split('.')[1] ?? '', 'base64url').toString('utf8')) as { iss?: unknown; sub?: unknown; aud?: unknown; client_id?: unknown; scope?: unknown };
+  if (typeof payload.sub !== 'string' || !payload.sub) throw new Error('OAuth access token lacks a stable account subject');
+  const scope = { iss: payload.iss, sub: payload.sub, aud: payload.aud, clientId: payload.client_id, scope: payload.scope };
+  return scryptSync(JSON.stringify(scope), 'openai-account-scope-v1', 32, { N: 16384, r: 8, p: 1 }).toString('hex');
+}
 
 function hardwareDigest(): string {
   return sha256(JSON.stringify({ platform: process.platform, arch: process.arch, node: process.version, cpus: cpus().map(cpu => cpu.model).sort(), memory: totalmem() }));
