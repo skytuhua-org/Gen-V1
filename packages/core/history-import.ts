@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { HarnessError } from '../contracts/index.ts';
 import {
   ARCHIVE_V1_LIMITS,
@@ -27,6 +28,55 @@ import { digest, type Store } from '../storage/store.ts';
  * file effects. */
 
 const error = (code: string, message: string, details?: unknown) => new HarnessError(code, message, details);
+function invalidImportState(): never { throw error('IMPORT_STORE_INVALID', 'Durable import state is invalid.'); }
+function checkedImportState<T>(schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidImportState();
+  return parsed.data;
+}
+function parseImportJson(body: string): unknown {
+  try { return JSON.parse(body); }
+  catch { invalidImportState(); }
+}
+function importValue(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
+  return row === undefined ? null : {threadId: row.threadId, value: parseImportJson(row.body)};
+}
+function importRows(store: Store, kind: string, threadId: string): {id: string; threadId: string | null; value: unknown}[] {
+  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId) as {id: string; threadId: string | null; body: string}[])
+    .map(row => ({id: row.id, threadId: row.threadId, value: parseImportJson(row.body)}));
+}
+const legacyStagingSchema = importStagingV1Schema.extend({ scrubbed: z.boolean().optional() });
+type StoredImportStaging = Omit<ImportStagingV1, 'scrubbed'> & { scrubbed?: boolean };
+function storedImportStaging(store: Store, importId: string): StoredImportStaging | null {
+  const row = importValue(store, 'importStaging', importId);
+  if (!row) return null;
+  const staging = checkedImportState(legacyStagingSchema, row.value);
+  if (staging.importId !== importId || staging.owner.threadId !== row.threadId || staging.ownerKey !== importOwnerKey(staging.owner)) invalidImportState();
+  return staging;
+}
+function storedImportReceipt(store: Store, receiptId: string): ImportReceiptV1 | null {
+  const row = importValue(store, 'importReceipt', receiptId);
+  if (!row) return null;
+  const receipt = checkedImportState(importReceiptV1Schema, row.value);
+  if (receipt.receiptId !== receiptId || receipt.threadId !== row.threadId || receipt.receiptId !== receiptIdFor(receipt.ownerKey, receipt.digest)) invalidImportState();
+  return receipt;
+}
+function storedImportIndex(store: Store, importId: string, ownerThreadId: string): ImportIndexV1 | null {
+  const row = importValue(store, 'importIndex', importId);
+  if (!row) return null;
+  const index = checkedImportState(importIndexV1Schema, row.value);
+  if (index.importId !== importId || row.threadId !== ownerThreadId) invalidImportState();
+  return index;
+}
+const legacyImportedConversationSchema = importedConversationV1Schema.extend({ commitSequence: z.number().int().nonnegative().optional() });
+function storedImportedConversations(store: Store, threadId: string): ImportedConversationV1[] {
+  return importRows(store, 'importedConversation', threadId).map(({id, threadId: storedThreadId, value}) => {
+    const stored = checkedImportState(legacyImportedConversationSchema, value);
+    if (stored.conversationId !== id || stored.owner.threadId !== storedThreadId) invalidImportState();
+    return { ...stored, commitSequence: stored.commitSequence ?? 0 };
+  });
+}
 const formatError = (reason: string, detail: string) =>
   error('IMPORT_FORMAT_ERROR', `ArchiveV1 import rejected: ${detail}`, { reason });
 
@@ -367,7 +417,7 @@ export interface StageOutcome { staged: ImportStagingV1 | null; preview: ImportP
  * existing receipt for this owner; other owners cannot observe it. */
 export function stageImport(store: Store, owner: ImportOwner, prepared: PreparedImport): StageOutcome {
   const ownerKey = importOwnerKey(owner);
-  const existing = store.get<ImportReceiptV1>('importReceipt', receiptIdFor(ownerKey, prepared.digest));
+  const existing = storedImportReceipt(store, receiptIdFor(ownerKey, prepared.digest));
   if (existing) {
     const preview = previewFor(existing.importId, owner, prepared);
     return { staged: null, preview, deduplicated: existing };
@@ -393,17 +443,17 @@ export interface CommitOutcome { receipt: ImportReceiptV1; conversations: string
 /** Runs inside Store.command — the validated redacted entity set and its
  * receipt are published atomically. Unscrubbed legacy staging cannot publish. */
 export function commitImport(store: Store, owner: ImportOwner, importId: string): CommitOutcome {
-  const staging = store.get<ImportStagingV1>('importStaging', importId);
+  const staging = storedImportStaging(store, importId);
   if (!staging) {
-    const index = store.get<ImportIndexV1>('importIndex', importId);
-    const receipt = index ? fencedReceipt(owner, store.get<ImportReceiptV1>('importReceipt', index.receiptId)) : null;
+    const index = storedImportIndex(store, importId, owner.threadId);
+    const receipt = index ? fencedReceipt(owner, storedImportReceipt(store, index.receiptId)) : null;
     if (receipt) return { receipt, conversations: [], deduplicated: true };
     throw error('IMPORT_NOT_FOUND', 'No staged import exists under this identity.');
   }
   if (staging.owner.threadId !== owner.threadId || staging.owner.projectId !== owner.projectId)
     throw error('CAPABILITY_DENIED', 'The staged import belongs to another owner.');
   const ownerKey = staging.ownerKey;
-  const existing = store.get<ImportReceiptV1>('importReceipt', receiptIdFor(ownerKey, staging.digest));
+  const existing = storedImportReceipt(store, receiptIdFor(ownerKey, staging.digest));
   if (existing) {
     store.remove('importStaging', importId);
     return { receipt: existing, conversations: [], deduplicated: true };
@@ -449,21 +499,21 @@ export interface CancelOutcome { outcome: 'STAGED_REMOVED' | 'ALREADY_COMMITTED'
 /** Cancellation removes only the exact staging identity before commit and
  * returns the committed receipt after commit — never half-public data. */
 export function cancelImport(store: Store, owner: ImportOwner, importId: string): CancelOutcome {
-  const staging = store.get<ImportStagingV1>('importStaging', importId);
+  const staging = storedImportStaging(store, importId);
   if (staging) {
     if (staging.owner.threadId !== owner.threadId || staging.owner.projectId !== owner.projectId)
       throw error('CAPABILITY_DENIED', 'The staged import belongs to another owner.');
     store.remove('importStaging', importId);
     return { outcome: 'STAGED_REMOVED', importId, receipt: null };
   }
-  const index = store.get<ImportIndexV1>('importIndex', importId);
-  const receipt = index ? fencedReceipt(owner, store.get<ImportReceiptV1>('importReceipt', index.receiptId)) : null;
+  const index = storedImportIndex(store, importId, owner.threadId);
+  const receipt = index ? fencedReceipt(owner, storedImportReceipt(store, index.receiptId)) : null;
   if (receipt) return { outcome: 'ALREADY_COMMITTED', importId, receipt };
   throw error('IMPORT_NOT_FOUND', 'No staged or committed import exists under this identity.');
 }
 
 /** Owner-fenced reads for the archive viewer. */
 export function listImportedConversations(store: Store, owner: ImportOwner): ImportedConversationV1[] {
-  return store.all<ImportedConversationV1>('importedConversation', owner.threadId)
+  return storedImportedConversations(store, owner.threadId)
     .filter(record => record.owner.threadId === owner.threadId && record.owner.projectId === owner.projectId);
 }
