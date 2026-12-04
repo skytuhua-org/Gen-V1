@@ -490,14 +490,25 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
     const message = raw as { role?: string; tool_calls?: unknown; tool_call_id?: string; name?: string; content?: unknown };
     if (message.role === 'assistant' && Array.isArray(message.tool_calls)) {
       for (const call of message.tool_calls as { id?: string; function?: { name?: string; arguments?: string } }[]) {
-        const name = String(call.function?.name ?? '');
-        if (!/^(repository_read|text_import|repository_files)$/.test(name)) continue;
-        let path: string | null = null;
+        // Host file tools are reached through the tool_call gateway: the real
+        // invocation is nested as {"calls":[{"name","arguments"}]} inside the
+        // outer gateway arguments, and the result message carries the inner
+        // tool_name. Direct invocations are also accepted for forward safety.
+        let name = String(call.function?.name ?? '');
+        let innerArgs: Record<string, unknown> = {};
         try {
           const args = JSON.parse(call.function?.arguments ?? '{}') as Record<string, unknown>;
-          const candidate = args.path ?? args.file ?? args.filePath;
-          if (typeof candidate === 'string') path = candidate;
+          if (name === 'tool_call' && Array.isArray(args.calls) && args.calls.length) {
+            const inner = args.calls[0] as { name?: unknown; arguments?: unknown };
+            name = String(inner.name ?? '');
+            if (inner.arguments && typeof inner.arguments === 'object') innerArgs = inner.arguments as Record<string, unknown>;
+          } else {
+            innerArgs = args;
+          }
         } catch { /* unparseable arguments carry no path evidence */ }
+        if (!/^(repository_read|text_import|repository_files)$/.test(name)) continue;
+        const candidate = innerArgs.path ?? innerArgs.file ?? innerArgs.filePath;
+        const path = typeof candidate === 'string' ? candidate : null;
         if (typeof call.id === 'string') calls.set(call.id, { name, path });
       }
     }
@@ -514,9 +525,15 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
     // unparseable payloads never count as observed source.
     let content: string | null = null;
     try {
-      const envelope = JSON.parse(raw) as { success?: unknown; content?: unknown };
+      const envelope = JSON.parse(raw) as { success?: unknown; content?: unknown; value?: unknown };
       if (envelope && typeof envelope === 'object' && 'success' in envelope) {
         if (envelope.success === true && typeof envelope.content === 'string') content = envelope.content;
+      } else if (envelope && typeof envelope === 'object' && envelope.value && typeof envelope.value === 'object') {
+        // Host file-tool results publish the granted payload under value: text
+        // for reads, entries for listings. Absence of value means the read was
+        // denied or failed and never counts as observed source.
+        const value = envelope.value as { text?: unknown };
+        content = typeof value.text === 'string' ? value.text : JSON.stringify(envelope.value);
       } else {
         content = raw;
       }
