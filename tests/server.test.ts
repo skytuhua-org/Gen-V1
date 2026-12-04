@@ -131,3 +131,21 @@ it('rejects a malformed message limit instead of returning a smaller page', asyn
  }
  for(const suffix of ['', '?limit=02'])expect((await app.inject({url:endpoint+suffix,headers})).statusCode).toBe(200);
 });
+
+it('fails closed on malformed durable route authority before thread or resource reads',async()=>{
+ const {app,service,store}=await setup();
+ const thread=await service.command({id:'thread-authority',type:'thread.create',payload:{}}) as {result:{id:string}};
+ const boot=await app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:4317'}}),headers={host:'127.0.0.1:4317',cookie:String(boot.headers['set-cookie']).split(';')[0]};
+ const valid=store.get<Record<string,unknown>>('thread',thread.result.id)!;
+ store.internal('fixture.corrupt-thread',thread.result.id,()=>store.put('thread',thread.result.id,thread.result.id,{...valid,id:'different-thread'}));
+ const messages=await app.inject({url:`/api/threads/${thread.result.id}/messages`,headers});
+ expect(messages.json().error.code).toBe('SERVER_STORE_INVALID');
+
+ const x=await setup(),created=await x.service.command({id:'thread-resource',type:'thread.create',payload:{}}) as {result:{id:string}};
+ const grant=await x.service.command({id:'grant-resource',type:'resource.grant',threadId:created.result.id,payload:{path:tmpdir(),kind:'export'}}) as {result:{id:string}};
+ const xboot=await x.app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:4317'}}),xheaders={host:'127.0.0.1:4317',cookie:String(xboot.headers['set-cookie']).split(';')[0]};
+ const row=x.store.get<Record<string,unknown>>('resource',grant.result.id)!;
+ x.store.internal('fixture.corrupt-resource',created.result.id,()=>x.store.put('resource',grant.result.id,created.result.id,{...row,writable:'yes'}));
+ const content=await x.app.inject({url:`/api/resources/${grant.result.id}/content`,headers:xheaders});
+ expect(content.json().error.code).toBe('SERVER_STORE_INVALID');
+});
