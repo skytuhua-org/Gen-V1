@@ -76,13 +76,13 @@ export class WorkspaceActionOutcomes {
   private read(command: HostCommand): Intent | null {
     const expectedCustody = command.threadId ?? null;
     const row = storedWorkspaceCustodyValue(this.store, kind, command.id);
-    if (row && row.threadId !== expectedCustody) invalidWorkspaceCustody();
     const intent = row ? checkedWorkspaceCustodyState(workspaceActionIntentSchema, row.value) as Intent : null;
     if (intent && digest(intent.command) !== digest(command)) throw duplicate();
+    if (row && row.threadId !== expectedCustody) invalidWorkspaceCustody();
     const legacyRow = storedWorkspaceCustodyValue(this.store, 'workspaceAction', command.id);
-    if (legacyRow && legacyRow.threadId !== expectedCustody) invalidWorkspaceCustody();
     const legacy = legacyRow ? checkedWorkspaceCustodyState(legacyWorkspaceActionSchema, legacyRow.value) : null;
     if (legacy?.command && digest(legacy.command) !== digest(command)) throw duplicate();
+    if (legacyRow && legacyRow.threadId !== expectedCustody) invalidWorkspaceCustody();
     this.store.receipt(command); // Also reject collisions with commands outside this helper.
     return intent;
   }

@@ -87,13 +87,15 @@ export function storedWorkspaceBinding(store: Store, bindingId: string): Workspa
   const found = row(store, 'workspaceBinding', bindingId);
   if (!found) return null;
   const binding = checkedWorkspaceCustodyState(bindingSchema, found.value) as unknown as WorkspaceBinding;
-  if (binding.id !== bindingId || found.threadId !== binding.threadId) invalidWorkspaceCustodyState();
+  // Null SQL custody is retained as legacy binding storage; a mismatched
+  // non-null custody owner is corruption and must not contribute authority.
+  if (binding.id !== bindingId || (found.threadId !== null && found.threadId !== binding.threadId)) invalidWorkspaceCustodyState();
   return binding;
 }
 export function scanWorkspaceBindings(store: Store): { id: string; threadId: string | null; binding: WorkspaceBinding }[] {
   return storedWorkspaceCustodyRows(store, 'workspaceBinding').map(found => {
     const binding = checkedWorkspaceCustodyState(bindingSchema, found.value) as unknown as WorkspaceBinding;
-    if (binding.id !== found.id || found.threadId !== binding.threadId) invalidWorkspaceCustodyState();
+    if (binding.id !== found.id || (found.threadId !== null && found.threadId !== binding.threadId)) invalidWorkspaceCustodyState();
     return { id: found.id, threadId: found.threadId, binding };
   });
 }

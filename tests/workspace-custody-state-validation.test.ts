@@ -11,6 +11,7 @@ import { ProjectTools } from '../packages/workspace/tools.ts';
 import {
   scanWorkspaceProjectScripts,
   scanWorkspaceTerminalSessions,
+  storedWorkspaceBinding,
   storedWorkspaceGitFamily,
   storedWorkspaceProjectScript,
   storedWorkspaceScriptIntent,
@@ -63,7 +64,18 @@ it('fails closed when project, thread, script, or Git-family durable custody is 
   });
   await expect(tools.binding('project-a', 'thread-a')).rejects.toMatchObject({ code: 'WORKSPACE_CUSTODY_STORE_INVALID' });
 
+  store.internal('fixture.binding-legacy-custody', null, () => {
+    store.put('thread', 'thread-a', 'thread-a', { id: 'thread-a', projectId: 'project-a', kind: 'main', epoch: 1 });
+    store.put('workspaceBinding', 'binding-a', null, { id: 'binding-a', threadId: 'thread-a', projectId: 'project-a', path: 'C:/binding' });
+  });
+  expect(storedWorkspaceBinding(store, 'binding-a')).toMatchObject({ id: 'binding-a', threadId: 'thread-a' });
+  store.internal('fixture.binding-miscustody', null, () => {
+    store.put('workspaceBinding', 'binding-a', 'other-thread', { id: 'binding-a', threadId: 'thread-a', projectId: 'project-a', path: 'C:/binding' });
+  });
+  expect(() => storedWorkspaceBinding(store, 'binding-a')).toThrowError('Durable workspace custody state is invalid.');
+
   store.internal('fixture.scripts', null, () => {
+    store.remove('workspaceBinding', 'binding-a');
     store.put('thread', 'thread-a', 'thread-a', { id: 'thread-a', projectId: 'project-a', kind: 'main', epoch: 1 });
     store.put('projectScript', 'script-a', null, { id: 'script-a', name: 'Fixture', projectId: 'project-a', command: 'echo ok' });
   });
