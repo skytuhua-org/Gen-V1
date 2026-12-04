@@ -128,7 +128,8 @@ function ProjectFilesReader({
 		[pendingFragment, setPendingFragment] = useState<{
 			path: string;
 			fragment: string;
-		} | null>(null);
+		} | null>(null),
+		[previewFocusNonce, setPreviewFocusNonce] = useState(0);
 	const wrap = wrapOverride ?? preferences.wordWrap;
 	const activeEntry =
 		slots.transient?.path === slots.activePath
@@ -307,7 +308,11 @@ function ProjectFilesReader({
 			setSelectedMatch(null);
 			setPendingFragment(fragment ? { path: target, fragment } : null);
 			if (target !== selected?.path) {
-				const open = () =>
+				const open = () => {
+					// The clicked reference unmounts with this document; without a
+					// heading target, request the host focus handoff so keyboard
+					// users land in the preview instead of losing their place.
+					if (!fragment) setPreviewFocusNonce((nonce) => nonce + 1);
 					apply({
 						kind: "open",
 						entry: {
@@ -316,6 +321,7 @@ function ProjectFilesReader({
 							kind: "file",
 						},
 					});
+				};
 				if (editing && editorApi.current?.isDirty())
 					setConfirm({ name: selected?.name ?? "file", action: open });
 				else open();
@@ -508,7 +514,7 @@ function ProjectFilesReader({
 				{file.binary || file.text === null ? (
 					<p className="files-message">Binary file; no text preview.</p>
 				) : effectiveMode === "preview" && markdown ? (
-					file.text.length > MARKDOWN_RENDER_LIMIT ? (
+					new Blob([file.text]).size > MARKDOWN_RENDER_LIMIT ? (
 						<>
 							<p className="files-message" role="status">
 								Too large to render. Showing source.
@@ -608,6 +614,7 @@ function ProjectFilesReader({
 		<>
 			<FilesView
 				source="project"
+				previewFocusNonce={previewFocusNonce}
 				rootLabel="Project files"
 				path={path}
 				folder={folder}

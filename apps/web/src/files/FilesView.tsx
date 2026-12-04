@@ -74,6 +74,7 @@ export function FilesView({
 	onPreviewKeyDown,
 	copyTarget,
 	contentCopy,
+	previewFocusNonce,
 	limitNote,
 	projectSearch,
 	projectPreviews,
@@ -99,6 +100,9 @@ export function FilesView({
 	onPreviewKeyDown?: React.KeyboardEventHandler<HTMLElement>;
 	copyTarget?: { text: string; label: string };
 	contentCopy?: { text: string; label: string };
+	/** Incremented by the host when preview content should take keyboard focus
+	 *  without a tree/slot interaction (e.g. in-document link navigation). */
+	previewFocusNonce?: number;
 	limitNote?: string;
 	projectSearch?: {
 		available: boolean;
@@ -112,8 +116,16 @@ export function FilesView({
 	onRetryFile: () => void;
 }) {
 	const previewElement = useRef<HTMLElement>(null),
-		previewFocusRequested = useRef(false);
+		previewFocusRequested = useRef(false),
+		lastFocusNonce = useRef(previewFocusNonce);
 	useLayoutEffect(() => {
+		if (
+			previewFocusNonce !== undefined &&
+			previewFocusNonce !== lastFocusNonce.current
+		) {
+			lastFocusNonce.current = previewFocusNonce;
+			previewFocusRequested.current = true;
+		}
 		if (previewFocusRequested.current) {
 			previewElement.current?.focus({ preventScroll: true });
 			previewFocusRequested.current = false;

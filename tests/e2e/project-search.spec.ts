@@ -1336,6 +1336,17 @@ test("local links navigate through the file selection and carry heading fragment
 	await page.getByRole("button", { name: "README.md", exact: true }).click();
 	await article(page).getByRole("button", { name: "notes" }).click();
 	await expect(preview(page).locator("header strong")).toHaveText("notes.txt");
+	// Link navigation hands keyboard focus into the preview instead of dropping it.
+	await expect
+		.poll(() =>
+			page.evaluate(
+				() =>
+					document
+						.querySelector('[aria-label="File content"]')
+						?.contains(document.activeElement) ?? false,
+			),
+		)
+		.toBe(true);
 	await expect(preview(page).locator(".files-text-preview")).toContainText("plain text body");
 	await expect(modeButtons(page)).toHaveCount(0);
 	// A denied target surfaces the read error inside the preview.
