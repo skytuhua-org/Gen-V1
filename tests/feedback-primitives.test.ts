@@ -1,7 +1,7 @@
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
+import {build} from 'esbuild';
 import {readFile} from 'node:fs/promises';
-import {type Browser, type Page} from '@playwright/test';
-import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
+import {chromium, type Browser, type Page} from '@playwright/test';
 
 const fixture = `
 import React from 'react';
@@ -36,12 +36,16 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
 describe('feedback primitives', () => {
   let browser: Browser, script: string, css: string;
   beforeAll(async () => {
-    ({browser, script} = await createBundledBrowser(fixture, {launch: process.env.GEN_TEST_CHROMIUM_EXECUTABLE ? {executablePath: process.env.GEN_TEST_CHROMIUM_EXECUTABLE} : {}}));
+    script = (await build({stdin:{contents:fixture,resolveDir:process.cwd(),loader:'tsx'},loader:{'.css':'empty'},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'}})).outputFiles[0]!.text;
     css = await readFile('packages/ui-shell/tokens.css','utf8') + await readFile('packages/ui-shell/feedback.css','utf8');
+    browser = await chromium.launch({headless:true,...(process.env.GEN_TEST_CHROMIUM_EXECUTABLE?{executablePath:process.env.GEN_TEST_CHROMIUM_EXECUTABLE}:process.platform==='win32'?{channel:'msedge'}:{})});
   });
   afterAll(async () => { await browser?.close(); });
   async function open(): Promise<Page> {
-    return openBundledPage(browser, script, {html: `<style>${css}</style><div id="root"></div>`});
+    const page = await browser.newPage();
+    await page.setContent(`<style>${css}</style><div id="root"></div>`);
+    await page.addScriptTag({content: script});
+    return page;
   }
 
   it('shows, deduplicates, acts on and dismisses toasts', async () => {
