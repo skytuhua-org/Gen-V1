@@ -71,12 +71,30 @@ export function sweepStaleAccountLeases(store:Store):void {
   for(const use of uses)store.remove('accountUse',use.id);
  });
 }
+/** Only a row visibly keyed by or claiming the requested login lease can
+ * contribute positive sign-in authority. Unrelated malformed leases must not
+ * block healthy providers, while candidate rows remain strictly validated. */
+function hasLoginLease(store:Store,targetId:string):boolean{
+ return entityRows(store,'accountLogin').some(({id,threadId,body})=>{
+  let value:unknown;
+  try{value=parseAccountJson(body);}catch(error){
+   if(id===targetId)throw error;
+   return false;
+  }
+  const claimsTarget=id===targetId||(!!value&&typeof value==='object'&&!Array.isArray(value)&&(value as {id?:unknown}).id===targetId);
+  if(!claimsTarget)return false;
+  if(threadId!==null)invalidAccountState();
+  const row=checkedAccountState(loginLeaseSchema,value);
+  if(row.id!==id)invalidAccountState();
+  return true;
+ });
+}
 export const modelProvider=(modelId:string)=>modelId.split('/')[0];
 export function accountResolver(store:Store):RuntimeAccountResolver {
  return {
   get:id=>isAccountId(id)?accountRow(store,id):null,
   // A dead/expired console is not proof that all of its native children stopped.
-  isSigningIn:(providerId,accountId)=>loginLeaseRows(store).some(lease=>lease.id===leaseId(providerId,accountId)),
+  isSigningIn:(providerId,accountId)=>hasLoginLease(store,leaseId(providerId,accountId)),
   claimUse:(providerId,accountId)=>store.internal('account.use.started',null,()=>{
    assertAccountAvailable(store,providerId,accountId);
    const use:AccountUse={id:randomUUID(),nonce:randomUUID(),providerId,accountId,ownerPid:process.pid};store.put('accountUse',use.id,null,use);return {id:use.id,nonce:use.nonce};

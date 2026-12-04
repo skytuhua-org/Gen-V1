@@ -106,6 +106,11 @@ it('fails closed on malformed durable login and use lease rows', async () => {
   expect(() => sweepStaleAccountLeases(store)).not.toThrow();
   expect(store.get('accountLogin', 'stale-login')).toBeNull();
   store.internal('fixture.clear-login', null, () => store.remove('accountLogin', JSON.stringify(['openai', account.id])));
+  store.internal('fixture.corrupt-unrelated-login', null, () => store.put('accountLogin', JSON.stringify(['claude-code', null]), null, {
+    id: JSON.stringify(['claude-code', null]), nonce: randomUUID(), expiresAt: Date.now() + 1000, ownerPid: 'bad',
+  }));
+  expect(accountResolver(store).isSigningIn!('openai', account.id)).toBe(false);
+  store.internal('fixture.clear-unrelated-login', null, () => store.remove('accountLogin', JSON.stringify(['claude-code', null])));
   store.internal('fixture.miskeyed-login', null, () => store.put('accountLogin', 'wrong-key', null, {
     id: JSON.stringify(['openai', account.id]), nonce: randomUUID(), expiresAt: Date.now() + 1000, ownerPid: process.pid,
   }));
