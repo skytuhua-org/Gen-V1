@@ -16,6 +16,8 @@ export interface ConversationFindProps {
  /** Empty transcript: trigger stays disabled and the shortcut is a no-op. */
  empty?:boolean;
  onNavigate?:()=>void;
+ /** Fires before a jump writes scroll position, so other owners can cancel their movement first. */
+ onBeforeNavigate?:()=>void;
  onLoadEarlier?:()=>void;
  historyPending?:boolean;
  historyLimited?:boolean;
@@ -72,7 +74,7 @@ function registerFindShortcut(owner:FindShortcutOwner){
 }
 
 /** Reusable by ordinary, canvas and scoped transcript owners. No command/draft authority. */
-export function useConversationFindControls({ownerKey,transcript,scope,active=true,onNavigate,onLoadEarlier,historyPending,historyLimited,historyError,frameMounted}:ConversationFindProps){
+export function useConversationFindControls({ownerKey,transcript,scope,active=true,onNavigate,onBeforeNavigate,onLoadEarlier,historyPending,historyLimited,historyError,frameMounted}:ConversationFindProps){
  const headerTarget=useContext(ChatHeaderTargetContext);
  const id=useId(),input=useRef<HTMLInputElement>(null),trigger=useRef<HTMLButtonElement>(null),restoreFocus=useRef(false),opener=useRef<HTMLElement|null>(null);
  const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[count,setCount]=useState(0),[index,setIndex]=useState(-1),[includeSurfaces,setIncludeSurfaces]=useState(true);
@@ -86,6 +88,7 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
  const matches=useRef<ConversationMatch[]>([]),selected=useRef<string|null>(null),lastQuery=useRef('');
  const openRef=useRef(false);openRef.current=open;
  const navigateRef=useRef(onNavigate);navigateRef.current=onNavigate;
+ const beforeNavigateRef=useRef(onBeforeNavigate);beforeNavigateRef.current=onBeforeNavigate;
  const jump=useCallback((value:number)=>{
   const match=matches.current[value],root=transcript.current;if(!match||!root)return;
   const start=match.range.startContainer,startElement=start.nodeType===Node.ELEMENT_NODE?start as Element:start.parentElement;
@@ -96,7 +99,7 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
    node.scrollIntoView({block:'nearest',inline:'nearest',behavior:reduced?'auto':'smooth'});
   }else{
    const rect=match.range.getBoundingClientRect(),bounds=root.getBoundingClientRect();
-   root.scrollTop+=rect.top-bounds.top-root.clientHeight/2+rect.height/2;
+   beforeNavigateRef.current?.();root.scrollTop+=rect.top-bounds.top-root.clientHeight/2+rect.height/2;
   }
   selected.current=match.key;setIndex(value);highlightConversation(root.ownerDocument,id,matches.current,value);navigateRef.current?.();
  },[transcript,id]);
