@@ -41,6 +41,8 @@ function checkedStoredMemory<T>(schema: z.ZodType<T>, value: unknown): T {
   if (!parsed.success) invalidStoredMemory();
   return parsed.data;
 }
+const sqlJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
+const sqlEntityJson = (path: string): string => `CASE WHEN json_valid(entity.body)=1 THEN json_extract(entity.body,'${path}') END`;
 const stamp = () => new Date().toISOString();
 function fail(message: string, code = 'INVALID_MEMORY'): never { throw new HarnessError(code, message); }
 
@@ -93,15 +95,26 @@ export class ProjectMemory {
     this.fenceIdentity = store.get<LedgerIdentity>('projectMemoryLedger', this.profileId);
     this.assertDeletionFence();
     // Additive indexes keep maintenance scoped to the affected project and item.
+    // Guard every JSON extraction: SQLite evaluates index expressions while
+    // writing rows, so an unguarded expression would make malformed durable
+    // JSON fail with a raw storage error instead of bounded memory validation.
     store.db.exec(`
-      CREATE INDEX IF NOT EXISTS project_memory_items_scope ON entities(json_extract(body,'$.item.projectIdentity'),json_extract(body,'$.accountId'),json_extract(body,'$.profileId')) WHERE kind='projectMemoryItem';
-      CREATE INDEX IF NOT EXISTS project_memory_revisions_scope ON entities(json_extract(body,'$.item.projectIdentity'),json_extract(body,'$.accountId'),json_extract(body,'$.item.id'),id) WHERE kind='projectMemoryRevision';
-      CREATE INDEX IF NOT EXISTS project_memory_sources_scope ON entities(json_extract(body,'$.projectIdentity'),json_extract(body,'$.accountId'),json_extract(body,'$.ref.digest'),id) WHERE kind='projectMemorySource';
-      CREATE INDEX IF NOT EXISTS project_memory_sources_revision ON entities(json_extract(body,'$.projectIdentity'),json_extract(body,'$.accountId'),json_extract(body,'$.ref.ownerThreadId'),json_extract(body,'$.ref.sourceKind'),json_extract(body,'$.ref.sourceId'),json_extract(body,'$.ref.sourceRevision'),json_extract(body,'$.ref.digest'),json_extract(body,'$.ref.observedStatus'),json_extract(body,'$.fileGrant.resourceId'),json_extract(body,'$.fileGrant.grantDigest'),json_extract(body,'$.ref.capturedSeq'),id) WHERE kind='projectMemorySource';
-      CREATE INDEX IF NOT EXISTS project_memory_derived_scope ON entities(json_extract(body,'$.projectIdentity'),json_extract(body,'$.accountId')) WHERE kind='projectMemoryDerived';
-      CREATE INDEX IF NOT EXISTS project_memory_tombstones_scope ON entities(json_extract(body,'$.tombstone.projectIdentity'),json_extract(body,'$.accountId'),json_extract(body,'$.profileId')) WHERE kind='projectMemoryTombstone';
-      CREATE INDEX IF NOT EXISTS project_memory_auxiliary_scope ON entities(json_extract(body,'$.projectIdentity'),json_extract(body,'$.accountId'),json_extract(body,'$.profileId')) WHERE kind='projectMemoryAuxiliaryUsage';
-      CREATE INDEX IF NOT EXISTS project_memory_request_usage_scope ON entities(json_extract(body,'$.projectIdentity'),json_extract(body,'$.accountId'),json_extract(body,'$.profileId')) WHERE kind='projectMemoryRequestUsage';
+      DROP INDEX IF EXISTS project_memory_items_scope;
+      DROP INDEX IF EXISTS project_memory_revisions_scope;
+      DROP INDEX IF EXISTS project_memory_sources_scope;
+      DROP INDEX IF EXISTS project_memory_sources_revision;
+      DROP INDEX IF EXISTS project_memory_derived_scope;
+      DROP INDEX IF EXISTS project_memory_tombstones_scope;
+      DROP INDEX IF EXISTS project_memory_auxiliary_scope;
+      DROP INDEX IF EXISTS project_memory_request_usage_scope;
+      CREATE INDEX IF NOT EXISTS project_memory_items_scope_v2 ON entities(${sqlJson('$.item.projectIdentity')},${sqlJson('$.accountId')},${sqlJson('$.profileId')}) WHERE kind='projectMemoryItem';
+      CREATE INDEX IF NOT EXISTS project_memory_revisions_scope_v2 ON entities(${sqlJson('$.item.projectIdentity')},${sqlJson('$.accountId')},${sqlJson('$.item.id')},id) WHERE kind='projectMemoryRevision';
+      CREATE INDEX IF NOT EXISTS project_memory_sources_scope_v2 ON entities(${sqlJson('$.projectIdentity')},${sqlJson('$.accountId')},${sqlJson('$.ref.digest')},id) WHERE kind='projectMemorySource';
+      CREATE INDEX IF NOT EXISTS project_memory_sources_revision_v2 ON entities(${sqlJson('$.projectIdentity')},${sqlJson('$.accountId')},${sqlJson('$.ref.ownerThreadId')},${sqlJson('$.ref.sourceKind')},${sqlJson('$.ref.sourceId')},${sqlJson('$.ref.sourceRevision')},${sqlJson('$.ref.digest')},${sqlJson('$.ref.observedStatus')},${sqlJson('$.fileGrant.resourceId')},${sqlJson('$.fileGrant.grantDigest')},${sqlJson('$.ref.capturedSeq')},id) WHERE kind='projectMemorySource';
+      CREATE INDEX IF NOT EXISTS project_memory_derived_scope_v2 ON entities(${sqlJson('$.projectIdentity')},${sqlJson('$.accountId')}) WHERE kind='projectMemoryDerived';
+      CREATE INDEX IF NOT EXISTS project_memory_tombstones_scope_v2 ON entities(${sqlJson('$.tombstone.projectIdentity')},${sqlJson('$.accountId')},${sqlJson('$.profileId')}) WHERE kind='projectMemoryTombstone';
+      CREATE INDEX IF NOT EXISTS project_memory_auxiliary_scope_v2 ON entities(${sqlJson('$.projectIdentity')},${sqlJson('$.accountId')},${sqlJson('$.profileId')}) WHERE kind='projectMemoryAuxiliaryUsage';
+      CREATE INDEX IF NOT EXISTS project_memory_request_usage_scope_v2 ON entities(${sqlJson('$.projectIdentity')},${sqlJson('$.accountId')},${sqlJson('$.profileId')}) WHERE kind='projectMemoryRequestUsage';
     `);
     this.loadDeletions();
   }
@@ -247,23 +260,31 @@ export class ProjectMemory {
   }
   private settled(access: MemoryAccess, threadId: string): Thread { const thread = this.sourceThread(access, threadId); if (thread.runId || !['ready', 'completed', 'stopped', 'interrupted'].includes(thread.status)) fail('Memory extraction requires a settled source task.', 'MEMORY_SOURCE_BUSY'); return thread; }
   private owned(access: MemoryAccess, row: StoredMemory): boolean { return row.profileId === access.profileId && row.projectId === access.projectId && row.item.projectIdentity === access.projectIdentity && row.accountId === access.accountId; }
+  private assertJsonRows(kind: string): void {
+    const malformed = this.store.db.prepare("SELECT 1 AS found FROM entities WHERE kind=? AND CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1").get(kind);
+    if (malformed) invalidStoredMemory();
+  }
   private rows(access: MemoryAccess): StoredMemory[] {
-    const rows = this.store.db.prepare("SELECT body FROM entities INDEXED BY project_memory_items_scope WHERE kind='projectMemoryItem' AND json_extract(body,'$.item.projectIdentity')=? AND json_extract(body,'$.accountId') IS ? AND json_extract(body,'$.profileId')=? LIMIT 501").all(access.projectIdentity, access.accountId, access.profileId) as { body: string }[];
+    this.assertJsonRows('projectMemoryItem');
+    const rows = this.store.db.prepare(`SELECT body FROM entities INDEXED BY project_memory_items_scope_v2 WHERE kind='projectMemoryItem' AND json_valid(body)=1 AND ${sqlJson('$.item.projectIdentity')}=? AND ${sqlJson('$.accountId')} IS ? AND ${sqlJson('$.profileId')}=? LIMIT 501`).all(access.projectIdentity, access.accountId, access.profileId) as { body: string }[];
     if (rows.length > LIMITS.items) fail('The project memory record limit was exceeded.');
     return rows.map(row => parseStoredMemoryJson(storedMemorySchema, row.body)).filter(row => this.owned(access, row));
   }
   private item(access: MemoryAccess, itemId: string): StoredMemory { const stored = this.store.get('projectMemoryItem', itemId); if (!stored) fail('Memory revision is unavailable.', 'NOT_FOUND'); const row = checkedStoredMemory(storedMemorySchema, stored); if (!this.owned(access, row) || this.isDeleted(access, itemId)) fail('Memory revision is unavailable.', 'NOT_FOUND'); return row; }
   private excludedSourceIds(entry: Deletion, limit: number): string[] {
-    return (this.store.db.prepare("SELECT id FROM entities INDEXED BY project_memory_sources_scope WHERE kind='projectMemorySource' AND json_extract(body,'$.projectIdentity')=? AND json_extract(body,'$.accountId') IS ? AND json_extract(body,'$.ref.digest') IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT ?").all(entry.tombstone.projectIdentity, entry.accountId, JSON.stringify(entry.tombstone.sourceExclusions.map(ref => ref.digest)), limit) as { id: string }[]).map(row => row.id);
+    this.assertJsonRows('projectMemorySource');
+    return (this.store.db.prepare(`SELECT id FROM entities INDEXED BY project_memory_sources_scope_v2 WHERE kind='projectMemorySource' AND json_valid(body)=1 AND ${sqlJson('$.projectIdentity')}=? AND ${sqlJson('$.accountId')} IS ? AND ${sqlJson('$.ref.digest')} IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT ?`).all(entry.tombstone.projectIdentity, entry.accountId, JSON.stringify(entry.tombstone.sourceExclusions.map(ref => ref.digest)), limit) as { id: string }[]).map(row => row.id);
   }
   private revisionIds(entry: Deletion, limit: number): string[] {
-    return (this.store.db.prepare("SELECT id FROM entities INDEXED BY project_memory_revisions_scope WHERE kind='projectMemoryRevision' AND json_extract(body,'$.item.projectIdentity')=? AND json_extract(body,'$.accountId') IS ? AND json_extract(body,'$.item.id')=? ORDER BY id LIMIT ?").all(entry.tombstone.projectIdentity, entry.accountId, entry.tombstone.itemId, limit) as { id: string }[]).map(row => row.id);
+    this.assertJsonRows('projectMemoryRevision');
+    return (this.store.db.prepare(`SELECT id FROM entities INDEXED BY project_memory_revisions_scope_v2 WHERE kind='projectMemoryRevision' AND json_valid(body)=1 AND ${sqlJson('$.item.projectIdentity')}=? AND ${sqlJson('$.accountId')} IS ? AND ${sqlJson('$.item.id')}=? ORDER BY id LIMIT ?`).all(entry.tombstone.projectIdentity, entry.accountId, entry.tombstone.itemId, limit) as { id: string }[]).map(row => row.id);
   }
   private retainedCopies(entry: Deletion): boolean {
     return !!this.store.get('projectMemoryItem', entry.tombstone.itemId) || this.revisionIds(entry, 1).length > 0 || this.excludedSourceIds(entry, 1).length > 0 || entry.tombstone.affectedDerivedArtifacts.some(id => !!this.store.get('projectMemoryDerived', id));
   }
   private deletionEntries(access: MemoryAccess): Deletion[] {
-    const rows = this.store.db.prepare("SELECT body FROM entities INDEXED BY project_memory_tombstones_scope WHERE kind='projectMemoryTombstone' AND json_extract(body,'$.tombstone.projectIdentity')=? AND json_extract(body,'$.accountId') IS ? AND json_extract(body,'$.profileId')=? LIMIT 501").all(access.projectIdentity, access.accountId, access.profileId) as { body: string }[];
+    this.assertJsonRows('projectMemoryTombstone');
+    const rows = this.store.db.prepare(`SELECT body FROM entities INDEXED BY project_memory_tombstones_scope_v2 WHERE kind='projectMemoryTombstone' AND json_valid(body)=1 AND ${sqlJson('$.tombstone.projectIdentity')}=? AND ${sqlJson('$.accountId')} IS ? AND ${sqlJson('$.profileId')}=? LIMIT 501`).all(access.projectIdentity, access.accountId, access.profileId) as { body: string }[];
     if (rows.length > 500) fail('The project tombstone limit was exceeded.');
     const entries = new Map(rows.map(row => { const entry = parseStoredMemoryJson(deletionSchema, row.body); return [entry.tombstone.itemId, entry] as const; }));
     for (const [id, entry] of this.deletions) if (entry.profileId === access.profileId && entry.accountId === access.accountId && entry.tombstone.projectIdentity === access.projectIdentity) entries.set(id, entry);
@@ -296,17 +317,18 @@ export class ProjectMemory {
     // A retry preserves the first immutable capture. Scope and all revision /
     // grant fields participate in the indexed lookup; plaintext equality and
     // current authorization are checked before any retained ref is returned.
-    const previous = this.store.db.prepare(`SELECT body FROM entities INDEXED BY project_memory_sources_revision
-      WHERE kind='projectMemorySource' AND json_extract(body,'$.projectIdentity')=? AND json_extract(body,'$.accountId') IS ?
-      AND json_extract(body,'$.ref.ownerThreadId')=? AND json_extract(body,'$.ref.sourceKind')=? AND json_extract(body,'$.ref.sourceId')=?
-      AND json_extract(body,'$.ref.sourceRevision')=? AND json_extract(body,'$.ref.digest')=? AND json_extract(body,'$.ref.observedStatus')=?
-      AND json_extract(body,'$.fileGrant.resourceId') IS ? AND json_extract(body,'$.fileGrant.grantDigest') IS ?
-      ORDER BY json_extract(body,'$.ref.capturedSeq'),id LIMIT 1`).get(source.projectIdentity, source.accountId, source.ref.ownerThreadId, source.ref.sourceKind, source.ref.sourceId, source.ref.sourceRevision, source.ref.digest, source.ref.observedStatus, source.fileGrant?.resourceId ?? null, source.fileGrant?.grantDigest ?? null) as {body: string} | undefined;
+    this.assertJsonRows('projectMemorySource');
+    const previous = this.store.db.prepare(`SELECT body FROM entities INDEXED BY project_memory_sources_revision_v2
+      WHERE kind='projectMemorySource' AND json_valid(body)=1 AND ${sqlJson('$.projectIdentity')}=? AND ${sqlJson('$.accountId')} IS ?
+      AND ${sqlJson('$.ref.ownerThreadId')}=? AND ${sqlJson('$.ref.sourceKind')}=? AND ${sqlJson('$.ref.sourceId')}=?
+      AND ${sqlJson('$.ref.sourceRevision')}=? AND ${sqlJson('$.ref.digest')}=? AND ${sqlJson('$.ref.observedStatus')}=?
+      AND ${sqlJson('$.fileGrant.resourceId')} IS ? AND ${sqlJson('$.fileGrant.grantDigest')} IS ?
+      ORDER BY ${sqlJson('$.ref.capturedSeq')},id LIMIT 1`).get(source.projectIdentity, source.accountId, source.ref.ownerThreadId, source.ref.sourceKind, source.ref.sourceId, source.ref.sourceRevision, source.ref.digest, source.ref.observedStatus, source.fileGrant?.resourceId ?? null, source.fileGrant?.grantDigest ?? null) as {body: string} | undefined;
     if (previous) {
       const retained = parseStoredMemoryJson(memorySourceSnapshotSchema, previous.body);
       if (digest({...retained, ref: {...retained.ref, capturedSeq: source.ref.capturedSeq}}) === digest(source) && this.sourceAvailable(access, retained.ref)) return structuredClone(retained.ref);
     }
-    const count = (this.store.db.prepare("SELECT count(*) AS n FROM entities WHERE kind='projectMemorySource' AND json_extract(body,'$.projectIdentity')=?").get(access.projectIdentity) as { n: number }).n;
+    const count = (this.store.db.prepare(`SELECT count(*) AS n FROM entities WHERE kind='projectMemorySource' AND json_valid(body)=1 AND ${sqlJson('$.projectIdentity')}=?`).get(access.projectIdentity) as { n: number }).n;
     if (count >= 1000) fail('The retained source limit was reached.');
     this.store.internal('project.memory.source.captured', access.threadId, () => { this.assertAccess(access); this.settled(access, source.ref.ownerThreadId); this.store.put('projectMemorySource', key, source.ref.ownerThreadId, source); return { digest: source.ref.digest, sourceRevision: source.ref.sourceRevision }; });
     return structuredClone(source.ref);
@@ -368,12 +390,14 @@ export class ProjectMemory {
     return selected;
   }
   private itemSourceRefs(access: MemoryAccess, itemId: string): MemorySourceRefV1[] {
-    const rows = this.store.db.prepare("SELECT DISTINCT json(source.value) AS body FROM entities AS entity, json_each(entity.body,'$.item.sourceRefs') AS source WHERE entity.kind='projectMemoryRevision' AND json_extract(entity.body,'$.item.projectIdentity')=? AND json_extract(entity.body,'$.accountId') IS ? AND json_extract(entity.body,'$.item.id')=? LIMIT 257").all(access.projectIdentity, access.accountId, itemId) as { body: string }[];
+    this.assertJsonRows('projectMemoryRevision');
+    const rows = this.store.db.prepare(`SELECT DISTINCT json(source.value) AS body FROM entities AS entity, json_each(entity.body,'$.item.sourceRefs') AS source WHERE entity.kind='projectMemoryRevision' AND json_valid(entity.body)=1 AND ${sqlEntityJson('$.item.projectIdentity')}=? AND ${sqlEntityJson('$.accountId')} IS ? AND ${sqlEntityJson('$.item.id')}=? LIMIT 257`).all(access.projectIdentity, access.accountId, itemId) as { body: string }[];
     if (rows.length > 256) fail('The source provenance limit was exceeded.');
     return rows.map(row => parseStoredMemoryJson(memorySourceRefV1Schema, row.body));
   }
   private affectedArtifacts(identity: string, accountId: string | null, itemId: string, refs: MemorySourceRefV1[]): string[] {
-    const rows = this.store.db.prepare("SELECT DISTINCT json_extract(entity.body,'$.item.id') AS id FROM entities AS entity INDEXED BY project_memory_revisions_scope, json_each(entity.body,'$.item.sourceRefs') AS source WHERE entity.kind='projectMemoryRevision' AND json_extract(entity.body,'$.item.projectIdentity')=? AND json_extract(entity.body,'$.accountId') IS ? AND json_extract(source.value,'$.digest') IN (SELECT value FROM json_each(?)) LIMIT 501").all(identity, accountId, JSON.stringify(refs.map(ref => ref.digest))) as { id: string }[];
+    this.assertJsonRows('projectMemoryRevision');
+    const rows = this.store.db.prepare(`SELECT DISTINCT ${sqlEntityJson('$.item.id')} AS id FROM entities AS entity INDEXED BY project_memory_revisions_scope_v2, json_each(entity.body,'$.item.sourceRefs') AS source WHERE entity.kind='projectMemoryRevision' AND json_valid(entity.body)=1 AND ${sqlEntityJson('$.item.projectIdentity')}=? AND ${sqlEntityJson('$.accountId')} IS ? AND CASE WHEN json_valid(source.value)=1 THEN json_extract(source.value,'$.digest') END IN (SELECT value FROM json_each(?)) LIMIT 501`).all(identity, accountId, JSON.stringify(refs.map(ref => ref.digest))) as { id: string }[];
     if (rows.length > 500) fail('The related memory limit was exceeded.');
     const affected = new Set([itemId, ...rows.map(row => row.id)]);
     return this.derived(identity, accountId).filter(index => index.refs?.some(ref => affected.has(ref.itemId))).map(index => index.id);
@@ -509,15 +533,17 @@ export class ProjectMemory {
     this.assertAccess(access);
     type Spend = MemoryUsageReport['extraction'];
     const zero = (): Spend => ({modelCalls: 0, inputTokens: 0, outputTokens: 0, cost: 0, pending: 0});
-    const rows = this.store.db.prepare(`SELECT json_extract(body,'$.phase') AS phase,
-      COALESCE(SUM(json_extract(body,'$.usage.modelCalls')),0) AS modelCalls,
-      CASE WHEN SUM(CASE WHEN json_extract(body,'$.usage.modelCalls')>0 AND json_extract(body,'$.usage.inputTokens') IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(json_extract(body,'$.usage.inputTokens')),0) END AS inputTokens,
-      CASE WHEN SUM(CASE WHEN json_extract(body,'$.usage.modelCalls')>0 AND json_extract(body,'$.usage.outputTokens') IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(json_extract(body,'$.usage.outputTokens')),0) END AS outputTokens,
-      CASE WHEN SUM(CASE WHEN json_extract(body,'$.usage.modelCalls')>0 AND json_extract(body,'$.usage.cost') IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(json_extract(body,'$.usage.cost')),0) END AS cost,
-      COUNT(DISTINCT CASE WHEN json_extract(body,'$.settled')<>1 AND COALESCE(json_extract(body,'$.interrupted'),0)<>1 THEN COALESCE(json_extract(body,'$.sourceRunId'),id) ELSE NULL END) AS pending
-      FROM entities WHERE kind='projectMemoryAuxiliaryUsage' AND json_extract(body,'$.projectIdentity')=? AND json_extract(body,'$.accountId') IS ? AND json_extract(body,'$.profileId')=? GROUP BY json_extract(body,'$.phase')`).all(access.projectIdentity, access.accountId, access.profileId) as (Spend & {phase: string})[];
+    this.assertJsonRows('projectMemoryAuxiliaryUsage');
+    this.assertJsonRows('projectMemoryRequestUsage');
+    const rows = this.store.db.prepare(`SELECT ${sqlJson('$.phase')} AS phase,
+      COALESCE(SUM(${sqlJson('$.usage.modelCalls')}),0) AS modelCalls,
+      CASE WHEN SUM(CASE WHEN ${sqlJson('$.usage.modelCalls')}>0 AND ${sqlJson('$.usage.inputTokens')} IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(${sqlJson('$.usage.inputTokens')}),0) END AS inputTokens,
+      CASE WHEN SUM(CASE WHEN ${sqlJson('$.usage.modelCalls')}>0 AND ${sqlJson('$.usage.outputTokens')} IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(${sqlJson('$.usage.outputTokens')}),0) END AS outputTokens,
+      CASE WHEN SUM(CASE WHEN ${sqlJson('$.usage.modelCalls')}>0 AND ${sqlJson('$.usage.cost')} IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(${sqlJson('$.usage.cost')}),0) END AS cost,
+      COUNT(DISTINCT CASE WHEN ${sqlJson('$.settled')}<>1 AND COALESCE(${sqlJson('$.interrupted')},0)<>1 THEN COALESCE(${sqlJson('$.sourceRunId')},id) ELSE NULL END) AS pending
+      FROM entities INDEXED BY project_memory_auxiliary_scope_v2 WHERE kind='projectMemoryAuxiliaryUsage' AND json_valid(body)=1 AND ${sqlJson('$.projectIdentity')}=? AND ${sqlJson('$.accountId')} IS ? AND ${sqlJson('$.profileId')}=? GROUP BY ${sqlJson('$.phase')}`).all(access.projectIdentity, access.accountId, access.profileId) as (Spend & {phase: string})[];
     const spend = (phase: string): Spend => {const row = rows.find(row => row.phase === phase); if (!row) return zero(); const {phase: _, ...value} = row; return value;};
-    const retrieval = this.store.db.prepare("SELECT COUNT(*) AS requests, COALESCE(SUM(json_extract(body,'$.injectedBytes')),0) AS injectedBytes, COALESCE(SUM(json_extract(body,'$.latencyMs')),0) AS latencyMs FROM entities WHERE kind='projectMemoryRequestUsage' AND json_extract(body,'$.projectIdentity')=? AND json_extract(body,'$.accountId') IS ? AND json_extract(body,'$.profileId')=?").get(access.projectIdentity, access.accountId, access.profileId);
+    const retrieval = this.store.db.prepare(`SELECT COUNT(*) AS requests, COALESCE(SUM(${sqlJson('$.injectedBytes')}),0) AS injectedBytes, COALESCE(SUM(${sqlJson('$.latencyMs')}),0) AS latencyMs FROM entities INDEXED BY project_memory_request_usage_scope_v2 WHERE kind='projectMemoryRequestUsage' AND json_valid(body)=1 AND ${sqlJson('$.projectIdentity')}=? AND ${sqlJson('$.accountId')} IS ? AND ${sqlJson('$.profileId')}=?`).get(access.projectIdentity, access.accountId, access.profileId);
     return memoryUsageReportSchema.parse({scope: memoryScope(access), extraction: spend('EXTRACTION'), consolidation: spend('CONSOLIDATION'), retrieval});
   }
   assertCheckpointCurrent(access: MemoryAccess, checkpoint: MemoryCheckpointV1): void {
