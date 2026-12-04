@@ -1,8 +1,10 @@
+import { z } from 'zod';
 import type { ArtifactRecord, InputRequest, Operation, ResourceGrant, Thread, UserStateRecord, DataRecord } from '../contracts/index.ts';
 import { HarnessError } from '../contracts/index.ts';
 import type { Store } from '../storage/store.ts';
 import { taskMemories } from './task-memory.ts';
 import { threadData } from './ui-admission.ts';
+import { checkedWorkspaceState, invalidWorkspaceState, storedWorkspaceValue } from './workspace-authority-state.ts';
 
 function sourcePage(store: Store, threadId: string, args: Record<string, unknown>) {
   if (typeof args.dataId !== 'string' || args.revision !== undefined && (!Number.isSafeInteger(args.revision) || Number(args.revision) < 1)) throw new HarnessError('INVALID_DATA_REF', 'Choose a same-thread data ID and a valid revision.');
@@ -59,6 +61,14 @@ function sourcePage(store: Store, threadId: string, args: Record<string, unknown
   return result;
 }
 
+
+const inspectionEntitySchemas = {
+  artifact: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().nonnegative(), stateId: z.string(), lifecycle: z.enum(['active', 'archived']), kind: z.enum(['structured', 'widget']) }),
+  request: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), artifactId: z.string().nullable(), revision: z.number().int().nonnegative(), status: z.enum(['pending', 'accepted', 'withdrawn', 'superseded']) }),
+  operation: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().nonnegative(), kind: z.string().min(1), status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']), approved: z.boolean() }),
+  userState: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().nonnegative(), schemaVersion: z.number().int().nonnegative() }),
+};
+
 /** Read one thread's projections directly; never deserialize the global transcript. */
 export function inspectTask(store: Store, thread: Thread, plan: unknown, args: Record<string, unknown>) {
   if (args.dataId !== undefined) return sourcePage(store, thread.id, args);
@@ -67,14 +77,17 @@ export function inspectTask(store: Store, thread: Thread, plan: unknown, args: R
   function metadata<T>(kind: string, fields: string[]): T[] {
     if (fields.some(field => !/^[a-zA-Z][a-zA-Z0-9]*$/.test(field))) throw new Error('Invalid inspection projection');
     const projection = fields.flatMap(field => [`'${field}'`, `json_extract(body,'$.${field}')`]).join(',');
-    const rows = store.db.prepare(`SELECT json_object(${projection}) AS body FROM entities WHERE kind=? AND thread_id=?`).all(kind, thread.id) as { body: string }[];
-    return rows.map(row => JSON.parse(row.body) as T);
+    const rows = store.db.prepare(`SELECT id, json_extract(body,'$.id') AS bodyId, json_object(${projection}) AS body FROM entities WHERE kind=? AND thread_id=?`).all(kind, thread.id) as { id: string; bodyId: string | null; body: string }[];
+    return rows.filter(row => row.bodyId === row.id).map(row => JSON.parse(row.body) as T);
   }
-  function own<T extends { threadId: string }>(kind: string, id: unknown): T | undefined {
+  function own<T extends { id: string; threadId: string }>(kind: keyof typeof inspectionEntitySchemas, id: unknown): T | undefined {
     if (id === undefined) return undefined;
     if (typeof id !== 'string') throw new HarnessError('INVALID_INPUT', 'Use a valid inspection identifier.');
-    const value = store.get<T>(kind, id);
-    if (!value || value.threadId !== thread.id) throw new HarnessError('NOT_FOUND', 'This item is not available to this thread.');
+    const row = storedWorkspaceValue(store, kind, id);
+    if (!row) throw new HarnessError('NOT_FOUND', 'This item is not available to this thread.');
+    const value = checkedWorkspaceState(inspectionEntitySchemas[kind] as z.ZodType<unknown>, row.value) as unknown as T;
+    if (value.id !== id || row.threadId !== value.threadId) invalidWorkspaceState();
+    if (value.threadId !== thread.id) throw new HarnessError('NOT_FOUND', 'This item is not available to this thread.');
     return value;
   }
   const artifact = own<ArtifactRecord>('artifact', args.artifactId), request = own<InputRequest>('request', args.requestId), operation = own<Operation>('operation', args.operationId);
