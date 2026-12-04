@@ -20,6 +20,8 @@ const agentJobsSchema = z.array(AgentJobSchema).max(24);
 const text = (value: string | undefined | null, size = 512) => value?.slice(0, size) ?? null;
 const invalidCursor = () => new HarnessError('INVALID_CURSOR', 'The cursor is invalid for this read scope');
 const resync = () => new HarnessError('RESYNC_REQUIRED', 'The read scope changed; resync from its first page');
+const invalidProjectionState = (): never => { throw new HarnessError('AGENT_PROJECTION_STORE_INVALID', 'Durable agent projection state is invalid.'); };
+const sqlJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
 
 /** Personal-only read model over the canonical Store. No runtime or command dependency. */
 export class AgentProjection implements PersonalAgentInventory {
@@ -93,18 +95,29 @@ export class AgentProjection implements PersonalAgentInventory {
     const project = thread.projectId ? this.store.get<{ authority?: { kind: string } }>('workspaceProject', thread.projectId) : null;
     return !project || project.authority?.kind === 'local';
   }
+  private assertValidRows(kind: string, filter: { id?: string; threadId?: string } = {}) {
+    const where = ['kind=?', 'json_valid(body)<>1'], args: string[] = [kind];
+    if (filter.id !== undefined) { where.push('id=?'); args.push(filter.id); }
+    if (filter.threadId !== undefined) { where.push('thread_id=?'); args.push(filter.threadId); }
+    if (this.store.db.prepare('SELECT 1 FROM entities WHERE ' + where.join(' AND ') + ' LIMIT 1').get(...args)) invalidProjectionState();
+  }
   private jobs(parent: Thread): AgentJob[] {
-    const row = this.store.db.prepare("SELECT json_extract(body,'$.value.agents') AS agents FROM entities WHERE kind='data' AND id=? AND thread_id=? AND json_extract(body,'$.threadId')=? AND json_extract(body,'$.provenance')=?")
-      .get(planDataId(parent.id), parent.id, parent.id, PLANNING_PROVENANCE) as { agents: string | null } | undefined;
-    if (!row?.agents) return [];
-    try {
-      const parsed = agentJobsSchema.safeParse(JSON.parse(row.agents));
-      return parsed.success ? parsed.data : [];
-    } catch { return []; }
+    const id = planDataId(parent.id);
+    this.assertValidRows('data', { id, threadId: parent.id });
+    const record = this.store.get<{ threadId?: unknown; provenance?: unknown; value?: unknown }>('data', id);
+    if (!record || record.threadId !== parent.id || record.provenance !== PLANNING_PROVENANCE) return [];
+    let agents = record.value && typeof record.value === 'object' && !Array.isArray(record.value) ? (record.value as { agents?: unknown }).agents : undefined;
+    if (typeof agents === 'string') {
+      try { agents = JSON.parse(agents); }
+      catch { return []; }
+    }
+    const parsed = agentJobsSchema.safeParse(agents);
+    return parsed.success ? parsed.data : [];
   }
   private action(threadId: string) {
     if (!this.actions.has(threadId)) {
-      const row = this.store.db.prepare("SELECT substr(json_extract(body,'$.content'),1,512) AS content FROM entities WHERE kind='message' AND thread_id=? AND json_extract(body,'$.threadId')=? AND json_extract(body,'$.role')='activity' ORDER BY rowid DESC LIMIT 1").get(threadId, threadId) as { content: string } | undefined;
+      this.assertValidRows('message', { threadId });
+      const row = this.store.db.prepare(`SELECT substr(${sqlJson('$.content')},1,512) AS content FROM entities WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND ${sqlJson('$.role')}='activity' ORDER BY rowid DESC LIMIT 1`).get(threadId, threadId) as { content: string } | undefined;
       this.actions.set(threadId, row?.content ?? null);
     }
     return this.actions.get(threadId)!;
@@ -113,7 +126,7 @@ export class AgentProjection implements PersonalAgentInventory {
     const parent = this.store.get<Thread>('thread', id);
     if (!parent || parent.kind === 'delegate' || parent.kind === 'side' || parent.sideParentId || !this.personal(parent)) return [];
     const jobs = this.jobs(parent);
-    const hasConversation = jobs.length || parent.runId || this.store.db.prepare("SELECT 1 FROM entities WHERE kind='message' AND thread_id=? AND json_extract(body,'$.threadId')=? AND json_extract(body,'$.role') IN ('user','assistant') AND length(trim(json_extract(body,'$.content')))>0 LIMIT 1").get(id, id);
+    const hasConversation = jobs.length || parent.runId || this.store.db.prepare(`SELECT 1 FROM entities WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND ${sqlJson('$.role')} IN ('user','assistant') AND length(trim(${sqlJson('$.content')}))>0 LIMIT 1`).get(id, id);
     if (!jobs.length && !hasConversation && !parent.runId) return [];
     const project = parent.projectId ? this.store.get<{ name?: string }>('workspaceProject', parent.projectId) : null;
     const archived = Boolean(this.store.get('archivedThread', id));
@@ -151,7 +164,8 @@ export class AgentProjection implements PersonalAgentInventory {
   private rebuild() {
     const previous = new Map(this.items);
     this.groups.clear(); this.items.clear(); this.childOwners.clear();
-    const rows = this.store.db.prepare("SELECT id FROM entities WHERE kind='thread' AND coalesce(json_extract(body,'$.kind'),'main') NOT IN ('delegate','side') AND json_extract(body,'$.sideParentId') IS NULL").all() as { id: string }[];
+    this.assertValidRows('thread');
+    const rows = this.store.db.prepare(`SELECT id FROM entities WHERE kind='thread' AND coalesce(${sqlJson('$.kind')},'main') NOT IN ('delegate','side') AND ${sqlJson('$.sideParentId')} IS NULL`).all() as { id: string }[];
     for (const row of rows) this.replaceGroup(row.id);
     for (const [id, item] of this.items) {
       const old = previous.get(id);
@@ -218,12 +232,13 @@ export class AgentProjection implements PersonalAgentInventory {
       contentOffset: offset, contentLength: row.contentLength,
       nextContentCursor: next < row.contentLength ? this.encode({ kind: 'content', scope, messageId: row.id, position: next, version }) : null };
   }
-  private messageSelect = "SELECT rowid AS row,id,json_extract(body,'$.threadId') AS threadId,json_extract(body,'$.role') AS role,json_extract(body,'$.createdAt') AS createdAt,json_extract(body,'$.runId') AS runId,substr(json_extract(body,'$.content'),?,4096) AS content,length(json_extract(body,'$.content')) AS contentLength,CASE WHEN length(json_extract(body,'$.content'))>4096 THEN gen_agent_message_identity(body) ELSE NULL END AS contentIdentity FROM entities";
+  private messageSelect = `SELECT rowid AS row,id,${sqlJson('$.threadId')} AS threadId,${sqlJson('$.role')} AS role,${sqlJson('$.createdAt')} AS createdAt,${sqlJson('$.runId')} AS runId,substr(${sqlJson('$.content')},?,4096) AS content,length(${sqlJson('$.content')}) AS contentLength,CASE WHEN length(${sqlJson('$.content')})>4096 THEN gen_agent_message_identity(body) ELSE NULL END AS contentIdentity FROM entities`;
   history(input: HistoryQuery): HistoryPage {
     const query = historyQuerySchema.parse(input), item = this.target(query.agentId, query.includeArchived), scope = this.historyScope(item, query.includeArchived);
     let before = Number.MAX_SAFE_INTEGER;
     if (query.cursor) { const cursor = this.decode(query.cursor, 'history', scope); before = Number(cursor.position); if (!Number.isSafeInteger(before) || before < 1) throw invalidCursor(); }
-    const rows = this.store.db.prepare(this.messageSelect + " WHERE kind='message' AND thread_id=? AND json_extract(body,'$.threadId')=? AND rowid<? ORDER BY rowid DESC LIMIT ?")
+    this.assertValidRows('message', { threadId: item.threadId! });
+    const rows = this.store.db.prepare(this.messageSelect + ` WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND rowid<? ORDER BY rowid DESC LIMIT ?`)
       .all(1, item.threadId!, item.threadId!, before, query.limit + 1) as unknown as MessageRow[];
     const selected = rows.slice(0, query.limit).reverse();
     return { authority: this.authority, agentId: item.agentId, threadId: item.threadId!, sequence: this.sequence,
@@ -236,7 +251,8 @@ export class AgentProjection implements PersonalAgentInventory {
     const offset = Number(cursor.position);
     if (!Number.isSafeInteger(offset) || offset < 1) throw invalidCursor();
     if (typeof cursor.messageId !== 'string' || !cursor.messageId || cursor.messageId.length > 500) throw invalidCursor();
-    const row = this.store.db.prepare(this.messageSelect + " WHERE kind='message' AND id=? AND thread_id=? AND json_extract(body,'$.threadId')=?")
+    this.assertValidRows('message', { threadId: item.threadId! });
+    const row = this.store.db.prepare(this.messageSelect + ` WHERE kind='message' AND id=? AND thread_id=? AND ${sqlJson('$.threadId')}=?`)
       .get(offset + 1, cursor.messageId, item.threadId!, item.threadId!) as MessageRow | undefined;
     if (!row || cursor.version !== this.contentVersion(row)) throw resync();
     return this.messageSlice(row, scope, offset);
