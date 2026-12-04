@@ -102,6 +102,29 @@ it('keeps setup failures, timeouts, cancellations, absent pairs and unknown usag
   expect(() => replay(manifest, { manifestDigest: manifest.digest, evidenceClass: 'SYNTHETIC_OFFLINE', rows: [{ ...rows[1], harnessCommit: '0'.repeat(40) }] })).toThrow(/source/i);
 });
 
+it('replays bounded live row ledgers with driver and timing metadata intact', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'token-efficiency-'));
+  roots.push(root);
+  const manifest = await createManifest(join(root, 'A'), { split: 'development' });
+  const slot = manifest.slots[0]!;
+  const row = {
+    slotId: slot.id, execution: 'FAILED', fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.source.commit,
+    elapsedMs: 25, startedAt: '2026-12-04T13:00:00.000Z', firstPublicResponseAt: null, settledAt: null,
+    stopAction: { requestedAt: '2026-12-04T13:00:01.000Z', accepted: true, settledWithinMs: 10 }, error: 'bounded failure',
+  };
+  const result = replay(manifest, {
+    schemaVersion: 1, manifestDigest: manifest.digest, evidenceClass: 'LIVE', driver: 'paired-openai-terra-live-smoke-v1',
+    modelId: 'openai/gpt-6.1-terra', thinkingLevel: 'low',
+    components: { genV1: 'gen-v1-openai-live-smoke-v1', standalonePi: 'pi-standalone-openai-live-smoke-v1' },
+    rows: [row], stopped: null, cost: { currency: 'USD', derivedTotal: 0.01, cap: 1 },
+    usageTotals: { attempts: 1, inputTokens: 10, outputTokens: 2, unresolvedCoverage: 0, unknown: false },
+    limitations: 'bounded smoke pilot',
+  });
+  expect(result.evidenceClass).toBe('LIVE');
+  expect(result.rows[0]).toMatchObject({ slotId: slot.id, startedAt: row.startedAt, stopAction: row.stopAction, error: row.error });
+  expect(result.slots[0]!.status).toBe('FAILED');
+});
+
 it('runs the frozen verifier independently against a broken and a fixed synthetic file', async () => {
   const root = await mkdtemp(join(tmpdir(), 'token-efficiency-'));
   roots.push(root);
