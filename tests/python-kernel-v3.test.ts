@@ -252,3 +252,17 @@ it.each(['failed result', 'prepare rejection'] as const)('keeps cleanup custody 
   expect(createdDuringStop).toBe(1);
   expect(f.instances).toEqual([{ stopped: 1 }, { stopped: 0 }]);
 });
+
+
+it('fails closed on malformed or custody-inconsistent durable kernel rows', async () => {
+  const f = fixture(), kernel = await f.kernels.create(identity, f.factory);
+  const row = f.store.get<Record<string, unknown>>('pythonKernel', kernel.kernelId)!;
+  f.store.internal('fixture.bad-kernel', owner.threadId, () => f.store.put('pythonKernel', kernel.kernelId, owner.threadId, { ...row, key: 'b'.repeat(64) }));
+  expect(() => f.kernels.get(kernel.kernelId, owner)).toThrowError(expect.objectContaining({ code: 'PROGRAM_STORE_INVALID' }));
+  f.store.internal('fixture.restore-kernel', owner.threadId, () => f.store.put('pythonKernel', kernel.kernelId, owner.threadId, row));
+
+  const g = fixture(), second = await g.kernels.create(identity, g.factory), valid = g.store.get<Record<string, unknown>>('pythonKernel', second.kernelId)!;
+  g.store.internal('fixture.bad-kernel-custody', null, () => g.store.put('pythonKernel', second.kernelId, null, valid));
+  expect(() => g.kernels.get(second.kernelId, owner)).toThrowError(expect.objectContaining({ code: 'PROGRAM_STORE_INVALID' }));
+  g.store.internal('fixture.restore-kernel', owner.threadId, () => g.store.put('pythonKernel', second.kernelId, owner.threadId, valid));
+});

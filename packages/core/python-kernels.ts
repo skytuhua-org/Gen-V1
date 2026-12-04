@@ -4,7 +4,7 @@ import type { ToolOwner } from '../contracts/tool-effects.ts';
 import { sameToolOwner, type ToolResultGrantV1 } from '../contracts/tool-results.ts';
 import { pythonKernelIdentitySchema, pythonKernelV1Schema, type PythonKernelIdentity, type PythonKernelV1, type ProgramExecutor } from '../contracts/tool-program.ts';
 import { digest, type Store } from '../storage/store.ts';
-import type { PrepareToolProgram, ToolPrograms, ToolProgramResult } from './tool-programs.ts';
+import { toolProgramStoreRow, toolProgramStoreRows, type PrepareToolProgram, type ToolPrograms, type ToolProgramResult } from './tool-programs.ts';
 
 export const PYTHON_RESET_NOTICE = 'Reset clears variables. It does not undo files or prior remote effects. Previous cells are never replayed.';
 export function pythonKernelKey(identity: PythonKernelIdentity): string { return digest(pythonKernelIdentitySchema.parse(identity)); }
@@ -16,6 +16,22 @@ export type PythonKernelFactory = (generation: number) => ProgramExecutor | Prom
 type CellInput = Omit<PrepareToolProgram, 'owner' | 'language'>;
 interface OwnedKernel { executor: ProgramExecutor; factory: PythonKernelFactory; generation: number; retainedGrants: ToolResultGrantV1[]; stopping?: Promise<void> }
 interface KernelSelection { kernelId: string; token: symbol }
+
+function checkedPythonKernel(value: unknown, kernelId: string, threadId: string | null): PythonKernelV1 {
+  const parsed = pythonKernelV1Schema.safeParse(value);
+  if (!parsed.success) throw new HarnessError('PROGRAM_STORE_INVALID', 'Durable Python-kernel state is invalid.');
+  const kernel = parsed.data;
+  if (kernel.kernelId !== kernelId || kernel.identity.owner.threadId !== threadId || kernel.key !== pythonKernelKey(kernel.identity))
+    throw new HarnessError('PROGRAM_STORE_INVALID', 'Durable Python-kernel state is invalid.');
+  return kernel;
+}
+export function storedPythonKernel(store: Store, kernelId: string): PythonKernelV1 | null {
+  const row = toolProgramStoreRow(store, 'pythonKernel', kernelId);
+  return row === null ? null : checkedPythonKernel(row.value, kernelId, row.threadId);
+}
+export function storedPythonKernels(store: Store, threadId?: string): PythonKernelV1[] {
+  return toolProgramStoreRows(store, 'pythonKernel', threadId).map(({ id, threadId: storedThreadId, value }) => checkedPythonKernel(value, id, storedThreadId));
+}
 
 /** Persisted kernel identity is not a process checkpoint. Only a live owned
  * executor can retain variables. Recovery always requires an explicit reset. */
@@ -32,9 +48,9 @@ export class PythonKernels {
     if (!sameToolOwner(owner, this.host.currentOwner(owner.threadId))) throw new HarnessError('KERNEL_OWNER_DENIED', 'Kernel owner is no longer current');
   }
   get(kernelId: string, owner: ToolOwner): PythonKernelV1 {
-    const record = this.store.get<PythonKernelV1>('pythonKernel', kernelId);
+    const record = storedPythonKernel(this.store, kernelId);
     if (!record || !sameToolOwner(record.identity.owner, owner)) throw new HarnessError('KERNEL_OWNER_DENIED', 'Kernel is unavailable for this exact owner');
-    return pythonKernelV1Schema.parse(record);
+    return record;
   }
   private put(record: PythonKernelV1, event: string): PythonKernelV1 {
     const checked = pythonKernelV1Schema.parse({ ...record, updatedAt: Date.now() });
@@ -104,7 +120,7 @@ export class PythonKernels {
   async create(input: PythonKernelIdentity, factory: PythonKernelFactory): Promise<PythonKernelV1> {
     const identity = pythonKernelIdentitySchema.parse(input), key = pythonKernelKey(identity);
     this.current(identity.owner);
-    const existing = this.store.all<PythonKernelV1>('pythonKernel', identity.owner.threadId).find(kernel => kernel.key === key);
+    const existing = storedPythonKernels(this.store, identity.owner.threadId).find(kernel => kernel.key === key);
     if (existing) {
       this.factories.set(existing.kernelId, factory);
       if (existing.state === 'READY' && this.owned.has(existing.kernelId) && this.selections.get(digest(identity.owner))?.kernelId === existing.kernelId) return existing;
@@ -113,7 +129,7 @@ export class PythonKernels {
     const kernelId = randomUUID(), selection = this.select(identity.owner, kernelId);
     // A changed interpreter/profile/tool set cannot leave two live processes
     // serving one owner or silently borrow variables from the old key.
-    for (const kernel of this.store.all<PythonKernelV1>('pythonKernel', identity.owner.threadId)) {
+    for (const kernel of storedPythonKernels(this.store, identity.owner.threadId)) {
       this.selected(identity.owner, selection);
       if (sameToolOwner(kernel.identity.owner, identity.owner) && (kernel.state !== 'STOPPED' || this.teardowns.has(kernel.kernelId))) await this.stop(kernel.kernelId, identity.owner);
     }
@@ -209,9 +225,9 @@ export class PythonKernels {
       return this.activate(next, executor, factory, selection, 'pythonKernel.reset.finished');
     } catch (error) { await executor?.stop(); throw error; }
   }
-  list(owner: ToolOwner): PythonKernelV1[] { return this.store.all<PythonKernelV1>('pythonKernel', owner.threadId).filter(kernel => sameToolOwner(kernel.identity.owner, owner)); }
+  list(owner: ToolOwner): PythonKernelV1[] { return storedPythonKernels(this.store, owner.threadId).filter(kernel => sameToolOwner(kernel.identity.owner, owner)); }
   recover(): void {
-    for (const kernel of this.store.all<PythonKernelV1>('pythonKernel')) {
+    for (const kernel of storedPythonKernels(this.store)) {
       if (kernel.state === 'STOPPED' || this.owned.has(kernel.kernelId)) continue;
       if (this.selections.get(digest(kernel.identity.owner))?.kernelId === kernel.kernelId) this.selections.delete(digest(kernel.identity.owner));
       this.put({ ...kernel, state: 'RESET_REQUIRED', activeProgramId: null, retainedState: false,
@@ -224,7 +240,7 @@ export class PythonKernels {
     this.closed = true;
     this.selections.clear();
     this.closing = (async () => {
-      const kernels = this.store.all<PythonKernelV1>('pythonKernel');
+      const kernels = storedPythonKernels(this.store);
       for (const kernel of kernels) this.put({ ...kernel, generation: kernel.generation + 1, retainedState: false }, 'pythonKernel.generation.invalidated');
       await Promise.all(kernels.map(kernel => this.stop(kernel.kernelId, kernel.identity.owner)));
     })();
