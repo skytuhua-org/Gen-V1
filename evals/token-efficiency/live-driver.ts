@@ -698,15 +698,23 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
   if (Date.parse(config.authorizationExpiresAt) <= Date.now()) throw new Error('Frozen live authorization has expired');
   if (config.budget.costOrAllowance !== costCap || config.budget.taskTimeoutMs !== timeoutMs || config.budget.taskRetries !== 0) throw new Error('Driver budget, timeout, or retry settings do not match the frozen manifest');
   const argvDigest = sha256(JSON.stringify(process.argv.slice(2)));
+  let hostArms = 0;
   for (const armName of ['baseline', 'candidate'] as const) {
     const arm = config.arms[armName];
+    if (arm.harness === 'pi-standalone-sdk') {
+      if (arm.version !== '1.8.0' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'pi-standalone-openai-live-smoke-v1' ||
+        !isDeepStrictEqual(arm.flags, { inMemorySessions: true, retriesDisabled: true })) throw new Error(`Frozen ${armName} standalone Pi control identity is invalid`);
+      continue;
+    }
     if (arm.harness !== 'gen-v1-production-host' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'gen-v1-openai-live-smoke-v1' || arm.driver.argvDigest !== argvDigest) throw new Error(`Frozen ${armName} driver identity does not match this invocation`);
+    hostArms++;
     const expected = armName === 'candidate';
     if (!isDeepStrictEqual(arm.flags, { 'context.compilerV1': expected, 'models.requestMetricsV1': true })) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
     const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
     if (arm.version !== version) throw new Error(`Frozen ${armName} harness version does not match this source`);
   }
-  if (config.arms.baseline.commit !== config.arms.candidate.commit) throw new Error('Smoke ablation requires both arms on one exact commit');
+  if (!hostArms) throw new Error('Live driver invocation has no Gen-V1 production-host arm to execute');
+  if (config.arms.baseline.commit !== config.arms.candidate.commit) throw new Error('Paired smoke comparison requires both arms on one exact commit');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' }).trim();
   if (head !== config.arms.baseline.commit || dirty) throw new Error('Live dispatch requires the exact clean frozen harness commit');
@@ -774,7 +782,11 @@ export async function runLiveSmoke(options: {
   for (const armName of ['baseline', 'candidate'] as const) await mkdir(join(fixtureBase, armName));
   const sides = new Map<Arm, HostSide>();
   try {
-    for (const arm of ['baseline', 'candidate'] as const) sides.set(arm, await startSide(arm, root, options.modelId, controller.signal, resolve(options.authFile)));
+    for (const arm of ['baseline', 'candidate'] as const) {
+      if (manifest.options.config!.arms[arm].harness === 'gen-v1-production-host') {
+        sides.set(arm, await startSide(arm, root, options.modelId, controller.signal, resolve(options.authFile)));
+      }
+    }
     const rows: Row[] = [];
     let spent = 0;
     let stopped: string | null = null;
@@ -785,7 +797,8 @@ export async function runLiveSmoke(options: {
       if (stopped) break;
       const task = cases.find(row => row.id === slot.caseId);
       if (!task || !supportsLiveCase(task) || (options.casePrefix && !slot.caseId.startsWith(options.casePrefix))) continue;
-      const side = sides.get(slot.arm)!;
+      const side = sides.get(slot.arm);
+      if (!side) continue;
       const row = await runSlot(side, manifest, slot, options.modelId, options.timeoutMs, controller.signal, fixtureBase);
       rows.push(row); side.rows.push(row);
       await writePartial();
