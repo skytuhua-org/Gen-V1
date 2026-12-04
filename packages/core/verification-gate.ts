@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { HarnessError, type Thread } from '../contracts/index.ts';
+import { Sha256Hex } from '../contracts/hashing.ts';
 import type { ToolOwner } from '../contracts/tool-effects.ts';
 import { verificationArtifactAttestationSchema, type VerificationArtifactAttestation } from '../contracts/verification-artifacts.ts';
 import {
@@ -116,7 +117,7 @@ const repairStateSchema = z.strictObject({
   attempts: z.array(z.strictObject({
     attempt: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     requirementIds: z.array(z.string().min(1)),
-    failureDigest: z.string().regex(/^[a-f0-9]{64}$/),
+    failureDigest: Sha256Hex,
     outcome: z.enum(['PASS', 'FAIL', 'BLOCKED', 'CANCELLED']),
     recordedAt: z.string().datetime(),
   })).max(MAX_REPAIR_ATTEMPTS),
