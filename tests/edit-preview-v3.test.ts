@@ -1,12 +1,11 @@
 import {it,expect} from 'vitest';
-import {createHash} from 'node:crypto';
+import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {
  EditPreviewRegistry,parseFinalArguments,locateAnchor,verifyEditPreimage,
 } from '../packages/core/edit-preview.ts';
 import {editPreviewV1Schema,CODE_INTELLIGENCE_LIMITS} from '../packages/contracts/code-intelligence.ts';
 import {HarnessError} from '../packages/contracts/index.ts';
 
-const sha=(value:string)=>createHash('sha256').update(value).digest('hex');
 const schemaDigest=sha('{"type":"object","properties":{"files":{}}}');
 const args=(path:string,content:string)=>JSON.stringify({files:[{path,content}]});
 const owner='run-1';

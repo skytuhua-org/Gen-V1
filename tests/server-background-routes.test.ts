@@ -17,9 +17,15 @@ async function fixture() {
   const response = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4317' } }), bootstrap = response.json();
   const headers = { host: '127.0.0.1:4317', cookie: String(response.headers['set-cookie']).split(';')[0], 'x-harness-csrf': bootstrap.csrfToken };
   const seed = () => store.internal('test.background.seeded', 'thread-1', () => {
+    const stamp = '2026-11-20T00:00:00.000Z', owner = { threadId: 'thread-1', runId: null, epoch: 1, projectId: null, workspaceId: null, accountBinding: null };
     store.put('thread', 'thread-1', 'thread-1', { id: 'thread-1', kind: 'main', projectId: null, workspaceId: null, accountId: null, sideParentId: null });
-    store.put('backgroundWork', 'work-1', 'thread-1', { id: 'work-1', state: 'SETTLED', owner: { threadId: 'thread-1', runId: null, epoch: 1, projectId: null, workspaceId: null, accountBinding: null } });
-    store.put('backgroundOutput', 'work-1', 'thread-1', { output: 'line-one\nline-two\n', start: 0 });
+    store.put('backgroundWork', 'work-1', 'thread-1', {
+      workId: 'work-1', owner, kind: 'COMMAND', effectId: null, processIdentity: null, lifetime: 'RUN', state: 'SETTLED', outcome: 'SUCCEEDED', blockedReason: null,
+      leaseGeneration: 0, leaseExpiresAtMs: null, deadlineMs: 1_000, outputRef: null, title: 'Work', command: null, profileId: null, intakeId: null, projectId: null,
+      idleProfileId: null, parentThreadId: null, advisory: false, invalidated: false, startedAtMs: null, settledAtMs: 1_000, lastRunAtMs: null, error: null,
+      createdAt: stamp, updatedAt: stamp, history: [{ from: null, to: 'SETTLED', at: stamp }],
+    });
+    store.put('backgroundOutput', 'work-1', null, { workId: 'work-1', output: 'line-one\nline-two\n', start: 0, updatedAt: stamp });
   });
   return { app, headers, seed };
 }

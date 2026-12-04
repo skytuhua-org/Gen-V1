@@ -65,6 +65,11 @@ async function createProject(page: Page, host: VerificationHostFixture, prompt =
   await expect(page.getByText(VERIFICATION_FIXTURE_LABEL, {exact: true}).last()).toBeVisible();
   return host.store.get<Thread>('thread', thread.id)!;
 }
+function operationSettlementTimeout(operation: Operation) {
+  const qaMs = (operation.args.intent as VerificationIntent).qa?.admission.budget.ms;
+  // Settlement includes the approved QA deadline plus bounded owned cleanup.
+  return Math.max(20_000, (qaMs ?? 0) + 20_000);
+}
 async function approve(page: Page, host: VerificationHostFixture, operation: Operation, outcome: 'succeeded' | 'failed' = 'succeeded') {
   const approval = page.locator(`[data-operation-id="${operation.id}"]`).filter({has: page.getByRole('button', {name: 'Approve operation', exact: true})});
   await expect(approval).toBeVisible();
@@ -73,7 +78,7 @@ async function approve(page: Page, host: VerificationHostFixture, operation: Ope
   await expect(approval).toContainText('"check"');
   await expect(approval).toContainText('app.ts');
   await approval.getByRole('button', {name: 'Approve operation', exact: true}).click();
-  await expect.poll(() => host.store.get<Operation>('operation', operation.id)?.status, {timeout: 20_000}).toBe(outcome);
+  await expect.poll(() => host.store.get<Operation>('operation', operation.id)?.status, {timeout: operationSettlementTimeout(operation)}).toBe(outcome);
   const effect = host.store.get<ToolEffectRecord>('toolEffect', `operation:${operation.id}@${operation.revision}`)!;
   expect(effect.state).toBe(outcome === 'succeeded' ? 'SUCCEEDED' : 'FAILED');
   expect(host.store.get<ApprovalV1>('approval', effect.approvalId!)).toMatchObject({issuer: 'authenticated_user', remainingUses: 0});
