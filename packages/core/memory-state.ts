@@ -76,14 +76,14 @@ export function storedMemoryAuxiliaryUsage<T extends { id: string }>(store: Stor
   return value;
 }
 
-export const memoryPreparedReceiptStateSchema = z.looseObject({
+const memoryPreparedReceiptStateSchema = z.looseObject({
   profileId: z.string().min(1), projectId: z.string().min(1), projectIdentity: z.string().min(1), accountId: z.string().nullable(),
   threadId: z.string().min(1), runId: z.string().min(1), epoch: z.number().int().nonnegative(), inputId: z.string().min(1), requestId: z.string().min(1),
   contextGeneration: z.number().int().nonnegative(), recall: memoryRecallV1Schema, injectedBytes: z.number().int().nonnegative(), latencyMs: z.number().nonnegative(),
   expiresAt: z.string(), accepted: z.boolean(),
 });
-export type StoredMemoryPreparedReceipt = z.infer<typeof memoryPreparedReceiptStateSchema>;
-export function checkedMemoryPreparedReceipt(value: unknown, key: string, threadId: string | null): StoredMemoryPreparedReceipt {
+type StoredMemoryPreparedReceipt = z.infer<typeof memoryPreparedReceiptStateSchema>;
+function checkedMemoryPreparedReceipt(value: unknown, key: string, threadId: string | null): StoredMemoryPreparedReceipt {
   const receipt = checkedMemoryAuxiliaryState(memoryPreparedReceiptStateSchema, value);
   if (receipt.requestId !== key || receipt.threadId !== threadId) invalidMemoryAuxiliaryState();
   return receipt;

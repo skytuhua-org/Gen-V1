@@ -8,8 +8,8 @@ import {
   importIndexV1Schema,
   importPreviewV1Schema,
   importReceiptV1Schema,
-  importStagingV1Schema,
   importedConversationV1Schema,
+  importStagingV1Schema,
   type ArchiveV1Conversation,
   type ArchiveV1Document,
   type ImportAccessLinkV1,
@@ -18,7 +18,6 @@ import {
   type ImportPreviewV1,
   type ImportReceiptV1,
   type ImportStagingV1,
-  type ImportedConversationV1,
 } from '../contracts/session-branch.ts';
 import { digest, type Store } from '../storage/store.ts';
 
@@ -42,10 +41,6 @@ function importValue(store: Store, kind: string, id: string): {threadId: string 
   const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
   return row === undefined ? null : {threadId: row.threadId, value: parseImportJson(row.body)};
 }
-function importRows(store: Store, kind: string, threadId: string): {id: string; threadId: string | null; value: unknown}[] {
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId) as {id: string; threadId: string | null; body: string}[])
-    .map(row => ({id: row.id, threadId: row.threadId, value: parseImportJson(row.body)}));
-}
 const legacyStagingSchema = importStagingV1Schema.extend({ scrubbed: z.boolean().optional() });
 type StoredImportStaging = Omit<ImportStagingV1, 'scrubbed'> & { scrubbed?: boolean };
 function storedImportStaging(store: Store, importId: string): StoredImportStaging | null {
@@ -68,14 +63,6 @@ function storedImportIndex(store: Store, importId: string, ownerThreadId: string
   const index = checkedImportState(importIndexV1Schema, row.value);
   if (index.importId !== importId || row.threadId !== ownerThreadId) invalidImportState();
   return index;
-}
-const legacyImportedConversationSchema = importedConversationV1Schema.extend({ commitSequence: z.number().int().nonnegative().optional() });
-function storedImportedConversations(store: Store, threadId: string): ImportedConversationV1[] {
-  return importRows(store, 'importedConversation', threadId).map(({id, threadId: storedThreadId, value}) => {
-    const stored = checkedImportState(legacyImportedConversationSchema, value);
-    if (stored.conversationId !== id || stored.owner.threadId !== storedThreadId) invalidImportState();
-    return { ...stored, commitSequence: stored.commitSequence ?? 0 };
-  });
 }
 const formatError = (reason: string, detail: string) =>
   error('IMPORT_FORMAT_ERROR', `ArchiveV1 import rejected: ${detail}`, { reason });
@@ -510,10 +497,4 @@ export function cancelImport(store: Store, owner: ImportOwner, importId: string)
   const receipt = index ? fencedReceipt(owner, storedImportReceipt(store, index.receiptId)) : null;
   if (receipt) return { outcome: 'ALREADY_COMMITTED', importId, receipt };
   throw error('IMPORT_NOT_FOUND', 'No staged or committed import exists under this identity.');
-}
-
-/** Owner-fenced reads for the archive viewer. */
-export function listImportedConversations(store: Store, owner: ImportOwner): ImportedConversationV1[] {
-  return storedImportedConversations(store, owner.threadId)
-    .filter(record => record.owner.threadId === owner.threadId && record.owner.projectId === owner.projectId);
 }

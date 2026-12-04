@@ -22,7 +22,7 @@ function row(store: Store, kind: string, id: string): { threadId: string | null;
   const found = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
   return found === undefined ? null : { threadId: found.threadId, value: custodyJson(found.body) };
 }
-export function storedWorkspaceCustodyRows(store: Store, kind: string): { id: string; threadId: string | null; value: unknown }[] {
+function storedWorkspaceCustodyRows(store: Store, kind: string): { id: string; threadId: string | null; value: unknown }[] {
   if (store.db === undefined) {
     return (((store as unknown as { all?: (kind: string) => unknown[] }).all?.(kind) ?? []) as { id?: string; threadId?: string }[])
       .map(value => ({ id: value.id ?? '', threadId: value.threadId ?? null, value }));
@@ -153,7 +153,7 @@ const terminalSessionSchema = z.looseObject({
   exited: z.boolean(), exitCode: z.number().nullable(), name: z.string().nullable().optional(), nameRevision: z.number().int().nonnegative().optional(),
 });
 export type WorkspaceTerminalSessionState = { id: string; projectId: string; threadId?: string; exited: boolean; exitCode: number | null; name?: string | null; nameRevision?: number };
-export function checkedWorkspaceTerminalSession(value: unknown, id: string, custodyThreadId: string | null): WorkspaceTerminalSessionState {
+function checkedWorkspaceTerminalSession(value: unknown, id: string, custodyThreadId: string | null): WorkspaceTerminalSessionState {
   const session = checkedWorkspaceCustodyState(terminalSessionSchema, value) as WorkspaceTerminalSessionState;
   // Null SQL custody is retained as legacy terminal storage because older
   // restart recovery rewrote thread terminals under null ownership. A
