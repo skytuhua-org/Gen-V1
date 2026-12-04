@@ -1,9 +1,8 @@
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
+import {beforeAll, describe, expect, it} from 'vitest';
 import {expect as visible} from '@playwright/test';
-import {build} from 'esbuild';
 import {readFile} from 'node:fs/promises';
-import {createServer, type Server} from 'node:http';
-import {chromium, type Browser, type Page} from '@playwright/test';
+import {type Page} from '@playwright/test';
+import {useBundledBrowserServer} from './fixtures/bundled-browser-server.ts';
 import {fixture} from './agents-workspace-grid-fixture';
 import type {AgentsWorkspaceController} from '../apps/web/src/agents-workspace/controller';
 
@@ -12,24 +11,18 @@ declare global { interface Window { controller: AgentsWorkspaceController } }
 const cards = (page: Page) => page.locator('.agents-agent:not(.agents-child)');
 
 describe('agents workspace grid layout', () => {
-  let browser: Browser, server: Server, base: string, script: string, css: string;
+  let css: string;
   beforeAll(async () => {
-    script = (await build({stdin: {contents: fixture, resolveDir: process.cwd(), loader: 'tsx'}, loader: {'.css': 'empty'}, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', define: {'process.env.NODE_ENV': '"production"'}})).outputFiles[0]!.text;
     css = (await Promise.all([
       'packages/ui-shell/tokens.css', 'packages/ui-shell/controls.css', 'packages/ui-shell/feedback.css', 'apps/web/src/styles.css',
       'apps/web/src/loading-state.css', 'apps/web/src/markdown.css', 'apps/web/src/composer-commands.css', 'apps/web/src/native-chrome.css',
       'apps/web/src/agents-workspace/agents-workspace.css',
     ].map(file => readFile(file, 'utf8')))).join('\n');
-    server = createServer((_request, response) => {response.setHeader('content-type', 'text/html'); response.end(`<style>${css}</style><div id="root"></div><script>${script}</script>`);});
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-    const address = server.address();
-    base = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
-    browser = await chromium.launch({headless: true, ...(process.platform === 'win32' ? {channel: 'msedge'} : {})});
   });
-  afterAll(async () => {await browser?.close(); server?.close();});
+  const host = useBundledBrowserServer(fixture, {scriptPath: null, edgeOnWindows: true, html: script => `<style>${css}</style><div id="root"></div><script>${script}</script>`});
   async function open(width: number, height = 1000): Promise<Page> {
-    const page = await browser.newPage({viewport: {width, height}});
-    await page.goto(`${base}/`);
+    const page = await host.browser.newPage({viewport: {width, height}});
+    await page.goto(`${host.origin}/`);
     await page.waitForSelector('html[data-ready="true"]');
     return page;
   }
