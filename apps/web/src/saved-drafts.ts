@@ -52,7 +52,7 @@ export function insertDraftText(current:string,text:string,caret:number){
  let at=Math.max(0,Math.min(current.length,Math.floor(caret)));if(at>0&&at<current.length&&/[\uD800-\uDBFF]/.test(current[at-1])&&/[\uDC00-\uDFFF]/.test(current[at]))at++;
  return {text:current.slice(0,at)+text+current.slice(at),caret:at+text.length};
 }
-export interface ProjectOwner {projectId:string;threadId:string|null;workingCopyId:string|null;binding:string}
+interface ProjectOwner {projectId:string;threadId:string|null;workingCopyId:string|null;binding:string}
 type ReferenceStatus='valid'|'missing'|'revoked'|'changed'|'unavailable';
 const unique=(values:readonly string[])=>new Set(values).size===values.length;
 const bindResourceRequestSchema=z.strictObject({threadId:referenceId,projectId:referenceId.nullable(),resourceIds:z.array(referenceId).max(32).refine(unique,'Duplicate resource IDs.')});
