@@ -66,8 +66,12 @@ it('fails closed on malformed direct inspection rows and omits mismatched positi
   expect(() => inspectTask(store, { id: 'mine' } as never, undefined, { operationId: 'operation' })).toThrow(invalid);
 
   const isolated = fixture();
-  isolated.internal('fixture', 'mine', () => isolated.put('operation', 'mismatched', 'mine', { ...operation, id: 'different-body' }));
+  isolated.internal('fixture', 'mine', () => {
+    isolated.put('operation', 'mismatched', 'mine', { ...operation, id: 'different-body' });
+    isolated.put('operation', 'corrupt-summary', 'mine', { ...operation, id: 'corrupt-summary', approved: 'corrupt' });
+    isolated.put('operation', 'valid-summary', 'mine', { ...operation, id: 'valid-summary' });
+  });
   const summary = inspectTask(isolated, { id: 'mine' } as never, undefined, {});
-  expect(summary).toHaveProperty('counts.operations', 0);
-  expect(summary).not.toHaveProperty('operations[0].id');
+  expect(summary).toHaveProperty('counts.operations', 1);
+  expect(summary).toHaveProperty('operations[0].id', 'valid-summary');
 });

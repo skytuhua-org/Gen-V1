@@ -74,11 +74,19 @@ export function inspectTask(store: Store, thread: Thread, plan: unknown, args: R
   if (args.dataId !== undefined) return sourcePage(store, thread.id, args);
   // Fixed, module-owned field names: SQLite projects metadata without transferring
   // large specs, data tables or executor output into the host's JS heap.
-  function metadata<T>(kind: string, fields: string[]): T[] {
-    if (fields.some(field => !/^[a-zA-Z][a-zA-Z0-9]*$/.test(field))) throw new Error('Invalid inspection projection');
-    const projection = fields.flatMap(field => [`'${field}'`, `json_extract(body,'$.${field}')`]).join(',');
+  function metadata<T>(kind: string, fields: string[], schema?: z.ZodType<unknown>, validationFields: string[] = []): T[] {
+    const projectedFields = [...new Set([...fields, ...validationFields])];
+    if (projectedFields.some(field => !/^[a-zA-Z][a-zA-Z0-9]*$/.test(field))) throw new Error('Invalid inspection projection');
+    const projection = projectedFields.flatMap(field => [`'${field}'`, `json_extract(body,'$.${field}')`]).join(',');
     const rows = store.db.prepare(`SELECT id, json_extract(body,'$.id') AS bodyId, json_object(${projection}) AS body FROM entities WHERE kind=? AND thread_id=?`).all(kind, thread.id) as { id: string; bodyId: string | null; body: string }[];
-    return rows.filter(row => row.bodyId === row.id).map(row => JSON.parse(row.body) as T);
+    const outputFields = new Set(fields);
+    return rows.filter(row => row.bodyId === row.id).flatMap(row => {
+      const value = JSON.parse(row.body) as Record<string, unknown>;
+      if (kind === 'operation' && typeof value.approved === 'number') value.approved = value.approved === 1 ? true : value.approved === 0 ? false : value.approved;
+      if (schema && (!schema.safeParse(value).success || value.threadId !== thread.id)) return [];
+      for (const field of Object.keys(value)) if (!outputFields.has(field)) delete value[field];
+      return [value as T];
+    });
   }
   function own<T extends { id: string; threadId: string }>(kind: keyof typeof inspectionEntitySchemas, id: unknown): T | undefined {
     if (id === undefined) return undefined;
@@ -91,7 +99,7 @@ export function inspectTask(store: Store, thread: Thread, plan: unknown, args: R
     return value;
   }
   const artifact = own<ArtifactRecord>('artifact', args.artifactId), request = own<InputRequest>('request', args.requestId), operation = own<Operation>('operation', args.operationId);
-  const artifacts = metadata<Pick<ArtifactRecord,'id'|'title'|'revision'|'stateId'|'lifecycle'|'pinned'>>('artifact', ['id', 'title', 'revision', 'stateId', 'lifecycle', 'pinned']), requests = metadata<Pick<InputRequest,'id'|'title'|'revision'|'status'|'artifactId'>>('request', ['id', 'title', 'revision', 'status', 'artifactId']), operations = metadata<Operation>('operation', ['id', 'revision', 'kind', 'description', 'status', 'approved']), resources = metadata<Pick<ResourceGrant,'id'|'label'|'kind'|'writable'>>('resource', ['id', 'label', 'kind', 'writable']), states = metadata<Pick<UserStateRecord,'id'|'revision'|'schemaVersion'>>('userState', ['id', 'revision', 'schemaVersion']), data = metadata<DataRecord>('data', ['id', 'revision', 'provenance']);
+  const artifacts = metadata<Pick<ArtifactRecord,'id'|'title'|'revision'|'stateId'|'lifecycle'|'pinned'>>('artifact', ['id', 'title', 'revision', 'stateId', 'lifecycle', 'pinned'], inspectionEntitySchemas.artifact, ['threadId', 'kind']), requests = metadata<Pick<InputRequest,'id'|'title'|'revision'|'status'|'artifactId'>>('request', ['id', 'title', 'revision', 'status', 'artifactId'], inspectionEntitySchemas.request, ['threadId']), operations = metadata<Operation>('operation', ['id', 'revision', 'kind', 'description', 'status', 'approved'], inspectionEntitySchemas.operation, ['threadId']), resources = metadata<Pick<ResourceGrant,'id'|'label'|'kind'|'writable'>>('resource', ['id', 'label', 'kind', 'writable']), states = metadata<Pick<UserStateRecord,'id'|'revision'|'schemaVersion'>>('userState', ['id', 'revision', 'schemaVersion'], inspectionEntitySchemas.userState, ['threadId']), data = metadata<DataRecord>('data', ['id', 'revision', 'provenance']);
   // Explicit detail requests retain exact schemas/evidence needed for a valid revision.
   if (artifact || request || operation) return { thread, artifact, request, operation, userStates: artifact ? [own<UserStateRecord>('userState', artifact.stateId)].filter(Boolean) : [], resources };
   const summary = { thread: { ...thread, error: thread.error?.slice(0, 1024) }, plan, artifacts, requests, resources, data: data.map(({ id, revision, provenance }) => ({ id, revision, provenance: provenance?.slice(0, 200) })), operations: operations.map(({ id, revision, kind, description, status, approved }) => ({ id, revision, kind, description: description?.slice(0, 160), status, approved })), userStates: states, memory: taskMemories(store, thread.id).map(({ key, revision }) => ({ key, revision })), counts: { artifacts: artifacts.length, requests: requests.length, operations: operations.length, resources: resources.length, data: data.length, userStates: states.length }, truncated: false, detailQuery: 'Use artifactId for its spec/current state, requestId for the exact question, operationId for the exact receipt; task_memory list reads notes.' };
