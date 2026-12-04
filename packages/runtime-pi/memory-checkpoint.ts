@@ -14,7 +14,7 @@ export interface PiCheckpointOptions {
 
 export function createPiCheckpointExtension(version:string|undefined,options?:PiCheckpointOptions,modelOnly=false):Extension|undefined {
  if(!options||!requiresMemoryCheckpoint(options.requirement))return undefined;
- if(version!=='1.4.0'||modelOnly)throw new HarnessError('MEMORY_CHECKPOINT_UNSUPPORTED','Required memory checkpoint needs the verified Pi SDK version and a host conversation.');
+ if(version!=='1.8.0'||modelOnly)throw new HarnessError('MEMORY_CHECKPOINT_UNSUPPORTED','Required memory checkpoint needs the verified Pi SDK version and a host conversation.');
  const handler=async(event:SessionBeforeCompactEvent):Promise<SessionBeforeCompactResult|undefined>=>{
   try{
    options.assertCurrent?.();event.signal.throwIfAborted();

@@ -3,7 +3,7 @@ import { HarnessError } from "../contracts/index.ts";
 export type PiSdk = typeof import("@earendil-works/pi-coding-agent");
 export async function loadSdk(): Promise<PiSdk> {
   try { return await import("@earendil-works/pi-coding-agent"); }
-  catch { throw new HarnessError("PI_UNAVAILABLE", "Pi SDK 1.4.0 is unavailable. Complete pnpm install, then restart the harness."); }
+  catch { throw new HarnessError("PI_UNAVAILABLE", "Pi SDK 1.8.0 is unavailable. Complete pnpm install, then restart the harness."); }
 }
 
 /** Never forward provider credentials, authorization headers, or OAuth redirects. */

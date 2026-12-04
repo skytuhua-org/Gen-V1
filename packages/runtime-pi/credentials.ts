@@ -84,13 +84,13 @@ function storageModuleUrl(): string {
     try { metadata = require.resolve(join(directory, name, 'package.json')); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND') continue; throw error; }
     const info: unknown = JSON.parse(readFileSync(metadata, 'utf8'));
-    if (!isRecord(info) || info.name !== name || info.version !== '1.4.0') throw new HarnessError('PI_UNAVAILABLE', 'Literal credential storage requires the pinned Pi SDK 1.4.0. Complete pnpm install and restart.');
+    if (!isRecord(info) || info.name !== name || info.version !== '1.8.0') throw new HarnessError('PI_UNAVAILABLE', 'Literal credential storage requires the pinned Pi SDK 1.8.0. Complete pnpm install and restart.');
     return pathToFileURL(require.resolve(join(dirname(metadata), 'dist/core/auth-storage.js'))).href;
   }
-  throw new HarnessError('PI_UNAVAILABLE', 'Pi SDK 1.4.0 credential storage is unavailable. Complete pnpm install and restart.');
+  throw new HarnessError('PI_UNAVAILABLE', 'Pi SDK 1.8.0 credential storage is unavailable. Complete pnpm install and restart.');
 }
 function nativeStorage() {
-  // This private backend is pinned with Pi 1.4.0. Resolve through its installed import entry,
+  // This private backend is pinned with Pi 1.8.0. Resolve through its installed import entry,
   // without importing an independently resolved transitive pi-ai version or replacing SDK methods.
   storageModule ??= import(storageModuleUrl()) as Promise<NativeStorageModule>;
   return storageModule;

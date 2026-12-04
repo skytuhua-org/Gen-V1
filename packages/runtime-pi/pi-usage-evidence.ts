@@ -68,7 +68,7 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
     const coverage: PiAttemptUsage = {
       ...binding, attemptId: randomUUID(), phase: currentPhase, attemptScope: 'unresolved',
       dispatch: 'dispatch_uncertain', outcome: 'unknown', source: 'unavailable', format: 'unknown',
-      raw: { ...absentUsage }, pricing: null, measurementRef: 'pi-ai@1.4.0:opaque-dispatch-coverage',
+      raw: { ...absentUsage }, pricing: null, measurementRef: 'pi-ai@1.8.0:opaque-dispatch-coverage',
     };
     publish(coverage);
     const active = new Map<string, PiAttemptUsage>();
@@ -89,7 +89,7 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
         receipt = {
           ...binding, attemptId: randomUUID(), phase: currentPhase, attemptScope: 'physical_attempt',
           dispatch: 'dispatched', outcome: 'unknown', source: 'provider_response', format: 'openai-responses',
-          raw: { ...absentUsage }, pricing: null, measurementRef: 'pi-ai@1.4.0:openai@7.19.0:responses-provider-stream',
+          raw: { ...absentUsage }, pricing: null, measurementRef: 'pi-ai@1.8.0:openai@7.59.0:responses-provider-stream',
         };
         if (type === 'response.created') {
           active.set(id, receipt);

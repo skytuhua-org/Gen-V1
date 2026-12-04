@@ -160,6 +160,37 @@ it('keeps the account permit after a native timeout until disposal is confirmed'
   }
 });
 
+it('verifies whole-task coverage only when the independent dispatch census and receipts match', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gen-v1-task-coverage-'));
+  const store = new Store(dir);
+  try {
+    const receipt: AttemptUsageInputV1 = {
+      ...sample, version: 1, taskKey: input.threadId, requestId: 'm11-request', parentAttemptId: null,
+      owner: { threadId: input.threadId, runId: input.runId, epoch: input.epoch },
+      binding: { providerId: 'openai', modelId: input.modelId, accountId: input.accountId ?? null, configDigest: 'c'.repeat(64) },
+      reportedCurrency: null, pricing: null, estimate: null,
+    };
+    const observation = {
+      version: 1 as const, requestId: 'm11-request',
+      owner: { threadId: input.threadId, runId: input.runId, epoch: input.epoch, sequence: 1, inputIds: ['input'], phase: 'foreground' as const },
+      binding: { providerId: 'openai', modelId: input.modelId, accountId: input.accountId ?? null },
+      timings: { queued: 0, acquired: null, runtimeReady: null, requestSent: null, firstProviderDelta: null, firstPublicDelta: null, settled: null, teardownConfirmed: null },
+      usage: { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null },
+      usageConvention: 'unreported' as const, measurementSource: 'hermes-broker', outcome: 'completed' as const,
+    };
+    const log = new TaskAttemptEvidenceLog(store);
+    expect(log.record(input.threadId, receipt)).toBe('inserted');
+    expect(log.report(input.threadId)).toMatchObject({ wholeTaskCoverage: 'unverified', dispatchObservations: 0, unobservedAttempts: 1 });
+    store.internal('fixture.model_request', input.threadId, () => store.put('modelRequest', 'modelRequest:m11-request', input.threadId, { id: 'modelRequest:m11-request', value: observation }));
+    expect(log.report(input.threadId)).toMatchObject({ wholeTaskCoverage: 'complete', dispatchObservations: 1, uncoveredDispatches: 0, unobservedAttempts: 0 });
+    store.internal('fixture.model_request_unmatched', input.threadId, () => store.put('modelRequest', 'modelRequest:unmatched', input.threadId, { id: 'modelRequest:unmatched', value: { ...observation, requestId: 'unmatched' } }));
+    expect(log.report(input.threadId)).toMatchObject({ wholeTaskCoverage: 'incomplete', dispatchObservations: 2, uncoveredDispatches: 1, unobservedAttempts: 0 });
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it.each(['stop', 'failure'] as const)('lets only the opted-in service persist owned receipts through %s teardown', async reason => {
   const dir = mkdtempSync(join(tmpdir(), 'gen-v1-task-usage-service-'));
   const store = new Store(dir);
