@@ -1,27 +1,21 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {lstatSync, mkdirSync, renameSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {tmpdir} from 'node:os';
-import {Store} from '../packages/storage/store';
-import {Service} from '../packages/core/service';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 import {sourceDigestSync} from '../packages/core/project-verification';
 import {computeAssessment} from '../packages/core/verification-gate';
 import {verificationPanelModel} from '../packages/core/verification-read-models';
-import type {RuntimeAdapter, Thread} from '../packages/contracts';
+import type {Thread} from '../packages/contracts';
 import type {CheckObservationV1, VerificationDeclarationV1} from '../packages/contracts/verification';
 
-const cleanup: (() => void)[] = [];
-afterEach(() => { vi.unstubAllEnvs(); for (const dispose of cleanup.splice(0).reverse()) dispose(); });
+afterEach(() => {vi.unstubAllEnvs();});
 const ctx = {threadId: 't1', runId: 'r1', epoch: 1};
 function fixture() {
   vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1', '1');
-  const directory = mkdtempSync(join(tmpdir(), 'verification-authority-'));
-  cleanup.push(() => rmSync(directory, {recursive: true, force: true}));
+  const {root: directory, store, service} = serviceTestFixture('verification-authority-', {storePath: path => join(path, 'state'), serviceOptions: {}, removeRoot: true, disposeService: false});
   const root = join(directory, 'project'), outside = join(directory, 'outside');
   for (const path of [root, outside]) { mkdirSync(path); writeFileSync(join(path, 'app.ts'), 'export const value = 1;\n'); }
-  const store = new Store(join(directory, 'state')); cleanup.push(() => store.close());
-  const runtime: RuntimeAdapter = {configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-  const service = new Service(store, runtime, {}), stamp = new Date().toISOString();
+  const stamp = new Date().toISOString();
   const thread: Thread = {id: ctx.threadId, title: 'Verification', projectName: 'Project', projectId: 'p1', kind: 'main', mode: 'build', status: 'working', createdAt: stamp, updatedAt: stamp, modelId: 'test/model', sessionPath: null, runId: ctx.runId, epoch: ctx.epoch};
   const stat = lstatSync(root, {bigint: true});
   store.internal('test.fixture', ctx.threadId, () => {

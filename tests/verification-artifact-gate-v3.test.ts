@@ -1,28 +1,22 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {png} from './fixtures/verification-artifact.ts';
-import {lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {lstatSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {tmpdir} from 'node:os';
-import {Store} from '../packages/storage/store.ts';
-import {Service} from '../packages/core/service.ts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {sourceDigestSync} from '../packages/core/project-verification.ts';
 import {computeAssessment, SecurityFindingLedger, type AssessmentInput} from '../packages/core/verification-gate.ts';
 import {createHash} from 'node:crypto';
 import {attestVerificationArtifacts, VerificationArtifactStore, VERIFICATION_ARTIFACT_LIMITS} from '../packages/core/verification-artifacts.ts';
 import {verificationPanelModel} from '../packages/core/verification-read-models.ts';
-import type {RuntimeAdapter, Thread} from '../packages/contracts/index.ts';
+import type {Thread} from '../packages/contracts/index.ts';
 import type {DeliverableAssessmentV1, VerificationDeclarationV1, VisualObservationV1} from '../packages/contracts/verification.ts';
 
-const cleanups: (() => void | Promise<void>)[] = [];
-afterEach(async () => {vi.restoreAllMocks(); for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); vi.unstubAllEnvs(); __setCapabilityFlagForTests('ui.sourceWorkbenchV1', undefined);});
+afterEach(async () => {vi.restoreAllMocks(); vi.unstubAllEnvs(); __setCapabilityFlagForTests('ui.sourceWorkbenchV1', undefined);});
 function fixture() {
   vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1', '1'); __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true);
-  const directory = mkdtempSync(join(tmpdir(), 'verification-artifact-gate-')), root = join(directory, 'project'); mkdirSync(root); writeFileSync(join(root, 'app.ts'), 'export const ready = true;\n');
-  const store = new Store(join(directory, 'state'));
-  const runtime: RuntimeAdapter = {configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-  const service = new Service(store, runtime, {});
-  cleanups.push(async () => {await service.dispose(); store.close(); rmSync(directory, {recursive: true, force: true});});
+  const {root: directory, store, service} = serviceTestFixture('verification-artifact-gate-', {storePath: path => join(path, 'state'), serviceOptions: {}, removeRoot: true}), root = join(directory, 'project');
+  mkdirSync(root); writeFileSync(join(root, 'app.ts'), 'export const ready = true;\n');
   const stamp = new Date().toISOString(), ctx = {threadId: 'artifact-task', runId: 'run-1', epoch: 1};
   const thread: Thread = {id: ctx.threadId, title: 'Artifact task', projectName: 'Project', projectId: 'p1', kind: 'main', mode: 'build', status: 'working', createdAt: stamp, updatedAt: stamp, modelId: null, sessionPath: null, runId: ctx.runId, epoch: ctx.epoch};
   const owner = {...ctx, projectId: 'p1', workspaceId: null, accountBinding: null}, executionId = 'observed-execution', physical = lstatSync(root, {bigint: true});

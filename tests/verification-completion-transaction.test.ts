@@ -1,12 +1,10 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import {lstatSync, mkdirSync, mkdtempSync, readSync, rmSync, utimesSync, writeFileSync} from 'node:fs';
+import {lstatSync, mkdirSync, readSync, rmSync, utimesSync, writeFileSync} from 'node:fs';
 import {open} from 'node:fs/promises';
 import {join} from 'node:path';
-import {tmpdir} from 'node:os';
-import {Store} from '../packages/storage/store';
-import {Service} from '../packages/core/service';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 import {sourceDigestSync} from '../packages/core/project-verification';
-import type {RuntimeAdapter, Thread} from '../packages/contracts';
+import type {Thread} from '../packages/contracts';
 import type {CheckObservationV1, DeliverableAssessmentV1, VerificationDeclarationV1} from '../packages/contracts/verification';
 
 vi.mock('node:fs', async importOriginal => {
@@ -24,9 +22,7 @@ beforeEach(async () => {
   vi.mocked(open).mockImplementation(fs.open);
 });
 
-const cleanup: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
-  for (const dispose of cleanup.splice(0).reverse()) await dispose();
   vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
@@ -35,17 +31,11 @@ const ctx = {threadId: 't1', runId: 'run-current', epoch: 3};
 
 function fixture() {
   vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1', '1');
-  const directory = mkdtempSync(join(tmpdir(), 'verification-completion-'));
-  cleanup.push(() => rmSync(directory, {recursive: true, force: true}));
+  const {root: directory, store, service} = serviceTestFixture('verification-completion-', {storePath: path => join(path, 'state'), serviceOptions: {}, removeRoot: true});
   const root = join(directory, 'project');
   mkdirSync(root);
   writeFileSync(join(root, 'app.ts'), 'export const version = 1;\n');
   writeFileSync(join(root, 'lock.yaml'), 'version: 1\n');
-  const store = new Store(join(directory, 'state'));
-  cleanup.push(() => store.close());
-  const runtime: RuntimeAdapter = {configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-  const service = new Service(store, runtime, {});
-  cleanup.push(() => service.dispose());
   const stamp = new Date().toISOString();
   const physical = lstatSync(root, {bigint: true});
   const thread: Thread = {id: ctx.threadId, title: 'Verification', projectName: 'Project', projectId: 'p1', accountId: null, kind: 'main', mode: 'build', status: 'working', createdAt: stamp, updatedAt: stamp, modelId: 'test/model', sessionPath: null, runId: ctx.runId, epoch: ctx.epoch};
