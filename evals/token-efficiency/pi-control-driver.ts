@@ -46,8 +46,7 @@ function terraPricingVersion(): string {
   return 'pi-openai-cost-' + sha256(JSON.stringify({ inputRate, outputRate, cacheReadRate, cacheWriteRate })).slice(0, 16);
 }
 
-function readOAuthCredential(path: string): string {
-  const text = readFileSync(resolve(path), 'utf8');
+function validateOAuthCredentialText(text: string): string {
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { throw new Error('OpenAI OAuth credential is not valid JSON'); }
   const openai = (parsed as { openai?: { type?: unknown; access?: unknown; refresh?: unknown; expires?: unknown } } | null)?.openai;
@@ -55,6 +54,29 @@ function readOAuthCredential(path: string): string {
     throw new Error('Benchmark requires a ChatGPT OAuth credential; API keys and ambient billing are refused');
   }
   return text;
+}
+
+function readOAuthCredential(path: string): string {
+  return validateOAuthCredentialText(readFileSync(resolve(path), 'utf8'));
+}
+
+export async function persistRotatedPiOAuthCredential(authPath: string, sourcePath: string): Promise<void> {
+  const updated = await readFile(authPath, 'utf8').catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  });
+  if (updated === undefined) return;
+  const original = await readFile(sourcePath, 'utf8');
+  if (updated === original) return;
+  validateOAuthCredentialText(updated);
+  const temporary = sourcePath + '.rotated-' + randomUUID() + '.tmp';
+  await writeFile(temporary, updated, { mode: 0o600 });
+  try {
+    await rename(temporary, sourcePath);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
 function validateFrozenAuthorization(manifest: Manifest, costCap: number, timeoutMs: number, credential: string): void {
@@ -497,6 +519,7 @@ export async function runPiControl(options: {
     }
     return { rows, stopped };
   } finally {
+    await persistRotatedPiOAuthCredential(authPath, resolve(options.authFile));
     await rm(authPath, { force: true }).catch(() => undefined);
   }
 }
