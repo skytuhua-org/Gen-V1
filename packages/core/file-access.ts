@@ -282,7 +282,8 @@ export async function readBoundFile(path: string, maxBytes: number, identity?: P
     let length = 0;
     while (length < bytes.length) { const part = await file.read(bytes, length, bytes.length - length, length); if (!part.bytesRead) break; length += part.bytesRead; }
     if (length > maxBytes || length > info.size) throw new HarnessError("RESOURCE_LIMIT", "Resource grew during read");
-    if ((await file.stat()).nlink !== 1) throw denied();
+    const after = await file.stat();
+    if (length !== info.size || after.nlink !== 1 || after.size !== info.size) throw denied();
     return bytes.subarray(0, length);
   } finally { await file.close(); }
 }
