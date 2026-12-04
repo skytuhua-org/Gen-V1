@@ -11,6 +11,7 @@ import { handleDomainTool, type DomainContext } from '../capabilities/index.ts';
 import {accountResolver,assertAccountAvailable,modelProvider} from './accounts.ts';
 import {listSkills,viewSkill} from './skills.ts';
 import { canonicalPlanJobs, jobStepId, legacyStepStatus, projectPlanTimeline, stepState, type CanonicalPlanJobProvider, type PlanTimeline } from './plan-timeline.ts';
+import { storedAgentInput, storedAgentInputs, storedPlanningBatch, storedPlanningBatches, storedPlanningData, storedPlanningDataRows, storedPlanningResource, storedPlanningResources, storedPlanningThread, type PlanningBatch } from './planning-state.ts';
 export { isNewerPlanSnapshot } from './plan-timeline.ts';
 
 export interface PlanningHooks {
@@ -28,10 +29,7 @@ export interface PlanningHooks {
   observeTool?: (call: ToolCall, parent: RunContext, execute: () => Promise<unknown>) => Promise<unknown>;
 }
 export interface DelegationResult { commandId: string; jobs: AgentJob[] }
-interface Batch {
-  id: string; threadId: string; parent: RunContext; hash: string; jobIds: string[];
-  status: 'pending' | 'completed' | 'interrupted'; result?: DelegationResult;
-}
+type Batch = PlanningBatch;
 interface ActiveJob {
   id: string; parent: RunContext; child: RunContext; signal: AbortSignal; runtime?: RuntimeAdapter;
   finish: boolean; closed: boolean; lastUsage: number; pendingUsage?: AgentUsage; resolve(): void;
@@ -68,13 +66,11 @@ export class PlanningCoordinator {
   constructor(private readonly hooks: PlanningHooks) {}
 
   inspect(threadId: string): (DataRecord & { value: PlanRecord }) | null {
-    const record = this.hooks.store.get<DataRecord>('data', planDataId(threadId));
-    if (!record || record.threadId !== threadId || record.provenance !== PLANNING_PROVENANCE) return null;
-    return { ...record, value: parse(PlanRecordSchema, record.value) };
+    return storedPlanningData(this.hooks.store, threadId);
   }
   timeline(threadId: string): PlanTimeline | null {
     const record = this.inspect(threadId);
-    return record ? projectPlanTimeline(record, this.hooks.store.get<Thread>('thread', threadId), this.hooks.canonicalJobs?.read(threadId)) : null;
+    return record ? projectPlanTimeline(record, storedPlanningThread(this.hooks.store, threadId), this.hooks.canonicalJobs?.read(threadId)) : null;
   }
   private assert(ctx: RunContext, signal?: AbortSignal): void {
     if (this.closed || signal?.aborted) throw new HarnessError('CANCELLED_RUN', 'The parent run no longer owns this work');
@@ -82,7 +78,7 @@ export class PlanningCoordinator {
   }
   hasActiveChildren(threadId:string):boolean{return [...this.active.values()].some(job=>job.parent.threadId===threadId);}
   private assertChild(job:ActiveJob):void{
-    const child=this.hooks.store.get<Thread>('thread',job.child.threadId);
+    const child=storedPlanningThread(this.hooks.store, job.child.threadId);
     if(!child||child.kind!=='delegate'||child.jobId!==job.id||child.parentThreadId!==job.parent.threadId||child.runId!==job.child.runId||child.epoch!==job.child.epoch)throw new HarnessError('CANCELLED_RUN','The child transcript no longer owns this run');
   }
   private followUpBinding(thread:Thread):string {
@@ -92,12 +88,12 @@ export class PlanningCoordinator {
     const job=this.active.get(args.jobId),parent={threadId:parentThreadId,...args.parentRun};
     if(!job||job.closed||!job.runtime||!job.input||!same(job.parent,parent)||!same(job.child,args.childRun))throw new HarnessError('STALE_AGENT_RUN','This agent is no longer accepting input for that run.');
     this.assert(parent,job.signal);this.assertChild(job);
-    const thread=this.hooks.store.get<Thread>('thread',parentThreadId),child=this.hooks.store.get<Thread>('thread',job.child.threadId);
+    const thread=storedPlanningThread(this.hooks.store, parentThreadId),child=storedPlanningThread(this.hooks.store, job.child.threadId);
     if(!thread||thread.kind==='delegate'||thread.sideParentId||this.hooks.store.get('archivedThread',parentThreadId)||this.hooks.store.get('archivedThread',job.child.threadId)||this.followUpBinding(thread)!==job.binding||!child||this.followUpBinding(child)!==job.binding)throw new HarnessError('CAPABILITY_DENIED','The agent owner or project binding changed.');
     const current=this.plan(parentThreadId).agents.find(item=>item.id===job.id);
     if(current?.status!=='working')throw new HarnessError('STALE_AGENT_RUN','This agent is no longer accepting input for that run.');
     assertAccountAvailable(this.hooks.store,modelProvider(job.input.modelId),job.input.accountId??null);
-    for(const grant of job.input.resources){const live=this.hooks.store.get<ResourceGrant>('resource',grant.id);if(!live||live.threadId!==parentThreadId||digest({...live,writable:false})!==digest(grant))throw new HarnessError('CAPABILITY_DENIED','The agent resource binding changed.');}
+    for(const grant of job.input.resources){const live=storedPlanningResource(this.hooks.store, grant.id);if(!live||live.threadId!==parentThreadId||digest({...live,writable:false})!==digest(grant))throw new HarnessError('CAPABILITY_DENIED','The agent resource binding changed.');}
     return job;
   }
   followUpTarget(parentThreadId:string,jobId:string):AgentFollowUpTarget {
@@ -106,7 +102,7 @@ export class PlanningCoordinator {
     this.followUpOwner(parentThreadId,target);return target;
   }
   inputTicket(parentThreadId:string,id:string):AgentInputTicket {
-    const ticket=this.hooks.store.get<AgentInputTicket>('agentInput',id),thread=this.hooks.store.get<Thread>('thread',parentThreadId);
+    const ticket=storedAgentInput(this.hooks.store, id),thread=storedPlanningThread(this.hooks.store, parentThreadId);
     if(!ticket||!thread||thread.kind==='delegate'||thread.sideParentId||ticket.parentThreadId!==parentThreadId)throw new HarnessError('NOT_FOUND','Agent input is unavailable for this task.');
     return ticket;
   }
@@ -130,7 +126,7 @@ export class PlanningCoordinator {
       try{
         this.followUpOwner(parentThreadId,args);
         const current=this.inputTicket(parentThreadId,command.id);if(current.status!=='queued')return;
-        const input:StartRun={...job.input!,...job.child,sessionPath:this.hooks.store.get<Thread>('thread',job.child.threadId)?.sessionPath??null,inputId:command.id,inputIds:[command.id],prompt:'Follow-up for the same auxiliary read-only task. Existing tool, resource, model, account and approval restrictions still apply.\nInput '+command.id+':\n'+args.content};
+        const input:StartRun={...job.input!,...job.child,sessionPath:storedPlanningThread(this.hooks.store, job.child.threadId)?.sessionPath??null,inputId:command.id,inputIds:[command.id],prompt:'Follow-up for the same auxiliary read-only task. Existing tool, resource, model, account and approval restrictions still apply.\nInput '+command.id+':\n'+args.content};
         invoked=true;await job.runtime!.followUp(input);
       }catch{
         if(job.closed||this.inputTicket(parentThreadId,command.id).status==='processing')return;
@@ -140,7 +136,7 @@ export class PlanningCoordinator {
     job.deliveries=delivery;void delivery.catch(()=>{});return receipt;
   }
   private jobInputs(job:ActiveJob):AgentInputTicket[]{
-    return this.hooks.store.all<AgentInputTicket>('agentInput',job.parent.threadId).filter(ticket=>ticket.jobId===job.id&&same({threadId:ticket.parentThreadId,...ticket.parentRun},job.parent)&&same(ticket.childRun,job.child));
+    return storedAgentInputs(this.hooks.store, job.parent.threadId).filter(ticket=>ticket.jobId===job.id&&same({threadId:ticket.parentThreadId,...ticket.parentRun},job.parent)&&same(ticket.childRun,job.child));
   }
   private changeInput(job:ActiveJob,id:string,status:AgentInputStatus,error?:string):void {
     const ticket=this.jobInputs(job).find(item=>item.id===id);
@@ -158,7 +154,7 @@ export class PlanningCoordinator {
   /** The caller owns the transaction, including parent plan and child status projection. */
   private projectJob(job:AgentJob):void{
     if(!job.childThreadId)return;
-    const child=this.hooks.store.get<Thread>('thread',job.childThreadId);if(!child||child.jobId!==job.id)return;
+    const child=storedPlanningThread(this.hooks.store, job.childThreadId);if(!child||child.jobId!==job.id)return;
     const active=this.active.get(job.id),working=job.status==='working';
     const status:Thread['status']=working?'working':job.status==='cancelled'?'stopped':job.status==='interrupted'?'interrupted':job.status==='failed'?'failed':job.status==='queued'?'ready':'completed';
     this.hooks.store.put('thread',child.id,child.id,{...child,status,runId:working?active?.child.runId??child.runId:null,epoch:working?active?.child.epoch??child.epoch:child.epoch,error:job.error??null,updatedAt:job.updatedAt});
@@ -263,7 +259,7 @@ export class PlanningCoordinator {
     const args = parse(DelegateSchema, raw), command = { id: args.commandId, type: 'task.delegate', threadId: ctx.threadId, payload: args };
     // Existing explicit command receipts validate content identity; internal events need none.
     this.hooks.store.receipt(command);
-    const existing = this.hooks.store.get<Batch>('planningBatch', args.commandId);
+    const existing = storedPlanningBatch(this.hooks.store, args.commandId);
     if (existing) {
       if (existing.threadId !== ctx.threadId || existing.hash !== digest(args)) throw new HarnessError('DUPLICATE_COMMAND', 'Delegation ID reused with different content');
       if (existing.status === 'completed' && existing.result) return existing.result;
@@ -271,7 +267,7 @@ export class PlanningCoordinator {
       throw new HarnessError('DELEGATION_INTERRUPTED', 'The earlier delegation was interrupted. Use a new explicit command ID to authorize new work.');
     }
     if (this.active.size + args.tasks.length > 3) throw new HarnessError('AGENT_LIMIT', 'At most three auxiliary readers may work at once');
-    const thread = this.hooks.store.get<Thread>('thread', ctx.threadId);
+    const thread = storedPlanningThread(this.hooks.store, ctx.threadId);
     if (!thread?.modelId) throw new HarnessError('MODEL_REQUIRED', 'Select the parent subscription model before delegation');
     const accountId=thread.accountId??null;
     assertAccountAvailable(this.hooks.store,modelProvider(thread.modelId),accountId);
@@ -298,7 +294,7 @@ export class PlanningCoordinator {
       }
       this.hooks.store.put('planningBatch', batch.id, ctx.threadId, batch); return { commandId: batch.id, jobIds: batch.jobIds };
     });
-    const resources = this.hooks.store.all<ResourceGrant>('resource', ctx.threadId).map(grant => ({ ...grant, writable: false }));
+    const resources = storedPlanningResources(this.hooks.store, ctx.threadId).map(grant => ({ ...grant, writable: false }));
     const promise = this.runBatch(ctx, args, jobs, thread.modelId,accountId, resources, signal, batch);
     this.batches.set(args.commandId, promise);
     try { return await promise; } finally { if (this.batches.get(args.commandId) === promise) this.batches.delete(args.commandId); }
@@ -307,7 +303,7 @@ export class PlanningCoordinator {
     await Promise.all(jobs.map((job, index) => this.runJob(ctx, args.tasks[index], job, modelId,accountId, resources, signal)));
     const result: DelegationResult = { commandId: batch.id, jobs: this.plan(ctx.threadId).agents.filter(job => batch.jobIds.includes(job.id)) };
     this.hooks.store.internal('delegation.finished', ctx.threadId, () => {
-      const current = this.hooks.store.get<Batch>('planningBatch', batch.id);
+      const current = storedPlanningBatch(this.hooks.store, batch.id);
       // A recovery pass has revoked this batch; never overwrite its interrupted state.
       if (current?.status === 'pending') this.hooks.store.put('planningBatch', batch.id, ctx.threadId, { ...current, status: 'completed', result });
       return { commandId: batch.id, statuses: result.jobs.map(job => ({ id: job.id, status: job.status })) };
@@ -341,8 +337,8 @@ export class PlanningCoordinator {
       this.change(ctx, record.id, previous => ({ ...previous, status: 'working' }));
       const inputId = randomUUID();
       assertAccountAvailable(this.hooks.store,modelProvider(modelId),accountId);
-      const input: StartRun = { ...child,accountId, prompt: this.prompt(task), modelId, thinkingLevel:this.hooks.store.get<Thread>("thread",ctx.threadId)?.thinkingLevel, sessionPath: null, inputId, inputIds: [inputId], resources };
-      activeJob.input={...input,resources:resources.map(grant=>({...grant}))};activeJob.binding=this.followUpBinding(this.hooks.store.get<Thread>("thread",ctx.threadId)!);
+      const input: StartRun = { ...child,accountId, prompt: this.prompt(task), modelId, thinkingLevel:storedPlanningThread(this.hooks.store, ctx.threadId)?.thinkingLevel, sessionPath: null, inputId, inputIds: [inputId], resources };
+      activeJob.input={...input,resources:resources.map(grant=>({...grant}))};activeJob.binding=this.followUpBinding(storedPlanningThread(this.hooks.store, ctx.threadId)!);
       const started = adapter.start(input).catch(error => { this.fail(activeJob, error); });
       // Settlement/cancellation may arrive during startup. It must still release the root RPC.
       await Promise.race([started.then(() => done), done]);
@@ -429,7 +425,7 @@ export class PlanningCoordinator {
   }
   private projectEvent(job:ActiveJob,event:RuntimeEvent):void{
     this.hooks.store.internal('agent.transcript',job.child.threadId,()=>{
-      this.assertChild(job);const child=this.hooks.store.get<Thread>('thread',job.child.threadId)!;
+      this.assertChild(job);const child=storedPlanningThread(this.hooks.store, job.child.threadId)!;
       if(event.type==='session'&&typeof event.sessionPath==='string')this.hooks.store.put('thread',child.id,child.id,{...child,sessionPath:event.sessionPath,updatedAt:now()});
       if(event.type==='usage'){
         const previous=this.hooks.store.get<{value:RuntimeUsage}>('usage',child.id)?.value??EMPTY_USAGE;
@@ -487,21 +483,21 @@ export class PlanningCoordinator {
   }
   recover(): void {
     if (this.active.size) throw new HarnessError('AGENTS_ACTIVE', 'Recover before starting auxiliary sessions');
-    for (const batch of this.hooks.store.all<Batch>('planningBatch')) if (batch.status === 'pending') {
+    for (const batch of storedPlanningBatches(this.hooks.store)) if (batch.status === 'pending') {
       this.hooks.store.internal('delegation.interrupted', batch.threadId, () => {
         const plan = this.plan(batch.threadId);
         for (const job of plan.agents) if (batch.jobIds.includes(job.id) && !terminal.has(job.status)) { job.status = 'interrupted'; job.updatedAt = now();this.projectJob(job); }
         this.put(batch.threadId, plan); this.hooks.store.put('planningBatch', batch.id, batch.threadId, { ...batch, status: 'interrupted' }); return { commandId: batch.id };
       });
     }
-    for(const ticket of this.hooks.store.all<AgentInputTicket>('agentInput'))if(ticket.status==='queued'||ticket.status==='processing')this.hooks.store.internal('input.agent.recovered',ticket.childRun.threadId,()=>{this.hooks.store.put('agentInput',ticket.id,ticket.parentThreadId,{...ticket,status:ticket.status==='queued'?'rejected':'interrupted',updatedAt:now(),error:'The host restarted. This input was not retried.'});return{ticketId:ticket.id};});
+    for(const ticket of storedAgentInputs(this.hooks.store))if(ticket.status==='queued'||ticket.status==='processing')this.hooks.store.internal('input.agent.recovered',ticket.childRun.threadId,()=>{this.hooks.store.put('agentInput',ticket.id,ticket.parentThreadId,{...ticket,status:ticket.status==='queued'?'rejected':'interrupted',updatedAt:now(),error:'The host restarted. This input was not retried.'});return{ticketId:ticket.id};});
     this.interruptPlans();
   }
   private interruptPlans(): void {
-    for (const record of this.hooks.store.all<DataRecord>('data').filter(record => record.provenance === PLANNING_PROVENANCE)) {
+    for (const record of storedPlanningDataRows(this.hooks.store)) {
       const plan = this.inspect(record.threadId)!.value;
       if (plan.runState !== 'running' && !plan.steps.some(step => stepState(step) === 'running')) continue;
-      const thread = this.hooks.store.get<Thread>('thread', record.threadId);
+      const thread = storedPlanningThread(this.hooks.store, record.threadId);
       const ctx = { threadId: record.threadId, runId: plan.run?.runId ?? thread?.runId ?? 'interrupted', epoch: plan.run?.epoch ?? thread?.epoch ?? 0 };
       this.hooks.store.internal('plan.interrupted', record.threadId, () => this.endRun(ctx, 'interrupted'));
     }

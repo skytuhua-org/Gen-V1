@@ -13,7 +13,7 @@ const job=(extra:Partial<AgentJob>={}):AgentJob=>({id:'host-job',commandId:'batc
 function setup(plan:PlanRecord){
  const base=realpathSync(tmpdir()),dir=mkdtempSync(join(base,'plancore-independent-')),store=new Store(dir);
  cleanups.push(()=>{store.close();if(resolve(dir)!==realpathSync(dir)||!dir.startsWith(base+sep)||lstatSync(dir).isSymbolicLink())throw Error('Unsafe probe cleanup');rmSync(dir,{recursive:true,force:true,maxRetries:3});});
- store.internal('fixture',ctx.threadId,()=>{store.put('thread',ctx.threadId,ctx.threadId,{id:ctx.threadId,status:'working',runId:ctx.runId,epoch:ctx.epoch});store.put('data','plan:parent',ctx.threadId,{id:'plan:parent',threadId:ctx.threadId,revision:1,provenance:'harness:plan',createdAt:stamp,value:plan});});
+ store.internal('fixture',ctx.threadId,()=>{store.put('thread',ctx.threadId,ctx.threadId,{id:ctx.threadId,title:'Timeline probe',projectName:null,createdAt:stamp,updatedAt:stamp,status:'working',runId:ctx.runId,epoch:ctx.epoch,modelId:null,sessionPath:null});store.put('data','plan:parent',ctx.threadId,{id:'plan:parent',threadId:ctx.threadId,revision:1,provenance:'harness:plan',createdAt:stamp,value:plan});});
  const coordinator=new PlanningCoordinator({store,assertRun:()=>{},domainContext:()=>{throw Error('No execution in projection probe');}});return{store,coordinator};
 }
 it('model proposals must not attach an unassigned canonical job through a newly introduced step',()=>{

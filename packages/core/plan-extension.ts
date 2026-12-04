@@ -1,6 +1,7 @@
 import {Store} from '../storage/store.ts';
+import {storedPlanExtension, storedPlanningData} from './planning-state.ts';
 import {HarnessError, type DataRecord, type WorkspaceEvent} from '../contracts/index.ts';
-import {PLANNING_PROVENANCE, PlanRecordSchema, type PlanRecord} from '../contracts/planning.ts';
+import {type PlanRecord} from '../contracts/planning.ts';
 import {AGENT_WORK_LIMITS, PlanExtensionV1Schema, type PlanExtensionV1} from '../contracts/agent-work.ts';
 
 const KIND = 'planExtension';
@@ -30,14 +31,15 @@ export class PlanExtensionStore {
   constructor(private readonly hooks: {store: Store}) {}
 
   private canonical(planId: string): {record: DataRecord; plan: PlanRecord} {
-    const record = this.hooks.store.get<DataRecord>('data', planId);
-    if (!record || record.provenance !== PLANNING_PROVENANCE)
+    const threadId = planId.startsWith('plan:') ? planId.slice(5) : '';
+    const record = threadId ? storedPlanningData(this.hooks.store, threadId) : null;
+    if (!record || record.id !== planId)
       throw new HarnessError('INVALID_PLAN_EXTENSION', `No canonical plan record at ${planId}`);
-    return {record, plan: PlanRecordSchema.parse(record.value)};
+    return {record, plan: record.value};
   }
 
   get(planId: string): PlanExtensionV1 | null {
-    return this.hooks.store.get<PlanExtensionV1>(KIND, planId) ?? null;
+    return storedPlanExtension(this.hooks.store, planId);
   }
 
   put(raw: unknown): PlanExtensionV1 {

@@ -309,3 +309,16 @@ it('agent work rows and output evidence expose reported outcome and per-ref fres
     expect.objectContaining({id: 'ev-foreign', revision: 1, currentRevision: 1, status: 'wrong-owner', reason: 'evidence belongs outside the parent task'}),
   ]);
 });
+
+it('fails closed on malformed or custody-inconsistent durable plan extensions', () => {
+  const f = fixture();
+  const saved = f.extensions.put(f.extension());
+  const valid = f.store.get('planExtension', saved.planId)!;
+  f.store.internal('fixture.corrupt.extension', f.threadId, () => f.store.put('planExtension', saved.planId, f.threadId, {...valid, reportWatermark: 'corrupt'}));
+  expect(() => f.extensions.get(saved.planId)).toThrow(expect.objectContaining({code: 'PLAN_STORE_INVALID'}));
+  f.store.internal('fixture.restore.extension', f.threadId, () => f.store.put('planExtension', saved.planId, f.threadId, valid));
+  expect(f.extensions.get(saved.planId)).toMatchObject({extensionRevision: 1});
+  f.store.internal('fixture.corrupt.extension.custody', 'other-thread', () => f.store.put('planExtension', saved.planId, 'other-thread', valid));
+  expect(() => f.extensions.get(saved.planId)).toThrow(expect.objectContaining({code: 'PLAN_STORE_INVALID'}));
+  f.store.internal('fixture.restore.extension.final', f.threadId, () => f.store.put('planExtension', saved.planId, f.threadId, valid));
+});

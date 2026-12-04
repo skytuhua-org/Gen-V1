@@ -266,3 +266,15 @@ it('allows a fresh completion after exact processing and ignores duplicate entry
   expect(f.store.get('agentInput', 'finished-current-turn')).toMatchObject({status: 'handled'});
   expect(f.service.planning.inspect(f.id)!.value.agents[0].status).toBe('completed');
 });
+
+it('fails closed on malformed durable agent input tickets before ticket reads', async () => {
+  const f = await fixture();
+  await f.send('agent.followUp', f.payload(), f.id, 'validated-input');
+  await vi.waitFor(() => expect(f.follows).toHaveLength(1));
+  f.event('input.processing', {inputIds: ['validated-input']});
+  f.event('assistant.message', {content: 'Validated answer', inputIds: ['validated-input']});
+  const valid = f.store.get('agentInput', 'validated-input')!;
+  f.store.internal('fixture.corrupt.input', f.id, () => f.store.put('agentInput', 'validated-input', f.id, {...valid, parentThreadId: 'other-parent'}));
+  expect(() => f.service.planning.inputTicket(f.id, 'validated-input')).toThrow(expect.objectContaining({code: 'PLAN_STORE_INVALID'}));
+  f.store.internal('fixture.restore.input', f.id, () => f.store.put('agentInput', 'validated-input', f.id, valid));
+});
