@@ -54,6 +54,10 @@ function workbenchRows(store: Store, kind: string, threadId?: string): {id: stri
     : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId)) as {id: string; threadId: string | null; body: string}[];
   return rows.map(row => ({id: row.id, threadId: row.threadId, value: workbenchJson(row.body)}));
 }
+function assertWorkbenchJsonRows(store: Store, kind: string, threadId: string): void {
+  const malformed = store.db.prepare("SELECT 1 AS found FROM entities WHERE kind=? AND thread_id=? AND CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1").get(kind, threadId);
+  if (malformed) invalidWorkbenchState();
+}
 const workbenchId = z.string().min(1).max(500);
 const workbenchIdentitySchema = z.strictObject({dev: z.string().min(1), ino: z.string().min(1)});
 const workbenchThreadSchema = z.looseObject({
@@ -399,7 +403,8 @@ export class SourceWorkbench {
   prepareInitialAccountBinding(threadId: string, inputId: string, accountId: string | null): (() => void) | null {
     const thread = storedWorkbenchThread(this.store, threadId);
     if (!thread || !this.accountUnbound(thread)) return null;
-    if (!this.store.db.prepare("SELECT 1 FROM entities WHERE kind='sourceCapture' AND thread_id=? AND json_extract(body,'$.accountUnbound')=1 LIMIT 1").get(threadId)) return null;
+    assertWorkbenchJsonRows(this.store, 'sourceCapture', threadId);
+    if (!this.store.db.prepare("SELECT 1 FROM entities WHERE kind='sourceCapture' AND thread_id=? AND json_valid(body) AND json_extract(body,'$.accountUnbound')=1 LIMIT 1").get(threadId)) return null;
     const logicalOwner = this.owner(threadId), unboundOwnerStamp = this.assertOwner(logicalOwner, true), ownerStamp = this.assertOwner(logicalOwner, true, {accountId});
     if (storedSourceAccountAdmission(this.store, threadId)) denied('Initial source account custody has already settled.');
     return () => {
@@ -607,7 +612,8 @@ export class SourceWorkbench {
   async inputs(threadId: string): Promise<WorkbenchInputsV1> {
     const logicalOwner = this.owner(threadId), ownerStamp = this.assertOwner(logicalOwner), thread = storedWorkbenchThread(this.store, threadId)!;
     const readOnly = Boolean(thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate');
-    const rows = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='outbox' AND thread_id=? AND json_extract(body,'$.status') <> 'handled' AND json_array_length(body,'$.sourceRefs') > 0 ORDER BY rowid LIMIT ?").all(threadId, WORKBENCH_LIMITS.maxQueuedInputs) as {id: string; threadId: string | null; body: string}[];
+    assertWorkbenchJsonRows(this.store, 'outbox', threadId);
+    const rows = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='outbox' AND thread_id=? AND json_valid(body) AND json_extract(body,'$.status') <> 'handled' AND json_array_length(body,'$.sourceRefs') > 0 ORDER BY rowid LIMIT ?").all(threadId, WORKBENCH_LIMITS.maxQueuedInputs) as {id: string; threadId: string | null; body: string}[];
     const inputs: WorkbenchInputV1[] = [];
     for (const row of rows) {
       const input = checkedQueuedInput(workbenchJson(row.body), row.id, row.threadId), refs = sourceRefsV1Schema.parse(input.sourceRefs);

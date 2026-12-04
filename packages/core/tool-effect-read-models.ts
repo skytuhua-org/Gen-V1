@@ -132,11 +132,23 @@ export class ToolEffectReadModels {
    * current authorized bodies once, synchronously under the sole host writer.
    * SQL bounds each materialized row before it enters JavaScript memory. */
   private capture(found: Scope): void {
+    const malformedEvent = this.store.db.prepare("SELECT 1 AS found FROM events WHERE seq <= ? AND thread_id = ? AND type LIKE 'toolEffect.%' AND CASE WHEN json_valid(payload)<>1 THEN 1 WHEN json_type(payload)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1")
+      .get(found.sequence, found.threadId);
+    const malformedEffect = this.store.db.prepare(`SELECT 1 AS found FROM entities e
+      WHERE e.kind='toolEffect' AND e.thread_id=? AND CASE WHEN json_valid(e.body)<>1 THEN 1 WHEN json_type(e.body)<>'object' THEN 1 ELSE 0 END = 1
+      AND EXISTS (
+        SELECT 1 FROM events WHERE seq <= ? AND thread_id = ? AND type LIKE 'toolEffect.%'
+          AND json_valid(payload) AND json_type(payload,'$.result.invocationId') = 'text'
+          AND COALESCE(json_extract(payload,'$.result.reused'),0) = 0
+          AND json_extract(payload,'$.result.state') IN ('DISPATCHED','PREPARED','DENIED')
+          AND json_extract(payload,'$.result.invocationId') = e.id
+      ) LIMIT 1`).get(found.threadId, found.sequence, found.threadId);
+    if (malformedEvent || malformedEffect) invalidToolAuthorityState();
     const rows = this.store.db.prepare(`
       WITH origins AS (
         SELECT json_extract(payload,'$.result.invocationId') AS id, MIN(seq) AS first_seq
         FROM events WHERE seq <= ? AND thread_id = ? AND type LIKE 'toolEffect.%'
-          AND json_type(payload,'$.result.invocationId') = 'text'
+          AND json_valid(payload) AND json_type(payload,'$.result.invocationId') = 'text'
           AND COALESCE(json_extract(payload,'$.result.reused'),0) = 0
           AND json_extract(payload,'$.result.state') IN ('DISPATCHED','PREPARED','DENIED')
         GROUP BY json_extract(payload,'$.result.invocationId')
@@ -145,7 +157,7 @@ export class ToolEffectReadModels {
           length(CAST(e.body AS BLOB)) + COALESCE(length(CAST(a.body AS BLOB)),0) AS bytes
         FROM origins JOIN entities e ON e.kind='toolEffect' AND e.id=origins.id
         LEFT JOIN entities a ON a.kind='approval' AND a.id=json_extract(e.body,'$.approvalId')
-        WHERE e.thread_id = ? AND json_extract(e.body,'$.threadId') = ?
+        WHERE e.thread_id = ? AND json_valid(e.body) AND json_extract(e.body,'$.threadId') = ?
           AND json_extract(e.body,'$.owner.threadId') = ?
           AND json_extract(e.body,'$.owner.accountBinding') IS ?
           AND json_extract(e.body,'$.owner.projectId') IS ?

@@ -45,3 +45,28 @@ it('rejects malformed tool-effect evidence before read-model exposure', () => {
   store.internal('corrupt', 'thread', () => store.put('toolEffect', 'inv', 'thread', { ...effect, attemptId: 'corrupt' }));
   expect(() => reader.context({ threadId: 'thread' })).toThrow(expect.objectContaining({ code: 'TOOL_AUTHORITY_STORE_INVALID' }));
 });
+
+
+it.each(['event payload', 'effect body'])('rejects invalid durable JSON before ledger capture: %s', target => {
+  const store = state(), reader = new ToolEffectReadModels(store);
+  cleanup.push(() => reader.dispose());
+  const thread = { id: 'thread', accountId: null, projectId: null, workspaceId: null };
+  const effect: ToolEffectRecord = { effectId: 'effect', invocationId: 'inv', attemptId: 1, parentInvocationId: null, owner, threadId: 'thread', toolId: 'repository_read', definitionDigest: 'a'.repeat(64), privateArgumentCommitment: 'b'.repeat(64), publicRedactedSummary: 'fixture', targetPreconditions: [], approvalId: null, state: 'DISPATCHED', providerReceiptRef: null, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', transitions: [] };
+  store.internal('fixture', 'thread', () => store.put('thread', 'thread', 'thread', thread));
+  store.internal('toolEffect.admitted', 'thread', () => { store.put('toolEffect', 'inv', 'thread', effect); return { invocationId: 'inv', state: 'DISPATCHED' }; });
+  if (target === 'event payload') store.db.prepare('UPDATE events SET payload=? WHERE thread_id=?').run('{malformed', 'thread');
+  else store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run('{malformed', 'toolEffect', 'inv');
+  expect(() => reader.context({ threadId: 'thread' })).toThrow(expect.objectContaining({ code: 'TOOL_AUTHORITY_STORE_INVALID' }));
+});
+
+
+it('keeps ledger capture available when malformed effect rows have no positive admission witness', () => {
+  const store = state(), reader = new ToolEffectReadModels(store);
+  cleanup.push(() => reader.dispose());
+  const thread = { id: 'thread', accountId: null, projectId: null, workspaceId: null };
+  const effect: ToolEffectRecord = { effectId: 'effect', invocationId: 'inv', attemptId: 1, parentInvocationId: null, owner, threadId: 'thread', toolId: 'repository_read', definitionDigest: 'a'.repeat(64), privateArgumentCommitment: 'b'.repeat(64), publicRedactedSummary: 'fixture', targetPreconditions: [], approvalId: null, state: 'DISPATCHED', providerReceiptRef: null, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', transitions: [] };
+  store.internal('fixture', 'thread', () => store.put('thread', 'thread', 'thread', thread));
+  store.internal('toolEffect.admitted', 'thread', () => { store.put('toolEffect', 'inv', 'thread', effect); return { invocationId: 'inv', state: 'DISPATCHED' }; });
+  store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('toolEffect', 'orphan', 'thread', '{malformed');
+  expect(reader.context({ threadId: 'thread' }).threadId).toBe('thread');
+});

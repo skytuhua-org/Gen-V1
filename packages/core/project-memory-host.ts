@@ -7,7 +7,7 @@ import { ProjectMemory, type ProjectMemoryOptions } from './project-memory.ts';
 import { MemoryRequestSnapshots } from './memory-retrieval.ts';
 import { MemoryExtractionCoordinator, type MemoryExtractionAdmission, type MemoryExtractionJob } from './memory-extraction.ts';
 import { MemoryConsolidator, checkpointBeforeCompaction } from './memory-consolidation.ts';
-import { parseMemoryPreparedReceipt, storedMemoryAuxiliaryUsage, storedMemoryOutboxes, storedMemoryRevision, storedMemoryThread } from './memory-state.ts';
+import { assertMemoryAuxiliaryJsonRows, parseMemoryPreparedReceipt, storedMemoryAuxiliaryUsage, storedMemoryOutboxes, storedMemoryRevision, storedMemoryThread } from './memory-state.ts';
 import { SUPPLEMENTAL_EVIDENCE_HEADER, frameRequestSupplementalSources, requestPromptDigest, type RequestPreparationRelease, type RequestSupplementalSource } from './request-custody.ts';
 
 interface Prepared {
@@ -151,7 +151,8 @@ export class ProjectMemoryHost {
     if (!Array.isArray(event.inputIds)) return;
     const thread = this.thread(event.threadId); if (!this.eligible(thread)) return;
     const access = this.memory.currentAccess(thread.projectId!, thread.id);
-    const rows = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='projectMemoryPreparedReceipt' AND thread_id=? AND json_extract(body,'$.runId')=? AND json_extract(body,'$.epoch')=? AND json_extract(body,'$.accepted')=0").all(event.threadId, event.runId, event.epoch) as {id: string; threadId: string | null; body: string}[];
+    assertMemoryAuxiliaryJsonRows(this.store, 'projectMemoryPreparedReceipt', event.threadId);
+    const rows = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='projectMemoryPreparedReceipt' AND thread_id=? AND json_valid(body) AND json_extract(body,'$.runId')=? AND json_extract(body,'$.epoch')=? AND json_extract(body,'$.accepted')=0").all(event.threadId, event.runId, event.epoch) as {id: string; threadId: string | null; body: string}[];
     for (const row of rows) {
       const record = parseMemoryPreparedReceipt(row.body, row.id, row.threadId);
       if (!event.inputIds.includes(record.inputId) || record.profileId !== access.profileId || record.projectIdentity !== access.projectIdentity || record.accountId !== access.accountId) continue;
@@ -161,7 +162,8 @@ export class ProjectMemoryHost {
   }
   async latest(projectId: string, threadId: string): Promise<MemoryPreparedRequest | null> {
     const access = await this.memory.access(projectId, threadId);
-    const row = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='projectMemoryPreparedReceipt' AND thread_id=? AND json_extract(body,'$.accepted')=1 ORDER BY rowid DESC LIMIT 1").get(threadId) as {id: string; threadId: string | null; body: string} | undefined;
+    assertMemoryAuxiliaryJsonRows(this.store, 'projectMemoryPreparedReceipt', threadId);
+    const row = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='projectMemoryPreparedReceipt' AND thread_id=? AND json_valid(body) AND json_extract(body,'$.accepted')=1 ORDER BY rowid DESC LIMIT 1").get(threadId) as {id: string; threadId: string | null; body: string} | undefined;
     if (!row) return null;
     const record = parseMemoryPreparedReceipt(row.body, row.id, row.threadId);
     if (record.profileId !== access.profileId || record.projectId !== projectId || record.projectIdentity !== access.projectIdentity || record.accountId !== access.accountId) return null;
