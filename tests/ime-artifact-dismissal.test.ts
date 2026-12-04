@@ -1,13 +1,9 @@
-import {afterAll,beforeAll,expect,it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium,expect as browserExpect,type Browser,type Page,type Locator} from '@playwright/test';
-import {createServer,type Server} from 'node:http';
-import type {AddressInfo} from 'node:net';
+import {expect,it} from 'vitest';
+import {expect as browserExpect,type Page,type Locator} from '@playwright/test';
+import {useBundledBrowserServer} from './fixtures/bundled-browser-server.ts';
 
-let browser:Browser,server:Server,origin:string;
 const composing=[{name:'native',key:'Escape',isComposing:true,keyCode:27},{name:'legacy',key:'Escape',isComposing:false,keyCode:229}];
-beforeAll(async()=>{
- const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+const host=useBundledBrowserServer(`
   import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
   import {StateProvider,createStateStore} from '@json-render/react';
   import {useModalRegion} from './apps/web/src/focus.ts';
@@ -23,14 +19,9 @@ beforeAll(async()=>{
   function Floating(){const [open,setOpen]=useState(true);return <FloatingWindow id="ime-floating" title="IME floating" open={open} escapeBehavior={mode==='collapse'?'collapse':'close'} minimizeOnly={mode==='minimize'} onClose={()=>{api.regionCloses++;setOpen(false)}}><textarea aria-label="Floating editor" defaultValue="Retained draft"/></FloatingWindow>}
   const root=createRoot(document.getElementById('root'));api.dispose=()=>root.unmount();
   api.mount=()=>root.render(kind==='floating'?<Floating/>:kind==='document'?<div className="artifact"><Document/></div>:<Region/>);
- `},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
- server=createServer((request,response)=>{if(request.url==='/bundle.js'){response.setHeader('Content-Type','text/javascript');response.end(bundle.outputFiles[0]!.text);}else{response.setHeader('Content-Type','text/html');response.end('<!doctype html><button id="prior">Prior focus</button><aside id="already-inert" inert>Previously inert</aside><div id="root"></div><script src="/bundle.js"></script>');}});
- await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));origin=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
- browser=await chromium.launch({headless:true});
-});
-afterAll(async()=>{await browser?.close();if(server)await new Promise<void>(resolve=>server.close(()=>resolve()));});
+ `,{html:'<!doctype html><button id="prior">Prior focus</button><aside id="already-inert" inert>Previously inert</aside><div id="root"></div><script src="/bundle.js"></script>'});
 async function mount(page:Page,kind:string,mode='close'){
- await page.goto(`${origin}/?kind=${kind}&mode=${mode}`);await page.locator('#prior').focus();await page.evaluate(()=>window.mount());
+ await page.goto(`${host.origin}/?kind=${kind}&mode=${mode}`);await page.locator('#prior').focus();await page.evaluate(()=>window.mount());
 }
 async function documentEditor(page:Page){
  await page.getByRole('button',{name:'Open document',exact:true}).click();const editor=page.getByRole('textbox',{name:'Document text',exact:true});
@@ -48,7 +39,7 @@ async function retain(page:Page,editor:Locator,event:typeof composing[number]){
  expect(await page.evaluate(()=>({values:window.store.getSnapshot(),updates:window.updates}))).toEqual(before);
 }
 it('a foreign pointer cannot end a document window move',async()=>{
- const page=await browser.newPage();try{
+ const page=await host.browser.newPage();try{
   await mount(page,'document');await documentEditor(page);
   const handle=page.getByRole('button',{name:'Move IME notes'}),window=page.getByRole('region',{name:'IME notes document window'}),box=(await handle.boundingBox())!;
   await page.mouse.move(box.x+5,box.y+5);await page.mouse.down();
@@ -60,7 +51,7 @@ it('a foreign pointer cannot end a document window move',async()=>{
  }finally{await page.close();}
 });
 it('external dismissal cancels a pending document move',async()=>{
- const page=await browser.newPage();try{
+ const page=await host.browser.newPage();try{
   await mount(page,'document');await documentEditor(page);
   const handle=page.getByRole('button',{name:'Move IME notes'}),box=(await handle.boundingBox())!;
   await page.mouse.move(box.x+5,box.y+5);await page.mouse.down();
@@ -73,10 +64,10 @@ it('external dismissal cancels a pending document move',async()=>{
 });
 for(const event of composing){
  it(`modal capture preserves composing Escape (${event.name})`,async()=>{
-  const page=await browser.newPage();try{await mount(page,'modal');const editor=page.getByRole('textbox',{name:'Outer editor'});await retain(page,editor,event);await browserExpect(page.locator('#region')).toBeVisible();await editor.press('Escape');expect(await page.evaluate(()=>window.regionCloses)).toBe(1);}finally{await page.close();}
+  const page=await host.browser.newPage();try{await mount(page,'modal');const editor=page.getByRole('textbox',{name:'Outer editor'});await retain(page,editor,event);await browserExpect(page.locator('#region')).toBeVisible();await editor.press('Escape');expect(await page.evaluate(()=>window.regionCloses)).toBe(1);}finally{await page.close();}
  });
  for(const mode of ['close','collapse','minimize'])it(`floating owners preserve composing Escape (${event.name}, ${mode})`,async()=>{
-  const page=await browser.newPage();try{
+  const page=await host.browser.newPage();try{
    await mount(page,'floating',mode);const editor=page.getByRole('textbox',{name:'Floating editor'});await retain(page,editor,event);
    const owner=page.locator('[data-floating-id="ime-floating"]');await browserExpect(owner).toHaveAttribute('data-collapsed','false');await editor.press('Escape');
    if(mode==='close'){expect(await page.evaluate(()=>window.regionCloses)).toBe(1);await browserExpect(owner).toBeHidden();}else{
@@ -86,10 +77,10 @@ for(const event of composing){
   }finally{await page.close();}
  });
  it(`document window preserves composing Escape (${event.name})`,async()=>{
-  const page=await browser.newPage();try{await mount(page,'document');const editor=await documentEditor(page);await retain(page,editor,event);await browserExpect(page.getByRole('region',{name:'IME notes document window'})).toBeVisible();await editor.press('Escape');expect(await page.evaluate(()=>window.documentClosed)).toBe(1);await browserExpect(editor).toHaveCount(0);}finally{await page.close();}
+  const page=await host.browser.newPage();try{await mount(page,'document');const editor=await documentEditor(page);await retain(page,editor,event);await browserExpect(page.getByRole('region',{name:'IME notes document window'})).toBeVisible();await editor.press('Escape');expect(await page.evaluate(()=>window.documentClosed)).toBe(1);await browserExpect(editor).toHaveCount(0);}finally{await page.close();}
  });
  it(`ordinary Escape dismisses child before region (${event.name})`,async()=>{
-  const page=await browser.newPage();try{
+  const page=await host.browser.newPage();try{
    await mount(page,'nested');const editor=await documentEditor(page);await retain(page,editor,event);await editor.press('Escape');
    expect(await page.evaluate(()=>window.documentClosed)).toBe(1);expect(await page.evaluate(()=>window.regionCloses)).toBe(0);await browserExpect(page.locator('#region')).toBeVisible();
    await page.getByRole('textbox',{name:'Outer editor'}).press('Escape');expect(await page.evaluate(()=>window.regionCloses)).toBe(1);await browserExpect(page.locator('#prior')).toBeFocused();
@@ -97,7 +88,7 @@ for(const event of composing){
  });
 }
 it('hierarchy fixture delegates nested scope and restores focus/inert on region disposal',async()=>{
- const page=await browser.newPage();try{
+ const page=await host.browser.newPage();try{
   await mount(page,'hierarchy');await browserExpect(page.locator('#region')).toBeVisible();
   expect(await page.locator('#prior').evaluate(element=>(element as HTMLElement).inert)).toBe(true);
   await page.getByRole('textbox',{name:'Popup editor'}).press('Escape');expect(await page.evaluate(()=>window.popupClosed)).toBe(1);expect(await page.evaluate(()=>window.regionCloses)).toBe(0);
