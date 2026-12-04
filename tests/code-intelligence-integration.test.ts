@@ -162,6 +162,9 @@ it('a reviewed rename prepares one ordinary operation approval and approval appl
  journal.entries[0].backup=originalBackup;journal.entries[0].postimage=7;await writeFile(journalPath,JSON.stringify(journal));
  const invalidShape=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
  expect(invalidShape.json().error.code).toBe('RENAME_JOURNAL_INVALID');
+ await writeFile(journalPath,'{"planId":');
+ const malformedJson=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
+ expect(malformedJson.json().error.code).toBe('RENAME_JOURNAL_INVALID');
  const controlled=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',language:'typescript',path:'a.ts',position:{line:0,character:6},newName:'gamma',command:'plan'}});
  expect(controlled.statusCode).not.toBe(200);
 });
