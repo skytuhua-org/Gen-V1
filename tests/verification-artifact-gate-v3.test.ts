@@ -1,8 +1,8 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
+import {png} from './fixtures/verification-artifact.ts';
 import {lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {crc32, deflateSync} from 'node:zlib';
 import {Store} from '../packages/storage/store.ts';
 import {Service} from '../packages/core/service.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
@@ -16,11 +16,6 @@ import type {DeliverableAssessmentV1, VerificationDeclarationV1, VisualObservati
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {vi.restoreAllMocks(); for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); vi.unstubAllEnvs(); __setCapabilityFlagForTests('ui.sourceWorkbenchV1', undefined);});
-function png() {
-  const chunk = (type: string, data: Buffer) => {const bytes = Buffer.alloc(data.length + 12); bytes.writeUInt32BE(data.length); bytes.write(type, 4); data.copy(bytes, 8); bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4); return bytes;};
-  const header = Buffer.alloc(13); header.writeUInt32BE(1); header.writeUInt32BE(1, 4); header[8] = 8; header[9] = 6;
-  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header), chunk('IDAT', deflateSync(Buffer.alloc(5))), chunk('IEND', Buffer.alloc(0))]);
-}
 function fixture() {
   vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1', '1'); __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true);
   const directory = mkdtempSync(join(tmpdir(), 'verification-artifact-gate-')), root = join(directory, 'project'); mkdirSync(root); writeFileSync(join(root, 'app.ts'), 'export const ready = true;\n');

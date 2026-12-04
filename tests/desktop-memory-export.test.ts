@@ -1,14 +1,12 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import {EventEmitter} from 'node:events';
 import {createHash} from 'node:crypto';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {runInNewContext} from 'node:vm';
 import type {DesktopMemoryExportResult, DesktopSurface} from '../packages/desktop-contract/index.ts';
 import type {MemoryExport} from '../packages/contracts/project-memory.ts';
+import {createNativeExportFixture, documentUrl, NativeContents, NativeDownload} from './fixtures/native-export-download.ts';
 
-const documentUrl = 'http://127.0.0.1:4317/?desktopWindow=main-1#launch=owned';
 type Outcome = {result?: DesktopMemoryExportResult; error?: Error};
 const value = (): MemoryExport => ({scope: {projectId: 'project:alpha', projectIdentity: 'a'.repeat(64), threadId: 'thread-a', accountId: null, bindingDigest: 'b'.repeat(64)}, redacted: true,
   items: [{id: 'memory-a', revision: 3, kind: 'CONSTRAINT', state: 'ACCEPTED', text: 'Use UTC. Literal <script> remains text.', sourceDigests: ['c'.repeat(64)]}], tombstones: []});
@@ -17,59 +15,11 @@ const implementation = async () => {
   expect(module?.createMemoryExportDownloads, 'Native export must use a bounded explicit one-use download policy.').toBeTypeOf('function');
   return module!;
 };
-
-class NativeContents extends EventEmitter {
-  id = 7;
-  mainFrame = {url: documentUrl};
-  session = new EventEmitter();
-  url = documentUrl;
-  destroyed = false;
-  scripts: {worldId: number; code: string}[] = [];
-  requests: {url: string; filename: string}[] = [];
-  scriptFailure: Error | undefined;
-  getURL() {return this.url;}
-  isDestroyed() {return this.destroyed;}
-  async executeJavaScriptInIsolatedWorld(worldId: number, scripts: {code: string}[]) {
-    if (this.scriptFailure) throw this.scriptFailure;
-    for (const {code} of scripts) {
-      this.scripts.push({worldId, code});
-      const anchor = {href: '', download: '', remove() {}, click: () => this.requests.push({url: anchor.href, filename: anchor.download})};
-      runInNewContext(code, {document: {createElement: (tag: string) => {if (tag !== 'a') throw Error('Unexpected element'); return anchor;}, body: {append: () => {}}}});
-    }
-  }
-}
-class NativeDownload extends EventEmitter {
-  dialog: Record<string, unknown> | undefined;
-  origin = 'http://127.0.0.1:4317';
-  chain: string[];
-  received: number;
-  cancelled = false;
-  constructor(public url: string, public filename: string) {
-    super(); this.chain = [url]; this.received = url.startsWith('data:') ? Buffer.from(url.split(',', 2)[1], 'base64').length : 0;
-  }
-  getURL() {return this.url;}
-  getURLChain() {return this.chain;}
-  getFilename() {return this.filename;}
-  getInitiatorOrigin() {return this.origin;}
-  getReceivedBytes() {return this.received;}
-  savePath = '';
-  getSavePath() {return this.savePath;}
-  setSaveDialogOptions(options: Record<string, unknown>) {this.dialog = options;}
-  cancel() {this.cancelled = true;}
-}
 async function fixture(surface: DesktopSurface = {kind: 'main'}) {
   const module = await implementation(), policy = module.createMemoryExportDownloads();
-  const contents = new NativeContents(); let current = true;
-  const owner = {contents, documentUrl, surface, isCurrent: () => current};
-  policy.guard(contents.session as never);
-  const request = (input: unknown = JSON.stringify(value())): Promise<Outcome> => policy.export(owner as never, input).then(result => ({result}), error => ({error: error as Error}));
-  const download = (changes: Partial<NativeDownload> = {}, from = contents, frame: unknown = contents.mainFrame) => {
-    const requested = contents.requests.at(-1) ?? {url: 'https://example.com/unrelated.exe', filename: 'unrelated.exe'};
-    const item = Object.assign(new NativeDownload(requested.url, requested.filename), changes), event = {preventDefault: vi.fn()};
-    contents.session.emit('will-download', event, item, from, frame); return {item, event};
-  };
-  return {policy, owner, contents, request, download, revoke: () => {current = false;}};
+  return createNativeExportFixture(policy, surface, (owner, input) => policy.export(owner as never, input), () => JSON.stringify(value()));
 }
+
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {vi.useRealTimers(); vi.unstubAllGlobals();});
 
