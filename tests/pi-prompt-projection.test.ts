@@ -186,8 +186,9 @@ it('projects only current transport IDs out of exact provider messages and prese
   expect(providerUserText(first.request)).toBe(providerUserText(second.request));
   expect(JSON.parse(providerUserText(first.request)!)).toEqual({ prompt, resources: [] });
   expect(providerUserText(first.request)).not.toContain('run-first');
-  const firstSystem = first.request.input.find(message => message.role === 'system')?.content;
-  const secondSystem = second.request.input.find(message => message.role === 'system')?.content;
+  const instruction = (request: ProviderRequest) => request.input.find(message => message.role === 'system' || message.role === 'developer')?.content;
+  const firstSystem = instruction(first.request);
+  const secondSystem = instruction(second.request);
   expect(firstSystem).toContain('<cwd>');
   expect(secondSystem).toContain('<cwd>');
   expect(firstSystem).not.toEqual(secondSystem);
