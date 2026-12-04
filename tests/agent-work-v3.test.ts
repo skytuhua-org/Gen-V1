@@ -1008,3 +1008,45 @@ describe('M09-04 atomic admission and resume budgets', () => {
     expect(f.coordinator.inspect(work.workId)!.state).toBe('CANCELLED');
   });
 });
+
+describe('M09 durable stored-state validation', () => {
+  it('fails closed on custody-inconsistent durable work rows', async () => {
+    const f = fixture();
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const stored = f.store.get<AgentWorkV1>('agentWork', work.workId)!;
+    f.store.internal('fixture.corruptWork', f.parentThread.id, () => f.store.put('agentWork', work.workId, f.parentThread.id, {...stored, parentOwner: {...stored.parentOwner, threadId: 'foreign-parent'}}));
+    expect(() => f.coordinator.inspect(work.workId)).toThrowError(expect.objectContaining({code: 'AGENT_WORK_STORE_INVALID'}));
+  });
+
+  it('fails closed when a parent resource body disagrees with its durable custody', async () => {
+    const f = fixture();
+    const grant = f.store.get<ResourceGrant>('resource', f.grants[0]!.id)!;
+    f.store.internal('fixture.corruptGrant', f.parentThread.id, () => f.store.put('resource', grant.id, f.parentThread.id, {...grant, threadId: 'foreign-parent'}));
+    await expect(f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal)).rejects.toThrowError(expect.objectContaining({code: 'AGENT_WORK_STORE_INVALID'}));
+  });
+
+  it('fails closed on custody-inconsistent durable admissions before resume', async () => {
+    const f = fixture();
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    await f.coordinator.stop(f.ctx, work.workId);
+    const admission = f.store.get<Record<string, unknown>>('agentWorkAdmission', work.workId)!;
+    f.store.internal('fixture.corruptAdmission', f.parentThread.id, () => f.store.put('agentWorkAdmission', work.workId, 'foreign-parent', admission));
+    await expect(f.coordinator.resume(f.ctx, work.workId)).rejects.toThrowError(expect.objectContaining({code: 'AGENT_WORK_STORE_INVALID'}));
+  });
+
+  it('fails closed on custody-inconsistent reported output records before verification', async () => {
+    const f = fixture();
+    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const owner = f.children[0]!.sent[0]!.owner;
+    const reported = await f.coordinator.submitResult(work.workId, owner, validOutput);
+    const data = f.store.get<Record<string, unknown>>('data', reported.outputRef!.id)!;
+    f.store.internal('fixture.corruptOutput', f.parentThread.id, () => f.store.put('data', reported.outputRef!.id, f.parentThread.id, {...data, threadId: 'foreign-parent'}));
+    await expect(f.coordinator.verify(f.ctx, work.workId)).rejects.toThrowError(expect.objectContaining({code: 'AGENT_WORK_STORE_INVALID'}));
+  });
+
+  it('fails closed on malformed global budget ledger rows', async () => {
+    const f = fixture();
+    f.store.internal('fixture.corruptBudget', null, () => f.store.put('agentWorkBudget', 'global', null, {reservedTokens: -1, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0}));
+    expect(() => f.coordinator.budgetLedger()).toThrowError(expect.objectContaining({code: 'AGENT_WORK_STORE_INVALID'}));
+  });
+});
