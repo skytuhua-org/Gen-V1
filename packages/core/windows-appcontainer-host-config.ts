@@ -77,7 +77,7 @@ export const windowsAppContainerHostConfigSchema = z.strictObject({
 });
 export type WindowsAppContainerHostConfig = z.infer<typeof windowsAppContainerHostConfigSchema>;
 
-export type WindowsAppContainerHostHold =
+type WindowsAppContainerHostHold =
   | 'NOT_CONFIGURED' | 'APPROVED_ID_MISMATCH' | 'CONFIG_UNREADABLE' | 'CONFIG_INVALID'
   | 'UNSUPPORTED_PLATFORM' | 'LAUNCHER_MISSING' | 'LAUNCHER_DIGEST_MISMATCH' | 'OS_RELEASE_MISMATCH'
   | 'PROOF_BINDING_MISMATCH' | 'SOURCE_UNVERIFIABLE' | 'SOURCE_MISMATCH' | 'EVIDENCE_UNREADABLE' | 'EVIDENCE_MISMATCH'

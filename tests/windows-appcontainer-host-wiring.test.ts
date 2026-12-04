@@ -3,7 +3,8 @@ import {execFileSync} from 'node:child_process';
 import {copyFile,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {release,tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import {sha256Hex as sha256} from '../packages/core/hash.ts';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {composeWindowsAppContainerHost,defaultWindowsAppContainerHostIo,gitBlobSha,REQUIRED_NATIVE_PROOF_CASE_IDS,WINDOWS_APPCONTAINER_SOURCE_FILES,type WindowsAppContainerHostIo} from '../packages/core/windows-appcontainer-host-config.ts';
 import {defaultInstallCustodyIo,type InstallCustodyIo} from '../packages/core/windows-appcontainer-install-custody.ts';
@@ -16,7 +17,6 @@ import {approvalPolicyPathsUnder,assembleApprovalRecord,buildApprovalStatement,b
 import {WORKER_PROTOCOL_VERSION,type WorkerFrameV1} from '../packages/contracts/plugin-worker.ts';
 
 const LAUNCHER='C:/gen/launcher.exe',CONFIG='C:/operator/appcontainer.json',EVIDENCE='C:/operator/proof.json',LAUNCHER_SHA='e'.repeat(64);
-const sha256=(bytes:Buffer|string)=>createHash('sha256').update(bytes).digest('hex');
 const BLOBS={
   launcherSourceBlobSha:gitBlobSha(readFileSync(WINDOWS_APPCONTAINER_SOURCE_FILES.launcherSourceBlobSha)),
   backendSourceBlobSha:gitBlobSha(readFileSync(WINDOWS_APPCONTAINER_SOURCE_FILES.backendSourceBlobSha)),

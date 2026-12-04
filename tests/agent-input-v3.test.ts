@@ -171,3 +171,41 @@ describe('AgentMessageV1 board', () => {
     expect(() => f.inbox.postMessage(sender, {messageId: 'm-bad', taskId: 't-parent', recipientOwner: recipient, topic: 't', text: 'hi', replyTo: 'missing'})).toThrow(/replyTo/i);
   });
 });
+
+describe('durable agent inbox state validation', () => {
+  it('fails closed when an input key or text sidecar does not match its durable identity', () => {
+    const f = fixture();
+    const record = f.inbox.admit(f.input(), {liveSteer: false});
+    const stored = f.store.get<Record<string, unknown>>('agentInputV1', record.inputId)!;
+    f.store.internal('fixture.bad-input', record.taskId, () => f.store.put('agentInputV1', record.inputId, record.taskId, {...stored, inputId: 'different-input'}));
+    expect(() => f.inbox.inspect(record.inputId)).toThrowError(expect.objectContaining({code: 'AGENT_INBOX_STORE_INVALID'}));
+
+    const g = fixture();
+    const admitted = g.inbox.admit(g.input(), {liveSteer: false});
+    g.store.internal('fixture.bad-text', admitted.taskId, () => g.store.put('agentInputText', admitted.inputId, admitted.taskId, {id: 'different-input', text: 'check more'}));
+    expect(() => g.inbox.text(admitted.inputId)).toThrowError(expect.objectContaining({code: 'AGENT_INBOX_STORE_INVALID'}));
+
+    const h = fixture(), queued = h.inbox.admit(h.input(), {liveSteer: false}), input = h.store.get<Record<string, unknown>>('agentInputV1', queued.inputId)!;
+    h.store.internal('fixture.bad-input-custody', 'wrong-task', () => h.store.put('agentInputV1', queued.inputId, 'wrong-task', input));
+    expect(() => h.inbox.inspect(queued.inputId)).toThrowError(expect.objectContaining({code: 'AGENT_INBOX_STORE_INVALID'}));
+
+    const j = fixture(), missingText = j.inbox.admit(j.input(), {liveSteer: false});
+    j.store.internal('fixture.missing-text', missingText.taskId, () => j.store.remove('agentInputText', missingText.inputId));
+    expect(() => j.inbox.queue('t-child')).toThrowError(expect.objectContaining({code: 'AGENT_INBOX_STORE_INVALID'}));
+  });
+
+  it('fails closed on malformed input and message rows before queue or mailbox decisions', () => {
+    const f = fixture();
+    const record = f.inbox.admit(f.input(), {liveSteer: false});
+    const input = f.store.get<Record<string, unknown>>('agentInputV1', record.inputId)!;
+    f.store.internal('fixture.bad-delivery', record.taskId, () => f.store.put('agentInputV1', record.inputId, record.taskId, {...input, delivery: 'BOGUS'}));
+    expect(() => f.inbox.queue('t-child')).toThrowError(expect.objectContaining({code: 'AGENT_INBOX_STORE_INVALID'}));
+
+    const g = fixture();
+    const sender = {threadId: 't-child', runId: 'run-x', epoch: 1}, recipient = {threadId: 't-parent', runId: 'r', epoch: 1};
+    g.inbox.postMessage(sender, {messageId: 'm-valid', taskId: 't-parent', recipientOwner: recipient, topic: 'report', text: 'hello'});
+    const message = g.store.get<Record<string, unknown>>('agentMessageV1', 'm-valid')!;
+    g.store.internal('fixture.bad-message', 't-parent', () => g.store.put('agentMessageV1', 'm-valid', 't-parent', {...message, receipt: {status: 'BOGUS', at: new Date().toISOString()}}));
+    expect(() => g.inbox.messages('t-parent')).toThrowError(expect.objectContaining({code: 'AGENT_INBOX_STORE_INVALID'}));
+  });
+});

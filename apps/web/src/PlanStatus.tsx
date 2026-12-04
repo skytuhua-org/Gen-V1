@@ -24,7 +24,7 @@ export interface PlanStatusProps {
 type PlanContext = Pick<Thread, "runId" | "epoch" | "status">;
 import { storageKeys, readString, writeJson } from './local-store';
 export const collapseStorageKey = storageKeys.planCollapseV2;
-export const legacyCollapseStorageKey = "harness:plan-collapse:v1";
+const legacyCollapseStorageKey = "harness:plan-collapse:v1";
 const maxKeyLength = 400, maxEntries = 128, maxRecordBytes = 65536;
 export const planDefaultCollapsed = (kind: string, status: string | undefined): boolean =>
   kind === "step" ? status === "completed" || status === "accepted" : status === "completed";
@@ -277,10 +277,7 @@ export function PlanStatus({ snapshot, threadId, loading, error, focusAgentId, o
         )}
         {timeline.steps.length ? (
           <>
-            <p className="plan-boundary">
-              Start <span>{timeline.authority === "approved" ? "Approved plan" : "Proposed plan"}</span>
-            </p>
-            <ol className="plan-steps">
+            <ol className="plan-steps" aria-label={timeline.authority === "approved" ? "Approved plan" : "Proposed plan"}>
               {timeline.steps.map((step, index) => (
                 <TimelineStep
                   key={step.id}

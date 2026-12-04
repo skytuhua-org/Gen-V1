@@ -13,7 +13,7 @@ import {Sha256Hex} from '../contracts/hashing.ts';
  * is an injected interface whose default refuses, so the default verifier can
  * never succeed. It is not wired into host composition. */
 
-export const APPROVAL_STATEMENT_KIND = 'M03_APPCONTAINER_APPROVAL';
+const APPROVAL_STATEMENT_KIND = 'M03_APPCONTAINER_APPROVAL';
 export const APPROVAL_MAX_VALIDITY_MS = 30 * 24 * 60 * 60 * 1000;
 export const APPROVAL_ROLES = ['securityReview', 'operatorSourceLock'] as const;
 export type ApprovalRole = typeof APPROVAL_ROLES[number];
@@ -21,7 +21,7 @@ export type ApprovalRole = typeof APPROVAL_ROLES[number];
 export const DEFAULT_APPROVAL_ROLE_KEY_IDS: Readonly<Record<ApprovalRole, string>> = {securityReview: 'security-review-v1', operatorSourceLock: 'operator-source-lock-v1'};
 export const approvalKeyIdLabel = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 
-export type ApprovalVerificationFailure =
+type ApprovalVerificationFailure =
   | 'HOST_TOKEN_UNKNOWN' | 'HOST_TOKEN_PRIVILEGED' | 'HOST_BINDING_UNAVAILABLE'
   | 'TRUST_ANCHOR_UNAVAILABLE' | 'TRUST_ANCHOR_INVALID'
   | 'RECORD_INVALID' | 'STATEMENT_NONCANONICAL' | 'STATEMENT_INVALID' | 'BINDING_MISMATCH'
@@ -151,7 +151,7 @@ export const unavailableApprovalVerifierDeps: ApprovalVerifierDeps = {
   now: () => new Date(),
 };
 
-export const approvalSigningPrefix = (role: ApprovalRole) => `${APPROVAL_STATEMENT_KIND}/${role}\n`;
+const approvalSigningPrefix = (role: ApprovalRole) => `${APPROVAL_STATEMENT_KIND}/${role}\n`;
 export const approvalSignedBytes = (role: ApprovalRole, statement: string) => Buffer.concat([Buffer.from(approvalSigningPrefix(role), 'utf8'), Buffer.from(statement, 'utf8')]);
 export const approvalKeyId = (publicKeyHex: string) => createHash('sha256').update(Buffer.from(publicKeyHex, 'hex')).digest('hex');
 export const hostBindingSha256 = (machineSid: string, userSid: string) => createHash('sha256').update(canonicalJson({machineSid, userSid}), 'utf8').digest('hex');

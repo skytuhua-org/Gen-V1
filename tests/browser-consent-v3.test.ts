@@ -245,3 +245,22 @@ describe('M16 blocked-state mapping', () => {
     expect(calls).toEqual([]);
   });
 });
+
+
+describe('durable interactive control state validation', () => {
+  it('fails closed on malformed grant and consent rows', () => {
+    const { store, host, registry } = fixture();
+    const grant = granted(host, registry);
+    const stored = store.get<Record<string, unknown>>('interactiveGrant', grant.grantId)!;
+    store.internal('fixture.corrupt-grant', owner.threadId, () => store.put('interactiveGrant', grant.grantId, owner.threadId, { ...stored, revocationGeneration: 'zero' }));
+    expect(codeOf(() => host.activeGrant(owner.threadId))).toBe('CONTROL_STORE_INVALID');
+  });
+
+  it('fails closed when a consent key does not match its durable identity', () => {
+    const { store, host } = fixture();
+    const consent = host.requestConsent(owner, { mode: 'CONSENTED_EXISTING_TAB', observe: true, operations: ['CLICK'] });
+    const stored = store.get<Record<string, unknown>>('controlConsent', consent.consentId)!;
+    store.internal('fixture.corrupt-consent', owner.threadId, () => store.put('controlConsent', consent.consentId, owner.threadId, { ...stored, consentId: 'different-consent' }));
+    expect(codeOf(() => host.pendingConsent(owner.threadId))).toBe('CONTROL_STORE_INVALID');
+  });
+});

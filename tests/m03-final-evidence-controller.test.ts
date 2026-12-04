@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha256 } from '../packages/core/hash.ts';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -13,7 +13,6 @@ import {
 // Synthetic fixtures only: none of these bytes is M03 proof.
 const repo = resolve(import.meta.dirname, '..');
 const BASE = 'a'.repeat(40), OS = '10.0.20348', NODE = 'v24.22.2';
-const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const json = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2));
 const LAUNCHER = 'dist/synthetic/gen-appcontainer-launcher.exe', LOCK = 'synthetic/M03-source-lock.json';
 const NATIVE = 'synthetic/native-proof.json', PACKAGED = 'synthetic/packaged-proof.json';
