@@ -10,7 +10,7 @@ import { type MemoryAction, type MemoryPreparedRequest } from '../packages/contr
 import type { MemoryExtractionJob } from '../packages/core/memory-extraction.ts';
 import type { AgentWorkChild } from '../packages/core/agent-work.ts';
 import type { RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts/index.ts';
-import { memoryFixture } from './project-memory-fixture.ts';
+import { memoryFixture, useTestModelThreads } from './project-memory-fixture.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -22,9 +22,7 @@ afterEach(async () => {
 });
 async function fixture(options: ServiceOptions = {}) {
   __setCapabilityFlagForTests('memory.projectV1', true);
-  const f = await memoryFixture(store => store.internal('fixture-service-owner', null, () => {
-    for (const id of ['thread', 'other']) store.put('thread', id, id, { ...store.get<Thread>('thread', id)!, accountId: null, modelId: 'test/model' });
-  }));
+  const f = await memoryFixture(store => store.internal('fixture-service-owner', null, () => useTestModelThreads(store)));
   let callbacks!: RuntimeCallbacks;
   const starts: StartRun[] = [], followUps: StartRun[] = [];
   const runtime: RuntimeAdapter = {

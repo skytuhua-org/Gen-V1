@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { rootRelativePathSchema, sha256HexSchema } from './execution-profile.ts';
-import { observationFreshnessSchema, toolOwnerSchema } from './tool-effects.ts';
+import { toolOwnerSchema } from './tool-effects.ts';
 
 /** M06 verification contracts: trustworthy project verification, functional/
  * visual browser QA, bounded repair and evidence-grade completion. Records
@@ -107,8 +107,7 @@ export const checkObservationV1Schema = z.strictObject({
   detail: boundedText(2000).optional(),
 });
 export type CheckObservationV1 = z.infer<typeof checkObservationV1Schema>;
-export { observationFreshnessSchema };
-export type ObservationFreshness = z.infer<typeof observationFreshnessSchema>;
+export type { ObservationFreshness } from './tool-effects.ts';
 
 /* ------------------------------------------------------------------ */
 /* VisualObservationV1 — additionally binds the checklist item, action  */

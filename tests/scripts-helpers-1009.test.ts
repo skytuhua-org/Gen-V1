@@ -2,7 +2,7 @@ import {afterEach,describe,expect,it,vi} from 'vitest';
 import {mkdtempSync,mkdirSync,rmSync,writeFileSync,existsSync,readFileSync,realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
+import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {collectGitTools,stageGitTools} from '../scripts/git-assets.ts';
 import {apiResponse} from '../scripts/capture-ui/api.ts';
 import {MOTION_PROBE_SOURCE} from '../scripts/motion-probe.ts';
@@ -12,7 +12,6 @@ import {vendorIntegrations} from '../scripts/vendor-integrations.ts';
 const dirs:string[]=[];
 afterEach(()=>{while(dirs.length)rmSync(dirs.pop()!,{recursive:true,force:true});vi.unstubAllGlobals();});
 const fresh=(name:string)=>{const dir=realpathSync(mkdtempSync(join(tmpdir(),name)));dirs.push(dir);return dir;};
-const sha=(data:Buffer)=>createHash('sha256').update(data).digest('hex');
 
 function toolBundle(root:string){
   for(const tool of ['git','gh']){

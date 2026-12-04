@@ -10,7 +10,7 @@ import type { ToolEffectRecord, ToolOwner } from '../packages/contracts/tool-eff
 import { Service } from '../packages/core/service.ts';
 import { ToolAuthority, buildToolRegistry } from '../packages/core/tool-authority.ts';
 import { PrivateToolResults } from '../packages/core/tool-results.ts';
-import { Store } from '../packages/storage/store.ts';
+import { Store, digest } from '../packages/storage/store.ts';
 import * as domain from '../packages/capabilities/index.ts';
 import { REPLAY_OWNER, m12Ledger, m12EffectAuthenticator, type CrashPoint, type ReplayFixtureState } from './fixtures/tool-program-replay-harness-v3.ts';
 import { assertCrashDeath } from './fixtures/tool-program-crash-death-v3.ts';
@@ -253,5 +253,31 @@ describe('M12 host-only receipt metadata for recovery', () => {
     expect(() => f.results.recoveryMetadata(REPLAY_OWNER, nested, { programId: 'program' })).toThrowError(expect.objectContaining({ code: 'RESULT_ACCESS_DENIED' }));
     expect(() => f.results.recoveryMetadata(REPLAY_OWNER, aggregate, { programId: 'program', invocationId: 'call' })).toThrowError(expect.objectContaining({ code: 'RESULT_ACCESS_DENIED' }));
     expect(f.results.recoveryMetadata(REPLAY_OWNER, aggregate, { programId: 'program' })).toMatchObject({ status: 'SUCCEEDED' });
+  });
+});
+
+
+describe('private result durable state validation', () => {
+  it('fails closed on malformed result rows before recovery or byte accounting', async () => {
+    const f = privateFixture();
+    const ref = await f.results.save({ owner: REPLAY_OWNER, programId: 'program', invocationId: 'call', status: 'SUCCEEDED', value: 7, grants: [] });
+    const row = f.store.get<Record<string, unknown>>('privateToolResult', ref)!;
+    f.store.internal('fixture.corrupt-result', REPLAY_OWNER.threadId, () => f.store.put('privateToolResult', ref, REPLAY_OWNER.threadId, { ...row, status: 'BOGUS' }));
+    expect(() => f.results.recoveryMetadata(REPLAY_OWNER, ref, { programId: 'program', invocationId: 'call' })).toThrowError(expect.objectContaining({ code: 'RESULT_INTEGRITY' }));
+    await expect(f.results.save({ owner: REPLAY_OWNER, programId: 'program', status: 'SUCCEEDED', value: 8, grants: [] })).rejects.toMatchObject({ code: 'RESULT_INTEGRITY' });
+  });
+
+  it('fails closed on malformed access grants and resource custody rows', async () => {
+    const f = privateFixture();
+    const ref = await f.results.save({ owner: REPLAY_OWNER, programId: 'program', status: 'SUCCEEDED', value: 7, grants: [] });
+    await f.results.authorizeInput(REPLAY_OWNER, ref, 'target-program');
+    const key = digest({ owner: REPLAY_OWNER, resultRef: ref, programId: 'target-program' });
+    const access = f.store.get<Record<string, unknown>>('privateToolResultAccess', key)!;
+    f.store.internal('fixture.corrupt-access', REPLAY_OWNER.threadId, () => f.store.put('privateToolResultAccess', key, REPLAY_OWNER.threadId, { ...access, programId: 'other-program' }));
+    await expect(f.results.read(REPLAY_OWNER, ref, { programId: 'target-program' })).rejects.toMatchObject({ code: 'RESULT_ACCESS_DENIED' });
+
+    const grant = { id: 'grant-corrupt', threadId: REPLAY_OWNER.threadId, kind: 'file', path: '/tmp/x', label: 'x', writable: false, createdAt: '' };
+    f.store.internal('fixture.corrupt-grant', REPLAY_OWNER.threadId, () => f.store.put('resource', grant.id, REPLAY_OWNER.threadId, { ...grant, writable: 'no' }));
+    await expect(f.results.captureGrants(REPLAY_OWNER, [{ resourceId: grant.id }])).rejects.toMatchObject({ code: 'RESULT_ACCESS_DENIED' });
   });
 });
