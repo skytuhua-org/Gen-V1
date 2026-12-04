@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {lstat,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {lstat,mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -10,6 +10,8 @@ import type {AgentWorkV1} from '../contracts/agent-work.ts';
 import {hasCurrentPlatformProof,selectBackend,type ExecutionBackend,type PlatformProof} from '../core/execution-policy.ts';
 import type {ObservedVerificationBackend} from '../core/verification-executor-binding.ts';
 import {probeWindowsDockerBackend,createWindowsContainerBackend,windowsContainerConfigurationSha256,type WindowsContainerApprovedBackendConfiguration} from '../core/windows-container-backend.ts';
+import {readBoundFile} from '../core/file-access.ts';
+import {fileSha256} from '../core/security.ts';
 import type {ManagedChildAllocationInput,ManagedChildWorkspaceBindingV1} from '../contracts/managed-child-workspace.ts';
 import type {ProjectTools} from './tools.ts';
 
@@ -84,8 +86,7 @@ async function readBoundedRegularFile(path:string,maxBytes:number):Promise<Buffe
  try{
   const info=await lstat(path);
   if(info.isSymbolicLink()||!info.isFile()||info.size>maxBytes)return null;
-  const bytes=await readFile(path);
-  return bytes.length>maxBytes?null:bytes;
+  return await readBoundFile(path,maxBytes);
  }catch{return null;}
 }
 async function readProofArtifact(path:string):Promise<ProofArtifact|null>{
@@ -178,7 +179,7 @@ async function loadProvenBackend(options:ManagedChildWorkspaceHooksOptions){
  try{observed=await probeWindowsDockerBackend({dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference});}catch{return null;}
  if(!observed.installed||observed.dockerCliSha256!==configuration.dockerCliSha256||observed.serverVersion!==configuration.serverVersion||observed.daemonId!==configuration.daemonId||observed.imageId!==configuration.imageId)return null;
  const assertBackendCurrent=()=>{if(selectManagedChildBackend(options,expected)!==approved)throw new HarnessError('PLATFORM_PROOF_REQUIRED','The independently approved managed child backend is no longer current.');};
- const nodeExecutable=options.nodeExecutable??process.execPath,nodeSha256=sha256(await readFile(nodeExecutable)),workerSha256=sha256(WORKER_SOURCE);
+ const nodeExecutable=options.nodeExecutable??process.execPath,nodeSha256=await fileSha256(nodeExecutable),workerSha256=sha256(WORKER_SOURCE);
  const profileDigest=digest({kind:'managed-child-worktree-effect-profile-v1',backendConfigurationSha256:artifact.backend.configurationSha256,nodeSha256,workerSha256,argv:['C:\\m03\\read0\\worker.cjs','C:\\m03\\read0\\job.json'],networkPolicy:{mode:'none'}});
  assertBackendCurrent();
  return{backend:approved,configuration,nodeExecutable,nodeSha256,profileDigest,backendProofRef:configuration.platformProofRef,assertBackendCurrent};

@@ -26,6 +26,11 @@ it.each(['success','unavailable'] as const)('reads legacy GitHub credentials and
  expect(await new GitHubAuth(root,fetch,secrets).token()).toBe('legacy-profile-token');const bytes=await readFile(path,'utf8');if(mode==='success'){expect(JSON.parse(bytes).version).toBe(2);expect(bytes).not.toContain('legacy-profile-token');expect(await new GitHubAuth(root,fetch,secrets).token()).toBe('legacy-profile-token');}else expect(bytes).toBe(prior);
  expect((await readdir(dirname(path))).filter(name=>name.endsWith('.tmp'))).toEqual([]);
 });
+it('rejects oversized GitHub credential storage before materializing it',async()=>{
+ const{root}=await authFixture(),path=join(root,'github','credentials.json');await mkdir(dirname(path));await writeFile(path,' '.repeat(8193));
+ await expect(new GitHubAuth(root,fetch,codec).token()).rejects.toThrow();
+});
+
 it.each(['tampered','empty'] as const)('rejects %s GitHub ciphertext',async(protectedValue)=>{
  const{root}=await authFixture(),path=join(root,'github','credentials.json');await mkdir(dirname(path));await writeFile(path,JSON.stringify({version:2,protected:protectedValue==='empty'?'':protectedValue}));await expect(new GitHubAuth(root,fetch,codec).token()).rejects.toThrow();
 });
