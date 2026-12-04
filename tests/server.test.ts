@@ -1,23 +1,17 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
-import { Store } from "../packages/storage/store.ts";
-import { Service } from "../packages/core/service.ts";
-import { buildServer, buildWidgetServer } from "../apps/server/server.ts";
+import { randomUUID } from "node:crypto";
+import { buildWidgetServer } from "../apps/server/server.ts";
 import { readArtifactAuthority, readArtifactVersionAuthority } from "../apps/server/server-durable-state.ts";
 import { widgetDefinition } from "../packages/core/widgets.ts";
 import { WIDGET_WORKER_CSP } from "../packages/widgets/protocol.ts";
-import type { RuntimeAdapter } from "../packages/contracts/index.ts";
+import { serverTestApp } from './fixtures/server-test-app.ts';
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const cleanup of cleanups.splice(0))await cleanup()});
 async function setup(){
- const dir=mkdtempSync(join(tmpdir(),"harness-http-"));const store=new Store(dir);
- const runtime:RuntimeAdapter={configure:()=>{},models:async()=>[],start:async()=>{},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
- const service=new Service(store,runtime);const app=await buildServer(service,{port:4317,dev:false});
- cleanups.push(async()=>{await app.close();await service.dispose();store.close();rmSync(dir,{recursive:true,force:true})});
- return {app,service,store};
+ return serverTestApp("harness-http-",{authenticate:false,removeRoot:true});
 }
 it('routes authenticated model discovery through thread scope and rejects malformed queries',async()=>{
  const {app,service}=await setup(),boot=await app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:4317'}}),headers={host:'127.0.0.1:4317',cookie:String(boot.headers['set-cookie']).split(';')[0]},models=vi.spyOn(service,'models').mockResolvedValue([{id:'openai/scoped',provider:'openai',name:'Scoped'}]);
