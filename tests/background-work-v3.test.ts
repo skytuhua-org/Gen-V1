@@ -293,6 +293,31 @@ describe("M10-S01/T01 scheduler claims and restart", () => {
     expect(f.store.all("backgroundOccurrence")).toEqual([]);
   });
 
+  it("fails closed when durable wakeup JSON is malformed", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    f.store.db.prepare("INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)").run("backgroundWakeup", "corrupt-json", null, "{malformed");
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when expired occurrence JSON is malformed", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    const dueAtMs = f.now() + 60_000;
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs } });
+    const key = occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, dueAtMs);
+    f.store.db.prepare("INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)").run("backgroundOccurrence", key, null, "{malformed");
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(deliver).not.toHaveBeenCalled();
+    expect(f.store.all("backgroundAdmission")).toEqual([]);
+  });
+
   it("fails closed when an expired occurrence row is malformed", async () => {
     const f = fixture();
     const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
