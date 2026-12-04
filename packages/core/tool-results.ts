@@ -108,7 +108,7 @@ export class PrivateToolResults {
     const paths = ['$.version', '$.resultRef', '$.revision', '$.owner', '$.ownerDigest', '$.programId', '$.invocationId', '$.sha256', '$.bytes', '$.status', '$.contentType', '$.grants', '$.createdAt'];
     let rows: { id: string; metadataJson: string | null; base64Type: string | null; invocationType: string | null }[];
     try {
-      rows = this.store.db.prepare(`SELECT id, json_extract(body,${paths.map(() => '?').join(',')}) AS metadataJson, json_type(body,'$.base64') AS base64Type, json_type(body,'$.invocationId') AS invocationType FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid`).all(...paths, KIND, threadId) as typeof rows;
+      rows = this.store.db.prepare(`SELECT id, CASE WHEN json_valid(body)=1 THEN json_extract(body,${paths.map(() => '?').join(',')}) END AS metadataJson, CASE WHEN json_valid(body)=1 THEN json_type(body,'$.base64') END AS base64Type, CASE WHEN json_valid(body)=1 THEN json_type(body,'$.invocationId') END AS invocationType FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid`).all(...paths, KIND, threadId) as typeof rows;
     } catch { throw integrity(); }
     return rows.map(row => {
       if (row.metadataJson === null || row.base64Type !== 'text') throw integrity();

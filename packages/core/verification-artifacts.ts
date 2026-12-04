@@ -184,11 +184,11 @@ export class VerificationArtifactStore {
   }
 
   private checkBudget(owner: ToolOwner, executionId: string, byteLength: number): void {
-    const malformed = this.store.db.prepare("SELECT COUNT(*) AS count FROM entities WHERE kind=? AND thread_id=? AND (json_valid(body)<>1 OR json_type(body)<>'object')")
+    const malformed = this.store.db.prepare("SELECT COUNT(*) AS count FROM entities WHERE kind=? AND thread_id=? AND (json_valid(body)<>1 OR CASE WHEN json_valid(body)=1 THEN json_type(body) END<>'object')")
       .get(artifactKind, owner.threadId) as {count: number};
     if (malformed.count) invalidArtifactState();
     const rows = this.store.db.prepare(`SELECT id, thread_id AS threadId, body FROM entities
-      WHERE kind=? AND thread_id=? AND json_type(body)='object' AND json_extract(body,'$.executionId')=?`)
+      WHERE kind=? AND thread_id=? AND CASE WHEN json_valid(body)=1 THEN json_type(body) END='object' AND CASE WHEN json_valid(body)=1 THEN json_extract(body,'$.executionId') END=?`)
       .all(artifactKind, owner.threadId, executionId) as {id: string; threadId: string | null; body: string}[];
     const retained = rows.map(checkedArtifactRecord).filter(record => sameOwner(record.owner, owner));
     const count = retained.length, bytes = retained.reduce((total, record) => total + record.byteLength, 0);
