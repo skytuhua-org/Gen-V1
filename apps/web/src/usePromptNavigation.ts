@@ -95,6 +95,7 @@ export function usePromptNavigation({owner,active,frame,scroller,wrapper,control
   const manualKey=(event:KeyboardEvent)=>{if(!event.altKey&&SCROLL_KEYS.has(event.key))cursor.current=null;};
   const reschedule=()=>{cursor.current=null;const focused=scrolling.ownerDocument.activeElement as HTMLElement|null;if(focused&&!focused.isConnected)scrolling.focus({preventScroll:true});refresh();};
   const rail=element.querySelector('.chat-scroll-indicator');
+  const railKey=(event:Event)=>manualKey(event as KeyboardEvent);
   const stopObservingExtent=observeConversationExtent(scrolling,reschedule);
   element.addEventListener('keydown',key);
   scrolling.addEventListener('keydown',manualKey);
@@ -102,8 +103,10 @@ export function usePromptNavigation({owner,active,frame,scroller,wrapper,control
   scrolling.addEventListener('touchstart',invalidate,{passive:true});
   scrolling.addEventListener('scroll',refresh,{passive:true});
   rail?.addEventListener('pointerdown',invalidate);
+  rail?.addEventListener('keydown',railKey);
+
   refresh();
-  return()=>{stopObservingExtent();element.removeEventListener('keydown',key);scrolling.removeEventListener('keydown',manualKey);scrolling.removeEventListener('wheel',invalidate);scrolling.removeEventListener('touchstart',invalidate);scrolling.removeEventListener('scroll',refresh);rail?.removeEventListener('pointerdown',invalidate);release();};
+  return()=>{stopObservingExtent();element.removeEventListener('keydown',key);scrolling.removeEventListener('keydown',manualKey);scrolling.removeEventListener('wheel',invalidate);scrolling.removeEventListener('touchstart',invalidate);scrolling.removeEventListener('scroll',refresh);rail?.removeEventListener('pointerdown',invalidate);rail?.removeEventListener('keydown',railKey);release();};
  },[owner,active,frame,scroller,wrapper,navigate,refresh,release]);
 
  return {visible:state.visible,previous:state.previous,next:state.next,navigate,cancel};
