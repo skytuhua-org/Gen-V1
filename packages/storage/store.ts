@@ -97,22 +97,30 @@ export class Store {
       throw error;
     }
   }
+  private ensureWakeupIndexes(): void {
+    const existing = new Map((this.connection.prepare("SELECT name,sql FROM sqlite_master WHERE type='index' AND name IN ('wakeup_expired_claims','wakeup_backfill_turn')").all() as {name:string;sql:string}[]).map(row => [row.name, row.sql]));
+    const replace = (name: string, create: string): void => {
+      if (existing.get(name)?.toLowerCase().includes('json_valid')) return;
+      this.connection.exec(`DROP INDEX IF EXISTS ${name}`);
+      this.connection.exec(create);
+    };
+    // Scheduler queries pin these names with INDEXED BY. Narrower JSON-derived
+    // predicates would make the partial indexes unusable there, so they stay
+    // kind-local while the indexed extraction remains guarded.
+    replace('wakeup_expired_claims', `CREATE INDEX IF NOT EXISTS wakeup_expired_claims ON entities(${sqliteJson('body','$.leaseExpiresAtMs')}) WHERE kind='backgroundOccurrence'`);
+    replace('wakeup_backfill_turn', `CREATE INDEX IF NOT EXISTS wakeup_backfill_turn ON entities(${sqliteJson('body','$.turn')}) WHERE kind='backgroundOccurrenceBackfill'`);
+  }
   private initialize(migrations: readonly Migration[]): { backupPath: string | null; statements: Store['statements'] } {
     this.connection.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
     this.connection.exec(`
       CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS entities (kind TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id));
       CREATE INDEX IF NOT EXISTS entities_thread ON entities(kind,thread_id);
-      DROP INDEX IF EXISTS wakeup_expired_claims;
-      DROP INDEX IF EXISTS wakeup_backfill_turn;
-      CREATE INDEX IF NOT EXISTS wakeup_expired_claims_v2 ON entities(${sqliteJson('body','$.leaseExpiresAtMs')})
-        WHERE kind='backgroundOccurrence' AND ${sqliteJson('body','$.state')}='CLAIMED';
-      CREATE INDEX IF NOT EXISTS wakeup_backfill_turn_v2 ON entities(${sqliteJson('body','$.turn')})
-        WHERE kind='backgroundOccurrenceBackfill';
       CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, type TEXT NOT NULL, thread_id TEXT, payload TEXT NOT NULL, occurred_at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, hash TEXT NOT NULL, body TEXT NOT NULL);
       INSERT OR IGNORE INTO migrations(version) VALUES (1);
     `);
+    this.ensureWakeupIndexes();
     const backupPath = applyMigrations(this.connection, this.dataDir, migrations).backupPath;
     return { backupPath, statements: {
       get: this.connection.prepare("SELECT body FROM entities WHERE kind=? AND id=?"),

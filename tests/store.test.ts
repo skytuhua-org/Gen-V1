@@ -371,6 +371,20 @@ describe('durable JSON corruption boundaries', () => {
     expect(() => store.retentionSweep({ keepEvents: 1, maxBatches: 1 })).toThrow(invalid);
   });
 
+  it('replaces legacy unguarded wakeup indexes without reindexing guarded ones', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'harness-store-legacy-index-'));
+    const seed = new DatabaseSync(join(dir, 'harness.sqlite'));
+    seed.exec(`CREATE TABLE entities (kind TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id));
+      CREATE INDEX wakeup_expired_claims ON entities(json_extract(body,'$.leaseExpiresAtMs')) WHERE kind='backgroundOccurrence' AND json_extract(body,'$.state')='CLAIMED';
+      CREATE INDEX wakeup_backfill_turn ON entities(json_extract(body,'$.turn')) WHERE kind='backgroundOccurrenceBackfill'`);
+    seed.close();
+    const store = new Store(dir);
+    cleanups.push(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
+    const indexes = store.db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name IN ('wakeup_expired_claims','wakeup_backfill_turn')").all() as { sql: string }[];
+    expect(indexes).toHaveLength(2);
+    expect(indexes.every(index => index.sql.includes('json_valid'))).toBe(true);
+  });
+
   it('builds guarded wakeup indexes over pre-existing malformed durable rows', () => {
     const dir = mkdtempSync(join(tmpdir(), 'harness-store-corrupt-index-'));
     const seed = new DatabaseSync(join(dir, 'harness.sqlite'));
@@ -380,7 +394,9 @@ describe('durable JSON corruption boundaries', () => {
     seed.close();
     const store = new Store(dir);
     cleanups.push(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
-    expect(store.db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name IN ('wakeup_expired_claims_v2','wakeup_backfill_turn_v2') ORDER BY name").all()).toHaveLength(2);
+    const indexes = store.db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name IN ('wakeup_expired_claims','wakeup_backfill_turn')").all() as { sql: string }[];
+    expect(indexes).toHaveLength(2);
+    expect(indexes.every(index => index.sql.includes('json_valid'))).toBe(true);
   });
 
   it('fails snapshot proposal projection controlled and admits malformed rows to guarded wakeup indexes', () => {
