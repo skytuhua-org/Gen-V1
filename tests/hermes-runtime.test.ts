@@ -170,7 +170,7 @@ it('sends the exact plain-answer user projection only inside its guarded eval la
  const f=await fixture({settings:()=>({systemPrompt:'plain lane',hostTools:[],skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa.'})});
  try{
   await f.runtime.start(run());
-  expect(f.start()).toMatchObject({prompt:'Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa.',systemPrompt:'plain lane',hostTools:[],skillPolicy:{enabled:false,allowWrites:false}});
+  expect(f.start()).toMatchObject({prompt:'Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa.',plainAnswerLane:true,systemPrompt:'plain lane',hostTools:[],skillPolicy:{enabled:false,allowWrites:false}});
   expect(f.start().prompt).not.toContain('harness-input');await f.settle();
  }finally{await f.runtime.dispose();}
 });
