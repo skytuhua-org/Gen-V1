@@ -54,8 +54,12 @@ it('fails closed when project, thread, script, or Git-family durable custody is 
   const tools = new ProjectTools(store);
   await expect(tools.binding('project-a', 'thread-a')).resolves.toMatchObject({ project: { id: 'project-a' } });
 
-  store.internal('fixture.thread-custody', null, () => {
+  store.internal('fixture.thread-legacy-custody', null, () => {
     store.put('thread', 'thread-a', null, { id: 'thread-a', projectId: 'project-a', kind: 'main', epoch: 1 });
+  });
+  await expect(tools.binding('project-a', 'thread-a')).resolves.toMatchObject({ project: { id: 'project-a' } });
+  store.internal('fixture.thread-miscustody', null, () => {
+    store.put('thread', 'thread-a', 'other-thread', { id: 'thread-a', projectId: 'project-a', kind: 'main', epoch: 1 });
   });
   await expect(tools.binding('project-a', 'thread-a')).rejects.toMatchObject({ code: 'WORKSPACE_CUSTODY_STORE_INVALID' });
 

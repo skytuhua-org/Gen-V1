@@ -45,7 +45,7 @@ export function invalidWorkspaceCustody(): never {
 const identitySchema = z.looseObject({ dev: z.string(), ino: z.string() });
 const projectSchema = z.looseObject({
   id: z.string().min(1), name: z.string().optional(), rootPath: z.string().optional(), createdAt: z.string().optional(),
-  authority: z.looseObject({ kind: z.enum(['local', 'plugin']) }),
+  authority: z.looseObject({ kind: z.string().min(1) }),
 });
 export function storedWorkspaceProject(store: Store, projectId: string): ProjectSummary | null {
   const found = row(store, 'workspaceProject', projectId);
@@ -65,13 +65,15 @@ export function storedWorkspaceCustodyThread(store: Store, threadId: string): Th
   const found = row(store, 'thread', threadId);
   if (!found) return null;
   const thread = checkedWorkspaceCustodyState(custodyThreadSchema, found.value) as unknown as Thread;
-  if (thread.id !== threadId || found.threadId !== threadId) invalidWorkspaceCustodyState();
+  // Null SQL custody is retained as legacy thread storage; a mismatched
+  // non-null custody owner is corruption and must not contribute authority.
+  if (thread.id !== threadId || (found.threadId !== null && found.threadId !== threadId)) invalidWorkspaceCustodyState();
   return thread;
 }
 export function scanWorkspaceCustodyThreads(store: Store): { id: string; thread: Thread }[] {
   return storedWorkspaceCustodyRows(store, 'thread').map(found => {
     const thread = checkedWorkspaceCustodyState(custodyThreadSchema, found.value) as unknown as Thread;
-    if (thread.id !== found.id || found.threadId !== thread.id) invalidWorkspaceCustodyState();
+    if (thread.id !== found.id || (found.threadId !== null && found.threadId !== thread.id)) invalidWorkspaceCustodyState();
     return { id: found.id, thread };
   });
 }
