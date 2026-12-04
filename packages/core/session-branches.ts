@@ -78,8 +78,10 @@ function checkedSessionBranch(value: unknown, branchId: string, threadId: string
 function storedSessionBranches(store: Store, threadId?: string): SessionBranchV1[] {
   return historyRows(store, 'sessionBranch', threadId).map(({id, threadId: storedThreadId, value}) => checkedSessionBranch(value, id, storedThreadId));
 }
+const legacyImportedConversationSchema = importedConversationV1Schema.extend({ commitSequence: z.number().int().nonnegative().optional() });
 function checkedImportedConversationRow(value: unknown, conversationId: string, threadId: string | null): ImportedConversationV1 {
-  const record = checkedHistoryState(importedConversationV1Schema, value);
+  const legacy = checkedHistoryState(legacyImportedConversationSchema, value);
+  const record = { ...legacy, commitSequence: legacy.commitSequence ?? 0 };
   if (record.conversationId !== conversationId || record.owner.threadId !== threadId) invalidHistoryState();
   return record;
 }
@@ -115,7 +117,7 @@ export function adapterForkCapability(): 'SUPPORTED' | 'UNSUPPORTED' | 'UNPROVEN
 }
 
 /* ------------------------------------------------------------------ */
-/* Inspect point — owner-bound immutable capture (M14-S02, M14-C03).    */
+/* Inspect point â€” owner-bound immutable capture (M14-S02, M14-C03).    */
 /* ------------------------------------------------------------------ */
 
 const captureRevision = (message: Message) => digest(message);
@@ -272,7 +274,7 @@ export function applySessionBranch(store: Store, source: Thread, payload: Record
   if (intent === 'FORK_CONVERSATION') {
     // A native fork needs a tested adapter fork API plus platform proof;
     // testing found none (see M14_ADAPTER_CAPABILITIES). An account
-    // mismatch or revoked source would also refuse a live fork — surface
+    // mismatch or revoked source would also refuse a live fork â€” surface
     // that reason when it applies.
     const requested = parseBinding(payload.requestedModelBinding);
     const nativeCheckpointRef = payload.nativeCheckpointRef === undefined ? null
@@ -290,7 +292,7 @@ export function applySessionBranch(store: Store, source: Thread, payload: Record
     throw error('FORK_UNSUPPORTED', 'Native conversation fork is not supported: no tested Gen-V1 adapter fork API exists. Use Inspect point or Start new task with quoted context instead.');
   }
 
-  // START_NEW_WITH_QUOTE — a distinct, explicitly labeled new task. Source
+  // START_NEW_WITH_QUOTE â€” a distinct, explicitly labeled new task. Source
   // history stays immutable; new live work uses new identity and fresh grants.
   const messageIds = payload.quoteMessageIds;
   if (!Array.isArray(messageIds) || !messageIds.length || messageIds.length > 8 || messageIds.some(id => typeof id !== 'string' || !id))
@@ -392,7 +394,7 @@ export class SessionBranchReadModels {
   private sourceThread(capture: SessionCaptureV1): Thread {
     const thread = storedThread(this.store, capture.sourceThreadId);
     // Re-fence the captured owner: deletion, account revocation or a project
-    // reassignment leaves the pointer unresolved — never substitute evidence.
+    // reassignment leaves the pointer unresolved â€” never substitute evidence.
     if (!thread || thread.kind === 'delegate') throw denied();
     if ((thread.projectId ?? null) !== capture.owner.projectId || (thread.accountId ?? null) !== capture.owner.accountId) throw denied();
     if ((thread.sideParentId ?? null) !== capture.owner.sideParentId) throw denied();
