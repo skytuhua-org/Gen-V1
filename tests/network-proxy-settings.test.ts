@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -103,6 +103,14 @@ describe('NetworkProxySettings storage', () => {
     // explicit clear wins over userinfo supplied in the same save
     const r4 = await s.save({ baseRevision: 4, url: 'http://u:p@b.corp:2', bypass: [], clearCredentials: true });
     expect(r4.hasCredentials).toBe(false);
+  });
+  it('rejects a hard-linked policy document through the opened-file boundary', async () => {
+    const s = new NetworkProxySettings(dir, stubCodec);
+    const file = join(dir, 'network-proxy', 'policy.json');
+    await mkdir(join(dir, 'network-proxy'), { recursive: true });
+    await writeFile(file, JSON.stringify({ version: 1, revision: 0, url: null, bypass: [], credentials: null }));
+    await link(file, join(dir, 'policy-alias.json'));
+    await expect(s.read()).rejects.toMatchObject({ code: 'NETWORK_PROXY_UNAVAILABLE' });
   });
   it('refuses credentials when no secret codec exists (no plaintext fallback)', async () => {
     const s = new NetworkProxySettings(dir, noCodec);

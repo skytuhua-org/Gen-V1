@@ -15,7 +15,9 @@ import {AttentionRepository} from '../../packages/core/attention.ts';
 import type {AttentionDelivery} from '../../packages/contracts/attention.ts';
 import {parseDesktopLayout,type DesktopLayout} from '../../packages/desktop-contract/index.ts';
 import {createHash,randomUUID} from 'node:crypto';
+import {createReadStream} from 'node:fs';
 import {lstat,readFile} from 'node:fs/promises';
+import {readBoundFile} from '../../packages/core/file-access.ts';
 import {loadInstalledPlugins,type PluginRegistry} from '../../packages/plugins/host.ts';
 import {checkInstalledCompatibility} from '../../packages/plugins/installation.ts';
 import {IsolatedExtensionHost,createBackendWorkerLauncher,createSpawnWorkerLauncher,type WorkerLauncher} from '../../packages/plugins/isolated-host.ts';
@@ -78,10 +80,17 @@ const controlDriverPackageTrustSchema=z.strictObject({
  adapterModuleSha256:controlDriverManifestV1Schema.shape.artifactSha256,
 });
 
-async function readPackagedFile(path:string,maxBytes=Infinity){
+async function readPackagedFile(path:string,maxBytes:number){
  const info=await lstat(path);
- if(!info.isFile()||info.size>maxBytes)throw new Error('Invalid packaged control driver resource.');
- return readFile(path);
+ if(!info.isFile()||info.isSymbolicLink()||info.size>maxBytes)throw new Error('Invalid packaged control driver resource.');
+ return readBoundFile(path,maxBytes);
+}
+async function hashPackagedFile(path:string){
+ const info=await lstat(path);
+ if(!info.isFile()||info.isSymbolicLink())throw new Error('Invalid packaged control driver resource.');
+ const digest=createHash('sha256');
+ for await(const chunk of createReadStream(path))digest.update(chunk as Buffer);
+ return digest.digest('hex');
 }
 
 /** The packager pins the native output and physical ASAR independently of IPC. */
@@ -108,9 +117,7 @@ export async function verifyPackagedControlDriver(hostRoot:string,version:string
   throw new HarnessError('DRIVER_ARTIFACT_MISMATCH','The control driver claim does not match the packaged identity.');
  }
 
- const [artifactDigest,adapterDigest]=await Promise.all([artifact,adapterModule].map(async path=>
-  createHash('sha256').update(await readPackagedFile(path)).digest('hex'),
- )).catch(()=>{throw new HarnessError('DRIVER_ARTIFACT_MISMATCH','The packaged control driver files are missing or unreadable.');});
+ const [artifactDigest,adapterDigest]=await Promise.all([artifact,adapterModule].map(path=>hashPackagedFile(path))).catch(()=>{throw new HarnessError('DRIVER_ARTIFACT_MISMATCH','The packaged control driver files are missing or unreadable.');});
  if(artifactDigest!==trust.artifactSha256||adapterDigest!==trust.adapterModuleSha256){
   throw new HarnessError('DRIVER_ARTIFACT_MISMATCH','The packaged control driver files do not match the build digests.');
  }
