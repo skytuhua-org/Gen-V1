@@ -314,3 +314,82 @@ describe('bounded transcript paging', () => {
     expect(store.retentionFloor()).toBe(tail[0]);
   });
 });
+
+describe('durable JSON corruption boundaries', () => {
+  const invalid = expect.objectContaining({ code: 'STORE_INVALID' });
+
+  it('fails controlled rather than leaking JSON parse errors for entities, events, and receipts', () => {
+    const store = setup();
+    store.internal('fixture.entity', null, () => store.put('sample', 'corrupt', null, { value: 1 }));
+    store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run('{malformed', 'sample', 'corrupt');
+    expect(() => store.get('sample', 'corrupt')).toThrow(invalid);
+    expect(() => store.all('sample')).toThrow(invalid);
+
+    const isolated = setup();
+    isolated.internal('fixture.event', null, () => 'event');
+    isolated.db.prepare('UPDATE events SET payload=? WHERE seq=?').run('{malformed', 1);
+    expect(() => isolated.eventsAfter(0)).toThrow(invalid);
+
+    const commanded = setup(), command = { id: 'command', type: 'test', payload: {} };
+    commanded.command(command, () => 'result');
+    commanded.db.prepare('UPDATE receipts SET body=? WHERE id=?').run('{malformed', 'command');
+    expect(() => commanded.receipt(command)).toThrow(invalid);
+  });
+
+  it('keeps malformed unrelated compaction rows isolated but fails exact-thread authority rows controlled', () => {
+    const store = setup();
+    store.internal('fixture.thread', 'thread', () => store.put('thread', 'thread', 'thread', { id: 'thread', status: 'ready', runId: null, modelId: 'model', accountId: null }));
+    store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('compactionAttempt', 'unrelated', 'other', '{malformed');
+    expect(store.compactionProjection('thread')).toBeUndefined();
+    store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('compactionAttempt', 'exact', 'thread', '{malformed');
+    expect(() => store.compactionProjection('thread')).toThrow(invalid);
+  });
+
+  it('isolates orphaned malformed compaction usage but rejects usage linked to an admission record', () => {
+    const store = setup();
+    store.internal('fixture.thread', 'thread', () => store.put('thread', 'thread', 'thread', { id: 'thread', status: 'ready', runId: null, modelId: 'model', accountId: null }));
+    store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('compactionUsage', 'orphan', 'thread', '{malformed');
+    expect(store.compactionProjection('thread')).toBeUndefined();
+    store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('compactionAttempt', 'candidate', 'thread', '{}');
+    store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('compactionUsage', 'candidate', 'thread', '{malformed');
+    expect(() => store.compactionProjection('thread')).toThrow(invalid);
+  });
+
+  it.each(['planExtension', 'workspaceAction', 'workspaceActionOutcome', 'intakeApprovalClaim'])('fails retention maintenance controlled for malformed %s JSON', kind => {
+    const store = setup();
+    store.internal('fixture.events', null, () => 'one');
+    store.internal('fixture.events', null, () => 'two');
+    store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run(kind, 'corrupt', null, '{malformed');
+    expect(() => store.retentionSweep({ keepEvents: 1, maxBatches: 1 })).toThrow(invalid);
+  });
+
+  it('fails retention maintenance controlled for malformed receipt JSON', () => {
+    const store = setup(), command = { id: 'command', type: 'test', payload: {} };
+    store.command(command, () => 'one');
+    store.internal('fixture.events', null, () => 'two');
+    store.db.prepare('UPDATE receipts SET body=? WHERE id=?').run('{malformed', 'command');
+    expect(() => store.retentionSweep({ keepEvents: 1, maxBatches: 1 })).toThrow(invalid);
+  });
+
+  it('builds guarded wakeup indexes over pre-existing malformed durable rows', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'harness-store-corrupt-index-'));
+    const seed = new DatabaseSync(join(dir, 'harness.sqlite'));
+    seed.exec('CREATE TABLE entities (kind TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id))');
+    seed.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('backgroundOccurrence', 'corrupt', 'thread', '{malformed');
+    seed.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('backgroundOccurrenceBackfill', 'corrupt', 'thread', '{malformed');
+    seed.close();
+    const store = new Store(dir);
+    cleanups.push(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
+    expect(store.db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name IN ('wakeup_expired_claims_v2','wakeup_backfill_turn_v2') ORDER BY name").all()).toHaveLength(2);
+  });
+
+  it('fails snapshot proposal projection controlled and admits malformed rows to guarded wakeup indexes', () => {
+    const store = setup();
+    store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('skillProposal', 'corrupt', null, '{malformed');
+    expect(() => store.snapshot()).toThrow(invalid);
+
+    const indexed = setup();
+    expect(() => indexed.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('backgroundOccurrence', 'corrupt', 'thread', '{malformed')).not.toThrow();
+    expect(() => indexed.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('backgroundOccurrenceBackfill', 'corrupt', 'thread', '{malformed')).not.toThrow();
+  });
+});
