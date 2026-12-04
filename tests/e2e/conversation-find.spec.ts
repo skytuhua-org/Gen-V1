@@ -132,7 +132,7 @@ test('scoped reader keeps partial scope and exposes real loading and retry error
 test('keyboard and reduced/off motion find paths are immediate at desktop and smoke widths',async({page},info)=>{
  await setup(page);await page.emulateMedia({reducedMotion:'reduce'});await open(page);await phrase(page).fill('workspace');await page.keyboard.press('Enter');
  const out=info.outputPath('screenshots');await mkdir(out,{recursive:true});
- for(const width of [1440,1024,768]){await page.setViewportSize({width,height:900});await expect(phrase(page)).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(await page.getByRole('search').evaluate(el=>el.getAnimations({subtree:true}).length)).toBe(0);await page.screenshot({path:`${out}/4-after-${width}.png`});}
+ for(const width of [1440,1024,768]){await page.setViewportSize({width,height:900});await expect(phrase(page)).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));expect(await page.getByRole('search').evaluate(el=>el.getAnimations({subtree:true}).length)).toBe(0);await page.screenshot({path:`${out}/4-after-${width}.png`});}
  await page.evaluate(()=>{document.documentElement.dataset.theme='light';document.documentElement.style.setProperty('--ui-motion-scale','0');});await phrase(page).fill('no-matches');await expect(page.getByRole('status').filter({hasText:'No matches'})).toBeVisible();
 });
 
