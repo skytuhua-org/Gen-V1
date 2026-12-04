@@ -863,6 +863,13 @@ describe("subscription login storage", () => {
     expect(await native.readdir(agent)).toEqual(["device-id"]);
   });
 
+  it("rejects an oversized installation ID before accepting it", async () => {
+    const dir = await temp();
+    await mkdir(join(dir, "pi"), { recursive: true });
+    await writeFile(join(dir, "pi", "device-id"), "0".repeat(1024 * 1024));
+    await expect(getOrCreateDeviceId(dir)).rejects.toThrow(/device ID is invalid/);
+  });
+
   it("uses one stable app installation ID across logins, including concurrent first use", async () => {
     const dir = await temp();
     const ids = await Promise.all([getOrCreateDeviceId(dir), getOrCreateDeviceId(dir), getOrCreateDeviceId(dir)]);
