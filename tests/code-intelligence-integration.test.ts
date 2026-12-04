@@ -124,7 +124,12 @@ it('a reviewed rename prepares one ordinary operation approval and approval appl
  expect(await readFile(path,'utf8')).toBe(before);
  await f.service.command({id:randomUUID(),type:'operation.approve',threadId:'thread-a',payload:{operationId:operation.id,revision:operation.revision}});
  let current:Operation|null|undefined;
- for(let i=0;i<400;i++){current=f.service.store.get<Operation>('operation',operation.id);if(current&&['succeeded','failed','unknown'].includes(current.status))break;await wait(25)}
+ // Execution latency is environment-dependent: under the coverage-instrumented
+ // single-worker shard, module loading and event-loop starvation can stretch
+ // real time well beyond the nominal poll interval, so wait on a generous
+ // wall-clock deadline instead of a fixed iteration count.
+ const settleDeadline=Date.now()+30000;
+ for(;;){current=f.service.store.get<Operation>('operation',operation.id);if(current&&['succeeded','failed','unknown'].includes(current.status))break;if(Date.now()>=settleDeadline)break;await wait(25)}
  expect(current?.status,current?.error ?? '').toBe('succeeded');
  expect((current?.result as {state?:string}|undefined)?.state).toBe('APPLIED');
  expect(await readFile(path,'utf8')).toBe('const beta = 1;\n');
