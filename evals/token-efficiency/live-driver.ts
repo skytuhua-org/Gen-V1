@@ -320,7 +320,17 @@ async function runCodingVerifier(fixtureRoot: string, caseId: string): Promise<{
   try {
     const output = execFileSync(process.execPath, ['--test', harness], {
       encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, TOKEN_EFFICIENCY_DISPOSABLE_FIXTURE: root },
+      // The verifier imports model-written source: it must not inherit evaluator
+      // credentials. Only the minimal process variables needed to start node and
+      // locate temp/system paths are passed through.
+      env: {
+        TOKEN_EFFICIENCY_DISPOSABLE_FIXTURE: root,
+        PATH: process.env.PATH ?? '',
+        SystemRoot: process.env.SystemRoot ?? '',
+        SYSTEMROOT: process.env.SYSTEMROOT ?? '',
+        TEMP: process.env.TEMP ?? '',
+        TMP: process.env.TMP ?? '',
+      },
     });
     // The verifier prints one JSON summary line regardless of per-vector test failures.
     const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
@@ -497,8 +507,21 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
   }
   const reads: ReadObservation[] = [];
   for (const [id, call] of calls) {
-    const content = results.get(id);
-    if (call.path && content && !content.startsWith('{"success": false')) reads.push({ path: call.path, content });
+    const raw = results.get(id);
+    if (!call.path || !raw) continue;
+    // Tool results are enveloped as {"success": boolean, "content": ...}. Only a
+    // successful envelope exposes real source bytes; failures, denials and
+    // unparseable payloads never count as observed source.
+    let content: string | null = null;
+    try {
+      const envelope = JSON.parse(raw) as { success?: unknown; content?: unknown };
+      if (envelope && typeof envelope === 'object' && 'success' in envelope) {
+        if (envelope.success === true && typeof envelope.content === 'string') content = envelope.content;
+      } else {
+        content = raw;
+      }
+    } catch { content = raw; }
+    if (content) reads.push({ path: call.path, content });
   }
   return reads;
 }
@@ -565,6 +588,18 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
       turnsCompleted++;
     }
     if (!settled) throw new Error('case dispatched no turns');
+    // Approved operations execute asynchronously: grading must not run while an
+    // approved edit is still in flight, or the scan records the unchanged fixture.
+    const opDeadline = Date.now() + 20_000;
+    for (;;) {
+      const pending = settled.snapshot.operations.filter(row => {
+        const op = row as { threadId?: string; status?: string; approved?: boolean };
+        return op.threadId === threadId && (op.status === 'running' || op.status === 'queued' || (op.approved === true && op.status === 'prepared'));
+      });
+      if (!pending.length || Date.now() > opDeadline) break;
+      await new Promise(done => setTimeout(done, 500));
+      settled = { ...settled, snapshot: await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`) };
+    }
     const usage = await collectUsage(side, threadId);
     return {
       ...base,
