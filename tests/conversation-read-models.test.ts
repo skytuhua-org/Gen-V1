@@ -61,6 +61,14 @@ it('does not coerce SQLite JSON booleans into a fabricated epoch zero or numbers
   expect(() => f.reads.context(f.target)).toThrow(/unavailable/i);
 });
 
+it('fails controlled rather than exposing raw SQLite errors for malformed owner or project JSON', () => {
+  const f = fixture();
+  f.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='workspaceProject' AND id='project'").run();
+  expect(() => f.reads.context(f.target)).toThrow(/unavailable/i);
+  f.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='thread' AND id='main'").run();
+  expect(() => f.reads.context(f.target)).toThrow(/unavailable/i);
+});
+
 it('checks exact indexed thread and project identities rather than trusting JSON body identity', () => {
   const f = fixture(); f.putThread('main', {id: 'other'});
   expect(() => f.reads.context(f.target)).toThrow(/unavailable/i);
