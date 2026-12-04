@@ -187,3 +187,23 @@ describe("M10-U02 dismiss is not completion or approval", () => {
     expect(f.store.get<{ status: string }>("request", "req-1")!.status).toBe("pending");
   });
 });
+
+describe("M10 durable human-handoff state validation", () => {
+  it("fails closed on custody-inconsistent human steps", () => {
+    const f = fixture();
+    f.request(1);
+    const valid = f.store.get<HumanStepV1>("humanStep", "req-1")!;
+    f.store.internal("fixture.corrupt.step", "thread-1", () => f.store.put("humanStep", "req-1", "thread-1", { ...valid, resumeBinding: { ...valid.resumeBinding, threadId: "thread-2" } }));
+    expect(() => f.coordinator.respondHumanStep(command("background.human.respond", {}, "thread-1"), { requestId: "req-1", revision: 1, response: { answer: "x" } })).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
+    expect(f.followUps).toHaveLength(0);
+  });
+
+  it("fails closed on inconsistent answer replay receipts", () => {
+    const f = fixture();
+    f.request(1);
+    f.coordinator.respondHumanStep(command("background.human.respond", {}, "thread-1"), { requestId: "req-1", revision: 1, response: { answer: "yes" } });
+    const key = JSON.stringify(["req-1", 1]), valid = f.store.get<Record<string, unknown>>("humanAnswerReceipt", key)!;
+    f.store.internal("fixture.corrupt.receipt", "thread-1", () => f.store.put("humanAnswerReceipt", key, "thread-1", { ...valid, inputId: "human:other:1" }));
+    expect(() => f.coordinator.respondHumanStep(command("background.human.respond", {}, "thread-1"), { requestId: "req-1", revision: 1, response: { answer: "yes" } })).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
+  });
+});
