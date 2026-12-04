@@ -7,13 +7,31 @@ import { cases, categories } from '../evals/token-efficiency/cases.ts';
 import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from '../evals/token-efficiency/runner.ts';
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
-import { artifactAnswer, findJsonValue, numericCost, usageTotals } from '../evals/token-efficiency/live-driver.ts';
+import { artifactAnswer, findJsonValue, numericCost, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
 import type { Snapshot } from '../packages/contracts/index.ts';
 
 const roots: string[] = [];
 afterEach(async () => {
   vi.unstubAllGlobals();
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
+});
+
+
+it('persists a rotated benchmark OAuth credential before deleting the host copy', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'oauth-rotation-'));
+  try {
+    const source = join(directory, 'source-auth.json'), copy = join(directory, 'copy-auth.json');
+    const original = JSON.stringify({ openai: { type: 'oauth', access: 'old-access', refresh: 'old-refresh', expires: 1, clientId: 'client', scopes: ['chatgpt.tokens.use.direct'] } });
+    const rotated = JSON.stringify({ openai: { type: 'oauth', access: 'new-access', refresh: 'new-refresh', expires: 2, clientId: 'client', scopes: ['chatgpt.tokens.use.direct'] } });
+    await writeFile(source, original, { mode: 0o600 });
+    await writeFile(copy, rotated, { mode: 0o600 });
+    await persistRotatedOAuthCredential(copy, source);
+    expect(await readFile(source, 'utf8')).toBe(rotated);
+    expect((await readdir(directory)).filter(name => name.includes('.rotated-'))).toEqual([]);
+    await writeFile(copy, rotated, { mode: 0o600 });
+    await persistRotatedOAuthCredential(copy, source);
+    expect(await readFile(source, 'utf8')).toBe(rotated);
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {

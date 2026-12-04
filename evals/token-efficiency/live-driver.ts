@@ -138,13 +138,16 @@ function parseJsonAnswer(text: string): unknown {
   try { return JSON.parse(trimmed.slice(first, last + 1)) as unknown; } catch { return undefined; }
 }
 
-function readOAuthCredential(path: string): string {
-  const text = readFileSync(resolve(path), 'utf8');
+function validateOAuthCredentialText(text: string): string {
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { throw new Error('OpenAI OAuth credential is not valid JSON'); }
   const openai = (parsed as { openai?: { type?: unknown } } | null)?.openai;
   if (openai?.type !== 'oauth') throw new Error('Benchmark requires a ChatGPT OAuth credential; API keys and ambient billing are refused');
   return text;
+}
+
+function readOAuthCredential(path: string): string {
+  return validateOAuthCredentialText(readFileSync(resolve(path), 'utf8'));
 }
 
 async function writeOAuthCredential(dataDir: string, credential: string): Promise<string> {
@@ -155,7 +158,7 @@ async function writeOAuthCredential(dataDir: string, credential: string): Promis
   return authPath;
 }
 
-async function persistRotatedOAuthCredential(authPath: string, sourcePath: string): Promise<void> {
+export async function persistRotatedOAuthCredential(authPath: string, sourcePath: string): Promise<void> {
   const updated = await readFile(authPath, 'utf8').catch((error: unknown) => {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
@@ -163,7 +166,7 @@ async function persistRotatedOAuthCredential(authPath: string, sourcePath: strin
   if (updated === undefined) return;
   const original = await readFile(sourcePath, 'utf8');
   if (updated === original) return;
-  readOAuthCredential(updated);
+  validateOAuthCredentialText(updated);
   const temporary = sourcePath + '.rotated-' + randomUUID() + '.tmp';
   await writeFile(temporary, updated, { mode: 0o600 });
   try {
