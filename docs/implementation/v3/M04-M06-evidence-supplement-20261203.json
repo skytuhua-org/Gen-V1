@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "bundleId": "M04-M06",
+  "kind": "evidence-supplement",
+  "generatedAt": "2026-12-04T04:18:07Z",
+  "base": {
+    "repository": "skytuhua-org/Gen-V1",
+    "purpose": "Exact merged evidence supplement for issue #1028 Q02/Q03/Q04/Q09/Q23, installed-memory reconciliation, and runner reconciliation. Historical M04/M05/M06 evidence bundles remain immutable and are not rewritten.",
+    "evidencePullRequests": [
+      {
+        "pr": 3376,
+        "head": "ad01ed9b8947a18948cc1e661a25bd5560234ba8",
+        "mergeCommit": "975874aff8f64e477ee5d007e1a307c6aa75677c",
+        "mergeGroupRun": "47104128155"
+      },
+      {
+        "pr": 3377,
+        "head": "23f7f872bf688e9c5bf50e843b755a4b850dd25c",
+        "mergeCommit": "f789be37e19bdbb8f67e3dcb5e27669d3951f64f",
+        "mergeGroupRun": "47104136730"
+      },
+      {
+        "pr": 3383,
+        "head": "1c2c197755b2b97c77b404a208b45d950438f125",
+        "mergeCommit": "ed9c1ddb551c631a41b91d9837855aa9b290ffee",
+        "mergeGroupRun": "47212940926"
+      },
+      {
+        "pr": 3427,
+        "head": "37b5d245ed4fffd8fa91511b3b7bf2c7e4def5b5",
+        "mergeCommit": "e8f1ed39d2476a50b84cc1c0744501483ff6d8dd",
+        "mergeGroupRun": "47261052261"
+      }
+    ],
+    "runnerRepairPullRequest": {
+      "pr": 3382,
+      "head": "b10adf57f1122cec81822bc55c0de6e4abd51ef4",
+      "mergeCommit": "20cc22e7655a51a832524e50bac6966a173f3f1e",
+      "mergeGroupRun": null
+    },
+    "verificationSettlementOrigin": "PR #3382 exact head b10adf57f1122cec81822bc55c0de6e4abd51ef4 carries the verification settlement wait, QA fixture wall-time correction, and Browser-job timeout repair. Closed superseded PR #3381 is not evidence."
+  },
+  "validation": [
+    {
+      "lane": "local focused exact-source unit validation before final inventory update",
+      "results": [
+        "tests/context-result-host.test.ts, tests/context-results-v3.test.ts, tests/runtime-request-helpers.test.ts, tests/source-workbench-host-v3.test.ts and tests/context-compiler-v3.test.ts: 5/5 files passed, 158 passed, 1 existing platform skip",
+        "tests/m04-m06-qualification-inventory.test.ts: 6/6 passed after strict inventory owner reconciliation",
+        "focused Q09-only #3383 head local browser validation: workbench-app 29/29 passed"
+      ]
+    },
+    {
+      "lane": "pull request exact-head and merge-group CI",
+      "results": [
+        "#3376 exact head ad01ed9b8947a18948cc1e661a25bd5560234ba8: Linux tests, Windows checks, selected shard 1/1, CodeQL, path-guard and UI-evidence checks PASS; Browser tests skipped because the diff selected no browser lane; merge-group run 47104128155 PASS",
+        "#3377 exact head 23f7f872bf688e9c5bf50e843b755a4b850dd25c: Linux tests, Windows checks, selected shard 1/1, CodeQL, path-guard and UI-evidence checks PASS; Browser tests skipped because the diff selected no browser lane; merge-group run 47104136730 PASS",
+        "#3383 exact head 1c2c197755b2b97c77b404a208b45d950438f125: 15 passed, 0 failed, 0 pending, 7 skipped before enqueue, including Browser tests, Windows checks, Linux tests, selected shards 1/4-4/4, CodeQL, path guards and UI evidence; merge-group run 47212940926 PASS",
+        "#3382 exact head b10adf57f1122cec81822bc55c0de6e4abd51ef4 passed Linux, Windows, selected shards, Browser, CodeQL, path-guard and UI-evidence checks; merge-group Browser and Installed desktop checks PASS",
+        "#3427 exact head 37b5d245ed4fffd8fa91511b3b7bf2c7e4def5b5: 14 passed, 0 failed, 0 pending, 8 skipped before enqueue; merge-group run 47261052261 PASS"
+      ]
+    }
+  ],
+  "acceptance": [
+    {
+      "requirement": "Q02 positive native opaque-context observation lane",
+      "status": "PASS_WITH_EXPLICIT_PLATFORM_HOLD",
+      "evidence": "PR #3427 merged; the executable proof uses the real Service, real exported Hermes engine, Python/ACP worker, broker, context capture and real local-openai wire adapter against a controlled loopback endpoint. It records OPAQUE_NATIVE_CONTEXT with byte-only ORIGINAL_ACP_MESSAGES RESET/APPEND source metadata and no private marker text. It is not external-provider, model-quality, production-routing or installed-desktop proof; the installed lane remains an explicit platform hold."
+    },
+    {
+      "requirement": "Q03 byte-identical immutable compiler output and stable prefix ordering",
+      "status": "PASS",
+      "evidence": "PR #3377 merged; exact cases include “returns byte-identical output for repeated immutable cuts and ignores unmodelled noise” and “does not let caller mutation after compilation rewrite retained evidence”."
+    },
+    {
+      "requirement": "Q04 eligible appended-tail reads and invalidation matrix",
+      "status": "PASS",
+      "evidence": "PR #3377 merged; compiler matrix covers repeated immutable cuts, caller mutation, rewind/instruction/source-policy invalidation and exact read identities."
+    },
+    {
+      "requirement": "Q09 displayed captured revision and exact preview byte size with explicit stale keep/refresh behavior",
+      "status": "PASS",
+      "evidence": "PR #3383 merged; CapturedSourceV1 carries exact UTF-8 previewBytes, the App displays “Preview 20 UTF-8 bytes” in the real-host browser fixture, and host Unicode evidence asserts previewBytes 4/selectedBytes 4 for one emoji."
+    },
+    {
+      "requirement": "Q23 fixed pilot byte/read limits",
+      "status": "PASS",
+      "evidence": "PR #3376 merged; exact raw/framed 65536/65537-byte source boundaries, project-instruction boundaries, eight/nine references, four/five concurrent reads, release/retry and revocation behavior are asserted."
+    },
+    {
+      "requirement": "Q13/Q17/Q20 independent installed-memory lane",
+      "status": "PASS_WITH_EXPLICIT_BOUNDARIES",
+      "evidence": "M05-verification.json records the installed-enabled-memory-flow command passing with --project-memory-retention --project-memory-enabled; the exact receipt is docs/implementation/v3/M05-installed-closefix-live-local-openai-20261201.json. The installed receipt asserts review/edit/accept/reject, restart-retained review, Forget tombstones, deterministic consolidation, installed-live-memory-recall selected/excluded revisions, byte budget 4096, automatic extraction and checkpoint evidence through loopback local-openai. This is installed evidence only; it is not external-provider proof or seven-day elapsed-retention proof."
+    },
+    {
+      "requirement": "verification-host runner settlement reliability",
+      "status": "PASS",
+      "evidence": "The settlement and browser-gate repairs are merged through #3382; the approval helper uses a bounded physical-settlement wait while retaining terminal-state and authenticated approval/effect assertions, and the required Browser job has enough time for existing coverage. This is runner evidence only, not installed/native platform proof."
+    }
+  ],
+  "explicitBoundaries": [
+    "Q02 remains PARTIAL_CASE_COVERAGE because the positive real-Hermes/native-worker lane is now evidenced while the installed-desktop native lane remains an explicit platform hold tracked in #3385; scripted adapter evidence is still not native proof.",
+    "Q08 remains PARTIAL_MEASUREMENT_SCOPE and Q10 remains PASS_WITH_EXPLICIT_HOLDS with provider/tokenizer provenance owned by #3386; no cache or token measurement is invented.",
+    "M05 seven-day elapsed retention remains NOT_RUN under the recorded user waiver.",
+    "M06 installed/native platform proof remains HOLD_VERIFICATION_PLATFORM; production activation remains off.",
+    "No external provider contact, production flag activation or independent reviewer approval is claimed."
+  ],
+  "outcome": "PARTIAL_WITH_EXPLICIT_HOLDS"
+}
