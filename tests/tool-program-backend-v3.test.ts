@@ -126,7 +126,10 @@ describe('M12 checked QuickJS worker boundary', () => {
     ].join('\n'), {
       call: async (_key, _name, args) => {
         active++; peak = Math.max(peak, active);
-        await new Promise(resolve => setTimeout(resolve, (4 - Number(args.i)) * 10));
+        // Completion order drives the delivery assertions below, so the stagger
+        // must survive loaded-runner timer jitter; 10 ms compressed enough to
+        // invert call order in CI (see #3549).
+        await new Promise(resolve => setTimeout(resolve, (4 - Number(args.i)) * 50));
         active--;
         return { value: { i: args.i }, resultRef: 'result-' + args.i, clock: 1_700_000_000_100 };
       },
