@@ -179,6 +179,30 @@ describe("M10-G02 host-owned flags", () => {
 });
 
 describe("M10-S01/T01 scheduler claims and restart", () => {
+  it("restart recovery skips malformed terminal scheduler rows", () => {
+    const f = fixture();
+    f.coordinator.scheduler.register(command("background.wakeup.register"), { taskId: "pending-owner", trigger: { kind: "AT_UTC", dueAtMs: f.now() + 60_000 } });
+    f.store.internal("fixture.corrupt-terminal-wakeup", null, () => {
+      f.store.put("backgroundWakeup", "cancelled-corrupt", null, { wakeupId: "cancelled-corrupt", state: "CANCELLED" });
+      f.store.put("backgroundOccurrence", "delivered-corrupt", null, { occurrenceKey: "delivered-corrupt", state: "DELIVERED" });
+    });
+    expect(() => f.coordinator.scheduler.recover()).not.toThrow();
+  });
+
+  it("a malformed admission does not strand an unrelated healthy claim", async () => {
+    const f = fixture();
+    const delivered: string[] = [];
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async delivery => { delivered.push(delivery.wakeup.wakeupId); return { status: "DELIVERED" as const }; } });
+    cleanups.push(() => scheduler.stop());
+    const corrupt = scheduler.register(command("background.wakeup.register"), { wakeupId: "corrupt-admission", taskId: "task-corrupt", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    const healthy = scheduler.register(command("background.wakeup.register"), { wakeupId: "healthy-claim", taskId: "task-healthy", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    const corruptKey = occurrenceKeyForTime(corrupt.wakeupId, corrupt.scheduleRevision, f.now());
+    f.store.internal("fixture.corrupt-admission", null, () => f.store.put("backgroundAdmission", corruptKey, null, { occurrenceKey: corruptKey, admissionId: "bad", wakeupId: corrupt.wakeupId, admittedAt: 1 }));
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    await waitFor(() => delivered.includes(healthy.wakeupId));
+    expect(delivered).toEqual([healthy.wakeupId]);
+  });
+
   it("two racing schedulers create exactly one admission for one occurrence", async () => {
     const f = fixture();
     enable("jobs.backgroundV1");
@@ -320,7 +344,7 @@ describe("M10-S01/T01 scheduler claims and restart", () => {
       });
       f.store.put("backgroundAdmission", key, null, { occurrenceKey: key, admissionId: "admission-wrong", wakeupId: wakeup.wakeupId, admittedAt: stamp });
     });
-    expect(() => scheduler.recover()).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
+    expect(() => scheduler.recover()).not.toThrow();
     expect(deliver).not.toHaveBeenCalled();
   });
 

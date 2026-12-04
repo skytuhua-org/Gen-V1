@@ -145,6 +145,42 @@ export class DurableWakeupScheduler {
     return (this.store.db.prepare("SELECT id, body FROM entities WHERE kind=? ORDER BY rowid").all(kind) as { id: string; body: string }[])
       .map(row => ({ id: row.id, value: parseSchedulerJson(row.body) }));
   }
+  private recoveryOccurrences(): BackgroundOccurrenceV1[] {
+    return (this.store.db.prepare("SELECT id, body FROM entities WHERE kind='backgroundOccurrence' ORDER BY rowid").all() as { id: string; body: string }[]).flatMap(row => {
+      let value: unknown;
+      try { value = JSON.parse(row.body); } catch { return []; }
+      if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+      const state = (value as { state?: unknown }).state;
+      if (!["PENDING", "CLAIMED", "DELIVERED", "SKIPPED", "CANCELLED", "UNKNOWN"].includes(String(state))) return [];
+      if (state !== "CLAIMED" || (value as { dispatch?: unknown }).dispatch !== "DISPATCHED_UNCONFIRMED") return [];
+      const occurrence = checkedOccurrence(value);
+      if (occurrence.occurrenceKey !== row.id) invalidSchedulerState();
+      return [occurrence];
+    });
+  }
+  private recoveryWakeups(): WakeupRecord[] {
+    return (this.store.db.prepare("SELECT id, body FROM entities WHERE kind='backgroundWakeup' ORDER BY rowid").all() as { id: string; body: string }[]).flatMap(row => {
+      let value: unknown;
+      try { value = JSON.parse(row.body); } catch { return []; }
+      if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+      if ((value as { state?: unknown }).state !== "PENDING") return [];
+      const wakeup = parseSchedulerState(wakeupRecordSchema, value);
+      if (wakeup.wakeupId !== row.id) invalidSchedulerState();
+      return [wakeup];
+    });
+  }
+  private heldOccurrences(wakeupId: string): BackgroundOccurrenceV1[] {
+    return (this.store.db.prepare("SELECT id, body FROM entities WHERE kind='backgroundOccurrence' ORDER BY rowid").all() as { id: string; body: string }[]).flatMap(row => {
+      let value: unknown;
+      try { value = JSON.parse(row.body); } catch { return []; }
+      if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+      const candidate = value as { wakeupId?: unknown; state?: unknown; dispatch?: unknown };
+      if (candidate.wakeupId !== wakeupId || candidate.state !== "PENDING" || candidate.dispatch !== "NOT_DISPATCHED") return [];
+      const occurrence = checkedOccurrence(value);
+      if (occurrence.occurrenceKey !== row.id) invalidSchedulerState();
+      return [occurrence];
+    });
+  }
 
   private getWakeup(wakeupId: string): WakeupRecord | null {
     const row = this.entityRow("backgroundWakeup", wakeupId);
@@ -257,20 +293,25 @@ export class DurableWakeupScheduler {
     if (!(BACKGROUND_HOST_EVENTS as readonly string[]).includes(eventKind))
       throw new HarnessError("SCHEDULE_KIND_UNSUPPORTED", "Host event is not allowlisted.");
     const claimed: WakeupDelivery[] = [];
+    let claimFailure: unknown;
     for (const wakeup of this.allWakeups()) {
       if (wakeup.paused || wakeup.state === "CANCELLED" || wakeup.state === "DELIVERED" || wakeup.state === "BLOCKED") continue;
       if (wakeup.trigger.kind !== "HOST_EVENT" || wakeup.trigger.eventKind !== eventKind || wakeup.trigger.correlationKey !== correlationKey) continue;
       const key = occurrenceKeyForEvent(wakeup.wakeupId, wakeup.scheduleRevision, hostEventId);
-      const delivery = this.claimOccurrence(wakeup.wakeupId, key, { hostEventId, scheduledDueAtMs: null });
+      let delivery: WakeupDelivery | null = null;
+      try { delivery = this.claimOccurrence(wakeup.wakeupId, key, { hostEventId, scheduledDueAtMs: null }); }
+      catch (error) { if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error; claimFailure ??= error; }
       if (delivery) claimed.push(delivery);
     }
     for (const delivery of claimed) this.dispatch(delivery);
+    if (claimFailure) throw claimFailure;
     return claimed;
   }
 
   async tick(): Promise<WakeupDelivery[]> {
     if (this.draining || !this.enabled()) return [];
     const stamp = this.now(), claimed: WakeupDelivery[] = [];
+    let claimFailure: unknown;
     const due = this.allWakeups()
       .filter(wakeup => !wakeup.paused && wakeup.state !== "CANCELLED" && wakeup.state !== "DELIVERED" && wakeup.state !== "BLOCKED"
         && wakeup.trigger.kind !== "HOST_EVENT" && wakeup.nextDueAtMs !== null && wakeup.nextDueAtMs <= stamp)
@@ -279,7 +320,9 @@ export class DurableWakeupScheduler {
     for (const wakeup of due) {
       const trigger = wakeup.trigger;
       if (trigger.kind === "AT_UTC") {
-        const delivery = this.claimOccurrence(wakeup.wakeupId, occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, trigger.dueAtMs), { scheduledDueAtMs: trigger.dueAtMs, hostEventId: null });
+        let delivery: WakeupDelivery | null = null;
+        try { delivery = this.claimOccurrence(wakeup.wakeupId, occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, trigger.dueAtMs), { scheduledDueAtMs: trigger.dueAtMs, hostEventId: null }); }
+        catch (error) { if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error; claimFailure ??= error; }
         if (delivery) claimed.push(delivery);
         continue;
       }
@@ -290,7 +333,9 @@ export class DurableWakeupScheduler {
       // redeliver a consumed key.
       const latestDue = anchoredDue(trigger.anchorMs, trigger.intervalMs, stamp, false);
       if (latestDue === null) continue;
-      const delivery = this.claimOccurrence(wakeup.wakeupId, occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, latestDue), { scheduledDueAtMs: latestDue, hostEventId: null, intervalAnchor: trigger });
+      let delivery: WakeupDelivery | null = null;
+      try { delivery = this.claimOccurrence(wakeup.wakeupId, occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, latestDue), { scheduledDueAtMs: latestDue, hostEventId: null, intervalAnchor: trigger }); }
+      catch (error) { if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error; claimFailure ??= error; }
       if (delivery) claimed.push(delivery);
     }
     for (const delivery of claimed) this.dispatch(delivery);
@@ -313,13 +358,17 @@ export class DurableWakeupScheduler {
         continue;
       }
       const trigger = wakeup.trigger;
-      const delivery = this.claimOccurrence(wakeup.wakeupId, occurrence.occurrenceKey, {
-        scheduledDueAtMs: occurrence.scheduledDueAtMs, hostEventId: occurrence.hostEventId,
-        ...(trigger.kind === "INTERVAL_UTC" ? { intervalAnchor: trigger } : {}),
-      });
+      let delivery: WakeupDelivery | null = null;
+      try {
+        delivery = this.claimOccurrence(wakeup.wakeupId, occurrence.occurrenceKey, {
+          scheduledDueAtMs: occurrence.scheduledDueAtMs, hostEventId: occurrence.hostEventId,
+          ...(trigger.kind === "INTERVAL_UTC" ? { intervalAnchor: trigger } : {}),
+        });
+      } catch (error) { if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error; claimFailure ??= error; }
       if (delivery) { claimed.push(delivery); this.dispatch(delivery); }
     }
     this.materializeSkippedRange();
+    if (claimFailure) throw claimFailure;
     return claimed;
   }
 
@@ -377,6 +426,13 @@ export class DurableWakeupScheduler {
 
   /** One synchronous claim transaction per occurrence. Re-reads inside the
    * transaction so two racing schedulers produce exactly one admission. */
+  private claimIsolated(wakeupId: string, key: string, input: { scheduledDueAtMs: number | null; hostEventId: string | null; intervalAnchor?: { anchorMs: number; intervalMs: number } }): WakeupDelivery | null {
+    try { return this.claimOccurrence(wakeupId, key, input); }
+    catch (error) {
+      if ((error as HarnessError)?.code === "BACKGROUND_STORE_INVALID") return null;
+      throw error;
+    }
+  }
   private claimOccurrence(wakeupId: string, key: string, input: { scheduledDueAtMs: number | null; hostEventId: string | null; intervalAnchor?: { anchorMs: number; intervalMs: number } }): WakeupDelivery | null {
     return this.store.internal("background.occurrence.claimed", null, () => {
       const wakeup = this.getWakeup(wakeupId);
@@ -613,7 +669,7 @@ export class DurableWakeupScheduler {
   recover(): void {
     this.store.internal("background.wakeups.recovered", null, () => {
       const stamp = this.now();
-      for (const occurrence of this.allOccurrences()) {
+      for (const occurrence of this.recoveryOccurrences()) {
         if (occurrence.state !== "CLAIMED") continue;
         if (occurrence.dispatch === "DISPATCHED_UNCONFIRMED") {
           this.store.put("backgroundOccurrence", occurrence.occurrenceKey, null, { ...occurrence, state: "UNKNOWN", leaseExpiresAtMs: null, updatedAt: iso(stamp) });
@@ -625,7 +681,7 @@ export class DurableWakeupScheduler {
     // A host interruption can strand a held firing: the resume committed the
     // wakeup PENDING but deliverHeld never claimed its deferred occurrence.
     // Redeliver any held occurrence bound to a live wakeup.
-    for (const wakeup of this.allWakeups()) this.deliverHeld(wakeup);
+    for (const wakeup of this.recoveryWakeups()) this.deliverHeld(wakeup);
   }
 
   reconcile(command: HostCommand, occurrenceKey: string, receipt: { observed: "DELIVERED" | "NOT_DISPATCHED"; receiptRef?: string }): BackgroundOccurrenceV1 {
@@ -703,8 +759,8 @@ export class DurableWakeupScheduler {
    * executes — the occurrence stays durable for an enabled resume/recover. */
   private deliverHeld(wakeup: WakeupRecord): void {
     if (this.draining || !this.enabled() || wakeup.paused || wakeup.state !== "PENDING") return;
-    for (const occurrence of this.allOccurrences().filter(item => item.wakeupId === wakeup.wakeupId && item.state === "PENDING" && item.dispatch === "NOT_DISPATCHED")) {
-      const delivery = this.claimOccurrence(wakeup.wakeupId, occurrence.occurrenceKey, {
+    for (const occurrence of this.heldOccurrences(wakeup.wakeupId)) {
+      const delivery = this.claimIsolated(wakeup.wakeupId, occurrence.occurrenceKey, {
         scheduledDueAtMs: occurrence.scheduledDueAtMs, hostEventId: occurrence.hostEventId,
         ...(wakeup.trigger.kind === "INTERVAL_UTC" ? { intervalAnchor: wakeup.trigger } : {}),
       });
