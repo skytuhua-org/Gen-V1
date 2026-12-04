@@ -166,7 +166,7 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
     host = await launchHost({
       dataDir: config.dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true,
       pluginDir: config.pluginDir,
-      capabilityFlags: { 'context.compilerV1': config.arm === 'candidate' },
+      capabilityFlags: { 'context.compilerV1': config.arm === 'candidate', 'models.requestMetricsV1': true },
     });
     const client = await HostClient.connect(host.origin, new AbortController().signal);
     const models = await client.request<{ models: { id: string; thinkingLevels?: string[] }[]; error?: string }>('/api/models');
@@ -545,7 +545,7 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
     const arm = config.arms[armName];
     if (arm.harness !== 'gen-v1-production-host' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'gen-v1-openai-live-smoke-v1' || arm.driver.argvDigest !== argvDigest) throw new Error(`Frozen ${armName} driver identity does not match this invocation`);
     const expected = armName === 'candidate';
-    if (!isDeepStrictEqual(arm.flags, { 'context.compilerV1': expected })) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
+    if (!isDeepStrictEqual(arm.flags, { 'context.compilerV1': expected, 'models.requestMetricsV1': true })) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
     const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
     if (arm.version !== version) throw new Error(`Frozen ${armName} harness version does not match this source`);
   }
