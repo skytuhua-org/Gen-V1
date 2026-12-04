@@ -52,7 +52,16 @@ export async function safeDirectory(path:string,create=false):Promise<string>{
 async function boundedFileSize(path:string,limit:number):Promise<number>{
  const info=await lstat(path);if(info.isSymbolicLink())throw Error('Plug-in package links are forbidden.');if(!info.isFile()||info.size>limit)throw denied();return info.size;
 }
-async function boundedFile(path:string,limit:number):Promise<Buffer>{const size=await boundedFileSize(path,limit);const bytes=await readFile(path);if(bytes.length!==size||bytes.length>limit)throw denied();return bytes;}
+async function boundedFile(path:string,limit:number):Promise<Buffer>{
+ const size=await boundedFileSize(path,limit),handle=await open(path,'r');
+ try{
+  const info=await handle.stat();if(!info.isFile()||info.size!==size||info.size>limit)throw denied();
+  const bytes=Buffer.alloc(Math.min(info.size+1,limit+1));let length=0;
+  while(length<bytes.length){const part=await handle.read(bytes,length,bytes.length-length,length);if(!part.bytesRead)break;length+=part.bytesRead;}
+  if(length!==info.size||(await handle.stat()).size!==info.size)throw denied();
+  return bytes.subarray(0,length);
+ }finally{await handle.close();}
+}
 
 /** Verify one declared payload file's type, exact size, hash and EOF stability. */
 async function verifyPayloadFile(path:string,file:{bytes:number;sha256:string},buffer:Buffer):Promise<void>{

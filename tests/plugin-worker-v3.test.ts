@@ -1,5 +1,5 @@
 import {sha256Hex as hash} from '../packages/core/hash.ts';
-import {mkdtemp,mkdir,writeFile} from 'node:fs/promises';
+import {appendFile,mkdtemp,mkdir,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -212,5 +212,17 @@ describe('real worker process over private pipes',()=>{
   // M13-S01: the activated host context carries only its data dir and version.
   await expect(session.request('contextKeys',null)).resolves.toEqual(['dataDir','genVersion']);
   await expect(session.shutdown(10_000)).resolves.toBe('stopped');
+ },30_000);
+ it.each([
+  ['plugin-files.json',1024*1024],
+  ['plugin.json',256*1024],
+  ['isolated.json',64*1024],
+ ] as const)('rejects oversized worker startup metadata before activation: %s',async(file,limit)=>{
+  const f=await fixture();await appendFile(join(f.source,file),' '.repeat(limit+1));
+  const launcher=createSpawnWorkerLauncher({entryPath:workerEntry,genVersion:'0.6.5',importLoader:loader});
+  const transport=await launcher.launch({packageDir:f.source,dataDir:f.data,generation:3,env:{PATH:process.env.PATH??'',HOME:process.env.HOME??''}});
+  const frames:WorkerFrameV1[]=[];transport.onFrame(value=>frames.push(value));
+  await new Promise(resolve=>transport.onExit(resolve));
+  expect(frames[0]).toMatchObject({kind:'ERROR',payload:{code:'ACTIVATION_FAILED'}});
  },30_000);
 });
