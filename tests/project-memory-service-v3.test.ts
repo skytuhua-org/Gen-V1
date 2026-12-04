@@ -280,6 +280,12 @@ it('recovers orphaned auxiliary reservations without replaying inference or eras
   expect(f.store.get('projectMemoryAuxiliaryUsage', 'interrupted-model-call')).toMatchObject({ settled: false, interrupted: true, usage: { modelCalls: 1, inputTokens: null, outputTokens: null, cost: null } });
 });
 
+it.each(['{malformed', JSON.stringify({id: 'bad-shape', status: 'PENDING', settled: false, interrupted: 'yes', usage: {modelCalls: 0}})])('fails closed with controlled memory errors when recovery usage state is invalid: %s', async body => {
+  const f = await fixture();
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('projectMemoryAuxiliaryUsage', 'corrupt-recovery-usage', null, body);
+  await expect(f.service.recover()).rejects.toThrowError(expect.objectContaining({ code: 'INVALID_MEMORY' }));
+});
+
 it('refuses host recovery while a current auxiliary owner remains active', async () => {
   const auxiliary = extractionAdapter(() => {}), f = await fixture({ memoryExtractionRuntimeFactory: () => auxiliary.runtime });
   await f.send('SQLite extraction with a live recovery owner.'); await f.service.deliverOutbox('thread'); f.settle(f.starts[0]);

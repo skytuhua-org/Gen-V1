@@ -92,7 +92,7 @@ import { readCompactionHostCut, prepareNativeCompaction, nativeCompactionEnvelop
 import { automaticCompactionRefusalSchema } from '../contracts/native-compaction.ts';
 import type { NativeCompactionAdmissionV1, NativeCompactionAckV1, NativeCompactionReceiptV1 } from '../contracts/native-compaction.ts';
 import { nativeContextProjectionSchema, inferenceBudgetSchema, type InferenceAdmissionV1, type RequestPreparationV1, type RequestContextV1 } from '../contracts/request-context.ts';
-import {SourceWorkbench, type PreparedSourceContext, type WorkbenchQueuedInput} from './source-workbench.ts';
+import {SourceWorkbench, latestStoredRequestContextReceipt, type PreparedSourceContext, type WorkbenchQueuedInput} from './source-workbench.ts';
 import {BrowserConsentHost, hostControlDriverRegistry} from './browser-consent.ts';
 import {ControlRuntime} from './control-runtime.ts';
 import type {ControlDriverOperations} from './desktop-control.ts';
@@ -101,6 +101,7 @@ import {hostname} from 'node:os';
 import {sourceRefsV1Schema, sendModeV1Schema, WORKBENCH_LIMITS, type SendModeV1} from '../contracts/source-selection.ts';
 import {CI_FAILURE_LIMITS, CiFailureSendV1, ciFailureEvidenceBlock, type CiFailureReport, type CiStoredFailure} from '../contracts/ci-failures.ts';
 import {ProjectMemoryHost} from './project-memory-host.ts';
+import {projectMemoryAuxiliaryRecoveryRows} from './project-memory.ts';
 import {applySessionBranch} from './session-branches.ts';
 import type {SessionBranchV1} from '../contracts/session-branch.ts';
 import {cancelImport,commitImport,prepareImport,stageImport} from './history-import.ts';
@@ -875,10 +876,7 @@ export class Service {
   /** Mint a deterministic candidate from the latest admitted receipt and record the verdict in usage.
    * Never mutates native history; candidates carry metadata only. */
   private latestRequestReceipt(threadId:string):RequestContextV1|null {
-    const row=this.store.db.prepare("SELECT body FROM entities WHERE kind='requestContextReceipt' AND thread_id=? ORDER BY rowid DESC LIMIT 1").get(threadId) as {body:string}|undefined;
-    if(!row)return null;
-    const receipt=(JSON.parse(row.body) as {receipt?:RequestContextV1}).receipt;
-    return receipt??null;
+    return latestStoredRequestContextReceipt(this.store,threadId);
   }
   private compactionBindingOf(receipt:RequestContextV1){
     return {generation:receipt.contextGeneration,modelId:receipt.modelBinding.modelId,accountId:receipt.modelBinding.accountId,workspaceId:receipt.owner.workspaceId,instructionDigest:receipt.instructionDigest,toolRegistryDigest:receipt.toolRegistryDigest,sourceCut:receipt.sourceCut.revisionDigest};
@@ -3401,9 +3399,9 @@ export class Service {
     this.store.internal("workspace.recovered", null, () => {
       // A former host can no longer publish, but its unconfirmed native cleanup
       // and cost are not converted into successful teardown or zero spend.
-      for(const row of this.store.db.prepare("SELECT id,thread_id,body FROM entities WHERE kind='projectMemoryAuxiliaryUsage' AND json_extract(body,'$.settled')=0 AND COALESCE(json_extract(body,'$.interrupted'),0)=0").all() as {id:string;thread_id:string|null;body:string}[]){
-        const value=JSON.parse(row.body),neverDispatched=value.status==='SCHEDULED'&&value.usage?.modelCalls===0;
-        this.store.put('projectMemoryAuxiliaryUsage',row.id,row.thread_id,{...value,status:neverDispatched?'INTERRUPTED_BEFORE_DISPATCH':'INTERRUPTED_UNCONFIRMED',interrupted:true,settled:neverDispatched,recoveredAt:now()});
+      for(const row of projectMemoryAuxiliaryRecoveryRows(this.store)){
+        const value=row.value,neverDispatched=value.status==='SCHEDULED'&&value.usage.modelCalls===0;
+        this.store.put('projectMemoryAuxiliaryUsage',row.id,row.threadId,{...value,status:neverDispatched?'INTERRUPTED_BEFORE_DISPATCH':'INTERRUPTED_UNCONFIRMED',interrupted:true,settled:neverDispatched,recoveredAt:now()});
       }
       const learning=this.store.get<Snapshot['learning']>('learningStatus','global'),last=learning?.lastReview;
       this.store.put('learningStatus','global',null,{...learning,supported:this.learningSupported,status:'idle',lastCuratedAt:learning?.lastCuratedAt??now(),lastReview:last?.status==='reviewing'?{...last,status:'cancelled',finishedAt:now(),error:'The interrupted review was not restarted.'}:last??null});
