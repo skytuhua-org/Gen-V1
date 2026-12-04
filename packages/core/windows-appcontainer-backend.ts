@@ -1,6 +1,6 @@
 import {spawn,type ChildProcess} from 'node:child_process';
 import type {Readable,Writable} from 'node:stream';
-import {copyFile,lstat,mkdir,readdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {copyFile,lstat,mkdir,readdir,rm,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {createHash,randomBytes} from 'node:crypto';
 import {release} from 'node:os';
@@ -10,6 +10,7 @@ import type {ExecutionBackend,PlatformProof} from './execution-policy.ts';
 import type {ObservedVerificationBackend} from './verification-executor-binding.ts';
 import type {LaunchedProcess} from './project-verification.ts';
 import {canonical,fileSha256,inside,stableJson} from './security.ts';
+import {readBoundFile} from './file-access.ts';
 
 /** Native Windows AppContainer execution backend candidate. The launcher
  * (`windows-appcontainer-launcher.cs`) creates a fresh zero-capability
@@ -132,7 +133,7 @@ function processAlive(pid:number):boolean{
 type LauncherStatus={state:'RUNNING'|'EXITED';pid:number;launcherPid?:number;exitCode?:number;timedOut?:boolean;jobProcessesActive?:number;appContainerSid:string};
 async function readStatus(path:string):Promise<LauncherStatus|null>{
   try{
-    const value=JSON.parse(await readFile(path,'utf8')) as LauncherStatus;
+    const value=JSON.parse((await readBoundFile(path,64*1024)).toString('utf8')) as LauncherStatus;
     if(!['RUNNING','EXITED'].includes(value.state)||!Number.isSafeInteger(value.pid)||value.pid<=0||!/^S-1-15-2(?:-\d+){7}$/.test(value.appContainerSid))return null;
     return value;
   }catch{return null;}
