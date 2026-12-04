@@ -1,28 +1,10 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
-import type { RuntimeAdapter } from '../packages/contracts/index.ts';
-import { buildServer } from '../apps/server/server.ts';
-
-const close: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const action of close.splice(0)) await action(); });
-async function fixture() {
-  const store = new Store(await mkdtemp(join(tmpdir(), 'operation-project-trust-')));
-  const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], invalidateModels: vi.fn(async () => {}), start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, dispose: async () => {}, history: async () => [] };
-  const service = new Service(store, runtime), app = await buildServer(service, { port: 4317, dev: false });
-  close.push(async () => { await app.close(); await service.dispose(); store.close(); });
-  const response = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4317' } }), bootstrap = response.json();
-  const headers = { host: '127.0.0.1:4317', cookie: String(response.headers['set-cookie']).split(';')[0], 'x-harness-csrf': bootstrap.csrfToken };
-  return { app, headers };
-}
+import { expect, it } from 'vitest';
+import { serverTestApp } from './fixtures/server-test-app.ts';
 
 const target = 'threadId=thread-1&operationId=op-1&operationRevision=1';
 
 it('validates the trust target query on read endpoints', async () => {
-  const { app, headers } = await fixture();
+  const { app, headers } = await serverTestApp('operation-project-trust-');
   for (const url of [
     '/api/operation-project-trust',
     '/api/operation-project-trust?threadId=thread-1&operationId=op-1&operationRevision=0',
@@ -37,7 +19,7 @@ it('validates the trust target query on read endpoints', async () => {
 });
 
 it('reports unknown prepared operations without caching', async () => {
-  const { app, headers } = await fixture();
+  const { app, headers } = await serverTestApp('operation-project-trust-');
   for (const path of ['/api/operation-project-trust', '/api/operation-project-trust/status']) {
     const response = await app.inject({ url: `${path}?${target}`, headers });
     expect(response.statusCode).toBe(404);
@@ -47,7 +29,7 @@ it('reports unknown prepared operations without caching', async () => {
 });
 
 it('validates decision and revocation bodies and requires CSRF', async () => {
-  const { app, headers } = await fixture();
+  const { app, headers } = await serverTestApp('operation-project-trust-');
   for (const [path, payload] of [
     ['/api/operation-project-trust/decisions', {}],
     ['/api/operation-project-trust/decisions', { threadId: 'thread-1', operationId: 'op-1', operationRevision: 1, reviewId: 'r1', expectedTrustRevision: 0, decision: 'bogus' }],
