@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {createHash} from 'node:crypto';
 import type {DesktopSurface, DesktopThreadExportResult} from '../packages/desktop-contract/index.ts';
-import {createNativeExportFixture, documentUrl, NativeContents, NativeDownload} from './fixtures/native-export-download.ts';
+import {createNativeExportFixture, documentUrl, nativeExportContractTests, NativeContents, NativeDownload} from './fixtures/native-export-download.ts';
 
 type Outcome = {result?: DesktopThreadExportResult; error?: Error};
 const payload = (overrides: Record<string, unknown> = {}) => ({threadId: 'thread-a', filename: 'export-demo-2026-11-21.md', content: '<!-- gen-v1-thread-export v1 -->\n# Export demo\n', ...overrides});
@@ -17,6 +17,8 @@ async function fixture(surface: DesktopSurface = {kind: 'main'}) {
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {vi.useRealTimers(); vi.unstubAllGlobals();});
+
+nativeExportContractTests(fixture);
 
 it('keeps an ordinary download denied without an explicit thread export request', async () => {
   const f = await fixture(), {event} = f.download(); expect(event.preventDefault).toHaveBeenCalledOnce();
@@ -56,15 +58,6 @@ it('admits the exact Markdown payload once and acknowledges only a completed nat
   expect(f.contents.listenerCount('destroyed')).toBe(0); expect(vi.getTimerCount()).toBe(0);
 });
 
-it.each<DesktopSurface>([{kind: 'thread', threadId: 'thread-a'}, {kind: 'plan', threadId: 'thread-a'}, {kind: 'workspace', threadId: 'thread-a', tab: 'context'}])('allows the owning detached %j surface', async surface => {
-  const f = await fixture(surface), pending = f.request(); await Promise.resolve(); const {item, event} = f.download();
-  expect(event.preventDefault).not.toHaveBeenCalled(); item.emit('done', {}, 'cancelled'); expect((await pending).result?.status).toBe('cancelled');
-});
-
-it.each<DesktopSurface>([{kind: 'plugin', pluginId: 'plugin-a', scopeId: 'scope-a', surfaceId: 'view-a'}, {kind: 'browser', browserId: 'browser-a'}, {kind: 'navigation'}, {kind: 'usage', threadId: 'thread-a'}, {kind: 'thread', threadId: 'foreign'}, {kind: 'plan', threadId: 'foreign'}, {kind: 'workspace', threadId: 'foreign', tab: 'context'}, {kind: 'workspace', tab: 'context'}])('refuses a surface without this export authority: %j', async surface => {
-  const f = await fixture(surface); expect((await f.request()).error).toBeInstanceOf(Error); expect(f.contents.requests).toHaveLength(0);
-});
-
 it.each(['origin', 'url', 'filename', 'chain', 'frame', 'contents'] as const)('does not consume the permit for a foreign %s', async field => {
   const f = await fixture(), pending = f.request(); await Promise.resolve();
   const changes: Partial<NativeDownload> = field === 'origin' ? {origin: ''} : field === 'url' ? {url: 'https://example.com/file.md'} : field === 'filename' ? {filename: 'other.md'} : field === 'chain' ? {chain: ['https://example.com/redirect']} : {};
@@ -72,19 +65,6 @@ it.each(['origin', 'url', 'filename', 'chain', 'frame', 'contents'] as const)('d
   expect(denied.event.preventDefault).toHaveBeenCalledOnce();
   const admitted = f.download(); expect(admitted.event.preventDefault).not.toHaveBeenCalled(); admitted.item.emit('done', {}, 'cancelled');
   expect((await pending).result?.status).toBe('cancelled');
-});
-
-it('refuses a changed live owner before a pending native download is admitted', async () => {
-  const f = await fixture(), pending = f.request(); await Promise.resolve(); f.revoke();
-  expect(f.download().event.preventDefault).toHaveBeenCalledOnce(); expect((await pending).error).toBeInstanceOf(Error);
-});
-
-it.each(['navigation', 'destroyed', 'replacement frame'] as const)('revokes a pending export on %s', async cause => {
-  const f = await fixture(), pending = f.request(); await Promise.resolve();
-  if (cause === 'navigation') f.contents.emit('did-start-navigation', {}, 'https://example.com', false, true);
-  else if (cause === 'destroyed') {f.contents.destroyed = true; f.contents.emit('destroyed');}
-  else {f.contents.mainFrame = {url: documentUrl}; f.download();}
-  expect((await pending).error).toBeInstanceOf(Error); expect(f.download().event.preventDefault).toHaveBeenCalledOnce(); expect(vi.getTimerCount()).toBe(0);
 });
 
 it.each(['origin', 'url', 'filename', 'chain', 'frame'] as const)('retains only a fixed %s refusal reason until admission expiry', async field => {
@@ -97,27 +77,6 @@ it.each(['origin', 'url', 'filename', 'chain', 'frame'] as const)('retains only 
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it('expires an unused grant and never authorizes a late matching download', async () => {
-  const f = await fixture(), pending = f.request(); await Promise.resolve(); await vi.advanceTimersByTimeAsync(10_000);
-  expect((await pending).error).toBeInstanceOf(Error); expect(f.download().event.preventDefault).toHaveBeenCalledOnce(); expect(vi.getTimerCount()).toBe(0);
-});
-
-it('cancels a hung admitted save within its separate completion bound', async () => {
-  const f = await fixture(), pending = f.request(); await Promise.resolve(); const {item} = f.download();
-  await vi.advanceTimersByTimeAsync(300_000); expect((await pending).error).toBeInstanceOf(Error); expect(item.cancelled).toBe(true); expect(vi.getTimerCount()).toBe(0);
-});
-
-it('reports native cancellation without claiming the file was saved', async () => {
-  const f = await fixture(), pending = f.request(); await Promise.resolve(); f.download().item.emit('done', {}, 'cancelled');
-  expect((await pending).result).toMatchObject({admitted: true, status: 'cancelled'});
-});
-
-it.each(['interrupted', 'short bytes'] as const)('refuses to acknowledge a completed export after %s', async failure => {
-  const f = await fixture(), pending = f.request(); await Promise.resolve(); const {item} = f.download();
-  if (failure === 'short bytes') item.received--;
-  item.emit('done', {}, failure === 'interrupted' ? 'interrupted' : 'completed'); expect((await pending).error).toBeInstanceOf(Error);
-});
-
 it('cleans the admitted export when the native received-byte getter throws', async () => {
   const f = await fixture(), pending = f.request(); await Promise.resolve(); const {item} = f.download();
   item.getReceivedBytes = () => {throw Error('private-native-getter-detail');};
@@ -125,24 +84,6 @@ it('cleans the admitted export when the native received-byte getter throws', asy
   expect((await pending).error?.message).toBe('Thread export: native save completion could not be verified.');
   expect(item.cancelled).toBe(true); expect(vi.getTimerCount()).toBe(0); expect(item.listenerCount('done')).toBe(0);
   expect(f.download().event.preventDefault).toHaveBeenCalledOnce();
-});
-
-it('revokes the grant when fixed-script execution fails', async () => {
-  const f = await fixture(); f.contents.scriptFailure = Error('Frame execution refused');
-  expect((await f.request()).error?.message).toContain('Frame execution refused'); expect(f.download().event.preventDefault).toHaveBeenCalledOnce(); expect(vi.getTimerCount()).toBe(0);
-});
-
-it('cleans native authority immediately when script dispatch throws synchronously', async () => {
-  const f = await fixture();
-  f.contents.executeJavaScriptInIsolatedWorld = () => {throw Error('Native dispatch threw');};
-  expect((await f.request()).error?.message).toContain('Native dispatch threw');
-  expect(vi.getTimerCount()).toBe(0); expect(f.contents.listenerCount('destroyed')).toBe(0); expect(f.contents.listenerCount('did-start-navigation')).toBe(0);
-  expect(f.download().event.preventDefault).toHaveBeenCalledOnce();
-});
-
-it('does not replace a live export with a second same-window request', async () => {
-  const f = await fixture(), first = f.request(); await Promise.resolve(); expect((await f.request()).error).toBeInstanceOf(Error);
-  expect(f.contents.requests).toHaveLength(1); f.download().item.emit('done', {}, 'cancelled'); expect((await first).result?.status).toBe('cancelled');
 });
 
 it('bounds active exports across windows and releases capacity after terminal cancellation', async () => {
@@ -159,12 +100,6 @@ it('bounds active exports across windows and releases capacity after terminal ca
   const next = entries[4].request(); await Promise.resolve(); expect(entries[4].contents.requests).toHaveLength(1);
   for (const entry of entries.slice(1)) entry.contents.emit('destroyed');
   await Promise.all([...pending, next]); expect(vi.getTimerCount()).toBe(0);
-});
-
-it('cancels an admitted native download when its owning document is destroyed', async () => {
-  const f = await fixture(), pending = f.request(); await Promise.resolve(); const {item} = f.download();
-  f.contents.emit('destroyed'); expect((await pending).error).toBeInstanceOf(Error); expect(item.cancelled).toBe(true);
-  item.emit('done', {}, 'completed'); expect(vi.getTimerCount()).toBe(0);
 });
 
 it.each<Record<string, unknown>>([
