@@ -267,6 +267,14 @@ describe('private result durable state validation', () => {
     await expect(f.results.save({ owner: REPLAY_OWNER, programId: 'program', status: 'SUCCEEDED', value: 8, grants: [] })).rejects.toMatchObject({ code: 'RESULT_INTEGRITY' });
   });
 
+  it('fails closed on explicit null invocation metadata during byte accounting', async () => {
+    const f = privateFixture();
+    const ref = await f.results.save({ owner: REPLAY_OWNER, programId: 'program', invocationId: 'call', status: 'SUCCEEDED', value: 7, grants: [] });
+    const row = f.store.get<Record<string, unknown>>('privateToolResult', ref)!;
+    f.store.internal('fixture.null-invocation', REPLAY_OWNER.threadId, () => f.store.put('privateToolResult', ref, REPLAY_OWNER.threadId, { ...row, invocationId: null }));
+    await expect(f.results.save({ owner: REPLAY_OWNER, programId: 'program', status: 'SUCCEEDED', value: 8, grants: [] })).rejects.toMatchObject({ code: 'RESULT_INTEGRITY' });
+  });
+
   it('fails closed on malformed access grants and resource custody rows', async () => {
     const f = privateFixture();
     const ref = await f.results.save({ owner: REPLAY_OWNER, programId: 'program', status: 'SUCCEEDED', value: 7, grants: [] });

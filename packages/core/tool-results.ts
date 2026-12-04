@@ -22,6 +22,8 @@ const recordSchema = z.strictObject({
   grants: grantsSchema, createdAt: z.number().int().nonnegative(), base64: z.string(),
 });
 type PrivateRecord = z.infer<typeof recordSchema>;
+const recordMetadataSchema = recordSchema.omit({ base64: true });
+type PrivateRecordMetadata = z.infer<typeof recordMetadataSchema>;
 interface AccessRecord { version: 1; owner: ToolOwner; resultRef: string; programId: string }
 const accessRecordSchema = z.strictObject({ version: z.literal(1), owner: toolOwnerSchema, resultRef: privateToolResultRefSchema, programId: id });
 const resourceGrantSchema = z.strictObject({
@@ -100,13 +102,25 @@ export class PrivateToolResults {
     const value = this.storedValue(KIND, resultRef, integrity);
     return value === null ? null : this.checkedResultRecord(value, resultRef);
   }
-  private resultRows(threadId: string): PrivateRecord[] {
-    return (this.store.db.prepare("SELECT id, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid").all(KIND, threadId) as { id: string; body: string }[])
-      .map(row => {
-        const record = this.checkedResultRecord(this.parseStoredJson(row.body), row.id);
-        if (record.owner.threadId !== threadId) throw integrity();
-        return record;
+  private resultRows(threadId: string): PrivateRecordMetadata[] {
+    // Byte accounting must validate the retained metadata without copying every
+    // immutable payload out of SQLite inside the settlement write transaction.
+    const paths = ['$.version', '$.resultRef', '$.revision', '$.owner', '$.ownerDigest', '$.programId', '$.invocationId', '$.sha256', '$.bytes', '$.status', '$.contentType', '$.grants', '$.createdAt'];
+    let rows: { id: string; metadataJson: string | null; base64Type: string | null; invocationType: string | null }[];
+    try {
+      rows = this.store.db.prepare(`SELECT id, json_extract(body,${paths.map(() => '?').join(',')}) AS metadataJson, json_type(body,'$.base64') AS base64Type, json_type(body,'$.invocationId') AS invocationType FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid`).all(...paths, KIND, threadId) as typeof rows;
+    } catch { throw integrity(); }
+    return rows.map(row => {
+      if (row.metadataJson === null || row.base64Type !== 'text') throw integrity();
+      const values = this.parseStoredJson(row.metadataJson);
+      if (!Array.isArray(values) || values.length !== paths.length) throw integrity();
+      const parsed = recordMetadataSchema.safeParse({
+        version: values[0], resultRef: values[1], revision: values[2], owner: values[3], ownerDigest: values[4], programId: values[5],
+        ...(row.invocationType === null ? {} : { invocationId: values[6] }), sha256: values[7], bytes: values[8], status: values[9], contentType: values[10], grants: values[11], createdAt: values[12],
       });
+      if (!parsed.success || parsed.data.resultRef !== row.id || parsed.data.ownerDigest !== digest(parsed.data.owner) || parsed.data.owner.threadId !== threadId) throw integrity();
+      return parsed.data;
+    });
   }
   private accessRecord(key: string): AccessRecord | null {
     const value = this.storedValue(ACCESS_KIND, key, denied);
