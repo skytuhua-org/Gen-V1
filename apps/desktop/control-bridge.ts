@@ -1,9 +1,9 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {lstatSync,readFileSync} from 'node:fs';
-import {readFile} from 'node:fs/promises';
+import {closeSync,lstatSync,openSync,readSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {basename,isAbsolute} from 'node:path';
 import {CONTROL_GRANT_TTL_MS} from '../../packages/contracts/interactive-control.ts';
+import {fileSha256} from '../../packages/core/security.ts';
 
 /** M16 C3/C4 first-party Windows control bridge — the desktop-main half of the
  * single approved driver. The backend attaches a sidecar proxy; every driver
@@ -408,9 +408,9 @@ export function createControlBridge(deps: ControlBridgeDeps): ControlBridge {
       return true;
     },
     async register() {
-      const artifactSha256 = createHash('sha256').update(await readFile(deps.artifactPath)).digest('hex');
+      const artifactSha256 = await fileSha256(deps.artifactPath);
       const adapterModuleSha256 = deps.adapterModulePath
-        ? deps.adapterModuleSha256 ?? createHash('sha256').update(await readFile(deps.adapterModulePath)).digest('hex')
+        ? deps.adapterModuleSha256 ?? await fileSha256(deps.adapterModulePath)
         : null;
       const manifest = {
         driverId: 'gen-v1-windows-control-bridge',
@@ -462,11 +462,23 @@ export function handleRegisterReply(value: Record<string, unknown>): boolean {
   return true;
 }
 
+function fileSha256Sync(path: string): string {
+  const fd = openSync(path, 'r'), digest = createHash('sha256'), buffer = Buffer.allocUnsafe(1024 * 1024);
+  try {
+    for (;;) {
+      const bytesRead = readSync(fd, buffer, 0, buffer.length, null);
+      if (!bytesRead) break;
+      digest.update(buffer.subarray(0, bytesRead));
+    }
+    return digest.digest('hex');
+  } finally { closeSync(fd); }
+}
+
 /** Loads only the native addon at the package path, after checking its build digest. */
 export function loadWindowsWindowBridge(artifactPath: string, expectedSha256: string): WindowsWindowBridge | null {
   try {
     if (!isAbsolute(artifactPath) || basename(artifactPath) !== 'windows-control-bridge.node' || !lstatSync(artifactPath).isFile()) return null;
-    if (createHash('sha256').update(readFileSync(artifactPath)).digest('hex') !== expectedSha256) return null;
+    if (fileSha256Sync(artifactPath) !== expectedSha256) return null;
     const require = createRequire(import.meta.url);
     const addon = require(artifactPath) as Partial<WindowsWindowBridge>;
     if (typeof addon.pickWindow !== 'function' || typeof addon.listWindows !== 'function' || typeof addon.windowIdentity !== 'function' || typeof addon.captureWindow !== 'function' || typeof addon.dropBinding !== 'function') return null;
