@@ -155,6 +155,25 @@ async function writeOAuthCredential(dataDir: string, credential: string): Promis
   return authPath;
 }
 
+async function persistRotatedOAuthCredential(authPath: string, sourcePath: string): Promise<void> {
+  const updated = await readFile(authPath, 'utf8').catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  });
+  if (updated === undefined) return;
+  const original = await readFile(sourcePath, 'utf8');
+  if (updated === original) return;
+  readOAuthCredential(updated);
+  const temporary = sourcePath + '.rotated-' + randomUUID() + '.tmp';
+  await writeFile(temporary, updated, { mode: 0o600 });
+  try {
+    await rename(temporary, sourcePath);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
+}
+
 type SideProcessConfig = {
   arm: Arm;
   dataDir: string;
@@ -189,6 +208,7 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
     if (!model?.thinkingLevels?.includes('low')) throw new Error(`Authorized model is unavailable without low effort: ${models.error ?? config.modelId}`);
     const close = async () => {
       await host!.close();
+      await persistRotatedOAuthCredential(authPath, config.authFile);
       await rm(authPath, { force: true });
     };
     return { arm: config.arm, dataDir: config.dataDir, authPath, origin: host.origin, close, client, rows: [], threads: new Map(), hostStartRequestedAt, hostReadyAt: new Date().toISOString() };

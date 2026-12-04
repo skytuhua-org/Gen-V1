@@ -363,6 +363,9 @@ class Worker:
         config["plugins"] = {"enabled": False}
         from agent.safe_worker_policy import _bind_worker_config
         _bind_worker_config(config)
+        if (config.get("agent") or {}).get("runtime_environment") is False:
+            import agent.prompt_builder as prompt_builder
+            prompt_builder.build_environment_hints = lambda: ""
         from agent.acp_client import ACPClient
         from agent.acp_openai_bridge import extract_tool_calls_from_text
         from agent.think_scrubber import StreamingThinkScrubber
