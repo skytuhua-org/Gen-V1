@@ -351,13 +351,20 @@ export class ProjectMemory {
     for (const index of this.derived(identity, accountId)) if (index.refs?.some(ref => ref.itemId === itemId)) this.store.put('projectMemoryDerived', index.id, null, { ...index, valid: false });
   }
   private derived(identity: string, accountId: string | null): Derived[] {
-    const rows = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='projectMemoryDerived' AND json_extract(body,'$.projectIdentity')=? AND json_extract(body,'$.accountId') IS ? LIMIT 501").all(identity, accountId) as { id: string; threadId: string | null; body: string }[];
-    if (rows.length > 500) fail('The project derived-artifact limit was exceeded.');
-    return rows.map(row => {
-      const index = parseStoredMemoryJson(derivedSchema, row.body) as Derived;
-      if (index.id !== row.id || row.threadId !== null || index.projectIdentity !== identity || index.accountId !== accountId) invalidStoredMemory();
-      return index;
-    });
+    const rows = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='projectMemoryDerived' ORDER BY rowid").all() as { id: string; threadId: string | null; body: string }[];
+    const selected: Derived[] = [];
+    for (const row of rows) {
+      let value: unknown;
+      try { value = JSON.parse(row.body); } catch { invalidStoredMemory(); }
+      if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+      const candidate = value as { projectIdentity?: unknown; accountId?: unknown };
+      if ((candidate.projectIdentity !== undefined && candidate.projectIdentity !== identity) || (candidate.accountId !== undefined && candidate.accountId !== accountId)) continue;
+      const index = checkedStoredMemory(derivedSchema, value) as Derived;
+      if (index.id !== row.id || row.threadId !== null) invalidStoredMemory();
+      selected.push(index);
+    }
+    if (selected.length > 500) fail('The project derived-artifact limit was exceeded.');
+    return selected;
   }
   private itemSourceRefs(access: MemoryAccess, itemId: string): MemorySourceRefV1[] {
     const rows = this.store.db.prepare("SELECT DISTINCT json(source.value) AS body FROM entities AS entity, json_each(entity.body,'$.item.sourceRefs') AS source WHERE entity.kind='projectMemoryRevision' AND json_extract(entity.body,'$.item.projectIdentity')=? AND json_extract(entity.body,'$.accountId') IS ? AND json_extract(entity.body,'$.item.id')=? LIMIT 257").all(access.projectIdentity, access.accountId, itemId) as { body: string }[];

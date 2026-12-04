@@ -33,6 +33,12 @@ it('rejects malformed derived indexes before forget provenance decisions', async
   expect(() => f.memory.forgetPreview(f.access, item.id, item.revision)).toThrow(expect.objectContaining({ code: 'INVALID_MEMORY' }));
 });
 
+it('isolates visibly unrelated malformed derived indexes from forget provenance decisions', async () => {
+  const f = await fixture(), item = f.accept('Memory isolated from unrelated corruption');
+  f.store.internal('derive-unrelated-corrupt', 'other-thread', () => f.store.put('projectMemoryDerived', 'unrelated-corrupt-index', 'other-thread', { id: 'unrelated-corrupt-index', projectIdentity: 'other-project', accountId: 'other-account', refs: [{ itemId: item.id, revision: 'invalid' }], valid: true }));
+  expect(f.memory.forgetPreview(f.access, item.id, item.revision).affectedDerivedArtifacts).toEqual([]);
+});
+
 it('rejects derived-index custody mismatches before forget provenance decisions', async () => {
   const f = await fixture(), item = f.accept('Memory with miscustodied derived provenance');
   f.store.internal('derive-miscustodied', 'thread', () => f.store.put('projectMemoryDerived', 'miscustodied-index', 'thread', { id: 'miscustodied-index', projectIdentity: f.access.projectIdentity, accountId: f.access.accountId, refs: [{ itemId: item.id, revision: item.revision }], valid: true }));
