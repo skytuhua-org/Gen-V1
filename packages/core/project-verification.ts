@@ -5,7 +5,7 @@ import { lstat, open, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { HarnessError } from '../contracts/index.ts';
 import type { ProjectSummary } from '../contracts/workspace.ts';
-import { approvalSchema, type ApprovalV1, type ToolOwner } from '../contracts/tool-effects.ts';
+import type { ToolOwner } from '../contracts/tool-effects.ts';
 import {
   checkObservationV1Schema, verificationRecipeV1Schema, type CheckObservationV1, type RecipePhase,
   type VerificationRecipeV1, type BrowserChecklistV1, type VerificationDeclarationV1,
@@ -16,7 +16,7 @@ import { digest, type Store } from '../storage/store.ts';
 import { VerificationArtifactStore } from './verification-artifacts.ts';
 import { runBrowserChecklist, type BrowserDriver } from './browser-verification.ts';
 import { observationMatchesThreadOwner } from './verification-gate.ts';
-import {storedVerificationRecipe, storedVerificationRecipes, storedVerificationThread} from './verification-state.ts';
+import {storedVerificationApproval, storedVerificationRecipe, storedVerificationRecipes, storedVerificationThread} from './verification-state.ts';
 
 /** M06 project verification: approved recipes run through a fixed phase order
  * against an explicit, previously approved workspace identity. Every check
@@ -77,13 +77,6 @@ function storedVerificationWorkspace(store: Store, workspaceId: string): {id: st
   const workspace = checkedVerificationState(verificationWorkspaceSchema, row.value) as {id: string; threadId: string; projectId: string; path: string; identity: {dev: string; ino: string}};
   if (workspace.id !== workspaceId || row.threadId !== workspace.threadId) invalidVerificationState();
   return workspace;
-}
-function storedRecipeApproval(store: Store, approvalId: string): ApprovalV1 | null {
-  const row = verificationStateRow(store, 'approval', approvalId);
-  if (!row) return null;
-  const approval = checkedVerificationState(approvalSchema, row.value);
-  if (approval.approvalId !== approvalId || row.threadId !== approval.owner.threadId) invalidVerificationState();
-  return approval;
 }
 function storedCheckObservations(store: Store, threadId?: string): CheckObservationV1[] {
   return verificationStateRows(store, 'checkObservation', threadId).map(row => {
@@ -336,7 +329,7 @@ export function recipeApprovalCommitment(recipe: VerificationRecipeV1): string {
 }
 
 function consumeRecipeApproval(store: Store, approvalId: string, recipe: VerificationRecipeV1, owner: ToolOwner): void {
-  const approval = storedRecipeApproval(store, approvalId);
+  const approval = storedVerificationApproval(store, approvalId);
   if (!approval) throw new HarnessError('APPROVAL_REQUIRED', 'Recipe approval is unavailable or malformed');
   if (digest(approval.owner) !== digest(owner)) throw new HarnessError('APPROVAL_REQUIRED', 'Recipe approval belongs to another owner binding');
   if (approval.remainingUses < 1 || approval.expiresAt <= now()) throw new HarnessError('APPROVAL_REQUIRED', 'Recipe approval expired or was already consumed');
