@@ -87,6 +87,19 @@ function storedDeviceGrant(store: Store, grantId: string): DeviceGrantV1 | null 
   if (grant.grantId !== grantId || row.threadId !== null) invalidReadSyncState();
   return grant;
 }
+/** A visibly foreign/unapproved projection has no positive authority for this
+ * grant, so malformed details there must not reject synchronization. Rows that
+ * may belong to an approved scope still enter strict validation. */
+function unapprovedSyncThreadScope(store: Store, threadId: string, approvedProjects: readonly string[]): boolean {
+  const row = store.db.prepare('SELECT body FROM entities WHERE kind=? AND id=?').get('thread', threadId) as {body: string} | undefined;
+  if (!row) return false;
+  let value: unknown;
+  try { value = JSON.parse(row.body); } catch { return false; }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const projectId = (value as {projectId?: unknown}).projectId;
+  if (projectId === null || projectId === undefined) return !approvedProjects.includes(PERSONAL_PROJECT_SCOPE);
+  return typeof projectId === 'string' && !approvedProjects.includes(projectId);
+}
 function storedSyncThread(store: Store, threadId: string): z.infer<typeof syncThreadProjectionSchema> | null {
   const row = readSyncValue(store, 'thread', threadId);
   if (row === null) return null;
@@ -239,6 +252,7 @@ export class ReadSyncHost {
    * unattributable events are filtered — a normal gap, never filled. */
   private authorizedDelta(seq: number, eventType: string, threadId: string | null, grant: DeviceGrantV1): SyncDeltaV1 | null {
     if (!threadId) return null;
+    if (unapprovedSyncThreadScope(this.store, threadId, grant.approvedProjects)) return null;
     const target = this.threadScope(threadId);
     if (!target || !grant.approvedProjects.includes(target.scope)) return null;
     if (grant.scopes.includes('VIEW_EVIDENCE') && EVIDENCE_EVENT.test(eventType))

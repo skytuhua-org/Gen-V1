@@ -317,4 +317,22 @@ describe('durable session history state validation', () => {
     g.store.internal('fixture.bad-branch', quoted.thread.id, () => g.store.put('sessionBranch', quoted.branch.branchId, quoted.thread.id, { ...branch, childThreadId: 'different-child' }));
     expect(throwsHarness(() => g.reads.overview(quoted.thread.id)).code).toBe('HISTORY_STORE_INVALID');
   });
+
+  it('isolates malformed unrelated branches while validating requested parent lineage', async () => {
+    __setCapabilityFlagForTests('sessions.branchV1', true);
+    const f = await fixture();
+    f.message('q1', 'quote', f.thread.id, 'user');
+    const quoted = (await f.send('session.branch', { intent: 'START_NEW_WITH_QUOTE', quoteMessageIds: ['q1'] }, f.thread.id)).result as { branch: SessionBranchV1; thread: Thread };
+    const branch = f.store.get<Record<string, unknown>>('sessionBranch', quoted.branch.branchId)!;
+    f.store.internal('fixture.unrelated-bad-branch', 'foreign-child', () => f.store.put('sessionBranch', 'foreign-branch', 'foreign-child', {
+      ...branch, branchId: 'foreign-branch', parentThreadId: 'other-parent', childThreadId: 'foreign-child', createdAt: 7,
+    }));
+    const overview = f.reads.overview(f.thread.id) as { children: { branchId: string }[] };
+    expect(overview.children.map(item => item.branchId)).toEqual([quoted.branch.branchId]);
+
+    f.store.internal('fixture.relevant-bad-branch', 'relevant-child', () => f.store.put('sessionBranch', 'relevant-branch', 'relevant-child', {
+      ...branch, branchId: 'relevant-branch', parentThreadId: f.thread.id, childThreadId: 'relevant-child', createdAt: 7,
+    }));
+    expect(throwsHarness(() => f.reads.overview(f.thread.id)).code).toBe('HISTORY_STORE_INVALID');
+  });
 });
