@@ -17,26 +17,45 @@ const accountUseSchema=z.strictObject({id:uuid,...leaseBase,providerId:providerS
 function invalidAccountState():never{throw new HarnessError('ACCOUNT_STORE_INVALID','Durable account state is invalid.');}
 function checkedAccountState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidAccountState();return parsed.data;}
 function parseAccountJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidAccountState();}}
-function entityRows(store:Store,kind:string):{id:string;value:unknown}[]{
- return (store.db.prepare('SELECT id, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id:string;body:string}[]).map(row=>({id:row.id,value:parseAccountJson(row.body)}));
+function entityRows(store:Store,kind:string):{id:string;threadId:string|null;body:string}[]{
+ return store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id:string;threadId:string|null;body:string}[];
+}
+function entityRow(store:Store,kind:string,id:string):{id:string;value:unknown}|null{
+ const found=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind,id) as {threadId:string|null;body:string}|undefined;
+ if(!found)return null;
+ if(found.threadId!==null)invalidAccountState();
+ return{id,value:parseAccountJson(found.body)};
+}
+function checkedAccountRows<T extends {id:string}>(store:Store,kind:string,schema:z.ZodType<T>,tolerant=false):T[]{
+ return entityRows(store,kind).flatMap(({id,threadId,body})=>{
+  try{
+   if(threadId!==null)invalidAccountState();
+   const row=checkedAccountState(schema,parseAccountJson(body));
+   if(row.id!==id)invalidAccountState();
+   return[row];
+  }catch(error){
+   if(tolerant&&error instanceof HarnessError&&error.code==='ACCOUNT_STORE_INVALID')return[];
+   throw error;
+  }
+ });
 }
 function accountRows(store:Store):ConnectionAccount[]{
- return entityRows(store,'account').map(({id,value})=>{const row=checkedAccountState(accountSchema,value);if(row.id!==id)invalidAccountState();return row;});
+ return checkedAccountRows(store,'account',accountSchema);
 }
-function loginLeaseRows(store:Store):LoginLease[]{
- return entityRows(store,'accountLogin').map(({id,value})=>{const row=checkedAccountState(loginLeaseSchema,value);if(row.id!==id)invalidAccountState();return row;});
+function loginLeaseRows(store:Store,tolerant=false):LoginLease[]{
+ return checkedAccountRows(store,'accountLogin',loginLeaseSchema,tolerant);
 }
-function accountUseRows(store:Store):AccountUse[]{
- return entityRows(store,'accountUse').map(({id,value})=>{const row=checkedAccountState(accountUseSchema,value);if(row.id!==id)invalidAccountState();return row;});
+function accountUseRows(store:Store,tolerant=false):AccountUse[]{
+ return checkedAccountRows(store,'accountUse',accountUseSchema,tolerant);
 }
 function accountRow(store:Store,id:string):ConnectionAccount|null{
- const value=store.get('account',id);if(value===null)return null;const row=checkedAccountState(accountSchema,value);if(row.id!==id)invalidAccountState();return row;
+ const found=entityRow(store,'account',id);if(!found)return null;const row=checkedAccountState(accountSchema,found.value);if(row.id!==id)invalidAccountState();return row;
 }
 function loginLeaseRow(store:Store,id:string):LoginLease|null{
- const value=store.get('accountLogin',id);if(value===null)return null;const row=checkedAccountState(loginLeaseSchema,value);if(row.id!==id)invalidAccountState();return row;
+ const found=entityRow(store,'accountLogin',id);if(!found)return null;const row=checkedAccountState(loginLeaseSchema,found.value);if(row.id!==id)invalidAccountState();return row;
 }
 function accountUseRow(store:Store,id:string):AccountUse|null{
- const value=store.get('accountUse',id);if(value===null)return null;const row=checkedAccountState(accountUseSchema,value);if(row.id!==id)invalidAccountState();return row;
+ const found=entityRow(store,'accountUse',id);if(!found)return null;const row=checkedAccountState(accountUseSchema,found.value);if(row.id!==id)invalidAccountState();return row;
 }
 const ownerAlive=(pid:number)=>{try{process.kill(pid,0);return true;}catch{return false;}};
 /** A lease still reads as held while its owner lives or its expiry window is
@@ -46,16 +65,18 @@ export const liveAccountLease=(record:{expiresAt:number;ownerPid:number}|null|un
 /** Boot-time sweep: leases whose owner process is gone can never be released by
     their owner. shutdownUnconfirmed rows stay blocked until explicitly resolved. */
 export function sweepStaleAccountLeases(store:Store):void {
- const now=Date.now();
- for(const login of loginLeaseRows(store))if(!login.shutdownUnconfirmed&&!ownerAlive(login.ownerPid)&&login.expiresAt<=now)store.remove('accountLogin',login.id);
- for(const use of accountUseRows(store))if(!use.shutdownUnconfirmed&&!ownerAlive(use.ownerPid))store.remove('accountUse',use.id);
+ const now=Date.now(),logins=loginLeaseRows(store,true).filter(login=>!login.shutdownUnconfirmed&&!ownerAlive(login.ownerPid)&&login.expiresAt<=now),uses=accountUseRows(store,true).filter(use=>!use.shutdownUnconfirmed&&!ownerAlive(use.ownerPid));
+ if(logins.length||uses.length)store.internal('account.leases.swept',null,()=>{
+  for(const login of logins)store.remove('accountLogin',login.id);
+  for(const use of uses)store.remove('accountUse',use.id);
+ });
 }
 export const modelProvider=(modelId:string)=>modelId.split('/')[0];
 export function accountResolver(store:Store):RuntimeAccountResolver {
  return {
   get:id=>isAccountId(id)?accountRow(store,id):null,
   // A dead/expired console is not proof that all of its native children stopped.
-  isSigningIn:(providerId,accountId)=>!!loginLeaseRow(store,leaseId(providerId,accountId)),
+  isSigningIn:(providerId,accountId)=>loginLeaseRows(store).some(lease=>lease.id===leaseId(providerId,accountId)),
   claimUse:(providerId,accountId)=>store.internal('account.use.started',null,()=>{
    assertAccountAvailable(store,providerId,accountId);
    const use:AccountUse={id:randomUUID(),nonce:randomUUID(),providerId,accountId,ownerPid:process.pid};store.put('accountUse',use.id,null,use);return {id:use.id,nonce:use.nonce};
