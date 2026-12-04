@@ -304,7 +304,7 @@
 .project-overview-popover { width:min(320px,calc(100vw - 24px)); height:auto !important; max-height:var(--popover-max-height,min(420px,74dvh)); overflow:auto; border:1px solid var(--border); border-radius:12px; background:var(--surface); box-shadow:var(--elevation); }
 .project-overview-popover .project-context-machine strong { white-space:normal; overflow-wrap:anywhere; }
 .workspace-tools[hidden] { display:none!important; }
-.zoom-indicator { position:fixed; top:12px; left:50%; transform:translateX(-50%); z-index:56; display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 4px 0 12px; border:1px solid var(--border); background:var(--surface); color:var(--text); box-shadow:var(--elevation); border-radius:999px; font-size:12px; font-variant-numeric:tabular-nums; animation:zoom-indicator-in var(--ui-motion-toast-enter) var(--ui-ease-enter) both; }
+.zoom-indicator { -webkit-app-region:no-drag; position:fixed; top:12px; left:50%; transform:translateX(-50%); z-index:56; display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 4px 0 12px; border:1px solid var(--border); background:var(--surface); color:var(--text); box-shadow:var(--elevation); border-radius:999px; font-size:12px; font-variant-numeric:tabular-nums; animation:zoom-indicator-in var(--ui-motion-toast-enter) var(--ui-ease-enter) both; }
 .zoom-indicator[data-leaving] { animation:zoom-indicator-out var(--ui-motion-toast-exit) var(--ui-ease-move) both; }
 .zoom-indicator-label { color:var(--muted); }
 .zoom-indicator-value { font-weight:600; min-width:4ch; text-align:right; animation:zoom-indicator-value var(--ui-motion-hover) var(--ui-ease-move); }
