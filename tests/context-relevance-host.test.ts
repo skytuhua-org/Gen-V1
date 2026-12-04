@@ -73,6 +73,15 @@ it.each(['pending-approval', 'prepared', 'running', 'unknown'])('protects all ol
   expect(f.request()?.relevance?.candidateIds).toHaveLength(1);
 });
 
+it('conservatively protects old reads when durable work-status JSON is malformed', async () => {
+  const f = fixture();
+  __setCapabilityFlagForTests('context.compilerV1', true);
+  f.emit(1); await f.read();
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('operation', 'corrupt-operation', f.ctx.threadId, '{malformed');
+  f.emit(4);
+  expect(f.request()?.relevance).toMatchObject({ candidateIds: [], protectedResults: 1, estimatedSavingsBytes: 0 });
+});
+
 it('excludes writes and failed tool dispatches from the old-result report', async () => {
   const f = fixture();
   __setCapabilityFlagForTests('context.compilerV1', true);

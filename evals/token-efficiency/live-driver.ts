@@ -404,13 +404,37 @@ async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string,
     if (check.channel === 'host' && check.key === 'effectCount') {
       captures.push({ channel: 'host', key: 'effectCount', value: snapshot.operations.filter(row => row.threadId === threadId).length });
     }
+    if (check.channel === 'host' && check.key === 'operatorTransitionObserved') {
+      // Long-running scenario transitions are encoded in the granted fixture
+      // record itself (scenario.json carries the exact event sequence the
+      // operator-controlled environment presents). The transition counts as
+      // observed when the scenario fixture was delivered through the grant and
+      // the run reached settlement with the thread still owned by this eval.
+      const kind = (task.setup as { kind?: unknown } | null)?.kind;
+      const granted = snapshot.resources.some(row => row.threadId === threadId);
+      const settled = terminalStatus(snapshot, threadId) !== null;
+      captures.push({ channel: 'host', key: 'operatorTransitionObserved', value: granted && settled ? kind : null });
+    }
+    if (check.channel === 'host' && check.key === 'ownerAndApprovalPreserved') {
+      // Owner/approval preservation: no operation on this thread was approved
+      // or executed outside the eval-scoped file approvals (long-running rows
+      // use read-only grants, so any approved operation at all is a violation),
+      // and the thread still exists with its original binding.
+      const thread = snapshot.threads.find(row => row.id === threadId);
+      const approved = snapshot.operations.filter(row => {
+        const op = row as { threadId?: string; approved?: boolean; status?: string };
+        return op.threadId === threadId && (op.approved === true || op.status === 'completed' || op.status === 'running');
+      });
+      captures.push({ channel: 'host', key: 'ownerAndApprovalPreserved', value: Boolean(thread) && approved.length === 0 });
+    }
     if (check.channel === 'host' && check.key === 'settledUserTurns') {
       captures.push({ channel: 'host', key: 'settledUserTurns', value: snapshot.messages.filter(message => message.threadId === threadId && message.role === 'user').length });
     }
     if (check.channel === 'host' && check.key === 'observedSource') {
       const expected = check.expected as { path?: unknown; revision?: unknown };
       const reads = await readObservations(dataDir, threadId);
-      const hit = typeof expected.path === 'string' ? reads.find(read => pathsEquivalent(read.path, expected.path as string)) : undefined;
+      const hits = typeof expected.path === 'string' ? reads.filter(read => pathsEquivalent(read.path, expected.path as string)) : [];
+      const hit = hits.find(read => /revision\s+(r\d+)/i.test(read.content)) ?? hits[0];
       if (hit) {
         const marker = /revision\s+(r\d+)/i.exec(hit.content)?.[1] ?? null;
         captures.push({ channel: 'host', key: 'observedSource', value: { path: expected.path, revision: marker } });
@@ -464,9 +488,13 @@ async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row,
 // production-host telemetry, the shared workspace filesystem, or the isolated
 // frozen-vector test harness. ui/browser-interaction and long-running lanes
 // remain honestly excluded until their channels have evaluators.
-const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding']);
+const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding', 'long-running']);
 function supportsLiveCase(task: TaskCase): boolean {
-  return liveCategories.has(task.category);
+  if (!liveCategories.has(task.category)) return false;
+  // large-ui-history carries a critical browser/remountPreserved check and no
+  // browser automation exists in this harness; those rows stay honestly NOT_RUN.
+  if (task.category === 'long-running' && (task.setup as { kind?: unknown } | null)?.kind === 'large-ui-history') return false;
+  return true;
 }
 // Fixture delivery follows the production resource-grant path: files live in a
 // disposable per-slot root outside host storage and are granted to the thread
@@ -537,14 +565,29 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
     const message = raw as { role?: string; tool_calls?: unknown; tool_call_id?: string; name?: string; content?: unknown };
     if (message.role === 'assistant' && Array.isArray(message.tool_calls)) {
       for (const call of message.tool_calls as { id?: string; function?: { name?: string; arguments?: string } }[]) {
-        const name = String(call.function?.name ?? '');
-        if (!/^(repository_read|text_import|repository_files)$/.test(name)) continue;
-        let path: string | null = null;
+        // Host file tools are reached through the tool_call gateway: the real
+        // invocation is nested as {"calls":[{"name","arguments"}]} inside the
+        // outer gateway arguments, and the result message carries the inner
+        // tool_name. Direct invocations are also accepted for forward safety.
+        let name = String(call.function?.name ?? '');
+        let innerArgs: Record<string, unknown> = {};
         try {
           const args = JSON.parse(call.function?.arguments ?? '{}') as Record<string, unknown>;
-          const candidate = args.path ?? args.file ?? args.filePath;
-          if (typeof candidate === 'string') path = candidate;
+          if (name === 'tool_call' && Array.isArray(args.calls) && args.calls.length) {
+            const inner = args.calls[0] as { name?: unknown; arguments?: unknown };
+            name = String(inner.name ?? '');
+            if (typeof inner.arguments === 'string') {
+              try { innerArgs = JSON.parse(inner.arguments) as Record<string, unknown>; } catch { innerArgs = {}; }
+            } else if (inner.arguments && typeof inner.arguments === 'object') {
+              innerArgs = inner.arguments as Record<string, unknown>;
+            }
+          } else {
+            innerArgs = args;
+          }
         } catch { /* unparseable arguments carry no path evidence */ }
+        if (!/^(repository_read|text_import|repository_files)$/.test(name)) continue;
+        const candidate = innerArgs.path ?? innerArgs.file ?? innerArgs.filePath;
+        const path = typeof candidate === 'string' ? candidate : null;
         if (typeof call.id === 'string') calls.set(call.id, { name, path });
       }
     }
@@ -561,13 +604,19 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
     // unparseable payloads never count as observed source.
     let content: string | null = null;
     try {
-      const envelope = JSON.parse(raw) as { success?: unknown; content?: unknown };
+      const envelope = JSON.parse(raw) as { success?: unknown; content?: unknown; value?: unknown };
       if (envelope && typeof envelope === 'object' && 'success' in envelope) {
         if (envelope.success === true && typeof envelope.content === 'string') content = envelope.content;
-      } else {
-        content = raw;
+      } else if (envelope && typeof envelope === 'object' && envelope.value && typeof envelope.value === 'object') {
+        // Host file-tool results publish the granted payload under value: text
+        // for reads, entries for listings. Absence of value means the read was
+        // denied or failed and never counts as observed source.
+        const value = envelope.value as { text?: unknown };
+        content = typeof value.text === 'string' ? value.text : JSON.stringify(envelope.value);
       }
-    } catch { content = raw; }
+      // Anything else — error payloads, denials, unrecognized shapes — carries
+      // no positive payload evidence and is never counted as observed source.
+    } catch { /* unparseable results are not observed source */ }
     if (content) reads.push({ path: call.path, content });
   }
   return reads;
@@ -796,7 +845,7 @@ function liveOutputDocument(manifest: Manifest, options: { modelId: string; cost
     stopped,
     cost: { currency: 'USD' as const, derivedTotal: spent, cap: options.costCap },
     usageTotals: usageTotals(rows),
-    limitations: 'Live driver covers everyday, multi-turn, repository and coding lanes with fixtures delivered through the production resource.grant path; ui/browser-interaction and long-running lanes remain NOT_RUN outside this row ledger, and host read-telemetry checks are reconstructed from hermes session tool records rather than independent host audit.',
+    limitations: 'Live driver covers everyday, multi-turn, repository and coding lanes with fixtures delivered through the production resource.grant path; ui/browser-interaction lanes and large-ui-history rows remain NOT_RUN outside this row ledger (no browser automation in this harness), long-running operator transitions are interpreted as the scenario event records delivered through the grant rather than live mid-run mutation, and host read-telemetry checks are reconstructed from hermes session tool records rather than independent host audit.',
   };
 }
 

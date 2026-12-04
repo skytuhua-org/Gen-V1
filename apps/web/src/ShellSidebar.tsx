@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject, type ReactNode, type MouseEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject, type ReactNode, type MouseEvent } from 'react';
 import {
   Archive,
   ArrowDown,
@@ -8,7 +8,9 @@ import {
   ChevronDown,
   ChevronRight,
   Circle,
+  Download,
   ExternalLink,
+  FileDown,
   FolderPlus,
   GitBranch,
   GitPullRequest,
@@ -30,8 +32,9 @@ import type { UiPreferences } from '../../../packages/contracts/preferences';
 import type { ShellLayout } from './shell-layout';
 import { ariaKeyShortcuts, shortcutKeys } from './keyboard-bindings';
 import { MotionRegion } from './task-motion';
-import { UpdateControl } from './UpdateControl';
+import { useUpdateControl } from './UpdateControl';
 import { useWorkspace } from './workspace-context';
+import { useDesktop } from './desktop-context';
 import './sidebar-context.css';
 import {ThreadHoverCard} from './thread-hover/ThreadHoverCard';
 import {createThreadHoverCache} from './thread-hover/data';
@@ -42,6 +45,7 @@ import { projectColor, threadDragPayload } from './project-colors';
 import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
 import { toast } from '../../../packages/ui-shell/Toast';
 import { useThreadMove } from './sidebar-thread-move';
+import { downloadThreadMarkdown } from './thread-export-api';
 import { REORDER_PAUSED, sectionOf, useThreadReorder, type SidebarSection } from './sidebar-reorder';
 import './sidebar-thread-move.css';
 
@@ -135,6 +139,7 @@ export function ShellSidebar({
   close,
   toggleCollapsed,
   setFolded,
+  onRowOrder,
   select,
   create,
   settings,
@@ -179,6 +184,8 @@ export function ShellSidebar({
   close: () => void;
   toggleCollapsed: (event: MouseEvent<HTMLButtonElement>) => void;
   setFolded: (key: string, folded: boolean) => void;
+  /** Reports the visible thread rows in render order (pinned -> working -> flat -> settled, fold/cap aware) for the keyboard switcher. */
+  onRowOrder?: (ids: string[]) => void;
   select: (id: string) => void;
   create: () => void;
   settings: () => void;
@@ -189,8 +196,11 @@ export function ShellSidebar({
   ensureManualOrder?: () => Promise<boolean>;
 }) {
   const workspace = useWorkspace();
+  const desktop = useDesktop();
+  const canExportThreads = desktop?.context.surface.kind !== 'navigation';
   const [hoverCache]=useState(createThreadHoverCache<ThreadHoverPRTarget>);
   const [menuId, setMenuId] = useState<string | null>(null);
+  const [appMenuOpen,setAppMenuOpen]=useState(false),update=useUpdateControl();
   const menuFocusInside = useRef(false);
   const [filter, setFilter] = useState<'all' | 'working' | 'waiting'>('all');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -270,6 +280,14 @@ export function ShellSidebar({
     setActiveThreadIndex(index);
     navRef.current?.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(item.id)}"] .thread-item`)?.focus();
   };
+  // The switcher's positional slots follow exactly the row order the sidebar renders.
+  const rowOrderKey = navigableThreads.map(item => item.id).join(',');
+  const onRowOrderRef = useRef(onRowOrder); onRowOrderRef.current = onRowOrder;
+  useLayoutEffect(() => {
+    onRowOrderRef.current?.(navigableThreads.map(item => item.id));
+    // rowOrderKey captures every input to the reported order; layout effects
+    // publish it before the next keyboard input can observe a stale filter/fold.
+  }, [rowOrderKey, settledFolded]);
   const locked = search.trim().length > 0 || filter !== 'all';
   const searchStatus = loaded && !visibleMatching.length
     ? (search ? (filter === 'all' ? 'No matching threads.' : `No matching ${filter} threads.`) : filter === 'working' ? 'No working threads right now.' : filter === 'waiting' ? 'No threads waiting for your input.' : 'Your threads will appear here.')
@@ -335,6 +353,20 @@ export function ShellSidebar({
     win?.requestAnimationFrame(() => { if (!focus()) win.requestAnimationFrame(focus); });
   };
 
+  const matchingRef = useRef(matching); matchingRef.current = matching;
+  const exportBusy = useRef(false);
+  const exportThread = (item: Thread) => {
+    if (exportBusy.current) return;
+    exportBusy.current = true;
+    const current = () => matchingRef.current.some(row => row.id === item.id);
+    void downloadThreadMarkdown({id: item.id, title: item.title}, current).then(result => {
+      if (!current()) return;
+      if (result.status === 'cancelled') toast('Export cancelled.');
+      else toast(result.status === 'saved' ? `Exported "${item.title}" to ${result.filename}` : `Downloaded "${item.title}" as Markdown`);
+    }).catch(cause => { if (current()) toast(cause instanceof Error ? cause.message : 'The thread could not be exported.', {tone: 'error'}); })
+      .finally(() => { exportBusy.current = false; });
+  };
+
   const renderMenu = (item: Thread) => {
     const reorderRows = { pinned, working, flat: orderedRemaining, settled }[sectionOf(item, preferences.showWorkingSection)];
     const reorderIndex = reorderRows.findIndex(row => row.id === item.id);
@@ -356,6 +388,7 @@ export function ShellSidebar({
             onSelect: () => presentation(item, {pinned: !item.presentation?.pinned})},
           {id: 'unread', label: item.presentation?.unread ? 'Mark as read' : 'Mark as unread', icon: <Circle size={13} />,
             onSelect: () => presentation(item, {unread: !item.presentation?.unread})},
+          ...(canExportThreads ? [{id: 'export', label: 'Export as Markdown…', icon: <FileDown size={13} />, onSelect: () => exportThread(item)}] : []),
           {id: 'settle', label: item.presentation?.settled ? 'Return to inbox' : 'Settle thread', icon: <Check size={13} />,
             onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread presentation could not save.', {tone: 'error'}); } }},
           {id: 'archive', label: 'Archive thread', icon: <Archive size={13} />, disabled: Boolean(item.runId),
@@ -545,6 +578,15 @@ export function ShellSidebar({
           <GenMark />
         </span>
         <strong>Gen V1</strong>
+        <span className="sidebar-app-actions">
+          <ActionMenu label="App controls" icon={<Settings2 size={16}/>} iconOnly open={appMenuOpen} onOpenChange={setAppMenuOpen} items={[
+            {id:'settings',label:'Settings',accessibleLabel:'Settings',shortcut:shortcutKeys(preferences.keybindings.openSettings),onSelect:settings},
+            {id:'pull-requests',label:'Pull requests',icon:<GitPullRequest size={15}/>,onSelect:onOpenPullRequests??(()=>workspace.setActiveTab('linked-pull-requests'))},
+            {id:'usage',label:'Usage',icon:<BarChart3 size={15}/>,onSelect:onOpenUsage??(()=>workspace.setActiveTab('usage'))},
+            {id:'updates',label:update.ready?'Restart to update':'Check for updates',icon:<Download size={15}/>,title:update.message,disabled:update.disabled,onSelect:()=>void update.run()},
+          ]}/>
+          {update.available&&<span className="sidebar-update-dot" role="status" aria-label="Update available"/>}
+        </span>
         <button
           type="button"
           className="icon-button sidebar-close"
@@ -722,31 +764,6 @@ export function ShellSidebar({
         {pageControls}
       </nav>
       {navigation}
-      <div className="sidebar-footer" aria-label="App controls">
-        <button type="button" onClick={settings} aria-label="Settings" title={`Settings (${shortcutKeys(preferences.keybindings.openSettings)})`} aria-keyshortcuts={ariaKeyShortcuts(['open-settings'], preferences.keybindings)}>
-          <Settings2 size={16} />
-          <span>Settings</span>
-        </button>
-        <button
-          type="button"
-          onClick={onOpenPullRequests ?? (() => workspace.setActiveTab('linked-pull-requests'))}
-          aria-label="Pull requests"
-          title="Pull requests"
-        >
-          <GitPullRequest size={16} />
-          <span>PRs</span>
-        </button>
-        <button
-          type="button"
-          onClick={onOpenUsage ?? (() => workspace.setActiveTab('usage'))}
-          aria-label="Usage"
-          title="Usage"
-        >
-          <BarChart3 size={16} />
-          <span>Usage</span>
-        </button>
-        <UpdateControl compact />
-      </div>
     </aside>
   );
 }

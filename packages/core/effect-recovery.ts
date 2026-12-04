@@ -1,7 +1,7 @@
 import { HarnessError, type Operation, type Thread } from "../contracts/index.ts";
 import type { EffectState, ObservationFreshness, ToolEffectRecord } from "../contracts/tool-effects.ts";
 import type { RegistryEntry } from "./tool-authority.ts";
-import { storedToolEffect, storedToolEffects, type ToolEffectLedger } from "./tool-effects.ts";
+import { storedRecoveryToolEffects, storedToolEffect, storedToolEffects, type ToolEffectLedger } from "./tool-effects.ts";
 import type { Store } from "../storage/store.ts";
 
 const now = () => new Date().toISOString();
@@ -18,7 +18,7 @@ const appendTransition = (effect: ToolEffectRecord, to: EffectState, note: strin
  * revoked by recovery, so they fail closed rather than being replayable. */
 export function recoverEffects(store: Store, ledger?: ToolEffectLedger | readonly ToolEffectLedger[]): { uncertain: string[]; interrupted: string[] } {
   const uncertain: string[] = [], interrupted: string[] = [], ledgers = ledger ? Array.isArray(ledger) ? ledger as readonly ToolEffectLedger[] : [ledger as ToolEffectLedger] : [];
-  for (const effect of storedToolEffects(store)) {
+  for (const effect of storedRecoveryToolEffects(store)) {
     if (effect.state === "DISPATCHED") {
       // An operation dispatch that committed its own record before the crash is
       // a recorded result, not an uncertainty: settle the effect from it. The

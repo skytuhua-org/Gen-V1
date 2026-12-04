@@ -190,7 +190,8 @@ export async function runReviewActions(scenario: Scenario, page: Page, host: Hos
     await humanClick(page, button(page, 'Close workspace panel'));
     const sidebarSize = page.getByRole('separator', { name: 'Resize sidebar', exact: true }); await sidebarSize.focus(); await sidebarSize.press('ArrowRight'); await hold(page, 600); await sidebarSize.press('ArrowLeft');
     await chapter('Settings inventory, working controls and unavailable features');
-    await humanClick(page, page.getByRole('button', { name: 'Settings', exact: true }), 800);
+    await humanClick(page, page.getByRole('button', { name: 'App controls', exact: true }), 800);
+    await humanClick(page, page.getByRole('menuitem', { name: 'Settings', exact: true }), 500);
     const navigation = page.getByRole('navigation', { name: 'Settings sections' });
     for (const section of await navigation.getByRole('button').all()) await humanClick(page, section, 500);
     await page.getByRole('searchbox', { name: 'Search all settings' }).fill('recording'); await hold(page, 1200);

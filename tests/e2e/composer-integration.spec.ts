@@ -177,7 +177,7 @@ test('composer focus restoration preserves a dialog opened during send',async({p
  await draft.fill('focus probe');
  await draft.press('Enter');
  await expect.poll(()=>sendSeen).toBe(true);
- await page.getByRole('button',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  const settings=page.getByRole('dialog',{name:'Settings',exact:true});
  await expect(settings).toBeVisible();
  releaseSend();

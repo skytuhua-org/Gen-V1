@@ -11,7 +11,7 @@ const effectStateSchema = z.enum(["PREPARED", "DISPATCHED", "SUCCEEDED", "FAILED
 export type EffectState = z.infer<typeof effectStateSchema>;
 export const actorRoleSchema = z.enum(["user", "run", "planning_child", "learning", "side", "background_read"]);
 export type ActorRole = z.infer<typeof actorRoleSchema>;
-export const observationFreshnessSchema = z.enum(["CURRENT", "STALE", "INDETERMINATE"]);
+const observationFreshnessSchema = z.enum(["CURRENT", "STALE", "INDETERMINATE"]);
 export type ObservationFreshness = z.infer<typeof observationFreshnessSchema>;
 
 export const toolOwnerSchema = z.strictObject({

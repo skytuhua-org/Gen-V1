@@ -165,7 +165,7 @@ const planningBatchSchema = z.strictObject({
   result: z.strictObject({ commandId: id, jobs: z.array(AgentJobSchema).max(3) }).optional(),
 }).refine(batch => batch.threadId === batch.parent.threadId && (!batch.result || batch.result.commandId === batch.id) && (!batch.result || (batch.result.jobs.length === batch.jobIds.length && batch.result.jobs.every((job, index) => job.id === batch.jobIds[index]))));
 
-export function invalidPlanningState(): never {
+function invalidPlanningState(): never {
   throw new HarnessError('PLAN_STORE_INVALID', 'Durable planning state is invalid.');
 }
 function checkedPlanningState<T>(schema: z.ZodType<T>, value: unknown): T {
@@ -177,11 +177,11 @@ function parsePlanningJson(body: string): unknown {
   try { return JSON.parse(body); }
   catch { invalidPlanningState(); }
 }
-export function planningStoreRow(store: Store, kind: string, rowId: string): { threadId: string | null; value: unknown } | null {
+function planningStoreRow(store: Store, kind: string, rowId: string): { threadId: string | null; value: unknown } | null {
   const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, rowId) as { threadId: string | null; body: string } | undefined;
   return row === undefined ? null : { threadId: row.threadId, value: parsePlanningJson(row.body) };
 }
-export function planningStoreRows(store: Store, kind: string, threadId?: string): { id: string; threadId: string | null; value: unknown }[] {
+function planningStoreRows(store: Store, kind: string, threadId?: string): { id: string; threadId: string | null; value: unknown }[] {
   const rows = threadId === undefined
     ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
     : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId);

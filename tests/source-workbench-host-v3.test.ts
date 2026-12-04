@@ -1,4 +1,4 @@
-import {afterEach, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createHash} from 'node:crypto';
 import {mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -760,4 +760,41 @@ it.each(['CANCEL', 'KEEP_CAPTURED'] as const)('allows %s recovery after a first 
   expect((await workbench.inputs(f.thread.id)).inputs).toEqual([expect.objectContaining({inputId: 'never-delivered-input', canCancel: true, canKeepCaptured: true})]);
   expect(await workbench.recoverInput({commandId: 'safe-first-recovery', logicalOwner: f.owner, inputId: 'never-delivered-input', action})).toMatchObject({result: {inputId: 'never-delivered-input', action, resumeRequired: action === 'KEEP_CAPTURED'}});
   expect(f.starts).toEqual([]); expect(f.followUps).toEqual([]);
+});
+
+describe('M15 durable source-workbench state validation', () => {
+  it('fails closed on digest-inconsistent retained captures', async () => {
+    const f = await emptyTaskSourceFixture();
+    const valid = f.store.get<Record<string, unknown>>('sourceCapture', f.captured.ref.captureId)!;
+    f.store.internal('fixture.corrupt.capture', f.thread.id, () => f.store.put('sourceCapture', f.captured.ref.captureId, f.thread.id, {...valid, selectedDigest: '0'.repeat(64)}));
+    await expect(f.workbench.open({logicalOwner: f.owner, ref: f.captured.ref})).rejects.toThrowError(expect.objectContaining({code: 'SOURCE_WORKBENCH_STORE_INVALID'}));
+  });
+
+  it('fails closed on artifact data custody inconsistent with its owner', async () => {
+    const f = await emptyTaskSourceFixture();
+    const data = f.store.get<DataRecord>('data', 'empty-task-data')!;
+    f.store.internal('fixture.corrupt.data', f.thread.id, () => f.store.put('data', data.id, 'foreign-thread', data));
+    await expect(f.workbench.open({logicalOwner: f.owner, ref: f.captured.ref})).rejects.toThrowError(expect.objectContaining({code: 'SOURCE_WORKBENCH_STORE_INVALID'}));
+  });
+
+  it('fails closed on key-inconsistent queued source inputs', async () => {
+    const f = fixture();
+    const ref = {captureId: 'missing-capture', source: f.source, keepCaptured: true};
+    f.store.internal('fixture.corrupt.input', f.thread.id, () => f.store.put('outbox', 'input-1', f.thread.id, {id: 'other-input', threadId: f.thread.id, content: 'queued', status: 'persisted', runId: null, sourceRefs: [ref]}));
+    await expect(f.workbench().inputs(f.thread.id)).rejects.toThrowError(expect.objectContaining({code: 'SOURCE_WORKBENCH_STORE_INVALID'}));
+  });
+
+  it('fails closed on custody-inconsistent verification declarations', async () => {
+    const f = verificationEvidenceFixture();
+    f.store.internal('fixture.corrupt.declaration', f.thread.id, () => f.store.put('verificationDeclaration', f.thread.id, 'foreign-thread', f.declaration));
+    await expect(f.workbench.evidence(f.thread.id)).rejects.toThrowError(expect.objectContaining({code: 'SOURCE_WORKBENCH_STORE_INVALID'}));
+  });
+
+  it('fails closed on key-inconsistent unresolved tool effects', async () => {
+    const f = verificationEvidenceFixture(['effect-1']);
+    f.addEffect('effect-1');
+    const valid = f.store.get<ToolEffectRecord>('toolEffect', 'effect-1')!;
+    f.store.internal('fixture.corrupt.effect', f.thread.id, () => f.store.put('toolEffect', 'effect-1', f.thread.id, {...valid, invocationId: 'other-effect'}));
+    await expect(f.workbench.evidence(f.thread.id)).rejects.toThrowError(expect.objectContaining({code: 'SOURCE_WORKBENCH_STORE_INVALID'}));
+  });
 });

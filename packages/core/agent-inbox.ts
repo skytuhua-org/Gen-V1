@@ -68,11 +68,14 @@ function checkedMessage(value: unknown, messageId: string, threadId: string | nu
 function checkedInputTextPresent(store: Store, input: AgentInputV1): void {
   if (input.delivery !== 'REJECTED' && storedInputText(store, input.inputId, input.taskId) === null) invalidInboxState();
 }
-function storedInput(store: Store, inputId: string): AgentInputV1 | null {
+function storedInputRecord(store: Store, inputId: string): AgentInputV1 | null {
   const row = inboxValue(store, INPUT_KIND, inputId);
   if (row === null) return null;
-  const input = checkedInput(row.value, inputId, row.threadId);
-  checkedInputTextPresent(store, input);
+  return checkedInput(row.value, inputId, row.threadId);
+}
+function storedInput(store: Store, inputId: string): AgentInputV1 | null {
+  const input = storedInputRecord(store, inputId);
+  if (input) checkedInputTextPresent(store, input);
   return input;
 }
 function storedInputs(store: Store): AgentInputV1[] {
@@ -93,8 +96,42 @@ function storedMessage(store: Store, messageId: string): AgentMessageV1 | null {
   const row = inboxValue(store, MESSAGE_KIND, messageId);
   return row === null ? null : checkedMessage(row.value, messageId, row.threadId);
 }
-function storedMessages(store: Store): AgentMessageV1[] {
-  return inboxRows(store, MESSAGE_KIND).map(({id, threadId, value}) => checkedMessage(value, id, threadId));
+function storedMessages(store: Store, taskId: string, now: string): AgentMessageV1[] {
+  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(MESSAGE_KIND) as {id: string; threadId: string | null; body: string}[]).flatMap(row => {
+    let value: unknown;
+    try { value = JSON.parse(row.body); }
+    catch {
+      if (row.threadId === taskId) invalidInboxState();
+      return [];
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      if (row.threadId === taskId) invalidInboxState();
+      return [];
+    }
+    const candidate = value as {taskId?: unknown; expiresAt?: unknown; receipt?: unknown};
+    // SQL custody is the first narrowing boundary, but a valid body claiming
+    // this mailbox under foreign/missing custody is contradictory evidence and
+    // must still enter strict validation rather than disappearing.
+    if (row.threadId !== taskId && candidate.taskId !== taskId) return [];
+    if (candidate.taskId === taskId && candidate.expiresAt !== null && typeof candidate.expiresAt === 'string' && candidate.expiresAt <= now) return [];
+    const receipt = candidate.receipt;
+    if (candidate.taskId === taskId && receipt && typeof receipt === 'object' && !Array.isArray(receipt)) {
+      const status = (receipt as {status?: unknown}).status;
+      if (status === 'EXPIRED' || status === 'REJECTED') return [];
+    }
+    return [checkedMessage(value, row.id, row.threadId)];
+  });
+}
+function recoveryInputs(store: Store): AgentInputV1[] {
+  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(INPUT_KIND) as {id: string; threadId: string | null; body: string}[]).flatMap(row => {
+    let value: unknown;
+    try { value = JSON.parse(row.body); }
+    catch { return []; }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+    const delivery = (value as {delivery?: unknown}).delivery;
+    if (delivery !== 'ACCEPTED' && delivery !== 'ENTERED_RUNTIME') return [];
+    return [checkedInput(value, row.id, row.threadId)];
+  });
 }
 
 /** Ordered, durable agent input. Acceptance is a queue position, never a
@@ -175,8 +212,8 @@ export class AgentInbox {
     return record;
   }
 
-  private transition(inputId: string, from: AgentInputV1['delivery'][], to: AgentInputV1['delivery'], type: string, error?: string): AgentInputV1 {
-    const record = storedInput(this.hooks.store, inputId);
+  private transition(inputId: string, from: AgentInputV1['delivery'][], to: AgentInputV1['delivery'], type: string, error?: string, validateText = true): AgentInputV1 {
+    const record = validateText ? storedInput(this.hooks.store, inputId) : storedInputRecord(this.hooks.store, inputId);
     if (!record) throw new HarnessError('INVALID_AGENT_INPUT', `Unknown input ${inputId}`);
     if (record.delivery === to) return record;
     if (!from.includes(record.delivery)) throw new HarnessError('INVALID_AGENT_INPUT', `Input ${inputId} is ${record.delivery}, not ${from.join('|')}`);
@@ -268,9 +305,9 @@ export class AgentInbox {
 
   /** Restart: undispatched inputs fail, dispatched-but-unacked go UNKNOWN. */
   recover(): void {
-    for (const record of storedInputs(this.hooks.store)) {
-      if (record.delivery === 'ACCEPTED') this.transition(record.inputId, ['ACCEPTED'], 'REJECTED', 'agentInput.recovered', 'Input was never dispatched');
-      else if (record.delivery === 'ENTERED_RUNTIME') this.transition(record.inputId, ['ENTERED_RUNTIME'], 'UNKNOWN', 'agentInput.recovered', 'Delivery was unacknowledged at restart');
+    for (const record of recoveryInputs(this.hooks.store)) {
+      if (record.delivery === 'ACCEPTED') this.transition(record.inputId, ['ACCEPTED'], 'REJECTED', 'agentInput.recovered', 'Input was never dispatched', false);
+      else if (record.delivery === 'ENTERED_RUNTIME') this.transition(record.inputId, ['ENTERED_RUNTIME'], 'UNKNOWN', 'agentInput.recovered', 'Delivery was unacknowledged at restart', false);
     }
   }
 
@@ -307,7 +344,7 @@ export class AgentInbox {
     // Mailboxes are data, not control: posting never creates grants or runs commands.
     // The cap bounds active messages, exactly as messages() reports them: an
     // expired message no longer holds a board slot.
-    const active = storedMessages(store).filter(message => message.taskId === spec.taskId
+    const active = storedMessages(store, spec.taskId, now).filter(message => message.taskId === spec.taskId
       && message.expiresAt > now
       && (message.receipt.status === 'POSTED' || message.receipt.status === 'DELIVERED'));
     if (active.length >= AGENT_WORK_LIMITS.activeMessagesPerTask) throw new HarnessError('INVALID_AGENT_MESSAGE', `Task ${spec.taskId} already has ${AGENT_WORK_LIMITS.activeMessagesPerTask} active messages`);
@@ -327,7 +364,7 @@ export class AgentInbox {
   /** Active (not expired) messages for the task, oldest first. */
   messages(taskId: string): AgentMessageV1[] {
     const now = new Date().toISOString();
-    return storedMessages(this.hooks.store)
+    return storedMessages(this.hooks.store, taskId, now)
       .filter(message => message.taskId === taskId && message.expiresAt > now
         && (message.receipt.status === 'POSTED' || message.receipt.status === 'DELIVERED'))
       .sort((a, b) => a.createdSeq - b.createdSeq);

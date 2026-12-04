@@ -226,3 +226,17 @@ it('M17 routes: session/CSRF-protected management surface on the local API only'
   expect(submit.statusCode).toBe(400);
   expect(submit.json().error.code).toBe('REMOTE_INPUT_DISABLED');
 });
+
+it('fails closed on malformed durable pairing rows before approval or credential decisions', () => {
+  const { store, pairing } = fixture();
+  const issued = pairing.issueChallenge('session:host');
+  const request = store.get<PairingRequestV1>('pairingRequest', issued.pairingId)!;
+  store.internal('fixture.corrupt-pairing', null, () => store.put('pairingRequest', issued.pairingId, null, { ...request, pairingId: 'different-pairing' }));
+  expect(codeOf(() => pairing.confirmChallenge(issued.pairingId, { scopes: [], projects: [] }, 'host-session-1'))).toBe('DEVICE_PAIRING_STORE_INVALID');
+
+  const other = fixture();
+  const { grant, deviceToken } = pairDevice(other.pairing);
+  const valid = other.store.get<Record<string, unknown>>('deviceGrant', grant.grantId)!;
+  other.store.internal('fixture.corrupt-grant', null, () => other.store.put('deviceGrant', grant.grantId, null, { ...valid, deviceTokenDigest: 42 }));
+  expect(codeOf(() => other.pairing.authenticateDevice(deviceToken))).toBe('DEVICE_PAIRING_STORE_INVALID');
+});

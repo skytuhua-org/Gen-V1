@@ -48,7 +48,8 @@ async function createProject(page: Page, host: VerificationHostFixture, prompt =
   await expect(page.getByRole('dialog', {name: 'Select project', exact: true})).toHaveCount(0);
   await expect.poll(() => host.store.snapshot().threads.length).toBe(1);
   const thread = host.store.snapshot().threads[0]!;
-  await page.getByRole('button', {name: 'Settings', exact: true}).click();
+  await page.getByRole('button', {name: 'App controls', exact: true}).click();
+  await page.getByRole('menuitem', {name: 'Settings', exact: true}).click();
   await page.getByRole('dialog', {name: 'Settings', exact: true}).getByRole('tab', {name: 'Projects & Working Copies', exact: true}).click();
   await page.getByRole('button', {name: 'Add resource', exact: true}).click();
   const resource = page.getByRole('dialog', {name: 'Add a resource', exact: true});

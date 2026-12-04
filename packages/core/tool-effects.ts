@@ -75,6 +75,21 @@ export function storedToolEffects(store: Store): ToolEffectRecord[] {
     return effect;
   });
 }
+/** Startup recovery only interprets live PREPARED/DISPATCHED rows. Malformed
+ * terminal receipts carry no positive recovery authority and must not block
+ * unrelated recovery; any row that claims a live state is strictly validated. */
+export function storedRecoveryToolEffects(store: Store): ToolEffectRecord[] {
+  return (store.db.prepare("SELECT id, body FROM entities WHERE kind='toolEffect' ORDER BY rowid").all() as { id: string; body: string }[]).flatMap(row => {
+    let value: unknown;
+    try { value = JSON.parse(row.body); } catch { return []; }
+    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+    const state = (value as { state?: unknown }).state;
+    if (state !== "PREPARED" && state !== "DISPATCHED") return [];
+    const effect = checkedToolEffect(value);
+    if (effect.invocationId !== row.id) invalidEffectState();
+    return [effect];
+  });
+}
 function checkedApproval(value: unknown): ApprovalV1 {
   return checkedEffectState(approvalSchema, value);
 }
@@ -85,11 +100,18 @@ function storedApproval(store: Store, approvalId: string): ApprovalV1 | null {
   if (approval.approvalId !== approvalId) invalidEffectState();
   return approval;
 }
-function storedApprovals(store: Store): ApprovalV1[] {
-  return effectRows(store, "approval").map(({ id, value }) => {
+/** Approval lookup is positive evidence for one operation only. Rows whose
+ * visible operation identity is unrelated never enter validation, so unrelated
+ * corruption cannot block a healthy grant; matching rows remain strict. */
+function storedApprovalsForOperation(store: Store, operationId: string): ApprovalV1[] {
+  return (store.db.prepare("SELECT id, body FROM entities WHERE kind='approval' ORDER BY rowid").all() as { id: string; body: string }[]).flatMap(row => {
+    let value: unknown;
+    try { value = JSON.parse(row.body); } catch { return []; }
+    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+    if ((value as { operationId?: unknown }).operationId !== operationId) return [];
     const approval = checkedApproval(value);
-    if (approval.approvalId !== id) invalidEffectState();
-    return approval;
+    if (approval.approvalId !== row.id) invalidEffectState();
+    return [approval];
   });
 }
 
@@ -426,7 +448,7 @@ export class ToolEffectLedger {
     // A stopped operation can be approved again: honor the latest grant, not the first.
     let approvals: ApprovalV1[];
     try {
-      approvals = storedApprovals(this.store);
+      approvals = storedApprovalsForOperation(this.store, operationId);
     } catch (error) {
       if (this.authenticated() && error instanceof HarnessError && error.code === "EFFECT_STORE_INVALID")
         throw new HarnessError("APPROVAL_REQUIRED", "The approval is not authenticated; approve the current intent again");

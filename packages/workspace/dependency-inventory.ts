@@ -244,7 +244,7 @@ async function manifestDirectNames(root: string, lockDir: string): Promise<Set<s
   return names;
 }
 
-export type InventoryLimits = Record<keyof typeof INVENTORY_LIMITS, number>;
+type InventoryLimits = Record<keyof typeof INVENTORY_LIMITS, number>;
 export interface DependencyInventoryOptions {limits?: Partial<InventoryLimits>; scopeKey?: string; capturedAt?: string}
 
 /**

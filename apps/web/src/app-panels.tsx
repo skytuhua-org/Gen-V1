@@ -27,7 +27,7 @@ export function SettingsWindow(props: ComponentProps<SettingsComponent>) {
   useEffect(() => () => {
     const invoker = opener.current;
     if (invoker && invoker !== document.body && invoker !== document.documentElement && invoker.isConnected && invoker.getClientRects().length) { invoker.focus({ preventScroll: true }); return; }
-    (document.querySelector<HTMLElement>('aside[aria-label="Thread navigation"] button[aria-label="Settings"]') ?? document.querySelector<HTMLElement>('input[aria-label="Search threads"]'))?.focus({ preventScroll: true });
+    (document.querySelector<HTMLElement>('button[aria-label="App controls"]') ?? document.querySelector<HTMLElement>('input[aria-label="Search threads"]'))?.focus({ preventScroll: true });
   }, []);
   const read = useRef<AbortController | null>(null);
   const load = useCallback(() => {

@@ -8,7 +8,7 @@ import { readBoundFile, withResourceGrant } from "../../packages/core/file-acces
 import { resolve, extname, basename, join } from "node:path";
 import { z } from "zod";
 import { Service } from "../../packages/core/service.ts";
-import { HarnessError, type ArtifactRecord, type ResourceGrant, type Snapshot } from "../../packages/contracts/index.ts";
+import { HarnessError, type Snapshot } from "../../packages/contracts/index.ts";
 import {getPreferences,preferencesSchema,type UiPreferences} from '../../packages/contracts/preferences.ts';
 import { inside } from "../../packages/core/security.ts";
 import { GENERATED_APPS_ENABLED } from "../../packages/core/widgets.ts";
@@ -47,8 +47,12 @@ import {SessionBranchReadModels} from '../../packages/core/session-branches.ts';
 import {registerSessionBranchReadRoutes} from './session-branch-routes.ts';
 import {ToolEffectReadModels} from '../../packages/core/tool-effect-read-models.ts';
 import {readCompactionModelRequests} from '../../packages/core/compaction-model-requests.ts';
+import {archivedThreadPresent,readArtifactAuthority,readArtifactVersionAuthority,readMessageSearchRows,readResourceGrantAuthority,readThreadAuthority} from './server-durable-state.ts';
 import {registeredCapabilityFlags} from '../../packages/core/capability-flags.ts';
 import {VerificationArtifactStore} from '../../packages/core/verification-artifacts.ts';
+import {buildThreadExport} from '../../packages/core/thread-export.ts';
+import {renderThreadMarkdown, slugFilename, THREAD_EXPORT_MAX_BYTES} from '../../packages/core/thread-markdown.ts';
+import {homedir} from 'node:os';
 import {AgentProjection} from '../../packages/agent-projection/index.ts';
 import type {PersonalAgentInventory} from '../../packages/contracts/agent-inventory.ts';
 
@@ -106,7 +110,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     const known = error instanceof HarnessError, malformed = error instanceof z.ZodError || error instanceof URIError;
     const native = typeof (error as { statusCode?: unknown }).statusCode === "number" ? (error as { statusCode: number }).statusCode : undefined;
     const code = native === 429 ? "RATE_LIMITED" : known ? error.code : malformed ? "INVALID_INPUT" : native === 413 ? "RESOURCE_LIMIT" : "HOST_ERROR";
-    const status = code === "NOT_FOUND" ? 404 : ["CAPABILITY_DENIED", "AUTH_REQUIRED"].includes(code) ? 403 : known || malformed ? 400 : native !== undefined && native >= 400 && native < 500 ? native : 500;
+    const status = code === "NOT_FOUND" ? 404 : code === "EXPORT_TOO_LARGE" ? 413 : ["CAPABILITY_DENIED", "AUTH_REQUIRED"].includes(code) ? 403 : known || malformed ? 400 : native !== undefined && native >= 400 && native < 500 ? native : 500;
     const message = native === 429 ? "Too many requests. Wait before retrying." : known ? error.message : error instanceof z.ZodError ? "Command envelope is invalid" : error instanceof URIError ? "The request path is invalid" : code === "RESOURCE_LIMIT" ? "The request exceeds its byte limit" : "The host could not complete this request";
     reply.code(status).send({ error: { code, message, ...(known && error.details ? { details: error.details } : {}) } });
   });
@@ -205,7 +209,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     reply.header('Cache-Control', 'no-store');
     const { id } = request.params, { beforeId, limit } = request.query;
     if ((beforeId !== undefined && typeof beforeId !== 'string') || (limit !== undefined && typeof limit !== 'string')) throw new HarnessError('INVALID_INPUT', 'Message paging parameters must be single values');
-    if (!service.store.get('thread', id) || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
     if (limit !== undefined && (!limit || /\D/.test(limit.replace(/^[+-]/, '')))) throw new HarnessError('INVALID_INPUT', 'Choose a valid message page size');
     const parsed = limit === undefined ? 200 : Number(limit);
     if (!Number.isSafeInteger(parsed)) throw new HarnessError('INVALID_INPUT', 'Choose a valid message page size');
@@ -216,7 +220,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
   app.get<{ Params: { id: string } }>('/api/threads/:id/snapshot', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const { id } = request.params, thread = service.store.get<Snapshot['threads'][number]>('thread', id);
-    if (!thread || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    if (!thread || !readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
     const usage = service.store.get<{ value: unknown }>('usage', id)?.value;
     return {
       seq: service.store.sequence,
@@ -236,6 +240,20 @@ export async function buildServer(service: Service, options: ServerOptions) {
       activeThreadId: null,
     };
   });
+  // onSend also covers gate and validation failures sent by earlier hooks.
+  app.addHook('onSend', async (request, reply) => { if (/^\/api\/threads\/[^/?]+\/export\.md(?:[/?]|$)/.test(request.url)) reply.header('Cache-Control', 'no-store'); });
+  // Whole-thread Markdown export: host-side read because the renderer only
+  // ever holds the windowed snapshot. Read-only; safe while a run is active.
+  app.get<{ Params: { id: string } }>('/api/threads/:id/export.md', async (request, reply) => {
+    const { id } = request.params;
+    if (!service.store.get('thread', id) || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    const version = JSON.parse(await readFile(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8')).version as string;
+    const model = buildThreadExport(service.store, id, { version, now: new Date().toISOString() });
+    const document = renderThreadMarkdown(model, { home: homedir() });
+    if (new TextEncoder().encode(document).length > THREAD_EXPORT_MAX_BYTES) throw new HarnessError('EXPORT_TOO_LARGE', 'The thread export exceeds its byte limit.');
+    reply.header('X-Gen-Export-Filename', slugFilename(model.thread.title, model.exportedAt.slice(0, 10), homedir()));
+    return reply.type('text/markdown; charset=utf-8').send(document);
+  });
   app.get<{Params: {id: string; candidateId: string}; Querystring: {beforeRequestId?: string}}>('/api/threads/:id/compaction/:candidateId/model-requests', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     return readCompactionModelRequests(service.store, request.params.id, request.params.candidateId, request.query.beforeRequestId);
@@ -246,7 +264,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     reply.header('Cache-Control', 'no-store');
     const { id } = request.params;
     const assertThreadAvailable = () => {
-      if (!service.store.get('thread', id) || service.store.get('archivedThread', id))
+      if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id))
         throw new HarnessError('NOT_FOUND', 'Thread unavailable');
     };
     assertThreadAvailable();
@@ -293,7 +311,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
   app.get<{ Params: { id: string } }>('/api/threads/:id/control', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const { id } = request.params;
-    if (!service.store.get('thread', id) || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
     return { seq: service.store.sequence, control: service.controlConsent.surfaceModel(id) };
   });
   // M16 C3/C4: driver candidate targets for a pending consent. The desktop
@@ -301,7 +319,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
   app.get<{ Params: { id: string }; Querystring: { mode?: string } }>('/api/threads/:id/control-targets', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const { id } = request.params;
-    if (!service.store.get('thread', id) || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
     return { seq: service.store.sequence, ...(await service.controlTargets(id, request.query.mode)) };
   });
   // M16: consented capture — private task data written under the host
@@ -309,21 +327,21 @@ export async function buildServer(service: Service, options: ServerOptions) {
   app.post<{ Params: { id: string } }>('/api/threads/:id/control-capture', { bodyLimit: 1024 }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const { id } = request.params;
-    if (!service.store.get('thread', id) || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
     return { seq: service.store.sequence, ...(await service.controlCapture(id)) };
   });
   // M16: fresh observation for pre-dispatch binding (S06).
   app.post<{ Params: { id: string } }>('/api/threads/:id/control-observe', { bodyLimit: 1024 }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const { id } = request.params;
-    if (!service.store.get('thread', id) || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
     return { seq: service.store.sequence, ...(await service.controlObserve(id)) };
   });
   // M16: one consent-admitted input action through the serialized queue.
   app.post<{ Params: { id: string } }>('/api/threads/:id/control-action', { bodyLimit: 16384 }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const { id } = request.params;
-    if (!service.store.get('thread', id) || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
     return { seq: service.store.sequence, ...(await service.controlAction(id, (request.body ?? {}) as Record<string, unknown>)) };
   });
   app.get<{ Querystring: { q?: string; threads?: string } }>('/api/threads/search', async (request) => {
@@ -331,8 +349,8 @@ export async function buildServer(service: Service, options: ServerOptions) {
     const query = (request.query.q ?? '').slice(0, 500).toLocaleLowerCase();
     if (!query) return { threadIds: [] };
     const ids = (request.query.threads ?? '').slice(0, 4000).split(',').filter(id => /^[\w:.-]{1,200}$/.test(id)).slice(0, 200);
-    const threadIds = ids.filter(id => service.store.get('thread', id) && !service.store.get('archivedThread', id)
-      && service.store.all<{ content: string }>('message', id).some(message => message.content.toLocaleLowerCase().includes(query)));
+    const threadIds = ids.filter(id => readThreadAuthority(service.store, id) && !archivedThreadPresent(service.store, id)
+      && readMessageSearchRows(service.store, id).some(message => message.content.toLocaleLowerCase().includes(query)));
     return { threadIds };
   });
   app.get("/api/models", { config: { desktopRequestBudget: "models" } }, async (request, reply) => {
@@ -414,13 +432,13 @@ export async function buildServer(service: Service, options: ServerOptions) {
     registerEventStream(streams, reply.raw, service.store, after);
   });
   app.get<{ Params: { id: string } }>("/api/artifacts/:id/source", async (request, reply) => {
-    const artifact = service.store.get<ArtifactRecord>("artifact", request.params.id);
+    const artifact = readArtifactAuthority(service.store, request.params.id);
     if (!artifact) throw new HarnessError("NOT_FOUND", "Artifact not found");
     return reply.type("text/plain; charset=utf-8").send(artifact.widget?.html ?? JSON.stringify(artifact.spec, null, 2));
   });
   app.get<{ Params: { id: string } }>("/api/artifacts/:id/mount", async (request, reply) => {
     if (!GENERATED_APPS_ENABLED) throw new HarnessError("CAPABILITY_UNAVAILABLE", "Generated apps are disabled until execution isolation passes its integrity gates");
-    const artifact = service.store.get<ArtifactRecord>("artifact", request.params.id);
+    const artifact = readArtifactAuthority(service.store, request.params.id);
     if (!artifact?.widget || artifact.lifecycle !== "active") throw new HarnessError("NOT_FOUND", "Widget not available");
     const ticket = randomBytes(32).toString("hex"), token = randomBytes(32).toString("hex"), mountId = randomUUID();
     mounts.set(ticket, { artifactId: artifact.id, revision: artifact.revision, expiresAt: Date.now() + 30000 });
@@ -429,7 +447,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     return { url: "http://localhost:" + widgetPort + "/widget/" + artifact.id + "/" + artifact.revision + "?ticket=" + ticket + "#token=" + token + "&mountId=" + mountId, token, mountId, revision: artifact.revision };
   });
   app.get<{ Params: { id: string }; Querystring: {path?: string} }>("/api/resources/:id/content", async (request, reply) => {
-    const resource = service.store.get<ResourceGrant>("resource", request.params.id);
+    const resource = readResourceGrantAuthority(service.store, request.params.id);
     if (!resource) throw new HarnessError("NOT_FOUND", "Resource not found");
     const relativePath=request.query.path;
     if (relativePath!==undefined && (typeof relativePath!=="string" || relativePath.length>4096 || !relativePath.length)) throw new HarnessError("INVALID_INPUT", "Use a nonempty relative resource path");
@@ -441,7 +459,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     return reply.type(type === "text/html" ? "text/plain" : type).send(bytes);
   });
   app.get<{ Params: { id: string }; Querystring: { path?: string } }>('/api/resources/:id/tree', async (request, reply) => {
-    const resource = service.store.get<ResourceGrant>('resource', request.params.id);
+    const resource = readResourceGrantAuthority(service.store, request.params.id);
     if (!resource) throw new HarnessError('NOT_FOUND', 'Resource not found');
     const relative = request.query.path;
     if (relative !== undefined && (typeof relative !== 'string' || relative.length > 4096)) throw new HarnessError('INVALID_INPUT', 'Invalid resource path');
@@ -503,7 +521,7 @@ export async function buildWidgetServer(service: Service, mounts: MountRegistry,
     if (!["localhost:" + port, "127.0.0.1:" + port].includes(String(request.headers.host))) return reply.code(403).send("Invalid host");
     const ticket = request.query.ticket ?? "", mount = mounts.get(ticket); mounts.delete(ticket);
     if (!mount || mount.expiresAt < Date.now() || mount.artifactId !== request.params.id || mount.revision !== Number(request.params.revision)) return reply.code(403).send("Mount ticket expired. Reopen the interface.");
-    const artifact = service.store.get<ArtifactRecord>("artifactVersion", mount.artifactId + "@" + mount.revision);
+    const artifact = readArtifactVersionAuthority(service.store, mount.artifactId, mount.revision);
     if (!artifact?.widget) return reply.code(404).send("Widget unavailable");
     return reply.header("Content-Security-Policy", WIDGET_SHELL_CSP).header("Referrer-Policy", "no-referrer").header("X-Content-Type-Options", "nosniff").header("Cache-Control", "no-store").type("text/html; charset=utf-8").send(widgetShellDocument(artifact.id));
   });

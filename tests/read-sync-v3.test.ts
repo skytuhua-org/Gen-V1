@@ -483,6 +483,29 @@ it('keeps successful read sync status when an older refresh fails later', async 
   expect(client.lastError).toBeNull();
 });
 
+it('ignores malformed foreign task metadata but fails closed inside approved scope', () => {
+  const { store, sync } = fixture();
+  const grant = seedGrant(store);
+  seedThread(store, 't1', 'p1');
+  seedThread(store, 'foreign', 'p2');
+  const foreign = store.get<Record<string, unknown>>('thread', 'foreign')!;
+  store.internal('fixture.bad-foreign-thread', 'foreign', () => store.put('thread', 'foreign', 'foreign', { ...foreign, epoch: 'bad' }));
+  expect(sync.snapshot(grant).deltas.map(delta => delta.threadId)).toEqual(['t1']);
+
+  const approved = store.get<Record<string, unknown>>('thread', 't1')!;
+  store.internal('fixture.bad-approved-thread', 't1', () => store.put('thread', 't1', 't1', { ...approved, epoch: 'bad' }));
+  expect(codeOf(() => sync.snapshot(grant))).toBe('READ_SYNC_STORE_INVALID');
+});
+
+it('fails closed instead of treating an empty stored project as foreign', () => {
+  const { store, sync } = fixture();
+  const grant = seedGrant(store);
+  seedThread(store, 't1', 'p1');
+  const approved = store.get<Record<string, unknown>>('thread', 't1')!;
+  store.internal('fixture.empty-project-thread', 't1', () => store.put('thread', 't1', 't1', { ...approved, projectId: '' }));
+  expect(codeOf(() => sync.snapshot(grant))).toBe('READ_SYNC_STORE_INVALID');
+});
+
 it('fails closed on malformed device grants and evidence projections', () => {
   const { store, sync } = fixture();
   const grant = seedGrant(store, { scopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'] });

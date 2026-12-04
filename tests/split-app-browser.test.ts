@@ -520,7 +520,8 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    expect(await metadata.getAttribute('title')).toBe('test');
    expect(await metadata.getAttribute('aria-label')).toBe('Model A · test · Ready');
    const toggle=async()=>{
-    await page.getByRole('button',{name:'Settings',exact:true}).dispatchEvent('click');
+    await page.getByRole('button',{name:'App controls',exact:true}).dispatchEvent('click');
+    await page.getByRole('menuitem',{name:'Settings',exact:true}).dispatchEvent('click');
     const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
     await dialog.getByRole('tab',{name:'Chat & Composer',exact:true}).click();
     await dialog.getByRole('switch',{name:'Thread details',exact:true}).click();

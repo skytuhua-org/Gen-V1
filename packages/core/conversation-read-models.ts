@@ -35,11 +35,11 @@ const ownerSelect = `SELECT id AS threadId,substr(json_extract(body,'$.title'),1
   json_extract(body,'$.createdAt') AS createdAt,
   coalesce((SELECT CASE WHEN a.thread_id=a.id AND a.body='true' THEN 1 WHEN a.thread_id=a.id AND a.body='false' THEN 0 ELSE -1 END
     FROM entities a WHERE a.kind='archivedThread' AND a.id=entities.id),0) AS archived
-  FROM entities WHERE kind='thread' AND id=? AND json_extract(body,'$.id')=id AND thread_id=id
+  FROM entities WHERE kind='thread' AND id=? AND json_valid(body) AND json_extract(body,'$.id')=id AND thread_id=id
     AND json_type(body,'$.id')='text' AND json_type(body,'$.epoch')='integer' AND json_type(body,'$.title')='text'
     AND json_type(body,'$.projectName') IN ('text','null') AND json_type(body,'$.runId') IN ('text','null')
     AND json_type(body,'$.modelId') IN ('text','null')`;
-const messageWhere = "kind='message' AND thread_id=? AND json_extract(body,'$.threadId')=? AND json_extract(body,'$.id')=id AND json_type(body,'$.id')='text' AND json_type(body,'$.threadId')='text'";
+const messageWhere = "kind='message' AND thread_id=? AND json_valid(body) AND json_extract(body,'$.threadId')=? AND json_extract(body,'$.id')=id AND json_type(body,'$.id')='text' AND json_type(body,'$.threadId')='text'";
 const messageSelect = `SELECT rowid AS row,id,json_extract(body,'$.threadId') AS threadId,
   json_extract(body,'$.role') AS role,json_extract(body,'$.createdAt') AS createdAt,json_extract(body,'$.runId') AS runId,
   CASE WHEN json_type(body,'$.content')='text' AND instr(json_extract(body,'$.content'),char(0))=0
@@ -128,7 +128,7 @@ export class ConversationReadModels {
     for (const thread of lineage) {
       if (thread.archived && !target.includeArchived) throw unavailable();
       if (thread.projectId !== null) {
-        const project = (this.projectStmt ??= this.store.db.prepare("SELECT id,json_extract(body,'$.authority') AS authority FROM entities WHERE kind='workspaceProject' AND id=? AND json_extract(body,'$.id')=id AND json_type(body,'$.id')='text' AND thread_id IS NULL"))
+        const project = (this.projectStmt ??= this.store.db.prepare("SELECT id,json_extract(body,'$.authority') AS authority FROM entities WHERE kind='workspaceProject' AND id=? AND json_valid(body) AND json_extract(body,'$.id')=id AND json_type(body,'$.id')='text' AND thread_id IS NULL"))
           .get(thread.projectId) as {id: string; authority: string | null} | undefined;
         if (!project?.authority || JSON.parse(project.authority)?.kind !== 'local') throw unavailable();
         projects.push(project);

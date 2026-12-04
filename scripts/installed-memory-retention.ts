@@ -375,6 +375,8 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
       await expect(emptyTrigger).toHaveAttribute('aria-expanded', 'false');
     }
     await page.getByRole('button', {name: fixture.threadTitle + ' Completed', exact: true}).or(page.getByRole('button', {name: fixture.threadTitle + ' Ready', exact: true})).first().click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+    const installedComposer = page.locator('.composer-dock[data-composer-thread="' + seed.threadId + '"]').getByRole('textbox', {name: 'Message', exact: true});
+    await expect(installedComposer).toBeEnabled({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     const overviewTrigger = page.locator('.workspace-overview-trigger');
     if (await overviewTrigger.getAttribute('aria-expanded') !== 'true') await overviewTrigger.click();
     await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
@@ -384,14 +386,13 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
     await expect(memoryButton).toBeEnabled({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     const installedComposerDraft = 'インストール記憶下書き';
     if (iteration === 1) {
-      const installedComposer = page.getByRole('textbox', {name: 'Message', exact: true});
       await installedComposer.fill(installedComposerDraft);
       for (const key of ['ArrowRight', 'Enter', 'Escape']) {
         await installedComposer.evaluate((element, key) => {
           element.dispatchEvent(new CompositionEvent('compositionstart', {data: 'プ', bubbles: true, cancelable: true}));
           element.dispatchEvent(new KeyboardEvent('keydown', {key, isComposing: true, bubbles: true, cancelable: true}));
         }, key);
-        await expect(installedComposer).toHaveValue(installedComposerDraft);
+        await expect(installedComposer).toHaveValue(installedComposerDraft, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
         await expect(installedComposer).toBeFocused({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
       }
       await installedComposer.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', {data: 'プ', bubbles: true, cancelable: true})));

@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { MODEL_ONLY_MAX_PROMPT_BYTES } from '../runtime/model-only.ts';
 import type { ContextRequestObservationV1 } from '../contracts/request-context.ts';
 import { ServiceContextResults, type ModelResultSelection } from './service-context-results.ts';
+import { scanExecutionOperations, storedExecutionResources, storedExecutionTaskMemories } from './execution-context-state.ts';
 import { createContextResultLineage } from './context-result-lineage.ts';
 import { contextResultReadArgs } from './context-result-tool.ts';
 import { projectHostRequest } from './host-context-projection.ts';
@@ -91,7 +92,7 @@ import { readCompactionHostCut, prepareNativeCompaction, nativeCompactionEnvelop
 import { automaticCompactionRefusalSchema } from '../contracts/native-compaction.ts';
 import type { NativeCompactionAdmissionV1, NativeCompactionAckV1, NativeCompactionReceiptV1 } from '../contracts/native-compaction.ts';
 import { nativeContextProjectionSchema, inferenceBudgetSchema, type InferenceAdmissionV1, type RequestPreparationV1, type RequestContextV1 } from '../contracts/request-context.ts';
-import {SourceWorkbench, type PreparedSourceContext, type WorkbenchQueuedInput} from './source-workbench.ts';
+import {SourceWorkbench, latestStoredRequestContextReceipt, type PreparedSourceContext, type WorkbenchQueuedInput} from './source-workbench.ts';
 import {BrowserConsentHost, hostControlDriverRegistry} from './browser-consent.ts';
 import {ControlRuntime} from './control-runtime.ts';
 import type {ControlDriverOperations} from './desktop-control.ts';
@@ -100,6 +101,7 @@ import {hostname} from 'node:os';
 import {sourceRefsV1Schema, sendModeV1Schema, WORKBENCH_LIMITS, type SendModeV1} from '../contracts/source-selection.ts';
 import {CI_FAILURE_LIMITS, CiFailureSendV1, ciFailureEvidenceBlock, type CiFailureReport, type CiStoredFailure} from '../contracts/ci-failures.ts';
 import {ProjectMemoryHost} from './project-memory-host.ts';
+import {projectMemoryAuxiliaryRecoveryRows} from './project-memory.ts';
 import {applySessionBranch} from './session-branches.ts';
 import type {SessionBranchV1} from '../contracts/session-branch.ts';
 import {cancelImport,commitImport,prepareImport,stageImport} from './history-import.ts';
@@ -136,7 +138,7 @@ export interface HostToolContext {
   readonly authenticatedApprovals:boolean;
   prepareOperation(kind:string,args:Record<string,unknown>,resourceIds:string[],preconditions:Record<string,string>,description:string):Operation;
 }
-export interface HostOperationContext { readonly signal:AbortSignal; readonly owner:Readonly<ToolOwner>; readonly authenticatedApprovals:boolean }
+interface HostOperationContext { readonly signal:AbortSignal; readonly owner:Readonly<ToolOwner>; readonly authenticatedApprovals:boolean }
 export type HostOperationExecutor = (operation:Readonly<Operation>,context:HostOperationContext)=>Promise<unknown>;
 export interface ServiceOptions {
   canonicalPlanJobs?:CanonicalPlanJobProvider;
@@ -876,10 +878,7 @@ export class Service {
   /** Mint a deterministic candidate from the latest admitted receipt and record the verdict in usage.
    * Never mutates native history; candidates carry metadata only. */
   private latestRequestReceipt(threadId:string):RequestContextV1|null {
-    const row=this.store.db.prepare("SELECT body FROM entities WHERE kind='requestContextReceipt' AND thread_id=? ORDER BY rowid DESC LIMIT 1").get(threadId) as {body:string}|undefined;
-    if(!row)return null;
-    const receipt=(JSON.parse(row.body) as {receipt?:RequestContextV1}).receipt;
-    return receipt??null;
+    return latestStoredRequestContextReceipt(this.store,threadId);
   }
   private compactionBindingOf(receipt:RequestContextV1){
     return {generation:receipt.contextGeneration,modelId:receipt.modelBinding.modelId,accountId:receipt.modelBinding.accountId,workspaceId:receipt.owner.workspaceId,instructionDigest:receipt.instructionDigest,toolRegistryDigest:receipt.toolRegistryDigest,sourceCut:receipt.sourceCut.revisionDigest};
@@ -1161,7 +1160,7 @@ export class Service {
     const inheritedParentWorkspace=thread.kind==='delegate'&&workspace?.threadId===thread.parentThreadId;
     if(thread.projectId&&(!project||project.authority.kind!=='local'||!root)||thread.workspaceId&&(!workspace||workspace.id!==thread.workspaceId||(workspace.threadId!==thread.id&&!inheritedParentWorkspace)||workspace.projectId!==thread.projectId))throw new HarnessError('STALE_REQUEST_CONTEXT','The project or workspace binding is unavailable.');
     const rootIdentity=root?physical(root.path,root.identity):null,workspaceIdentity=workspace?physical(workspace.path,workspace.identity):null;
-    const resources=(this.store.db.prepare("SELECT body FROM entities WHERE kind='resource' AND thread_id=? ORDER BY id LIMIT 257").all(thread.id) as {body:string}[]).map(row=>JSON.parse(row.body) as ResourceGrant);
+    const resources=storedExecutionResources(this.store, thread.id);
     if(resources.length>256)throw new HarnessError('INVALID_REQUEST_CONTEXT','The host source cut exceeds its supported bounds.');
     const grantDigest=digest(resources.map(resource=>{if(resource.threadId!==thread.id)throw new HarnessError('STALE_REQUEST_CONTEXT','A resource grant changed owner.');return{resource,physical:physical(resource.path,resource.identity)};}));
     const workspaceId=thread.workspaceId??(thread.projectId?'project:'+thread.projectId:'thread:'+thread.id);
@@ -1172,7 +1171,7 @@ export class Service {
   }
   private requestBasis(thread:Thread,modelId:string,thinkingLevel:string|null|undefined):RequestContextBasis {
     const authority=this.requestAuthorityBasis(thread,modelId,thinkingLevel);
-    const notes=(this.store.db.prepare("SELECT body FROM entities WHERE kind='taskMemory' AND thread_id=? ORDER BY id LIMIT 13").all(thread.id) as {body:string}[]).map(row=>JSON.parse(row.body));
+    const notes=storedExecutionTaskMemories(this.store, thread.id);
     if(notes.length>12)throw new HarnessError('INVALID_REQUEST_CONTEXT','The host source cut exceeds its supported bounds.');
     const catalog=this.source?null:skillIndex(this.store),plan=this.planning.inspect(thread.id),side=thread.sideParentId?this.store.get('sideContext',thread.id):null;
     const sourceCut={notes,catalog,plan,side};if(Buffer.byteLength(JSON.stringify(sourceCut))>512*1024)throw new HarnessError('INVALID_REQUEST_CONTEXT','The host source cut exceeds its byte limit.');
@@ -3402,17 +3401,17 @@ export class Service {
     this.store.internal("workspace.recovered", null, () => {
       // A former host can no longer publish, but its unconfirmed native cleanup
       // and cost are not converted into successful teardown or zero spend.
-      for(const row of this.store.db.prepare("SELECT id,thread_id,body FROM entities WHERE kind='projectMemoryAuxiliaryUsage' AND json_extract(body,'$.settled')=0 AND COALESCE(json_extract(body,'$.interrupted'),0)=0").all() as {id:string;thread_id:string|null;body:string}[]){
-        const value=JSON.parse(row.body),neverDispatched=value.status==='SCHEDULED'&&value.usage?.modelCalls===0;
-        this.store.put('projectMemoryAuxiliaryUsage',row.id,row.thread_id,{...value,status:neverDispatched?'INTERRUPTED_BEFORE_DISPATCH':'INTERRUPTED_UNCONFIRMED',interrupted:true,settled:neverDispatched,recoveredAt:now()});
+      for(const row of projectMemoryAuxiliaryRecoveryRows(this.store)){
+        const value=row.value,neverDispatched=value.status==='SCHEDULED'&&value.usage.modelCalls===0;
+        this.store.put('projectMemoryAuxiliaryUsage',row.id,row.threadId,{...value,status:neverDispatched?'INTERRUPTED_BEFORE_DISPATCH':'INTERRUPTED_UNCONFIRMED',interrupted:true,settled:neverDispatched,recoveredAt:now()});
       }
       const learning=this.store.get<Snapshot['learning']>('learningStatus','global'),last=learning?.lastReview;
       this.store.put('learningStatus','global',null,{...learning,supported:this.learningSupported,status:'idle',lastCuratedAt:learning?.lastCuratedAt??now(),lastReview:last?.status==='reviewing'?{...last,status:'cancelled',finishedAt:now(),error:'The interrupted review was not restarted.'}:last??null});
-      for (const op of this.store.all<Operation>("operation").filter(o => o.status === "running")) {
+      for (const op of scanExecutionOperations(this.store).filter(o => o.status === "running")) {
         const next: Operation = { ...op, status: "unknown", error: "Execution was interrupted before its outcome was recorded" };
         this.store.put("operation", op.id, op.threadId, next); this.operationData(next);
       }
-      for (const op of this.store.all<Operation>("operation").filter(o => o.foregroundTransfer?.state === "PENDING")) {
+      for (const op of scanExecutionOperations(this.store).filter(o => o.foregroundTransfer?.state === "PENDING")) {
         const transfer = op.foregroundTransfer!;
         this.store.put("operation", op.id, op.threadId, { ...op, foregroundTransfer: { ...transfer, state: "EXPIRED", revision: transfer.revision + 1, decidedAt: now() } });
       }

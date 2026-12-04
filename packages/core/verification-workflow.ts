@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {QaResultV1Schema} from '../contracts/agent-work.ts';
 import {HarnessError, type Operation, type Thread} from '../contracts/index.ts';
-import type {ApprovalV1, ToolEffectRecord, ToolOwner} from '../contracts/tool-effects.ts';
+import type {ToolOwner} from '../contracts/tool-effects.ts';
 import type {CheckObservationV1, VerificationDeclarationV1, VerificationRecipeV1, VisualObservationV1} from '../contracts/verification.ts';
 import {verificationIntentSchema, verificationOperationArgumentsSchema, verificationPrepareSchema, verificationRerunSchema, type VerificationIntent, type VerificationPrepareInput} from '../contracts/verification-workflow.ts';
 import {digest, type Store} from '../storage/store.ts';
@@ -11,6 +11,10 @@ import type {VerificationExecutorBinding, VerificationExecutorFactory} from './v
 import {hostFlagEnabled} from './host-flags.ts';
 import {ownerFor, type ToolEffectLedger} from './tool-effects.ts';
 import {observationMatchesThreadOwner} from './verification-gate.ts';
+import {
+  storedManagedVerification, storedVerificationApproval, storedVerificationDeclaration, storedVerificationEffect,
+  storedVerificationObservations, storedVerificationOperation, storedVerificationRecipe, storedVerificationRecipes, storedVerificationThread, storedVerificationWorkspacePath,
+} from './verification-state.ts';
 
 const nativePhases = new Set(['BOOTSTRAP', 'BUILD', 'TEST', 'START']);
 const drift = (message: string) => new HarnessError('BLOCKED_SOURCE_DRIFT', message);
@@ -38,13 +42,13 @@ export class VerificationWorkflow {
     return this.factory;
   }
   private current(owner: ToolOwner): Thread {
-    const thread = this.store.get<Thread>('thread', owner.threadId);
+    const thread = storedVerificationThread(this.store, owner.threadId);
     if (!thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId || thread.mode === 'plan' || this.store.get('archivedThread', owner.threadId) || digest(ownerFor(thread)) !== digest(owner))
       throw new HarnessError('APPROVAL_REQUIRED', 'The complete verification owner changed; prepare and review a new operation.');
     return thread;
   }
   private root(owner: ToolOwner): string {
-    const thread = this.current(owner), physical = thread.workspaceId ? this.store.get<{path: string}>('workspaceBinding', thread.workspaceId) : thread.projectId ? this.store.get<{path: string}>('workspaceProjectRoot', thread.projectId) : null;
+    const thread = this.current(owner), physical = thread.workspaceId ? storedVerificationWorkspacePath(this.store, 'workspaceBinding', thread.workspaceId, owner.threadId) : thread.projectId ? storedVerificationWorkspacePath(this.store, 'workspaceProjectRoot', thread.projectId) : null;
     if (!physical) throw new HarnessError('CAPABILITY_DENIED', 'Verification requires the current attested project working copy.');
     assertVerificationSourceRoot(this.store, owner.threadId, physical.path); return physical.path;
   }
@@ -59,17 +63,17 @@ export class VerificationWorkflow {
     return {codeDigest: await sourceDigest(root, sourceFiles), dependencyDigest: await sourceDigest(root, dependencyFiles)};
   }
   private prior(owner: ToolOwner, recipeId: string): VerificationRecipeV1 | null {
-    const any = this.store.get<VerificationRecipeV1>('verificationRecipe', recipeId);
-    const owned = this.store.all<VerificationRecipeV1>('verificationRecipe', owner.threadId).find(value => value.recipeId === recipeId) ?? null;
+    const any = storedVerificationRecipe(this.store, recipeId);
+    const owned = storedVerificationRecipes(this.store, owner.threadId).find(value => value.recipeId === recipeId) ?? null;
     if (any && !owned) throw new HarnessError('CAPABILITY_DENIED', 'That recipe belongs to another thread.');
     return owned;
   }
 
   rerunInput(owner: ToolOwner, raw: unknown): VerificationPrepareInput {
     const {executionId} = verificationRerunSchema.parse(raw); this.enabled();
-    const thread = this.current(owner), current = this.store.get<ManagedVerificationRecord>('verificationManaged', owner.threadId);
+    const thread = this.current(owner), current = storedManagedVerification(this.store, owner.threadId);
     if (!current || current.intent.executionId !== executionId) throw new HarnessError('STALE_REVISION', 'Select the current verification execution before preparing a rerun.');
-    const intent = verificationIntentSchema.parse(current.intent);
+    const intent = current.intent;
     if (!observationMatchesThreadOwner({owner: intent.owner}, thread)) throw new HarnessError('APPROVAL_REQUIRED', 'The retained recipe belongs to a different project, working copy or account.');
     if (!['succeeded', 'failed', 'cancelled'].includes(current.status)) throw new HarnessError('VERIFICATION_BUSY', 'The previous verification must settle before a new run can be prepared.');
     const recipe = this.prior(owner, intent.recipe.recipeId);
@@ -102,7 +106,7 @@ export class VerificationWorkflow {
     candidate.approvedDigest = recipeDigest(candidate);
     if (prior && recipeDigest(prior) === candidate.approvedDigest && digest(prior.workspaceIdentity) === digest(candidate.workspaceIdentity)) candidate.revision = prior.revision;
     const intent = verificationIntentSchema.parse({version: 1, owner, executionId: `execution-${randomUUID()}`, baseRecipeRevision: prior?.revision ?? 0,
-      priorDeclarationDigest: digest(this.store.get('verificationDeclaration', owner.threadId)), recipe: candidate, binding, sourceFiles: input.sourceFiles, dependencyFiles: input.dependencyFiles, sourceCut,
+      priorDeclarationDigest: digest(storedVerificationDeclaration(this.store, owner.threadId)), recipe: candidate, binding, sourceFiles: input.sourceFiles, dependencyFiles: input.dependencyFiles, sourceCut,
       readiness: input.readiness ?? null, checklist: input.checklist ?? null, requirements: input.requirements,
       ...(input.qa ? {qa: {admission: {commandId: `qa-admit-${randomUUID()}`, workId: `qa-${randomUUID()}`, role: 'QA', childThreadId: `qa-child-${randomUUID()}`,
         prompt: input.qa.prompt, expectedOutputSchema: z.toJSONSchema(QaResultV1Schema, {target: 'draft-7'}), grantSubset: [], budget: input.qa.budget},
@@ -120,15 +124,15 @@ export class VerificationWorkflow {
     return intent;
   }
   private matchesSettledOperationDispatch(operation: Operation): boolean {
-    const effect = this.store.get<ToolEffectRecord>('toolEffect', `operation:${operation.id}@${operation.revision}`);
-    return Boolean(effect && ['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(effect.state) && this.operationEffects?.matchesRecoveredOperationDispatch(effect, operation, this.store.get<Thread>('thread', operation.threadId) ?? null));
+    const effect = storedVerificationEffect(this.store, `operation:${operation.id}@${operation.revision}`);
+    return Boolean(effect && ['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(effect.state) && this.operationEffects?.matchesRecoveredOperationDispatch(effect, operation, storedVerificationThread(this.store, operation.threadId)));
   }
   private assertUnchanged(operation: Operation, intent: VerificationIntent): void {
-    const current = this.store.get<Operation>('operation', operation.id);
+    const current = storedVerificationOperation(this.store, operation.id);
     if (!current || current.revision !== operation.revision || current.status !== 'prepared' || !current.approved || digest(current.args) !== digest(operation.args)) throw new HarnessError('APPROVAL_REQUIRED', 'The prepared verification operation changed.');
     this.assertApproval(current);
     const prior = this.prior(intent.owner, intent.recipe.recipeId);
-    if ((prior?.revision ?? 0) !== intent.baseRecipeRevision || digest(this.store.get('verificationDeclaration', intent.owner.threadId)) !== intent.priorDeclarationDigest) throw drift('The recipe or declared requirements changed after preparation.');
+    if ((prior?.revision ?? 0) !== intent.baseRecipeRevision || digest(storedVerificationDeclaration(this.store, intent.owner.threadId)) !== intent.priorDeclarationDigest) throw drift('The recipe or declared requirements changed after preparation.');
     assertVerificationSourceRoot(this.store, intent.owner.threadId, intent.recipe.workspaceIdentity.canonicalPath);
   }
   async preflight(operation: Operation, signal: AbortSignal, assertCurrent: () => void): Promise<PreparedExecution> {
@@ -144,8 +148,8 @@ export class VerificationWorkflow {
   admit(operation: Operation, prepared: PreparedExecution): void {
     if (prepared.operationId !== operation.id || this.prepared.get(prepared) !== 'prepared') throw new HarnessError('CAPABILITY_DENIED', 'Verification admission has no host custody.');
     this.assertUnchanged(operation, prepared.intent); prepared.assertBasis();
-    const intent = prepared.intent, effect = this.store.get<ToolEffectRecord>('toolEffect', `operation:${operation.id}@${operation.revision}`);
-    const approval = effect?.approvalId ? this.store.get<ApprovalV1>('approval', effect.approvalId) : null;
+    const intent = prepared.intent, effect = storedVerificationEffect(this.store, `operation:${operation.id}@${operation.revision}`);
+    const approval = effect?.approvalId ? storedVerificationApproval(this.store, effect.approvalId) : null;
     if (!effect || effect.state !== 'DISPATCHED' || effect.toolId !== 'operation:verification.run' || digest(effect.owner) !== digest(intent.owner) || !approval || approval.remainingUses !== 0 || digest(approval.owner) !== digest(intent.owner)
       || !this.operationEffects?.matchesRecoveredOperationDispatch(effect, operation, this.current(intent.owner)))
       throw new HarnessError('APPROVAL_REQUIRED', 'Recipe registration requires the exact durable M02 dispatch and consumed approval.');
@@ -180,21 +184,21 @@ export class VerificationWorkflow {
   /** Fresh host-only seal for a synchronous completion/read-model cut. This
    * never opens an executor, consumes approval or resolves a secret. */
   async readBasis(threadId: string, signal: AbortSignal, assertHost: () => void): Promise<VerificationReadBasis | null> {
-    const saved = this.store.get<ManagedVerificationRecord>('verificationManaged', threadId);
+    const saved = storedManagedVerification(this.store, threadId);
     if (!saved) return null;
     try {
-      const factory = this.enabled(), intent = verificationIntentSchema.parse(saved.intent), thread = this.store.get<Thread>('thread', threadId);
+      const factory = this.enabled(), intent = saved.intent, thread = storedVerificationThread(this.store, threadId);
       if (!observationMatchesThreadOwner({owner: intent.owner}, thread)) return null;
-      const owner = ownerFor(thread!), managedDigest = digest(saved), declarationDigest = digest(this.store.get('verificationDeclaration', threadId));
+      const owner = ownerFor(thread!), managedDigest = digest(saved), declarationDigest = digest(storedVerificationDeclaration(this.store, threadId));
       const assertCurrent = () => {
         if (signal.aborted) throw new HarnessError('CANCELLED_RUN', 'Verification read was cancelled.');
         assertHost(); this.current(owner); assertVerificationSourceRoot(this.store, threadId, intent.recipe.workspaceIdentity.canonicalPath);
-        if (digest(this.store.get('verificationManaged', threadId)) !== managedDigest || digest(this.store.get('verificationDeclaration', threadId)) !== declarationDigest || digest(this.prior(owner, intent.recipe.recipeId)) !== digest(intent.recipe)) throw drift('The current approved recipe changed.');
-        const operation = this.store.get<Operation>('operation', saved.operationId), effect = this.store.get<ToolEffectRecord>('toolEffect', `operation:${saved.operationId}@${operation?.revision}`);
-        const approval = effect?.approvalId ? this.store.get<ApprovalV1>('approval', effect.approvalId) : null;
+        if (digest(storedManagedVerification(this.store, threadId)) !== managedDigest || digest(storedVerificationDeclaration(this.store, threadId)) !== declarationDigest || digest(this.prior(owner, intent.recipe.recipeId)) !== digest(intent.recipe)) throw drift('The current approved recipe changed.');
+        const operation = storedVerificationOperation(this.store, saved.operationId), effect = storedVerificationEffect(this.store, `operation:${saved.operationId}@${operation?.revision}`);
+        const approval = effect?.approvalId ? storedVerificationApproval(this.store, effect.approvalId) : null;
         if (!operation || !['succeeded', 'failed', 'cancelled'].includes(operation.status) || operation.status !== saved.status || digest(operation.args) !== digest({intent}) || !operation.approved || !effect || !['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(effect.state) || digest(effect.owner) !== digest(intent.owner) || !approval || approval.remainingUses !== 0 || digest(approval.owner) !== digest(intent.owner)
           || !this.matchesSettledOperationDispatch(operation)) throw drift('The approved execution has no settled authority receipt.');
-        const observed = [...this.store.all<CheckObservationV1>('checkObservation', threadId), ...this.store.all<VisualObservationV1>('visualObservation', threadId)].filter(value => value.executionId === intent.executionId && digest(value.owner) === digest(intent.owner));
+        const observed = [...storedVerificationObservations<CheckObservationV1>(this.store, 'checkObservation', threadId), ...storedVerificationObservations<VisualObservationV1>(this.store, 'visualObservation', threadId)].filter(value => value.executionId === intent.executionId && digest(value.owner) === digest(intent.owner));
         if (digest(this.declaration(intent, observed)) !== declarationDigest) throw drift('The approved requirement bindings changed.');
       };
       assertCurrent();
@@ -206,7 +210,7 @@ export class VerificationWorkflow {
     } catch {return null;}
   }
   recordFailure(operation: Operation): void {
-    const current = this.store.get<ManagedVerificationRecord>('verificationManaged', operation.threadId);
+    const current = storedManagedVerification(this.store, operation.threadId);
     if (!current || current.operationId !== operation.id) return;
     const record: ManagedVerificationRecord = {...current, status: operation.status, outcome: 'BLOCKED'};
     this.store.put('verificationManaged', operation.threadId, operation.threadId, record);
@@ -216,7 +220,7 @@ export class VerificationWorkflow {
   recordResult(operation: Operation, prepared: PreparedExecution, result: RecipeExecutionResult): void {
     const intent = prepared.intent, record: ManagedVerificationRecord = {operationId: operation.id, intent, status: operation.status, outcome: result.outcome, cleanupFailures: result.cleanupFailures};
     this.store.put('verificationExecution', intent.executionId, intent.owner.threadId, record);
-    if (this.store.get<ManagedVerificationRecord>('verificationManaged', intent.owner.threadId)?.intent.executionId === intent.executionId) {
+    if (storedManagedVerification(this.store, intent.owner.threadId)?.intent.executionId === intent.executionId) {
       this.store.put('verificationManaged', intent.owner.threadId, intent.owner.threadId, record);
       this.store.put('verificationDeclaration', intent.owner.threadId, intent.owner.threadId, this.declaration(intent, result.observations));
     }
