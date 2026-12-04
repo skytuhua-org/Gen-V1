@@ -101,6 +101,10 @@ describeUi('MemoryNote age ticking', () => {
     await page.evaluate(() => {
       const w = window as unknown as { __ticks: { set: number; cleared: number }; setInterval: typeof setInterval; clearInterval: typeof clearInterval };
       w.__ticks = { set: 0, cleared: 0 };
+      const clockStart = Date.now();
+      let clockOffset = 0;
+      (window as unknown as { __advanceTime: (ms: number) => void }).__advanceTime = (ms: number) => { clockOffset += ms; };
+      Object.defineProperty(Date, 'now', { value: () => clockStart + clockOffset });
       const originalSet = window.setInterval.bind(window), originalClear = window.clearInterval.bind(window);
       w.setInterval = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
         w.__ticks.set++;
@@ -115,6 +119,7 @@ describeUi('MemoryNote age ticking', () => {
     const page = await open();
     const age = page.locator('.memory-note header small span');
     await expectUi(age).toHaveText('just now');
+    await page.evaluate(() => (window as unknown as { __advanceTime: (ms: number) => void }).__advanceTime(4000));
     await expectUi(age).toHaveText('1m ago', {timeout: 8000});
     await page.close();
   });

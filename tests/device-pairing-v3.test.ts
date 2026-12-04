@@ -1,5 +1,6 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { codeOf } from './fixtures/harness-error.ts';
+import { createM17RemoteFixture, registerM17RemoteCleanup } from './fixtures/m17-remote.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -17,30 +18,12 @@ import {
 import type { RuntimeAdapter, WorkspaceEvent } from '../packages/contracts/index.ts';
 
 const cleanup: (() => Promise<void> | void)[] = [];
-afterEach(async () => {
-  vi.restoreAllMocks();
-  for (const fn of cleanup.splice(0).reverse()) await fn();
-  __setCapabilityFlagForTests('remote.readSyncV1', undefined);
-  __setCapabilityFlagForTests('remote.submitInputV1', undefined);
-});
+registerM17RemoteCleanup(cleanup);
 
 const IDENTITY = { deviceId: 'phone-1', label: 'Pixel 9', fingerprint: 'fp:aa:bb:cc' };
 const OTHER_IDENTITY = { deviceId: 'tablet-2', label: 'iPad', fingerprint: 'fp:dd:ee:ff' };
 
-function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'm17-pair-'));
-  const dir = join(root, 'data');
-  const store = new Store(dir);
-  const now = { value: 1_700_000_000_000 };
-  const pairing = new DevicePairingHost(store, { now: () => now.value, submitInputAvailable: () => true });
-  cleanup.push(() => { try { store.close(); } catch { /* closed */ } rmSync(root, { recursive: true, force: true }); });
-  store.internal('fixture.project', null, () => {
-    store.put('workspaceProject', 'p1', null, { id: 'p1', name: 'Project One', authority: { kind: 'local' } });
-    store.put('workspaceProject', 'p2', null, { id: 'p2', name: 'Project Two', authority: { kind: 'local' } });
-  });
-  __setCapabilityFlagForTests('remote.readSyncV1', true);
-  return { root, dir, store, now, pairing };
-}
+const fixture = () => createM17RemoteFixture({ cleanup, prefix: 'm17-pair-', projectEvent: 'fixture.project', submitInputAvailable: () => true });
 
 function pairDevice(pairing: DevicePairingHost, identity = IDENTITY, scopes: ('VIEW_TASKS' | 'VIEW_EVIDENCE' | 'SUBMIT_INPUT')[] = ['VIEW_TASKS'], projects = ['personal']) {
   const issued = pairing.issueChallenge('session:host');

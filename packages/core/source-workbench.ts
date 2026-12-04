@@ -259,7 +259,7 @@ export class SourceWorkbench {
   }
   async describe(raw: unknown): Promise<SourceDescriptorV1> {this.enabled(); const input = sourceDescribeRequestV1Schema.parse(raw), resolved = await this.resolveSource(input.logicalOwner, input.locator); this.enabled(); resolved.assertCurrent(); return resolved.descriptor;}
   private captured(record: SourceCapture, ref: SourceRefV1 = {captureId: record.id, source: record.source, keepCaptured: false}): CapturedSourceV1 {
-    const text = preview(record.text); return {ref, label: record.label, preview: text, previewTruncated: text !== record.text, selectedBytes: Buffer.byteLength(record.text), retained: true, state: 'CURRENT'};
+    const text = preview(record.text); return {ref, label: record.label, preview: text, previewTruncated: text !== record.text, previewBytes: Buffer.byteLength(text), selectedBytes: Buffer.byteLength(record.text), retained: true, state: 'CURRENT'};
   }
   private record(owner: LogicalOwnerV1, ref: SourceRefV1): SourceCapture {
     if (!sameLogicalOwner(owner, ref.source.logicalOwner)) denied();

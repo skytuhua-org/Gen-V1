@@ -179,7 +179,7 @@ it('requires recapture for legacy sources without proof of initial unbound accou
 it('captures exact UTF16 text once, rejects forged revisions and prevents surrogate splitting', async () => {
   const f = fixture(), workbench = f.workbench();
   const captured = await workbench.capture({commandId: 'capture-one', source: f.source});
-  expect(captured.preview).toBe('😀'); expect(captured.ref.source).toMatchObject({...f.source, capturedAt: expect.any(String)});
+  expect(captured.preview).toBe('😀'); expect(captured).toMatchObject({previewBytes: 4, selectedBytes: 4}); expect(captured.ref.source).toMatchObject({...f.source, capturedAt: expect.any(String)});
   expect(await workbench.capture({commandId: 'capture-one', source: f.source})).toEqual(captured);
   await expect(workbench.capture({commandId: 'capture-forged', source: {...f.source, contentDigest: '0'.repeat(64)}})).rejects.toMatchObject({code: 'STALE_SOURCE'});
   await expect(workbench.capture({commandId: 'capture-split', source: {...f.source, range: {...f.source.range, start: 2}}})).rejects.toMatchObject({code: 'INVALID_SOURCE_RANGE'});

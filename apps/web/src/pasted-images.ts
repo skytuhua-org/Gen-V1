@@ -1,6 +1,6 @@
 // Clipboard image paste for the composer: detect image files on a paste event's
 // DataTransfer and re-wrap them as timestamped Files for the existing upload path.
-export const pastedImageTypes = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' } as const;
+const pastedImageTypes = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' } as const;
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
