@@ -1,5 +1,4 @@
 import type {FastifyInstance} from 'fastify';
-import {readFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {z} from 'zod';
@@ -7,9 +6,11 @@ import {randomUUID} from 'node:crypto';
 import type {PluginRegistry} from '../../packages/plugins/host.ts';
 import type {IsolatedExtensionHost} from '../../packages/plugins/isolated-host.ts';
 import {pluginSurfaceSchema} from '../../packages/plugins/contracts.ts';
+import {readBoundFile} from '../../packages/core/file-access.ts';
 
 const requestSchema=z.strictObject({operation:z.string().regex(/^[a-z][a-zA-Z0-9_.-]{0,79}$/),input:z.unknown()});
 const unavailable='This plug-in is unavailable. Your saved work is retained.';
+const PLUGIN_RUNTIME_ASSET_MAX_BYTES=8*1024*1024;
 // The verified runtime resolves beside this module, never beside process.cwd().
 const assets=fileURLToPath(new URL('../..',import.meta.url));
 export function registerPluginRoutes(app:FastifyInstance,registry:PluginRegistry|undefined,origin:string,theme?:()=>string,error?:string,admit:()=>boolean=()=>true,isolated?:IsolatedExtensionHost) {
@@ -82,7 +83,7 @@ export function registerPluginRoutes(app:FastifyInstance,registry:PluginRegistry
   app.get<{Params:{'*':string}}>('/plugin-runtime/*',{config:{desktopRequestBudget:'plugin-runtime'}},async(request,reply)=>{
     const relative=request.params['*'];if(!/^(?:runtime\.(?:js|css)|assets\/[A-Za-z0-9_.-]+\.(?:woff2?|png))$/.test(relative))return reply.code(404).send(unavailable);
     const root=resolve(assets,'dist/plugin-runtime'),path=resolve(root,relative);if(!path.startsWith(root+sep))return reply.code(404).send(unavailable);
-    try{return reply.header('Cache-Control','no-cache').type(({'.js':'text/javascript','.css':'text/css','.woff':'font/woff','.woff2':'font/woff2','.png':'image/png'} as Record<string,string>)[extname(path)]).send(await readFile(path));}
+    try{return reply.header('Cache-Control','no-cache').type(({'.js':'text/javascript','.css':'text/css','.woff':'font/woff','.woff2':'font/woff2','.png':'image/png'} as Record<string,string>)[extname(path)]).send(await readBoundFile(path,PLUGIN_RUNTIME_ASSET_MAX_BYTES));}
     catch{return reply.code(503).send('The plug-in presentation runtime is unavailable.');}
   });
 }

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { open } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -23,6 +23,10 @@ const MAX_SOURCE_BYTES = 256 * 1024;
 const MAX_ARGUMENT_BYTES = 256 * 1024;
 const MAX_PRIVATE_VALUE_BYTES = 16 * 1024 * 1024;
 const MAX_BUFFERED_DELIVERY_BYTES = 32 * 1024 * 1024;
+const PACKAGE_MANIFEST_MAX_BYTES = 64 * 1024;
+const ENGINE_SOURCE_MAX_BYTES = 1024 * 1024;
+const WASM_MAX_BYTES = 2 * 1024 * 1024;
+const WORKER_SOURCE_MAX_BYTES = 1024 * 1024;
 const EXPECTED_IMPORTS = [
   'env:function:host_call', 'env:function:host_get_timezone_offset', 'env:function:host_interrupt',
   'env:function:host_module_load', 'env:function:host_module_normalize', 'env:function:host_promise_rejection',
@@ -39,6 +43,23 @@ class JavaScriptProgramError extends Error {
 }
 function fail(code: string, message: string): never { throw new JavaScriptProgramError(code, message); }
 function hash(value: Uint8Array | string): string { return createHash('sha256').update(value).digest('hex'); }
+async function readOpenedBounded(path: string | URL, maxBytes: number): Promise<Buffer> {
+  const handle = await open(path, 'r');
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > maxBytes) fail('PROGRAM_BACKEND_UNAVAILABLE', 'The reviewed QuickJS dependency exceeds its byte limit');
+    const bytes = Buffer.alloc(Math.min(info.size + 1, maxBytes + 1));
+    let length = 0;
+    while (length < bytes.length) {
+      const part = await handle.read(bytes, length, bytes.length - length, length);
+      if (!part.bytesRead) break;
+      length += part.bytesRead;
+    }
+    const after = await handle.stat();
+    if (length !== info.size || after.size !== info.size) fail('PROGRAM_BACKEND_UNAVAILABLE', 'The reviewed QuickJS dependency changed while reading');
+    return bytes.subarray(0, length);
+  } finally { await handle.close(); }
+}
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -118,18 +139,18 @@ async function loadEngine(): Promise<Engine> {
   const parent = import.meta.resolve('@earendil-works/pi-coding-agent');
   const fromParent = createRequire(parent);
   const entry = fromParent.resolve('quickjs-wasi');
-  const manifest = JSON.parse(await readFile(fromParent.resolve('quickjs-wasi/package.json'), 'utf8'));
+  const manifest = JSON.parse((await readOpenedBounded(fromParent.resolve('quickjs-wasi/package.json'), PACKAGE_MANIFEST_MAX_BYTES)).toString('utf8'));
   if (manifest.name !== 'quickjs-wasi' || manifest.version !== ENGINE_VERSION) {
     fail('PROGRAM_BACKEND_UNAVAILABLE', 'The reviewed QuickJS dependency is unavailable');
   }
   for (const [name, expected] of Object.entries(ENGINE_SHA256)) {
-    if (hash(await readFile(join(dirname(entry), name))) !== expected) {
+    if (hash(await readOpenedBounded(join(dirname(entry), name), ENGINE_SOURCE_MAX_BYTES)) !== expected) {
       fail('PROGRAM_BACKEND_UNAVAILABLE', 'The reviewed QuickJS JavaScript cut changed');
     }
   }
-  const bytes = await readFile(fromParent.resolve('quickjs-wasi/quickjs.wasm'));
+  const bytes = await readOpenedBounded(fromParent.resolve('quickjs-wasi/quickjs.wasm'), WASM_MAX_BYTES);
   if (hash(bytes) !== WASM_SHA256) fail('PROGRAM_BACKEND_UNAVAILABLE', 'The reviewed QuickJS WASM cut changed');
-  const [child, adapter] = await Promise.all([readFile(WORKER_URL), readFile(new URL(import.meta.url))]);
+  const [child, adapter] = await Promise.all([readOpenedBounded(WORKER_URL, WORKER_SOURCE_MAX_BYTES), readOpenedBounded(new URL(import.meta.url), WORKER_SOURCE_MAX_BYTES)]);
   const fingerprint = hash(JSON.stringify({
     engine: ENGINE_VERSION, files: ENGINE_SHA256, wasm: WASM_SHA256,
     child: hash(child), adapter: hash(adapter), memoryTransform: 'one-memory-maximum-v1',
