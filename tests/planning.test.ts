@@ -337,4 +337,28 @@ describe('durable plan and real auxiliary jobs', () => {
     await expect(recovered.delegate(x.ctx, args, x.controller.signal)).rejects.toMatchObject({ code: 'DELEGATION_INTERRUPTED' });
     await recovered.dispose(); x.controller.abort(); await x.coordinator.cancel(x.ctx); await promise;
   });
+
+  it('fails closed on malformed or custody-inconsistent durable plan records', () => {
+    const x = setup();
+    x.coordinator.updatePlan(x.ctx, { title: 'Validate durable state', steps: [] });
+    const valid = x.coordinator.inspect(x.ctx.threadId)!;
+    x.store.internal('fixture.corrupt.shape', x.ctx.threadId, () => x.store.put('data', valid.id, x.ctx.threadId, { ...valid, value: { ...valid.value, steps: 'corrupt' } }));
+    expect(() => x.coordinator.inspect(x.ctx.threadId)).toThrow(expect.objectContaining({ code: 'PLAN_STORE_INVALID' }));
+    x.store.internal('fixture.restore', x.ctx.threadId, () => x.store.put('data', valid.id, x.ctx.threadId, valid));
+    expect(x.coordinator.inspect(x.ctx.threadId)).toMatchObject({ id: valid.id });
+    x.store.internal('fixture.corrupt.custody', 'other-parent', () => x.store.put('data', valid.id, 'other-parent', valid));
+    expect(() => x.coordinator.inspect(x.ctx.threadId)).toThrow(expect.objectContaining({ code: 'PLAN_STORE_INVALID' }));
+    x.store.internal('fixture.restore.final', x.ctx.threadId, () => x.store.put('data', valid.id, x.ctx.threadId, valid));
+  });
+
+  it('fails closed on custody-inconsistent durable delegation batches before dedupe', async () => {
+    const x = setup(), args = { commandId: 'validated-batch', tasks: x.tasks() };
+    const pending = x.coordinator.delegate(x.ctx, args, x.controller.signal); await x.waitStarted();
+    const valid = x.store.get('planningBatch', args.commandId)!;
+    x.store.internal('fixture.corrupt.batch', 'other-parent', () => x.store.put('planningBatch', args.commandId, 'other-parent', valid));
+    await expect(x.coordinator.delegate(x.ctx, args, x.controller.signal)).rejects.toMatchObject({ code: 'PLAN_STORE_INVALID' });
+    x.store.internal('fixture.restore.batch', x.ctx.threadId, () => x.store.put('planningBatch', args.commandId, x.ctx.threadId, valid));
+    x.event(0, 'settled'); await pending;
+  });
+
 });

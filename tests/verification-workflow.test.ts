@@ -729,3 +729,27 @@ it('keeps QA required while its parent is idle and hides actions after a durable
   const replaced = await f.service.verificationPanel(f.thread.id);
   expect(replaced.workflow).toBeNull(); expect(replaced.rows.length).toBeGreaterThan(0);
 });
+
+it('fails closed on custody-inconsistent repair plans', async () => {
+  const f = await fixture({exitCodes: [1]}), baseline = await f.execute();
+  const operation = (await f.service.command({id: randomUUID(), type: 'verification.repair.start', threadId: f.thread.id,
+    payload: {executionId: (baseline.args.intent as VerificationIntent).executionId, budget: {tokens: 0, ms: 60_000}}})).result as Operation;
+  const planId = (operation.args.intent as VerificationIntent).repair!.planId;
+  const plan = f.store.get<VerificationRepairPlan>('verificationRepair', planId)!;
+  f.store.internal('fixture.corruptRepair', f.thread.id, () => f.store.put('verificationRepair', planId, f.thread.id, {...plan, owner: {...plan.owner, threadId: 'foreign-thread'}}));
+  await expect(f.service.verificationPanel(f.thread.id)).rejects.toThrowError(expect.objectContaining({code: 'VERIFICATION_REPAIR_STORE_INVALID'}));
+});
+
+it('fails closed on operation rows whose body disagrees with durable custody', async () => {
+  const f = await fixture({exitCodes: [1]}), baseline = await f.execute();
+  const operation = f.store.get<Operation>('operation', baseline.id)!;
+  f.store.internal('fixture.corruptOperation', f.thread.id, () => f.store.put('operation', baseline.id, f.thread.id, {...operation, threadId: 'foreign-thread'}));
+  await expect(f.service.verificationPanel(f.thread.id)).rejects.toThrowError(expect.objectContaining({code: 'VERIFICATION_REPAIR_STORE_INVALID'}));
+});
+
+it('fails closed on malformed durable parent threads before repair authority decisions', async () => {
+  const f = await fixture({exitCodes: [1]});
+  await f.execute();
+  f.store.internal('fixture.corruptThread', f.thread.id, () => f.store.put('thread', f.thread.id, f.thread.id, {...f.thread, epoch: -1}));
+  await expect(f.service.verificationPanel(f.thread.id)).rejects.toThrowError(expect.objectContaining({code: 'VERIFICATION_REPAIR_STORE_INVALID'}));
+});

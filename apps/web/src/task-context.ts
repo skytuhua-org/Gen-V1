@@ -11,7 +11,7 @@ export function mapActionPayload(props: Record<string, unknown>, values: unknown
   const state = record(values);
   return Object.fromEntries([...Object.entries(record(props.payload)), ...Object.entries(record(props.payloadFromState)).map(([name, key]) => [name, typeof key === 'string' && Object.hasOwn(state, key) ? state[key] : undefined])]);
 }
-export type ChoiceCapture = { instanceId: string; stateKey: string; label: string; valueLabel: string; userEditVersion: number };
+type ChoiceCapture = { instanceId: string; stateKey: string; label: string; valueLabel: string; userEditVersion: number };
 export type ChoiceRegistration = {
   instanceId: string; stateKey: string; fieldset: HTMLFieldSetElement;
   isEligible: () => boolean; isRequired: () => boolean; isValid: () => boolean;

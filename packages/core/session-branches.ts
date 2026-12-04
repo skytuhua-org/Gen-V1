@@ -85,6 +85,18 @@ function checkedImportedConversationRow(value: unknown, conversationId: string, 
   if (record.conversationId !== conversationId || record.owner.threadId !== threadId) invalidHistoryState();
   return record;
 }
+/** Parent lineage is positive evidence only for rows visibly owned by that
+ * parent. Unrelated malformed branches cannot block an intact overview, while
+ * rows claiming the requested parent remain strictly validated. */
+function storedChildSessionBranches(store: Store, parentThreadId: string): SessionBranchV1[] {
+  return (store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='sessionBranch' ORDER BY rowid").all() as {id: string; threadId: string | null; body: string}[]).flatMap(row => {
+    let value: unknown;
+    try { value = JSON.parse(row.body); } catch { return []; }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+    if ((value as {parentThreadId?: unknown}).parentThreadId !== parentThreadId) return [];
+    return [checkedSessionBranch(value, row.id, row.threadId)];
+  });
+}
 function storedImportedConversation(store: Store, conversationId: string): ImportedConversationV1 | null {
   const row = historyValue(store, 'importedConversation', conversationId);
   return row === null ? null : checkedImportedConversationRow(row.value, conversationId, row.threadId);
@@ -416,8 +428,7 @@ export class SessionBranchReadModels {
       .filter(capture => capture.sourceThreadId === threadId)
       .map(({ messages: _messages, ...summary }) => summary);
     const branch = storedSessionBranches(this.store, threadId).find(item => item.childThreadId === threadId) ?? null;
-    const children = storedSessionBranches(this.store)
-      .filter(item => item.parentThreadId === threadId)
+    const children = storedChildSessionBranches(this.store, threadId)
       .map(({ quote: _quote, ...summary }) => summary);
     const imports = storedImportedConversations(this.store, threadId).filter(record => record.owner.projectId === (thread.projectId ?? null))
       .map(({ messages: _messages, ...summary }) => summary);

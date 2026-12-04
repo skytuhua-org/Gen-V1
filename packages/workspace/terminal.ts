@@ -1,13 +1,13 @@
 import {randomUUID} from 'node:crypto';
 import {spawn,type IPty} from 'node-pty';
 import {z} from 'zod';
-import {HarnessError,type Thread} from '../contracts/index.ts';
+import {HarnessError} from '../contracts/index.ts';
 import {normalizeTerminalName} from '../contracts/terminal-session.ts';
-import type {ProjectSummary} from '../contracts/workspace.ts';
 import {digest} from '../storage/store.ts';
-import type {ProjectTools,WorkspaceBinding} from './tools.ts';
+import type {ProjectTools} from './tools.ts';
 import {processEnvironment} from '../capabilities/process.ts';
 import {environmentSettingsFor} from '../core/environment-settings.ts';
+import {scanWorkspaceTerminalSessions,storedWorkspaceBinding,storedWorkspaceCustodyThread,storedWorkspaceProject,storedWorkspaceProjectRoot,storedWorkspaceProjectScript,storedWorkspaceScriptIntent,storedWorkspaceTerminalSession} from './workspace-custody-state.ts';
 
 const scriptRejections={
  CAPABILITY_DENIED:'Project script access changed. Select its original project and thread.',
@@ -35,8 +35,8 @@ export class TerminalHost{
  private readonly sessions=new Map<string,Session>();
  private closing=false;
  constructor(private readonly projects:ProjectTools){
-  const store=projects.store,unfinished=store.all<{id:string;exited:boolean}>('terminalSession').filter(item=>!item.exited);
-  if(unfinished.length)store.internal('terminal.recovered',null,()=>{for(const item of unfinished)store.put('terminalSession',item.id,null,{...item,exited:true,exitCode:null,reason:'Host restarted; the previous terminal is no longer attached.'});});
+  const store=projects.store,unfinished=scanWorkspaceTerminalSessions(store).filter(item=>!item.session.exited);
+  if(unfinished.length)store.internal('terminal.recovered',null,()=>{for(const item of unfinished)store.put('terminalSession',item.id,item.threadId,{...item.session,exited:true,exitCode:null,reason:'Host restarted; the previous terminal is no longer attached.'});});
  }
  private assertOpen(){if(this.closing)throw new HarnessError('HOST_CLOSING','Gen is closing. No new terminal can start.');}
  async open(input:TerminalOpenInput){
@@ -49,7 +49,7 @@ export class TerminalHost{
   this.assertOpen();
   const existing=this.reopen(this.sessions.get(terminalId),projectId,threadId,binding.path);
   if(existing)return existing;
-  if(this.projects.store.get('terminalSession',terminalId))throw new HarnessError('TERMINAL_ENDED','This terminal ended. Open a new terminal.');
+  if(storedWorkspaceTerminalSession(this.projects.store,terminalId))throw new HarnessError('TERMINAL_ENDED','This terminal ended. Open a new terminal.');
   if([...this.sessions.values()].filter(item=>!item.exited).length>=12)throw new HarnessError('TERMINAL_CAPACITY','Twelve terminals are already running. Stop one before opening another.');
   const shell=process.platform==='win32'?(process.env.COMSPEC??'C:/Windows/System32/cmd.exe'):(process.env.SHELL??'/bin/sh'),args=process.platform==='win32'?['/D','/Q']:[];
   const configured=!input.program&&!input.environment?await environmentSettingsFor(this.projects.store.dataDir).resolve(projectId):{};
@@ -61,7 +61,7 @@ export class TerminalHost{
   // the final await so concurrent opens cannot orphan an extra process.
   const opened=this.reopen(this.sessions.get(terminalId),projectId,threadId,binding.path);
   if(opened)return opened;
-  if(this.projects.store.get('terminalSession',terminalId))throw new HarnessError('TERMINAL_ENDED','This terminal ended. Open a new terminal.');
+  if(storedWorkspaceTerminalSession(this.projects.store,terminalId))throw new HarnessError('TERMINAL_ENDED','This terminal ended. Open a new terminal.');
   if([...this.sessions.values()].filter(item=>!item.exited).length>=12)throw new HarnessError('TERMINAL_CAPACITY','Twelve terminals are already running. Stop one before opening another.');
   script?.check();
   // Trusted integration programs retain their explicitly pinned environments.
@@ -125,18 +125,19 @@ export class TerminalHost{
   return this.result(session,0);
  }
  private scriptScope(projectId:string,threadId:string|undefined,scriptId:string){
-  const store=this.projects.store,project=store.get<ProjectSummary>('workspaceProject',projectId);
-  const thread=threadId?store.get<Thread>('thread',threadId):null;
-  const workspace=thread?.workspaceId?store.get<WorkspaceBinding>('workspaceBinding',thread.workspaceId):null;
+  const store=this.projects.store,project=storedWorkspaceProject(store,projectId);
+  const thread=threadId?storedWorkspaceCustodyThread(store,threadId):null;
+  const workspace=thread?.workspaceId?storedWorkspaceBinding(store,thread.workspaceId):null;
   if(project?.id!==projectId||project.authority.kind!=='local'||
    (threadId&&(!thread||thread.id!==threadId||thread.projectId!==projectId||thread.kind==='delegate'||thread.kind==='side'||thread.sideParentId||store.get('archivedThread',threadId)))||
    (thread?.workspaceId&&(!workspace||workspace.id!==thread.workspaceId||workspace.threadId!==threadId||workspace.projectId!==projectId))){
    throw scriptRejection('CAPABILITY_DENIED');
   }
-  const script=store.get<{projectId:string;command:string}>('projectScript',scriptId);
+  const script=storedWorkspaceProjectScript(store,scriptId);
   if(!script||script.projectId!==projectId)throw new HarnessError('NOT_FOUND','Project script is unavailable.');
   const command=z.string().min(1).max(8000).parse(script.command);
-  const owner=digest([project.authority,store.get('workspaceProjectRoot',projectId),workspace,
+  const root=store.db===undefined?store.get('workspaceProjectRoot',projectId):storedWorkspaceProjectRoot(store,projectId);
+  const owner=digest([project.authority,root,workspace,
    thread&&[thread.id,thread.projectId,thread.workspaceId,thread.epoch,thread.kind],digest(command)]);
   return{command,owner,threadEpoch:thread?.epoch};
  }
@@ -159,22 +160,22 @@ export class TerminalHost{
   // The command receipt reserves the ID atomically with the private intent.
   // It holds no script text or terminal output.
   store.command(action,()=>{store.put('projectScriptIntent',operationId,threadId??null,proposed);});
-  const intent=store.get<ScriptIntent>('projectScriptIntent',operationId);
+  const intent=storedWorkspaceScriptIntent(store,operationId,threadId);
   if(!intent)throw uncertain();
   requireOwner(intent.owner);
   if(intent.terminalId!==proposed.terminalId){
-   if(intent.state==='not-applied')throw scriptRejection(intent.code);
+   if(intent.state==='not-applied')throw scriptRejection(intent.code as ScriptRejection);
    if(intent.state!=='accepted')throw uncertain();
    const live=this.sessions.get(intent.terminalId);
    if(live&&live.projectId===projectId&&live.threadId===threadId)return this.result(live,0);
-   const saved=store.get<{projectId:string;threadId?:string;exited:boolean;exitCode:number|null}>('terminalSession',intent.terminalId);
+   const saved=storedWorkspaceTerminalSession(store,intent.terminalId);
    if(!saved||saved.projectId!==projectId||saved.threadId!==threadId||!saved.exited)throw uncertain();
    return{id:intent.terminalId,projectId,threadId,output:'',start:0,cursor:0,exited:true,exitCode:saved.exitCode};
   }
   let attempted=false;
   try{
    const check=()=>{
-    const current=store.get<ScriptIntent>('projectScriptIntent',operationId);
+    const current=storedWorkspaceScriptIntent(store,operationId,threadId);
     if(!current||current.state!=='pending'||current.terminalId!==intent.terminalId||current.owner!==owner)throw uncertain();
     const scope=this.scriptScope(projectId,threadId,scriptId);
     requireOwner(scope.owner);
@@ -201,7 +202,7 @@ export class TerminalHost{
  private discardFailedStartup(session:Session){
   if(this.sessions.get(session.id)!==session)return;
   const store=this.projects.store;
-  if(store.get('terminalSession',session.id))store.internal('terminal.changed',session.threadId??null,()=>store.remove('terminalSession',session.id));
+  if(storedWorkspaceTerminalSession(store,session.id))store.internal('terminal.changed',session.threadId??null,()=>store.remove('terminalSession',session.id));
   this.sessions.delete(session.id);
  }
  private reopen(session:Session|undefined,projectId:string,threadId:string|undefined,path:string){
@@ -222,7 +223,7 @@ export class TerminalHost{
   for(const [id]of dead.slice(0,Math.max(0,dead.length-48)))this.sessions.delete(id);
  }
  private result(session:Session,cursor:number){const end=session.offset+session.output.length,start=Math.min(end,Math.max(session.offset,cursor));return{id:session.id,projectId:session.projectId,threadId:session.threadId,output:session.output.slice(start-session.offset),start,cursor:end,exited:session.exited,exitCode:session.exitCode,name:session.name,nameRevision:session.nameRevision};}
- private async owned(id:string,projectId:string,threadId?:string,stopping=false){const session=this.sessions.get(identifier.parse(id));if(!session){const old=this.projects.store.get<{projectId:string;threadId?:string}>('terminalSession',id);if(old&&old.projectId===projectId&&old.threadId===threadId)throw new HarnessError('TERMINAL_ENDED','The host restarted or this terminal ended. Open a new terminal.');throw new HarnessError('NOT_FOUND','Terminal is unavailable.');}if(session.projectId!==projectId||session.threadId!==threadId)throw new HarnessError('CAPABILITY_DENIED','Terminal belongs to another working copy.');if(!stopping){const binding=await this.projects.binding(projectId,threadId);if(session.path!==binding.path)throw new HarnessError('CAPABILITY_DENIED','Terminal belongs to another working copy.');this.assertStartupAvailable(session);}return session;}
+ private async owned(id:string,projectId:string,threadId?:string,stopping=false){const session=this.sessions.get(identifier.parse(id));if(!session){const old=storedWorkspaceTerminalSession(this.projects.store,id);if(old&&old.projectId===projectId&&old.threadId===threadId)throw new HarnessError('TERMINAL_ENDED','The host restarted or this terminal ended. Open a new terminal.');throw new HarnessError('NOT_FOUND','Terminal is unavailable.');}if(session.projectId!==projectId||session.threadId!==threadId)throw new HarnessError('CAPABILITY_DENIED','Terminal belongs to another working copy.');if(!stopping){const binding=await this.projects.binding(projectId,threadId);if(session.path!==binding.path)throw new HarnessError('CAPABILITY_DENIED','Terminal belongs to another working copy.');this.assertStartupAvailable(session);}return session;}
  async read(id:string,projectId:string,threadId?:string,cursor=0){
   const session=await this.owned(id,projectId,threadId),requested=z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).parse(cursor),index=requested-session.offset;
   // A caller-provided UTF-16 cursor may land between the halves of a retained character.
