@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "bundleId": "M04-M06",
   "kind": "evidence-supplement",
-  "generatedAt": "2026-12-03T23:42:31Z",
+  "generatedAt": "2026-12-04T04:15:38Z",
   "base": {
     "repository": "skytuhua-org/Gen-V1",
-    "purpose": "Exact merged evidence supplement for issue #1028 Q03/Q04/Q09/Q23, installed-memory reconciliation, and runner reconciliation. Historical M04/M05/M06 evidence bundles remain immutable and are not rewritten.",
+    "purpose": "Exact merged evidence supplement for issue #1028 Q02/Q03/Q04/Q09/Q23, installed-memory reconciliation, and runner reconciliation. Historical M04/M05/M06 evidence bundles remain immutable and are not rewritten.",
     "evidencePullRequests": [
       {
         "pr": 3376,
@@ -24,6 +24,12 @@
         "head": "1c2c197755b2b97c77b404a208b45d950438f125",
         "mergeCommit": "ed9c1ddb551c631a41b91d9837855aa9b290ffee",
         "mergeGroupRun": "47212940926"
+      },
+      {
+        "pr": 3427,
+        "head": "37b5d245ed4fffd8fa91511b3b7bf2c7e4def5b5",
+        "mergeCommit": "e8f1ed39d2476a50b84cc1c0744501483ff6d8dd",
+        "mergeGroupRun": "47261052261"
       }
     ],
     "runnerRepairPullRequest": {
@@ -48,12 +54,18 @@
       "results": [
         "#3376 exact head ad01ed9b8947a18948cc1e661a25bd5560234ba8: Linux tests, Windows checks, selected shard 1/1, CodeQL, path-guard and UI-evidence checks PASS; Browser tests skipped because the diff selected no browser lane; merge-group run 47104128155 PASS",
         "#3377 exact head 23f7f872bf688e9c5bf50e843b755a4b850dd25c: Linux tests, Windows checks, selected shard 1/1, CodeQL, path-guard and UI-evidence checks PASS; Browser tests skipped because the diff selected no browser lane; merge-group run 47104136730 PASS",
-        "#3383 exact head 1c2c197755b2b97c77b404a208b45d950438f125: 15 passed, 0 failed, 0 pending, 7 skipped before enqueue, including Browser tests, Windows checks, Linux tests, selected shards 1/4-4/4, CodeQL, path guards and UI evidence",
-        "#3382 exact head b10adf57f1122cec81822bc55c0de6e4abd51ef4 passed Linux, Windows, selected shards, Browser, CodeQL, path-guard and UI-evidence checks; merge-group Browser and Installed desktop checks PASS"
+        "#3383 exact head 1c2c197755b2b97c77b404a208b45d950438f125: 15 passed, 0 failed, 0 pending, 7 skipped before enqueue, including Browser tests, Windows checks, Linux tests, selected shards 1/4-4/4, CodeQL, path guards and UI evidence; merge-group run 47212940926 PASS",
+        "#3382 exact head b10adf57f1122cec81822bc55c0de6e4abd51ef4 passed Linux, Windows, selected shards, Browser, CodeQL, path-guard and UI-evidence checks; merge-group Browser and Installed desktop checks PASS",
+        "#3427 exact head 37b5d245ed4fffd8fa91511b3b7bf2c7e4def5b5: 14 passed, 0 failed, 0 pending, 8 skipped before enqueue; merge-group run 47261052261 PASS"
       ]
     }
   ],
   "acceptance": [
+    {
+      "requirement": "Q02 positive native opaque-context observation lane",
+      "status": "PASS_WITH_EXPLICIT_PLATFORM_HOLD",
+      "evidence": "PR #3427 merged; the executable proof uses the real Service, real exported Hermes engine, Python/ACP worker, broker, context capture and real local-openai wire adapter against a controlled loopback endpoint. It records OPAQUE_NATIVE_CONTEXT with byte-only ORIGINAL_ACP_MESSAGES RESET/APPEND source metadata and no private marker text. It is not external-provider, model-quality, production-routing or installed-desktop proof; the installed lane remains an explicit platform hold."
+    },
     {
       "requirement": "Q03 byte-identical immutable compiler output and stable prefix ordering",
       "status": "PASS",
@@ -86,7 +98,7 @@
     }
   ],
   "explicitBoundaries": [
-    "Q02 remains PARTIAL_CASE_COVERAGE with native/installed proof owned by #3385; scripted adapter evidence is not native proof.",
+    "Q02 remains PARTIAL_CASE_COVERAGE because the positive real-Hermes/native-worker lane is now evidenced while the installed-desktop native lane remains an explicit platform hold tracked in #3385; scripted adapter evidence is still not native proof.",
     "Q08 remains PARTIAL_MEASUREMENT_SCOPE and Q10 remains PASS_WITH_EXPLICIT_HOLDS with provider/tokenizer provenance owned by #3386; no cache or token measurement is invented.",
     "M05 seven-day elapsed retention remains NOT_RUN under the recorded user waiver.",
     "M06 installed/native platform proof remains HOLD_VERIFICATION_PLATFORM; production activation remains off.",
