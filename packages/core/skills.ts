@@ -6,7 +6,7 @@ import {digest,type Store} from '../storage/store.ts';
 
 const SKILL_LIMITS={records:128,bodyBytes:64*1024,fileBytes:64*1024,packageBytes:128*1024,files:32,operations:32,pending:20,page:20,responseBytes:8192} as const;
 interface SkillRecord extends SkillSummary {content:string;files:Record<string,string>}
-interface SkillVersion extends SkillVersionSummary {skill:SkillRecord}
+interface SkillVersion extends SkillVersionSummary {skill:SkillRecord;document?:string;sourceId?:string}
 interface SkillUsage {count:number;lastUsedAt:string|null}
 const unsafeKeys=new Set(['__proto__','prototype','constructor']);
 const secret=/\b(?:sk-(?:proj-|ant-)?[a-zA-Z0-9_-]{20,}|gh[pousr]_[a-zA-Z0-9]{20,}|AIza[a-zA-Z0-9_-]{25,})\b|-----BEGIN [A-Z ]*PRIVATE KEY-----/;
@@ -35,7 +35,7 @@ function checkedSkillState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=
 function parseSkillJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidSkillState();}}
 function skillRows(store:Store,kind:string):{id:string;value:unknown}[]{return (store.db.prepare('SELECT id,body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id:string;body:string}[]).map(row=>({id:row.id,value:parseSkillJson(row.body)}));}
 function skillValue(store:Store,kind:string,id:string):unknown|null{const row=store.db.prepare('SELECT body FROM entities WHERE kind=? AND id=?').get(kind,id) as {body:string}|undefined;return row===undefined?null:parseSkillJson(row.body);}
-function checkedSkillRecord(value:unknown):SkillRecord{const record=checkedSkillState(skillRecordSchema,value) as SkillRecord;try{checkPackage(record);}catch{invalidSkillState();}return record;}
+function checkedSkillRecord(value:unknown):SkillRecord{return checkedSkillState(skillRecordSchema,value) as SkillRecord;}
 function checkedSkillSummary(value:unknown,name:string):SkillSummary{const summary=checkedSkillState(skillSummarySchema,value);if(summary.name!==name)invalidSkillState();return summary;}
 function checkedSkillVersion(value:unknown,key:string):SkillVersion{const version=checkedSkillState(skillVersionSchema,value) as SkillVersion,at=key.lastIndexOf('@'),name=key.slice(0,at),revision=Number(key.slice(at+1));if(at<1||version.revision!==revision||version.skill.name!==name)invalidSkillState();checkedSkillRecord(version.skill);return version;}
 function storedSkillSummary(store:Store,name:string):SkillSummary|null{const value=skillValue(store,'skill',name);return value===null?null:checkedSkillSummary(value,name);}
@@ -81,7 +81,7 @@ export function viewSkill(store:Store,name:string,options:{path?:string;revision
  const prefix=`${name}@`,rows=(store.db.prepare("SELECT id,body FROM entities WHERE kind=? AND instr(id,?)=1 ORDER BY rowid").all('skillVersion',prefix) as {id:string;body:string}[])
   .map(row=>checkedSkillVersion(parseSkillJson(row.body),row.id)).sort((a,b)=>b.revision-a.revision).slice(offset,offset+21);
  const versions:SkillVersionSummary[]=[];let nextVersionOffset:number|null=null;
- for(let i=0;i<Math.min(rows.length,20);i++){const {skill:_skill,...entry}=rows[i];if(Buffer.byteLength(JSON.stringify([...versions,entry]))>SKILL_LIMITS.responseBytes){nextVersionOffset=offset+i;break;}versions.push(entry);nextVersionOffset=i+1<rows.length?offset+i+1:null;}
+ for(let i=0;i<Math.min(rows.length,20);i++){const {skill:_skill,document:_document,sourceId:_sourceId,...entry}=rows[i];if(Buffer.byteLength(JSON.stringify([...versions,entry]))>SKILL_LIMITS.responseBytes){nextVersionOffset=offset+i;break;}versions.push(entry);nextVersionOffset=i+1<rows.length?offset+i+1:null;}
  return {skill:metadata(record!),content:content!,...(path==='SKILL.md'?{document:`---\nname: ${JSON.stringify(record!.name)}\ndescription: ${JSON.stringify(record!.description)}\n---\n\n${content}`} : {}),files:Object.keys(record!.files).sort(),versions,nextVersionOffset};
 }
 
