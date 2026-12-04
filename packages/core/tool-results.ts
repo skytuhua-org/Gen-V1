@@ -106,9 +106,9 @@ export class PrivateToolResults {
     // Byte accounting must validate the retained metadata without copying every
     // immutable payload out of SQLite inside the settlement write transaction.
     const paths = ['$.version', '$.resultRef', '$.revision', '$.owner', '$.ownerDigest', '$.programId', '$.invocationId', '$.sha256', '$.bytes', '$.status', '$.contentType', '$.grants', '$.createdAt'];
-    let rows: { id: string; metadataJson: string | null; base64Type: string | null }[];
+    let rows: { id: string; metadataJson: string | null; base64Type: string | null; invocationType: string | null }[];
     try {
-      rows = this.store.db.prepare(`SELECT id, json_extract(body,${paths.map(() => '?').join(',')}) AS metadataJson, json_type(body,'$.base64') AS base64Type FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid`).all(...paths, KIND, threadId) as typeof rows;
+      rows = this.store.db.prepare(`SELECT id, json_extract(body,${paths.map(() => '?').join(',')}) AS metadataJson, json_type(body,'$.base64') AS base64Type, json_type(body,'$.invocationId') AS invocationType FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid`).all(...paths, KIND, threadId) as typeof rows;
     } catch { throw integrity(); }
     return rows.map(row => {
       if (row.metadataJson === null || row.base64Type !== 'text') throw integrity();
@@ -116,7 +116,7 @@ export class PrivateToolResults {
       if (!Array.isArray(values) || values.length !== paths.length) throw integrity();
       const parsed = recordMetadataSchema.safeParse({
         version: values[0], resultRef: values[1], revision: values[2], owner: values[3], ownerDigest: values[4], programId: values[5],
-        ...(values[6] === null ? {} : { invocationId: values[6] }), sha256: values[7], bytes: values[8], status: values[9], contentType: values[10], grants: values[11], createdAt: values[12],
+        ...(row.invocationType === null ? {} : { invocationId: values[6] }), sha256: values[7], bytes: values[8], status: values[9], contentType: values[10], grants: values[11], createdAt: values[12],
       });
       if (!parsed.success || parsed.data.resultRef !== row.id || parsed.data.ownerDigest !== digest(parsed.data.owner) || parsed.data.owner.threadId !== threadId) throw integrity();
       return parsed.data;
