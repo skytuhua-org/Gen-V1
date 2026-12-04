@@ -1,12 +1,13 @@
 import { HarnessError, type RuntimeAdapter, type RuntimeEvent, type RunContext, type StartRun, type Thread } from '../contracts/index.ts';
 import type { MemoryCheckpointRequestV1, MemoryCheckpointAckV1, MemoryCheckpointRequirementV1 } from '../contracts/memory-checkpoint.ts';
 import type { RequestPreparationV1 } from '../contracts/request-context.ts';
-import { PROJECT_MEMORY_LIMITS, memoryPreparedRequestSchema, memoryScope, type MemoryAccess, type MemoryAction, type MemoryPreparedRequest, type MemoryRecallResult, type MemoryRecallV1, type MemoryScope, type StoredMemory } from '../contracts/project-memory.ts';
+import { PROJECT_MEMORY_LIMITS, memoryPreparedRequestSchema, memoryScope, type MemoryAccess, type MemoryAction, type MemoryPreparedRequest, type MemoryRecallResult, type MemoryRecallV1, type MemoryScope } from '../contracts/project-memory.ts';
 import { Store, digest } from '../storage/store.ts';
 import { ProjectMemory, type ProjectMemoryOptions } from './project-memory.ts';
 import { MemoryRequestSnapshots } from './memory-retrieval.ts';
 import { MemoryExtractionCoordinator, type MemoryExtractionAdmission, type MemoryExtractionJob } from './memory-extraction.ts';
 import { MemoryConsolidator, checkpointBeforeCompaction } from './memory-consolidation.ts';
+import { parseMemoryPreparedReceipt, storedMemoryAuxiliaryUsage, storedMemoryOutboxes, storedMemoryRevision, storedMemoryThread } from './memory-state.ts';
 import { SUPPLEMENTAL_EVIDENCE_HEADER, frameRequestSupplementalSources, requestPromptDigest, type RequestPreparationRelease, type RequestSupplementalSource } from './request-custody.ts';
 
 interface Prepared {
@@ -29,6 +30,7 @@ export interface ProjectMemoryHostOptions {
   readFileSource?: ProjectMemoryOptions['readFileSource'];
   extractionFactory?: (job: Readonly<MemoryExtractionJob>) => RuntimeAdapter | Promise<RuntimeAdapter>;
   extractionAdmission?: MemoryExtractionAdmission;
+  extractionTimeoutMs?: number;
   canExtract?: () => boolean;
   beforeExtract?: () => Promise<void>;
 }
@@ -51,14 +53,14 @@ export class ProjectMemoryHost {
   private closed = false;
   constructor(private readonly store: Store, private readonly options: ProjectMemoryHostOptions = {}) {
     this.memory = options.memory ?? new ProjectMemory(store, {readFileSource: options.readFileSource});
-    this.extractor = new MemoryExtractionCoordinator(store, this.memory, {admit: options.extractionAdmission, factory: job => {
+    this.extractor = new MemoryExtractionCoordinator(store, this.memory, {admit: options.extractionAdmission, timeoutMs: options.extractionTimeoutMs, factory: job => {
       if (!options.extractionFactory) throw new HarnessError('MEMORY_EXTRACTION_UNAVAILABLE', 'This host has no ephemeral extraction runtime.');
       return options.extractionFactory(job);
     }});
     this.consolidator = new MemoryConsolidator(store, {snapshot: access => this.memory.consolidationSnapshot(access)});
   }
   get busy(): boolean { return this.schedules.size > 0 || this.extractor.busy; }
-  private thread(id: string): Thread { const thread = this.store.get<Thread>('thread', id); if (!thread) return denied('The memory request owner is unavailable.', 'CAPABILITY_DENIED'); return thread; }
+  private thread(id: string): Thread { const thread = storedMemoryThread(this.store, id); if (!thread) return denied('The memory request owner is unavailable.', 'CAPABILITY_DENIED'); return thread; }
   private eligible(thread: Thread): boolean { return !!thread.projectId && !thread.sideParentId && !['side', 'delegate'].includes(thread.kind ?? '') && !this.store.get('archivedThread', thread.id); }
   private capture(entry: Prepared, access: MemoryAccess, started: number): void {
     if (this.closed || this.prepared.get(entry.preparation.requestId) !== entry || entry.state === 'REVOKED') denied('The memory preparation owner was released.', 'CANCELLED_RUN');
@@ -149,9 +151,9 @@ export class ProjectMemoryHost {
     if (!Array.isArray(event.inputIds)) return;
     const thread = this.thread(event.threadId); if (!this.eligible(thread)) return;
     const access = this.memory.currentAccess(thread.projectId!, thread.id);
-    const rows = this.store.db.prepare("SELECT body FROM entities WHERE kind='projectMemoryPreparedReceipt' AND thread_id=? AND json_extract(body,'$.runId')=? AND json_extract(body,'$.epoch')=? AND json_extract(body,'$.accepted')=0").all(event.threadId, event.runId, event.epoch) as {body: string}[];
+    const rows = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='projectMemoryPreparedReceipt' AND thread_id=? AND json_extract(body,'$.runId')=? AND json_extract(body,'$.epoch')=? AND json_extract(body,'$.accepted')=0").all(event.threadId, event.runId, event.epoch) as {id: string; threadId: string | null; body: string}[];
     for (const row of rows) {
-      const record = JSON.parse(row.body) as Captured;
+      const record = parseMemoryPreparedReceipt(row.body, row.id, row.threadId);
       if (!event.inputIds.includes(record.inputId) || record.profileId !== access.profileId || record.projectIdentity !== access.projectIdentity || record.accountId !== access.accountId) continue;
       this.memory.markUsed(access, record.recall); this.memory.recordRequestUsage(access, record.requestId, record.contextGeneration, record.injectedBytes, record.latencyMs);
       this.store.internal('project.memory.request.accepted', thread.id, () => {this.store.put('projectMemoryPreparedReceipt', record.requestId, thread.id, {...record, accepted: true}); return {requestId: record.requestId};});
@@ -159,12 +161,12 @@ export class ProjectMemoryHost {
   }
   async latest(projectId: string, threadId: string): Promise<MemoryPreparedRequest | null> {
     const access = await this.memory.access(projectId, threadId);
-    const row = this.store.db.prepare("SELECT body FROM entities WHERE kind='projectMemoryPreparedReceipt' AND thread_id=? AND json_extract(body,'$.accepted')=1 ORDER BY rowid DESC LIMIT 1").get(threadId) as {body: string} | undefined;
+    const row = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='projectMemoryPreparedReceipt' AND thread_id=? AND json_extract(body,'$.accepted')=1 ORDER BY rowid DESC LIMIT 1").get(threadId) as {id: string; threadId: string | null; body: string} | undefined;
     if (!row) return null;
-    const record = JSON.parse(row.body) as Captured;
+    const record = parseMemoryPreparedReceipt(row.body, row.id, row.threadId);
     if (record.profileId !== access.profileId || record.projectId !== projectId || record.projectIdentity !== access.projectIdentity || record.accountId !== access.accountId) return null;
     const tombstones = this.memory.tombstones(access), deleted = new Set(tombstones.map(item => item.itemId));
-    const items = record.recall.selectedRevisions.map(ref => this.store.get<StoredMemory>('projectMemoryRevision', ref.itemId + '@' + ref.revision));
+    const items = record.recall.selectedRevisions.map(ref => storedMemoryRevision(this.store, ref.itemId + '@' + ref.revision));
     if (items.some(item => !item || item.profileId !== access.profileId || item.projectId !== projectId || item.accountId !== access.accountId || item.item.projectIdentity !== access.projectIdentity || item.item.state !== 'ACCEPTED' || deleted.has(item.item.id) || item.item.sourceRefs.some(ref => !this.memory.sourceAvailable(access, ref)))) return null;
     this.memory.assertAccess(access);
     return memoryPreparedRequestSchema.parse({scope: memoryScope(access), requestId: record.requestId, contextGeneration: record.contextGeneration, phase: 'CAPTURED', recall: record.recall, items: items.map(item => item!.item), injectedBytes: record.injectedBytes, expiresAt: record.expiresAt});
@@ -193,7 +195,7 @@ export class ProjectMemoryHost {
       const thread = this.thread(source.threadId);
       if (!this.eligible(thread) || thread.runId || thread.epoch !== source.epoch || !thread.modelId || !['ready', 'completed'].includes(thread.status)) return null;
       const access = this.memory.currentAccess(thread.projectId!, thread.id);
-      if (!this.memory.isEnabled(access) || !this.memory.read(access).sourceThreadIds.includes(thread.id) || this.store.all<{status: string}>('outbox', thread.id).some(input => input.status !== 'handled')) return null;
+      if (!this.memory.isEnabled(access) || !this.memory.read(access).sourceThreadIds.includes(thread.id) || storedMemoryOutboxes(this.store, thread.id).some(input => input.status !== 'handled')) return null;
       const id = 'memory-schedule:' + digest([access.profileId, source.threadId, source.runId, source.epoch]);
       if (this.store.get('projectMemoryAuxiliaryUsage', id)) return null;
       const job: Scheduled = {id, source: {...source}, modelId: thread.modelId, thinkingLevel: thread.thinkingLevel ?? null, access, controller: new AbortController()};
@@ -225,7 +227,7 @@ export class ProjectMemoryHost {
     finally {
       this.schedules.delete(id);
       if (this.store.db.isOpen) this.store.internal('project.memory.extraction.scheduled.ended', job.source.threadId, () => {
-        const old = this.store.get<Record<string, unknown>>('projectMemoryAuxiliaryUsage', id);
+        const old = storedMemoryAuxiliaryUsage<Record<string, unknown> & {id: string}>(this.store, id);
         if (old) this.store.put('projectMemoryAuxiliaryUsage', id, job.source.threadId, {...old, status, settled: true, finishedAt: new Date().toISOString()});
         return {id, status};
       });
@@ -251,7 +253,7 @@ export class ProjectMemoryHost {
       else {
         this.schedules.delete(job.id);
         if (this.store.db.isOpen) this.store.internal('project.memory.extraction.scheduled.cancelled', job.source.threadId, () => {
-          const old = this.store.get<Record<string, unknown>>('projectMemoryAuxiliaryUsage', job.id);
+          const old = storedMemoryAuxiliaryUsage<Record<string, unknown> & {id: string}>(this.store, job.id);
           if (old) this.store.put('projectMemoryAuxiliaryUsage', job.id, job.source.threadId, {...old, status: 'CANCELLED', settled: true, finishedAt: new Date().toISOString()});
           return {id: job.id};
         });

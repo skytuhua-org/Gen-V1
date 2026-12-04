@@ -35,11 +35,11 @@ const ownerSelect = `SELECT id AS threadId,substr(json_extract(body,'$.title'),1
   json_extract(body,'$.createdAt') AS createdAt,
   coalesce((SELECT CASE WHEN a.thread_id=a.id AND a.body='true' THEN 1 WHEN a.thread_id=a.id AND a.body='false' THEN 0 ELSE -1 END
     FROM entities a WHERE a.kind='archivedThread' AND a.id=entities.id),0) AS archived
-  FROM entities WHERE kind='thread' AND id=? AND json_extract(body,'$.id')=id AND thread_id=id
+  FROM entities WHERE kind='thread' AND id=? AND json_valid(body) AND json_extract(body,'$.id')=id AND thread_id=id
     AND json_type(body,'$.id')='text' AND json_type(body,'$.epoch')='integer' AND json_type(body,'$.title')='text'
     AND json_type(body,'$.projectName') IN ('text','null') AND json_type(body,'$.runId') IN ('text','null')
     AND json_type(body,'$.modelId') IN ('text','null')`;
-const messageWhere = "kind='message' AND thread_id=? AND json_extract(body,'$.threadId')=? AND json_extract(body,'$.id')=id AND json_type(body,'$.id')='text' AND json_type(body,'$.threadId')='text'";
+const messageWhere = "kind='message' AND thread_id=? AND json_valid(body) AND json_extract(body,'$.threadId')=? AND json_extract(body,'$.id')=id AND json_type(body,'$.id')='text' AND json_type(body,'$.threadId')='text'";
 const messageSelect = `SELECT rowid AS row,id,json_extract(body,'$.threadId') AS threadId,
   json_extract(body,'$.role') AS role,json_extract(body,'$.createdAt') AS createdAt,json_extract(body,'$.runId') AS runId,
   CASE WHEN json_type(body,'$.content')='text' AND instr(json_extract(body,'$.content'),char(0))=0
@@ -96,8 +96,12 @@ export class ConversationReadModels {
       return value;
     } catch (error) {if (open) this.store.db.exec('ROLLBACK'); throw error;}
   }
+  // Static admission statements are prepared once per database: subscriber
+  // loops re-admit scopes on every matching event.
+  private ownerStmt?: ReturnType<Store['db']['prepare']>;
+  private projectStmt?: ReturnType<Store['db']['prepare']>;
   private owner(id: string): OwnerRow {
-    const row = this.store.db.prepare(ownerSelect).get(id) as unknown as OwnerRow | undefined;
+    const row = (this.ownerStmt ??= this.store.db.prepare(ownerSelect)).get(id) as unknown as OwnerRow | undefined;
     if (!row || row.archived < 0 || !conversationOwnerSchema.safeParse(this.projectOwner(row)).success || typeof row.createdAt !== 'string') throw unavailable();
     if (row.kind !== null && !['main', 'side', 'delegate'].includes(row.kind)) throw unavailable();
     for (const link of [row.parentThreadId, row.sideParentId, row.workspaceId, row.accountId]) {
@@ -124,7 +128,7 @@ export class ConversationReadModels {
     for (const thread of lineage) {
       if (thread.archived && !target.includeArchived) throw unavailable();
       if (thread.projectId !== null) {
-        const project = this.store.db.prepare("SELECT id,json_extract(body,'$.authority') AS authority FROM entities WHERE kind='workspaceProject' AND id=? AND json_extract(body,'$.id')=id AND json_type(body,'$.id')='text' AND thread_id IS NULL")
+        const project = (this.projectStmt ??= this.store.db.prepare("SELECT id,json_extract(body,'$.authority') AS authority FROM entities WHERE kind='workspaceProject' AND id=? AND json_valid(body) AND json_extract(body,'$.id')=id AND json_type(body,'$.id')='text' AND thread_id IS NULL"))
           .get(thread.projectId) as {id: string; authority: string | null} | undefined;
         if (!project?.authority || JSON.parse(project.authority)?.kind !== 'local') throw unavailable();
         projects.push(project);
@@ -140,8 +144,9 @@ export class ConversationReadModels {
     this.sequence = event.seq;
     this.changes.push({sequence: event.seq, threadId: event.threadId});
     if (this.changes.length > 512) this.floor = this.changes.shift()!.sequence;
+    // Artifact presentation cannot change thread/project ownership; transcript invalidation still uses the recorded change above.
     for (const scope of this.scopes.values()) {
-      if (scope.revoked || event.threadId && !scope.admission.dependencies.includes(event.threadId) && !event.type.startsWith('workspace.project.')) continue;
+      if (scope.revoked || event.type === 'ui_present' || event.threadId && !scope.admission.dependencies.includes(event.threadId) && !event.type.startsWith('workspace.project.')) continue;
       try {if (this.admission(scope.target).binding !== scope.admission.binding) scope.revoked = true;}
       catch {scope.revoked = true;}
     }

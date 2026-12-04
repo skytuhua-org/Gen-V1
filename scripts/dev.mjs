@@ -3,6 +3,7 @@ await import("./build-widgets.mjs");
 // The shared bundle uses production React; dev children keep the caller's mode.
 const nodeEnv = process.env.NODE_ENV;
 await import("./build-plugin-runtime.mjs");
+await import("./build-plugin-worker.mjs");
 if (nodeEnv === undefined) delete process.env.NODE_ENV;
 else process.env.NODE_ENV = nodeEnv;
 const processes = [

@@ -1,0 +1,9 @@
+
+Running 4 tests using 1 worker
+
+  ok 1 tests\e2e\background-work-host.spec.ts:66:1 › actual App binds one human response to the exact background request (1.6s)
+  ok 2 tests\e2e\background-work-host.spec.ts:89:1 › actual App decline records cancellation without approval or follow-up (1.4s)
+  ok 3 tests\e2e\background-work-host.spec.ts:104:1 › actual App IME composition cannot submit before composition end (1.4s)
+  ok 4 tests\e2e\background-work-host.spec.ts:130:1 › actual App supersedes a dirty old revision instead of transferring its draft (1.6s)
+
+  4 passed (10.1s)

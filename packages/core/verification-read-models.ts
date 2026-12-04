@@ -1,13 +1,23 @@
+import {assertVerificationReadBasis, type ManagedVerificationRecord, type VerificationReadBasis} from './verification-workflow.ts';
 import {attestVerificationArtifacts} from './verification-artifacts.ts';
 import type { Store } from '../storage/store.ts';
-import type { Thread } from '../contracts/index.ts';
-import type { ToolEffectRecord } from '../contracts/tool-effects.ts';
-import type {
-  CheckObservationV1, CompletionLabel, DeliverableAssessmentV1,
-  VerificationDeclarationV1, VisualObservationV1,
+import { z } from 'zod';
+import { HarnessError } from '../contracts/index.ts';
+import { toolEffectSchema, type ToolEffectRecord } from '../contracts/tool-effects.ts';
+import type {VerificationWorkflowView} from '../contracts/verification-repair.ts';
+import {
+  deliverableAssessmentV1Schema,
+  type CheckObservationV1, type CompletionLabel, type DeliverableAssessmentV1,
+  type VerificationDeclarationV1, type VisualObservationV1,
 } from '../contracts/verification.ts';
-import { computeAssessment, observationFreshness, observationMatchesThreadOwner } from './verification-gate.ts';
-import { assertVerificationSourceRoot, sourceDigestSync } from './project-verification.ts';
+import { verificationIntentSchema } from '../contracts/verification-workflow.ts';
+import { computeAssessment, observationDigestFreshness, observationMatchesThreadOwner, SecurityFindingLedger } from './verification-gate.ts';
+import { assertVerificationSourceRoot, readVerificationSourceCut } from './project-verification.ts';
+import {checkedVerificationState as checkedVerificationReadState, invalidVerificationState as invalidVerificationReadState, storedVerificationDeclaration, storedVerificationObservations, storedVerificationThread, verificationStateRow as verificationReadRow, verificationStateRows as verificationReadRows} from './verification-state.ts';
+import { createHash } from 'node:crypto';
+import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
+import { join, sep } from 'node:path';
+import type { SecurityFindingV1 } from '../contracts/verification.ts';
 
 /** M06 additive read model for the verification panel. Columns: requirement,
  * observed check, source revision, outcome, freshness, verifier and evidence.
@@ -43,14 +53,81 @@ export interface VerificationPanelRow {
   details?: VerificationCheckDetails;
 }
 
+/** M06 T03 bounded scoped security evidence. Findings are recorded advisory
+ * observations — never executable reproductions and never a numeric severity
+ * or confidence score. `sourceState` compares the recorded blob against the
+ * live workspace file: CURRENT byte-identical, STALE edited since recording,
+ * UNAVAILABLE missing/out-of-root/unreadable custody, INDETERMINATE when no
+ * attested source root exists to compare against. */
+export interface VerificationFindingRow {
+  findingId: string;
+  path: string;
+  line: number | null;
+  blobRevision: string;
+  sourceState: 'CURRENT' | 'STALE' | 'UNAVAILABLE' | 'INDETERMINATE';
+  authorizedScope: string;
+  observation: string;
+  impact: string;
+  status: SecurityFindingV1['status'];
+  reproductionRecorded: boolean;
+  evidenceQuality: 'ADVISORY';
+  updatedAt: string;
+}
+
+export interface SecurityFindingView extends Omit<SecurityFindingV1, 'provenance' | 'evidenceQuality'> {
+  evidenceQuality: NonNullable<SecurityFindingV1['evidenceQuality']>;
+  freshness: 'CURRENT' | 'STALE' | 'INDETERMINATE';
+  scopeAuthority: 'HOST_RECORDED' | 'UNVERIFIED';
+  executionId: string | null;
+}
+
 export interface VerificationPanelModel {
+  workflow?: VerificationWorkflowView | null;
   label: CompletionLabel | null;
   staleBanner: boolean;
   summary: { verified: number; failed: number; unverified: number; blocked: number; missing: string[] };
   rows: VerificationPanelRow[];
+  /** Bounded scoped findings for the current owner only. `omitted` counts
+   * findings beyond the cap so the panel can say the list is truncated. */
+  findings: { rows: VerificationFindingRow[]; omitted: number };
+  securityFindings?: {items: SecurityFindingView[]; truncated: boolean; invalid: number};
 }
 
 const short = (value: string) => (value.length > 12 ? value.slice(0, 12) : value);
+
+/* Durable verification read-model rows decide freshness, evidence ownership,
+ * unresolved-effect risk and managed completion. Validate interpreted fields
+ * plus exact storage key/custody before projecting them. */
+const managedVerificationReadSchema = z.strictObject({
+  operationId: z.string().min(1), intent: verificationIntentSchema,
+  status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']), outcome: z.unknown().optional(), cleanupFailures: z.array(z.string()).optional(),
+});
+function storedDeliverableAssessments(store: Store, threadId: string): DeliverableAssessmentV1[] {
+  return verificationReadRows(store, 'assessment', threadId).map(row => {
+    const assessment = checkedVerificationReadState(deliverableAssessmentV1Schema, row.value);
+    if (assessment.assessmentId !== row.id || assessment.threadId !== threadId || row.threadId !== threadId) invalidVerificationReadState();
+    return assessment;
+  });
+}
+function storedVerificationEffects(store: Store, threadId: string): ToolEffectRecord[] {
+  const schema = toolEffectSchema.extend({threadId: z.string(), transitions: z.array(z.unknown()), outcome: z.strictObject({value: z.unknown().optional(), error: z.string().optional()}).optional()});
+  return verificationReadRows(store, 'toolEffect', threadId).map(row => {
+    const effect = checkedVerificationReadState(schema, row.value) as ToolEffectRecord;
+    if (effect.invocationId !== row.id || effect.owner.threadId !== threadId || row.threadId !== threadId) invalidVerificationReadState();
+    return effect;
+  });
+}
+function storedManagedVerificationRead(store: Store, threadId: string): ManagedVerificationRecord | null {
+  const row = verificationReadRow(store, 'verificationManaged', threadId);
+  if (!row) return null;
+  if (row.threadId !== threadId) invalidVerificationReadState();
+  return checkedVerificationReadState(managedVerificationReadSchema, row.value) as ManagedVerificationRecord;
+}
+function rethrowInvalidVerificationReadState(error: unknown): void {
+  if (error instanceof HarnessError && error.code === 'VERIFICATION_STORE_INVALID') throw error;
+}
+const sourceBasis = ({rootPath, sourceFiles, dependencyFiles, environmentId}: VerificationDeclarationV1) =>
+  JSON.stringify([rootPath, sourceFiles, dependencyFiles, environmentId]);
 
 function checkDetails(obs: CheckObservationV1 | VisualObservationV1): VerificationCheckDetails {
   // Functional browser assertions also carry visual fields. Their recorded
@@ -67,35 +144,102 @@ function checkDetails(obs: CheckObservationV1 | VisualObservationV1): Verificati
   };
 }
 
-export function verificationPanelModel(store: Store, threadId: string): VerificationPanelModel {
-  const thread = store.get<Thread>('thread', threadId);
-  const declaration = store.get<VerificationDeclarationV1>('verificationDeclaration', threadId);
-  const assessments = store.all<DeliverableAssessmentV1>('assessment', threadId);
-  const latest = assessments.at(-1) ?? null;
-  const observations: (CheckObservationV1 | VisualObservationV1)[] = [
-    ...store.all<CheckObservationV1>('checkObservation', threadId),
-    ...store.all<VisualObservationV1>('visualObservation', threadId),
-  ];
-  const ownedObservations = observations.filter(observation => observationMatchesThreadOwner(observation, thread));
-  // The current source cut describes the workspace at READ time, not when an
-  // assessment was saved: with a declaration, re-digest the declared inputs
-  // live. Unavailable inputs make freshness indeterminate — never verified.
+const FINDINGS_CAP = 50;
+const FINDING_FILE_BYTES = 4 * 1024 * 1024;
+
+/** Git-style blob digest (`sha1("blob <len>\0" + bytes)`) of one root-relative
+ * file, bounded and confined to the attested root. Null when the file cannot
+ * be read as ordinary in-root custody. */
+function findingBlobDigest(rootPath: string, relative: string): string | null {
+  try {
+    const base = realpathSync.native(rootPath);
+    const candidate = realpathSync.native(join(base, ...relative.split('/')));
+    if (candidate !== base && !candidate.startsWith(base + sep)) return null;
+    const fd = openSync(candidate, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      const info = fstatSync(fd);
+      if (!info.isFile() || info.size > FINDING_FILE_BYTES) return null;
+      const body = Buffer.alloc(info.size);
+      let offset = 0;
+      while (offset < info.size) {
+        const count = readSync(fd, body, offset, info.size - offset, null);
+        if (count === 0) return null;
+        offset += count;
+      }
+      const hash = createHash('sha1');
+      hash.update(`blob ${info.size}\0`);
+      hash.update(body);
+      return hash.digest('hex');
+    } finally { closeSync(fd); }
+  } catch {
+    return null;
+  }
+}
+
+function findingRows(store: Store, threadId: string, rootPath: string | null): { rows: VerificationFindingRow[]; omitted: number } {
+  const all = new SecurityFindingLedger(store).all(threadId)
+    .slice()
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || b.updatedAt.localeCompare(a.updatedAt));
+  const rows: VerificationFindingRow[] = [];
+  for (const finding of all.slice(0, FINDINGS_CAP)) {
+    let sourceState: VerificationFindingRow['sourceState'] = 'INDETERMINATE';
+    if (rootPath) {
+      const live = findingBlobDigest(rootPath, finding.source.path);
+      sourceState = live === null ? 'UNAVAILABLE' : live === finding.source.blobSha ? 'CURRENT' : 'STALE';
+    }
+    rows.push({
+      findingId: finding.findingId,
+      path: finding.source.path,
+      line: finding.source.line,
+      blobRevision: finding.source.blobSha.slice(0, 12),
+      sourceState,
+      authorizedScope: finding.authorizedScope,
+      observation: finding.observation,
+      impact: finding.impact,
+      status: finding.status,
+      reproductionRecorded: finding.reproduction !== null,
+      evidenceQuality: 'ADVISORY',
+      updatedAt: finding.updatedAt,
+    });
+  }
+  return { rows, omitted: Math.max(0, all.length - FINDINGS_CAP) };
+}
+
+export async function verificationPanelModel(store: Store, threadId: string, basisOrSignal?: VerificationReadBasis | AbortSignal | null, requestSignal?: AbortSignal): Promise<VerificationPanelModel> {
+  const legacySignal = basisOrSignal && typeof (basisOrSignal as AbortSignal).throwIfAborted === 'function' ? basisOrSignal as AbortSignal : undefined;
+  const signal = requestSignal ?? legacySignal;
+  const basis = legacySignal ? null : basisOrSignal as VerificationReadBasis | null | undefined;
+  signal?.throwIfAborted();
+  let declaration = storedVerificationDeclaration(store, threadId);
+  // Re-digest the declared inputs on each read. A lost root, changed input
+  // or changed declaration makes that cut indeterminate.
   let current: { codeDigest: string; dependencyDigest: string; environmentId: string } | null = null;
   if (declaration) {
+    const basis = sourceBasis(declaration);
     try {
-      assertVerificationSourceRoot(store, threadId, declaration.rootPath);
-      current = {
-        codeDigest: sourceDigestSync(declaration.rootPath, declaration.sourceFiles),
-        dependencyDigest: sourceDigestSync(declaration.rootPath, declaration.dependencyFiles),
-        environmentId: declaration.environmentId,
-      };
-    } catch {
-      current = null;
+      const cut = await readVerificationSourceCut(store, threadId, declaration, signal);
+      cut.assertCurrent();
+      current = cut;
+    } catch (error) {
+      rethrowInvalidVerificationReadState(error);
+      signal?.throwIfAborted();
     }
+    declaration = storedVerificationDeclaration(store, threadId);
+    if (current && (!declaration || sourceBasis(declaration) !== basis)) current = null;
   }
+  // Read the owner and evidence after the source I/O so in-flight state changes
+  // are reflected in the returned projection.
+  const thread = storedVerificationThread(store, threadId);
+  const assessments = storedDeliverableAssessments(store, threadId);
+  const latest = assessments.at(-1) ?? null;
+  const observations: (CheckObservationV1 | VisualObservationV1)[] = [
+    ...storedVerificationObservations<CheckObservationV1>(store, 'checkObservation', threadId),
+    ...storedVerificationObservations<VisualObservationV1>(store, 'visualObservation', threadId),
+  ];
+  const ownedObservations = observations.filter(observation => observationMatchesThreadOwner(observation, thread));
   // Completion snapshots cannot attest today's source or external effects.
   // Recompute the projection without rewriting any saved observation/assessment.
-  const unresolvedEffects = store.all<ToolEffectRecord>('toolEffect', threadId)
+  const unresolvedEffects = storedVerificationEffects(store, threadId)
     .filter(effect => !['SUCCEEDED', 'FAILED', 'CANCELLED', 'DENIED'].includes(effect.state))
     .map(effect => effect.invocationId);
   const recomputed = declaration || latest ? computeAssessment({
@@ -124,7 +268,7 @@ export function verificationPanelModel(store: Store, threadId: string): Verifica
   }
 
   const matches = (obs: CheckObservationV1, ref: string) => obs.checkId === ref || obs.executionId === ref;
-  const freshnessOf = (obs: CheckObservationV1) => (current && observationMatchesThreadOwner(obs, thread) ? observationFreshness(obs, current) : 'INDETERMINATE' as const);
+  const freshnessOf = (obs: CheckObservationV1) => (current && observationMatchesThreadOwner(obs, thread) ? observationDigestFreshness(obs, current) : 'INDETERMINATE' as const);
 
   const rows: VerificationPanelRow[] = [];
   const assessed = new Map((recomputed?.requirements ?? latest?.requirements ?? []).map(req => [req.id, req]));
@@ -161,6 +305,35 @@ export function verificationPanelModel(store: Store, threadId: string): Verifica
     });
   }
 
+  const staleBanner = rows.some(row => row.freshness === 'STALE');
+  // A completion label exists only after a saved completion assessment — the
+  // task_finish boundary. Before that the panel still recomputes requirement
+  // rows and freshness against the live cut, but shows no label.
+  // Scoped findings are current-owner evidence only. Freshness compares the
+  // recorded blob against the live file under the attested declaration root;
+  // without a root the comparison is indeterminate — never silently current.
+  let findingRoot: string | null = null;
+  if (declaration) {
+    try {
+      assertVerificationSourceRoot(store, threadId, declaration.rootPath);
+      findingRoot = declaration.rootPath;
+    } catch (error) {
+      rethrowInvalidVerificationReadState(error);
+      findingRoot = null;
+    }
+  }
+  // Managed verification evidence requires a host-created read basis. A
+  // caller-fabricated or absent descriptor never attests managed completion.
+  const managedVerification = storedManagedVerificationRead(store, threadId);
+  if (managedVerification && recomputed) {
+    let attested = false;
+    try { assertVerificationReadBasis(store, threadId, basis); attested = true; } catch { attested = false; }
+    if (!attested) {
+      if (recomputed.label === 'VERIFIED') recomputed.label = 'BLOCKED';
+      const uncertainCleanup = managedVerification.status === 'unknown' || Boolean(managedVerification.cleanupFailures?.length);
+      for (const requirement of recomputed.requirements) if (uncertainCleanup ? requirement.assessment !== 'BLOCKED' : requirement.assessment === 'VERIFIED') requirement.assessment = 'BLOCKED';
+    }
+  }
   const counts = { verified: 0, failed: 0, unverified: 0, blocked: 0, missing: [] as string[] };
   for (const req of recomputed?.requirements ?? latest?.requirements ?? []) {
     if (req.assessment === 'VERIFIED') counts.verified += 1;
@@ -169,9 +342,15 @@ export function verificationPanelModel(store: Store, threadId: string): Verifica
     else counts.unverified += 1;
     counts.missing.push(...req.missing);
   }
-  const staleBanner = rows.some(row => row.freshness === 'STALE');
-  // A completion label exists only after a saved completion assessment — the
-  // task_finish boundary. Before that the panel still recomputes requirement
-  // rows and freshness against the live cut, but shows no label.
-  return { label: latest ? (recomputed?.label ?? latest.label) : null, staleBanner, summary: counts, rows };
+  const allFindings = new SecurityFindingLedger(store).all(threadId);
+  const securityItems: SecurityFindingView[] = allFindings.slice(0, FINDINGS_CAP).map(finding => {
+    let freshness: SecurityFindingView['freshness'] = 'INDETERMINATE';
+    if (findingRoot) {
+      const live = findingBlobDigest(findingRoot, finding.source.path);
+      freshness = live !== null && live === finding.source.blobSha ? 'CURRENT' : 'STALE';
+    }
+    const {provenance, evidenceQuality, ...rest} = finding;
+    return {...rest, evidenceQuality: evidenceQuality ?? 'UNVERIFIED', freshness, scopeAuthority: provenance ? 'HOST_RECORDED' : 'UNVERIFIED', executionId: provenance?.executionId ?? null};
+  });
+  return { label: latest ? (recomputed?.label ?? latest.label) : null, staleBanner, summary: counts, rows, findings: findingRows(store, threadId, findingRoot), ...(allFindings.length ? {securityFindings: {items: securityItems, truncated: allFindings.length > FINDINGS_CAP, invalid: 0}} : {}) };
 }

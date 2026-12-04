@@ -125,6 +125,19 @@ it('pages stable message identities chronologically despite concurrent append an
   expect(first.messages[0].revision).toMatch(/^[a-f0-9]{64}$/);
 });
 
+it('keeps intact messages readable when another durable message row has malformed JSON', () => {
+  const f = fixture(); f.message('valid', 'Visible');
+  f.store.db.prepare("INSERT INTO entities(kind,id,thread_id,body) VALUES('message','corrupt-json','main','{malformed')").run();
+  const page = f.reads.history(f.scope());
+  expect(page.messages.map(m => m.id)).toEqual(['valid']);
+});
+
+it('fails closed with a controlled owner error when owner JSON is malformed', () => {
+  const f = fixture();
+  f.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='thread' AND id='main'").run();
+  expect(() => f.reads.context(f.target)).toThrowError(expect.objectContaining({code: 'CAPABILITY_DENIED'}));
+});
+
 it('withholds messages whose index, body owner or canonical ID disagree', () => {
   const f = fixture(); f.message('valid', 'Visible');
   f.message('wrong-index', 'PRIVATE_INDEX', 'main', {}, 'other');
@@ -214,6 +227,15 @@ it('returns invalidations for only the requested transcript and current compact 
   expect(() => f.reads.updates({...scope, checkpoint: quiet.checkpoint + 'x'})).toThrow(/cursor/i);
 });
 
+it('does not re-admit conversation scopes for artifact-only ui_present events', () => {
+  const f = fixture(), context = f.reads.context(f.target), scope = {...f.target, scopeKey: context.scopeKey};
+  const ownerStatement = (f.reads as unknown as {ownerStmt: {get: (...args: unknown[]) => unknown}}).ownerStmt;
+  const get = vi.spyOn(ownerStatement, 'get');
+  f.store.internal('ui_present', 'main', () => f.store.put('artifact', 'artifact', 'main', {id: 'artifact', threadId: 'main'}));
+  expect(get).not.toHaveBeenCalled();
+  expect(f.reads.updates({...scope, checkpoint: context.checkpoint})).toMatchObject({owner: null, transcriptChanged: true});
+});
+
 it('requires resync after an unobserved external commit or an expired update checkpoint', () => {
   const f = fixture(), context = f.reads.context(f.target), scope = {...f.target, scopeKey: context.scopeKey};
   for (let i = 0; i < 513; i++) f.store.internal('unrelated', 'other', () => {});
@@ -250,4 +272,13 @@ it('fails closed after disposal or synchronous host revocation', () => {
   const context = reads.context(f.target); active = false;
   expect(() => reads.history({...f.target, scopeKey: context.scopeKey})).toThrow(/revoked/i);
   f.reads.dispose(); expect(() => f.reads.context(f.target)).toThrow(/unavailable/i);
+});
+
+it('bounds per-event admission work for open scopes', () => {
+  const f = fixture();
+  f.reads.context(f.target);
+  const spy = vi.spyOn(f.store.db, 'prepare');
+  for (let i = 0; i < 10; i++) f.message('m' + i, 'chunk' + i);
+  // Admission statements are static; preparing them per event is unbounded.
+  expect(spy.mock.calls.length).toBeLessThanOrEqual(4);
 });

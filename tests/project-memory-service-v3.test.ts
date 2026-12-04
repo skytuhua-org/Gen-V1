@@ -10,7 +10,7 @@ import { type MemoryAction, type MemoryPreparedRequest } from '../packages/contr
 import type { MemoryExtractionJob } from '../packages/core/memory-extraction.ts';
 import type { AgentWorkChild } from '../packages/core/agent-work.ts';
 import type { RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts/index.ts';
-import { memoryFixture } from './project-memory-fixture.ts';
+import { memoryFixture, useTestModelThreads } from './project-memory-fixture.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -22,9 +22,7 @@ afterEach(async () => {
 });
 async function fixture(options: ServiceOptions = {}) {
   __setCapabilityFlagForTests('memory.projectV1', true);
-  const f = await memoryFixture(store => store.internal('fixture-service-owner', null, () => {
-    for (const id of ['thread', 'other']) store.put('thread', id, id, { ...store.get<Thread>('thread', id)!, accountId: null, modelId: 'test/model' });
-  }));
+  const f = await memoryFixture(store => store.internal('fixture-service-owner', null, () => useTestModelThreads(store)));
   let callbacks!: RuntimeCallbacks;
   const starts: StartRun[] = [], followUps: StartRun[] = [];
   const runtime: RuntimeAdapter = {
@@ -224,7 +222,7 @@ it('extracts only the actual settled run through a fresh pinned tool-free auxili
 it('defers optional extraction while an admitted M09 child is awaiting its runtime factory', async () => {
   __setCapabilityFlagForTests('agents.workV1', true);
   let release!: (child: AgentWorkChild) => void; const gate = new Promise<AgentWorkChild>(done => { release = done; });
-  const child: AgentWorkChild = { supportsLiveSteer: false, send: vi.fn(async () => {}), cancel: vi.fn(async () => {}), dispose: vi.fn(async () => {}) };
+  const child: AgentWorkChild = { supportsLiveSteer: false, send: vi.fn(async input => ({inputId: input.inputId, owner: input.owner, receiptId: `fake:${input.inputId}`, entered: true as const})), cancel: vi.fn(async () => {}), dispose: vi.fn(async () => {}) };
   const childFactory = vi.fn(() => gate), auxiliary = extractionAdapter((input, callbacks) => { callbacks.onEvent({ ...input, type: 'assistant.message', content: '[]' }); callbacks.onEvent({ ...input, type: 'settled' }); });
   const factory = vi.fn((_job: MemoryExtractionJob) => auxiliary.runtime), f = await fixture({ agentWorkRuntimeFactory: childFactory, memoryExtractionRuntimeFactory: factory });
   let admission: ReturnType<typeof f.service.agentWork.admit> | undefined;

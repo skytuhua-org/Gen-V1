@@ -83,7 +83,7 @@ export async function serveWorkbenchNativeReturnFixture(page:Page){
    const {source}=sourceCaptureRequestV1Schema.parse(route.request().postDataJSON()),logicalOwner=owner(source.logicalOwner.threadId),record=message(source.logicalOwner.threadId,source.sourceId);
    if(source.kind!=='MESSAGE'||!logicalOwner||!sameLogicalOwner(logicalOwner,source.logicalOwner)||!record)return route.fulfill({status:404});
    const preview=record.content.slice(source.range.start,source.range.end);
-   const captured:CapturedSourceV1={ref:{captureId:`native-capture-${captures.size+1}`,source,keepCaptured:false},label:label(logicalOwner.threadId),preview,previewTruncated:false,selectedBytes:Buffer.byteLength(preview),retained:true,state:'CURRENT'};
+   const captured:CapturedSourceV1={ref:{captureId:`native-capture-${captures.size+1}`,source,keepCaptured:false},label:label(logicalOwner.threadId),preview,previewTruncated:false,previewBytes:Buffer.byteLength(preview),selectedBytes:Buffer.byteLength(preview),retained:true,state:'CURRENT'};
    captures.set(captured.ref.captureId,captured);events.push({kind:'captured',owner:logicalOwner,captureId:captured.ref.captureId});
    return route.fulfill({json:captured});
   }

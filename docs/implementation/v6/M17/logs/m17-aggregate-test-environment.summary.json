@@ -1,0 +1,6 @@
+{
+  "command": "pnpm test",
+  "exitCode": 1,
+  "note": "Windows credential lease build requires Visual Studio C++ Build Tools, absent on this VM. pnpm test:no-lease did not produce a stable terminal aggregate receipt; unrelated source-workbench Hermes failures observed.",
+  "result": "BLOCKED before Vitest"
+}

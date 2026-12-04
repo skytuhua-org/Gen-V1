@@ -73,10 +73,34 @@ test('side history stays disabled while its exact selected conversation is sendi
   expect(host.commands.filter(command=>command.type==='message.send').map(command=>command.threadId)).toEqual(['side-earlier']);expect(host.commands.some(command=>command.type==='thread.create')).toBe(false);
  }finally{release?.();}
 });
+test('main and side messages expose absolute local send-time metadata',async({page})=>{
+ const host=await fixture(page);host.snapshot.settings.preferences={...host.snapshot.settings.preferences,timeFormat:'24h'};await page.goto('/');
+ const mainTime=page.locator('.message[data-message-id="reply"] time[data-message-time]');await expect(mainTime).toBeVisible();
+ expect((await mainTime.textContent())??'').toMatch(/^\d{1,2}:\d{2}$/);expect(await mainTime.getAttribute('datetime')).toBe('2026-10-29T23:00:00.000Z');expect(await mainTime.getAttribute('title')).toContain('2026');expect(await mainTime.getAttribute('aria-label')).toBe(await mainTime.getAttribute('title'));expect(await mainTime.textContent()).not.toContain('ago');
+ const main=page.getByRole('textbox',{name:'Message',exact:true});await main.fill('/btw Why does this fail?');await main.press('Enter');
+ const side=page.getByRole('region',{name:'Side conversation window',exact:true}),sideMessage=side.locator('.side-message').first(),sideTime=sideMessage.locator('time[data-message-time]');await expect(sideTime).toBeVisible();
+ expect((await sideTime.textContent())??'').toMatch(/^\d{1,2}:\d{2}$/);expect(await sideTime.getAttribute('datetime')).toBeTruthy();expect(await sideTime.getAttribute('title')).toContain('20');expect(await sideTime.getAttribute('aria-label')).toBe(await sideTime.getAttribute('title'));
+ const html=await sideMessage.innerHTML();expect(html.indexOf('data-message-time')).toBeLessThan(html.indexOf('Why does this fail?'));
+ host.snapshot.settings.preferences={...host.snapshot.settings.preferences,timeFormat:'12h'};await page.reload();
+ await expect(page.locator('.message[data-message-id="reply"] time[data-message-time]')).toHaveText(/^\d{1,2}:\d{2}\s[AP]M$/);
+ await main.fill('/side');await main.press('Enter');
+ await expect(side.locator('.side-message').first().locator('time[data-message-time]')).toHaveText(/^\d{1,2}:\d{2}\s[AP]M$/);
+});
+
+test('activity rows do not render send-time metadata',async({page})=>{
+ const host=await fixture(page);host.snapshot.messages.push({...host.snapshot.messages[0],id:'activity-row',role:'activity',content:'Worked in the workspace',createdAt:'2026-10-29T23:05:00.000Z'});await page.goto('/');
+ await expect(page.locator('.message[data-message-id="activity-row"]')).toBeVisible();await expect(page.locator('.message[data-message-id="activity-row"] time[data-message-time]')).toHaveCount(0);
+});
+
+test('invalid main message timestamps render no time or day divider',async({page})=>{
+ const host=await fixture(page);host.snapshot.messages[0].createdAt='not-a-date';await page.goto('/');
+ await expect(page.locator('.message[data-message-id="reply"]')).toBeVisible();await expect(page.locator('.message[data-message-id="reply"] .message-meta')).toHaveText('Assistant');await expect(page.locator('.message[data-message-id="reply"] time[data-message-time]')).toHaveCount(0);await expect(page.locator('.conversation-day-divider')).toHaveCount(0);
+});
+
 test('/btw opens independent floating conversation while the main run and Stop remain available',async({page})=>{
  const host=await fixture(page);await page.goto('/');const main=page.getByRole('textbox',{name:'Message',exact:true});await main.fill('/btw Why does this fail?');await main.press('Enter');
  const side=page.getByRole('region',{name:'Side conversation window',exact:true});await expect(side).toBeVisible();await expect(side.getByText('Why does this fail?',{exact:true})).toBeVisible();
- await expect(main).toHaveValue('');await expect(page.getByRole('button',{name:'Stop agent',exact:true})).toBeVisible();await expect(page.locator('.breadcrumb')).toContainText('Source-bound task fixture');
+ await expect(main).toHaveValue('');await expect(page.getByRole('button',{name:'Stop agent',exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'Reusable task surfaces / Source-bound task fixture',exact:true})).toBeVisible();
  expect(host.commands.find(command=>command.type==='thread.create')?.payload.sideParentId).toBe('task-thread');expect(host.commands.find(command=>command.type==='message.send')?.threadId).toBe('side-1');
  await side.getByRole('button',{name:'Stop side response',exact:true}).click();expect(host.commands.filter(command=>command.type==='run.stop').map(command=>command.threadId)).toEqual(['side-1']);
  expect(await page.locator('.sidebar .thread-list').innerText()).not.toContain('Side question');

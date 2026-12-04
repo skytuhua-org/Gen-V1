@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { attemptUsageEvidenceV1Schema, attemptUsageInputV1Schema, type AttemptUsageEvidenceV1, type AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
+import type { Store } from '../storage/store.ts';
+import { aggregateAttemptUsage, upsertAttemptUsage } from './token-usage-normalization.ts';
 import type {
   ModelRequestObservationV1,
   ModelRequestOutcomeV1,
@@ -121,5 +125,92 @@ export class RequestMetricsLog {
   }
   list(): readonly ModelRequestObservationV1[] {
     return this.entries;
+  }
+}
+
+
+const ATTEMPT_KIND = 'privateTaskModelAttempt';
+const COVERAGE_KIND = 'privateTaskModelAttemptCoverage';
+const DEFAULT_TASK_LIMIT = 256;
+
+export function modelAttemptDigest(value: string): string {
+  return createHash('sha256').update(value).digest('hex');
+}
+
+export type TaskAttemptRecordResult = 'inserted' | 'updated' | 'unchanged' | 'rejected' | 'overflow';
+
+/** Durable private model evidence. The caller must already hold the exact run
+ * and account binding. Ordinary snapshots and events do not contain these rows. */
+export class TaskAttemptEvidenceLog {
+  constructor(private readonly store: Store, private readonly limit = DEFAULT_TASK_LIMIT) {}
+
+  record(taskKey: string, candidate: AttemptUsageInputV1): TaskAttemptRecordResult {
+    const parsed = attemptUsageInputV1Schema.safeParse(candidate);
+    if (!parsed.success || parsed.data.taskKey !== taskKey) return 'rejected';
+    const input = parsed.data;
+    const write = (): TaskAttemptRecordResult => {
+      const stored = this.store.get(ATTEMPT_KIND, input.attemptId);
+      const prior = stored === null ? null : attemptUsageEvidenceV1Schema.safeParse(stored);
+      if (prior && !prior.success) return 'rejected';
+      const rows = new Map<string, AttemptUsageEvidenceV1>();
+      if (prior?.success) rows.set(input.attemptId, prior.data);
+      const update = upsertAttemptUsage(rows, input);
+      if (update.status === 'unchanged' || update.status === 'rejected') return update.status;
+      if (!prior && this.store.all(ATTEMPT_KIND, taskKey).length >= this.limit) {
+        this.store.put(COVERAGE_KIND, taskKey, taskKey, true);
+        return 'overflow';
+      }
+      this.store.put(ATTEMPT_KIND, input.attemptId, taskKey, update.ledger.get(input.attemptId)!);
+      return update.status;
+    };
+    let result: TaskAttemptRecordResult = 'rejected';
+    this.store.privateDiagnosticTransaction(() => { result = write(); });
+    return result;
+  }
+
+  report(taskKey: string, currency: string | null = null, pricingVersion: string | null = null) {
+    const entries = new Map<string, AttemptUsageEvidenceV1>();
+    // Read both attempt rows and the overflow witness on one SQLite cut.
+    const stored = this.store.db.prepare('SELECT kind, id, body FROM entities WHERE thread_id = ? AND kind IN (?, ?) ORDER BY rowid')
+      .all(taskKey, ATTEMPT_KIND, COVERAGE_KIND) as {kind: string; id: string; body: string}[];
+    const retainedLimitReached = stored.some(row => row.kind === COVERAGE_KIND && row.id === taskKey);
+    let invalidRows = 0;
+    for (const row of stored) {
+      if (row.kind !== ATTEMPT_KIND) continue;
+      let value: unknown;
+      try { value = JSON.parse(row.body); } catch { invalidRows++; continue; }
+      const parsed = attemptUsageEvidenceV1Schema.safeParse(value);
+      if (!parsed.success || parsed.data.taskKey !== taskKey || parsed.data.attemptId !== row.id || entries.has(parsed.data.attemptId)) {
+        invalidRows++;
+        continue;
+      }
+      entries.set(parsed.data.attemptId, parsed.data);
+    }
+    const totals = aggregateAttemptUsage(entries, currency, pricingVersion);
+    let missingLineage = 0;
+    for (const receipt of entries.values()) {
+      if (receipt.attemptScope === 'physical_attempt' && ['child', 'prediction', 'memory', 'learning'].includes(receipt.phase) &&
+        (!receipt.parentAttemptId || !entries.has(receipt.parentAttemptId))) missingLineage++;
+    }
+    const missingCoverage = Number(retainedLimitReached) + invalidRows + missingLineage + Number(entries.size === 0);
+    if (missingCoverage) {
+      totals.unknownAttemptCoverage += missingCoverage;
+      totals.usageIncomplete += missingCoverage;
+    }
+    // Retention alone cannot prove that every phase and storage write arrived.
+    // A qualified whole-task comparison must use independent dispatch coverage.
+    for (const total of Object.values(totals)) {
+      if (typeof total !== 'object') continue;
+      total.unknownCount += missingCoverage;
+      total.completeTotal = null;
+    }
+    return {
+      retainedLimitReached, invalidRows, missingLineage, wholeTaskCoverage: 'unverified' as const, totals,
+      attempts: [...entries.values()].map(receipt => ({
+        version: receipt.version, attemptDigest: modelAttemptDigest(receipt.attemptId),
+        phase: receipt.phase, attemptScope: receipt.attemptScope, dispatch: receipt.dispatch, outcome: receipt.outcome,
+        source: receipt.source, normalized: receipt.normalized, cost: receipt.cost, usageComplete: receipt.usageComplete,
+      })),
+    };
   }
 }

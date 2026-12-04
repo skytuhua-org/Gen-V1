@@ -1,8 +1,13 @@
+import { once } from 'node:events';
+import { connect } from 'node:net';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
+import { join } from 'node:path';
 import type { Frame, Page, TestInfo } from '@playwright/test';
 import { AFTER, BEFORE, browserCommand, documentSpec, evidence, FIXTURE_LABEL, grantFixtureFile, HOST_URL, openHost, sendFixture, test, expect } from '../host-fixture.ts';
 import { GENERATED_APPS_ENABLED } from '../../packages/core/widgets.ts';
+import type { AgentWorkV1 } from '../../packages/contracts/agent-work.ts';
+import type { DataRecord } from '../../packages/contracts/index.ts';
 
 // Integration verification only. No route interception, mocked fetch/EventSource,
 // real-provider calls, user projects, production setup data, or shell effects.
@@ -71,6 +76,124 @@ async function bounded<T>(promise: Promise<T>, label: string, milliseconds = 300
   try { return await Promise.race([promise, new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error(`${label} did not respond within ${milliseconds}ms`)), milliseconds); })]); }
   finally { clearTimeout(timer); }
 }
+
+test('agent work evidence reaches the supported all-agents UI through the real host', async ({ page, host }, info) => {
+  await openHost(page);
+  await sendFixture(page, 'document');
+  const parent = host.snapshot().threads.find(thread => thread.kind !== 'delegate');
+  if (!parent) throw new Error('Fixture did not create a parent thread');
+  const now = new Date().toISOString(), workId = 'agent-evidence-integration', outputRef = { id: `out:${workId}`, revision: 1 };
+  const work: AgentWorkV1 = {
+    version: 1, workId,
+    parentOwner: { threadId: parent.id, runId: parent.runId, epoch: parent.epoch },
+    childOwner: { threadId: 'evidence-child', runId: 'child-run', epoch: 1 },
+    role: 'QA', inputContractDigest: 'b'.repeat(64), expectedOutputSchema: { type: 'object' }, grantSubset: [], budget: { tokens: 10, ms: 1000 },
+    state: 'COMPLETED_REPORTED', outputRef, repairAttempts: 0, createdSeq: 1, createdAt: now, updatedAt: now, revision: 2,
+  };
+  host.store.internal('fixture.agentWorkEvidence', parent.id, () => {
+    host.store.put('agentWork', workId, parent.id, work);
+    host.store.put('data', outputRef.id, parent.id, { id: outputRef.id, threadId: parent.id, revision: 1, provenance: 'harness:agent-output', createdAt: now,
+      value: { outcome: 'BLOCKED', summary: 'Missing current proof.', requirementIds: ['r1'], observations: [], evidenceRefs: [{ id: 'ev-current', revision: 1 }, { id: 'ev-stale', revision: 1 }, { id: 'ev-missing', revision: 1 }] } });
+    host.store.put('data', 'ev-current', parent.id, { id: 'ev-current', threadId: parent.id, revision: 1, provenance: 'harness:verification', createdAt: now, value: { outcome: 'PASS', requirementId: 'r1' } });
+    host.store.put('data', 'ev-stale', parent.id, { id: 'ev-stale', threadId: parent.id, revision: 2, provenance: 'harness:verification', createdAt: now, value: { outcome: 'PASS', requirementId: 'r1' } });
+  });
+  await page.getByRole('button', { name: 'All Agents', exact: true }).click();
+  await page.getByRole('button', { name: 'Agent work · 1', exact: true }).click();
+  const panel = page.getByRole('group', { name: 'Agent work', exact: true });
+  await expect(panel).toContainText('reported blocked (not verified)');
+  await expect(panel).toContainText('2/3 refs stale');
+  const outputRequest = page.waitForResponse(response => response.url().includes('/api/agent-work/output?') && response.url().includes(`workId=${workId}`) && response.ok());
+  await panel.getByRole('button', { name: `Open evidence for ${workId}`, exact: true }).click();
+  await outputRequest;
+  const detail = page.getByRole('region', { name: 'Work output evidence', exact: true });
+  await expect(detail).toContainText('Reported blocked — not verified.');
+  await expect(detail).toContainText('durable revision is 2, not claimed revision 1');
+  await expect(detail).toContainText('no durable evidence record exists at the claimed reference');
+  await expect(detail).toContainText('Verification remains a separate host decision.');
+  await expect(detail).not.toContainText('100% accepted');
+  await evidence(page, info, 'agent-work-evidence-real-host');
+});
+
+test.describe('scripted typed agent work', () => {
+  test.use({ scriptedTypedChild: true });
+
+  test('starts one authorized read-only child and reopens its reported result', async ({ page, host }) => {
+    await openHost(page);
+    await sendFixture(page, 'document');
+    const parent = host.runtime.activeRunContext!;
+    expect(host.runtime.deliveries).toHaveLength(1);
+
+    const unselected = join(host.folder, 'unselected.txt');
+    await writeFile(unselected, 'Unselected fixture resource.', { flag: 'wx' });
+    for (const path of [host.sourceFile, unselected]) {
+      const grant = await browserCommand(page, 'resource.grant', { kind: 'file', path, writable: true }, parent.threadId);
+      expect(grant.status).toBe(200);
+    }
+    const selected = host.snapshot().resources.find(resource => resource.label === 'evidence-ledger.md')!;
+    expect(selected).toMatchObject({ threadId: parent.threadId, writable: true });
+
+    await page.getByRole('button', { name: 'All Agents', exact: true }).click();
+    await page.getByRole('button', { name: 'Agent work · 0', exact: true }).click();
+    const panel = page.getByRole('dialog', { name: /^Agent work · / });
+    await panel.getByText('Admit agent work', { exact: true }).click();
+    const resources = panel.getByLabel('Resource access').getByRole('checkbox');
+    await expect(resources).toHaveCount(2);
+    await expect(panel.getByRole('checkbox', { name: /unselected\.txt/ })).not.toBeChecked();
+    await panel.getByRole('checkbox', { name: /evidence-ledger\.md/ }).check();
+    await panel.getByLabel('Token budget').fill('100');
+    await panel.getByLabel('Minute budget').fill('1');
+    await panel.getByLabel('Prompt').fill('Summarize the selected fixture evidence.');
+
+    const admit = panel.getByRole('button', { name: 'Admit work', exact: true });
+    await expect(admit).toBeEnabled();
+    const [response] = await Promise.all([
+      page.waitForResponse(response => response.url() === HOST_URL + '/api/commands'
+        && response.request().method() === 'POST' && response.request().postDataJSON()?.type === 'agentWork.admit'),
+      admit.click(),
+    ]);
+    expect(response.status(), await response.text()).toBe(200);
+    const admissions = host.commands.filter(command => command.type === 'agentWork.admit');
+    expect(admissions).toHaveLength(1);
+    const command = admissions[0]!;
+    expect(command).toMatchObject({ threadId: parent.threadId, payload: {
+      commandId: command.id, role: 'PLAN_READ', grantSubset: [selected.id], budget: { tokens: 100, ms: 60_000 },
+    } });
+    const workId = String(command.payload.workId);
+    const running = host.store.get<AgentWorkV1>('agentWork', workId);
+    expect(running).toMatchObject({ parentOwner: parent, childOwner: {
+      threadId: command.payload.childThreadId, runId: expect.any(String), epoch: 1,
+    }, role: 'PLAN_READ', state: 'RUNNING', budget: { tokens: 100, ms: 60_000 } });
+    await expect(panel).toContainText('100tok/60000ms reserved · used/remaining unknown');
+    expect(host.typedChildStarts).toEqual([{
+      workId, ctx: running!.childOwner, inputId: `start:${workId}`, grants: [{ id: selected.id, writable: false }],
+    }]);
+    const child = host.typedChildStarts[0]!;
+    const output = { outcome: 'COMPLETED', summary: 'Recorded one local planning observation.', evidenceRefs: [], requirementIds: ['fixture-requirement'] };
+    const reported = await host.service.agentWork.invokeTool(workId, child.ctx, { name: 'agent_result', args: { output } }) as AgentWorkV1;
+    expect(reported).toMatchObject({ state: 'COMPLETED_REPORTED', revision: 3, outputRef: { id: expect.any(String), revision: 1 } });
+    const outputRef = reported.outputRef!;
+    await expect(panel).toContainText('reported complete (not verified)');
+    await expect(panel).toContainText('100tok/60000ms conservatively charged · no reservation remaining');
+    await panel.getByRole('button', { name: `Open evidence for ${workId}`, exact: true }).click();
+    await expect(panel.getByRole('region', { name: 'Work output evidence', exact: true })).toContainText(output.summary);
+
+    await host.restart();
+    expect(host.store.all<AgentWorkV1>('agentWork', parent.threadId)).toEqual([reported]);
+    expect(host.store.all<DataRecord>('data', parent.threadId).filter(record => record.provenance === 'harness:agent-output'))
+      .toEqual([expect.objectContaining({ ...outputRef, value: output })]);
+    expect(host.service.agentWork.budgetLedger()).toMatchObject({
+      admitted: 1, completed: 1, reservedTokens: 0, reservedMs: 0, spentTokens: 100, spentMs: 60_000,
+    });
+    const bootstrap = await page.request.get(HOST_URL + '/api/bootstrap');
+    expect(bootstrap.ok()).toBe(true);
+    const reopened = await page.request.get(`${HOST_URL}/api/agent-work/output?taskId=${parent.threadId}&workId=${workId}`);
+    expect(reopened.ok()).toBe(true);
+    expect(await reopened.json()).toMatchObject({
+      workId, outputRef, output, reportedOutcome: 'COMPLETED', verification: 'REPORTED_UNVERIFIED', outputStatus: 'current', lateArtifacts: 0,
+    });
+    expect(host.typedChildStarts).toHaveLength(1);
+  });
+});
 
 test('actual create/send, cookies/CSRF/SSE and structured host autosave survive reload', async ({ page, host }, info) => {
   const started = performance.now();
@@ -158,6 +281,23 @@ test('durable decision validation and acceptance continue the same owning runtim
   await performanceEvidence(info, { decisionAcceptanceToFollowUpVisibleMs: followUpMs });
 });
 
+test('host fixture restart releases an unused connection', async ({ host }) => {
+  const accepted = once(host.host.server, 'connection');
+  const client = connect({ host: '127.0.0.1', port: Number(new URL(HOST_URL).port) });
+  const closed = once(client, 'close');
+  void closed.catch(() => {});
+  let restart: Promise<void> | undefined;
+  try {
+    await Promise.all([accepted, once(client, 'connect')]);
+    restart = host.restart();
+    await bounded(Promise.all([restart, closed]), 'Host restart with an unused connection', 5000);
+    expect(host.generations).toHaveLength(2);
+  } finally {
+    client.destroy();
+    await restart;
+  }
+});
+
 test('generated operation button requires native approval; restart restores without repeating effects', async ({ page, host }, info) => {
   test.setTimeout(60_000);
   const caseStarted = performance.now();
@@ -171,7 +311,7 @@ test('generated operation button requires native approval; restart restores with
   stage('case-start');
   await openHost(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Projects & Working Copies', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Projects & Working Copies', exact: true }).click();
   await grantFixtureFile(page, host); stage('grant-ready');
   await sendFixture(page, 'operation', host); stage('operation-prepared');
   const artifact = region(page, 'Evidence document');

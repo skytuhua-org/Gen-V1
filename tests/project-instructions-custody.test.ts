@@ -20,7 +20,7 @@ function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'm04-instruction-custody-')), project = join(directory, 'project'); mkdirSync(project);
   const store = new Store(join(directory, 'profile')), path = join(project, 'AGENTS.md'); writeFileSync(path, 'Keep selected source evidence.\n');
   const info = statSync(project, { bigint: true });
-  const grant: ResourceGrant = { id: 'project', threadId: 'thread', kind: 'project', path: project, label: 'Project', writable: false, createdAt: '', identity: { dev: String(info.dev), ino: String(info.ino) } };
+  const grant: ResourceGrant = { id: 'project', threadId: 'thread', kind: 'project', path: project, label: 'Project', writable: false, createdAt: '2026-01-01T00:00:00.000Z', identity: { dev: String(info.dev), ino: String(info.ino) } };
   const input: StartRun = { threadId: 'thread', runId: 'run', epoch: 1, modelId: 'test/model', accountId: null, prompt: 'Read the project', inputId: 'input', sessionPath: null, resources: [grant] };
   store.internal('fixture', 'thread', () => {
     store.put('thread', 'thread', 'thread', { id: 'thread', title: 'Fixture', status: 'working', ...input });

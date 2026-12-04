@@ -27,7 +27,7 @@ export type UpdatesQuery = z.input<typeof updatesQuerySchema>;
 export interface AgentSummary {
   agentId: string; parentId: string | null; rootId: string; jobId: string | null; threadId: string | null;
   projectId: string | null; projectName: string | null; title: string; status: AgentStatus;
-  modelId: string | null; currentAction: string | null; reportedPercent: number | null;
+  modelId: string | null; mode?: 'build' | 'plan'; currentAction: string | null; reportedPercent: number | null;
   createdAt: string; updatedAt: string; orderKey: string; revision: number; archived: boolean;
   readOnly: boolean; metadata: 'thread' | 'canonical_job' | 'legacy_job' | 'child_link_unavailable';
 }

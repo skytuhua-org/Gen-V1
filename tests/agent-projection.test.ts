@@ -237,6 +237,15 @@ it('rejects out-of-order concurrent read responses by scope and exact checkpoint
   expect(inventoryUpdateDisposition({ ...first, scopeKey: 'new-filter' }, third)).toBe('stale');
 });
 
+it('does not rebuild agent summaries for artifact-only ui_present events', () => {
+  const x = setup(); x.putThread(thread('a'));
+  const p = x.open(), first = p.inventory({});
+  const prepare = vi.spyOn(x.store.db, 'prepare');
+  x.store.internal('ui_present', 'a', () => x.store.put('artifact', 'artifact', 'a', { id: 'artifact', threadId: 'a' }));
+  expect(prepare).not.toHaveBeenCalled();
+  expect(p.updates({ after: first.sequence, scopeKey: first.scopeKey }).upserts).toEqual([]);
+});
+
 it('refreshes an owning ancestor when the parent itself is excluded by the inventory filter', () => {
   const x = setup(); x.putThread(thread('parent', {status: 'ready'})); x.putPlan('parent', [job('reader', 'working')]);
   const p = x.open(), first = p.inventory({statuses: ['working']}), unrelated = p.inventory({statuses: ['failed']});

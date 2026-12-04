@@ -18,6 +18,28 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
+class InstalledInventoryTests(unittest.TestCase):
+    def test_verification_excludes_only_source_custody_validator(self):
+        manifest = json.loads((ROOT / "third-party/integrations/manifest.json").read_text(encoding="utf-8"))
+        item = next(item for item in manifest["integrations"] if item["id"] == "humanizer")
+        with tempfile.TemporaryDirectory(prefix="harness-installed-inventory-") as temp:
+            installed = Path(temp) / "installed-root"
+            for file in item["files"]:
+                if file.get("use") == "upstream-validator":
+                    continue
+                source = ROOT / file["path"]
+                target = installed / file["path"]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(source.read_bytes())
+            verifier = object.__new__(module.BundledIntegrations)
+            verifier.root = installed.resolve()
+            verifier._verify(item)
+            changed = installed / item["skills"][0]["path"]
+            changed.write_bytes(b"changed")
+            with self.assertRaises(PermissionError):
+                verifier._verify(item)
+
+
 class HookTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="harness-real-integration-hooks-")
