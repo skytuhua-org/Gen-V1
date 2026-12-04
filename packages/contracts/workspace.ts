@@ -40,7 +40,6 @@ export const canvasLayoutSchema=z.strictObject({version:z.literal(1),id:workspac
  const ids=new Set<string>();for(const panel of canvas.panels){if(ids.has(panel.id)||panel.canvasId!==canvas.id)context.addIssue({code:'custom',message:'Canvas panels need unique IDs and the correct canvas binding'});ids.add(panel.id);}
 });
 export type CanvasLayout=z.infer<typeof canvasLayoutSchema>;
-export type WorkspaceCanvas=CanvasLayout;
 export const nativeLayoutSchema=z.unknown().transform((value,context):DesktopLayout=>{try{return parseDesktopLayout(value);}catch{context.addIssue({code:'custom',message:'Invalid native window layout'});return z.NEVER;}});
 const layoutFields={canvases:z.array(canvasLayoutSchema).min(1).max(50),activeCanvasId:workspaceIdSchema,disabledKinds:z.array(workspacePanelKindSchema).max(WORKSPACE_PANEL_KINDS.length),integrations:integrationPreferencesSchema,nativeLayout:nativeLayoutSchema.optional()};
 function validateLayout(value:{canvases:CanvasLayout[];activeCanvasId:string;disabledKinds:WorkspacePanelKind[]},context:z.RefinementCtx){

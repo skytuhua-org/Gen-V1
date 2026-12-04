@@ -120,7 +120,6 @@ export const renamePlanV1Schema = z.strictObject({
 export type RenamePlanV1 = z.infer<typeof renamePlanV1Schema>;
 
 const renameDispositionSchema = z.enum(["Applied", "Restored", "Unchanged", "Conflict"]);
-export type RenameDisposition = z.infer<typeof renameDispositionSchema>;
 
 const renameRecoveryEntrySchema = z.strictObject({
   path: nonEmpty,
