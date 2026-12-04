@@ -1,9 +1,8 @@
 import {afterEach,expect,it} from 'vitest';
-import {execFileSync} from 'node:child_process';
-import {mkdir,mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {Store,digest} from '../packages/storage/store.ts';
 import {ProjectTools} from '../packages/workspace/tools.ts';
 import {createManagedChildWorkspaceHooks,managedChildExecutionProfile,selectManagedChildBackend} from '../packages/workspace/managed-child.ts';
@@ -13,12 +12,9 @@ import {Service} from '../packages/core/service.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {testEffectAuthenticator} from './fixtures/effect-authenticator.ts';
 import type {RuntimeAdapter,Thread} from '../packages/contracts/index.ts';
+import {gitProjectFixture} from './fixtures/git-project.ts';
 
-const cleanups:(()=>Promise<void>)[]=[];
-afterEach(async()=>{
- try{for(const close of cleanups.splice(0).reverse())await close();}
- finally{__setCapabilityFlagForTests('agents.workV1',undefined);__setCapabilityFlagForTests('workspace.writeDelegateV1',undefined);}
-});
+afterEach(()=>{__setCapabilityFlagForTests('agents.workV1',undefined);__setCapabilityFlagForTests('workspace.writeDelegateV1',undefined);});
 
 const runtime:RuntimeAdapter={configure(){},models:async()=>[],start:async()=>{},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
 
@@ -94,13 +90,9 @@ it.runIf(process.platform==='win32'&&process.env.GEN_MANAGED_CHILD_NATIVE==='1')
  expect(proofArtifact.overall).toBe('PASS');
  expect(process.env.GEN_MANAGED_CHILD_APPROVED_BACKEND_ID).toBe(configuration.backendId);
  expect(process.env.GEN_MANAGED_CHILD_APPROVED_CONFIGURATION_SHA256).toBe(configurationSha256);
- const root=await mkdtemp(join(tmpdir(),'gen-managed-child-flow-')),source=join(root,'source');await mkdir(source);
+ let service:Service|undefined;
+ const {root,store,tools:projects,projectId}=await gitProjectFixture('gen-managed-child-flow-',{beforeClose:async()=>{await service?.dispose();}});
  const backend=createWindowsContainerBackend({backendId:configuration.backendId,dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference,isolation:configuration.isolation,stagingRoot:join(root,'backend-staging'),installed:true,approved:true,approvedConfiguration:configuration,proof:{platform:'win32',status:'PASS',recordedAt:proofArtifact.endedAt,platformProofRef:configuration.platformProofRef,backendId:configuration.backendId,backendConfigurationSha256:configurationSha256,backendSourceBlobSha:configuration.backendSourceBlobSha,proofScriptBlobSha:configuration.proofScriptBlobSha}});
- const git=(...args:string[])=>execFileSync('git',['-C',source,...args],{windowsHide:true,encoding:'utf8'}).trim();
- git('init');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');
- await writeFile(join(source,'one.txt'),'one\n');git('add','.');git('commit','-m','Initial');
- const store=new Store(join(root,'data')),projects=new ProjectTools(store);
- const connected=await projects.connect({id:randomUUID(),type:'workspace.project.connect',payload:{name:'Fixture',path:source}}),projectId=(connected.result as {projects:{id:string}[]}).projects[0]!.id;
  const thread:Thread={id:'parent',title:'Parent',projectId,projectName:'Fixture',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'working',epoch:3,runId:'run-parent',modelId:'fixture/model',sessionPath:null,kind:'main'};
  store.internal('fixture',thread.id,()=>store.put('thread',thread.id,thread.id,thread));
  await projects.prepareWorkspace(thread);
@@ -112,12 +104,11 @@ it.runIf(process.platform==='win32'&&process.env.GEN_MANAGED_CHILD_NATIVE==='1')
  const options={store,projects,stagingRoot:join(root,'managed-child-staging'),approvedBackendId:configuration.backendId,backends:[backend]},hooks=createManagedChildWorkspaceHooks(options);
  expect(await managedChildExecutionProfile({...options,approvedBackendId:null})).toBeNull();
  __setCapabilityFlagForTests('agents.workV1',true);__setCapabilityFlagForTests('workspace.writeDelegateV1',true);
- const service=new Service(store,runtime,{
+ service=new Service(store,runtime,{
   toolEffectFlags:{'audit.effectsV1':true,'security.authorityV1':true},toolEffectAuthenticator:testEffectAuthenticator(),
   managedChildProfile:()=>managedChildExecutionProfile(options),agentWorkRoleProofs:{codeWorktree:hooks.prove},agentWorkRoleHandlers:{codeWorktree:hooks.handle},
   agentWorkRuntimeFactory:()=>({supportsLiveSteer:false,send:async input=>({inputId:input.inputId,owner:input.owner,receiptId:'fixture-receipt',entered:true as const}),cancel:async()=>{},dispose:async()=>{}}),
  });
- cleanups.push(async()=>{await service.dispose();await projects.dispose();store.close();await rm(root,{recursive:true,force:true,maxRetries:5});});
 
  const prepare=await service.command({id:'prepare-allocation',type:'agentWork.prepareChildAllocation',threadId:thread.id,payload:{workId:'work-child',childThreadId:'child-worker',provisionManifest,repositoryGroup}});
  const prepared=(prepare.result as {operationId:string;revision:number;profileDigest:string});

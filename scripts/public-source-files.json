@@ -4290,6 +4290,7 @@
     "tests/fixtures/deferred.ts",
     "tests/fixtures/diagram-adoption-corpus.json",
     "tests/fixtures/effect-authenticator.ts",
+    "tests/fixtures/git-project.ts",
     "tests/fixtures/harness-error.ts",
     "tests/fixtures/hermes-protocol-worker.mjs",
     "tests/fixtures/linux-path-guard/native.mjs",

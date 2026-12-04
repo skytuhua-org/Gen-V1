@@ -1,30 +1,19 @@
-import {afterEach,expect,it} from 'vitest';
-import {execFileSync} from 'node:child_process';
-import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {expect,it} from 'vitest';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {Store,digest} from '../packages/storage/store.ts';
-import {ProjectTools} from '../packages/workspace/tools.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,type ManagedChildAllocationInput} from '../packages/contracts/managed-child-workspace.ts';
 import {actionCommitment as operationActionCommitment} from '../packages/core/tool-effects.ts';
 import type {ApprovalV1} from '../packages/contracts/tool-effects.ts';
-
-const cleanup:(()=>Promise<void>)[]=[];
-afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close();});
+import {gitProjectFixture} from './fixtures/git-project.ts';
 
 async function fixture(){
- const root=await mkdtemp(join(tmpdir(),'gen-managed-child-')),source=join(root,'source');await mkdir(source);
- const git=(...args:string[])=>execFileSync('git',['-C',source,...args],{windowsHide:true,encoding:'utf8'}).trim();
- git('init');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');
- await writeFile(join(source,'one.txt'),'one\n');git('add','.');git('commit','-m','Initial');
- const store=new Store(join(root,'data')),projects=new ProjectTools(store);
- const connected=await projects.connect({id:randomUUID(),type:'workspace.project.connect',payload:{name:'Fixture',path:source}}),projectId=(connected.result as {projects:{id:string}[]}).projects[0]!.id;
+ const {root,store,tools:projects,projectId}=await gitProjectFixture('gen-managed-child-');
  const thread={id:'parent',title:'Parent',projectId,projectName:'Fixture',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'working' as const,epoch:3,runId:'run-parent',modelId:'fixture/model',sessionPath:null,kind:'main' as const};
  store.internal('fixture',null,()=>store.put('thread',thread.id,thread.id,thread));
  await projects.prepareWorkspace(thread);
  const parentBinding=(await projects.binding(projectId,thread.id)).workspace!;
- cleanup.push(async()=>{await projects.dispose();store.close();await rm(root,{recursive:true,force:true,maxRetries:5});});
  const owner={threadId:thread.id,runId:'run-parent',epoch:3,projectId,workspaceId:parentBinding.id,accountBinding:null};
  const inputBase={workId:'work-child',parentThreadId:thread.id,childThreadId:'child-worker',projectId,owner,backendProofRef:'m03-windows-container-packaged-proof.json',profileDigest:'a'.repeat(64)};
  return{root,store,projects,projectId,thread,parentBinding,inputBase};
