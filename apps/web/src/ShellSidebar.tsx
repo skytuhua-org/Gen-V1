@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject, type ReactNode, type MouseEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject, type ReactNode, type MouseEvent } from 'react';
 import {
   Archive,
   ArrowDown,
@@ -276,9 +276,10 @@ export function ShellSidebar({
   // The switcher's positional slots follow exactly the row order the sidebar renders.
   const rowOrderKey = navigableThreads.map(item => item.id).join(',');
   const onRowOrderRef = useRef(onRowOrder); onRowOrderRef.current = onRowOrder;
-  useEffect(() => {
+  useLayoutEffect(() => {
     onRowOrderRef.current?.(navigableThreads.map(item => item.id));
-    // rowOrderKey captures every input to the reported order.
+    // rowOrderKey captures every input to the reported order; layout effects
+    // publish it before the next keyboard input can observe a stale filter/fold.
   }, [rowOrderKey, settledFolded]);
   const locked = search.trim().length > 0 || filter !== 'all';
   const searchStatus = loaded && !visibleMatching.length

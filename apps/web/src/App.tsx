@@ -1129,6 +1129,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   // A thread select never detaches editors: retained views keep their bodies and leases mounted.
   // Flushing the source journal is enough; detach guards must not block or abort the switch.
   const select = (id:string|null) => {selectNow(id);void prepareSourceJournal().catch(cause=>reportError(messageOf(cause)));};
+  const selectRef = useRef(select); selectRef.current = select;
   const createThread = (prepare?: PrepareThread, projectId?: string): Promise<string> => {
     if (creationPending.current) return creationPending.current;
     setThreadCreating(true);
@@ -1160,7 +1161,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   // modifier is released; cancel on window blur so an OS-level switch never
   // selects a thread by surprise.
   useEffect(() => {
-    const commit = () => { const sw = switcherRef.current; if (!sw) return; setSwitcher(null); const target = sw.order[sw.index]; if (target) select(target); };
+    const commit = () => { const sw = switcherRef.current; if (!sw) return; setSwitcher(null); const target = sw.order[sw.index]; if (target) selectRef.current(target); };
     const up = (event: KeyboardEvent) => { if (switcherRef.current && !(event.ctrlKey || event.metaKey || event.altKey)) commit(); };
     const blur = () => { if (switcherRef.current) setSwitcher(null); };
     window.addEventListener('keyup', up); window.addEventListener('blur', blur);
@@ -1179,7 +1180,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
       if (matchesShortcut(event, preferences.keybindings.threadCycleForward) || matchesShortcut(event, preferences.keybindings.threadCycleBackward) || event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'Enter' || event.key === 'Escape') {
         event.preventDefault();
         if (event.key === 'Escape') { setSwitcher(null); return; }
-        if (event.key === 'Enter') { const target = sw.order[sw.index]; setSwitcher(null); if (target) select(target); return; }
+        if (event.key === 'Enter') { const target = sw.order[sw.index]; setSwitcher(null); if (target) selectRef.current(target); return; }
         const back = matchesShortcut(event, preferences.keybindings.threadCycleBackward) || event.key === 'ArrowUp';
         setSwitcher(v => v ? {order: v.order, index: (v.index + (back ? -1 : 1) + v.order.length) % v.order.length} : v);
         return;
@@ -1187,25 +1188,25 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     }
     if (!stopEscape && !event.ctrlKey && !event.metaKey && !event.altKey && editableTarget) return;
     const sidebarDigit =
-      (event.key === '1' && matchesShortcut(event, preferences.keybindings.threadSidebar1)) ? 1 :
-      (event.key === '2' && matchesShortcut(event, preferences.keybindings.threadSidebar2)) ? 2 :
-      (event.key === '3' && matchesShortcut(event, preferences.keybindings.threadSidebar3)) ? 3 :
-      (event.key === '4' && matchesShortcut(event, preferences.keybindings.threadSidebar4)) ? 4 :
-      (event.key === '5' && matchesShortcut(event, preferences.keybindings.threadSidebar5)) ? 5 :
-      (event.key === '6' && matchesShortcut(event, preferences.keybindings.threadSidebar6)) ? 6 :
-      (event.key === '7' && matchesShortcut(event, preferences.keybindings.threadSidebar7)) ? 7 :
-      (event.key === '8' && matchesShortcut(event, preferences.keybindings.threadSidebar8)) ? 8 :
-      (event.key === '9' && matchesShortcut(event, preferences.keybindings.threadSidebar9)) ? 9 : 0;
+      matchesShortcut(event, preferences.keybindings.threadSidebar1) ? 1 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar2) ? 2 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar3) ? 3 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar4) ? 4 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar5) ? 5 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar6) ? 6 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar7) ? 7 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar8) ? 8 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar9) ? 9 : 0;
     if (sidebarDigit) {
       event.preventDefault();
       const target = sidebarRows.current[sidebarDigit - 1];
-      if (target) select(target);
+      if (target) selectRef.current(target);
       return;
     }
     if (matchesShortcut(event, preferences.keybindings.threadNextUnread)) {
       event.preventDefault();
       const target = nextUnreadInOrder(sidebarRows.current, snapshotRef.current.threads, thread?.id ?? null);
-      if (target) select(target); else toast('No other unread threads.');
+      if (target) selectRef.current(target); else toast('No other unread threads.');
       return;
     }
     if (matchesShortcut(event, preferences.keybindings.threadCycleForward) || matchesShortcut(event, preferences.keybindings.threadCycleBackward)) {

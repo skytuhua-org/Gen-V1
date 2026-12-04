@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {serveTaskFixture, taskFixture} from './task-interface-fixture';
 import type {Thread} from '../../packages/contracts';
+import type {PreferencePatch} from '../../packages/contracts/preferences';
 
 const outDir = join(process.env.GEN_BROWSER_OUTPUT_DIR ?? join(tmpdir(), 'wo-1598-thread-switching'), 'evidence');
 const now = '2026-11-21T00:00:00.000Z';
@@ -14,10 +15,10 @@ const switcher = (page: Page) => page.locator('.thread-switcher-dialog');
 const activeRow = (page: Page) => page.locator('.sidebar-thread-row.active');
 const highlighted = (page: Page) => switcher(page).locator('.thread-switcher-row[data-active]');
 
-async function fixture(page: Page) {
+async function fixture(page: Page, preferences: PreferencePatch = {}) {
   await page.emulateMedia({reducedMotion: 'no-preference'});
   const snapshot = taskFixture({root: 'text', elements: {text: {type: 'Text', props: {text: 'Thread switching fixture'}}}});
-  snapshot.settings = {theme: 'dark', modelId: 'test/model', preferences: {}};
+  snapshot.settings = {theme: 'dark', modelId: 'test/model', preferences};
   snapshot.threads.push(
     extra('bravo', 'Bravo thread'),
     extra('charlie', 'Charlie thread', {unread: true}),
@@ -56,6 +57,10 @@ test('Ctrl+Shift+Tab cycles backward and Escape cancels without switching', asyn
   await page.keyboard.press('Tab');
   await expect(switcher(page)).toBeVisible();
   await expect(highlighted(page)).toContainText('Delta thread');
+  // Repeating the modified chord must keep cycling backward rather than being
+  // consumed as modal Shift+Tab focus traversal at the first control.
+  await page.keyboard.press('Tab');
+  await expect(highlighted(page)).toContainText('Charlie thread');
   await page.keyboard.press('Escape');
   await page.keyboard.up('Shift');
   await page.keyboard.up('Control');
@@ -74,6 +79,20 @@ test('Alt+Shift+U opens the next unread thread', async ({page}) => {
   await fixture(page);
   await page.keyboard.press('Alt+Shift+U');
   await expect(activeRow(page)).toContainText('Charlie thread');
+});
+
+test('a rebound non-digit sidebar shortcut opens its visible row', async ({page}) => {
+  await fixture(page, {keybindings: {threadSidebar2: 'Ctrl+K'}});
+  await page.keyboard.press('Control+K');
+  await expect(activeRow(page)).toContainText('Charlie thread');
+});
+
+test('next unread stays within rows visible after search filtering', async ({page}) => {
+  await fixture(page);
+  await page.getByLabel('Search threads').fill('Bravo');
+  await expect(page.getByRole('button', {name: /Charlie thread/})).toHaveCount(0);
+  await page.keyboard.press('Alt+Shift+U');
+  await expect(page.getByText('No other unread threads.')).toBeVisible();
 });
 
 test('Enter inside the preview commits the highlighted thread', async ({page}) => {
