@@ -78,6 +78,12 @@ it('fails closed with controlled errors when exact transcript JSON is malformed'
   expect(() => x.open()).toThrow(expect.objectContaining({ code: 'AGENT_PROJECTION_STORE_INVALID' }));
 });
 
+it('fails closed before completed-thread inventory membership when its sole message is malformed', () => {
+  const x = setup(); x.putThread(thread('parent', { status: 'completed', runId: null })); x.putMessage('parent', 'message', 'visible');
+  x.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='message' AND id='message'").run();
+  expect(() => x.open().inventory({})).toThrow(expect.objectContaining({ code: 'AGENT_PROJECTION_STORE_INVALID' }));
+});
+
 it('preserves every canonical job outcome independently of thread status and reported progress', () => {
   const x = setup(); x.putThread(thread('parent'));
   const statuses: AgentJob['status'][] = ['queued', 'working', 'completed', 'needs_review', 'failed', 'cancelled', 'interrupted'];

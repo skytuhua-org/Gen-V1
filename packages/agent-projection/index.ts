@@ -126,6 +126,7 @@ export class AgentProjection implements PersonalAgentInventory {
     const parent = this.store.get<Thread>('thread', id);
     if (!parent || parent.kind === 'delegate' || parent.kind === 'side' || parent.sideParentId || !this.personal(parent)) return [];
     const jobs = this.jobs(parent);
+    this.assertValidRows('message', { threadId: id });
     const hasConversation = jobs.length || parent.runId || this.store.db.prepare(`SELECT 1 FROM entities WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND ${sqlJson('$.role')} IN ('user','assistant') AND length(trim(${sqlJson('$.content')}))>0 LIMIT 1`).get(id, id);
     if (!jobs.length && !hasConversation && !parent.runId) return [];
     const project = parent.projectId ? this.store.get<{ name?: string }>('workspaceProject', parent.projectId) : null;
