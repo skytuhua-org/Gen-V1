@@ -12,7 +12,7 @@ import {SecurityFindingLedger} from './verification-gate.ts';
 export const QA_SOURCE_CAPTURE_BYTES = 1024 * 1024;
 export const QA_SOURCE_RESULT_BYTES = 16 * 1024;
 export const qaSourceRequestSchema = z.strictObject({path: rootRelativePathSchema, byteOffset: z.number().int().min(0).max(QA_SOURCE_CAPTURE_BYTES).optional(), maxBytes: z.number().int().min(1).max(QA_SOURCE_RESULT_BYTES).optional()});
-export const qaFindingProposalSchema = z.strictObject({
+const qaFindingProposalSchema = z.strictObject({
   findingId: securityFindingV1Schema.shape.findingId, path: rootRelativePathSchema, line: securityFindingV1Schema.shape.source.shape.line,
   observation: securityFindingV1Schema.shape.observation, impact: securityFindingV1Schema.shape.impact, reproduction: securityFindingV1Schema.shape.reproduction,
 });

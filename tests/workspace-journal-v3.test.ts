@@ -1,17 +1,13 @@
-import { afterEach, expect, it } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { expect, it } from "vitest";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../packages/storage/store.ts";
+import { registerStoreCleanup } from "./fixtures/store-cleanup.ts";
 import { editReceiptV1Schema } from "../packages/contracts/workspace-checkpoints.ts";
 import { checkpointScope, EditJournal, sha256hex } from "../packages/workspace/edit-journal.ts";
 
-const roots: string[] = [];
-const stores: Store[] = [];
-afterEach(async () => {
-  for (const store of stores.splice(0)) store.close();
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 5 });
-});
+const { roots, stores } = registerStoreCleanup();
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "harness-journal-v3-"));

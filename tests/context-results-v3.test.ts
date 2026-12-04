@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
 import { sha256Hex as digest } from '../packages/core/hash.ts';
+import { expect, it } from 'vitest';
 import fixture from './fixtures/m04-context-v3.json';
 import { createContextResults, clipContextResult, encodeContextResult, CONTEXT_PREVIEW_CAP_BYTES, RESULT_CAP_BYTES } from '../packages/core/context-results';
 

@@ -4,13 +4,15 @@ import {tmpdir} from 'node:os';
 import {join, resolve, sep} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {Store} from '../packages/storage/store.ts';
-import type {ResourceGrant, RunContext, RuntimeAdapter, Thread} from '../packages/contracts/index.ts';
+import type {ResourceGrant, RunContext, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
+import type {AttemptUsageInputV1} from '../packages/contracts/token-efficiency.ts';
 import {AgentWorkCoordinator, type AgentWorkChild, type AgentWorkSend} from '../packages/core/agent-work.ts';
 import {agentResultJsonSchemaFor} from '../packages/contracts/agent-work.ts';
 import {capabilityEnabled, __setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {createHermesService} from '../apps/server/hermes-service.ts';
 import * as hermes from '../packages/runtime-hermes/index.ts';
 import type {HermesClient} from '../packages/runtime-hermes/client.ts';
+import {TaskAttemptEvidenceLog} from '../packages/runtime/request-metrics.ts';
 
 // T02 reproduction for issue #2041: production wires AgentWorkCoordinator
 // without a runtimeFactory (createHermesService never passes
@@ -278,6 +280,51 @@ describe('AgentWorkV1 dispatch requires a real runtime', () => {
     expect(starts).toBe(1);
     await expect(service.command({...command, id: 'command-admit-2'})).rejects.toMatchObject({code: 'INVALID_INPUT'});
     expect(starts).toBe(1);
+  });
+
+  it('records and seals child attempt usage through production composition when capture is enabled', async () => {
+    const f = fixture(false);
+    f.store.internal('fixture.model', f.ctx.threadId, () => {
+      const parent = f.store.get<Thread>('thread', f.ctx.threadId)!;
+      f.store.put('thread', parent.id, parent.id, {...parent, modelId: 'openai/model'});
+    });
+    const starts: StartRun[] = [];
+    vi.spyOn(hermes, 'createHermesRuntime').mockImplementationOnce(() => ({
+      configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
+      invalidateModels: async () => {}, sourceRequest: async () => {throw Error('unused')}, sourceTool: async () => {throw Error('unused')}, cancelBackground: async () => {}, refreshIntegrations: async () => {}, fork: async () => {throw Error('unused')},
+      createTaskRuntime() {
+        const adapter: RuntimeAdapter & {callbacks?: RuntimeCallbacks} = {
+          configure(value) { this.callbacks = value; },
+          models: async () => [],
+          start: async input => {
+            starts.push(input);
+            const receipt: AttemptUsageInputV1 = {
+              version: 1, taskKey: input.threadId, requestId: input.runId, attemptId: 'child-attempt', parentAttemptId: null,
+              owner: {threadId: input.threadId, runId: input.runId, epoch: input.epoch},
+              binding: {providerId: 'openai', modelId: input.modelId, accountId: input.accountId ?? null, configDigest: 'c'.repeat(64)},
+              phase: 'child', attemptScope: 'physical_attempt', dispatch: 'dispatched', outcome: 'completed', source: 'provider_response', format: 'openai-responses',
+              raw: {input: 100, output: 50, cacheRead: null, cacheWrite: null, reasoning: null, reportedCost: null},
+              reportedCurrency: null, pricing: null, estimate: null, measurementRef: 'fixture:child-attempt',
+            };
+            adapter.callbacks?.onAttemptUsage?.(receipt);
+          },
+          followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
+        };
+        return adapter;
+      },
+    } as unknown as ReturnType<typeof hermes.createHermesRuntime>));
+    const native: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
+    const service = createHermesService(f.store, native, {captureModelAttemptUsage: true});
+    cleanups.push(() => service.dispose());
+    const work = await service.agentWork.admit(f.ctx, f.admission(), new AbortController().signal);
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
+    expect(service.agentWork.childUsage(work.workId, work.childOwner.epoch)).toMatchObject({knownTokens: 150, actualTokens: null});
+    await service.agentWork.stop(f.ctx, work.workId);
+    const usage = service.agentWork.childUsage(work.workId, work.childOwner.epoch);
+    expect(usage).toMatchObject({knownTokens: 150, actualTokens: 150, settlement: 'CANCELLED'});
+    const report = new TaskAttemptEvidenceLog(f.store).report(f.ctx.threadId);
+    expect(report.attempts).toHaveLength(1);
+    expect(report.attempts[0]).toMatchObject({phase: 'child', dispatch: 'dispatched', outcome: 'completed'});
   });
 
   it('an admission without a runtime factory cannot record RUNNING', async () => {

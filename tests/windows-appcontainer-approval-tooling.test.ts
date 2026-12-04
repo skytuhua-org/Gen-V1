@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {sha256Hex as sha256} from '../packages/core/hash.ts';
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
@@ -24,7 +24,6 @@ const TMP = mkdtempSync(join(tmpdir(), 'gen-approval-tooling-'));
 afterAll(() => rmSync(TMP, {recursive: true, force: true}));
 let n = 0;
 const fresh = (name: string) => join(TMP, `${++n}-${name}`);
-const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const MACHINE = 'S-1-5-21-1-2-3', USER = 'S-1-5-21-1-2-3-1001';
 const NOW = new Date('2026-12-02T12:00:00Z');
 
