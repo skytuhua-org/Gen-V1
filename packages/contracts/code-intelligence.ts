@@ -136,6 +136,23 @@ export const renameRecoveryResultSchema = z.strictObject({
 });
 export type RenameRecoveryResult = z.infer<typeof renameRecoveryResultSchema>;
 
+/** Durable rename recovery state. The journal is positive write/recovery
+ * authority, so malformed or identity-inconsistent state must fail closed
+ * rather than being interpreted as a partial recovery receipt. */
+export const renameJournalSchema = z.strictObject({
+  planId: renamePlanIdSchema,
+  workspaceIdentity: nonEmpty.optional(),
+  entries: z.array(z.strictObject({
+    path: nonEmpty,
+    preimage: sha256,
+    postimage: sha256.nullable(),
+    backup: nonEmpty,
+    disposition: renameDispositionSchema,
+  })).max(256),
+  resolved: z.boolean(),
+});
+export type RenameJournal = z.infer<typeof renameJournalSchema>;
+
 const debugSessionStateSchema = z.enum(["STARTING", "PAUSED", "RUNNING", "STOPPED", "UNKNOWN"]);
 
 
