@@ -6,10 +6,10 @@ import {MEMORY_CHECKPOINT_TIMEOUT_MS,validateMemoryCheckpointAck} from '../runti
 export interface ToolRequest { type: "tool.call"; requestId: string; ctx: RunContext; toolCallId: string; name: string; args: Record<string, unknown> }
 export interface ToolReply { type: "tool.result"; requestId: string; ctx: RunContext; toolCallId: string; value?: unknown; error?: string }
 
-export interface WorkerResponseMessage { type: "response"; requestId: string; value?: unknown; error?: string; code?: string }
-export interface WorkerReadyMessage { type: "ready"; ctx: RunContext; tools: string[] }
-export interface WorkerEventMessage { type: "event"; ctx: RunContext; event: RuntimeEvent }
-export interface WorkerAttemptUsageMessage { type: "usage.attempt"; ctx: RunContext; attemptUsage: unknown }
+interface WorkerResponseMessage { type: "response"; requestId: string; value?: unknown; error?: string; code?: string }
+interface WorkerReadyMessage { type: "ready"; ctx: RunContext; tools: string[] }
+interface WorkerEventMessage { type: "event"; ctx: RunContext; event: RuntimeEvent }
+interface WorkerAttemptUsageMessage { type: "usage.attempt"; ctx: RunContext; attemptUsage: unknown }
 export type WorkerHostMessage = WorkerResponseMessage | WorkerReadyMessage | WorkerEventMessage | WorkerAttemptUsageMessage | CheckpointRequest | ToolRequest;
 
 type UnknownRecord = Record<string, unknown>;

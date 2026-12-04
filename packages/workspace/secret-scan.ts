@@ -97,7 +97,7 @@ export function fingerprintFor(key: string | Buffer, ruleId: string, path: strin
   return createHmac("sha256", key).update(`${ruleId}\0${path}\0${value}`).digest("hex").slice(0, 32);
 }
 
-export interface SecretFindingV1 {
+interface SecretFindingV1 {
   id: string;
   ruleId: string;
   ruleLabel: string;
@@ -109,7 +109,7 @@ export interface SecretFindingV1 {
   commit?: { sha: string; subject: string };
 }
 
-export type SecretScanIncompleteReason =
+type SecretScanIncompleteReason =
   | "file-cap"
   | "total-cap"
   | "commit-cap"
