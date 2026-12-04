@@ -1,6 +1,5 @@
 {
   "version": 1,
-  "baseline": "6d32290f4d0e4c820e6ed0c3eb56a4bd14f7891c",
   "source": [
     ".gitattributes",
     ".github/ISSUE_TEMPLATE/bug_report.yml",
@@ -289,6 +288,7 @@
     "apps/web/src/files/FilesView.tsx",
     "apps/web/src/files/GrantedFiles.tsx",
     "apps/web/src/files/ImagePreview.tsx",
+    "apps/web/src/files/MarkdownPreview.tsx",
     "apps/web/src/files/ProjectFileEditor.tsx",
     "apps/web/src/files/ProjectFiles.tsx",
     "apps/web/src/files/ProjectSearch.tsx",
@@ -298,6 +298,7 @@
     "apps/web/src/files/files.css",
     "apps/web/src/files/manual-edit-api.ts",
     "apps/web/src/files/manual-edit-state.ts",
+    "apps/web/src/files/markdown-references.ts",
     "apps/web/src/files/pinned-previews.ts",
     "apps/web/src/files/project-image.ts",
     "apps/web/src/files/project-search-api.ts",
@@ -4277,6 +4278,8 @@
     "tests/file-checkpoints-history-empty.test.ts",
     "tests/file-checkpoints.test.ts",
     "tests/files-display-path.test.ts",
+    "tests/files-markdown-policy.test.tsx",
+    "tests/files-markdown-references.test.ts",
     "tests/fixtures/bundled-browser-server.ts",
     "tests/fixtures/bundled-browser.ts",
     "tests/fixtures/ci-logs/blob-missing.xml",
@@ -5781,6 +5784,7 @@
     "vitest.config.ts",
     "vitest.linux.config.ts"
   ],
+  "baseline": "6d32290f4d0e4c820e6ed0c3eb56a4bd14f7891c",
   "runtime": [
     "apps/server/account-auth.ts",
     "apps/server/agent-file-policy-routes.ts",

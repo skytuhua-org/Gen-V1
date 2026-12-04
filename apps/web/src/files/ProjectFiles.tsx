@@ -13,6 +13,8 @@ import { ActionMenu } from "../../../../packages/ui-shell/ActionMenu";
 import { matchesShortcut } from "../shell-layout";
 import { chordFor } from "../keyboard-bindings";
 import { FilesView, displayFilePath, type FilesEntry } from "./FilesView";
+import { FilesMarkdownPreview } from "./MarkdownPreview";
+import { isMarkdownFileName } from "./markdown-references";
 import { parseSourceLines, ProjectTextPreview } from "./ProjectTextPreview";
 import {
 	FilesModeToggle,
@@ -69,6 +71,8 @@ interface ProjectFolder {
 	entries: FilesEntry[];
 	bindingId?: string;
 }
+// Bound on rendered Markdown; larger documents stay in source view.
+const MARKDOWN_RENDER_LIMIT = 256 * 1024;
 interface ProjectFilesProps {
 	base: string;
 	query: string;
@@ -117,7 +121,15 @@ function ProjectFilesReader({
 		[confirm, setConfirm] = useState<{
 			name: string;
 			action: () => void;
-		} | null>(null);
+		} | null>(null),
+		[modeOverride, setModeOverride] = useState<"preview" | "source" | null>(
+			null,
+		),
+		[pendingFragment, setPendingFragment] = useState<{
+			path: string;
+			fragment: string;
+		} | null>(null),
+		[previewFocusNonce, setPreviewFocusNonce] = useState(0);
 	const wrap = wrapOverride ?? preferences.wordWrap;
 	const activeEntry =
 		slots.transient?.path === slots.activePath
@@ -272,6 +284,51 @@ function ProjectFilesReader({
 		const timer = setTimeout(() => setSlowSave(true), 200);
 		return () => clearTimeout(timer);
 	}, [editorUi?.saving]);
+	// A new file resets the default view mode; a pending heading target survives
+	// only while it still names the selected document.
+	useEffect(() => {
+		setModeOverride(null);
+		setPendingFragment((current) =>
+			current && current.path !== selected?.path ? null : current,
+		);
+	}, [selected?.path]);
+	const markdown = !!selected && isMarkdownFileName(selected.name),
+		effectiveMode: "preview" | "source" =
+			selectedMatch?.kind === "text"
+				? "source"
+				: (modeOverride ?? (markdown ? "preview" : "source"));
+	const changeMode = (next: "preview" | "source") => {
+		if (next === "preview") setSelectedMatch(null);
+		setModeOverride(next);
+	};
+	// Markdown links navigate through the same Files selection path; the target
+	// keeps the existing read authority, and a fragment resolves after render.
+	const navigateMarkdown = useCallback(
+		(target: string, fragment: string | null) => {
+			setSelectedMatch(null);
+			setPendingFragment(fragment ? { path: target, fragment } : null);
+			if (target !== selected?.path) {
+				const open = () => {
+					// The clicked reference unmounts with this document; without a
+					// heading target, request the host focus handoff so keyboard
+					// users land in the preview instead of losing their place.
+					if (!fragment) setPreviewFocusNonce((nonce) => nonce + 1);
+					apply({
+						kind: "open",
+						entry: {
+							name: target.split("/").at(-1)!,
+							path: target,
+							kind: "file",
+						},
+					});
+				};
+				if (editing && editorApi.current?.isDirty())
+					setConfirm({ name: selected?.name ?? "file", action: open });
+				else open();
+			}
+		},
+		[selected?.path, apply, editing],
+	);
 	if (folder.errorCode === "PROJECT_NOT_CONNECTED") return fallback;
 	const line =
 		selectedMatch?.kind === "text" && !stale ? selectedMatch.line : undefined;
@@ -430,7 +487,7 @@ function ProjectFilesReader({
 				onForceExit={exitEdit}
 			/>
 		) : (
-			<>
+			<div key={effectiveMode} className="files-mode-enter">
 				{imageKind === "svg" && imageMode === "source" && (
 					<div className="files-image-bar">
 						<FilesModeToggle
@@ -454,8 +511,47 @@ function ProjectFilesReader({
 				{line !== undefined && !missing && (
 					<p className="files-message files-limit">Matching line {line}</p>
 				)}
-				{file.binary ? (
+				{file.binary || file.text === null ? (
 					<p className="files-message">Binary file; no text preview.</p>
+				) : effectiveMode === "preview" && markdown ? (
+					new Blob([file.text]).size > MARKDOWN_RENDER_LIMIT ? (
+						<>
+							<p className="files-message" role="status">
+								Too large to render. Showing source.
+							</p>
+							<ProjectTextPreview
+								text={file.text ?? ""}
+								wrap={wrap}
+								pending={preview.pending}
+								onToggleWrap={() =>
+									setWrapOverride((value) =>
+										value === null ? !wrap : !value,
+									)
+								}
+								preferences={preferences}
+								targetLine={missing ? undefined : line ?? undefined}
+								targetSeq={matchSeq}
+							/>
+						</>
+					) : (
+						<FilesMarkdownPreview
+							key={selected!.path}
+							text={file.text}
+							path={selected!.path}
+							base={base}
+							query={query}
+							revision={file}
+							pendingFragment={
+								pendingFragment?.path === selected!.path
+									? pendingFragment.fragment
+									: null
+							}
+							onFragmentHandled={(found) => {
+								if (found) setPendingFragment(null);
+							}}
+							onNavigate={navigateMarkdown}
+						/>
+					)
 				) : (
 					<>
 						{file.text === "" && (
@@ -477,12 +573,13 @@ function ProjectFilesReader({
 					</>
 				)}
 				<small className="files-checksum">SHA-256 {file.sha256}</small>
-			</>
+			</div>
 		)
 	) : null;
 	const openEntry = (entry: FilesEntry, match: ProjectSearchMatch | null = null) => {
 		const open = () => {
 			setSelectedMatch(match);
+			if (match) setPendingFragment(null);
 			if (match) setMatchSeq((value) => value + 1);
 			setImageMode(
 				match?.kind === "text" && imageKindFor(entry.name) === "svg"
@@ -517,6 +614,7 @@ function ProjectFilesReader({
 		<>
 			<FilesView
 				source="project"
+				previewFocusNonce={previewFocusNonce}
 				rootLabel="Project files"
 				path={path}
 				folder={folder}
@@ -549,6 +647,29 @@ function ProjectFilesReader({
 				}}
 				preview={{
 					...preview,
+					controls:
+						markdown && file && !file.binary && file.text !== null && !editing ? (
+							<span
+								className="files-mode"
+								role="group"
+								aria-label="Preview mode"
+							>
+								<button
+									type="button"
+									aria-pressed={effectiveMode === "preview"}
+									onClick={() => changeMode("preview")}
+								>
+									Preview
+								</button>
+								<button
+									type="button"
+									aria-pressed={effectiveMode === "source"}
+									onClick={() => changeMode("source")}
+								>
+									Source
+								</button>
+							</span>
+						) : undefined,
 					body: previewBody,
 				}}
 				copyTarget={copyTarget}
