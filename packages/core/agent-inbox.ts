@@ -100,12 +100,22 @@ function storedMessages(store: Store, taskId: string, now: string): AgentMessage
   return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(MESSAGE_KIND) as {id: string; threadId: string | null; body: string}[]).flatMap(row => {
     let value: unknown;
     try { value = JSON.parse(row.body); }
-    catch { return []; }
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+    catch {
+      if (row.threadId === taskId) invalidInboxState();
+      return [];
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      if (row.threadId === taskId) invalidInboxState();
+      return [];
+    }
     const candidate = value as {taskId?: unknown; expiresAt?: unknown; receipt?: unknown};
-    if (candidate.taskId !== taskId || candidate.expiresAt !== null && typeof candidate.expiresAt === 'string' && candidate.expiresAt <= now) return [];
+    // SQL custody is the first narrowing boundary, but a valid body claiming
+    // this mailbox under foreign/missing custody is contradictory evidence and
+    // must still enter strict validation rather than disappearing.
+    if (row.threadId !== taskId && candidate.taskId !== taskId) return [];
+    if (candidate.taskId === taskId && candidate.expiresAt !== null && typeof candidate.expiresAt === 'string' && candidate.expiresAt <= now) return [];
     const receipt = candidate.receipt;
-    if (receipt && typeof receipt === 'object' && !Array.isArray(receipt)) {
+    if (candidate.taskId === taskId && receipt && typeof receipt === 'object' && !Array.isArray(receipt)) {
       const status = (receipt as {status?: unknown}).status;
       if (status === 'EXPIRED' || status === 'REJECTED') return [];
     }
