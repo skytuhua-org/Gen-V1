@@ -1,4 +1,4 @@
-import { lstat, readFile, realpath, unlink, writeFile } from 'node:fs/promises';
+import { lstat, realpath, unlink, writeFile } from 'node:fs/promises';
 import { lstatSync, readFileSync, realpathSync, renameSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -7,6 +7,7 @@ import { HarnessError } from '../contracts/index.ts';
 import { windowsSecretCodec, type SecretCodec } from '../storage/secret-codec.ts';
 import { officialRuntimeHome } from './environment.ts';
 import { secureDirectory, within } from './manifest.ts';
+import { readBoundFile } from '../core/file-access.ts';
 
 export const CURSOR_LOGIN_BACKEND = 'https://api2.cursor.sh';
 export const CURSOR_LOGIN_WEBSITE = 'https://cursor.com';
@@ -54,7 +55,7 @@ export function cursorCredentialStore(dataDir: string, browserLogin = false, cod
       try {
         const info = await lstat(path);
         if (!info.isFile() || info.isSymbolicLink() || info.size > 32_768 || !within(await realpath(resolve(dataDir)), await realpath(path))) return undefined;
-        const raw = await readFile(path, 'utf8'), envelope = JSON.parse(raw), legacy = envelope?.version === 1;
+        const raw = (await readBoundFile(path, 32_768)).toString('utf8'), envelope = JSON.parse(raw), legacy = envelope?.version === 1;
         if (!legacy && (envelope?.version !== 2 || typeof envelope.protected !== 'string' || !envelope.protected.length)) return undefined;
         const stored = legacy ? envelope : JSON.parse(await secrets.unprotect(envelope.protected));
         if (stored?.version !== 1 || stored.provenance !== 'cursor-sdk-official-browser' || !valid(stored.credentials)) return undefined;
