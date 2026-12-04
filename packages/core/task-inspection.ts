@@ -91,6 +91,8 @@ export function inspectTask(store: Store, thread: Thread, plan: unknown, args: R
       ...projectedFields.flatMap(field => [`'${field}'`, `json_extract(body,'$.${field}')`]),
       ...booleanFields.flatMap(field => [`'__type_${field}'`, `json_type(body,'$.${field}')`]),
     ].join(',');
+    const malformed = store.db.prepare("SELECT 1 AS found FROM entities WHERE kind=? AND thread_id=? AND CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1").get(kind, thread.id);
+    if (malformed) invalidWorkspaceState();
     const rows = store.db.prepare(`SELECT id, json_extract(body,'$.id') AS bodyId, json_object(${projection}) AS body FROM entities WHERE kind=? AND thread_id=?`).all(kind, thread.id) as { id: string; bodyId: string | null; body: string }[];
     const outputFields = new Set(fields);
     return rows.filter(row => row.bodyId === row.id).flatMap(row => {

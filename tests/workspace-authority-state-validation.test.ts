@@ -78,3 +78,11 @@ it('fails closed on malformed direct inspection rows and omits mismatched positi
   expect(summary).toHaveProperty('counts.operations', 1);
   expect(summary).toHaveProperty('operations[0].id', 'valid-summary');
 });
+
+it('fails closed with a controlled error for malformed inspection metadata JSON', () => {
+  const store = fixture();
+  const operation = { id: 'operation', threadId: 'mine', revision: 1, kind: 'test', description: 'Inspect', status: 'succeeded', approved: true };
+  store.internal('fixture', 'mine', () => store.put('operation', 'operation', 'mine', operation));
+  store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run('{malformed', 'operation', 'operation');
+  expect(() => inspectTask(store, { id: 'mine' } as never, undefined, {})).toThrow(invalid);
+});
