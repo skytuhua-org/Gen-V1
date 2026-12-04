@@ -1,32 +1,23 @@
-import {afterEach, expect, it, vi} from 'vitest';
-import {mkdtempSync, realpathSync, lstatSync, rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join, resolve, sep} from 'node:path';
-import {Store} from '../packages/storage/store.ts';
-import {Service} from '../packages/core/service.ts';
-import {buildServer} from '../apps/server/server.ts';
+import {expect, it, vi} from 'vitest';
 import type {RuntimeAdapter, Thread} from '../packages/contracts/index.ts';
+import {serverTestApp} from './fixtures/server-test-app.ts';
 
-const cleanup: (() => Promise<void>)[] = [];
-afterEach(async () => {for (const close of cleanup.splice(0).reverse()) await close();});
 async function fixture() {
-  const base = realpathSync(tmpdir()), dir = mkdtempSync(join(base, 'shell-metadata-')), store = new Store(dir);
   const runtime: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-  store.internal('fixture', null, () => {
-    const thread: Thread = {id: 'empty', title: 'Empty draft', projectName: null, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-06T00:00:00Z', status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: 'DO_NOT_PUBLISH_SESSION'};
-    for (const [id, title] of [['empty', 'Empty draft'], ['second', 'Second task'], ['archived', 'Archived task'], ['company', 'Company private task']]) store.put('thread', id, id, {...thread, id, title, ...(id === 'company' ? {projectId: 'company-project'} : {}), privateUnknown: 'NEVER_PUBLISH'});
-    store.put('workspaceProject', 'company-project', null, {id: 'company-project', authority: {kind: 'plugin', pluginId: 'company'}, name: 'Private namespace'});
-    store.put('archivedThread', 'archived', 'archived', true);
-    store.put('settings', 'global', null, {theme: 'light', modelId: 'test/model', secret: 'NEVER_PUBLISH', selectedAccounts: {openai: null, unknownCredential: 'NEVER_PUBLISH'}, preferences: {density: 'compact', unknownCredential: 'NEVER_PUBLISH'}});
-    store.put('account', 'local-account', null, {id: 'local-account', providerId: 'openai', label: 'Personal subscription', enabled: true, createdAt: '', updatedAt: '', credential: 'NEVER_PUBLISH'});
-    store.put('resource', 'grant', 'empty', {id: 'grant', threadId: 'empty', kind: 'file', path: 'C:/granted/example.txt', label: 'Granted example', writable: false, createdAt: '', secret: 'NEVER_PUBLISH'});
-    store.put('operation', 'uncertain', 'empty', {id: 'uncertain', status: 'unknown', args: {content: 'SOURCE_BODY_NEVER_PUBLISH'}});
-    for (const kind of ['message', 'artifact', 'data', 'dataVersion', 'userState']) store.put(kind, kind + '-private', 'empty', {id: kind + '-private', threadId: 'empty', revision: 3, bindings: {}, content: 'SOURCE_BODY_NEVER_PUBLISH'.repeat(10000), values: {secret: 'SOURCE_BODY_NEVER_PUBLISH'}});
-    store.put('request', 'decision', 'empty', {id: 'decision', threadId: 'empty', revision: 2, basis: [], status: 'accepted', presentation: {options: [{label: 'Private option body'}]}, responseSchema: {type: 'string'}, prompt: 'SOURCE_BODY_NEVER_PUBLISH', response: 'SOURCE_BODY_NEVER_PUBLISH'});
-  });
-  const service = new Service(store, runtime), app = await buildServer(service, {port: 4317, dev: false});
-  cleanup.push(async () => {await app.close(); await service.dispose(); store.close(); if (realpathSync(dir) !== resolve(dir) || !dir.startsWith(base + sep) || lstatSync(dir).isSymbolicLink()) throw Error('Unsafe fixture cleanup'); rmSync(dir, {recursive: true, force: true});});
-  const boot = await app.inject({url: '/api/bootstrap', headers: {host: '127.0.0.1:4317'}}), headers = {host: '127.0.0.1:4317', cookie: String(boot.headers['set-cookie']).split(';')[0], 'x-harness-csrf': boot.json().csrfToken};
+  const { store, service, app, headers } = await serverTestApp('shell-metadata-', { runtime, removeRoot: 'guarded', port: 4317, beforeBuild({ store }) {
+    store.internal('fixture', null, () => {
+      const thread: Thread = {id: 'empty', title: 'Empty draft', projectName: null, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-06T00:00:00Z', status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: 'DO_NOT_PUBLISH_SESSION'};
+      for (const [id, title] of [['empty', 'Empty draft'], ['second', 'Second task'], ['archived', 'Archived task'], ['company', 'Company private task']]) store.put('thread', id, id, {...thread, id, title, ...(id === 'company' ? {projectId: 'company-project'} : {}), privateUnknown: 'NEVER_PUBLISH'});
+      store.put('workspaceProject', 'company-project', null, {id: 'company-project', authority: {kind: 'plugin', pluginId: 'company'}, name: 'Private namespace'});
+      store.put('archivedThread', 'archived', 'archived', true);
+      store.put('settings', 'global', null, {theme: 'light', modelId: 'test/model', secret: 'NEVER_PUBLISH', selectedAccounts: {openai: null, unknownCredential: 'NEVER_PUBLISH'}, preferences: {density: 'compact', unknownCredential: 'NEVER_PUBLISH'}});
+      store.put('account', 'local-account', null, {id: 'local-account', providerId: 'openai', label: 'Personal subscription', enabled: true, createdAt: '', updatedAt: '', credential: 'NEVER_PUBLISH'});
+      store.put('resource', 'grant', 'empty', {id: 'grant', threadId: 'empty', kind: 'file', path: 'C:/granted/example.txt', label: 'Granted example', writable: false, createdAt: '', secret: 'NEVER_PUBLISH'});
+      store.put('operation', 'uncertain', 'empty', {id: 'uncertain', status: 'unknown', args: {content: 'SOURCE_BODY_NEVER_PUBLISH'}});
+      for (const kind of ['message', 'artifact', 'data', 'dataVersion', 'userState']) store.put(kind, kind + '-private', 'empty', {id: kind + '-private', threadId: 'empty', revision: 3, bindings: {}, content: 'SOURCE_BODY_NEVER_PUBLISH'.repeat(10000), values: {secret: 'SOURCE_BODY_NEVER_PUBLISH'}});
+      store.put('request', 'decision', 'empty', {id: 'decision', threadId: 'empty', revision: 2, basis: [], status: 'accepted', presentation: {options: [{label: 'Private option body'}]}, responseSchema: {type: 'string'}, prompt: 'SOURCE_BODY_NEVER_PUBLISH', response: 'SOURCE_BODY_NEVER_PUBLISH'});
+    });
+  }});
   const snapshot = vi.spyOn(store, 'snapshot').mockImplementation(() => {throw Error('Full snapshot prohibited');});
   return {store, service, app, headers, snapshot};
 }

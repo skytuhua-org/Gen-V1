@@ -1,15 +1,12 @@
 import {afterEach,it,expect} from 'vitest';
-import {mkdtempSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {Store} from '../packages/storage/store';
-import {Service} from '../packages/core/service';
 import type {Thread,RuntimeAdapter,StartRun,InputRequest,RuntimeCallbacks} from '../packages/contracts';
+import {join} from 'node:path';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanups.splice(0))await close();});
-async function setup(){const dir=mkdtempSync(join(tmpdir(),'plan-host-')),store=new Store(join(dir,'data'));let run:StartRun,events:RuntimeCallbacks;
+async function setup(){let run:StartRun,events:RuntimeCallbacks;
  const runtime:RuntimeAdapter={configure:value=>{events=value;},models:async()=>[{id:'test/model',provider:'test',name:'Test'}],start:async input=>{run=input;},followUp:async input=>{run=input;},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
- const service=new Service(store,runtime);cleanups.push(async()=>{await service.dispose();store.close();rmSync(dir,{recursive:true,force:true});});
+ const {store,service}=serviceTestFixture('plan-host-',{runtime,storePath:root=>join(root,'data'),removeRoot:true,cleanup:cleanups});
  const send=(type:string,payload:Record<string,unknown>,threadId?:string,id:string=crypto.randomUUID())=>service.command({id,type,payload,threadId});const thread=(await send('thread.create',{})).result as Thread;
  await send('message.send',{content:'Help decide the next step',modelId:'test/model'},thread.id);
  return {store,service,send,id:thread.id,events:()=>events,ctx:()=>({threadId:thread.id,runId:run.runId,epoch:run.epoch})};}
