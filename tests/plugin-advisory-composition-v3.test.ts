@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -37,13 +37,13 @@ function screeningRecord(overrides: Partial<PackageScreeningV1>): PackageScreeni
   };
 }
 
-async function writePackageFixture(source: string, version = '1.0.0') {
+async function writePackageFixture(source: string, version = '1.0.0', id = identity.name) {
   await mkdir(source, { recursive: true });
   await mkdir(join(source, 'frontend'));
   await mkdir(join(source, 'host'));
   const files = {
     'plugin.json': JSON.stringify({
-      id: identity.name, name: 'Screening fixture', version,
+      id, name: 'Screening fixture', version,
       apiVersion: 1, compatibleGenVersions: '>=0.6.3 <0.7.0',
       frontendEntry: 'frontend/index.html', hostEntry: 'host/main.mjs',
     }),
@@ -145,6 +145,86 @@ describe('M03 OSV advisory composition', () => {
       finish({ status: 'NO_MATCH', asOf: responseIso });
       await expect(installed).rejects.toThrow(/integrity|changed/i);
       await expect(readPluginIndex(destination)).resolves.toEqual([]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps an unavailable interrupted lookup before the index lock from mutating the prior installation', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'screening-interrupt-'));
+    try {
+      const destination = join(directory, 'installed');
+      const firstSource = join(directory, 'first-source');
+      const first = await writePackageFixture(firstSource, '1.0.0', 'first-plugin');
+      const allow: AdvisoryDatabase = {
+        database: 'osv.dev:npm:v1-query',
+        query: async () => ({ status: 'NO_MATCH', asOf: responseIso }),
+      };
+      await installPluginPackage(firstSource, destination, first.digest, '0.6.5', { screening: { advisory: allow } });
+      const before = await readPluginIndex(destination);
+
+      const secondSource = join(directory, 'second-source');
+      const second = await writePackageFixture(secondSource, '1.0.0', 'second-plugin');
+      let started!: () => void;
+      let finish!: (result: Awaited<ReturnType<AdvisoryDatabase['query']>>) => void;
+      const queryStarted = new Promise<void>(resolve => { started = resolve; });
+      const pending = new Promise<Awaited<ReturnType<AdvisoryDatabase['query']>>>(resolve => { finish = resolve; });
+      const interrupted: AdvisoryDatabase = {
+        database: 'osv.dev:npm:v1-query',
+        query: () => { started(); return pending; },
+      };
+      const attempt = installPluginPackage(secondSource, destination, second.digest, '0.6.5', { screening: { advisory: interrupted } });
+      await queryStarted;
+
+      expect(await readPluginIndex(destination)).toEqual(before);
+      expect((await readdir(destination)).filter(entry => entry === '.registry-lock' || entry.startsWith('.install-') || entry.startsWith('.active-'))).toEqual([]);
+      finish({ status: 'UNAVAILABLE' });
+      await expect(attempt).rejects.toThrow(/denied activation/i);
+      expect(await readPluginIndex(destination)).toEqual(before);
+      expect(await readFile(join(destination, 'first-plugin', '1.0.0', 'plugin.json'), 'utf8')).toContain('first-plugin');
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('recovers a promoted interrupted successor while preserving the prior package and index row', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'screening-crash-recovery-'));
+    try {
+      const destination = join(directory, 'installed');
+      const firstSource = join(directory, 'first-source');
+      const first = await writePackageFixture(firstSource, '1.0.0', 'first-plugin');
+      const secondSource = join(directory, 'second-source');
+      const second = await writePackageFixture(secondSource, '1.0.0', 'second-plugin');
+      const allow: AdvisoryDatabase = {
+        database: 'osv.dev:npm:v1-query',
+        query: async () => ({ status: 'NO_MATCH', asOf: responseIso }),
+      };
+      await installPluginPackage(firstSource, destination, first.digest, '0.6.5', { screening: { advisory: allow } });
+      const before = await readPluginIndex(destination);
+
+      // Crash window: the successor's immutable version directory was promoted,
+      // while its staging and index publication artifacts were abandoned before
+      // active.json changed. Recovery may publish the verified successor, but
+      // must not drop or rewrite the prior active package row.
+      const promoted = join(destination, 'second-plugin', '1.0.0');
+      await mkdir(join(destination, 'second-plugin'), { recursive: true });
+      await cp(secondSource, promoted, { recursive: true });
+      const orphan = '.install-' + crypto.randomUUID();
+      const temporaryIndex = '.active-' + crypto.randomUUID() + '.json';
+      await mkdir(join(destination, orphan));
+      await writeFile(join(destination, orphan, 'partial.txt'), 'interrupted staging');
+      await writeFile(join(destination, temporaryIndex), '{"version":1,"plugins":[]');
+
+      await installPluginPackage(secondSource, destination, second.digest, '0.6.5', { screening: { advisory: allow } });
+      expect(await readPluginIndex(destination)).toEqual([
+        ...before,
+        { id: 'second-plugin', version: '1.0.0', digest: second.digest },
+      ]);
+      expect(await readFile(join(destination, 'first-plugin', '1.0.0', 'plugin.json'), 'utf8')).toContain('first-plugin');
+      expect(await readFile(join(destination, 'second-plugin', '1.0.0', 'plugin.json'), 'utf8')).toContain('second-plugin');
+      const entries = await readdir(destination);
+      expect(entries).not.toContain(orphan);
+      expect(entries).not.toContain(temporaryIndex);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

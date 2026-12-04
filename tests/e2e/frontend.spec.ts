@@ -79,6 +79,7 @@ async function host(page: Page, initial = snapshot(), hasModels = true) {
       return route.fulfill({ json: workbench[2] ? { logicalOwner, inputs: [] } : { logicalOwner, enabled: false, sources: [], sourceCapabilities: [] } });
     }
     if (/^\/api\/threads\/[^/]+\/tool-programs$/.test(url.pathname) && route.request().method() === 'GET') return route.fulfill({ json: { programs: [], kernels: [], available: { javascript: false, python: false, replay: false }, resetNotice: '' } });
+    if (/^\/api\/threads\/[^/]+\/verification$/.test(url.pathname) && route.request().method() === 'GET') return route.fulfill({ json: { seq: state.snapshot.seq, verification: { workflow: null, label: null, staleBanner: false, summary: { verified: 0, failed: 0, unverified: 0, blocked: 0, missing: [] }, rows: [], findings: { rows: [], omitted: 0 }, securityFindings: { items: [], truncated: false, invalid: 0 } } } });
     if (url.pathname !== '/api/commands') return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'Unknown test API route.' } } });
     const cmd = route.request().postDataJSON() as HostCommand;
     state.commands.push(cmd); state.csrf.push(route.request().headers()['x-harness-csrf'] ?? '');
@@ -1457,7 +1458,7 @@ test('real submit, pending input and operation approval carry exact host identit
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Inspect the actual project');
   await page.getByRole('textbox', { name: 'Message', exact: true }).press('Enter');
   await expect(page.getByText('Inspect the actual project', { exact: true })).toBeVisible();
-  expect(state.commands.find(item => item.type === 'message.send')?.payload).toEqual({ content: 'Inspect the actual project', modelId: 'test/model',thinkingLevel:null });
+  await expect.poll(() => state.commands.find(item => item.type === 'message.send')?.payload).toEqual({ content: 'Inspect the actual project', modelId: 'test/model',thinkingLevel:null });
 });
 
 test('arbitrary sandboxed widget checkpoints only through its current authenticated mount', async ({ page }) => {

@@ -1,5 +1,5 @@
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {createBundledBrowser} from './fixtures/bundled-browser.ts';
+import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
 import type {Browser, Page} from '@playwright/test';
 
 const fixture = `
@@ -43,9 +43,7 @@ describe('slash-command palette list navigation keys', () => {
   afterAll(async () => {await browser?.close();});
 
   async function open(): Promise<Page> {
-    const page = await browser.newPage();
-    await page.setContent('<div id="root"></div>');
-    await page.addScriptTag({content: script});
+    const page = await openBundledPage(browser, script);
     await page.evaluate(() => (window as unknown as HarnessWindow).type('/'));
     await page.locator('.composer-command-option').nth(14).waitFor({state: 'visible'});
     return page;
