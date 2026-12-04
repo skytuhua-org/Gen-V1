@@ -207,5 +207,29 @@ describe('durable agent inbox state validation', () => {
     const message = g.store.get<Record<string, unknown>>('agentMessageV1', 'm-valid')!;
     g.store.internal('fixture.bad-message', 't-parent', () => g.store.put('agentMessageV1', 'm-valid', 't-parent', {...message, receipt: {status: 'BOGUS', at: new Date().toISOString()}}));
     expect(() => g.inbox.messages('t-parent')).toThrowError(expect.objectContaining({code: 'AGENT_INBOX_STORE_INVALID'}));
+    expect(g.inbox.messages('t-other')).toEqual([]);
+  });
+
+  it('uses SQL custody to isolate foreign invalid JSON but fail closed in the requested mailbox', () => {
+    const f = fixture();
+    f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('agentMessageV1', 'bad-foreign', 't-other', '{invalid');
+    expect(f.inbox.messages('t-parent')).toEqual([]);
+    f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('agentMessageV1', 'bad-same', 't-parent', '{invalid');
+    expect(() => f.inbox.messages('t-parent')).toThrowError(expect.objectContaining({code: 'AGENT_INBOX_STORE_INVALID'}));
+  });
+
+  it('restart recovery ignores terminal inputs with missing sidecars and still settles queued rows', () => {
+    const f = fixture();
+    const handled = f.inbox.admit(f.input(), {liveSteer: false});
+    const accepted = f.inbox.admit(f.input(), {liveSteer: false});
+    const handledRow = f.store.get<Record<string, unknown>>('agentInputV1', handled.inputId)!;
+    f.store.internal('fixture.handled', handled.taskId, () => {
+      f.store.put('agentInputV1', handled.inputId, handled.taskId, {...handledRow, delivery: 'HANDLED'});
+      f.store.remove('agentInputText', handled.inputId);
+      f.store.remove('agentInputText', accepted.inputId);
+    });
+    expect(() => f.inbox.recover()).not.toThrow();
+    expect(f.inbox.inspect(accepted.inputId)).toMatchObject({delivery: 'REJECTED'});
+    expect(f.store.get('agentInputV1', handled.inputId)).toMatchObject({delivery: 'HANDLED'});
   });
 });
