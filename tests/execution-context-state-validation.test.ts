@@ -7,6 +7,7 @@ import { OperationExecutionAdviceHost } from '../packages/core/operation-executi
 import { withApprovedProjectContext } from '../packages/core/approved-project-context.ts';
 import { readCompactionModelRequests } from '../packages/core/compaction-model-requests.ts';
 import { ServiceContextResults } from '../packages/core/service-context-results.ts';
+import { scanExecutionOperations, storedExecutionTaskMemories } from '../packages/core/execution-context-state.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import type { Operation, ResourceGrant, StartRun, Thread } from '../packages/contracts/index.ts';
 
@@ -61,4 +62,33 @@ it('rejects malformed thread custody before background output authority decision
   const context = new ServiceContextResults({ store, hostToolRegistryDigest: 'tools', isClosed: () => false, binding: () => ({ accountId: null, bound: true }) });
   await expect(context.publishOutput({ workId: 'work', owner: { threadId: 'thread', runId: 'run', epoch: 1, projectId: null, workspaceId: null, accountBinding: null }, effectId: null, bytes: new Uint8Array(), startByte: 0, omittedBytes: 0 })).rejects.toMatchObject({ code: 'EXECUTION_CONTEXT_STORE_INVALID' });
   context.dispose();
+});
+
+it('rejects malformed task-memory rows before request source-cut use', () => {
+  const { store } = state();
+  const note = { id: 'thread:decision', threadId: 'thread', key: 'decision', content: 'Keep the API.', revision: 1, author: 'user', updatedAt: '2026-01-01T00:00:00Z' };
+  store.internal('fixture', 'thread', () => store.put('taskMemory', note.id, 'thread', note));
+  expect(storedExecutionTaskMemories(store, 'thread')).toMatchObject([{ key: 'decision' }]);
+  store.internal('corrupt', 'thread', () => store.put('taskMemory', note.id, 'thread', { ...note, revision: '1' }));
+  expect(() => storedExecutionTaskMemories(store, 'thread')).toThrow(expect.objectContaining({ code: 'EXECUTION_CONTEXT_STORE_INVALID' }));
+});
+
+it('rejects malformed operation rows before interrupted recovery mutates outcomes', () => {
+  const { store } = state();
+  store.internal('fixture', 'thread', () => store.put('operation', 'operation', 'thread', { ...operation, status: 'running' }));
+  expect(scanExecutionOperations(store)).toMatchObject([{ id: 'operation', status: 'running' }]);
+  store.internal('corrupt', 'thread', () => store.put('operation', 'operation', 'thread', { ...operation, status: 'running', foregroundTransfer: { state: 'PENDING', revision: '0' } }));
+  expect(() => scanExecutionOperations(store)).toThrow(expect.objectContaining({ code: 'EXECUTION_CONTEXT_STORE_INVALID' }));
+});
+
+it('rejects operation custody mismatches before interrupted recovery mutates outcomes', () => {
+  const { store } = state();
+  store.internal('fixture', 'thread', () => store.put('operation', 'operation', 'other-thread', { ...operation, status: 'running' }));
+  expect(() => scanExecutionOperations(store)).toThrow(expect.objectContaining({ code: 'EXECUTION_CONTEXT_STORE_INVALID' }));
+});
+
+it('ignores miscustodied terminal operations without recovery authority', () => {
+  const { store } = state();
+  store.internal('fixture', 'other-thread', () => store.put('operation', 'terminal-operation', 'other-thread', { ...operation, id: 'terminal-operation', status: 'succeeded' }));
+  expect(scanExecutionOperations(store)).toEqual([]);
 });

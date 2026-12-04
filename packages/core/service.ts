@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { MODEL_ONLY_MAX_PROMPT_BYTES } from '../runtime/model-only.ts';
 import type { ContextRequestObservationV1 } from '../contracts/request-context.ts';
 import { ServiceContextResults, type ModelResultSelection } from './service-context-results.ts';
+import { scanExecutionOperations, storedExecutionResources, storedExecutionTaskMemories } from './execution-context-state.ts';
 import { createContextResultLineage } from './context-result-lineage.ts';
 import { contextResultReadArgs } from './context-result-tool.ts';
 import { projectHostRequest } from './host-context-projection.ts';
@@ -1159,7 +1160,7 @@ export class Service {
     const inheritedParentWorkspace=thread.kind==='delegate'&&workspace?.threadId===thread.parentThreadId;
     if(thread.projectId&&(!project||project.authority.kind!=='local'||!root)||thread.workspaceId&&(!workspace||workspace.id!==thread.workspaceId||(workspace.threadId!==thread.id&&!inheritedParentWorkspace)||workspace.projectId!==thread.projectId))throw new HarnessError('STALE_REQUEST_CONTEXT','The project or workspace binding is unavailable.');
     const rootIdentity=root?physical(root.path,root.identity):null,workspaceIdentity=workspace?physical(workspace.path,workspace.identity):null;
-    const resources=(this.store.db.prepare("SELECT body FROM entities WHERE kind='resource' AND thread_id=? ORDER BY id LIMIT 257").all(thread.id) as {body:string}[]).map(row=>JSON.parse(row.body) as ResourceGrant);
+    const resources=storedExecutionResources(this.store, thread.id);
     if(resources.length>256)throw new HarnessError('INVALID_REQUEST_CONTEXT','The host source cut exceeds its supported bounds.');
     const grantDigest=digest(resources.map(resource=>{if(resource.threadId!==thread.id)throw new HarnessError('STALE_REQUEST_CONTEXT','A resource grant changed owner.');return{resource,physical:physical(resource.path,resource.identity)};}));
     const workspaceId=thread.workspaceId??(thread.projectId?'project:'+thread.projectId:'thread:'+thread.id);
@@ -1170,7 +1171,7 @@ export class Service {
   }
   private requestBasis(thread:Thread,modelId:string,thinkingLevel:string|null|undefined):RequestContextBasis {
     const authority=this.requestAuthorityBasis(thread,modelId,thinkingLevel);
-    const notes=(this.store.db.prepare("SELECT body FROM entities WHERE kind='taskMemory' AND thread_id=? ORDER BY id LIMIT 13").all(thread.id) as {body:string}[]).map(row=>JSON.parse(row.body));
+    const notes=storedExecutionTaskMemories(this.store, thread.id);
     if(notes.length>12)throw new HarnessError('INVALID_REQUEST_CONTEXT','The host source cut exceeds its supported bounds.');
     const catalog=this.source?null:skillIndex(this.store),plan=this.planning.inspect(thread.id),side=thread.sideParentId?this.store.get('sideContext',thread.id):null;
     const sourceCut={notes,catalog,plan,side};if(Buffer.byteLength(JSON.stringify(sourceCut))>512*1024)throw new HarnessError('INVALID_REQUEST_CONTEXT','The host source cut exceeds its byte limit.');
@@ -3406,11 +3407,11 @@ export class Service {
       }
       const learning=this.store.get<Snapshot['learning']>('learningStatus','global'),last=learning?.lastReview;
       this.store.put('learningStatus','global',null,{...learning,supported:this.learningSupported,status:'idle',lastCuratedAt:learning?.lastCuratedAt??now(),lastReview:last?.status==='reviewing'?{...last,status:'cancelled',finishedAt:now(),error:'The interrupted review was not restarted.'}:last??null});
-      for (const op of this.store.all<Operation>("operation").filter(o => o.status === "running")) {
+      for (const op of scanExecutionOperations(this.store).filter(o => o.status === "running")) {
         const next: Operation = { ...op, status: "unknown", error: "Execution was interrupted before its outcome was recorded" };
         this.store.put("operation", op.id, op.threadId, next); this.operationData(next);
       }
-      for (const op of this.store.all<Operation>("operation").filter(o => o.foregroundTransfer?.state === "PENDING")) {
+      for (const op of scanExecutionOperations(this.store).filter(o => o.foregroundTransfer?.state === "PENDING")) {
         const transfer = op.foregroundTransfer!;
         this.store.put("operation", op.id, op.threadId, { ...op, foregroundTransfer: { ...transfer, state: "EXPIRED", revision: transfer.revision + 1, decidedAt: now() } });
       }
