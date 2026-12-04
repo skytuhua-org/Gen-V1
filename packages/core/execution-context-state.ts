@@ -83,10 +83,17 @@ const recoveryOperationSchema = z.looseObject({
 });
 export function scanExecutionOperations(store: Store): Operation[] {
   const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('operation') as { id: string; threadId: string | null; body: string }[];
-  return rows.map(row => {
-    const operation = checkedExecutionState(recoveryOperationSchema, executionJson(row.body)) as unknown as Operation;
+  return rows.flatMap(row => {
+    const value = executionJson(row.body);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) invalidExecutionContextState();
+    const candidate = value as { status?: unknown; foregroundTransfer?: unknown };
+    const transfer = candidate.foregroundTransfer && typeof candidate.foregroundTransfer === 'object' && !Array.isArray(candidate.foregroundTransfer)
+      ? candidate.foregroundTransfer as { state?: unknown }
+      : undefined;
+    if (candidate.status !== 'running' && transfer?.state !== 'PENDING') return [];
+    const operation = checkedExecutionState(recoveryOperationSchema, value) as unknown as Operation;
     if (operation.id !== row.id || operation.threadId !== row.threadId) invalidExecutionContextState();
-    return operation;
+    return [operation];
   });
 }
 

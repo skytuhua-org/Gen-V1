@@ -86,3 +86,9 @@ it('rejects operation custody mismatches before interrupted recovery mutates out
   store.internal('fixture', 'thread', () => store.put('operation', 'operation', 'other-thread', { ...operation, status: 'running' }));
   expect(() => scanExecutionOperations(store)).toThrow(expect.objectContaining({ code: 'EXECUTION_CONTEXT_STORE_INVALID' }));
 });
+
+it('ignores miscustodied terminal operations without recovery authority', () => {
+  const { store } = state();
+  store.internal('fixture', 'other-thread', () => store.put('operation', 'terminal-operation', 'other-thread', { ...operation, id: 'terminal-operation', status: 'succeeded' }));
+  expect(scanExecutionOperations(store)).toEqual([]);
+});
