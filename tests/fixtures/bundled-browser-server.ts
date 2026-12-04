@@ -5,7 +5,7 @@ import type {AddressInfo} from 'node:net';
 import {chromium,type Browser} from '@playwright/test';
 
 export type BundledBrowserServer={browser:Browser;origin:string;script:string};
-type Options={scriptPath?:string;html?:string|((script:string)=>string);loader?:Record<string,Loader>;plugins?:Plugin[];timeout?:number;edgeOnWindows?:boolean;notFound?:boolean};
+type Options={scriptPath?:string|null;htmlContentType?:string;html?:string|((script:string)=>string);loader?:Record<string,Loader>;plugins?:Plugin[];timeout?:number;edgeOnWindows?:boolean;notFound?:boolean};
 
 export function useBundledBrowserServer(contents:string,options:Options={}):BundledBrowserServer{
  const fixture={} as BundledBrowserServer;let server:Server|undefined;
@@ -14,9 +14,9 @@ export function useBundledBrowserServer(contents:string,options:Options={}):Bund
   fixture.script=bundle.outputFiles[0]!.text;
   server=createServer((request,response)=>{
    const pathname=new URL(request.url??'/','http://localhost').pathname;
-   if(request.url===(options.scriptPath??'/bundle.js')){response.setHeader('Content-Type','text/javascript');response.end(fixture.script);return}
+   if(options.scriptPath!==null&&request.url===(options.scriptPath??'/bundle.js')){response.setHeader('Content-Type','text/javascript');response.end(fixture.script);return}
    if(options.notFound&&pathname!=='/'){response.writeHead(404).end();return}
-   response.setHeader('Content-Type','text/html');response.end(typeof options.html==='function'?options.html(fixture.script):options.html??'<!doctype html><div id="root"></div><script src="/bundle.js"></script>');
+   response.setHeader('Content-Type',options.htmlContentType??'text/html');response.end(typeof options.html==='function'?options.html(fixture.script):options.html??'<!doctype html><div id="root"></div><script src="/bundle.js"></script>');
   });
   await new Promise<void>(resolve=>server!.listen(0,'127.0.0.1',resolve));fixture.origin=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   fixture.browser=await chromium.launch({headless:true,...(options.edgeOnWindows&&process.platform==='win32'?{channel:'msedge'}:{})});

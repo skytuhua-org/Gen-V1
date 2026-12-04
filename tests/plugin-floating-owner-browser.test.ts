@@ -8,7 +8,7 @@ const browserFixture=useBundledBrowserServer(`
   const held=new Promise(()=>{});function Gate({id,hidden}){if(id==='suspended'||hidden){window.speculativeRendered=true;throw held}return null}
   function App(){const [id,setId]=useState('A'),[hidden,setHidden]=useState(false);window.switchWindow=setId;window.suspendWindow=()=>startTransition(()=>setId('suspended'));window.hideWindow=()=>flushSync(()=>setHidden(true));window.revealWindow=()=>flushSync(()=>setHidden(false));return <React.Suspense fallback={<p>Loading</p>}><span>Owner {id}</span><PluginFloatingWindow id={id} title={id}><p>Content {id}</p></PluginFloatingWindow><Gate id={id} hidden={hidden}/></React.Suspense>}
   createRoot(document.getElementById('root')).render(<App/>);
- `,{html:script=>`<div id="root"></div><script>${script}</script>`,timeout:30000,
+ `,{scriptPath:null,html:script=>`<div id="root"></div><script>${script}</script>`,timeout:30000,
  plugins:[{name:'synthetic-journal',setup(builder){
   builder.onResolve({filter:/plugin-frame-client$/},args=>args.importer.endsWith('PluginFloatingWindow.tsx')?{path:'journal',namespace:'fixture'}:undefined);
   builder.onLoad({filter:/.*/,namespace:'fixture'},()=>({loader:'js',contents:`

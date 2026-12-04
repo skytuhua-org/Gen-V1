@@ -25,7 +25,7 @@ createRoot(document.getElementById('root')!).render(<Fixture />);
 const resetJournal = `indexedDB.deleteDatabase('generative-harness-journal');`;
 describe('artifact source disclosure behavior', () => {
   const browserFixture = useBundledBrowserServer(fixture, {
-    loader: { '.woff': 'empty', '.woff2': 'empty' },
+    scriptPath: null, htmlContentType: 'text/html; charset=utf-8', loader: { '.woff': 'empty', '.woff2': 'empty' },
     html: script => `<div id="root"></div><script>${script}</script>`,
     timeout: 120_000,
     edgeOnWindows: true,
