@@ -1,12 +1,8 @@
 import { expect, it } from 'vitest';
 import { codeOf } from './fixtures/harness-error.ts';
 import { createM17RemoteFixture, registerM17RemoteCleanup } from './fixtures/m17-remote.ts';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
-import { buildServer } from '../apps/server/server.ts';
+import { serverTestApp } from './fixtures/server-test-app.ts';
 import { DevicePairingHost } from '../apps/server/device-pairing.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import {
@@ -15,7 +11,7 @@ import {
   pairingRequestV1Schema,
   type PairingRequestV1,
 } from '../packages/contracts/paired-device.ts';
-import type { RuntimeAdapter, WorkspaceEvent } from '../packages/contracts/index.ts';
+import type { WorkspaceEvent } from '../packages/contracts/index.ts';
 
 const cleanup: (() => Promise<void> | void)[] = [];
 registerM17RemoteCleanup(cleanup);
@@ -197,16 +193,7 @@ it('M17-S10 pairing records and credentials survive a host restart', () => {
 });
 
 it('M17 routes: session/CSRF-protected management surface on the local API only', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'm17-http-'));
-  const store = new Store(dir);
-  const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime);
-  const app = await buildServer(service, { port: 4317, dev: false });
-  cleanup.push(async () => { await app.close(); await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true }); });
-  const bootstrap = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4317' } });
-  const cookie = String(bootstrap.headers['set-cookie']).split(';')[0];
-  const csrf = bootstrap.json().csrfToken;
-  const headers = { host: '127.0.0.1:4317', cookie };
+  const { app, headers, csrfToken } = await serverTestApp('m17-http-', { csrf: false, removeRoot: true });
   // Unauthenticated reads fail before any pairing state is touched.
   expect((await app.inject({ url: '/api/devices', headers: { host: '127.0.0.1:4317' } })).statusCode).toBe(401);
   const devices = await app.inject({ url: '/api/devices', headers });
@@ -215,7 +202,7 @@ it('M17 routes: session/CSRF-protected management surface on the local API only'
   expect(devices.json().submitInputAvailable).toBe(false);
   // Writes need CSRF; the pairing capability needs the host flag.
   expect((await app.inject({ method: 'POST', url: '/api/device-pairing/challenges', headers, payload: {} })).statusCode).toBe(403);
-  const withCsrf = { ...headers, 'x-harness-csrf': csrf };
+  const withCsrf = { ...headers, 'x-harness-csrf': csrfToken };
   expect((await app.inject({ method: 'POST', url: '/api/device-pairing/challenges', headers: withCsrf, payload: {} })).statusCode).toBe(403);
   __setCapabilityFlagForTests('remote.readSyncV1', true);
   const issued = await app.inject({ method: 'POST', url: '/api/device-pairing/challenges', headers: withCsrf, payload: {} });

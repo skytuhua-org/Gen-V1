@@ -1,67 +1,53 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { lstat, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { buildServer } from '../apps/server/server.ts';
+import { serverTestApp } from './fixtures/server-test-app.ts';
 import { workspaceHost } from '../apps/server/workspace-host.ts';
-import type { RuntimeAdapter } from '../packages/contracts/index.ts';
 import { environmentSettingsFor } from '../packages/core/environment-settings.ts';
-import { Service } from '../packages/core/service.ts';
 import { TerminalHost } from '../packages/workspace/terminal.ts';
-import { Store } from '../packages/storage/store.ts';
 import { deferred } from './fixtures/deferred.ts';
 
 const native = vi.hoisted(() => ({ spawn: vi.fn(), write: vi.fn() }));
 vi.mock('node-pty', () => ({ spawn: native.spawn }));
 
-const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
-  for (const close of cleanup.splice(0)) await close();
   vi.restoreAllMocks();
   native.spawn.mockReset();
   native.write.mockReset();
 });
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), 'gen-terminal-script-'));
-  const projectPath = join(await realpath(dir), 'project');
-  await mkdir(projectPath);
-  const identity = await lstat(projectPath, { bigint: true });
-  const store = new Store(join(dir, 'profile'));
-  const runtime: RuntimeAdapter = {
-    configure() {}, async models() { return []; }, async start() {}, async followUp() {},
-    async cancel() {}, async compact() {}, async dispose() {}, async history() { return []; },
-  };
-  const service = new Service(store, runtime);
-  store.internal('fixture', null, () => {
-    store.put('workspaceProject', 'project-a', null, {
-      id: 'project-a', name: 'Fixture project', rootPath: projectPath, authority: { kind: 'local' },
-      createdAt: '2026-01-01T00:00:00Z',
-    });
-    store.put('workspaceProjectRoot', 'project-a', null, {
-      path: projectPath, identity: { dev: String(identity.dev), ino: String(identity.ino) },
-    });
-    for (const id of ['thread-a', 'thread-b']) {
-      store.put('thread', id, id, { id, projectId: 'project-a', kind: 'main', epoch: 1 });
-    }
-    store.put('projectScript', 'script-a', null, { projectId: 'project-a', command: 'echo fixture' });
+  const { app, service, store, headers } = await serverTestApp('gen-terminal-script-', {
+    storePath: root => join(root, 'profile'),
+    serverOptions: { dev: true },
+    removeRoot: 'guarded',
+    beforeBuild: async ({ root, store }) => {
+      const projectPath = join(await realpath(root), 'project');
+      await mkdir(projectPath);
+      const identity = await lstat(projectPath, { bigint: true });
+      store.internal('fixture', null, () => {
+        store.put('workspaceProject', 'project-a', null, {
+          id: 'project-a', name: 'Fixture project', rootPath: projectPath, authority: { kind: 'local' },
+          createdAt: '2026-01-01T00:00:00Z',
+        });
+        store.put('workspaceProjectRoot', 'project-a', null, {
+          path: projectPath, identity: { dev: String(identity.dev), ino: String(identity.ino) },
+        });
+        for (const id of ['thread-a', 'thread-b']) {
+          store.put('thread', id, id, { id, projectId: 'project-a', kind: 'main', epoch: 1 });
+        }
+        store.put('projectScript', 'script-a', null, { projectId: 'project-a', command: 'echo fixture' });
+      });
+      vi.spyOn(environmentSettingsFor(store.dataDir), 'resolve').mockResolvedValue({});
+      native.spawn.mockImplementation(() => {
+        let exit: ((event: { exitCode: number }) => void) | undefined;
+        return {
+          onData() {}, onExit(callback: typeof exit) { exit = callback; },
+          write: native.write, kill() { exit?.({ exitCode: 0 }); },
+        };
+      });
+    },
   });
-  vi.spyOn(environmentSettingsFor(store.dataDir), 'resolve').mockResolvedValue({});
-  native.spawn.mockImplementation(() => {
-    let exit: ((event: { exitCode: number }) => void) | undefined;
-    return {
-      onData() {}, onExit(callback: typeof exit) { exit = callback; },
-      write: native.write, kill() { exit?.({ exitCode: 0 }); },
-    };
-  });
-  const app = await buildServer(service, { port: 4317, dev: true });
-  cleanup.push(async () => {
-    try { await app.close(); await service.dispose(); }
-    finally { store.close(); await rm(dir, { recursive: true, force: true, maxRetries: 5 }); }
-  });
-  const host = '127.0.0.1:4317';
-  const bootstrap = await app.inject({ url: '/api/bootstrap', headers: { host } });
-  const headers = { host, cookie: String(bootstrap.headers['set-cookie']).split(';')[0], 'x-harness-csrf': bootstrap.json().csrfToken };
   const run = (threadId: string | null = 'thread-a', expectedThreadEpoch: number | null = threadId ? 1 : null) => app.inject({
     method: 'POST', url: '/api/projects/project-a/actions', headers,
     payload: {
