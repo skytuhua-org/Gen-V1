@@ -1,6 +1,6 @@
 import {afterEach,expect,it} from 'vitest';
 import {execFileSync} from 'node:child_process';
-import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
@@ -46,6 +46,40 @@ it('requires independent host backend selection and exact proof custody',()=>{
  expect(select([{...backend,proof:{...backend.proof!,proofScriptBlobSha:'d'.repeat(40)}}])).toBeNull();
  const {launchObserved:_,...notObserved}=backend;
  expect(select([notObserved])).toBeNull();
+});
+
+const offlineDecisionBackend=():ObservedVerificationBackend=>({
+ backendId:'windows-docker-container-v1',platform:process.platform,installed:true,approved:true,configurationDigest:'a'.repeat(64),
+ proof:{platformProofRef:'fixture-proof',platform:process.platform,status:'PASS',recordedAt:'2026-01-01T00:00:00.000Z',backendId:'windows-docker-container-v1',backendConfigurationSha256:'a'.repeat(64),backendSourceBlobSha:'b'.repeat(40),proofScriptBlobSha:'c'.repeat(40)},
+ launch:async()=>{throw new Error('offline proof-artifact test must not launch');},launchObserved:async()=>{throw new Error('offline proof-artifact test must not launch');},
+});
+const offlineProofOptions=(proofPath:string)=>({store:{} as Store,projects:{} as ProjectTools,approvedBackendId:'windows-docker-container-v1',backends:[offlineDecisionBackend()],proofPath});
+
+it.skipIf(process.platform!=='win32')('fails closed instead of throwing for malformed or bounded proof artifacts',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'gen-managed-child-proof-')),proofPath=join(root,'proof.json');
+ try{
+  for(const content of [
+   'null',
+   '{}',
+   '[]',
+   JSON.stringify({overall:'PASS',proofKind:'WINDOWS_CONTAINER_PROCESS_NO_NETWORK',source:null}),
+   JSON.stringify({overall:'PASS',proofKind:'WINDOWS_CONTAINER_PROCESS_NO_NETWORK',source:{worktreeCleanBeforeProof:true}}),
+  ]){
+   await writeFile(proofPath,content);
+   await expect(managedChildExecutionProfile(offlineProofOptions(proofPath))).resolves.toBeNull();
+  }
+  await writeFile(proofPath,' '.repeat(257*1024));
+  await expect(managedChildExecutionProfile(offlineProofOptions(proofPath))).resolves.toBeNull();
+ }finally{await rm(root,{recursive:true,force:true});}
+});
+
+it.skipIf(process.platform!=='win32')('does not follow a symlinked proof artifact',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'gen-managed-child-proof-link-')),target=join(root,'target.json'),proofPath=join(root,'proof.json');
+ try{
+  await writeFile(target,'null');
+  await symlink(target,proofPath,'file');
+  await expect(managedChildExecutionProfile(offlineProofOptions(proofPath))).resolves.toBeNull();
+ }finally{await rm(root,{recursive:true,force:true});}
 });
 
 /** End-to-end host approval regression for issue #2038. This intentionally

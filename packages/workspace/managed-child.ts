@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {lstat,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -43,16 +43,68 @@ function gitBlobSha(bytes:Buffer):string{
  return createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`),bytes])).digest('hex');
 }
 function sha256(bytes:Buffer|string):string{return createHash('sha256').update(bytes).digest('hex');}
-function proofBackendConfiguration(backend:Record<string,unknown>):WindowsContainerApprovedBackendConfiguration{
- const pick=(name:keyof WindowsContainerApprovedBackendConfiguration)=>backend[name] as never;
+const SHA256=/^[a-f0-9]{64}$/i;
+const GIT_OBJECT_SHA=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
+const asRecord=(value:unknown):Record<string,unknown>|null=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null;
+function invalidEffectResult():never{throw new HarnessError('VERIFICATION_BACKEND_FAILED','The confined worktree effect returned an invalid result.');}
+function parseManagedChildResult(line:string,operation:'read'|'write'):unknown{
+ let value:unknown;
+ try{value=JSON.parse(line.slice('GEN_RESULT '.length));}catch{invalidEffectResult();}
+ const record=asRecord(value);
+ if(!record||record.ok!==true||typeof record.sha256!=='string'||!SHA256.test(record.sha256)||!Number.isSafeInteger(record.bytes)||(record.bytes as number)<0||(record.bytes as number)>1024*1024)invalidEffectResult();
+ if(operation==='read'&&typeof record.text!=='string')invalidEffectResult();
+ return value;
+}
+
+function proofBackendConfiguration(backend:unknown):WindowsContainerApprovedBackendConfiguration|null{
+ const value=asRecord(backend);
+ if(!value||value.backendId!=='windows-docker-container-v1')return null;
+ for(const field of ['dockerPath','dockerHost','serverVersion','daemonId','imageReference','platformProofRef'] as const)if(typeof value[field]!=='string'||value[field]==='')return null;
+ if(typeof value.dockerCliSha256!=='string'||!SHA256.test(value.dockerCliSha256))return null;
+ if(typeof value.imageId!=='string'||!/^(?:sha256:)?[a-f0-9]{64}$/i.test(value.imageId))return null;
+ if(value.isolation!=='process'&&value.isolation!=='hyperv')return null;
+ if(typeof value.backendSourceBlobSha!=='string'||!GIT_OBJECT_SHA.test(value.backendSourceBlobSha))return null;
+ if(typeof value.proofScriptBlobSha!=='string'||!GIT_OBJECT_SHA.test(value.proofScriptBlobSha))return null;
  return {
-  backendId:pick('backendId'),dockerPath:pick('dockerPath'),dockerHost:pick('dockerHost'),dockerCliSha256:pick('dockerCliSha256'),serverVersion:pick('serverVersion'),daemonId:pick('daemonId'),imageReference:pick('imageReference'),imageId:pick('imageId'),isolation:pick('isolation'),backendSourceBlobSha:pick('backendSourceBlobSha'),proofScriptBlobSha:pick('proofScriptBlobSha'),platformProofRef:pick('platformProofRef'),
+  backendId:'windows-docker-container-v1',dockerPath:value.dockerPath as string,dockerHost:value.dockerHost as string,dockerCliSha256:value.dockerCliSha256,serverVersion:value.serverVersion as string,daemonId:value.daemonId as string,imageReference:value.imageReference as string,imageId:value.imageId,isolation:value.isolation,backendSourceBlobSha:value.backendSourceBlobSha,proofScriptBlobSha:value.proofScriptBlobSha,platformProofRef:value.platformProofRef as string,
  };
 }
 interface ProofArtifact{
  overall:string;proofKind:string;endedAt:string;
  source:{proofScriptBlobSha:string;backendBlobSha:string;worktreeCleanBeforeProof:boolean};
  backend:Record<string,unknown>&{configurationSha256:string;backendId:string;platformProofRef:string;backendSourceBlobSha:string;proofScriptBlobSha:string};
+}
+function validProofArtifact(value:unknown):value is ProofArtifact{
+ const artifact=asRecord(value),source=asRecord(artifact?.source),backend=asRecord(artifact?.backend);
+ return Boolean(artifact&&source&&backend&&artifact.overall==='PASS'&&artifact.proofKind==='WINDOWS_CONTAINER_PROCESS_NO_NETWORK'&&typeof artifact.endedAt==='string'&&artifact.endedAt.length>0&&source.worktreeCleanBeforeProof===true&&typeof source.backendBlobSha==='string'&&GIT_OBJECT_SHA.test(source.backendBlobSha)&&typeof source.proofScriptBlobSha==='string'&&GIT_OBJECT_SHA.test(source.proofScriptBlobSha)&&typeof backend.configurationSha256==='string'&&SHA256.test(backend.configurationSha256));
+}
+const PROOF_ARTIFACT_MAX_BYTES=256*1024;
+const PROOF_SOURCE_MAX_BYTES=1024*1024;
+async function readBoundedRegularFile(path:string,maxBytes:number):Promise<Buffer|null>{
+ try{
+  const info=await lstat(path);
+  if(info.isSymbolicLink()||!info.isFile()||info.size>maxBytes)return null;
+  const bytes=await readFile(path);
+  return bytes.length>maxBytes?null:bytes;
+ }catch{return null;}
+}
+async function readProofArtifact(path:string):Promise<ProofArtifact|null>{
+ const bytes=await readBoundedRegularFile(path,PROOF_ARTIFACT_MAX_BYTES);
+ if(!bytes)return null;
+ try{
+  const value:unknown=JSON.parse(bytes.toString('utf8'));
+  return validProofArtifact(value)?value:null;
+ }catch{return null;}
+}
+interface ProofEvidence{artifact:ProofArtifact;configuration:WindowsContainerApprovedBackendConfiguration;configurationSha256:string}
+async function loadProofEvidence(proofPath:string,backendSourcePath:string,proofScriptPath:string):Promise<ProofEvidence|null>{
+ const artifact=await readProofArtifact(proofPath);
+ if(!artifact)return null;
+ const [backendSource,proofScript]=await Promise.all([readBoundedRegularFile(backendSourcePath,PROOF_SOURCE_MAX_BYTES),readBoundedRegularFile(proofScriptPath,PROOF_SOURCE_MAX_BYTES)]);
+ if(!backendSource||!proofScript||gitBlobSha(backendSource)!==artifact.source.backendBlobSha||gitBlobSha(proofScript)!==artifact.source.proofScriptBlobSha)return null;
+ const configuration=proofBackendConfiguration(artifact.backend);
+ if(!configuration||configuration.backendSourceBlobSha!==artifact.source.backendBlobSha||configuration.proofScriptBlobSha!==artifact.source.proofScriptBlobSha||windowsContainerConfigurationSha256(configuration)!==artifact.backend.configurationSha256)return null;
+ return{artifact,configuration,configurationSha256:artifact.backend.configurationSha256};
 }
 export interface ManagedChildWorkspaceHooksOptions{
  store:Store;
@@ -83,13 +135,10 @@ export async function loadProvenWindowsContainerBackend(options:ProvenWindowsCon
  const proofPath=options.proofPath??fileURLToPath(new URL('../../docs/implementation/v3/m03-windows-container-proof.json',import.meta.url));
  const backendSourcePath=options.backendSourcePath??fileURLToPath(new URL('../core/windows-container-backend.ts',import.meta.url));
  const proofScriptPath=options.proofScriptPath??fileURLToPath(new URL('../../scripts/prove-windows-container-backend.ts',import.meta.url));
- let artifact:ProofArtifact;
- try{artifact=JSON.parse(await readFile(proofPath,'utf8'));}catch{return null;}
- if(!artifact||typeof artifact!=='object'||!artifact.source||typeof artifact.source!=='object'||artifact.overall!=='PASS'||artifact.proofKind!=='WINDOWS_CONTAINER_PROCESS_NO_NETWORK'||artifact.source.worktreeCleanBeforeProof!==true)return null;
+ const evidence=await loadProofEvidence(proofPath,backendSourcePath,proofScriptPath);
+ if(!evidence)return null;
+ const {artifact,configuration}=evidence;
  try{
-  if(gitBlobSha(await readFile(backendSourcePath))!==artifact.source.backendBlobSha||gitBlobSha(await readFile(proofScriptPath))!==artifact.source.proofScriptBlobSha)return null;
-  const configuration=proofBackendConfiguration(artifact.backend);
-  if(windowsContainerConfigurationSha256(configuration)!==artifact.backend.configurationSha256)return null;
   const observed=await probeWindowsDockerBackend({dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference});
   if(!observed.installed||observed.dockerCliSha256!==configuration.dockerCliSha256||observed.serverVersion!==configuration.serverVersion||observed.daemonId!==configuration.daemonId||observed.imageId!==configuration.imageId)return null;
   const proof:PlatformProof={platformProofRef:configuration.platformProofRef,platform:'win32',status:'PASS',recordedAt:artifact.endedAt,evidenceRef:proofPath,backendId:configuration.backendId,backendConfigurationSha256:artifact.backend.configurationSha256,backendSourceBlobSha:configuration.backendSourceBlobSha,proofScriptBlobSha:configuration.proofScriptBlobSha};
@@ -120,14 +169,13 @@ async function loadProvenBackend(options:ManagedChildWorkspaceHooksOptions){
  const proofPath=options.proofPath??fileURLToPath(new URL('../../docs/implementation/v3/m03-windows-container-proof.json',import.meta.url));
  const backendSourcePath=options.backendSourcePath??fileURLToPath(new URL('../core/windows-container-backend.ts',import.meta.url));
  const proofScriptPath=options.proofScriptPath??fileURLToPath(new URL('../../scripts/prove-windows-container-backend.ts',import.meta.url));
- let artifact:ProofArtifact;
- try{artifact=JSON.parse(await readFile(proofPath,'utf8'));}catch{return null;}
- if(artifact.overall!=='PASS'||artifact.proofKind!=='WINDOWS_CONTAINER_PROCESS_NO_NETWORK'||artifact.source.worktreeCleanBeforeProof!==true)return null;
- if(gitBlobSha(await readFile(backendSourcePath))!==artifact.source.backendBlobSha||gitBlobSha(await readFile(proofScriptPath))!==artifact.source.proofScriptBlobSha)return null;
- const configuration=proofBackendConfiguration(artifact.backend);
- const expected={...configuration,configurationSha256:artifact.backend.configurationSha256};
- if(configuration.backendSourceBlobSha!==artifact.source.backendBlobSha||configuration.proofScriptBlobSha!==artifact.source.proofScriptBlobSha||windowsContainerConfigurationSha256(configuration)!==expected.configurationSha256||selectManagedChildBackend(options,expected)!==approved)return null;
- const observed=await probeWindowsDockerBackend({dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference});
+ const evidence=await loadProofEvidence(proofPath,backendSourcePath,proofScriptPath);
+ if(!evidence)return null;
+ const {artifact,configuration}=evidence;
+ const expected={...configuration,configurationSha256:evidence.configurationSha256};
+ if(selectManagedChildBackend(options,expected)!==approved)return null;
+ let observed;
+ try{observed=await probeWindowsDockerBackend({dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference});}catch{return null;}
  if(!observed.installed||observed.dockerCliSha256!==configuration.dockerCliSha256||observed.serverVersion!==configuration.serverVersion||observed.daemonId!==configuration.daemonId||observed.imageId!==configuration.imageId)return null;
  const assertBackendCurrent=()=>{if(selectManagedChildBackend(options,expected)!==approved)throw new HarnessError('PLATFORM_PROOF_REQUIRED','The independently approved managed child backend is no longer current.');};
  const nodeExecutable=options.nodeExecutable??process.execPath,nodeSha256=sha256(await readFile(nodeExecutable)),workerSha256=sha256(WORKER_SOURCE);
@@ -184,7 +232,7 @@ export function createManagedChildWorkspaceHooks(options:ManagedChildWorkspaceHo
     await writeFile(join(staging,'worker.cjs'),WORKER_SOURCE,{mode:0o444});
     const operation=normalized==='worktree.write'?'write':'read';
     const text=call.args.text;
-    if(operation==='write'&&typeof text!=='string')throw new HarnessError('INVALID_INPUT','worktree.write requires UTF-8 text.');
+    if(operation==='write'&&(typeof text!=='string'||Buffer.byteLength(text,'utf8')>1024*1024))throw new HarnessError('INVALID_INPUT','worktree.write requires bounded UTF-8 text.');
     await writeFile(join(staging,'job.json'),JSON.stringify({operation,path:pathValue,text}),{mode:0o444});
     const controller=new AbortController();
     proven.assertBackendCurrent();
@@ -192,11 +240,10 @@ export function createManagedChildWorkspaceHooks(options:ManagedChildWorkspaceHo
     let exit,log;
     try{exit=await launched.wait();log=await launched.log();}finally{await launched.terminate();}
     if(exit.exitCode!==0)throw new HarnessError('VERIFICATION_BACKEND_FAILED','The confined worktree effect failed.');
-    const effectLog=log;log=effectLog;
     if(log.truncated)throw new HarnessError('RESOURCE_LIMIT','The confined worktree effect result was truncated.');
     const line=log.text.split(/\r?\n/).find(value=>value.startsWith('GEN_RESULT '));
     if(!line)throw new HarnessError('VERIFICATION_BACKEND_FAILED','The confined worktree effect returned no result.');
-    return JSON.parse(line.slice('GEN_RESULT '.length));
+    return parseManagedChildResult(line,operation);
    }finally{await rm(staging,{recursive:true,force:true});}
   },
  };
