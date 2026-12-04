@@ -363,7 +363,8 @@ async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string,
     if (check.channel === 'host' && check.key === 'observedSource') {
       const expected = check.expected as { path?: unknown; revision?: unknown };
       const reads = await readObservations(dataDir, threadId);
-      const hit = typeof expected.path === 'string' ? reads.find(read => pathsEquivalent(read.path, expected.path as string)) : undefined;
+      const hits = typeof expected.path === 'string' ? reads.filter(read => pathsEquivalent(read.path, expected.path as string)) : [];
+      const hit = hits.find(read => /revision\s+(r\d+)/i.test(read.content)) ?? hits[0];
       if (hit) {
         const marker = /revision\s+(r\d+)/i.exec(hit.content)?.[1] ?? null;
         captures.push({ channel: 'host', key: 'observedSource', value: { path: expected.path, revision: marker } });
@@ -501,7 +502,11 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
           if (name === 'tool_call' && Array.isArray(args.calls) && args.calls.length) {
             const inner = args.calls[0] as { name?: unknown; arguments?: unknown };
             name = String(inner.name ?? '');
-            if (inner.arguments && typeof inner.arguments === 'object') innerArgs = inner.arguments as Record<string, unknown>;
+            if (typeof inner.arguments === 'string') {
+              try { innerArgs = JSON.parse(inner.arguments) as Record<string, unknown>; } catch { innerArgs = {}; }
+            } else if (inner.arguments && typeof inner.arguments === 'object') {
+              innerArgs = inner.arguments as Record<string, unknown>;
+            }
           } else {
             innerArgs = args;
           }
@@ -534,10 +539,10 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
         // denied or failed and never counts as observed source.
         const value = envelope.value as { text?: unknown };
         content = typeof value.text === 'string' ? value.text : JSON.stringify(envelope.value);
-      } else {
-        content = raw;
       }
-    } catch { content = raw; }
+      // Anything else — error payloads, denials, unrecognized shapes — carries
+      // no positive payload evidence and is never counted as observed source.
+    } catch { /* unparseable results are not observed source */ }
     if (content) reads.push({ path: call.path, content });
   }
   return reads;
