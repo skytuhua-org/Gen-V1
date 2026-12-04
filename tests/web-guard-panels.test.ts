@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { build } from "esbuild";
 import { basename } from "node:path";
-import { chromium, expect as browserExpect, type Browser, type Page } from "@playwright/test";
+import { expect as browserExpect, type Browser, type Page } from "@playwright/test";
+import { createBundledBrowser, openBundledPage } from "./fixtures/bundled-browser.ts";
 
 // Exercises the real components in a browser DOM; only the two API boundary
 // modules are substituted (same convention as credential-entry-ime and
@@ -62,10 +62,7 @@ const trustView = (decision: string, enabled = true) => ({
 describe("web guard panels", () => {
 	let browser: Browser, script: string;
 	beforeAll(async () => {
-		script = (await build({
-			stdin: { contents: fixture, resolveDir: process.cwd(), loader: "tsx" },
-			bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic",
-			loader: { ".css": "empty" }, define: { "process.env.NODE_ENV": '"production"' },
+		({ browser, script } = await createBundledBrowser(fixture, {
 			plugins: [{
 				name: "stub-api-boundaries",
 				setup(plugin) {
@@ -77,21 +74,19 @@ describe("web guard panels", () => {
 					plugin.onLoad({ filter: /^trust-api$/, namespace: "stub" }, () => ({ loader: "ts", contents: trustApiStub }));
 				},
 			}],
-		})).outputFiles[0]!.text;
-		browser = await chromium.launch({ headless: true, ...(process.platform === "win32" ? { channel: "msedge" } : {}) });
+		}));
 	});
 	afterAll(async () => { await browser?.close(); });
 	const render = async (seed: Record<string, unknown>): Promise<Page> => {
-		const page = await browser.newPage();
-		await page.setContent('<div id="root"></div>');
-		await page.evaluate(
-			(values) => Object.assign(window, {
-				operation: { threadId: "t1", id: "op-1", revision: 3, status: "running" },
-				owner: undefined,
-			}, values),
-			seed,
-		);
-		await page.addScriptTag({ content: script });
+		const page = await openBundledPage(browser, script, {
+			beforeScript: page => page.evaluate(
+				(values) => Object.assign(window, {
+					operation: { threadId: "t1", id: "op-1", revision: 3, status: "running" },
+					owner: undefined,
+				}, values),
+				seed,
+			),
+		});
 		return page;
 	};
 

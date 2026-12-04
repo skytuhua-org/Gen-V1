@@ -1,7 +1,7 @@
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {build} from 'esbuild';
 import {readFile} from 'node:fs/promises';
-import {chromium, type Browser, type Locator} from '@playwright/test';
+import {type Browser, type Locator} from '@playwright/test';
+import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
 
 const fixture = `
 import React, {useState} from 'react';
@@ -38,23 +38,20 @@ async function expectStableBox(locator: Locator, before: Awaited<ReturnType<Loca
 describe('structure-matched first-load feedback', () => {
   let browser: Browser, script: string, css: string;
   beforeAll(async () => {
-    script = (await build({stdin: {contents: fixture, resolveDir: process.cwd(), loader: 'tsx'}, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', define: {'process.env.NODE_ENV': '"production"'}, loader: {'.css': 'empty'}})).outputFiles[0]!.text;
+    ({browser, script} = await createBundledBrowser(fixture));
     css = (await readFile('apps/web/src/styles.css', 'utf8')).replace(/^@import[^;]+;/, await readFile('packages/ui-shell/tokens.css', 'utf8'));
     for (const path of ['shell.css', 'settings.css', 'workspace-host.css', 'agents-workspace/agents-workspace.css', 'loading-state.css']) css += (await readFile('apps/web/src/' + path, 'utf8')).replace(/^@import[^;]+;/, '');
-    browser = await chromium.launch({headless: true, ...(process.platform === 'win32' ? {channel: 'msedge'} : {})});
   });
   afterAll(async () => {await browser?.close();});
 
   async function open(view: string, width: number, reducedMotion: boolean) {
-    const page = await browser.newPage({viewport: {width, height: 1000}, reducedMotion: reducedMotion ? 'reduce' : 'no-preference'});
     const time = new Date('2026-11-09T12:00:00Z');
-    await page.clock.install({time}); await page.clock.pauseAt(new Date(time.getTime() + 1000));
-    await page.setContent(`<html data-theme="dark"><body><main id="root" class="${view === 'settings' ? 'ui-modal settings-dialog' : view === 'agents' ? 'workspace-host-bootstrap agents-workspace' : 'workspace-host-bootstrap'}"></main></body></html>`);
-    await page.addStyleTag({content: css});
-    // Wait for injected app CSS before measuring the reserved layout.
-    await expect.poll(()=>page.evaluate(()=>getComputedStyle(document.body).margin)).toBe('0px');
-    await page.evaluate(view => {(window as unknown as FixtureWindow).view = view;}, view);
-    await page.addScriptTag({content: script});
+    const page = await openBundledPage(browser,script,{newPage:{viewport:{width,height:1000},reducedMotion:reducedMotion?'reduce':'no-preference'},html:`<html data-theme="dark"><body><main id="root" class="${view === 'settings' ? 'ui-modal settings-dialog' : view === 'agents' ? 'workspace-host-bootstrap agents-workspace' : 'workspace-host-bootstrap'}"></main></body></html>`,beforeScript:async page=>{
+      await page.clock.install({time}); await page.clock.pauseAt(new Date(time.getTime() + 1000)); await page.addStyleTag({content: css});
+      // Wait for injected app CSS before measuring the reserved layout.
+      await expect.poll(()=>page.evaluate(()=>getComputedStyle(document.body).margin)).toBe('0px');
+      await page.evaluate(view => {(window as unknown as FixtureWindow).view = view;}, view);
+    }});
     await page.locator('.loading-state-skeleton').waitFor({state: 'attached'});
     // Wait for mount-dependent :has() host geometry before CDP measures the hidden layout.
     await expect.poll(()=>page.locator('#root').evaluate(node=>getComputedStyle(node).paddingLeft)).toBe('0px');
