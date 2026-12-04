@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { HarnessError, type Operation, type ResourceGrant, type Thread } from '../contracts/index.ts';
+import { HarnessError, type Operation, type ResourceGrant, type TaskMemory, type Thread } from '../contracts/index.ts';
 import { projectTrustV1Schema } from '../contracts/execution-profile.ts';
 import type { Store } from '../storage/store.ts';
 
@@ -61,6 +61,32 @@ export function storedExecutionResources(store: Store, threadId: string): Resour
     const resource = checkedExecutionState(executionResourceSchema, executionJson(row.body)) as unknown as ResourceGrant;
     if (resource.id !== row.id || resource.threadId !== threadId || row.threadId !== threadId) invalidExecutionContextState();
     return resource;
+  });
+}
+
+const executionTaskMemorySchema = z.looseObject({
+  id: z.string().min(1), threadId: z.string().min(1), key: z.string().min(1), content: z.string(),
+  revision: z.number().int().positive(), author: z.enum(['user', 'agent']), updatedAt: z.string(),
+});
+export function storedExecutionTaskMemories(store: Store, threadId: string): TaskMemory[] {
+  const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY id LIMIT 13').all('taskMemory', threadId) as { id: string; threadId: string | null; body: string }[];
+  return rows.map(row => {
+    const note = checkedExecutionState(executionTaskMemorySchema, executionJson(row.body)) as unknown as TaskMemory;
+    if (note.id !== row.id || note.threadId !== threadId || row.threadId !== threadId) invalidExecutionContextState();
+    return note;
+  });
+}
+
+const recoveryOperationSchema = z.looseObject({
+  id: z.string().min(1), threadId: z.string().min(1), status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']),
+  foregroundTransfer: z.looseObject({ state: z.enum(['PENDING', 'CONTINUED', 'TERMINATED', 'SUPERSEDED', 'EXPIRED']), revision: z.number().int().nonnegative() }).optional(),
+});
+export function scanExecutionOperations(store: Store): Operation[] {
+  const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('operation') as { id: string; threadId: string | null; body: string }[];
+  return rows.map(row => {
+    const operation = checkedExecutionState(recoveryOperationSchema, executionJson(row.body)) as unknown as Operation;
+    if (operation.id !== row.id || operation.threadId !== row.threadId) invalidExecutionContextState();
+    return operation;
   });
 }
 
