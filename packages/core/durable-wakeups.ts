@@ -182,6 +182,17 @@ export class DurableWakeupScheduler {
     });
   }
 
+  private recoveryClaimedWakeup(wakeupId: string): WakeupRecord | null {
+    const row = this.store.db.prepare("SELECT body FROM entities WHERE kind='backgroundWakeup' AND id=?").get(wakeupId) as { body: string } | undefined;
+    if (!row) return null;
+    let value: unknown;
+    try { value = JSON.parse(row.body); } catch { return null; }
+    if (!value || typeof value !== "object" || Array.isArray(value) || (value as { state?: unknown }).state !== "CLAIMED") return null;
+    const wakeup = parseSchedulerState(wakeupRecordSchema, value);
+    if (wakeup.wakeupId !== wakeupId) invalidSchedulerState();
+    return wakeup;
+  }
+
   private getWakeup(wakeupId: string): WakeupRecord | null {
     const row = this.entityRow("backgroundWakeup", wakeupId);
     if (row === null) return null;
@@ -673,7 +684,7 @@ export class DurableWakeupScheduler {
         if (occurrence.state !== "CLAIMED") continue;
         if (occurrence.dispatch === "DISPATCHED_UNCONFIRMED") {
           this.store.put("backgroundOccurrence", occurrence.occurrenceKey, null, { ...occurrence, state: "UNKNOWN", leaseExpiresAtMs: null, updatedAt: iso(stamp) });
-          const wakeup = this.getWakeup(occurrence.wakeupId);
+          const wakeup = this.recoveryClaimedWakeup(occurrence.wakeupId);
           if (wakeup?.state === "CLAIMED" && wakeup.occurrenceKey === occurrence.occurrenceKey) this.store.put("backgroundWakeup", wakeup.wakeupId, null, { ...wakeup, state: "PENDING", leaseExpiresAtMs: null, occurrenceKey: null, updatedAt: iso(stamp) });
         }
       }

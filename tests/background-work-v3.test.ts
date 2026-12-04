@@ -328,6 +328,26 @@ describe("M10-S01/T01 scheduler claims and restart", () => {
     expect(f.store.all("backgroundOccurrence")).toEqual([]);
   });
 
+  it("isolates an unconfirmed occurrence owned by a malformed terminal wakeup", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    const dueAtMs = f.now() + 60_000;
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs } });
+    const key = occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, dueAtMs), stamp = new Date(f.now()).toISOString();
+    f.store.internal("fixture.terminal-owner", null, () => {
+      f.store.put("backgroundWakeup", wakeup.wakeupId, null, { wakeupId: wakeup.wakeupId, state: "CANCELLED" });
+      f.store.put("backgroundOccurrence", key, null, {
+        occurrenceKey: key, wakeupId: wakeup.wakeupId, scheduleRevision: wakeup.scheduleRevision,
+        scheduledDueAtMs: dueAtMs, hostEventId: null, state: "CLAIMED", dispatch: "DISPATCHED_UNCONFIRMED", claimGeneration: 1,
+        admissionId: "admission-1", leaseExpiresAtMs: null, createdAt: stamp, updatedAt: stamp,
+      });
+    });
+    expect(() => scheduler.recover()).not.toThrow();
+    expect(f.store.get<{ state: string }>("backgroundOccurrence", key)?.state).toBe("UNKNOWN");
+  });
+
   it("fails closed when an admission receipt does not match occurrence custody", async () => {
     const f = fixture();
     const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
