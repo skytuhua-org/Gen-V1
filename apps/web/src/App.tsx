@@ -29,6 +29,8 @@ import { useModalRegion } from './focus';
 import { validateSchema } from './schema-validator';
 import { displayThreadTitle } from './thread-title';
 import { matchingThreads, type HistoricalThreadMatches } from './thread-search';
+import { ThreadSwitcher } from './ThreadSwitcher';
+import { mruPush, mruVisible, nextUnreadInOrder } from './thread-switching';
 import { getPreferences, mergePreferences } from '../../../packages/contracts/preferences';
 import { ShellSidebar, threadStatus } from './ShellSidebar';
 import { ProjectPicker } from './ProjectPicker';
@@ -1128,6 +1130,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   // A thread select never detaches editors: retained views keep their bodies and leases mounted.
   // Flushing the source journal is enough; detach guards must not block or abort the switch.
   const select = (id:string|null) => {selectNow(id);void prepareSourceJournal().catch(cause=>reportError(messageOf(cause)));};
+  const selectRef = useRef(select); selectRef.current = select;
   const createThread = (prepare?: PrepareThread, projectId?: string): Promise<string> => {
     if (creationPending.current) return creationPending.current;
     setThreadCreating(true);
@@ -1150,16 +1153,74 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     await prepare(thread.id); return thread.id;
   };
   const newThreadRef = useRef<() => Promise<void>>(async()=>{}); newThreadRef.current = async()=>{if(composerPending.current||creationPending.current)return;await prepareWorkspace();openProjectSelection();};
+  const sidebarRows = useRef<string[]>([]);
+  const mruThreads = useRef<string[]>([]);
+  const [switcher, setSwitcher] = useState<{order: string[]; index: number} | null>(null);
+  const switcherRef = useRef<typeof switcher>(null); switcherRef.current = switcher;
+  useEffect(() => { if (thread?.id) mruThreads.current = mruPush(mruThreads.current, thread.id); }, [thread?.id]);
+  // Hold-to-preview switcher: commit the highlighted row when every primary
+  // modifier is released; cancel on window blur so an OS-level switch never
+  // selects a thread by surprise.
+  useEffect(() => {
+    const commit = () => { const sw = switcherRef.current; if (!sw) return; setSwitcher(null); const target = sw.order[sw.index]; if (target) selectRef.current(target); };
+    const up = (event: KeyboardEvent) => { if (switcherRef.current && !(event.ctrlKey || event.metaKey || event.altKey)) commit(); };
+    const blur = () => { if (switcherRef.current) setSwitcher(null); };
+    window.addEventListener('keyup', up); window.addEventListener('blur', blur);
+    return () => { window.removeEventListener('keyup', up); window.removeEventListener('blur', blur); };
+  }, []);
   useEffect(() => { if(embeddedThreadId)return;const key = (event: KeyboardEvent) => {
     if (event.defaultPrevented) return;
     const editableTarget = editableShortcutTarget(event.target);
     if (!editableTarget && settingsOpen && matchesShortcut(event, chordFor('show-shortcuts'))) {
       event.preventDefault(); setSettingsOpen(false); return;
     }
-    if (document.querySelector('dialog[open]')) return;
+    if (document.querySelector('dialog[open]:not(.thread-switcher-dialog)')) return;
     const stopEscape = preferences.keybindings.stop === 'Escape' && matchesShortcut(event, 'Escape');
+    const sw = switcherRef.current;
+    if (sw) {
+      if (matchesShortcut(event, preferences.keybindings.threadCycleForward) || matchesShortcut(event, preferences.keybindings.threadCycleBackward) || event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'Enter' || event.key === 'Escape') {
+        event.preventDefault();
+        if (event.key === 'Escape') { setSwitcher(null); return; }
+        if (event.key === 'Enter') { const target = sw.order[sw.index]; setSwitcher(null); if (target) selectRef.current(target); return; }
+        const back = matchesShortcut(event, preferences.keybindings.threadCycleBackward) || event.key === 'ArrowUp';
+        setSwitcher(v => v ? {order: v.order, index: (v.index + (back ? -1 : 1) + v.order.length) % v.order.length} : v);
+        return;
+      }
+    }
     if (!stopEscape && !event.ctrlKey && !event.metaKey && !event.altKey && editableTarget) return;
+    const sidebarDigit =
+      matchesShortcut(event, preferences.keybindings.threadSidebar1) ? 1 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar2) ? 2 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar3) ? 3 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar4) ? 4 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar5) ? 5 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar6) ? 6 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar7) ? 7 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar8) ? 8 :
+      matchesShortcut(event, preferences.keybindings.threadSidebar9) ? 9 : 0;
+    if (sidebarDigit) {
+      event.preventDefault();
+      const target = sidebarRows.current[sidebarDigit - 1];
+      if (target) selectRef.current(target);
+      return;
+    }
+    if (matchesShortcut(event, preferences.keybindings.threadNextUnread)) {
+      event.preventDefault();
+      const target = nextUnreadInOrder(sidebarRows.current, snapshotRef.current.threads, thread?.id ?? null);
+      if (target) selectRef.current(target); else toast('No other unread threads.');
+      return;
+    }
+    if (matchesShortcut(event, preferences.keybindings.threadCycleForward) || matchesShortcut(event, preferences.keybindings.threadCycleBackward)) {
+      event.preventDefault();
+      const rows = sidebarRows.current;
+      const order = [...mruVisible(mruThreads.current, rows), ...rows.filter(id => !mruThreads.current.includes(id))];
+      const back = matchesShortcut(event, preferences.keybindings.threadCycleBackward);
+      const current = order.indexOf(thread?.id ?? '');
+      if (order.length > 1) setSwitcher({order, index: current >= 0 ? (current + (back ? order.length - 1 : 1)) % order.length : 0});
+      return;
+    }
     if (matchesShortcut(event, preferences.keybindings.search)) { event.preventDefault(); setSidebarOpen(true); setLayout(value => ({ ...value, sidebarCollapsed: false })); setSearchFocusRequest(value => value + 1); }
+
     else if (matchesShortcut(event, preferences.keybindings.newThread)) { event.preventDefault(); if (!composerPending.current) void newThreadRef.current().catch(error => reportError(messageOf(error))); }
     else if (matchesShortcut(event, preferences.keybindings.toggleSidebar)) { event.preventDefault(); if (mobile) setSidebarOpen(value => !value); else setLayout(value => ({ ...value, sidebarCollapsed: !value.sidebarCollapsed })); }
     else if (matchesShortcut(event, preferences.keybindings.toggleRightPanel)) { event.preventDefault(); if (panelOpenRef.current) { rescuePanelFocus(); setLayout(value => ({ ...value, rightPanelOpen: false })); } else { panelFocusOnOpen.current = true; setLayout(value => ({ ...value, rightPanelOpen: true })); } }
@@ -1167,7 +1228,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     else if (matchesShortcut(event, preferences.keybindings.stop)) { const focused = snapshotRef.current.threads.find(item => item.id === placedThread.current); const owner = focused?.runId ? focused : modelThreadRef.current; if (owner?.runId) { event.preventDefault(); void stopConversation(owner, host?.composers ?? sharedComposers).then(() => refresh()).catch(error => reportError(messageOf(error))); } }
     else if (!editableTarget && matchesShortcut(event, chordFor('show-shortcuts'))) { event.preventDefault(); setSettingsSection('keybindings'); setSettingsOpen(true); }
     if (matchesShortcut(event, 'Escape') && !event.defaultPrevented) { setSidebarOpen(false);  }
-  }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, [preferences.keybindings.search, preferences.keybindings.newThread, preferences.keybindings.toggleSidebar, preferences.keybindings.toggleRightPanel, preferences.keybindings.openSettings, preferences.keybindings.stop, selectedId, mobile, refresh, host?.composers, settingsOpen, layout.rightPanelOpen, focusStandardPanel]);
+  }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, [preferences.keybindings.search, preferences.keybindings.newThread, preferences.keybindings.toggleSidebar, preferences.keybindings.toggleRightPanel, preferences.keybindings.openSettings, preferences.keybindings.stop, preferences.keybindings.threadCycleForward, preferences.keybindings.threadCycleBackward, preferences.keybindings.threadNextUnread, preferences.keybindings.threadSidebar1, preferences.keybindings.threadSidebar2, preferences.keybindings.threadSidebar3, preferences.keybindings.threadSidebar4, preferences.keybindings.threadSidebar5, preferences.keybindings.threadSidebar6, preferences.keybindings.threadSidebar7, preferences.keybindings.threadSidebar8, preferences.keybindings.threadSidebar9, selectedId, thread?.id, mobile, refresh, host?.composers, settingsOpen, layout.rightPanelOpen, focusStandardPanel]);
 
   const conversationMotion=useRef<ReturnType<typeof createConversationScroll>|null>(null),conversationElement=useRef<HTMLElement|null>(null);
   useEffect(()=>()=>conversationMotion.current?.dispose(),[]);
@@ -1593,7 +1654,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const projectConnectThread=snapshot.threads.find(item=>item.id===projectConnectTarget.current?.threadId),projectConnectStarted=!canConnectFolder(projectConnectThread);
   return <WorkspaceNotificationContext.Provider value={notifications}><WorkspaceProvider value={hostWorkspaceContext ?? workspaceContext}><div ref={projectConnectScope} className={`app-shell ${embeddedThreadId?'embedded-thread-app':''} ${navigationOnly?'desktop-navigation-only':''} ${pinnedThreadId?'desktop-thread-only':''} ${!hostWorkspaceContext&&layout.rightPanelOpen ? 'has-right-panel' : ''} `} inert={desktop?.closing||Boolean(embeddedThreadId&&!embeddedActive)} style={shellStyle} data-document-docked={documentWindow?.placement==='docked'} data-sidebar-collapsed={layout.sidebarCollapsed} data-chat-width={preferences.chatWidth} data-contrast={preferences.contrast} data-word-wrap={preferences.wordWrap} data-panel-animations={preferences.panelAnimations} data-live-usage={preferences.showUsageFooter}>
     {sidebarOpen && <button ref={sidebarScrim} className="sidebar-scrim" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
-    {!pinnedThreadId&&!detachedNavigation&&<ShellSidebar onPlaceThread={splitEnabled&&!customDock?item=>{setSelectedPluginId(null);setSelectedPluginWorkspace(null);void placeSplitThread(item.id).catch(cause=>reportError(messageOf(cause)));}:undefined} detachThread={desktop&&desktopSurface?.kind==='main'?item=>{void desktop.detachSurface({kind:'thread',threadId:item.id}).catch(cause=>reportError(messageOf(cause)));}:undefined} navigation={plugins.length>0&&<nav className="plugin-navigation" aria-label="Installed plug-ins">{plugins.map(plugin=><button key={plugin.id} aria-current={selectedPluginId===plugin.id?'page':undefined} onClick={()=>{void selectPlugin(plugin.id).then(()=>setSidebarOpen(false)).catch(cause=>reportError(messageOf(cause)));}}>{plugin.name}</button>)}</nav>} elementRef={sidebar} searchRef={searchRef} mobile={mobile} open={sidebarOpen} layout={layout} preferences={preferences} matching={matching} hoverBlocked={Boolean(settingsOpen||usageOpen||projectPicker||projectConnectOpen||resourcePicker||rename)} onOpenThreadPR={host?.openReview?(target,scope)=>{void host.openReview!(target,scope).catch(cause=>reportError(messageOf(cause)));}:undefined} selectedId={thread?.id} loaded={loaded} creating={composerBusy || threadCreating} search={search} setSearch={setSearch} close={() => setSidebarOpen(false)} toggleCollapsed={event => {if (navigationOnly) void desktop?.bridge.reattach(); else {prepareSidebarToggle(event); setLayout(value => ({ ...value, sidebarCollapsed: !value.sidebarCollapsed }));}}} setFolded={(key, folded) => setLayout(value => ({ ...value, folded: { ...value.folded, [key]: folded } }))} select={select} create={() => void newThreadRef.current().catch(error => reportError(messageOf(error)))} settings={() => { setSettingsSection('general'); setSettingsOpen(true); }} onConnectProject={()=>openProjectConnect({})} onOpenPullRequests={()=>openSidebarTool('linked-pull-requests')} onOpenUsage={()=>openSidebarTool('usage')} rename={item => { void prepareSourceJournal().then(()=>{renameSelected.current=false;selectNow(item.id);setTitle(displayThreadTitle(item));setRename(true);}).catch(cause=>reportError(messageOf(cause))); }} archive={id => void archive(id)} presentation={async (item, patch) => { if (patch.pinned === false && preferences.unpinConfirmation && !window.confirm('Unpin this thread?')) return false; try { await command('thread.presentation', patch, item.id); void refresh().catch(error => reportError(messageOf(error))); return true; } catch (error) { reportError(messageOf(error)); return false; } }} ensureManualOrder={async () => { try { await command('settings.update', { preferences: { projectOrder: 'manual' } }); await refresh(); return true; } catch (error) { reportError(messageOf(error)); return false; } }} />}
+    {!pinnedThreadId&&!detachedNavigation&&<ShellSidebar onPlaceThread={splitEnabled&&!customDock?item=>{setSelectedPluginId(null);setSelectedPluginWorkspace(null);void placeSplitThread(item.id).catch(cause=>reportError(messageOf(cause)));}:undefined} detachThread={desktop&&desktopSurface?.kind==='main'?item=>{void desktop.detachSurface({kind:'thread',threadId:item.id}).catch(cause=>reportError(messageOf(cause)));}:undefined} navigation={plugins.length>0&&<nav className="plugin-navigation" aria-label="Installed plug-ins">{plugins.map(plugin=><button key={plugin.id} aria-current={selectedPluginId===plugin.id?'page':undefined} onClick={()=>{void selectPlugin(plugin.id).then(()=>setSidebarOpen(false)).catch(cause=>reportError(messageOf(cause)));}}>{plugin.name}</button>)}</nav>} elementRef={sidebar} searchRef={searchRef} mobile={mobile} open={sidebarOpen} layout={layout} preferences={preferences} matching={matching} hoverBlocked={Boolean(settingsOpen||usageOpen||projectPicker||projectConnectOpen||resourcePicker||rename)} onOpenThreadPR={host?.openReview?(target,scope)=>{void host.openReview!(target,scope).catch(cause=>reportError(messageOf(cause)));}:undefined} selectedId={thread?.id} loaded={loaded} creating={composerBusy || threadCreating} search={search} setSearch={setSearch} close={() => setSidebarOpen(false)} toggleCollapsed={event => {if (navigationOnly) void desktop?.bridge.reattach(); else {prepareSidebarToggle(event); setLayout(value => ({ ...value, sidebarCollapsed: !value.sidebarCollapsed }));}}} setFolded={(key, folded) => setLayout(value => ({ ...value, folded: { ...value.folded, [key]: folded } }))} onRowOrder={ids => { sidebarRows.current = ids; }} select={select} create={() => void newThreadRef.current().catch(error => reportError(messageOf(error)))} settings={() => { setSettingsSection('general'); setSettingsOpen(true); }} onConnectProject={()=>openProjectConnect({})} onOpenPullRequests={()=>openSidebarTool('linked-pull-requests')} onOpenUsage={()=>openSidebarTool('usage')} rename={item => { void prepareSourceJournal().then(()=>{renameSelected.current=false;selectNow(item.id);setTitle(displayThreadTitle(item));setRename(true);}).catch(cause=>reportError(messageOf(cause))); }} archive={id => void archive(id)} presentation={async (item, patch) => { if (patch.pinned === false && preferences.unpinConfirmation && !window.confirm('Unpin this thread?')) return false; try { await command('thread.presentation', patch, item.id); void refresh().catch(error => reportError(messageOf(error))); return true; } catch (error) { reportError(messageOf(error)); return false; } }} ensureManualOrder={async () => { try { await command('settings.update', { preferences: { projectOrder: 'manual' } }); await refresh(); return true; } catch (error) { reportError(messageOf(error)); return false; } }} />}
     {!navigationOnly&&!pinnedThreadId&&!detachedNavigation&&!mobile && !layout.sidebarCollapsed && <ResizeHandle label="Resize sidebar" value={layout.sidebarWidth} minimum={196} maximum={380} side="left" change={sidebarWidth => setLayout(value => ({ ...value, sidebarWidth }))} />}
     {!navigationOnly&&<div className="workspace-layout-workarea">{!pinnedThreadId&&!detachedNavigation&&(layout.sidebarCollapsed||mobile)&&<button type="button" className="icon-button sidebar-recovery" aria-label={mobile?"Open navigation":"Expand sidebar"} title={mobile?"Open navigation":`Expand sidebar (${shortcutKeys(preferences.keybindings.toggleSidebar)})`} aria-keyshortcuts={ariaKeyShortcuts(["toggle-sidebar"],preferences.keybindings)} aria-expanded={mobile?sidebarOpen:false} aria-controls="threads-nav" onClick={event=>{prepareSidebarToggle(event);setLayout(value=>({...value,sidebarCollapsed:false}));if(mobile)setSidebarOpen(true);requestAnimationFrame(()=>searchRef.current?.focus());}}>{mobile?<Menu size={18}/>:<PanelLeftOpen size={17}/>}</button>}{!pinnedThreadId&&<WorkspaceControls onChoosePreset={host?.choosePreset} pluginWorkspaces={pluginWorkspaces} selectedPluginWorkspace={selectedPluginWorkspace} onSelectPluginWorkspace={(pluginId,id)=>void selectPluginWorkspace(pluginId,id).catch(cause=>reportError(messageOf(cause)))} pluginCatalogError={pluginCatalog.error||(pluginCatalog.failed?'Plug-ins could not be loaded.':'')} onRetryPluginCatalog={pluginCatalog.retry} extensions={pluginCatalog.extensions??[]} onSelectBuiltin={()=>{setSelectedPluginId(null);setSelectedPluginWorkspace(null);setWorkspaceMode('chat');}} overviewControl={overviewControl} panelToggle={panelToggle} workspaceMode={workspaceMode} onWorkspaceMode={setWorkspaceMode} retainedWorkspace={retainedWorkspace} retainedAvailable={activeCanvas?.preset==='workspace'&&activeCanvas.panels.length>0} onLayoutOpenChange={setLayoutChooserOpen} splitProfiles={splitProfiles.profiles} splitLayout={layoutSplitState.layout} splitProfilesLoading={splitProfiles.loading} splitProfilesError={splitProfiles.error} refreshSplitProfiles={splitProfiles.refresh} saveSplitProfile={savedLayoutActions.save} applySplitProfile={savedLayoutActions.apply} renameSplitProfile={savedLayoutActions.rename} removeSplitProfile={savedLayoutActions.remove} splitWorkspace={splitEnabled} activeBinding={thread?{authority:{kind:'local'},threadId:thread.id,...(thread.projectId?{projectId:thread.projectId}:{})}:undefined} envelope={workspaceEnvelope} error={workspaceState.error} onActionError={reportError} send={workspaceState.send} prepare={prepareWorkspace} panels={canvasPanels} title={panelTitle} addPanel={customDock?kind=>openSplitTool(kind):addCanvasPanel} updatePanel={updateCanvasPanel}/>} {!parentNotifications&&<WorkspaceNotifications store={notifications}/>} <div className="personal-workarea" hidden={Boolean(selectedPluginId)}> {Object.values(dirtyWidgets).some(id => id !== thread?.id) && <div className="workspace-error retained-widget-notice"><span>Widget edits remain open in another conversation.</span><button className="quiet" onClick={() => void discardHiddenWidgets()}>Discard hidden widget edits</button></div>}{widgetDiscardError && <div className="workspace-error" role="status">{widgetDiscardError}<button className="icon-button" aria-label="Dismiss error" onClick={() => setWidgetDiscardError('')}><X size={15} /></button></div>}{canvasActive?renderWorkspaceCanvas():<div className="shell-workarea" ref={setPanelOwner} data-tool-layout={panelBounds.stacked?'stacked':'side'}>{splitRoot?renderSplitRoot():
     <SummaryLayout active={!embeddedThreadId&&!rightWindowOpen&&preferences.showUsageFooter&&liveUsageOpen} summaries={!embeddedThreadId&&<SummaryDock><UsageFooter open={liveUsageOpen} threadId={thread?.id} usage={thread?snapshot.usage[thread.id]:undefined} visible={preferences.showUsageFooter&&liveUsageOpen&&!rightWindowOpen} onOpenUsage={openUsage}/></SummaryDock>}>
@@ -1683,6 +1744,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
       </form>
     </Dialog>}
     <UsageDialog open={usageOpen} onClose={()=>setUsageOpen(false)} reports={usageReport?[usageReport]:[]} requests={usageThreadId?(snapshot.modelRequests?.[usageThreadId]??[]):[]} onRefresh={refresh}/>
+    {switcher && <ThreadSwitcher rows={switcher.order.map(id => { const t = snapshot.threads.find(item => item.id === id); return {id, title: t?.title ?? id, statusLabel: t ? threadStatus(t) : '', unread: Boolean(t?.presentation?.unread), active: id === thread?.id}; })} index={switcher.index} onPick={i => { const target = switcher.order[i]; setSwitcher(null); if (target) select(target); }} onCancel={() => setSwitcher(null)}/>}
     {settingsOpen && <SettingsWindow openBrowser={desktop?.context.surface.kind==='main'?openManualBrowser:undefined} environmentSettings={<EnvironmentSettings/>} initialSection={settingsSection} snapshot={snapshot} modelError={modelError} refresh={refresh} loadModels={loadModels} close={() => setSettingsOpen(false)} addResource={() => { setSettingsOpen(false); void ensureThread(async id => { if (thread) return; const pending = await journalReadRecord<string>('draft:new'); if (pending?.value) { await journalWrite(`draft:${id}`, pending.value); await journalCompareAndSwap('draft:new', pending.generation, ''); } }).then(id=>openResourcePicker(id)).catch(error => reportError(messageOf(error))); }} />}
     {rename && thread && <Dialog title="Rename thread" initialFocusRef={renameInput} close={() => setRename(false)}><form onSubmit={event => { event.preventDefault(); void command('thread.rename', { title: title.trim() }, thread.id).then(async () => { await refresh(); setRename(false); }).catch(error => reportError(messageOf(error))); }}><label className="field">Thread name<input ref={el => { renameInput.current = el; if (el && !renameSelected.current) { renameSelected.current = true; el.select(); } }} autoFocus required value={title} maxLength={180} onChange={event => setTitle(event.target.value)} /></label><footer className="dialog-actions"><button type="button" className="quiet" onClick={() => setRename(false)}>Cancel</button><button className="primary" disabled={!title.trim()}>Save name</button></footer></form></Dialog>}
   </div></WorkspaceProvider></WorkspaceNotificationContext.Provider>;

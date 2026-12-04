@@ -18,7 +18,7 @@ async function fixture() {
   const response = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4317' } }), bootstrap = response.json();
   const headers = { host: '127.0.0.1:4317', cookie: String(response.headers['set-cookie']).split(';')[0], 'x-harness-csrf': bootstrap.csrfToken };
   const seed = () => store.internal('test.workbench.seeded', 'thread-1', () => {
-    store.put('thread', 'thread-1', 'thread-1', { id: 'thread-1', kind: 'main', projectId: null, accountId: null, sideParentId: null });
+    store.put('thread', 'thread-1', 'thread-1', { id: 'thread-1', title: 'Thread', projectName: null, createdAt: '2026-11-20T00:00:00Z', updatedAt: '2026-11-20T00:00:00Z', status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: null, kind: 'main', projectId: null, workspaceId: null, accountId: null, sideParentId: null });
   });
   return { app, headers, seed };
 }

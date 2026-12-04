@@ -2,14 +2,13 @@ import {existsSync,readdirSync,statSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir,release} from 'node:os';
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
+import {sha256Hex as sha256} from '../packages/core/hash.ts';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {createWindowsAppContainerBackend,windowsAppContainerConfigurationSha256,type WindowsAppContainerApprovedBackendConfiguration} from '../packages/core/windows-appcontainer-backend.ts';
 import {hasCurrentPlatformProof,selectBackend} from '../packages/core/execution-policy.ts';
 import {createApprovalFence} from '../packages/core/windows-appcontainer-approval-fence.ts';
 
 const GIT='a'.repeat(40),PROOF_REF='unit-appcontainer-proof';
-const sha256=(bytes:Buffer|string)=>createHash('sha256').update(bytes).digest('hex');
 function configuration(launcherPath='C:/launcher.exe',launcherSha256='e'.repeat(64),overrides:Partial<WindowsAppContainerApprovedBackendConfiguration>={}):WindowsAppContainerApprovedBackendConfiguration{
   return{backendId:'windows-appcontainer-v1',launcherPath,launcherSha256,launcherSourceBlobSha:GIT,backendSourceBlobSha:GIT,proofScriptBlobSha:GIT,osRelease:release(),platformProofRef:PROOF_REF,...overrides};
 }

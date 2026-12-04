@@ -259,6 +259,103 @@ describe("M10-S01/T01 scheduler claims and restart", () => {
     expect(f.store.all("backgroundAdmission")).toHaveLength(1);
     void release;
   });
+  it("fails closed when a durable wakeup row is malformed", async () => {
+    const f = fixture();
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async () => ({ status: "DELIVERED" as const }) });
+    cleanups.push(() => scheduler.stop());
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    f.store.internal("fixture.corrupt-wakeup", null, () => f.store.put("backgroundWakeup", wakeup.wakeupId, null, { ...wakeup, paused: "yes" }));
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(f.store.all("backgroundOccurrence")).toEqual([]);
+  });
+
+  it("fails closed when an expired occurrence row is malformed", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    const dueAtMs = f.now() + 60_000;
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs } });
+    const key = occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, dueAtMs);
+    const stamp = new Date(f.now()).toISOString();
+    f.store.internal("fixture.corrupt-occurrence", null, () => f.store.put("backgroundOccurrence", key, null, {
+      occurrenceKey: key, wakeupId: wakeup.wakeupId, scheduleRevision: wakeup.scheduleRevision + 1,
+      scheduledDueAtMs: dueAtMs, hostEventId: null, state: "CLAIMED", dispatch: "NOT_DISPATCHED", claimGeneration: 1,
+      admissionId: null, leaseExpiresAtMs: f.now() - 1, createdAt: stamp, updatedAt: stamp,
+    }));
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(deliver).not.toHaveBeenCalled();
+    expect(f.store.all("backgroundAdmission")).toEqual([]);
+  });
+
+  it("fails closed before claiming when an admission row is malformed", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    const dueAtMs = f.now();
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs } });
+    const key = occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, dueAtMs);
+    f.store.internal("fixture.corrupt-admission", null, () => f.store.put("backgroundAdmission", key, null, {
+      occurrenceKey: key, admissionId: "", wakeupId: wakeup.wakeupId, admittedAt: new Date(f.now()).toISOString(),
+    }));
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(deliver).not.toHaveBeenCalled();
+    expect(f.store.all("backgroundOccurrence")).toEqual([]);
+  });
+
+  it("fails closed when an admission receipt does not match occurrence custody", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    const dueAtMs = f.now() + 60_000;
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs } });
+    const key = occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, dueAtMs), stamp = new Date(f.now()).toISOString();
+    f.store.internal("fixture.mismatched-admission", null, () => {
+      f.store.put("backgroundOccurrence", key, null, {
+        occurrenceKey: key, wakeupId: wakeup.wakeupId, scheduleRevision: wakeup.scheduleRevision,
+        scheduledDueAtMs: dueAtMs, hostEventId: null, state: "PENDING", dispatch: "NOT_DISPATCHED", claimGeneration: 1,
+        admissionId: "admission-correct", leaseExpiresAtMs: null, createdAt: stamp, updatedAt: stamp,
+      });
+      f.store.put("backgroundAdmission", key, null, { occurrenceKey: key, admissionId: "admission-wrong", wakeupId: wakeup.wakeupId, admittedAt: stamp });
+    });
+    expect(() => scheduler.recover()).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when an occurrence storage key disagrees with its canonical identity", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    const dueAtMs = f.now() + 60_000;
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs } });
+    const key = occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, dueAtMs), stamp = new Date(f.now()).toISOString();
+    const occurrence = {
+      occurrenceKey: key, wakeupId: wakeup.wakeupId, scheduleRevision: wakeup.scheduleRevision,
+      scheduledDueAtMs: dueAtMs, hostEventId: null, state: "CLAIMED", dispatch: "NOT_DISPATCHED", claimGeneration: 1,
+      admissionId: null, leaseExpiresAtMs: f.now() - 1, createdAt: stamp, updatedAt: stamp,
+    };
+    f.store.internal("fixture.misplaced-occurrence", null, () => f.store.put("backgroundOccurrence", `${key}:wrong`, null, occurrence));
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(deliver).not.toHaveBeenCalled();
+    expect(f.store.all("backgroundAdmission")).toEqual([]);
+  });
+
+  it("fails closed when a skipped occurrence backfill row is malformed", async () => {
+    const f = fixture();
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async () => ({ status: "DELIVERED" as const }) });
+    cleanups.push(() => scheduler.stop());
+    const firstDueAtMs = f.now() + 60_000, id = occurrenceKeyForTime("wakeup-range", 1, firstDueAtMs), stamp = new Date(f.now()).toISOString();
+    f.store.internal("fixture.corrupt-backfill", null, () => f.store.put("backgroundOccurrenceBackfill", id, null, {
+      wakeupId: "wakeup-range", scheduleRevision: 1, firstDueAtMs, lastDueAtMs: firstDueAtMs + 60_000,
+      intervalMs: 0, nextDueAtMs: firstDueAtMs, createdAt: stamp, turn: 1,
+    }));
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(f.store.all("backgroundOccurrence")).toEqual([]);
+  });
+
   it("rejects unsupported schedule kinds with SCHEDULE_KIND_UNSUPPORTED", () => {
     const f = fixture();
     const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async () => ({ status: "DELIVERED" as const }) });
@@ -1019,8 +1116,12 @@ describe("M10 host command binding", () => {
     const effectId = "fixture-external-effect";
     const cut = mode === "persistence cut";
     store.internal("fixture.approved-intake", null, () => {
+      const intakeStamp = new Date(stamp).toISOString();
       store.put("intakeRecord", "fixture-approval", null, {
-        disposition: "APPROVED", proposedTask: { title: "Fixture task", sourceUrl: "https://example.invalid/issues/1" },
+        intakeId: "fixture-approval", sourceInstallation: "fixture-installation", repositoryId: 1, eventId: "fixture-issue", deliveryId: "fixture-delivery",
+        payloadDigest: "a".repeat(64), receivedAt: intakeStamp,
+        proposedTask: { title: "Fixture task", sourceUrl: "https://example.invalid/issues/1", issueNumber: 1 }, disposition: "APPROVED",
+        issueUpdatedAt: intakeStamp, updatedAt: intakeStamp, rejectionReason: null, decision: null,
       });
       if (!cut) store.put("thread", thread.id, thread.id, { ...thread, modelId: "test/model" });
     });
@@ -2150,5 +2251,37 @@ describe("foreground process transfer runner foundation", () => {
     expect(foreground.timedOut).toBe(true);
     expect(foreground.exitCode).not.toBe(0);
     expect(offered?.settled()).toBe(true);
+  });
+});
+
+describe("M10 durable stored-state validation", () => {
+  it("fails closed on malformed or custody-inconsistent work rows", () => {
+    const f = fixture();
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "durable" });
+    const valid = f.store.get<BackgroundWorkRecord>("backgroundWork", work.workId)!;
+    f.store.internal("fixture.corrupt.work", f.thread.id, () => f.store.put("backgroundWork", work.workId, f.thread.id, { ...valid, owner: { ...valid.owner, threadId: "foreign-thread" } }));
+    expect(() => f.coordinator.work(work.workId)).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
+  });
+
+  it("fails closed on malformed retained output custody before output reads", () => {
+    const f = fixture();
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "output" });
+    const settled = f.coordinator.settle(work.workId, "SUCCEEDED");
+    const stamp = new Date(f.now()).toISOString();
+    f.store.internal("fixture.output", null, () => f.store.put("backgroundOutput", work.workId, null, { workId: work.workId, output: "evidence", start: 0, updatedAt: stamp }));
+    expect(f.coordinator.readOutput(settled.workId, f.thread.id).output).toBe("evidence");
+    f.store.internal("fixture.corrupt.output", f.thread.id, () => f.store.put("backgroundOutput", work.workId, f.thread.id, { workId: work.workId, output: "evidence", start: 0, updatedAt: stamp }));
+    expect(() => f.coordinator.readOutput(settled.workId, f.thread.id)).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
+  });
+
+  it("fails closed on key-inconsistent idle opt-in rows", () => {
+    const f = fixture();
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    f.coordinator.configureIdle(command("background.idle.configure"), { projectId: "project-1", profileId: "verify", enabled: true, intervalMs: 60_000 });
+    const key = JSON.stringify(["project-1", "verify"]), valid = f.store.get<Record<string, unknown>>("backgroundIdleOptIn", key)!;
+    f.store.internal("fixture.corrupt.idle", null, () => f.store.put("backgroundIdleOptIn", key, null, { ...valid, projectId: "other-project" }));
+    expect(() => f.coordinator.idleOptIns()).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
   });
 });
