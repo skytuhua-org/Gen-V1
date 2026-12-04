@@ -112,10 +112,10 @@ export interface RepairState {
 
 const repairStateSchema = z.strictObject({
   recipeId: z.string().min(1),
-  requirementIds: z.array(z.string().min(1)).max(64),
+  requirementIds: z.array(z.string().min(1)),
   attempts: z.array(z.strictObject({
     attempt: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-    requirementIds: z.array(z.string().min(1)).max(64),
+    requirementIds: z.array(z.string().min(1)),
     failureDigest: z.string().regex(/^[a-f0-9]{64}$/),
     outcome: z.enum(['PASS', 'FAIL', 'BLOCKED', 'CANCELLED']),
     recordedAt: z.string().datetime(),
