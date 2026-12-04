@@ -326,3 +326,35 @@ test('capture prompt navigation visual states',async({page},testInfo)=>{
  await page.screenshot({path:testInfo.outputPath('prompt-nav-dark-narrow.png')});
 });
 
+test('scrollbar keys invalidate the prompt cursor',async({page})=>{
+ const snapshot=shellSnapshot();
+ const filler='Assistant reply with enough content to create scrollable distance between prompts. '.repeat(8);
+ snapshot.messages=Array.from({length:10},(_,i)=>({...snapshot.messages[0],id:'m'+i,role:i%2===0?'user':'assistant',content:i%2===0?`Prompt number ${i/2+1} please review.`:`${filler}${i}`}));
+ await page.addInitScript(shellInit);
+ await page.route('**/api/**',r=>shellRoute(r,snapshot,false));
+ await serveTaskSplitLayout(page,snapshot);
+ await page.goto('/fixture');
+ await page.locator('.composer textarea').waitFor();
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const scroller=page.locator('.conversation-scroll');
+ await expect(page.locator('[data-prompt-row]')).toHaveCount(5);
+ // Establish a prompt cursor with two downward jumps; a row must be focused.
+ await scroller.focus();
+ await page.keyboard.press('Alt+ArrowDown');
+ await page.keyboard.press('Alt+ArrowDown');
+ await expect(page.locator('[data-prompt-row]:focus')).toHaveCount(1);
+ // Focus the scrollbar directly (avoiding pointer interaction, which invalidates on its own),
+ // then press Home: the transcript scrolls to the top through the scrollbar's own key handler.
+ await page.evaluate(()=>{(document.querySelector('.chat-scroll-indicator')as HTMLElement).focus();});
+ await page.keyboard.press('Home');
+ await expect.poll(()=>scroller.evaluate(el=>el.scrollTop)).toBeLessThan(40);
+ // Discriminator: with the cursor invalidated, Alt+Up at the top hits the boundary and no row
+ // receives focus. With a stale cursor it would navigate to the row above the pre-scroll position.
+ await page.keyboard.press('Alt+ArrowUp');
+ await page.waitForTimeout(300);
+ await expect(page.locator('[data-prompt-row]:focus')).toHaveCount(0);
+ // And anchor-based forward navigation still works afterwards.
+ await page.keyboard.press('Alt+ArrowDown');
+ await expect(page.locator('[data-prompt-row]:focus')).toHaveCount(1);
+});
+
