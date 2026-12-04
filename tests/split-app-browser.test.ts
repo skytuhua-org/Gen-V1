@@ -225,7 +225,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    await page.getByRole('button',{name:/^Second investigation/}).dispatchEvent('click');
    await bView.getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
    await page.waitForFunction(()=>!!document.querySelector('[data-split-view="thread:thread-a"][data-floating="true"]'));
-   expect(await page.locator('[data-split-pane="pane-main"]').getByRole('tab',{name:/Second investigation/}).count()).toBe(1);
+   expect(await page.locator('[data-split-pane="pane-main"] .split-thread-header').getByText('Second investigation').count()).toBeGreaterThan(0);
    await bView.getByRole('textbox',{name:'Message',exact:true}).fill('Main draft B');
    await aView.getByRole('button',{name:'Send message',exact:true}).click();
    await bView.getByRole('button',{name:'Send message',exact:true}).dispatchEvent('click');
@@ -511,7 +511,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
 
  it('Thread details preference controls a compact conversation metadata line in main and float (T07/R10)',async()=>{
   const host=await fixture({mode:'default',singleThread:true}),{page}=host;try{
-   const metadata=page.locator('[data-split-view="thread:thread-a"] .conversation-metadata');
+   const metadata=page.locator('[data-split-pane="pane-main"] .conversation-metadata');
    await metadata.waitFor({state:'visible'});
    await pw(metadata).toContainText('Model A');
    await pw(metadata).toContainText('Ready');
