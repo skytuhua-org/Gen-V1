@@ -1019,8 +1019,12 @@ describe("M10 host command binding", () => {
     const effectId = "fixture-external-effect";
     const cut = mode === "persistence cut";
     store.internal("fixture.approved-intake", null, () => {
+      const intakeStamp = new Date(stamp).toISOString();
       store.put("intakeRecord", "fixture-approval", null, {
-        disposition: "APPROVED", proposedTask: { title: "Fixture task", sourceUrl: "https://example.invalid/issues/1" },
+        intakeId: "fixture-approval", sourceInstallation: "fixture-installation", repositoryId: 1, eventId: "fixture-issue", deliveryId: "fixture-delivery",
+        payloadDigest: "a".repeat(64), receivedAt: intakeStamp,
+        proposedTask: { title: "Fixture task", sourceUrl: "https://example.invalid/issues/1", issueNumber: 1 }, disposition: "APPROVED",
+        issueUpdatedAt: intakeStamp, updatedAt: intakeStamp, rejectionReason: null, decision: null,
       });
       if (!cut) store.put("thread", thread.id, thread.id, { ...thread, modelId: "test/model" });
     });
@@ -2150,5 +2154,37 @@ describe("foreground process transfer runner foundation", () => {
     expect(foreground.timedOut).toBe(true);
     expect(foreground.exitCode).not.toBe(0);
     expect(offered?.settled()).toBe(true);
+  });
+});
+
+describe("M10 durable stored-state validation", () => {
+  it("fails closed on malformed or custody-inconsistent work rows", () => {
+    const f = fixture();
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "durable" });
+    const valid = f.store.get<BackgroundWorkRecord>("backgroundWork", work.workId)!;
+    f.store.internal("fixture.corrupt.work", f.thread.id, () => f.store.put("backgroundWork", work.workId, f.thread.id, { ...valid, owner: { ...valid.owner, threadId: "foreign-thread" } }));
+    expect(() => f.coordinator.work(work.workId)).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
+  });
+
+  it("fails closed on malformed retained output custody before output reads", () => {
+    const f = fixture();
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "output" });
+    const settled = f.coordinator.settle(work.workId, "SUCCEEDED");
+    const stamp = new Date(f.now()).toISOString();
+    f.store.internal("fixture.output", null, () => f.store.put("backgroundOutput", work.workId, null, { workId: work.workId, output: "evidence", start: 0, updatedAt: stamp }));
+    expect(f.coordinator.readOutput(settled.workId, f.thread.id).output).toBe("evidence");
+    f.store.internal("fixture.corrupt.output", f.thread.id, () => f.store.put("backgroundOutput", work.workId, f.thread.id, { workId: work.workId, output: "evidence", start: 0, updatedAt: stamp }));
+    expect(() => f.coordinator.readOutput(settled.workId, f.thread.id)).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
+  });
+
+  it("fails closed on key-inconsistent idle opt-in rows", () => {
+    const f = fixture();
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    f.coordinator.configureIdle(command("background.idle.configure"), { projectId: "project-1", profileId: "verify", enabled: true, intervalMs: 60_000 });
+    const key = JSON.stringify(["project-1", "verify"]), valid = f.store.get<Record<string, unknown>>("backgroundIdleOptIn", key)!;
+    f.store.internal("fixture.corrupt.idle", null, () => f.store.put("backgroundIdleOptIn", key, null, { ...valid, projectId: "other-project" }));
+    expect(() => f.coordinator.idleOptIns()).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
   });
 });
