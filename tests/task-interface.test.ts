@@ -1,7 +1,7 @@
 import {isTaskHistoryScrollKey} from '../apps/web/src/TaskHistory';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { build } from 'esbuild';
-import { chromium, type Browser, type Page } from '@playwright/test';
+import { type Browser, type Page } from '@playwright/test';
+import { createBundledBrowser, openBundledPage } from './fixtures/bundled-browser.ts';
 import { CAPABILITIES, SURFACE_LIMITS, validateSurface } from '../packages/ui-catalog';
 import { disclosureData, mapData, relationshipData, tableChangesData } from '../packages/ui-catalog/workflow';
 import { HarnessError } from '../packages/contracts';
@@ -116,14 +116,11 @@ type ChoiceEvaluation = { valid: boolean; captures: Array<{ valueLabel: string; 
 describe('required choice registration capture', () => {
   let browser: Browser, script: string;
   beforeAll(async () => {
-    script = (await build({stdin: {contents: choiceFixture, resolveDir: process.cwd(), loader: 'tsx'}, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', loader: {'.css': 'empty'}, define: {'process.env.NODE_ENV': '"production"'}})).outputFiles[0]!.text;
-    browser = await chromium.launch({headless: true, ...(process.env.GEN_TEST_CHROMIUM_EXECUTABLE ? {executablePath: process.env.GEN_TEST_CHROMIUM_EXECUTABLE} : process.platform === 'win32' ? {channel: 'msedge'} : {})});
+    ({browser, script} = await createBundledBrowser(choiceFixture, {launch: process.env.GEN_TEST_CHROMIUM_EXECUTABLE ? {executablePath: process.env.GEN_TEST_CHROMIUM_EXECUTABLE} : {}}));
   });
   afterAll(async () => { await browser?.close(); });
   async function open(): Promise<Page> {
-    const page = await browser.newPage();
-    await page.setContent('<div id="root"></div>');
-    await page.addScriptTag({content: script});
+    const page = await openBundledPage(browser, script);
     await expect.poll(() => page.evaluate('Boolean(window.choiceValidation && window.stateStore)')).toBe(true);
     return page;
   }
