@@ -1,4 +1,5 @@
 import {expect,it,vi} from 'vitest';
+import {createBundledBrowser,openBundledPage} from './fixtures/bundled-browser.ts';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {InboxView,inboxFooterHint} from '../apps/web/src/InboxView.tsx';
@@ -61,8 +62,7 @@ it('uses the upstream 860/892 container-width hysteresis instead of a redesigned
 
 
 it.each(['mutation','stream','reconnect','busy-stream'] as const)('reconciles %s invalidation after an older Inbox read without overlapping reads',async trigger=>{
- const {build}=await import('esbuild'),{chromium}=await import('@playwright/test');
- const script=(await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+ const {browser,script}=await createBundledBrowser(`
   import React from 'react';import {createRoot} from 'react-dom/client';
   import {useAttention} from './apps/web/src/useAttention';
   let hostRead=false;window.gets=0;window.active=0;window.maximum=0;window.mutationDone=false;
@@ -77,17 +77,16 @@ it.each(['mutation','stream','reconnect','busy-stream'] as const)('reconciles %s
   window.changeHost=()=>hostRead=true;
   function App(){const attention=useAttention();return <><output>{attention.unread}</output><button onClick={()=>void attention.refresh()}>Refresh</button><button onClick={()=>void attention.markRead('item').then(()=>window.mutationDone=true)}>Read</button></>;}
   const root=createRoot(document.getElementById('root'));root.render(<App/>);window.hide=()=>root.unmount();
- `},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'attention-transport',setup(plugin){
+ `,{plugins:[{name:'attention-transport',setup(plugin){
   plugin.onResolve({filter:/^\.\/api$/},args=>args.importer.endsWith('useAttention.ts')?{path:'attention-api',namespace:'fixture'}:undefined);
   plugin.onLoad({filter:/.*/,namespace:'fixture'},()=>({loader:'js',contents:`
    export const csrfToken='synthetic-csrf';export const authenticated=run=>run();export const read=response=>response.json();
    export const subscribe=(sequence,changed,connected,reset)=>{window.subscribed=true;window.stream=changed;window.reconnect=reset;return()=>window.disconnected=(window.disconnected??0)+1};
   `}));
- }}]})).outputFiles[0]!.text;
- const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})}),page=await browser.newPage();
+ }}]});
+ const page=await openBundledPage(browser,script);
  type AttentionWindow=Window&{gets:number;maximum:number;active:number;hold:boolean;holdEvery?:boolean;accepted?:boolean;mutationDone:boolean;subscribed?:boolean;disconnected?:number;release:()=>void;changeHost:()=>void;stream:()=>void;reconnect:()=>Promise<void>;hide:()=>void};
  try{
-  await page.setContent('<div id="root"></div>');await page.addScriptTag({content:script});
   await expect.poll(()=>page.evaluate(()=>Boolean((window as unknown as AttentionWindow).subscribed)),{timeout:10_000}).toBe(true);
   expect(await page.locator('output').textContent()).toBe('1');
   const before=await page.evaluate(()=>{const state=window as unknown as AttentionWindow;state.hold=true;return state.gets;});
@@ -118,8 +117,7 @@ it.each(['mutation','stream','reconnect','busy-stream'] as const)('reconciles %s
 },30000);
 
 it('advances row ages on the mounted tick and clears the interval on unmount',async()=>{
- const {build}=await import('esbuild'),{chromium}=await import('@playwright/test');
- const script=(await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+ const {browser,script}=await createBundledBrowser(`
   import React from 'react';import {createRoot} from 'react-dom/client';
   import {InboxView} from './apps/web/src/InboxView';
   window.intervals=new Set();
@@ -129,12 +127,10 @@ it('advances row ages on the mounted tick and clears the interval on unmount',as
   const item={id:'item',threadId:'thread',kind:'thread-completed',title:'Completed task',summary:'Synthetic result',state:'completed',read:true,actionable:false,createdAt:new Date(Date.now()-90_000).toISOString(),updatedAt:new Date(Date.now()-90_000).toISOString(),popupDismissed:false,notificationKey:'item:completed',destination:{threadId:'thread'}};
   function App(){return <InboxView attention={{items:[item],unread:0,error:'',refresh:async()=>{},markRead:async()=>{},markUnread:async()=>{}}} onOpenThread={()=>{}}/>;}
   const root=createRoot(document.getElementById('root'));root.render(<App/>);window.hide=()=>root.unmount();
- `},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'stub-css',setup(plugin){plugin.onLoad({filter:/\.css$/},()=>({loader:'js',contents:'export {}'}));}}]})).outputFiles[0]!.text;
- const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})}),page=await browser.newPage();
+ `);
+ const page=await openBundledPage(browser,script,{beforeScript:page=>page.clock.install()});
  type TickWindow=Window&{intervals:Set<unknown>;hide:()=>void};
  try{
-  await page.clock.install();
-  await page.setContent('<div id="root"></div>');await page.addScriptTag({content:script});
   await page.waitForFunction(()=>document.querySelector('time')?.textContent==='1m'
     && (window as unknown as TickWindow).intervals.size===1,undefined,{timeout:10_000,polling:50});
   await page.clock.runFor(61_000);
@@ -156,8 +152,7 @@ it('names the unread badge for assistive tech and announces the error strip asse
 });
 
 it('keeps the open unread-filter row pinned after auto-mark-read until it is dismissed',async()=>{
- const {build}=await import('esbuild'),{chromium}=await import('@playwright/test');
- const script=(await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+ const {browser,script}=await createBundledBrowser(`
   import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
   import {InboxView} from './apps/web/src/InboxView';
   function App(){
@@ -166,11 +161,9 @@ it('keeps the open unread-filter row pinned after auto-mark-read until it is dis
    return <InboxView attention={{items:[item],unread:read?0:1,error:'',refresh:async()=>{},markRead:async()=>setRead(true),markUnread:async()=>setRead(false)}} onOpenThread={()=>{}}/>;
   }
   createRoot(document.getElementById('root')).render(<App/>);
- `},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'stub-css',setup(plugin){plugin.onLoad({filter:/\.css$/},()=>({loader:'js',contents:'export {}'}));}}]})).outputFiles[0]!.text;
- const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})}),page=await browser.newPage();
+ `);
+ const page=await openBundledPage(browser,script,{beforeScript:page=>page.clock.install()});
  try{
-  await page.clock.install();
-  await page.setContent('<div id="root"></div>');await page.addScriptTag({content:script});
   await page.getByRole('combobox',{name:'Inbox filter'}).click();
   await page.getByRole('option',{name:'Unread'}).click();
   const row=page.getByRole('button',{name:'Completed task, Finished, unread'});

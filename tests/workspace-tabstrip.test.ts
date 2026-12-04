@@ -2,8 +2,8 @@ import path from 'path';
 
 declare global { interface Window { setTab?: (id: string) => void } }
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium, type Browser, type Page} from '@playwright/test';
+import {type Browser, type Page} from '@playwright/test';
+import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
 
 const fixture = `
 import React, {useState} from 'react';
@@ -26,13 +26,9 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
 describe('Workspace tab strip (#1741)', () => {
   let browser: Browser, page: Page;
   beforeAll(async () => {
-    const script = (await build({stdin: {contents: fixture, resolveDir: process.cwd(), loader: 'tsx'}, loader: {'.css': 'empty'}, plugins: [{name: 'stub-surface', setup(api) { api.onResolve({filter: /WorkspaceSurfaceBody$/}, () => ({path: path.resolve('tests/workspace-tabstrip-surface-stub.tsx')})); }}], bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', define: {'process.env.NODE_ENV': '"production"'}})).outputFiles[0]!.text;
-    browser = await chromium.launch({headless: true, ...(process.platform === 'win32' ? {channel: 'msedge'} : {})});
-    page = await browser.newPage();
-    await page.setViewportSize({width: 400, height: 800});
-    await page.setContent('<style>:root{--right-panel-width:280px}.workspace-right-header{display:flex;overflow:hidden}.workspace-tab-item{display:flex;flex:0 0 auto}.workspace-right-header [role=tablist]{display:flex;overflow-x:auto;scrollbar-width:none}.workspace-right-header [role=tab]{white-space:nowrap;flex:0 0 auto}</style><div id="root"></div>');
-    await page.addScriptTag({content: 'if(!crypto.randomUUID)crypto.randomUUID=()=>"00000000-0000-4000-8000-000000000000";'});
-    await page.addScriptTag({content: script});
+    const bundled = await createBundledBrowser(fixture, {plugins: [{name: 'stub-surface', setup(api) { api.onResolve({filter: /WorkspaceSurfaceBody$/}, () => ({path: path.resolve('tests/workspace-tabstrip-surface-stub.tsx')})); }}]});
+    browser = bundled.browser;
+    page = await openBundledPage(browser, bundled.script, {newPage: {viewport: {width: 400, height: 800}}, html: '<style>:root{--right-panel-width:280px}.workspace-right-header{display:flex;overflow:hidden}.workspace-tab-item{display:flex;flex:0 0 auto}.workspace-right-header [role=tablist]{display:flex;overflow-x:auto;scrollbar-width:none}.workspace-right-header [role=tab]{white-space:nowrap;flex:0 0 auto}</style><div id="root"></div>', beforeScript: page => page.addScriptTag({content: 'if(!crypto.randomUUID)crypto.randomUUID=()=>"00000000-0000-4000-8000-000000000000";'})});
     await page.locator('role=tab').first().waitFor();
   });
   afterAll(async () => { await browser?.close(); }, 45000);
