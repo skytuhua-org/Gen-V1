@@ -1,6 +1,6 @@
 ﻿import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {type Browser} from '@playwright/test';
-import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
+import {build} from 'esbuild';
+import {chromium, type Browser} from '@playwright/test';
 
 const fixture = `
 import React, {useState} from 'react';
@@ -16,11 +16,13 @@ export function useProjectContext(projectId,threadId){return {loading:false,erro
 describe('project action owner',()=>{
  let browser: Browser, script: string;
  beforeAll(async()=>{
-  ({ browser, script } = await createBundledBrowser(fixture, {plugins: [{name:'stub-project-api',setup(b){b.onResolve({filter:/^\.\/project-api$/},()=>({path:'stub',namespace:'stub'}));b.onLoad({filter:/.*/,namespace:'stub'},()=>({contents:projectApi,loader:'js'}));}}]}));
+  script=(await build({stdin:{contents:fixture,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',loader:{'.css':'empty'},define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'stub-project-api',setup(b){b.onResolve({filter:/^\.\/project-api$/},()=>({path:'stub',namespace:'stub'}));b.onLoad({filter:/.*/,namespace:'stub'},()=>({contents:projectApi,loader:'js'}));}}]})).outputFiles[0]!.text;
+  browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})});
  });
  afterAll(async()=>{await browser?.close();});
  for(const outcome of ['success','error'] as const) for(const backToA of [false,true]) it(`does not apply an old project action ${outcome} after ${backToA ? "A-B-A" : "A-B"}`,async()=>{
-  const page=await openBundledPage(browser,script);try{
+  const page=await browser.newPage();try{
+   await page.setContent('<div id="root"></div>');await page.addScriptTag({content:script});
    await page.getByRole('button',{name:'main',exact:true}).click();await page.getByLabel('New branch').fill('branch-a');await page.getByRole('button',{name:'Create branch'}).click();
    await page.evaluate(()=>{window.oldAccept=window.accept;window.oldReject=window.reject;window.selectProject('b');});
    await expect.poll(()=>page.getByRole('button',{name:'main',exact:true}).isEnabled()).toBe(true);
