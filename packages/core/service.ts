@@ -13,8 +13,8 @@ import { withApprovedProjectContext } from './approved-project-context.ts';
 import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildProvisionManifestSchema,managedChildRepositoryGroupSchema} from '../contracts/managed-child-workspace.ts';
-import { mkdir, readFile, writeFile, stat, open } from "node:fs/promises";
-import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdir, writeFile, stat, open, type FileHandle } from "node:fs/promises";
+import { existsSync, lstatSync, realpathSync, openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
 import { basename, join, relative, resolve, sep } from "node:path";
 import { Store, digest, compactionOwnerKey, type CompactionAttemptRecord } from "../storage/store.ts";
 import {PersonalResearchRepository} from '../research/repository.ts';
@@ -130,6 +130,42 @@ const object = (value: unknown): Record<string, unknown> => {
   return value as Record<string, unknown>;
 };
 const now = () => new Date().toISOString();
+const boundedReadError = () => new Error('File changed or exceeded its byte limit.');
+async function readOpenFileBounded(file: FileHandle, maxBytes: number): Promise<{bytes: Buffer; info: BigIntStats}> {
+  const info = await file.stat({ bigint: true });
+  if (!info.isFile() || info.size > BigInt(maxBytes)) throw boundedReadError();
+  const size = Number(info.size), bytes = Buffer.alloc(Math.min(size + 1, maxBytes + 1));
+  let length = 0;
+  while (length < bytes.length) {
+    const part = await file.read(bytes, length, bytes.length - length, length);
+    if (!part.bytesRead) break;
+    length += part.bytesRead;
+  }
+  const finalInfo = await file.stat({ bigint: true });
+  if (length !== size || finalInfo.dev !== info.dev || finalInfo.ino !== info.ino || finalInfo.size !== info.size) throw boundedReadError();
+  return { bytes: bytes.subarray(0, length), info };
+}
+async function readPathBounded(path: string, maxBytes: number): Promise<Buffer> {
+  const file = await open(path, 'r');
+  try { return (await readOpenFileBounded(file, maxBytes)).bytes; }
+  finally { await file.close(); }
+}
+function readFileSyncBounded(path: string, maxBytes: number): Buffer {
+  const fd = openSync(path, 'r');
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile() || info.size > maxBytes) throw boundedReadError();
+    const bytes = Buffer.alloc(Math.min(info.size + 1, maxBytes + 1));
+    let length = 0;
+    while (length < bytes.length) {
+      const count = readSync(fd, bytes, length, bytes.length - length, length);
+      if (!count) break;
+      length += count;
+    }
+    if (length !== info.size || fstatSync(fd).size !== info.size) throw boundedReadError();
+    return bytes.subarray(0, length);
+  } finally { closeSync(fd); }
+}
 const TURN_TIMING_LIMIT = 200;
 interface SourceIntegration {runtime:Pick<HermesRuntime,'sourceBusy'|'reviewBusy'|'cancelBackground'|'sourceRequest'>;library:Pick<HermesSourceLibrary,'initialize'|'command'|'view'|'proposal'|'refresh'>}
 type RunTeardown={ctx:RunContext;side:boolean;control:AbortController|undefined;promise:Promise<void>;failed:boolean;stop?:{epoch:number;childWork:Promise<void>}};
@@ -1908,7 +1944,7 @@ export class Service {
       if (!/^[a-zA-Z0-9+/]*={0,2}$/.test(base64)) throw new HarnessError("INVALID_INPUT", "Invalid attachment encoding");
       const bytes = Buffer.from(base64, "base64"); if (bytes.length > 20 * 1024 * 1024) throw new HarnessError("INVALID_INPUT", "Attachments are limited to 20 MiB");
       const folder = join(this.store.dataDir, "attachments", thread.id); await mkdir(folder, { recursive: true });
-      const path = join(folder, command.id + "-" + name); try { await writeFile(path, bytes, { flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; if (!(await readFile(path)).equals(bytes)) throw new HarnessError("DUPLICATE_COMMAND", "Upload ID already has different content"); }
+      const uploadKey = createHash("sha256").update(command.id).digest("hex"), path = join(folder, uploadKey + "-" + name); try { await writeFile(path, bytes, { flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; if (!(await readPathBounded(path, 20 * 1024 * 1024).catch(() => null))?.equals(bytes)) throw new HarnessError("DUPLICATE_COMMAND", "Upload ID already has different content"); }
       const grant: ResourceGrant = { id: command.id, threadId: thread.id, path, label: name, kind: "attachment", writable: false, createdAt: now() };
       return this.store.command(command, () => { this.store.put("resource", grant.id, thread.id, grant); return grant; });
     }
@@ -3300,8 +3336,8 @@ export class Service {
       assertNotStorage(grant.path, this.store.dataDir);
       const file = await open(grant.path, "r");
       try {
-        const info = await file.stat({ bigint: true });
-        if (info.size > 8 * 1024 * 1024 || createHash("sha256").update(await file.readFile()).digest("hex") !== result.sha256 || await canonical(grant.path) !== grant.path) return null;
+        const { bytes, info } = await readOpenFileBounded(file, 8 * 1024 * 1024);
+        if (createHash("sha256").update(bytes).digest("hex") !== result.sha256 || await canonical(grant.path) !== grant.path) return null;
         return { ...grant, identity: { dev: String(info.dev), ino: String(info.ino) } };
       } finally { await file.close(); }
     } catch { return null; }
@@ -3326,8 +3362,7 @@ export class Service {
     try{
       const file=await open(evidence.path,'r');
       try{
-        const info=await file.stat({bigint:true});
-        const bytes=await file.readFile();
+        const {bytes,info}=await readOpenFileBounded(file,8*1024*1024);
         if(sha256hex(bytes)===evidence.sha256)preimageIdentity={dev:String(info.dev),ino:String(info.ino)};
       }finally{await file.close();}
     }catch{/* identity capture is best effort; a race simply cannot prove authorship */}
@@ -3357,8 +3392,8 @@ export class Service {
       try{
         // The postimage bytes were already verified by the write evidence; read
         // them back bounded so the receipt's refs survive restarts.
-        const post=readFileSync(evidence.path);
-        if(post.length<=8*1024*1024&&sha256hex(post)===evidence.sha256)boundedBlobRefs.push({ref:journal.writeBlob(post),bytes:post.length,retention:'AVAILABLE'});
+        const post=readFileSyncBounded(evidence.path,8*1024*1024);
+        if(sha256hex(post)===evidence.sha256)boundedBlobRefs.push({ref:journal.writeBlob(post),bytes:post.length,retention:'AVAILABLE'});
       }catch{/* blob custody is best effort */}
       if(preimage?.ref)boundedBlobRefs.unshift({ref:preimage.ref,bytes:preimage.bytes,retention:'AVAILABLE'});
       journal.recordProvenEdit({invocationId:'op:'+operation.id,owner,repositoryId:owner.projectId,workspaceIdentity:owner.binding,path,beforeIdentity:preimage?.identity??null,beforeDigest:preimage?.digest??null,afterDigest:evidence.sha256,boundedBlobRefs});
