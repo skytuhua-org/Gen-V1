@@ -497,6 +497,15 @@ it('ignores malformed foreign task metadata but fails closed inside approved sco
   expect(codeOf(() => sync.snapshot(grant))).toBe('READ_SYNC_STORE_INVALID');
 });
 
+it('fails closed instead of treating an empty stored project as foreign', () => {
+  const { store, sync } = fixture();
+  const grant = seedGrant(store);
+  seedThread(store, 't1', 'p1');
+  const approved = store.get<Record<string, unknown>>('thread', 't1')!;
+  store.internal('fixture.empty-project-thread', 't1', () => store.put('thread', 't1', 't1', { ...approved, projectId: '' }));
+  expect(codeOf(() => sync.snapshot(grant))).toBe('READ_SYNC_STORE_INVALID');
+});
+
 it('fails closed on malformed device grants and evidence projections', () => {
   const { store, sync } = fixture();
   const grant = seedGrant(store, { scopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'] });
