@@ -67,7 +67,7 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
   // Detail surfaces mount below the row list; bring them into view when they open.
   const scrollDetail = useCallback((node: HTMLElement | null) => { if (node) { node.scrollIntoView({block: 'nearest'}); node.focus(); } }, []);
   function clearDetails() {detailGeneration.current++; pendingDetail.current?.abort(); setSource(undefined); setForget(undefined); setDetailPending(false);}
-  function selectTab(next: Tab) {setTab(next); clearDetails();}
+  function selectTab(next: Tab) {focusedMemoryAction.current = undefined; setTab(next); clearDetails();}
   async function act(operation: MemoryAction) {
     if (readOnly || !view || locked.current || loading) return false;
     locked.current = true; setBusy(true); setError(''); setNotice(''); setExportResult(undefined);
