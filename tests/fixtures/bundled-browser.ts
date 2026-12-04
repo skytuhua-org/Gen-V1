@@ -12,6 +12,16 @@ export async function createBundledBrowser(fixture: string, options: BundledBrow
   return {browser, script};
 }
 
+export type BundledAssetBrowserOptions = {launch?: LaunchOptions};
+
+export async function createBundledAssetBrowser(fixture: string, options: BundledAssetBrowserOptions = {}): Promise<{browser: Browser; javascript: string; css: string}> {
+  const bundle = await build({stdin: {contents: fixture, resolveDir: process.cwd(), loader: 'tsx'}, bundle: true, write: false, outfile: 'fixture.js', format: 'iife', platform: 'browser', jsx: 'automatic', jsxImportSource: 'react', define: {'process.env.NODE_ENV': '"production"'}});
+  const javascript = bundle.outputFiles.find(file => file.path.endsWith('.js'))!.text;
+  const css = bundle.outputFiles.find(file => file.path.endsWith('.css'))?.text ?? '';
+  const browser = await chromium.launch({headless: true, ...options.launch});
+  return {browser, javascript, css};
+}
+
 export async function openBundledPage(browser: Browser, script: string, options: BundledPageOptions = {}): Promise<Page> {
   const page = await browser.newPage(options.newPage);
   await page.setContent(options.html ?? '<div id="root"></div>');
