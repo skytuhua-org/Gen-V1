@@ -66,7 +66,7 @@ const inspectionEntitySchemas = {
   artifact: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(), stateId: z.string(), lifecycle: z.enum(['active', 'archived']), kind: z.enum(['structured', 'widget']) }),
   request: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), artifactId: z.string().nullable(), revision: z.number().int().positive(), status: z.enum(['pending', 'accepted', 'withdrawn', 'superseded']) }),
   operation: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(), kind: z.string().min(1), status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']), approved: z.boolean() }),
-  userState: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(), schemaVersion: z.number().int().nonnegative() }),
+  userState: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().nonnegative(), schemaVersion: z.number().int().nonnegative() }),
 };
 // Summary projection compatibility is narrower than exact detail reads: legacy
 // rows may omit later canonical metadata, but any projected field that is present
@@ -75,7 +75,7 @@ const inspectionSummarySchemas = {
   artifact: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), title: z.string().nullish(), revision: z.number().int().positive().nullish(), stateId: z.string().nullish(), lifecycle: z.enum(['active', 'archived']).nullish(), kind: z.enum(['structured', 'widget']).nullish(), pinned: z.boolean().nullish() }),
   request: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), title: z.string().nullish(), artifactId: z.string().nullish(), revision: z.number().int().positive().nullish(), status: z.enum(['pending', 'accepted', 'withdrawn', 'superseded']).nullish() }),
   operation: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive().nullish(), kind: z.string().nullish(), description: z.string().nullish(), status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']).nullish(), approved: z.boolean().nullish() }),
-  userState: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive().nullish(), schemaVersion: z.number().int().nonnegative().nullish() }),
+  userState: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().nonnegative().nullish(), schemaVersion: z.number().int().nonnegative().nullish() }),
 };
 
 /** Read one thread's projections directly; never deserialize the global transcript. */
