@@ -159,7 +159,6 @@ export const controlDriverManifestV1Schema = z.strictObject({
   captureBounds: controlDriverRegistrationV1Schema.shape.captureBounds,
   stopRoute: controlDriverRegistrationV1Schema.shape.stopRoute,
 });
-export type ControlDriverManifestV1 = z.infer<typeof controlDriverManifestV1Schema>;
 
 /** Stored capture record (store kind 'controlCapture'). Extends CaptureV1
  * with the host-owned artifact location and content digest; the image bytes

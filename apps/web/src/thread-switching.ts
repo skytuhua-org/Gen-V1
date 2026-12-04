@@ -3,7 +3,7 @@ import type { UiPreferences } from '../../../packages/contracts/preferences';
 import { orderSidebarProjects } from './ShellSidebar';
 
 /** Sidebar status filter mirrored from ShellSidebar (all | working | waiting). */
-export type SidebarRowFilter = 'all' | 'working' | 'waiting';
+type SidebarRowFilter = 'all' | 'working' | 'waiting';
 
 export interface SidebarRowContext {
   filter: SidebarRowFilter;

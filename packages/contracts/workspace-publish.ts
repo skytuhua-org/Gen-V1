@@ -65,7 +65,6 @@ export const publishRequestV1Schema = z.strictObject({
   body: boundedText(PUBLISH_LIMITS.body),
   base: branchName,
 });
-export interface PublishRequestV1 extends z.infer<typeof publishRequestV1Schema> {}
 
 const publishStepStateSchema = z.enum(['not-started', 'confirmed', 'not-applied', 'uncertain']);
 const publishStepSchema = z.strictObject({

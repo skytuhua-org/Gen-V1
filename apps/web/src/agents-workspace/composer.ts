@@ -10,8 +10,8 @@ import {logicalOwnerV1Schema, sameLogicalOwner, sendModeV1Schema, sourceRefsV1Sc
 import {clearAcceptedSourceDraft, parseSourceDraftMetadata, readSourceDraft} from '../workbench-recovery';
 import {modelChoiceKey} from '../project-model-defaults';
 
-export type ChildInputTicket = AgentInputTicket;
-export interface AgentSend {agent: AgentSummary; content: string; commandId: string; isCurrent?(): boolean}
+type ChildInputTicket = AgentInputTicket;
+interface AgentSend {agent: AgentSummary; content: string; commandId: string; isCurrent?(): boolean}
 /** A real conversation owner can share drafts without joining the agent inventory. */
 export interface ConversationComposerTarget {kind: 'conversation'; projectId?:string; workspaceId?:string; threadId: string; modelId: string | null; working: boolean}
 export type ComposerTarget = AgentSummary | ConversationComposerTarget;
@@ -28,7 +28,7 @@ export interface ChildFollowUpController {
  dispose?(): void;
 }
 export interface ComposerState {draft: string; ready: boolean; busy: boolean; stopping: boolean; error: string; retry: boolean; resumeRequired?: boolean; modelId?: string; thinkingLevel?: string | null; skills?: readonly SkillBinding[]; excerpts?:readonly TerminalExcerpt[]; ticket?: ChildInputTicket}
-export interface ComposerSubmission {content: string; generation: string | undefined; skills: readonly SkillBinding[]; excerpts?:readonly TerminalExcerpt[]; excerptGeneration?:string}
+interface ComposerSubmission {content: string; generation: string | undefined; skills: readonly SkillBinding[]; excerpts?:readonly TerminalExcerpt[]; excerptGeneration?:string}
 /** Share this exact instance with every conversation view, including the host composer. */
 export interface SharedAgentComposers {
  getSnapshot(agent: ComposerTarget): ComposerState;

@@ -21,7 +21,6 @@ const gitSyncBlockerSchema = z.enum([
 export type GitSyncBlocker = z.infer<typeof gitSyncBlockerSchema>;
 
 const gitSyncStateSchema = z.enum(['no-remote', 'no-upstream', 'detached', 'up-to-date', 'ahead', 'behind', 'diverged']);
-export type GitSyncState = z.infer<typeof gitSyncStateSchema>;
 
 const gitSyncRemoteSchema = z.strictObject({ name: z.literal('origin'), repo });
 const gitSyncUpstreamSchema = z.strictObject({ ref, short: ref, oid });
