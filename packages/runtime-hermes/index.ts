@@ -37,6 +37,8 @@ export interface HermesRuntimeOptions extends HermesSettings {
  approvedWriteHooks?:boolean;
  /** Trusted experiment for the app-owned host schema snapshot. */
  progressiveSchemaCandidate?:boolean;
+ /** Eval-only parity control; production callers leave retries at their existing defaults. */
+ retryDisabled?:boolean;
  dataDir:string;home?:string;accounts?:RuntimeAccountResolver;nativeCatalog?:RuntimeAdapter;dependencyRoot?:string;
  settings?:(input?:StartRun)=>HermesSettings|Promise<HermesSettings>;initialHistory?:(input:StartRun)=>Promise<unknown[]>;onSourceEvent?:(event:HermesEvent)=>void;
 }
@@ -81,7 +83,7 @@ function captureCompactionProtection(value:NativeCompactionEnvelopeV1,ctx:RunCon
 export function createHermesEngine(options:HermesEngineOptions,dependencies:HermesRuntimeDependencies={}):HermesEngine {
  const root=resolve(options.dataDir),home=resolve(options.home??join(root,'hermes')),sessions=join(home,'sessions');
  if(!within(root,home))throw error('HERMES_HOME_INVALID','Hermes must use an app-owned profile directory.');
- const nativeFactory=dependencies.createNativeRuntime??createRuntime,nativeOptions={dataDir:root,accounts:options.accounts,modelOnly:true};
+ const nativeFactory=dependencies.createNativeRuntime??createRuntime,nativeOptions={dataDir:root,accounts:options.accounts,modelOnly:true,...(options.retryDisabled===true?{retryDisabled:true}:{})};
  const catalog=options.nativeCatalog??nativeFactory(nativeOptions),makeClient=dependencies.createClient??(value=>new HermesClient(value));
  const checkpointCapabilities=new WeakMap<HermesSourceClient,boolean>();
  const compactionCapabilities=new WeakMap<HermesSourceClient,boolean>();
