@@ -4,6 +4,7 @@ import {lstat,mkdir,readFile,realpath,open,rm} from 'node:fs/promises';
 import {basename,dirname,extname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {z} from 'zod';
 import {Store,digest} from '../storage/store.ts';
+import {sniffImageDimensions} from './image-dimensions.ts';
 import {HarnessError,type HostCommand,type Operation,type ResourceGrant,type Thread} from '../contracts/index.ts';
 import type {ProjectContext,ProjectScriptSuggestions,ProjectSummary,WorkspaceCommandResult} from '../contracts/workspace.ts';
 import {threadNavigationRevision} from '../contracts/shell-read-models.ts';
@@ -603,7 +604,7 @@ export class ProjectTools{
   const{path}=await this.binding(projectId,threadId),root=resolve(path),target=resolve(root,pathName.parse(relativePath)),targetOffset=relative(root,target);
   if(targetOffset==='..'||targetOffset.startsWith('..'+sep)||isAbsolute(targetOffset))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
   const resolved=await realpath(target),resolvedOffset=relative(root,resolved);if(!inside(path,resolved)||resolvedOffset==='..'||resolvedOffset.startsWith('..'+sep)||isAbsolute(resolvedOffset)||gitSegment(resolvedOffset)||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
-  return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const data=await readBoundFile(target,10*1024*1024);if(!type.signature(data))throw new HarnessError('UNSUPPORTED','This file is not a valid '+type.label+' image.');return{bytes:data,mime:type.mime,sha256:hash(data)};});
+  return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const data=await readBoundFile(target,10*1024*1024);if(!type.signature(data))throw new HarnessError('UNSUPPORTED','This file is not a valid '+type.label+' image.');const dimensions=sniffImageDimensions(extname(relativePath).toLowerCase(),data);if(dimensions&&(dimensions.width>16384||dimensions.height>16384||dimensions.width*dimensions.height>64000000))throw new HarnessError('RESOURCE_LIMIT','This image is too large to decode safely.');if(dimensions&&dimensions.animated&&extname(relativePath).toLowerCase()==='.png')throw new HarnessError('UNSUPPORTED','Animated PNG images are not previewed.');return{bytes:data,mime:type.mime,sha256:hash(data)};});
  }
  async dispose(){await Promise.allSettled([...this.queues.values()]);}
 }
