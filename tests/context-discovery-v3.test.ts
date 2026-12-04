@@ -1,4 +1,7 @@
 import { expect, it } from 'vitest';
+import { CONTEXT_DESCRIBE_TOOL, CONTEXT_DISCOVER_TOOLS, hermesContextExposure } from '../packages/core/context-progressive-tools.ts';
+import { CONTEXT_RESULT_READ } from '../packages/core/context-result-tool.ts';
+import { createHostTools, loadDomainTools } from '../packages/runtime-pi/tool-definitions.ts';
 
 const instructions = () => requireModule('../packages/core/instruction-manifest.ts', import.meta.glob('../packages/core/instruction-manifest.ts'));
 const repoMap = () => requireModule('../packages/workspace/repo-map.ts', import.meta.glob('../packages/workspace/repo-map.ts'));
@@ -105,6 +108,8 @@ it('permits a described tool only after a fresh request snapshot and rechecks ad
   expect(session.canInvoke('deferred')).toBe(true);
   allowed = false;
   expect(session.canInvoke('deferred')).toBe(false);
+  expect(session.describe('deferred')).toBeNull();
+  expect(session.capture().tools.map(tool => tool.name)).toEqual(['direct']);
 });
 
 
@@ -122,6 +127,105 @@ it('does not spend deferred discovery slots on already-direct tools', async () =
   expect(session.canInvoke('deferred')).toBe(false);
   expect(session.capture().tools.map(tool => tool.name)).toContain('deferred');
   expect(session.canInvoke('deferred')).toBe(true);
+});
+
+it('refuses additional deferred descriptions at the hard bound without consuming repeats', async () => {
+  const { createProgressiveToolSession } = await tools() as typeof import('../packages/core/context-tool-discovery.ts');
+  const entries = Array.from({ length: 65 }, (_, index) => ({
+    name: `fixture_${index}`, description: 'Fixture schema', schema: {}, exposure: 'DEFERRED' as const,
+  }));
+  const session = createProgressiveToolSession(entries, () => true);
+  expect(session.discover('fixture_')).toHaveLength(30);
+  expect(session.discover('missing')).toEqual([]);
+  for (const entry of entries.slice(0, 64)) expect(session.describe(entry.name)).toMatchObject({ name: entry.name });
+  expect(session.describe(entries[0]!.name)).toMatchObject({ name: entries[0]!.name });
+  expect(session.describe(entries[64]!.name)).toBeNull();
+  expect(session.capture().tools).toHaveLength(64);
+});
+
+it('keeps a valid next snapshot after refusing a description beyond its aggregate byte cap', async () => {
+  const { createProgressiveToolSession } = await tools() as typeof import('../packages/core/context-tool-discovery.ts');
+  const session = createProgressiveToolSession([
+    { name: 'direct', description: '', schema: { fixture: 'a'.repeat(72 * 1024) }, exposure: 'DIRECT' },
+    { name: 'too_large', description: '', schema: { fixture: 'b'.repeat(66 * 1024) }, exposure: 'DEFERRED' },
+    { name: 'small', description: '', schema: { type: 'object' }, exposure: 'DEFERRED' },
+  ], () => true);
+  expect(session.capture().tools.map(tool => tool.name)).toEqual(['direct']);
+  expect(session.describe('too_large')).toBeNull();
+  expect(session.describe('small')).toMatchObject({ name: 'small' });
+  expect(session.canInvoke('small')).toBe(false);
+  expect(session.capture().tools.map(tool => tool.name)).toEqual(['direct', 'small']);
+});
+
+it('rejects malformed object schemas and duplicate catalog identities at registration', async () => {
+  const { createContextToolDiscovery } = await tools() as typeof import('../packages/core/context-tool-discovery.ts');
+  const row = { name: 'fixture', description: '', schema: {}, exposure: 'DIRECT' as const };
+  expect(() => createContextToolDiscovery([{ ...row, schema: [] }], () => true)).toThrow(/object schema/i);
+  expect(() => createContextToolDiscovery([row, row], () => true)).toThrow(/duplicate/i);
+});
+
+it('bounds discovery summaries while preserving the full description for admission and snapshots', async () => {
+  const { createProgressiveToolSession } = await tools() as typeof import('../packages/core/context-tool-discovery.ts');
+  const description = 'Use the existing host fixture. '.repeat(12) + 'Keep the original protected action limits.';
+  const row = { name: 'fixture', description, schema: { type: 'object' }, exposure: 'DEFERRED' as const };
+  const session = createProgressiveToolSession([row], () => true);
+  expect(session.discover('fixture')).toEqual([{ name: row.name, description: description.slice(0, 240) }]);
+  expect(session.describe(row.name)).toEqual({ name: row.name, description, schema: row.schema });
+  expect(session.capture()).toMatchObject({
+    tools: [{ name: row.name, description, schema: row.schema }],
+    schemaBytes: Buffer.byteLength(JSON.stringify([{ name: row.name, description, schema: row.schema }])),
+  });
+});
+
+it.each([100, 500])('compares canonical schema bytes and discovery overhead for a synthetic %i-tool catalog', async count => {
+  const { createProgressiveToolSession } = await tools() as typeof import('../packages/core/context-tool-discovery.ts');
+  const sourceOwned = new Set(['skills_list', 'skill_view', 'skill_manage']);
+  const hostTools = createHostTools(await loadDomainTools(), async () => { throw new Error('Metadata only'); })
+    .filter(tool => !sourceOwned.has(tool.name))
+    .map(tool => tool.name === 'session_search' ? { ...tool, name: 'harness_session_search' } : tool);
+  const fixtureTools = Array.from({ length: count - hostTools.length }, (_, index) => ({
+    name: `fixture_${String(index).padStart(3, '0')}`, description: 'Read one synthetic résumé record.',
+    parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false },
+  }));
+  const catalog = [...hostTools, ...fixtureTools];
+  const progressiveTools = [CONTEXT_RESULT_READ, CONTEXT_DISCOVER_TOOLS, CONTEXT_DESCRIBE_TOOL];
+  const session = (mode: 'all' | 'five' | 'candidate') => {
+    const source = mode === 'all' ? catalog : [...catalog, ...progressiveTools];
+    return createProgressiveToolSession(source.toReversed().map(tool => {
+      const exposure = hermesContextExposure(tool.name, true, mode === 'candidate');
+      return { name: tool.name, description: tool.description, schema: tool.parameters,
+        exposure: mode === 'all' && exposure === 'DEFERRED' ? 'DIRECT' : exposure };
+    }), () => true);
+  };
+  const all = session('all').capture(), five = session('five').capture(), candidate = session('candidate');
+  const first = candidate.capture();
+  const pdf = 'pdf_prepare';
+  const retained = ['context_result_read', 'operation_execute', 'task_finish', 'ui_discover', 'ui_inspect', 'ui_present', 'ui_request_input'];
+  expect(all.tools).toHaveLength(count);
+  expect(first.tools.map(tool => tool.name)).toEqual(expect.arrayContaining(retained));
+  expect(first.tools.map(tool => tool.name)).toEqual(first.tools.map(tool => tool.name).sort());
+  expect(session('candidate').capture()).toEqual(first);
+  expect(hermesContextExposure('ui_create_widget', false, true)).toBe('HIDDEN');
+  expect(hermesContextExposure('ui_create_widget', true, true)).toBe('DEFERRED');
+  expect(first.schemaBytes).toBeLessThan(five.schemaBytes);
+  expect(five.schemaBytes).toBeLessThan(all.schemaBytes);
+  expect(five.tools.some(tool => tool.name === pdf)).toBe(true);
+
+  const discover = { name: CONTEXT_DISCOVER_TOOLS.name, args: { query: pdf } };
+  const describe = { name: CONTEXT_DESCRIBE_TOOL.name, args: { name: pdf } };
+  const examples = candidate.discover(discover.args.query), described = candidate.describe(describe.args.name);
+  expect(examples).toEqual([expect.objectContaining({ name: pdf })]);
+  expect(JSON.stringify(described?.schema)).toBe(JSON.stringify(hostTools.find(tool => tool.name === pdf)?.parameters));
+  expect(candidate.canInvoke(pdf)).toBe(false);
+  const next = candidate.capture();
+  expect(next.tools.map(tool => tool.name)).toContain(pdf);
+  expect(candidate.canInvoke(pdf)).toBe(true);
+  expect(next.digest).not.toBe(first.digest);
+  const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+  const summarize = ({ tools, schemaBytes, digest }: typeof first) => ({ count: tools.length, schemaBytes, digest });
+  console.info('T15 synthetic schema measurement', JSON.stringify({ catalog: count, all: summarize(all), five: summarize(five),
+    candidateInitial: summarize(first), candidateNext: summarize(next), discoveryCalls: 2,
+    discoveryCallBytes: bytes(discover) + bytes(describe), discoveryResultBytes: bytes(examples) + bytes(described) }));
 });
 
 

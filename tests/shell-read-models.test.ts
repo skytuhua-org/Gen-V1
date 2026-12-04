@@ -103,6 +103,19 @@ it('does not admit a draft reference whose JSON owner disagrees with the canonic
   expect(response.body).not.toContain('FOREIGN_SCHEMA');
 });
 
+it('isolates malformed metadata JSON without changing valid shell projections', async () => {
+  const f = await fixture();
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('thread', 'corrupt-thread', 'corrupt-thread', '{malformed');
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('resource', 'corrupt-resource', 'empty', '{malformed');
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('request', 'corrupt-request', 'empty', '{malformed');
+  const navigation = await f.app.inject({url: '/api/shell/navigation', headers: f.headers});
+  expect(navigation.statusCode).toBe(200); expect(navigation.json()).toMatchObject({total: 2});
+  const settings = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
+  expect(settings.statusCode).toBe(200); expect(settings.json()).toMatchObject({counts: {threads: 2, resources: 1}});
+  const references = await f.app.inject({method: 'POST', url: '/api/shell/draft-references', headers: f.headers, payload: {keys: ['request:corrupt-request:0']}});
+  expect(references.statusCode).toBe(200); expect(references.json().requests).toEqual([]);
+});
+
 it('withholds unknown nested learning and usage fields while keeping reported review metadata', async () => {
   const f = await fixture();
   f.store.internal('learning.fixture', null, () => f.store.put('learningStatus', 'global', null, {supported: true, status: 'idle', lastReview: {sourceThreadId: 'empty', sourceRunId: 'run', modelId: 'test/model', accountId: null, status: 'completed', startedAt: '2026-11-06T00:00:00Z', toolCalls: 1, inputBytes: 4, appliedChanges: 0, rawPrompt: 'NESTED_LEARNING_PRIVATE', usage: {inputTokens: 12, rawPrompt: 'NESTED_USAGE_PRIVATE'}}}));
@@ -151,6 +164,41 @@ it('pages a separate complete Personal archive including side conversations with
   expect((await f.app.inject({url: '/api/shell/archive?authority=company', headers: f.headers})).statusCode).toBe(400);
   expect((await f.app.inject({url: '/api/shell/navigation?archived=true&cursor=' + encodeURIComponent(first.json().nextCursor), headers: f.headers})).statusCode).toBe(400);
   expect(f.snapshot).not.toHaveBeenCalled();
+});
+
+it('keeps valid shell rows usable when stored projections contain legacy or malformed records', async () => {
+ const f = await fixture();
+ f.store.internal('malformed.fixture', null, () => {
+  const base = f.store.get<Thread>('thread', 'empty')!;
+  const legacy = {id: 'legacy-valid', title: 'Legacy valid', projectName: null, createdAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-02T00:00:00Z', status: 'ready', runId: null, sessionPath: null} as Thread;
+  f.store.put('thread', 'legacy-valid', 'legacy-valid', legacy);
+  f.store.put('thread', 'incomplete', 'incomplete', {id: 'incomplete', title: 'Incomplete legacy row', status: 'ready'});
+  f.store.put('thread', 'bad-presentation', 'bad-presentation', {...base, id: 'bad-presentation', title: 'Bad presentation', presentation: 'malformed'});
+  f.store.put('archivedThread', 'legacy-valid', 'legacy-valid', true);
+  f.store.put('learningStatus', 'global', null, {supported: true, status: 'idle', lastReview: {status: 'completed', usage: {inputTokens: 12, contextBreakdown: {bad: true}}}});
+ });
+ const navigation = await f.app.inject({url: '/api/shell/navigation', headers: f.headers});
+ expect(navigation.statusCode).toBe(200);
+ expect(navigation.json()).toMatchObject({total: 3});
+ expect(navigation.json().items.map((item: {id: string}) => item.id)).toEqual(expect.arrayContaining(['second', 'empty', 'bad-presentation']));
+ expect(navigation.body).not.toContain('incomplete');
+ const archive = await f.app.inject({url: '/api/shell/archive', headers: f.headers});
+ expect(archive.statusCode).toBe(200); expect(archive.json()).toMatchObject({total: 2}); expect(archive.json().items.map((item: {id: string}) => item.id)).toContain('legacy-valid');
+ const settings = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
+ expect(settings.statusCode).toBe(200); expect(settings.json().learning.lastReview.usage).toMatchObject({inputTokens: 12}); expect(settings.json().learning.lastReview.usage).not.toHaveProperty('contextBreakdown'); expect(settings.json().counts).toMatchObject({threads: 3, archivedThreads: 2});
+ const retry = await f.app.inject({url: '/api/shell/navigation', headers: f.headers});
+ expect(retry.statusCode).toBe(200); expect(retry.json()).toMatchObject({total: navigation.json().total});
+ expect(f.store.get<{title: string}>('thread', 'incomplete')).toMatchObject({title: 'Incomplete legacy row'});
+});
+
+it('keeps intact navigation available when another thread row has malformed JSON', async () => {
+ const f = await fixture();
+ const before = await f.app.inject({url: '/api/shell/navigation', headers: f.headers});
+ expect(before.statusCode).toBe(200);
+ f.store.db.prepare("INSERT INTO entities(kind,id,thread_id,body) VALUES('thread','corrupt-json','corrupt-json','{malformed')").run();
+ const after = await f.app.inject({url: '/api/shell/navigation', headers: f.headers});
+ expect(after.statusCode).toBe(200);
+ expect(after.json()).toEqual(before.json());
 });
 
 it('projects exact hover metadata and changes its revision when a copy is assigned without a timestamp change',async()=>{

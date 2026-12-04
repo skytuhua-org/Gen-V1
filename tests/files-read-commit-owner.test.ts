@@ -1,6 +1,6 @@
 ﻿import {afterAll,beforeAll,describe,expect,it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium,type Browser} from '@playwright/test';
+import {type Browser} from '@playwright/test';
+import {createBundledBrowser,openBundledPage} from './fixtures/bundled-browser.ts';
 const fixture=`
 import React,{Suspense,startTransition,useState} from 'react';import {createRoot} from 'react-dom/client';import {useFilesRead} from './apps/web/src/files/useFilesRead';
 const never=new Promise(()=>{});const read=()=>new Promise((resolve,reject)=>{window.acceptA=()=>resolve('accepted A');window.rejectA=()=>reject(Error('A read failed'));});
@@ -10,7 +10,7 @@ createRoot(document.getElementById('root')).render(<App/>);
 `;
 describe('file read committed ownership',()=>{
  let browser:Browser,script:string;
- beforeAll(async()=>{script=(await build({stdin:{contents:fixture,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',loader:{'.css':'empty'},define:{'process.env.NODE_ENV':'"production"'}})).outputFiles[0]!.text;browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})});});
+ beforeAll(async()=>{({browser,script}=await createBundledBrowser(fixture));});
  afterAll(async()=>{await browser?.close();});
- for(const outcome of ['success','error'] as const)it(`keeps A's ${outcome} when B renders but never commits`,async()=>{const page=await browser.newPage();try{await page.setContent('<div id="root"></div>');await page.addScriptTag({content:script});await expect.poll(()=>page.evaluate(()=>typeof (window as any).acceptA)).toBe('function');await page.evaluate(()=>(window as any).startB());await expect.poll(()=>page.evaluate(()=>Boolean((window as any).bRendered))).toBe(true);await page.evaluate(outcome=>outcome==='success'?(window as any).acceptA():(window as any).rejectA(),outcome);await expect.poll(()=>page.getByTestId(outcome==='success'?'value':'error').textContent()).toBe(outcome==='success'?'accepted A':'A read failed');expect(await page.getByTestId('pending').textContent()).toBe('false');}finally{await page.close();}});
+ for(const outcome of ['success','error'] as const)it(`keeps A's ${outcome} when B renders but never commits`,async()=>{const page=await openBundledPage(browser,script);try{await expect.poll(()=>page.evaluate(()=>typeof window.acceptA)).toBe('function');await page.evaluate(()=>window.startB());await expect.poll(()=>page.evaluate(()=>Boolean(window.bRendered))).toBe(true);await page.evaluate(outcome=>outcome==='success'?window.acceptA():window.rejectA(),outcome);await expect.poll(()=>page.getByTestId(outcome==='success'?'value':'error').textContent()).toBe(outcome==='success'?'accepted A':'A read failed');expect(await page.getByTestId('pending').textContent()).toBe('false');}finally{await page.close();}});
 });

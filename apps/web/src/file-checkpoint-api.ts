@@ -1,16 +1,17 @@
 import {z} from 'zod';
+import { Sha256Hex } from '../../../packages/contracts/hashing.ts';
 import {authenticated,csrfToken,read} from './api.ts';
 import {RESTORE_STATES} from '../../../packages/contracts/workspace-checkpoints.ts';
 
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{ignoreBOM:true});
 const utf8=(value:string)=>decoder.decode(encoder.encode(value))===value;
 const bytes=(value:unknown)=>encoder.encode(JSON.stringify(value)).byteLength;
-const id=z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/),hash=z.string().regex(/^[a-f0-9]{64}$/),time=z.iso.datetime();
+const id=z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/),hash=Sha256Hex,time=z.iso.datetime();
 // The host still checks real storage roots and filesystem identities at admission.
-const protectedNames=new Set(['.git','.gen','.gen-main','checkpoints','harness.sqlite','harness.sqlite-wal','harness.sqlite-shm','.host-lease.sqlite','.host-lease.sqlite-wal','.host-lease.sqlite-shm','pi','artifacts','official','accounts','hermes','github','git','integrations']);
+const protectedNames=new Set(['.git','.gen','.gen-main','checkpoints','harness.sqlite','harness.sqlite-wal','harness.sqlite-shm','.host-lease.sqlite','.host-lease.sqlite-wal','.host-lease.sqlite-shm','pi','artifacts','official','accounts','hermes','git','integrations']);
 const path=z.string().min(1).max(1024).refine(value=>utf8(value)&&encoder.encode(value).byteLength<=1024&&!/[\x00:\\]/.test(value)&&value.split('/').every(part=>part!==''&&part!=='.'&&part!=='..'&&!/[. ]$/.test(part)&&!protectedNames.has(part.toLowerCase())&&!/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]|conin\$|conout\$)$/i.test(part.split('.')[0].replace(/ +$/,''))),'Expected an exact, safe project-relative path.');
 const ownerSchema=z.strictObject({projectId:id,threadId:id.nullable(),workingCopyId:id.nullable(),binding:hash});
-const checkpointSchema=z.strictObject({id,createdAt:time,label:z.string().refine(utf8),provenance:z.strictObject({kind:z.enum(['guarded_write','restore_backup']),operationId:id}),fileCount:z.number().int().min(0).max(100),revision:hash,expiresAt:time.nullable()});
+const checkpointSchema=z.strictObject({id,createdAt:time,label:z.string().refine(utf8),provenance:z.strictObject({kind:z.enum(['guarded_write','restore_backup','manual_edit','user_savepoint']),operationId:id}),fileCount:z.number().int().min(0).max(100),capturedCount:z.number().int().min(0).max(100),excludedCount:z.number().int().min(0).max(100),retention:z.enum(['AVAILABLE','EXPIRED','MISSING']),sourceCut:hash,revision:hash,expiresAt:time.nullable()});
 const listSchema=z.strictObject({owner:ownerSchema,items:z.array(checkpointSchema).max(50),nextCursor:z.string().refine(utf8).nullable()});
 const detailSchema=z.strictObject({owner:ownerSchema,checkpoint:checkpointSchema,files:z.array(z.strictObject({path,targetHash:hash.nullable(),bytes:z.number().int().nonnegative(),restorable:z.boolean(),reason:z.enum(['binary','too_large','unsupported']).nullable()})).max(100)});
 const diff=z.string().max(128*1024).refine(value=>utf8(value)&&encoder.encode(value).byteLength<=128*1024,'Diff exceeds 128 KiB or contains malformed text.');
@@ -66,6 +67,7 @@ export function readCheckpointReview(value:unknown,owner:CheckpointOwner,checkpo
 /** Frozen v1 read seam plus the reviewed selective-restore seam. */
 export interface FileCheckpointAdapter {
   available:boolean;
+  save:(owner:CheckpointOwner,options:{label?:string;signal?:AbortSignal})=>Promise<unknown>;
   list:(owner:CheckpointOwner,options:{cursor?:string;signal:AbortSignal})=>Promise<unknown>;
   detail:(owner:CheckpointOwner,checkpoint:FileCheckpoint,options:{signal:AbortSignal})=>Promise<unknown>;
   review:(owner:CheckpointOwner,checkpoint:FileCheckpoint,options:{paths:string[];signal:AbortSignal})=>Promise<unknown>;
@@ -79,9 +81,15 @@ export interface FileCheckpointAdapter {
   };
 }
 const unavailable=async():Promise<never>=>{throw Error('File checkpoints are unavailable. No checkpoint service is connected.');};
-export const disabledCheckpointAdapter:FileCheckpointAdapter={available:false,list:unavailable,detail:unavailable,review:unavailable,
+export const disabledCheckpointAdapter:FileCheckpointAdapter={available:false,save:unavailable,list:unavailable,detail:unavailable,review:unavailable,
   restore:{enabled:false,reason:'Restoring files isn’t set up for this workspace.'},
 };
+
+const checkpointCapabilitySchema=z.object({available:z.boolean(),restore:z.boolean()});
+export async function readCheckpointCapability(projectId:string,threadId:string,signal?:AbortSignal):Promise<{available:boolean;restore:boolean}>{
+  const response=await authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/checkpoints/capability?threadId=${encodeURIComponent(threadId)}`,{credentials:'same-origin',cache:'no-store',signal}));
+  return checkpointCapabilitySchema.parse(await read<unknown>(response));
+}
 
 /** Plan payload the restore confirmation screen shows back to the user. */
 export interface CheckpointRestorePlan{planId:string;state:string;selectedPaths:string[];preRestoreCheckpointId:string|null}
@@ -111,6 +119,7 @@ export function createHttpCheckpointAdapter(base:string,threadId:string|undefine
   };
   return{
     available:true,
+    save:(owner,options)=>post('/save',{owner,label:options.label,threadId},options.signal),
     list:(owner,options)=>post('/list',{owner,cursor:options.cursor,threadId},options.signal),
     detail:(owner,checkpoint,options)=>post('/detail',{owner,checkpointId:checkpoint.id,threadId},options.signal),
     review:(owner,checkpoint,options)=>post('/review',{owner,checkpointId:checkpoint.id,paths:options.paths,threadId},options.signal),

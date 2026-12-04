@@ -2,7 +2,9 @@ import { createRequire } from 'node:module';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isOfficialRuntimeProviderId, type OfficialRuntimeProviderId } from '../contracts/connections.ts';
+import { networkProxyChildEnv } from '../core/network-proxy-transport.ts';
 import { HarnessError } from '../contracts/index.ts';
+import { TRUSTED_MODULE_PRELOAD_ARGUMENTS } from '../core/trusted-module-resolution.ts';
 
 export type OfficialProvider = OfficialRuntimeProviderId;
 const require = createRequire(import.meta.url);
@@ -10,7 +12,8 @@ const require = createRequire(import.meta.url);
 /** Resolve the pinned, published distribution. Never discover a command through PATH. */
 export function officialRuntimeCommand(provider: OfficialProvider): { file: string; args: string[] } {
   if (provider === 'gemini-cli') return { file: process.execPath, args: [join(dirname(require.resolve('@google/gemini-cli/package.json')), 'bundle', 'gemini.js')] };
-  if (provider === 'cursor-sdk') return { file: process.execPath, args: ['--import', pathToFileURL(require.resolve('tsx')).href, fileURLToPath(new URL('./cursor-worker.ts', import.meta.url))] };
+  if (provider === 'cursor-sdk') return { file: process.execPath, args: ['--import', pathToFileURL(require.resolve('tsx')).href, ...TRUSTED_MODULE_PRELOAD_ARGUMENTS, fileURLToPath(new URL('./cursor-worker.ts', import.meta.url))] };
+  if (provider === 'local-openai') return { file: process.execPath, args: [] };
   if (provider === 'claude-code') {
     const sdkRequire = createRequire(require.resolve('@anthropic-ai/claude-agent-sdk'));
     const platform = `${process.platform}-${process.arch}`;
@@ -35,6 +38,7 @@ export function officialRuntimeEnvironment(dataDir: string, provider: OfficialPr
   Object.assign(env, { HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'), TMP: join(home, 'tmp'), TEMP: join(home, 'tmp'), TMPDIR: join(home, 'tmp'), XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local', 'share'), XDG_STATE_HOME: join(home, '.local', 'state'), XDG_CACHE_HOME: join(home, '.cache'), NO_COLOR: '1' });
   if (provider === 'claude-code') Object.assign(env, { CLAUDE_CONFIG_DIR: home, CLAUDE_AGENT_SDK_CLIENT_APP: 'generative-harness/0.4.1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' });
   else if (provider === 'gemini-cli') Object.assign(env, { GEMINI_CLI_HOME: home, GEMINI_CLI_NO_RELAUNCH: '1', GEMINI_TELEMETRY_ENABLED: 'false' });
+  else if (provider === 'local-openai') Object.assign(env, { GEN_LOCAL_OPENAI_BASE_URL: process.env.GEN_LOCAL_OPENAI_BASE_URL ?? 'http://127.0.0.1:8080/v1' });
   else if (provider === 'cursor-sdk') {
     // SDK initialization probes Git even with MCP-only model tools. Keep those
     // probes in its private workspace, never an unrelated ancestor checkout.
@@ -44,5 +48,8 @@ export function officialRuntimeEnvironment(dataDir: string, provider: OfficialPr
     if (ceiling.includes(delimiter)) throw new HarnessError('OFFICIAL_WORKSPACE_UNSUPPORTED', `Cursor storage path cannot contain "${delimiter}". Choose another storage folder.`);
     Object.assign(env, { GIT_CEILING_DIRECTORIES: ceiling, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: nullFile, GIT_CONFIG_SYSTEM: nullFile });
   } else throw new Error('Unsupported official runtime provider.');
+  // #1531 T03: profile proxy policy reaches CLIs via env (never argv); a set
+  // policy overrides inherited ambient vars, an unset policy leaves env clean.
+  Object.assign(env, networkProxyChildEnv());
   return env;
 }
