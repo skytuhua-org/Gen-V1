@@ -163,7 +163,7 @@ it('refuses discard for active runs, missing or multi paths, conflicts and trash
  await writeFile(join(binding.path,'scratch.txt'),'scratch\n');
  tools.options.trash=async()=>{throw new HarnessError('TRASH_FAILED','no bin');};
  status=await tools.gitStatus(projectId,thread.id);
- await expect(tools.gitAction(projectId,thread.id,{type:'discard',paths:['scratch.txt'],revision:status.revision})).rejects.toThrow(/TRASH_FAILED/);
+ await expect(tools.gitAction(projectId,thread.id,{type:'discard',paths:['scratch.txt'],revision:status.revision})).rejects.toMatchObject({code:'TRASH_FAILED'});
  expect(await readFile(join(binding.path,'scratch.txt'),'utf8')).toBe('scratch\n');
 },60000);
 it('refuses to discard a submodule gitlink entry',async()=>{
