@@ -178,6 +178,16 @@ it('keeps valid shell rows usable when stored projections contain legacy or malf
  expect(f.store.get<{title: string}>('thread', 'incomplete')).toMatchObject({title: 'Incomplete legacy row'});
 });
 
+it('keeps intact navigation available when another thread row has malformed JSON', async () => {
+ const f = await fixture();
+ const before = await f.app.inject({url: '/api/shell/navigation', headers: f.headers});
+ expect(before.statusCode).toBe(200);
+ f.store.db.prepare("INSERT INTO entities(kind,id,thread_id,body) VALUES('thread','corrupt-json','corrupt-json','{malformed')").run();
+ const after = await f.app.inject({url: '/api/shell/navigation', headers: f.headers});
+ expect(after.statusCode).toBe(200);
+ expect(after.json()).toEqual(before.json());
+});
+
 it('projects exact hover metadata and changes its revision when a copy is assigned without a timestamp change',async()=>{
  const f=await fixture(),thread=f.store.get<Thread>('thread','empty')!;
  f.store.internal('fixture',null,()=>{f.store.put('workspaceProject','local-project',null,{id:'local-project',authority:{kind:'local'},name:'Local'});f.store.put('thread',thread.id,thread.id,{...thread,projectId:'local-project',workspaceId:'copy-one',modelId:'exact/model',thinkingLevel:'high'});});
