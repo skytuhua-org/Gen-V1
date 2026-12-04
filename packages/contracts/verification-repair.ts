@@ -3,11 +3,11 @@ import {toolOwnerSchema} from './tool-effects.ts';
 import {sha256HexSchema} from './execution-profile.ts';
 
 const id = z.string().min(1).max(160), stamp = z.iso.datetime();
-export const verificationRepairBudgetSchema = z.strictObject({tokens: z.number().int().min(0).max(300_000), ms: z.number().int().min(1000).max(1_800_000)});
+const verificationRepairBudgetSchema = z.strictObject({tokens: z.number().int().min(0).max(300_000), ms: z.number().int().min(1000).max(1_800_000)});
 export const verificationRepairStartSchema = z.strictObject({executionId: id, budget: verificationRepairBudgetSchema});
 export const verificationRepairNextSchema = z.strictObject({planId: id, revision: z.number().int().positive()});
 export const verificationRepairIntentSchema = z.strictObject({planId: id, planRevision: z.number().int().positive(), attempt: z.number().int().min(1).max(3), scopeDigest: sha256HexSchema, deadline: stamp, budget: verificationRepairBudgetSchema});
-export const verificationRepairStopSchema = z.enum(['PASSED', 'UNCHANGED_FAILURE', 'BUDGET', 'REVOKED', 'CONFLICT', 'BLOCKED', 'CANCELLED']);
+const verificationRepairStopSchema = z.enum(['PASSED', 'UNCHANGED_FAILURE', 'BUDGET', 'REVOKED', 'CONFLICT', 'BLOCKED', 'CANCELLED']);
 export type VerificationRepairStop = z.infer<typeof verificationRepairStopSchema>;
 export const verificationRepairPlanSchema = z.strictObject({
   version: z.literal(1), planId: id, owner: toolOwnerSchema, recipeId: id, scopeDigest: sha256HexSchema,

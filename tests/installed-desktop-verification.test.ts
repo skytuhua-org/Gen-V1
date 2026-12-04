@@ -600,14 +600,14 @@ describe('installed verifier integration seam',()=>{
   const provenance={sourceSha:'4'.repeat(40),packageVersion:'0.6.5',installerSha256:'5'.repeat(64),executableSha256:'6'.repeat(64),payloadSha256:'7'.repeat(64)};
   const controlAddon={packageRelativePath:'resources/host/packages/core/windows-control-bridge.node',sha256:'8'.repeat(64)};
   const page={url:()=>'http://127.0.0.1:4100/'} as unknown as Parameters<typeof installedVerification.invokeInstalledVerifierIntegration>[0]['page'];
-  await installedVerification.invokeInstalledVerifierIntegration({offer:{callback:async context=>{seen.push(context);return{kind:'synthetic',ok:true};},provenance,buildReference:'ci-run/44418295418',controlAddon},page,directory:'C:\\owned-profile',origin:'http://127.0.0.1:4100',iteration:2,receipt});
-  expect(seen).toEqual([{page,directory:'C:\\owned-profile',origin:'http://127.0.0.1:4100',iteration:2,provenance,buildReference:'ci-run/44418295418',controlAddon}]);
+  await installedVerification.invokeInstalledVerifierIntegration({offer:{callback:async context=>{seen.push(context);return{kind:'synthetic',ok:true};},provenance,buildReference:'ci-run/44418295418',controlAddon},page,directory:'C:\\owned-profile',origin:'http://127.0.0.1:4100',iteration:2,pid:4321,executable:'C:/owned-app/Gen-V1.exe',receipt});
+  expect(seen).toEqual([{page,directory:'C:\\owned-profile',origin:'http://127.0.0.1:4100',iteration:2,pid:4321,executable:'C:/owned-app/Gen-V1.exe',provenance,buildReference:'ci-run/44418295418',controlAddon}]);
   expect(receipt.integrations).toEqual([{iteration:2,kind:'installed-verifier-integration',receipt:{kind:'synthetic',ok:true}}]);
  });
  it('lets callback refusals propagate so the launch fails closed before cleanup',async()=>{
   const provenance={sourceSha:'4'.repeat(40),packageVersion:'0.6.5',installerSha256:'5'.repeat(64),executableSha256:'6'.repeat(64),payloadSha256:'7'.repeat(64)};
   const page={url:()=>'http://127.0.0.1:4100/'} as unknown as Parameters<typeof installedVerification.invokeInstalledVerifierIntegration>[0]['page'];
-  await expect(installedVerification.invokeInstalledVerifierIntegration({offer:{callback:async()=>{throw Error('refused-input');},provenance,buildReference:'ci-run/44418295418',controlAddon:null},page,directory:'d',origin:'o',iteration:1,receipt:{}})).rejects.toThrow('refused-input');
+  await expect(installedVerification.invokeInstalledVerifierIntegration({offer:{callback:async()=>{throw Error('refused-input');},provenance,buildReference:'ci-run/44418295418',controlAddon:null},page,directory:'d',origin:'o',iteration:1,pid:null,executable:'C:/owned-app/Gen-V1.exe',receipt:{}})).rejects.toThrow('refused-input');
  });
 });
 

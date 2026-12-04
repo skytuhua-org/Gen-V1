@@ -11,7 +11,7 @@ import {
 import { Sha256Hex } from '../packages/contracts/hashing.ts';
 import { HOST_FLAG_REGISTRY } from '../packages/core/host-flags.ts';
 import * as hostConfig from '../packages/core/windows-appcontainer-host-config.ts';
-import { overallStatus as packagedRollUp } from './prove-windows-appcontainer-packaged.ts';
+import { HOST_RUNTIME_SOURCES, LIFECYCLE_CASE_IDS, overallStatus as packagedRollUp } from './prove-windows-appcontainer-packaged.ts';
 
 // M03 final ImplementationEvidenceV3 controller. It consumes recorded inputs and
 // computes an honest bundle status with the existing contract owner. It never
@@ -39,7 +39,14 @@ export const M03_BOUND_SOURCES = Object.freeze({
   proofScriptBlobSha: 'scripts/prove-windows-appcontainer-backend.ts',
   packagedHarnessBlobSha: 'scripts/prove-windows-appcontainer-packaged.ts',
   hostConfigBlobSha: 'packages/core/windows-appcontainer-host-config.ts',
+  serverMainBlobSha: 'apps/server/main.ts',
+  serverHostBlobSha: 'apps/server/host.ts',
   approvalFenceBlobSha: 'packages/core/windows-appcontainer-approval-fence.ts',
+  approvalHostBlobSha: 'packages/core/windows-appcontainer-approval-host.ts',
+  approvalVerifierBlobSha: 'packages/core/windows-appcontainer-approval-verifier.ts',
+  installCustodyBlobSha: 'packages/core/windows-appcontainer-install-custody.ts',
+  trustedModuleResolutionBlobSha: 'packages/core/trusted-module-resolution.ts',
+  trustedModuleResolutionPreloadBlobSha: 'packages/core/trusted-module-resolution-preload.ts',
 });
 export type BoundSourceField = keyof typeof M03_BOUND_SOURCES;
 const { gitBlobSha, REQUIRED_NATIVE_PROOF_CASE_IDS } = hostConfig;
@@ -49,23 +56,26 @@ export const NATIVE_PROOF_SCHEMA_VERSION = (hostConfig as { NATIVE_PROOF_SCHEMA_
 export const PHASE_IDS = ['repository-native-proof', 'packaged-launcher-proof', 'host-wiring-live-revocation', 'validation-commands', 'independent-security-review'] as const;
 export type M03PhaseId = typeof PHASE_IDS[number];
 
-/** Every PASS-designed row the packaged harness (#3232 head 8840ce6a8, packaged artifact schemaVersion 1, trusted
- * administrator-owned layout, two pair runs, firewall runs) emits. Any other row, including the BLOCKED-by-design
- * secret-ref-revocation-isolation / restart-approval-revocation rows, must also be PASS or the phase stays BLOCKED. */
+/** Every required row the final packaged harness emits at artifact schemaVersion 1 from the trusted
+ * administrator-owned layout: matrix, host-composition lifecycle, two pair runs, firewall runs and cleanup.
+ * The descriptor-only restart-approval-revocation row is intentionally absent when lifecycle rows replace it. */
 const PACKAGED_PAIR_ROWS = (['kill-first-A', 'kill-first-B'] as const).flatMap(tag => [
   `concurrent-overlap-${tag}`,
   ...(['A', 'B'] as const).flatMap(who => ['read', 'staging', 'profile', 'write'].map(kind => `concurrent-second-user-${kind}-${who}-${tag}`)),
   `concurrent-kill-isolation-${tag}`,
 ]);
+export const REQUIRED_PACKAGED_LIFECYCLE_CASE_IDS: readonly string[] = Object.freeze([...LIFECYCLE_CASE_IDS, 'synthetic-anchor-removed']);
 export const REQUIRED_PACKAGED_CASE_IDS: readonly string[] = Object.freeze([
   'token-identity', 'positive-inroot', 'outside-read', 'outside-write', 'host-system-write', 'protected-app-state-read', 'protected-profile-list',
   'second-principal-access', 'second-user-file-acl-ceiling', 'dns-lookup', 'dns-resolve', 'dns-udp-direct', 'tcp-public', 'tcp-loopback',
   'named-pipe-host', 'child-escape', 'registry-write', 'registry-read-hkcu', 'registry-read-hklm-by-design', 'program-files-read-by-design',
   'schtasks-create', 'runtime-junction-create', 'host-junction-swap-midrun', 'hardlink-alias-refused', 'preexisting-junction-refused',
   'network-allowlist-fails-closed', 'staging-overlap-refused', 'cwd-outside-roots-refused', 'no-ambient-secret', 'environment-allowlist-delivery',
+  'secret-ref-revocation-isolation',
   'executable-digest-mismatch', 'launcher-digest-mismatch', 'concurrent-launches', 'forced-kill-cleanup', 'crash-orphan-sweep',
   'post-run-acl-and-profile-restoration',
   'trusted-layout-custody', 'per-user-install-custody-held', 'trusted-layout-user-write-denied', 'trusted-layout-removed',
+  ...REQUIRED_PACKAGED_LIFECYCLE_CASE_IDS,
   ...PACKAGED_PAIR_ROWS,
   'per-user-install', 'temporary-accounts-removed',
   'firewall-profiles-on-state', ...['dns-lookup', 'dns-resolve', 'dns-udp-direct', 'tcp-public', 'tcp-loopback', 'named-pipe-host'].map(id => `profiles-on-${id}`),
@@ -238,12 +248,14 @@ const nativeProofShape = z.object({
 });
 const packagedProofShape = z.object({
   schemaVersion: z.literal(1), proofKind: z.literal('WINDOWS_APPCONTAINER_PACKAGED_LAUNCHER_NO_NETWORK'), backendId: z.literal(BACKEND_ID),
-  nativeTokenProof: z.literal(true), reviewerApproval: z.boolean(), activates: z.boolean(), status: z.string(), harness: z.object({ gitBlobSha: sha1 }),
+  nativeTokenProof: z.literal(true), candidateOnly: z.literal(true), independentSecurityReview: z.literal('ABSENT'), operatorSourceLockApproval: z.literal('ABSENT'),
+  networkPolicy: z.literal('none only; allowlist fails closed'), reviewerApproval: z.boolean(), activates: z.boolean(), status: z.string(), harness: z.object({ gitBlobSha: sha1 }),
   packagedBinding: z.object({
     gitHead: sha1, trackedWorktreeClean: z.boolean(),
     inputs: z.object({ ok: z.boolean(), launcherSha256: Sha256Hex }),
     sourceBlobs: z.array(z.object({ path: z.string(), gitHead: sha1, match: z.boolean() })),
     hostConfigBlob: z.object({ path: z.string(), gitHead: sha1, match: z.boolean() }),
+    hostRuntimeBlobs: z.array(z.object({ path: z.string(), gitHead: sha1.nullable(), present: z.boolean(), match: z.boolean() })),
     rebuild: z.object({ matchesPackaged: z.boolean() }), installed: z.object({ launcherSha256: Sha256Hex, sameLauncherAsUnpacked: z.boolean() }),
   }),
   matrixRun: z.object({ startedAt: z.string(), completedAt: z.string(), osRelease: z.string(), launcherSha256: Sha256Hex, hostTokenContext: tokenContext }),
@@ -316,6 +328,11 @@ function packagedPhase(inputs: M03FinalInputs, io: ControllerIo, ctx: SourceCont
   for (const item of [...binding.sourceBlobs, binding.hostConfigBlob]) {
     const field = (Object.entries(M03_BOUND_SOURCES) as [BoundSourceField, string][]).find(([, path]) => path === item.path)?.[0];
     if (!item.match || !field || item.gitHead !== ctx.current[field]) bad('STALE_BACKEND_SOURCE', `Packaged source ${item.path} is not bound to the current blob.`);
+  }
+  for (const path of HOST_RUNTIME_SOURCES) {
+    const item = binding.hostRuntimeBlobs.find(entry => entry.path === path);
+    const field = (Object.entries(M03_BOUND_SOURCES) as [BoundSourceField, string][]).find(([, sourcePath]) => sourcePath === path)?.[0];
+    if (!item?.present || !item.match || !field || item.gitHead !== ctx.current[field]) bad('STALE_HOST_RUNTIME_SOURCE', `Packaged host runtime source ${path} is absent or not bound to the current blob.`);
   }
   const launchers = new Set([binding.inputs.launcherSha256, binding.installed.launcherSha256, proof.matrixRun.launcherSha256, ...(nativeLauncher ? [nativeLauncher] : [])]);
   if (launchers.size !== 1) bad('EXECUTABLE_DIGEST_MISMATCH', 'Packaged, installed, matrix and native launcher digests differ.');

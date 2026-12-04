@@ -6,18 +6,18 @@ import {AgentWorkAdmissionV1Schema} from './agent-work.ts';
 import {verificationRepairIntentSchema} from './verification-repair.ts';
 
 const id = z.string().min(1).max(160);
-export const verificationCheckSelectorSchema = z.union([
+const verificationCheckSelectorSchema = z.union([
   z.strictObject({phase: z.enum(['BOOTSTRAP', 'BUILD', 'TEST', 'START', 'READINESS'])}),
   z.strictObject({checklistItemId: id}),
 ]);
-export const verificationRequirementPlanSchema = z.strictObject({id, checks: z.array(verificationCheckSelectorSchema).min(1).max(32)});
+const verificationRequirementPlanSchema = z.strictObject({id, checks: z.array(verificationCheckSelectorSchema).min(1).max(32)});
 const readinessSchema = z.strictObject({host: z.enum(['127.0.0.1', 'localhost']), port: z.number().int().min(1).max(65535), path: z.string().min(1).max(2048).refine(path => path.startsWith('/') && !path.startsWith('//') && !/[\r\n\\]/.test(path), 'Readiness requires a relative HTTP path')});
 const uniquePaths = (max: number) => z.array(rootRelativePathSchema).max(max).refine(paths => new Set(paths).size === paths.length, 'Digest input paths must be unique');
-export const verificationQaRequestSchema = z.strictObject({
+const verificationQaRequestSchema = z.strictObject({
   prompt: z.string().trim().min(1).max(4096).refine(value => new TextEncoder().encode(value).byteLength <= 4096, 'QA instructions must fit within 4096 bytes'),
   budget: z.strictObject({tokens: z.number().int().min(1).max(100_000), ms: z.number().int().min(1000).max(600_000)}),
 });
-export const verificationQaIntentSchema = z.strictObject({
+const verificationQaIntentSchema = z.strictObject({
   admission: AgentWorkAdmissionV1Schema.refine(value => value.role === 'QA' && value.grantSubset.length === 0 && value.budget.tokens !== null && value.budget.tokens <= 100_000 && value.budget.ms !== null && value.budget.ms <= 600_000, 'QA requires bounded read-only work'),
   model: z.strictObject({modelId: id, accountId: id.nullable(), thinkingLevel: z.string().max(100).nullable()}),
 });
@@ -51,7 +51,7 @@ export type VerificationPrepareInput = z.infer<typeof verificationPrepareSchema>
  * recipe and captures a fresh source, owner and environment approval. */
 export const verificationRerunSchema = z.strictObject({executionId: id});
 
-export const verificationBindingMetadataSchema = z.strictObject({
+const verificationBindingMetadataSchema = z.strictObject({
   profile: executionProfileV1Schema, profileDigest: sha256HexSchema, backendId: id, platformProofRef: z.string().min(1).max(500), environmentId: id,
   browserRequired: z.boolean(), rootIdentity: workspaceIdentityV1Schema,
   executables: z.array(z.strictObject({id: z.string().min(1).max(100), canonicalPath: z.string().min(1).max(4096), sha256: sha256HexSchema})).max(64),

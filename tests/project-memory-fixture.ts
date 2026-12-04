@@ -5,6 +5,11 @@ import { randomUUID } from 'node:crypto';
 import { Store } from '../packages/storage/store.ts';
 import { ProjectMemory } from '../packages/core/project-memory.ts';
 import type { MemoryAccess, MemoryAction, MemorySourceRefV1 } from '../packages/contracts/project-memory.ts';
+import type { Thread } from '../packages/contracts/index.ts';
+
+export function useTestModelThreads(store: Store): void {
+  for (const id of ['thread', 'other']) store.put('thread', id, id, {...store.get<Thread>('thread', id)!, accountId: null, modelId: 'test/model'});
+}
 
 export async function memoryFixture(beforeMemoryInit?: (store: Store) => void) {
   const root = mkdtempSync(join(tmpdir(), 'm05-')), path = join(root, 'project'); mkdirSync(path);

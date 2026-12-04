@@ -94,7 +94,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
      owner:{threadId:input.threadId,runId:input.runId,epoch:input.epoch},
      binding:{providerId,modelId:input.modelId,accountId:input.accountId??null,configDigest},
      phase:receipt.phase==='foreground'||receipt.phase==='unknown'?requestPhase:receipt.phase,
-     reportedCurrency:null,pricing:null,estimate:null,
+     reportedCurrency:null,pricing:receipt.pricing??null,estimate:null,
     });
     if(!candidate.success)return;
     const update=upsertAttemptUsage(attemptLedger,candidate.data);

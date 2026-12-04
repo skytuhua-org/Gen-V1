@@ -8,7 +8,7 @@ import {z} from 'zod';
 import {Sha256Hex} from '../packages/contracts/hashing.ts';
 import {APPROVAL_MAX_VALIDITY_MS, APPROVAL_ROLES, DEFAULT_APPROVAL_ROLE_KEY_IDS, approvalConfigurationSha256, approvalKeyId, approvalKeyIdLabel, approvalRecordSchema, approvalSignedBytes, approvalStatementSchema, canonicalJson, hostBindingSha256, parseCanonicalJson, verifyWindowsAppContainerApproval, type ApprovalAnchorKey, type ApprovalRecord, type ApprovalRole, type ApprovalStatement, type ApprovalTrustAnchor, type ApprovalVerification, type ApprovalVerifierInput} from '../packages/core/windows-appcontainer-approval-verifier.ts';
 import {APPROVAL_POLICY_PATHS, DESCRIBE_SECURED_OBJECT_PS, WINDOWS_DIR, WINDOWS_POWERSHELL_TIMEOUT_MS, readWindowsTrustAnchor, systemToolEnv, windowsHostBinding, type SecuredObject} from '../packages/core/windows-appcontainer-approval-host.ts';
-import {REQUIRED_NATIVE_PROOF_CASE_IDS, gitBlobSha, windowsAppContainerHostConfigSchema} from '../packages/core/windows-appcontainer-host-config.ts';
+import {NATIVE_PROOF_SCHEMA_VERSION, REQUIRED_NATIVE_PROOF_CASE_IDS, gitBlobSha, windowsAppContainerHostConfigSchema} from '../packages/core/windows-appcontainer-host-config.ts';
 import {WINDOWS_APPCONTAINER_BACKEND_ID, windowsAppContainerConfigurationSha256} from '../packages/core/windows-appcontainer-backend.ts';
 
 /** Administrator / security-owner tooling for windows-appcontainer-v1 approval
@@ -345,7 +345,7 @@ ConvertTo-Json -Depth 8 -Compress @{objects=$o;keys=$keys;revocations=$rev}`;
 }
 
 const evidenceSchema = z.object({
-  schemaVersion: z.literal(2), proofKind: z.literal('WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK'), nativeTokenProof: z.literal(true),
+  schemaVersion: z.literal(NATIVE_PROOF_SCHEMA_VERSION), proofKind: z.literal('WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK'), nativeTokenProof: z.literal(true),
   backendId: z.literal(WINDOWS_APPCONTAINER_BACKEND_ID), status: z.literal('PASS'), worktreeCleanBeforeProof: z.literal(true),
   host: z.object({platform: z.literal('win32'), osRelease: z.string()}),
   hostTokenContext: z.object({integrityLevel: z.literal('Medium'), elevated: z.literal(false), administratorsGroupMember: z.literal(false)}),

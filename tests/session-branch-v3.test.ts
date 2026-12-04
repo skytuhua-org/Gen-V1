@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Service, type ServiceOptions } from '../packages/core/service.ts';
 import { Store } from '../packages/storage/store.ts';
-import { HarnessError, type Message, type RuntimeAdapter, type Thread } from '../packages/contracts/index.ts';
+import type { Message, RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
+import { rejectsHarness, throwsHarness } from './fixtures/harness-error.ts';
 import {
   M14_ADAPTER_CAPABILITIES, SessionBranchReadModels, adapterForkCapability,
 } from '../packages/core/session-branches.ts';
@@ -42,14 +43,6 @@ async function fixture(options: ServiceOptions = {}) {
   return { base, store, runtime, service, reads, thread, send, create, message };
 }
 
-const throwsHarness = (work: () => unknown): HarnessError => {
-  try { work(); } catch (e) { expect(e).toBeInstanceOf(HarnessError); return e as HarnessError; }
-  return expect.unreachable('expected a HarnessError') as never;
-};
-const rejectsHarness = async (work: Promise<unknown>): Promise<HarnessError> => {
-  try { await work; } catch (e) { expect(e).toBeInstanceOf(HarnessError); return e as HarnessError; }
-  return expect.unreachable('expected a HarnessError') as never;
-};
 
 describe('adapter capability matrix', () => {
   it('reports receipt history and records the tested absence of a native fork API', () => {

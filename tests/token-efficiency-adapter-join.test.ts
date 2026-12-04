@@ -19,7 +19,7 @@ const run: StartRun = { ...owner, inputId: 'input', prompt: 'Fixture task', reso
 const receipt: NativeAttemptUsageV1 = {
   attemptId: 'fixture-attempt', phase: 'foreground', attemptScope: 'physical_attempt', dispatch: 'dispatched',
   source: 'provider_response', outcome: 'completed', format: 'openai-responses', measurementRef: 'fixture-receipt',
-  raw: { input: 10, output: 2, cacheRead: 0, cacheWrite: null, reasoning: null, reportedCost: null },
+  raw: { input: 10, output: 2, cacheRead: 0, cacheWrite: null, reasoning: null, reportedCost: null }, pricing: null,
 };
 const temporary: string[] = [];
 async function storage() {

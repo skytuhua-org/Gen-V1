@@ -245,10 +245,10 @@ async function verifyInstalledLiveMemoryForeground(page: Page, seed: InstalledMe
     expect(excluded.items.some(item => item.id === seed.items.edit.id && item.revision === 3)).toBe(true);
     await page.keyboard.press('Escape');
     await expect(inspector).toHaveCount(0);
-    await expect(page.getByRole('button', {name: 'Inspect context usage', exact: true})).toBeFocused();
+    await expect(page.getByRole('button', {name: 'Inspect context usage', exact: true})).toBeFocused({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     await composer.click();
     await expect(composer).toHaveValue(prompt);
-    await expect(composer).toBeFocused();
+    await expect(composer).toBeFocused({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     const send = page.getByRole('button', {name: 'Send message', exact: true});
     await expect(send).toBeEnabled({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
     const before = await snapshotThread(page, seed.threadId);
@@ -359,16 +359,16 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
       await emptyTab('Deleted history', 'No deleted memories.');
       await emptyPanel.getByRole('tab', {name: 'Accepted', exact: true}).focus();
       await page.keyboard.press('ArrowRight');
-      await expect(emptyPanel.getByRole('tab', {name: 'Proposals', exact: true})).toBeFocused();
+      await expect(emptyPanel.getByRole('tab', {name: 'Proposals', exact: true})).toBeFocused({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
       await expect(emptyPanel.getByRole('tab', {name: 'Proposals', exact: true})).toHaveAttribute('aria-selected', 'true');
       await page.keyboard.press('End');
-      await expect(emptyPanel.getByRole('tab', {name: 'Deleted history', exact: true})).toBeFocused();
+      await expect(emptyPanel.getByRole('tab', {name: 'Deleted history', exact: true})).toBeFocused({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
       await expect(emptyPanel.getByRole('tab', {name: 'Deleted history', exact: true})).toHaveAttribute('aria-selected', 'true');
       await page.keyboard.press('ArrowLeft');
-      await expect(emptyPanel.getByRole('tab', {name: 'Conflicts', exact: true})).toBeFocused();
+      await expect(emptyPanel.getByRole('tab', {name: 'Conflicts', exact: true})).toBeFocused({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
       await expect(emptyPanel.getByRole('tab', {name: 'Conflicts', exact: true})).toHaveAttribute('aria-selected', 'true');
       await page.keyboard.press('Home');
-      await expect(emptyPanel.getByRole('tab', {name: 'Accepted', exact: true})).toBeFocused();
+      await expect(emptyPanel.getByRole('tab', {name: 'Accepted', exact: true})).toBeFocused({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
       observations.push({iteration, step: 'r10-installed-empty-dataset', emptySourceThreadIdsInitially: true, enabledThroughExplicitOptIn: true, accepted: true, proposals: true, conflicts: true, deletedHistory: true, fabricatedRowCount: 0, keyboardLogicalTabs: true});
       await emptyPanel.getByRole('button', {name: 'Close dialog', exact: true}).click();
       if (await emptyTrigger.getAttribute('aria-expanded') === 'true') await emptyTrigger.click();
@@ -392,7 +392,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
           element.dispatchEvent(new KeyboardEvent('keydown', {key, isComposing: true, bubbles: true, cancelable: true}));
         }, key);
         await expect(installedComposer).toHaveValue(installedComposerDraft);
-        await expect(installedComposer).toBeFocused();
+        await expect(installedComposer).toBeFocused({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
       }
       await installedComposer.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', {data: 'プ', bubbles: true, cancelable: true})));
     }
@@ -622,10 +622,10 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
       }
       await panel.getByRole('tab', {name: 'Accepted', exact: true}).focus();
       await page.keyboard.press('End');
-      await expect(panel.getByRole('tab', {name: 'Deleted history', exact: true})).toBeFocused();
+      await expect(panel.getByRole('tab', {name: 'Deleted history', exact: true})).toBeFocused({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
       await expect(panel.getByRole('tab', {name: 'Deleted history', exact: true})).toHaveAttribute('aria-selected', 'true');
       await page.keyboard.press('Home');
-      await expect(panel.getByRole('tab', {name: 'Accepted', exact: true})).toBeFocused();
+      await expect(panel.getByRole('tab', {name: 'Accepted', exact: true})).toBeFocused({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
       await expect(panel.getByRole('tab', {name: 'Accepted', exact: true})).toHaveAttribute('aria-selected', 'true');
       if (mode === 'enabled') {
         const deniedSourceChoice = panel.getByRole('checkbox', {name: fixture.threadTitle, exact: true});
@@ -867,7 +867,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         const composerAfterCancels = page.getByRole('textbox', {name: 'Message', exact: true});
         await expect(composerAfterCancels).toHaveValue(installedComposerDraft);
         await composerAfterCancels.click();
-        await expect(composerAfterCancels).toBeFocused();
+        await expect(composerAfterCancels).toBeFocused({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
         observations.push({iteration, step: 'r10-installed-cancel-composer-focus', memoryLauncherFocusRestored: true, composerTextPreserved: true, composerFocusable: true});
         if (await overviewTrigger.getAttribute('aria-expanded') === 'true') await overviewTrigger.click();
         await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'false');

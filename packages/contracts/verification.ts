@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { rootRelativePathSchema, sha256HexSchema } from './execution-profile.ts';
-import { observationFreshnessSchema, toolOwnerSchema } from './tool-effects.ts';
+import { toolOwnerSchema } from './tool-effects.ts';
 
 /** M06 verification contracts: trustworthy project verification, functional/
  * visual browser QA, bounded repair and evidence-grade completion. Records
@@ -107,8 +107,7 @@ export const checkObservationV1Schema = z.strictObject({
   detail: boundedText(2000).optional(),
 });
 export type CheckObservationV1 = z.infer<typeof checkObservationV1Schema>;
-export { observationFreshnessSchema };
-export type ObservationFreshness = z.infer<typeof observationFreshnessSchema>;
+export type { ObservationFreshness } from './tool-effects.ts';
 
 /* ------------------------------------------------------------------ */
 /* VisualObservationV1 — additionally binds the checklist item, action  */
@@ -141,15 +140,13 @@ const requirementAssessmentSchema = z.enum(['VERIFIED', 'FAILED', 'UNVERIFIED', 
 const completionLabelSchema = z.enum(['VERIFIED', 'COMPLETED_UNVERIFIED', 'FAILED', 'BLOCKED']);
 export type CompletionLabel = z.infer<typeof completionLabelSchema>;
 
-export const sourceCutV1Schema = z.strictObject({
+const sourceCutV1Schema = z.strictObject({
   headSha: sha1.nullable(),
   codeDigest: sha256HexSchema,
   dependencyDigest: sha256HexSchema,
   environmentId: boundedText(200),
   recordedAt: isoTimestamp,
 });
-export type SourceCutV1 = z.infer<typeof sourceCutV1Schema>;
-
 const assessedRequirementSchema = z.strictObject({
   id: boundedText(200),
   checkRefs: z.array(boundedText(200)).max(64),

@@ -62,7 +62,7 @@
 @keyframes workspace-pill-in { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
 
 /* Unified token-driven workspace micro-interactions */
-.message-user { animation:task-branch-in var(--ui-motion-insert) var(--ui-ease-enter) both; }
+.message-user:not([data-arrival="true"]) { animation:task-branch-in var(--ui-motion-insert) var(--ui-ease-enter) both; }
 .split-surface-float { animation:workspace-surface-in var(--ui-motion-panel-enter) var(--ui-ease-enter) both; }
 .jump-latest { animation:workspace-pill-in var(--ui-motion-tab) var(--ui-ease-enter) both; }
 .composer { transition:border-color var(--ui-motion-hover) var(--ui-ease-move),box-shadow var(--ui-motion-hover) var(--ui-ease-move),background-color var(--ui-motion-hover) var(--ui-ease-move); }

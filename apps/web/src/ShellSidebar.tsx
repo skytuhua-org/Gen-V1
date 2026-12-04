@@ -407,7 +407,7 @@ export function ShellSidebar({
               if (event.key === 'Escape') {
                 event.preventDefault();
                 event.stopPropagation();
-                searchRef.current?.focus();
+                if (!reorder.cancel()) searchRef.current?.focus();
                 return;
               }
               if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
@@ -588,9 +588,9 @@ export function ShellSidebar({
                 return;
               }
               if (event.key !== 'Escape') return;
-              // Keep the keyup from reaching other Escape handlers (mobile sidebar close).
               event.stopPropagation();
               if (search) setSearch('');
+              else if (mobile) close();
               else event.currentTarget.blur();
             }}
           />
