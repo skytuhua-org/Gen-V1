@@ -60,3 +60,11 @@
 .rename-form input{max-width:180px}
 .rename-review{display:grid;gap:8px;margin-top:8px}
 .rename-review pre{white-space:pre-wrap;border:1px solid var(--border,#d8dee4);border-radius:6px;padding:6px;margin:4px 0}
+.live-discard{color:var(--danger-fg,#e05d5d);border-color:transparent;background:transparent}
+.live-discard:not(:disabled):hover{color:var(--danger-fg,#e05d5d);text-decoration:underline}
+.live-discard:disabled{color:var(--muted)}
+.discard-dialog .discard-path{display:block;font:12px/1.4 var(--font-mono,monospace);padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--selection-bg);overflow-wrap:anywhere;margin-bottom:10px}
+.discard-dialog p{max-width:52ch;margin:0 0 8px;line-height:1.5}
+.discard-dialog .live-discard{border-color:var(--danger-fg,#e05d5d)}
+.live-change-list li[data-leaving]{opacity:0;transition:opacity var(--ui-motion-status) var(--ui-ease-move)}
+@media(prefers-reduced-motion:reduce){.live-change-list li[data-leaving]{transition:none}}
