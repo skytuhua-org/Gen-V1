@@ -63,10 +63,12 @@ const MAX_SCOPE_BYTES = 16 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
 const effectStateSchema = z.enum(["PREPARED", "DISPATCHED", "SUCCEEDED", "FAILED", "CANCELLED", "DENIED", "UNKNOWN_EXTERNAL_OUTCOME"]);
 const transitionSchema = z.strictObject({ from: effectStateSchema.nullable(), to: effectStateSchema, at: z.string(), note: z.string().optional() });
-const storedToolEffectSchema = toolEffectSchema.extend({
+const storedToolEffectSchema = z.looseObject({
+  ...toolEffectSchema.shape,
   threadId: z.string(), transitions: z.array(transitionSchema),
   outcome: z.looseObject({ value: z.unknown().optional(), error: z.string().optional() }).optional(),
 });
+const storedApprovalSchema = z.looseObject(approvalSchema.shape);
 
 function storedEffect(store: Store, invocationId: string): ToolEffectRecord | null {
   const row = storedAuthorityValue(store, "toolEffect", invocationId);
@@ -78,7 +80,7 @@ function storedEffect(store: Store, invocationId: string): ToolEffectRecord | nu
 function storedApproval(store: Store, approvalId: string): ApprovalV1 | null {
   const row = storedAuthorityValue(store, "approval", approvalId);
   if (!row) return null;
-  const approval = checkedAuthorityState(approvalSchema, row.value) as ApprovalV1;
+  const approval = checkedAuthorityState(storedApprovalSchema, row.value) as ApprovalV1;
   if (approval.approvalId !== approvalId || row.threadId !== approval.owner.threadId) invalidToolAuthorityState();
   return approval;
 }
@@ -88,7 +90,7 @@ function checkedCapturedEffect(body: string, invocationId: string, threadId: str
   return effect;
 }
 function checkedCapturedApproval(body: string, threadId: string, custodyThreadId: string | null): ApprovalV1 {
-  const approval = checkedAuthorityState(approvalSchema, parseAuthorityJson(body)) as ApprovalV1;
+  const approval = checkedAuthorityState(storedApprovalSchema, parseAuthorityJson(body)) as ApprovalV1;
   if (custodyThreadId !== threadId || approval.owner.threadId !== threadId) invalidToolAuthorityState();
   return approval;
 }
