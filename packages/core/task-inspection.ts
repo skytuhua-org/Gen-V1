@@ -68,6 +68,15 @@ const inspectionEntitySchemas = {
   operation: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().nonnegative(), kind: z.string().min(1), status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']), approved: z.boolean() }),
   userState: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().nonnegative(), schemaVersion: z.number().int().nonnegative() }),
 };
+// Summary projection compatibility is narrower than exact detail reads: legacy
+// rows may omit later canonical metadata, but any projected field that is present
+// must still have the type the summary interprets.
+const inspectionSummarySchemas = {
+  artifact: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), title: z.string().nullish(), revision: z.number().int().nonnegative().nullish(), stateId: z.string().nullish(), lifecycle: z.enum(['active', 'archived']).nullish(), kind: z.enum(['structured', 'widget']).nullish(), pinned: z.boolean().nullish() }),
+  request: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), title: z.string().nullish(), artifactId: z.string().nullish(), revision: z.number().int().nonnegative().nullish(), status: z.enum(['pending', 'accepted', 'withdrawn', 'superseded']).nullish() }),
+  operation: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().nonnegative().nullish(), kind: z.string().nullish(), description: z.string().nullish(), status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']).nullish(), approved: z.boolean().nullish() }),
+  userState: z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().nonnegative().nullish(), schemaVersion: z.number().int().nonnegative().nullish() }),
+};
 
 /** Read one thread's projections directly; never deserialize the global transcript. */
 export function inspectTask(store: Store, thread: Thread, plan: unknown, args: Record<string, unknown>) {
@@ -82,7 +91,7 @@ export function inspectTask(store: Store, thread: Thread, plan: unknown, args: R
     const outputFields = new Set(fields);
     return rows.filter(row => row.bodyId === row.id).flatMap(row => {
       const value = JSON.parse(row.body) as Record<string, unknown>;
-      if (kind === 'operation' && typeof value.approved === 'number') value.approved = value.approved === 1 ? true : value.approved === 0 ? false : value.approved;
+      for (const field of ['approved', 'pinned']) if (typeof value[field] === 'number') value[field] = value[field] === 1 ? true : value[field] === 0 ? false : value[field];
       if (schema && (!schema.safeParse(value).success || value.threadId !== thread.id)) return [];
       for (const field of Object.keys(value)) if (!outputFields.has(field)) delete value[field];
       return [value as T];
@@ -99,7 +108,7 @@ export function inspectTask(store: Store, thread: Thread, plan: unknown, args: R
     return value;
   }
   const artifact = own<ArtifactRecord>('artifact', args.artifactId), request = own<InputRequest>('request', args.requestId), operation = own<Operation>('operation', args.operationId);
-  const artifacts = metadata<Pick<ArtifactRecord,'id'|'title'|'revision'|'stateId'|'lifecycle'|'pinned'>>('artifact', ['id', 'title', 'revision', 'stateId', 'lifecycle', 'pinned'], inspectionEntitySchemas.artifact, ['threadId', 'kind']), requests = metadata<Pick<InputRequest,'id'|'title'|'revision'|'status'|'artifactId'>>('request', ['id', 'title', 'revision', 'status', 'artifactId'], inspectionEntitySchemas.request, ['threadId']), operations = metadata<Operation>('operation', ['id', 'revision', 'kind', 'description', 'status', 'approved'], inspectionEntitySchemas.operation, ['threadId']), resources = metadata<Pick<ResourceGrant,'id'|'label'|'kind'|'writable'>>('resource', ['id', 'label', 'kind', 'writable']), states = metadata<Pick<UserStateRecord,'id'|'revision'|'schemaVersion'>>('userState', ['id', 'revision', 'schemaVersion'], inspectionEntitySchemas.userState, ['threadId']), data = metadata<DataRecord>('data', ['id', 'revision', 'provenance']);
+  const artifacts = metadata<Pick<ArtifactRecord,'id'|'title'|'revision'|'stateId'|'lifecycle'|'pinned'>>('artifact', ['id', 'title', 'revision', 'stateId', 'lifecycle', 'pinned'], inspectionSummarySchemas.artifact, ['threadId', 'kind']), requests = metadata<Pick<InputRequest,'id'|'title'|'revision'|'status'|'artifactId'>>('request', ['id', 'title', 'revision', 'status', 'artifactId'], inspectionSummarySchemas.request, ['threadId']), operations = metadata<Operation>('operation', ['id', 'revision', 'kind', 'description', 'status', 'approved'], inspectionSummarySchemas.operation, ['threadId']), resources = metadata<Pick<ResourceGrant,'id'|'label'|'kind'|'writable'>>('resource', ['id', 'label', 'kind', 'writable']), states = metadata<Pick<UserStateRecord,'id'|'revision'|'schemaVersion'>>('userState', ['id', 'revision', 'schemaVersion'], inspectionSummarySchemas.userState, ['threadId']), data = metadata<DataRecord>('data', ['id', 'revision', 'provenance']);
   // Explicit detail requests retain exact schemas/evidence needed for a valid revision.
   if (artifact || request || operation) return { thread, artifact, request, operation, userStates: artifact ? [own<UserStateRecord>('userState', artifact.stateId)].filter(Boolean) : [], resources };
   const summary = { thread: { ...thread, error: thread.error?.slice(0, 1024) }, plan, artifacts, requests, resources, data: data.map(({ id, revision, provenance }) => ({ id, revision, provenance: provenance?.slice(0, 200) })), operations: operations.map(({ id, revision, kind, description, status, approved }) => ({ id, revision, kind, description: description?.slice(0, 160), status, approved })), userStates: states, memory: taskMemories(store, thread.id).map(({ key, revision }) => ({ key, revision })), counts: { artifacts: artifacts.length, requests: requests.length, operations: operations.length, resources: resources.length, data: data.length, userStates: states.length }, truncated: false, detailQuery: 'Use artifactId for its spec/current state, requestId for the exact question, operationId for the exact receipt; task_memory list reads notes.' };
