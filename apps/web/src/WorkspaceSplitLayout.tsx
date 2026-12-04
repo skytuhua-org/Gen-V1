@@ -52,6 +52,10 @@ export function splitBounds(layout:SplitWorkspaceLayout,node:Extract<SplitWorksp
 
 const percent=(value:number)=>Math.round(value*10000)/100;
 
+function hasStackedPanes(node:SplitWorkspaceNode):boolean{
+ return node.kind==='split'&&(node.axis==='vertical'||hasStackedPanes(node.first)||hasStackedPanes(node.second));
+}
+
 function keepFloatVisible(rect:ChatRect,viewport:ChatViewport):ChatRect{
  if(viewport.width<=0||viewport.height<=0)return rect;const bounds=chatBounds(viewport);
  return rect.x>=bounds.left&&rect.y>=bounds.top&&rect.x+rect.width<=bounds.right&&rect.y+rect.height<=bounds.bottom?rect:clampChatRect(rect,viewport);
@@ -118,7 +122,10 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
   onMoveFloat?.(viewId,next);
  };
  useEffect(()=>{const escape=(event:globalThis.KeyboardEvent)=>{if(event.key==='Escape'){if(floatGesture.current){event.preventDefault();cancelFloat();}setFloatMenu(null);}};const blur=()=>{cancelFloat();setFloatMenu(null);};window.addEventListener('keydown',escape);window.addEventListener('blur',blur);return()=>{window.removeEventListener('keydown',escape);window.removeEventListener('blur',blur);cancelFloat();};},[cancelFloat]);
- const minimum=minimumSplitSize(layout),narrow=size.width>0&&(size.width<minimum.width||(toolDock?size.height<minimum.height:size.width<700)),topBar=0;
+ const minimum=minimumSplitSize(layout);
+ const narrow=size.width>0&&(size.width<minimum.width||(!toolDock&&size.width<700)
+  ||(size.height<minimum.height&&(toolDock||hasStackedPanes(layout.root))));
+ const topBar=0;
  useEffect(()=>{if(menuPane&&(!layout.panes[menuPane]||layout.panes[menuPane].collapsed||narrow&&layout.focusedPaneId!==menuPane))setMenuPane(null);},[menuPane,layout.panes,layout.focusedPaneId,narrow]);
  useEffect(()=>{if(emptyMenuPane&&(!layout.panes[emptyMenuPane]||layout.panes[emptyMenuPane].collapsed||narrow&&layout.focusedPaneId!==emptyMenuPane))setEmptyMenuPane(null);},[emptyMenuPane,layout.panes,layout.focusedPaneId,narrow]);
  const measure=useCallback(()=>{

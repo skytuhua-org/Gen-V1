@@ -224,9 +224,8 @@ it('announces measured divider bounds and keeps the current value inside them',a
   await tab.waitForFunction(()=>Math.abs((window as unknown as {currentLayout:{root:{ratio:number}}}).currentLayout.root.ratio-(1-220/444))<.001);
   expect(Number(await rows.getAttribute('aria-valuenow'))).toBeCloseTo(high,5);expect(Number(await rows.getAttribute('aria-valuenow'))).not.toBe(homeValue);
   await tab.setViewportSize({width:1440,height:430});
-  await expect.poll(async()=>rows.getAttribute('tabindex')).toBe('-1');
-  expect(await rows.getAttribute('aria-valuemin')).toBeNull();expect(await rows.getAttribute('aria-valuemax')).toBeNull();expect(await rows.getAttribute('aria-valuenow')).toBeNull();
-  await rows.evaluate(node=>node.blur());await rows.click({force:true});expect(await rows.evaluate(node=>node===document.activeElement)).toBe(false);
+  await browserExpect(tab.getByRole('combobox',{name:'Active workspace area',exact:true})).toBeVisible();
+  await browserExpect(rows).toHaveCount(0);
  }finally{await tab.close();}
 });
 it('cancels a pending keyboard resize preview on Escape without a command',async()=>{
