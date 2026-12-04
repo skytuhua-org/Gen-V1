@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { HarnessError, type ResourceGrant, type RunContext, type Thread } from '../contracts/index.ts';
+import { HarnessError, type RunContext, type Thread } from '../contracts/index.ts';
 import { Store, digest } from '../storage/store.ts';
 import { readBoundFile, withResourceGrant } from './file-access.ts';
 import { resolveGrant } from './security.ts';
 import { repositoryMapArgs } from './repository-map-tool.ts';
+import { storedAuthorityResource } from './authority-entity-state.ts';
 import type { RepoMappedFile } from '../workspace/repo-map.ts';
 
 const LIMITS = { fileBytes: 64 * 1024, readBytes: 256 * 1024, resultBytes: 15 * 1024, cacheEntries: 64, calls: 4 } as const;
@@ -27,7 +28,7 @@ export function createRepositoryMapReader() {
       active++;
       try {
         const { store, ctx, signal } = access, args = parsed.data;
-        const grant = store.get<ResourceGrant>('resource', args.resourceId);
+        const grant = storedAuthorityResource(store, args.resourceId);
         if (!grant || grant.threadId !== ctx.threadId || !['project', 'file', 'attachment'].includes(grant.kind)) throw new HarnessError('CAPABILITY_DENIED', 'A current project or exact file grant is required.');
         if (grant.kind === 'project' ? !args.paths?.length : args.paths !== undefined) throw new HarnessError('INVALID_TOOL_ARGUMENTS', 'Name project paths explicitly, or omit paths for an exact file grant.');
         const current = () => {
@@ -36,7 +37,7 @@ export function createRepositoryMapReader() {
           if (owner.id !== ctx.threadId || owner.runId !== ctx.runId || owner.epoch !== ctx.epoch || !['working', 'awaiting_input'].includes(owner.status) || owner.sideParentId || owner.kind === 'delegate' || store.get('archivedThread', ctx.threadId))
             throw new HarnessError('CANCELLED_RUN', 'Repository map owner changed.');
           return digest([store.dataDir, owner.id, owner.runId, owner.epoch, owner.modelId, owner.accountId ?? null, owner.thinkingLevel ?? null, owner.mode ?? null,
-            owner.sessionPath, owner.projectId ?? null, owner.workspaceId ?? null, store.get('resource', grant.id),
+            owner.sessionPath, owner.projectId ?? null, owner.workspaceId ?? null, storedAuthorityResource(store, grant.id),
             owner.projectId ? store.get('workspaceProjectRoot', owner.projectId) : null, owner.workspaceId ? store.get('workspaceBinding', owner.workspaceId) : null]);
         };
         const binding = current(), assertCurrent = () => { if (current() !== binding) throw new HarnessError('STALE_REQUEST_CONTEXT', 'Repository map source authority changed.'); };

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject, type ReactNode, type MouseEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject, type ReactNode, type MouseEvent } from 'react';
 import {
   Archive,
   ArrowDown,
@@ -138,6 +138,7 @@ export function ShellSidebar({
   close,
   toggleCollapsed,
   setFolded,
+  onRowOrder,
   select,
   create,
   settings,
@@ -182,6 +183,8 @@ export function ShellSidebar({
   close: () => void;
   toggleCollapsed: (event: MouseEvent<HTMLButtonElement>) => void;
   setFolded: (key: string, folded: boolean) => void;
+  /** Reports the visible thread rows in render order (pinned -> working -> flat -> settled, fold/cap aware) for the keyboard switcher. */
+  onRowOrder?: (ids: string[]) => void;
   select: (id: string) => void;
   create: () => void;
   settings: () => void;
@@ -275,6 +278,14 @@ export function ShellSidebar({
     setActiveThreadIndex(index);
     navRef.current?.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(item.id)}"] .thread-item`)?.focus();
   };
+  // The switcher's positional slots follow exactly the row order the sidebar renders.
+  const rowOrderKey = navigableThreads.map(item => item.id).join(',');
+  const onRowOrderRef = useRef(onRowOrder); onRowOrderRef.current = onRowOrder;
+  useLayoutEffect(() => {
+    onRowOrderRef.current?.(navigableThreads.map(item => item.id));
+    // rowOrderKey captures every input to the reported order; layout effects
+    // publish it before the next keyboard input can observe a stale filter/fold.
+  }, [rowOrderKey, settledFolded]);
   const locked = search.trim().length > 0 || filter !== 'all';
   const searchStatus = loaded && !visibleMatching.length
     ? (search ? (filter === 'all' ? 'No matching threads.' : `No matching ${filter} threads.`) : filter === 'working' ? 'No working threads right now.' : filter === 'waiting' ? 'No threads waiting for your input.' : 'Your threads will appear here.')

@@ -1,10 +1,11 @@
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SpawnOptions } from 'node:child_process';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DESKTOP_CHANNELS as channels } from '../packages/desktop-contract/index.ts';
+import { LOGIN_ITEM_ARG } from '../apps/desktop/login-item.ts';
 import { deferred } from './fixtures/deferred.ts';
 
 const desktop = vi.hoisted(() => ({
@@ -60,6 +61,7 @@ class FixtureWindow extends EventEmitter {
   }
   getContentSize() { return [900, 700]; }
   show() {}
+  hide() {}
   destroy() { this.destroyed = true; this.emit('closed'); }
 }
 
@@ -263,6 +265,35 @@ it('resumes host layout persistence after a transient save failure', async () =>
   vi.clearAllMocks();
   const reopened = await launch(reopenedLayout, reusedDirectory);
   expect(reopened.window.initialBounds.x).toBe(64);
+});
+
+it('preserves prior window visibility in the host layout after a hidden login launch', async () => {
+  const hiddenDirectory = await mkdtemp(join(tmpdir(), 'gen-hidden-login-'));
+  await writeFile(join(hiddenDirectory, 'desktop-windows.json'), JSON.stringify({
+    version: 1,
+    startHiddenAtLogin: true,
+    windows: [{ surface: { kind: 'main' }, bounds: { x: 32, y: 32, width: 800, height: 600 }, open: true, visible: true }],
+  }), 'utf8');
+  const argv = process.argv;
+  process.argv = [...argv, LOGIN_ITEM_ARG];
+  try {
+    const fixture = await launch(undefined, hiddenDirectory);
+    vi.useRealTimers();
+    const sidecar = fixture.sidecars[0]!;
+    await eventually(() => expect(sidecar.layoutSaves.length).toBeGreaterThan(0));
+    const layout = sidecar.layoutSaves.at(-1) as { windows: { visible?: boolean }[] };
+    expect(layout.windows[0]?.visible).toBe(true);
+
+    const list = await fixture.invoke(channels.list) as { id: string }[];
+    const savesBeforeHide = sidecar.layoutSaves.length;
+    await fixture.invoke(channels.control, { windowId: list[0]!.id, type: 'visibility', visible: true });
+    await fixture.invoke(channels.control, { windowId: list[0]!.id, type: 'visibility', visible: false });
+    await eventually(() => expect(sidecar.layoutSaves.length).toBeGreaterThan(savesBeforeHide));
+    const hiddenLayout = sidecar.layoutSaves.at(-1) as { windows: { visible?: boolean }[] };
+    expect(hiddenLayout.windows[0]?.visible).toBe(false);
+  } finally {
+    process.argv = argv;
+  }
 });
 
 it('stops auxiliary attention popups when the last workspace window closes', async () => {

@@ -157,3 +157,25 @@ describe('host verification artifact custody', () => {
     expect(() => f.log()).toThrow();
   });
 });
+
+
+it('fails closed on malformed, key-inconsistent, or custody-inconsistent artifact metadata', () => {
+  const f = fixture(), saved = f.log(), valid = f.store.get('verificationArtifact', saved.ref)!;
+  f.store.internal('fixture.corrupt.metadata', f.thread.id, () => f.store.put('verificationArtifact', saved.ref, f.thread.id, {...valid, sha256: 'corrupt'}));
+  expect(() => f.artifacts.describe(saved.ref, f.owner, f.executionId)).toThrow();
+  f.store.internal('fixture.restore.metadata', f.thread.id, () => f.store.put('verificationArtifact', saved.ref, f.thread.id, valid));
+  expect(f.artifacts.describe(saved.ref, f.owner, f.executionId)).toMatchObject({ref: saved.ref});
+  f.store.internal('fixture.corrupt.key', f.thread.id, () => f.store.put('verificationArtifact', saved.ref, f.thread.id, {...valid, ref: 'verification-artifact:' + crypto.randomUUID()}));
+  expect(() => f.artifacts.describe(saved.ref, f.owner, f.executionId)).toThrow(/reference|custody/i);
+  f.store.internal('fixture.corrupt.custody', 'foreign-thread', () => f.store.put('verificationArtifact', saved.ref, 'foreign-thread', valid));
+  expect(() => f.artifacts.describe(saved.ref, f.owner, f.executionId)).toThrow(/reference|custody/i);
+  expect(f.artifacts.attest(observation(f, saved.ref))).toEqual([]);
+});
+
+it('fails closed when artifact root custody moves into a thread row', () => {
+  const f = fixture();
+  f.log();
+  const root = f.store.get('verificationArtifactRoot', 'v1')!;
+  f.store.internal('fixture.corrupt.root', f.thread.id, () => f.store.put('verificationArtifactRoot', 'v1', f.thread.id, root));
+  expect(() => f.log()).toThrow(/custody/i);
+});

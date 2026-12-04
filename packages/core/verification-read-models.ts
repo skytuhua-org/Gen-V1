@@ -1,13 +1,16 @@
 import {assertVerificationReadBasis, type ManagedVerificationRecord, type VerificationReadBasis} from './verification-workflow.ts';
 import {attestVerificationArtifacts} from './verification-artifacts.ts';
 import type { Store } from '../storage/store.ts';
-import type { Thread } from '../contracts/index.ts';
-import type { ToolEffectRecord } from '../contracts/tool-effects.ts';
+import { z } from 'zod';
+import { HarnessError, type Thread } from '../contracts/index.ts';
+import { toolEffectSchema, type ToolEffectRecord } from '../contracts/tool-effects.ts';
 import type {VerificationWorkflowView} from '../contracts/verification-repair.ts';
-import type {
-  CheckObservationV1, CompletionLabel, DeliverableAssessmentV1,
-  VerificationDeclarationV1, VisualObservationV1,
+import {
+  checkObservationV1Schema, deliverableAssessmentV1Schema, verificationDeclarationV1Schema, visualObservationV1Schema,
+  type CheckObservationV1, type CompletionLabel, type DeliverableAssessmentV1,
+  type VerificationDeclarationV1, type VisualObservationV1,
 } from '../contracts/verification.ts';
+import { verificationIntentSchema } from '../contracts/verification-workflow.ts';
 import { computeAssessment, observationDigestFreshness, observationMatchesThreadOwner, SecurityFindingLedger } from './verification-gate.ts';
 import { assertVerificationSourceRoot, readVerificationSourceCut } from './project-verification.ts';
 import { createHash } from 'node:crypto';
@@ -90,6 +93,82 @@ export interface VerificationPanelModel {
 }
 
 const short = (value: string) => (value.length > 12 ? value.slice(0, 12) : value);
+
+/* Durable verification read-model rows decide freshness, evidence ownership,
+ * unresolved-effect risk and managed completion. Validate interpreted fields
+ * plus exact storage key/custody before projecting them. */
+function invalidVerificationReadState(): never {
+  throw new HarnessError('VERIFICATION_STORE_INVALID', 'Durable verification state is invalid.');
+}
+function checkedVerificationReadState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidVerificationReadState();
+  return parsed.data;
+}
+function verificationReadJson(body: string): unknown {
+  try { return JSON.parse(body); } catch { invalidVerificationReadState(); }
+}
+function verificationReadRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
+  return row === undefined ? null : {threadId: row.threadId, value: verificationReadJson(row.body)};
+}
+function verificationReadRows(store: Store, kind: string, threadId: string): {id: string; threadId: string | null; value: unknown}[] {
+  const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId) as {id: string; threadId: string | null; body: string}[];
+  return rows.map(row => ({id: row.id, threadId: row.threadId, value: verificationReadJson(row.body)}));
+}
+const verificationReadThreadSchema = z.looseObject({
+  id: z.string().min(1), epoch: z.number().int().nonnegative(), runId: z.string().nullable(), projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(),
+  accountId: z.string().nullable().optional(), kind: z.enum(['main', 'side', 'delegate']).optional(), sideParentId: z.string().nullable().optional(),
+});
+const managedVerificationReadSchema = z.strictObject({
+  operationId: z.string().min(1), intent: verificationIntentSchema,
+  status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']), outcome: z.unknown().optional(), cleanupFailures: z.array(z.string()).optional(),
+});
+function storedVerificationReadThread(store: Store, threadId: string): Thread | null {
+  const row = verificationReadRow(store, 'thread', threadId);
+  if (!row) return null;
+  const thread = checkedVerificationReadState(verificationReadThreadSchema, row.value) as unknown as Thread;
+  if (thread.id !== threadId || row.threadId !== threadId) invalidVerificationReadState();
+  return thread;
+}
+function storedVerificationDeclaration(store: Store, threadId: string): VerificationDeclarationV1 | null {
+  const row = verificationReadRow(store, 'verificationDeclaration', threadId);
+  if (!row) return null;
+  if (row.threadId !== threadId) invalidVerificationReadState();
+  return checkedVerificationReadState(verificationDeclarationV1Schema.extend({declaredAt: z.string().optional()}), row.value);
+}
+function storedDeliverableAssessments(store: Store, threadId: string): DeliverableAssessmentV1[] {
+  return verificationReadRows(store, 'assessment', threadId).map(row => {
+    const assessment = checkedVerificationReadState(deliverableAssessmentV1Schema, row.value);
+    if (assessment.assessmentId !== row.id || assessment.threadId !== threadId || row.threadId !== threadId) invalidVerificationReadState();
+    return assessment;
+  });
+}
+function storedVerificationObservations<T extends CheckObservationV1 | VisualObservationV1>(store: Store, kind: 'checkObservation' | 'visualObservation', threadId: string): T[] {
+  const schema = kind === 'checkObservation' ? checkObservationV1Schema : visualObservationV1Schema;
+  return verificationReadRows(store, kind, threadId).map(row => {
+    const observation = checkedVerificationReadState(schema, row.value) as T;
+    if (observation.checkId !== row.id || observation.owner.threadId !== threadId || row.threadId !== threadId) invalidVerificationReadState();
+    return observation;
+  });
+}
+function storedVerificationEffects(store: Store, threadId: string): ToolEffectRecord[] {
+  const schema = toolEffectSchema.extend({threadId: z.string(), transitions: z.array(z.unknown()), outcome: z.strictObject({value: z.unknown().optional(), error: z.string().optional()}).optional()});
+  return verificationReadRows(store, 'toolEffect', threadId).map(row => {
+    const effect = checkedVerificationReadState(schema, row.value) as ToolEffectRecord;
+    if (effect.invocationId !== row.id || effect.owner.threadId !== threadId || row.threadId !== threadId) invalidVerificationReadState();
+    return effect;
+  });
+}
+function storedManagedVerificationRead(store: Store, threadId: string): ManagedVerificationRecord | null {
+  const row = verificationReadRow(store, 'verificationManaged', threadId);
+  if (!row) return null;
+  if (row.threadId !== threadId) invalidVerificationReadState();
+  return checkedVerificationReadState(managedVerificationReadSchema, row.value) as ManagedVerificationRecord;
+}
+function rethrowInvalidVerificationReadState(error: unknown): void {
+  if (error instanceof HarnessError && error.code === 'VERIFICATION_STORE_INVALID') throw error;
+}
 const sourceBasis = ({rootPath, sourceFiles, dependencyFiles, environmentId}: VerificationDeclarationV1) =>
   JSON.stringify([rootPath, sourceFiles, dependencyFiles, environmentId]);
 
@@ -174,7 +253,7 @@ export async function verificationPanelModel(store: Store, threadId: string, bas
   const signal = requestSignal ?? legacySignal;
   const basis = legacySignal ? null : basisOrSignal as VerificationReadBasis | null | undefined;
   signal?.throwIfAborted();
-  let declaration = store.get<VerificationDeclarationV1>('verificationDeclaration', threadId);
+  let declaration = storedVerificationDeclaration(store, threadId);
   // Re-digest the declared inputs on each read. A lost root, changed input
   // or changed declaration makes that cut indeterminate.
   let current: { codeDigest: string; dependencyDigest: string; environmentId: string } | null = null;
@@ -184,25 +263,26 @@ export async function verificationPanelModel(store: Store, threadId: string, bas
       const cut = await readVerificationSourceCut(store, threadId, declaration, signal);
       cut.assertCurrent();
       current = cut;
-    } catch {
+    } catch (error) {
+      rethrowInvalidVerificationReadState(error);
       signal?.throwIfAborted();
     }
-    declaration = store.get<VerificationDeclarationV1>('verificationDeclaration', threadId);
+    declaration = storedVerificationDeclaration(store, threadId);
     if (current && (!declaration || sourceBasis(declaration) !== basis)) current = null;
   }
   // Read the owner and evidence after the source I/O so in-flight state changes
   // are reflected in the returned projection.
-  const thread = store.get<Thread>('thread', threadId);
-  const assessments = store.all<DeliverableAssessmentV1>('assessment', threadId);
+  const thread = storedVerificationReadThread(store, threadId);
+  const assessments = storedDeliverableAssessments(store, threadId);
   const latest = assessments.at(-1) ?? null;
   const observations: (CheckObservationV1 | VisualObservationV1)[] = [
-    ...store.all<CheckObservationV1>('checkObservation', threadId),
-    ...store.all<VisualObservationV1>('visualObservation', threadId),
+    ...storedVerificationObservations<CheckObservationV1>(store, 'checkObservation', threadId),
+    ...storedVerificationObservations<VisualObservationV1>(store, 'visualObservation', threadId),
   ];
   const ownedObservations = observations.filter(observation => observationMatchesThreadOwner(observation, thread));
   // Completion snapshots cannot attest today's source or external effects.
   // Recompute the projection without rewriting any saved observation/assessment.
-  const unresolvedEffects = store.all<ToolEffectRecord>('toolEffect', threadId)
+  const unresolvedEffects = storedVerificationEffects(store, threadId)
     .filter(effect => !['SUCCEEDED', 'FAILED', 'CANCELLED', 'DENIED'].includes(effect.state))
     .map(effect => effect.invocationId);
   const recomputed = declaration || latest ? computeAssessment({
@@ -280,13 +360,14 @@ export async function verificationPanelModel(store: Store, threadId: string, bas
     try {
       assertVerificationSourceRoot(store, threadId, declaration.rootPath);
       findingRoot = declaration.rootPath;
-    } catch {
+    } catch (error) {
+      rethrowInvalidVerificationReadState(error);
       findingRoot = null;
     }
   }
   // Managed verification evidence requires a host-created read basis. A
   // caller-fabricated or absent descriptor never attests managed completion.
-  const managedVerification = store.get<ManagedVerificationRecord>('verificationManaged', threadId);
+  const managedVerification = storedManagedVerificationRead(store, threadId);
   if (managedVerification && recomputed) {
     let attested = false;
     try { assertVerificationReadBasis(store, threadId, basis); attested = true; } catch { attested = false; }
