@@ -2,7 +2,7 @@ import Fastify, {type FastifyReply} from "fastify";
 import fastifyRateLimit from "@fastify/rate-limit";
 import type { Socket } from "node:net";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { readFile, stat, readdir, lstat } from "node:fs/promises";
+import { stat, readdir, lstat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { readBoundFile, withResourceGrant } from "../../packages/core/file-access.ts";
 import { resolve, extname, basename, join } from "node:path";
@@ -75,6 +75,9 @@ function tooManyRequests(reply: FastifyReply, retryAfter: number) {
 
 // Build output resolves beside this module; the launch directory is not trusted input.
 const assets = fileURLToPath(new URL("../..", import.meta.url));
+const PACKAGE_METADATA_MAX_BYTES = 64 * 1024;
+const TRUSTED_RUNTIME_ASSET_MAX_BYTES = 8 * 1024 * 1024;
+const STATIC_WEB_ASSET_MAX_BYTES = 32 * 1024 * 1024;
 
 export async function buildServer(service: Service, options: ServerOptions) {
   const app = Fastify({ logger: false, bodyLimit: 29 * 1024 * 1024 });
@@ -247,7 +250,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
   app.get<{ Params: { id: string } }>('/api/threads/:id/export.md', async (request, reply) => {
     const { id } = request.params;
     if (!service.store.get('thread', id) || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
-    const version = JSON.parse(await readFile(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8')).version as string;
+    const version = JSON.parse((await readBoundFile(fileURLToPath(new URL('../../package.json', import.meta.url)), PACKAGE_METADATA_MAX_BYTES)).toString('utf8')).version as string;
     const model = buildThreadExport(service.store, id, { version, now: new Date().toISOString() });
     const document = renderThreadMarkdown(model, { home: homedir() });
     if (new TextEncoder().encode(document).length > THREAD_EXPORT_MAX_BYTES) throw new HarnessError('EXPORT_TOO_LARGE', 'The thread export exceeds its byte limit.');
@@ -487,7 +490,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
   app.get("/health", async () => ({ ok: true }));
   app.get(WIDGET_WORKER_PATH, { config: { desktopRequestBudget: "widget-worker" } }, async (_request, reply) => {
     reply.header("Content-Security-Policy", WIDGET_WORKER_CSP).header("Cache-Control", "no-cache");
-    try { return reply.type("text/javascript; charset=utf-8").send(await readFile(resolve(assets, "dist/widget-runtime/worker.js"))); }
+    try { return reply.type("text/javascript; charset=utf-8").send(await readBoundFile(resolve(assets, "dist/widget-runtime/worker.js"), TRUSTED_RUNTIME_ASSET_MAX_BYTES)); }
     catch { return reply.code(503).type("text/plain").send("Build the trusted widget runtime with pnpm build:widgets."); }
   });
   if (!options.dev) app.get("/*", { config: { desktopRequestBudget: "static" } }, async (request, reply) => {
@@ -503,7 +506,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
         const origin='http://'+String(request.headers.host),frames=(options.plugins?.list()??[]).map(plugin=>`${origin}/plugins/${plugin.id}/frame`);
         reply.header('Content-Security-Policy',`frame-src ${[...frames,`http://localhost:${widgetPort}/widget/`].join(' ')}; object-src 'none'; base-uri 'self'`);
       }
-      return reply.type(type).send(await readFile(path));
+      return reply.type(type).send(await readBoundFile(path, STATIC_WEB_ASSET_MAX_BYTES));
     } catch { return reply.code(503).type("text/plain").send("Build the application with pnpm build, or use pnpm dev."); }
   });
   app.addHook("preClose", async () => {
