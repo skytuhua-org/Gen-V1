@@ -1,7 +1,7 @@
 import { lstat } from 'node:fs/promises';
+import { z } from 'zod';
 import { join } from 'node:path';
-import { HarnessError, type HostCommand, type Thread } from '../contracts/index.ts';
-import type { ProjectSummary } from '../contracts/workspace.ts';
+import { HarnessError, type HostCommand } from '../contracts/index.ts';
 import {
   workspaceActionEnvelopeSchema,
   workspaceActionOperationSchema,
@@ -16,8 +16,17 @@ import {
 import { digest } from '../storage/store.ts';
 import { withPathGuard } from '../core/file-access.ts';
 import { privateFamilyForBinding, withPrivateGitFamily } from './git-storage.ts';
-import type { ProjectTools, WorkspaceBinding } from './tools.ts';
+import type { ProjectTools } from './tools.ts';
 import type { GitHubTools } from './github.ts';
+import {
+  checkedWorkspaceCustodyState,
+  invalidWorkspaceCustody,
+  storedWorkspaceBinding,
+  storedWorkspaceCustodyThread,
+  storedWorkspaceCustodyValue,
+  storedWorkspaceProject,
+  storedWorkspaceProjectRoot,
+} from './workspace-custody-state.ts';
 
 interface Intent {
   version: 1;
@@ -34,6 +43,20 @@ interface Fence {
   repo?: string;
   credential?: { path: string; dev: string; ino: string };
 }
+const hostCommandStateSchema = z.looseObject({
+  id: z.string().min(1),
+  type: z.string().min(1),
+  threadId: z.string().optional(),
+  payload: z.record(z.string(), z.unknown()),
+});
+const workspaceActionIntentSchema = z.looseObject({
+  version: z.literal(1),
+  command: hostCommandStateSchema,
+  ownerFence: z.string().min(1),
+  status: z.enum(['prepared', 'started', 'confirmed', 'not-applied']),
+  result: z.unknown().optional(),
+});
+const legacyWorkspaceActionSchema = z.looseObject({ command: hostCommandStateSchema.optional() });
 const kind = 'workspaceActionOutcome';
 const duplicate = () => new HarnessError('DUPLICATE_COMMAND', 'Command ID reused with different content');
 const denied = () => new HarnessError('CAPABILITY_DENIED', 'The original action owner or access changed.');
@@ -51,9 +74,14 @@ export class WorkspaceActionOutcomes {
     return { ...input, type: 'project.' + input.type, payload: { ...input.payload, projectId } };
   }
   private read(command: HostCommand): Intent | null {
-    const intent = this.store.get<Intent>(kind, command.id);
+    const expectedCustody = command.threadId ?? null;
+    const row = storedWorkspaceCustodyValue(this.store, kind, command.id);
+    if (row && row.threadId !== expectedCustody) invalidWorkspaceCustody();
+    const intent = row ? checkedWorkspaceCustodyState(workspaceActionIntentSchema, row.value) as Intent : null;
     if (intent && digest(intent.command) !== digest(command)) throw duplicate();
-    const legacy = this.store.get<{ command?: HostCommand }>('workspaceAction', command.id);
+    const legacyRow = storedWorkspaceCustodyValue(this.store, 'workspaceAction', command.id);
+    if (legacyRow && legacyRow.threadId !== expectedCustody) invalidWorkspaceCustody();
+    const legacy = legacyRow ? checkedWorkspaceCustodyState(legacyWorkspaceActionSchema, legacyRow.value) : null;
     if (legacy?.command && digest(legacy.command) !== digest(command)) throw duplicate();
     this.store.receipt(command); // Also reject collisions with commands outside this helper.
     return intent;
@@ -61,10 +89,10 @@ export class WorkspaceActionOutcomes {
   /** Synchronous canonical identity, including the thread's selection and existing ABA epoch.
    * Do not use global Store sequence: unrelated owners may change during an action. */
   private authority(projectId: string, threadId?: string): string {
-    const project = this.store.get<ProjectSummary>('workspaceProject', projectId),
-      thread = threadId ? this.store.get<Thread>('thread', threadId) : null,
-      workspace = thread?.workspaceId ? this.store.get<WorkspaceBinding>('workspaceBinding', thread.workspaceId) : null,
-      root = this.store.get('workspaceProjectRoot', projectId);
+    const project = storedWorkspaceProject(this.store, projectId),
+      thread = threadId ? storedWorkspaceCustodyThread(this.store, threadId) : null,
+      workspace = thread?.workspaceId ? storedWorkspaceBinding(this.store, thread.workspaceId) : null,
+      root = storedWorkspaceProjectRoot(this.store, projectId);
     if (
       !project ||
       project.id !== projectId ||
@@ -123,7 +151,7 @@ export class WorkspaceActionOutcomes {
           owner: authority,
           path: binding.path,
           workspace,
-          root: this.store.get('workspaceProjectRoot', projectId),
+          root: storedWorkspaceProjectRoot(this.store, projectId),
           family: family.privateFamily,
           repo: repo ?? null,
           account: account ?? null,
@@ -209,10 +237,10 @@ export class WorkspaceActionOutcomes {
         return { state: 'revoked' };
       }
     }
-    if (this.store.get('workspaceAction', input.id) || this.store.receipt(command)) return { state: 'uncertain' };
+    if (storedWorkspaceCustodyValue(this.store, 'workspaceAction', input.id) || this.store.receipt(command)) return { state: 'uncertain' };
     let reserved = false;
     this.store.internal('project.action.prepared', input.threadId ?? null, () => {
-      if (!this.read(command) && !this.store.get('workspaceAction', input.id) && !this.store.receipt(command)) {
+      if (!this.read(command) && !storedWorkspaceCustodyValue(this.store, 'workspaceAction', input.id) && !this.store.receipt(command)) {
         this.store.put(kind, input.id, input.threadId ?? null, {
           version: 1,
           command,
