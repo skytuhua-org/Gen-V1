@@ -166,9 +166,9 @@ it('fails closed on malformed, key-inconsistent, or custody-inconsistent artifac
   f.store.internal('fixture.restore.metadata', f.thread.id, () => f.store.put('verificationArtifact', saved.ref, f.thread.id, valid));
   expect(f.artifacts.describe(saved.ref, f.owner, f.executionId)).toMatchObject({ref: saved.ref});
   f.store.internal('fixture.corrupt.key', f.thread.id, () => f.store.put('verificationArtifact', saved.ref, f.thread.id, {...valid, ref: 'verification-artifact:' + crypto.randomUUID()}));
-  expect(() => f.artifacts.describe(saved.ref, f.owner, f.executionId)).toThrow(/reference|custody/i);
+  expect(() => f.artifacts.describe(saved.ref, f.owner, f.executionId)).toThrowError(expect.objectContaining({code: 'VERIFICATION_ARTIFACT_STORE_INVALID'}));
   f.store.internal('fixture.corrupt.custody', 'foreign-thread', () => f.store.put('verificationArtifact', saved.ref, 'foreign-thread', valid));
-  expect(() => f.artifacts.describe(saved.ref, f.owner, f.executionId)).toThrow(/reference|custody/i);
+  expect(() => f.artifacts.describe(saved.ref, f.owner, f.executionId)).toThrowError(expect.objectContaining({code: 'VERIFICATION_ARTIFACT_STORE_INVALID'}));
   expect(f.artifacts.attest(observation(f, saved.ref))).toEqual([]);
 });
 
@@ -177,5 +177,26 @@ it('fails closed when artifact root custody moves into a thread row', () => {
   f.log();
   const root = f.store.get('verificationArtifactRoot', 'v1')!;
   f.store.internal('fixture.corrupt.root', f.thread.id, () => f.store.put('verificationArtifactRoot', 'v1', f.thread.id, root));
-  expect(() => f.log()).toThrow(/custody/i);
+  expect(() => f.log()).toThrowError(expect.objectContaining({code: 'VERIFICATION_ARTIFACT_STORE_INVALID'}));
+});
+
+it('fails closed on malformed artifact root or metadata JSON', () => {
+  const f = fixture(), saved = f.log();
+  f.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run('{invalid', 'verificationArtifact', saved.ref);
+  expect(() => f.artifacts.describe(saved.ref, f.owner, f.executionId)).toThrowError(expect.objectContaining({code: 'VERIFICATION_ARTIFACT_STORE_INVALID'}));
+  f.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run('{invalid', 'verificationArtifactRoot', 'v1');
+  expect(() => f.log()).toThrowError(expect.objectContaining({code: 'VERIFICATION_ARTIFACT_STORE_INVALID'}));
+});
+
+it('does not let corrupt execution metadata escape the artifact byte budget', () => {
+  const f = fixture(), saved = f.log(), valid = f.store.get('verificationArtifact', saved.ref)!;
+  f.store.internal('fixture.corrupt.budget', f.thread.id, () => f.store.put('verificationArtifact', saved.ref, f.thread.id,
+    {...valid, byteLength: 'not-a-number'}));
+  expect(() => f.log()).toThrowError(expect.objectContaining({code: 'VERIFICATION_ARTIFACT_STORE_INVALID'}));
+});
+
+it('fails closed on malformed same-thread artifact JSON before budget admission', () => {
+  const f = fixture(), saved = f.log();
+  f.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run('{invalid', 'verificationArtifact', saved.ref);
+  expect(() => f.log()).toThrowError(expect.objectContaining({code: 'VERIFICATION_ARTIFACT_STORE_INVALID'}));
 });
