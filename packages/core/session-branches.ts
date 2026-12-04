@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
 import { HarnessError, normalizeThreadTitle, type Message, type Thread } from '../contracts/index.ts';
 import {
   SESSION_CAPTURE_LIMITS,
@@ -8,6 +9,7 @@ import {
   historicalCursorV1Schema,
   sessionBranchV1Schema,
   sessionCaptureV1Schema,
+  importedConversationV1Schema,
   type AdapterCapabilityV1,
   type BranchIntent,
   type BranchModelBindingV1,
@@ -19,7 +21,6 @@ import {
   type SourceCutV1,
 } from '../contracts/session-branch.ts';
 import { digest, type Store } from '../storage/store.ts';
-import { listImportedConversations } from './history-import.ts';
 import type { ImportedConversationV1 } from '../contracts/session-branch.ts';
 
 /** M14 session branching. Source history stays immutable: Inspect copies a
@@ -67,10 +68,98 @@ function sourceCut(store: Store, selected: readonly Message[]): SourceCutV1 {
   };
 }
 
+/* Durable rows are authority for immutable history and owner fencing. Validate
+ * the fields these reads interpret plus exact row key/custody before use. */
+const invalidState = (): never => { throw error('SESSION_BRANCH_STORE_INVALID', 'Durable session branch state is invalid.'); };
+function checkedState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidState();
+  return parsed.data as T;
+}
+function parseState(body: string): unknown {
+  try { return JSON.parse(body); } catch { invalidState(); }
+}
+function stateRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
+  return row === undefined ? null : { threadId: row.threadId, value: parseState(row.body) };
+}
+function stateRows(store: Store, kind: string, threadId?: string): { id: string; threadId: string | null; value: unknown }[] {
+  const rows = threadId === undefined
+    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
+    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId);
+  return (rows as { id: string; threadId: string | null; body: string }[]).map(row => ({ id: row.id, threadId: row.threadId, value: parseState(row.body) }));
+}
+const durableThreadSchema = z.looseObject({
+  id: z.string().min(1), kind: z.enum(['main', 'side', 'delegate']).optional(),
+  projectId: z.string().nullable().optional(), accountId: z.string().nullable().optional(), sideParentId: z.string().nullable().optional(),
+});
+const durableMessageSchema = z.looseObject({
+  id: z.string().min(1), threadId: z.string().min(1), role: z.enum(['user', 'assistant', 'activity']),
+  content: z.string(), createdAt: z.string(), runId: z.string().nullable(),
+});
+function storedThread(store: Store, threadId: string): Thread | null {
+  const row = stateRow(store, 'thread', threadId);
+  if (!row) return null;
+  const thread = checkedState(durableThreadSchema, row.value) as unknown as Thread;
+  if (thread.id !== threadId || row.threadId !== threadId) invalidState();
+  return thread;
+}
+function checkedMessage(value: unknown, rowId: string, rowThreadId: string | null): Message {
+  const message = checkedState(durableMessageSchema, value) as Message;
+  if (message.id !== rowId || message.threadId !== rowThreadId) invalidState();
+  return message;
+}
+function storedMessage(store: Store, id: string): Message | null {
+  const row = stateRow(store, 'message', id);
+  return row ? checkedMessage(row.value, id, row.threadId) : null;
+}
+function storedMessages(store: Store, threadId: string): Message[] {
+  return stateRows(store, 'message', threadId).map(row => checkedMessage(row.value, row.id, row.threadId));
+}
+function checkedCapture(value: unknown, rowId: string, rowThreadId: string | null): SessionCaptureV1 {
+  const capture = checkedState(sessionCaptureV1Schema, value);
+  const revision = digest(capture.messages.map(message => `${message.id}:${message.revision}`));
+  if (capture.captureId !== rowId || capture.sourceThreadId !== capture.owner.threadId || rowThreadId !== capture.owner.threadId
+    || capture.sourceCut.messageCount !== capture.messages.length || capture.sourceCut.revisionDigest !== revision
+    || capture.messages.length > SESSION_CAPTURE_LIMITS.maxMessages
+    || capture.messages.reduce((bytes, message) => bytes + Buffer.byteLength(message.content, 'utf8'), 0) > SESSION_CAPTURE_LIMITS.maxContentBytes
+    || (capture.truncated > 0) !== (capture.coverage === 'TRUNCATED')) invalidState();
+  return capture;
+}
+function storedCapture(store: Store, captureId: string): SessionCaptureV1 | null {
+  const row = stateRow(store, 'sessionCapture', captureId);
+  return row ? checkedCapture(row.value, captureId, row.threadId) : null;
+}
+function storedCaptures(store: Store, threadId: string): SessionCaptureV1[] {
+  return stateRows(store, 'sessionCapture', threadId).map(row => checkedCapture(row.value, row.id, row.threadId));
+}
+function checkedBranch(value: unknown, rowId: string, rowThreadId: string | null): SessionBranchV1 {
+  const branch = checkedState(sessionBranchV1Schema, value);
+  if (branch.branchId !== rowId || !branch.childThreadId || rowThreadId !== branch.childThreadId || branch.parentThreadId === branch.childThreadId
+    || branch.quote.messageIds.length !== branch.quote.excerpts.length
+    || !branch.quote.excerpts.every((excerpt, index) => excerpt.id === branch.quote.messageIds[index])) invalidState();
+  return branch;
+}
+function storedBranches(store: Store, threadId?: string): SessionBranchV1[] {
+  return stateRows(store, 'sessionBranch', threadId).map(row => checkedBranch(row.value, row.id, row.threadId));
+}
+function checkedImportedConversation(value: unknown, rowId: string, rowThreadId: string | null): ImportedConversationV1 {
+  const record = checkedState(importedConversationV1Schema, value);
+  if (record.conversationId !== rowId || record.owner.threadId !== rowThreadId) invalidState();
+  return record;
+}
+function storedImportedConversation(store: Store, conversationId: string): ImportedConversationV1 | null {
+  const row = stateRow(store, 'importedConversation', conversationId);
+  return row ? checkedImportedConversation(row.value, conversationId, row.threadId) : null;
+}
+function storedImportedConversations(store: Store, threadId: string): ImportedConversationV1[] {
+  return stateRows(store, 'importedConversation', threadId).map(row => checkedImportedConversation(row.value, row.id, row.threadId));
+}
+
 /** Inside a host transaction: copies a bounded frozen view of the source
  * thread's projected messages. New events can never move this cut. */
 function captureThreadHistory(store: Store, thread: Thread): SessionCaptureV1 {
-  const all = store.all<Message>('message', thread.id).filter(message => message.threadId === thread.id);
+  const all = storedMessages(store, thread.id);
   const selected: Message[] = [];
   let bytes = 0;
   for (let index = all.length - 1; index >= 0 && selected.length < SESSION_CAPTURE_LIMITS.maxMessages; index--) {
@@ -171,7 +260,7 @@ export function applySessionBranch(store: Store, source: Thread, payload: Record
     branchRequestV1Schema.parse({
       version: 1,
       sourceThreadId: source.id,
-      sourceCut: sourceCut(store, store.all<Message>('message', source.id).filter(message => message.threadId === source.id)),
+      sourceCut: sourceCut(store, storedMessages(store, source.id)),
       nativeCheckpointRef,
       requestedModelBinding: requested,
       intent,
@@ -192,12 +281,12 @@ export function applySessionBranch(store: Store, source: Thread, payload: Record
   const nativeCheckpointRef = payload.nativeCheckpointRef === undefined ? null
     : payload.nativeCheckpointRef === null ? null : bounded(payload.nativeCheckpointRef, 512);
   const excerpts = messageIds.map(id => {
-    const message = store.get<Message>('message', String(id));
+    const message = storedMessage(store, String(id));
     if (!message || message.threadId !== source.id)
       throw error('INVALID_INPUT', `Message "${String(id).slice(0, 80)}" is not part of the source conversation.`);
     return { id: message.id, role: message.role, excerpt: (message.content ?? '').slice(0, 2000) };
   });
-  const sourceMessages = store.all<Message>('message', source.id).filter(message => message.threadId === source.id);
+  const sourceMessages = storedMessages(store, source.id);
   const title = payload.title === undefined ? 'New task (quoted context)' : normalizeThreadTitle(bounded(payload.title, 140));
   const now = new Date().toISOString();
   const child: Thread = {
@@ -281,7 +370,7 @@ export class SessionBranchReadModels {
   }
 
   private sourceThread(capture: SessionCaptureV1): Thread {
-    const thread = this.store.get<Thread>('thread', capture.sourceThreadId);
+    const thread = storedThread(this.store, capture.sourceThreadId);
     // Re-fence the captured owner: deletion, account revocation or a project
     // reassignment leaves the pointer unresolved — never substitute evidence.
     if (!thread || thread.kind === 'delegate') throw denied();
@@ -292,23 +381,23 @@ export class SessionBranchReadModels {
   }
 
   private capture(captureId: string): SessionCaptureV1 {
-    const capture = this.store.get<SessionCaptureV1>('sessionCapture', captureId);
-    if (!capture || capture.version !== 1) throw denied();
+    const capture = storedCapture(this.store, captureId);
+    if (!capture) throw denied();
     this.sourceThread(capture);
     return capture;
   }
 
   overview(threadId: string) {
-    const thread = this.store.get<Thread>('thread', threadId);
+    const thread = storedThread(this.store, threadId);
     if (!thread || thread.kind === 'delegate') throw denied();
-    const captures = this.store.all<SessionCaptureV1>('sessionCapture', threadId)
+    const captures = storedCaptures(this.store, threadId)
       .filter(capture => capture.sourceThreadId === threadId)
       .map(({ messages: _messages, ...summary }) => summary);
-    const branch = this.store.all<SessionBranchV1>('sessionBranch', threadId).find(item => item.childThreadId === threadId) ?? null;
-    const children = this.store.all<SessionBranchV1>('sessionBranch')
+    const branch = storedBranches(this.store, threadId).find(item => item.childThreadId === threadId) ?? null;
+    const children = storedBranches(this.store)
       .filter(item => item.parentThreadId === threadId)
       .map(({ quote: _quote, ...summary }) => summary);
-    const imports = listImportedConversations(this.store, { threadId, projectId: thread.projectId ?? null })
+    const imports = storedImportedConversations(this.store, threadId).filter(record => record.owner.projectId === (thread.projectId ?? null))
       .map(({ messages: _messages, ...summary }) => summary);
     return {
       capabilities: { inspect: 'SUPPORTED', quote: 'SUPPORTED', nativeFork: adapterForkCapability(), adapters: M14_ADAPTER_CAPABILITIES },
@@ -338,13 +427,13 @@ export class SessionBranchReadModels {
   }
 
   private importOwner(record: ImportedConversationV1): void {
-    const thread = this.store.get<Thread>('thread', record.owner.threadId);
+    const thread = storedThread(this.store, record.owner.threadId);
     if (!thread || (thread.projectId ?? null) !== record.owner.projectId) throw denied();
   }
 
   importedMessages(conversationId: string, input: PageInput = {}) {
-    const record = this.store.get<ImportedConversationV1>('importedConversation', conversationId);
-    if (!record || record.version !== 1) throw denied();
+    const record = storedImportedConversation(this.store, conversationId);
+    if (!record) throw denied();
     this.importOwner(record);
     const limit = Math.min(Math.max(input.limit ?? 50, 1), 100);
     const identity = this.importCursorIdentity(record);
