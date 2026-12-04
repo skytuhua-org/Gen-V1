@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
 import { HarnessError, normalizeThreadTitle, type Message, type Thread } from '../contracts/index.ts';
 import {
   SESSION_CAPTURE_LIMITS,
@@ -8,6 +9,7 @@ import {
   historicalCursorV1Schema,
   sessionBranchV1Schema,
   sessionCaptureV1Schema,
+  importedConversationV1Schema,
   type AdapterCapabilityV1,
   type BranchIntent,
   type BranchModelBindingV1,
@@ -29,6 +31,54 @@ import type { ImportedConversationV1 } from '../contracts/session-branch.ts';
  * restores approvals or changes files. */
 
 const error = (code: string, message: string, details?: unknown) => new HarnessError(code, message, details);
+
+function invalidHistoryState(): never { throw error('HISTORY_STORE_INVALID', 'Durable session history state is invalid.'); }
+function checkedHistoryState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidHistoryState();
+  return parsed.data;
+}
+function parseHistoryJson(body: string): unknown {
+  try { return JSON.parse(body); }
+  catch { invalidHistoryState(); }
+}
+function historyValue(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
+  return row === undefined ? null : {threadId: row.threadId, value: parseHistoryJson(row.body)};
+}
+function historyRows(store: Store, kind: string, threadId?: string): {id: string; threadId: string | null; value: unknown}[] {
+  const rows = threadId === undefined
+    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
+    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId);
+  return (rows as {id: string; threadId: string | null; body: string}[]).map(row => ({id: row.id, threadId: row.threadId, value: parseHistoryJson(row.body)}));
+}
+function checkedSessionCapture(value: unknown, captureId: string, threadId: string | null): SessionCaptureV1 {
+  const capture = checkedHistoryState(sessionCaptureV1Schema, value);
+  if (capture.captureId !== captureId || capture.owner.threadId !== threadId || capture.sourceThreadId !== capture.owner.threadId) invalidHistoryState();
+  return capture;
+}
+function storedSessionCapture(store: Store, captureId: string): SessionCaptureV1 | null {
+  const row = historyValue(store, 'sessionCapture', captureId);
+  return row === null ? null : checkedSessionCapture(row.value, captureId, row.threadId);
+}
+function storedSessionCaptures(store: Store, threadId: string): SessionCaptureV1[] {
+  return historyRows(store, 'sessionCapture', threadId).map(({id, threadId: storedThreadId, value}) => checkedSessionCapture(value, id, storedThreadId));
+}
+function checkedSessionBranch(value: unknown, branchId: string, threadId: string | null): SessionBranchV1 {
+  const branch = checkedHistoryState(sessionBranchV1Schema, value);
+  if (branch.branchId !== branchId || branch.childThreadId !== threadId) invalidHistoryState();
+  return branch;
+}
+function storedSessionBranches(store: Store, threadId?: string): SessionBranchV1[] {
+  return historyRows(store, 'sessionBranch', threadId).map(({id, threadId: storedThreadId, value}) => checkedSessionBranch(value, id, storedThreadId));
+}
+function storedImportedConversation(store: Store, conversationId: string): ImportedConversationV1 | null {
+  const row = historyValue(store, 'importedConversation', conversationId);
+  if (row === null) return null;
+  const record = checkedHistoryState(importedConversationV1Schema, row.value);
+  if (record.conversationId !== conversationId || record.owner.threadId !== row.threadId) invalidHistoryState();
+  return record;
+}
 
 /* ------------------------------------------------------------------ */
 /* Adapter capability matrix (M14-S01), tested against the actual       */
@@ -292,7 +342,7 @@ export class SessionBranchReadModels {
   }
 
   private capture(captureId: string): SessionCaptureV1 {
-    const capture = this.store.get<SessionCaptureV1>('sessionCapture', captureId);
+    const capture = storedSessionCapture(this.store, captureId);
     if (!capture || capture.version !== 1) throw denied();
     this.sourceThread(capture);
     return capture;
@@ -301,11 +351,11 @@ export class SessionBranchReadModels {
   overview(threadId: string) {
     const thread = this.store.get<Thread>('thread', threadId);
     if (!thread || thread.kind === 'delegate') throw denied();
-    const captures = this.store.all<SessionCaptureV1>('sessionCapture', threadId)
+    const captures = storedSessionCaptures(this.store, threadId)
       .filter(capture => capture.sourceThreadId === threadId)
       .map(({ messages: _messages, ...summary }) => summary);
-    const branch = this.store.all<SessionBranchV1>('sessionBranch', threadId).find(item => item.childThreadId === threadId) ?? null;
-    const children = this.store.all<SessionBranchV1>('sessionBranch')
+    const branch = storedSessionBranches(this.store, threadId).find(item => item.childThreadId === threadId) ?? null;
+    const children = storedSessionBranches(this.store)
       .filter(item => item.parentThreadId === threadId)
       .map(({ quote: _quote, ...summary }) => summary);
     const imports = listImportedConversations(this.store, { threadId, projectId: thread.projectId ?? null })
@@ -343,7 +393,7 @@ export class SessionBranchReadModels {
   }
 
   importedMessages(conversationId: string, input: PageInput = {}) {
-    const record = this.store.get<ImportedConversationV1>('importedConversation', conversationId);
+    const record = storedImportedConversation(this.store, conversationId);
     if (!record || record.version !== 1) throw denied();
     this.importOwner(record);
     const limit = Math.min(Math.max(input.limit ?? 50, 1), 100);
