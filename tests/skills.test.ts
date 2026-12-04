@@ -153,3 +153,45 @@ it('enforces the total support-package size and retained library/proposal counts
  for(let batch=0;batch<4;batch++){const count=batch===3?31:32;x.change(Array.from({length:count},(_,i)=>({action:'create',name:`bounded-${batch}-${i}`,description:'Bounded procedure',content:'Use verified source.',baseRevision:0})));}
  expect(()=>x.create('one-too-many')).toThrow(/128-record/i);expect(x.store.all('skill')).toHaveLength(128);
 });
+
+
+it('keeps source-projected packages readable when they exceed mutation-only package limits',()=>{
+ const x=fixture();x.create();
+ const detail=viewSkill(x.store,'verified-workflow');const version=x.store.get<Record<string,unknown>>('skillVersion','verified-workflow@1')!;
+ const skill={...(version.skill as Record<string,unknown>),category:'Source Category',files:Object.fromEntries(Array.from({length:40},(_,i)=>[`references/file-${i}.md`,'retained source text']))};
+ x.store.internal('fixture.source-shaped-package',null,()=>x.store.put('skillVersion','verified-workflow@1',null,{...version,skill}));
+ expect(viewSkill(x.store,'verified-workflow').files).toHaveLength(40);
+ expect(()=>x.change([{action:'patch',name:'verified-workflow',baseRevision:1,content:'Mutation remains limited.'}])).toThrowError(expect.objectContaining({code:'INVALID_SKILL'}));
+ expect(detail.files).toEqual([]);
+});
+it('omits retained source documents from version history page budget so paging advances',()=>{
+ const x=fixture();x.create();
+ const version=x.store.get<Record<string,unknown>>('skillVersion','verified-workflow@1')!;
+ x.store.internal('fixture.large-version-document',null,()=>x.store.put('skillVersion','verified-workflow@1',null,{...version,document:'x'.repeat(16000),sourceId:'source-entry'}));
+ const page=viewSkill(x.store,'verified-workflow');
+ expect(page.versions).toHaveLength(1);expect(page.versions[0]).not.toHaveProperty('document');expect(page.versions[0]).not.toHaveProperty('sourceId');expect(page.nextVersionOffset).toBeNull();
+});
+
+it('fails closed on malformed or key-inconsistent durable skill state',()=>{
+ const x=fixture();x.create();
+ const version=x.store.get<Record<string,unknown>>('skillVersion','verified-workflow@1')!;
+ x.store.internal('fixture.bad-version',null,()=>x.store.put('skillVersion','verified-workflow@1',null,{...version,skill:{...(version.skill as Record<string,unknown>),name:'different-skill'}}));
+ expect(()=>viewSkill(x.store,'verified-workflow')).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+});
+it('fails closed on malformed usage and proposal rows',()=>{
+ const x=fixture();x.create();x.store.internal('fixture.use',null,()=>viewSkill(x.store,'verified-workflow',{useId:'task-run'}));
+ x.store.internal('fixture.bad-use',null,()=>x.store.put('skillUsage','verified-workflow',null,{count:'one',lastUsedAt:timestamp}));
+ expect(()=>viewSkill(x.store,'verified-workflow')).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+
+ const y=fixture();y.create();const staged=y.change([{action:'patch',name:'verified-workflow',baseRevision:1,content:'Proposed.'}],agent,{requireApproval:true});
+ const proposal=y.store.get<Record<string,unknown>>('skillProposal',staged.proposalId!)!;
+ y.store.internal('fixture.bad-proposal',null,()=>y.store.put('skillProposal',staged.proposalId!,null,{...proposal,status:'waiting'}));
+ expect(()=>listSkillProposals(y.store)).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+ expect(()=>viewSkillProposal(y.store,staged.proposalId!)).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+});
+it('fails closed when a summary key does not match its durable identity',()=>{
+ const x=fixture();x.create();const summary=x.store.get<Record<string,unknown>>('skill','verified-workflow')!;
+ x.store.internal('fixture.bad-summary',null,()=>x.store.put('skill','verified-workflow',null,{...summary,name:'different-skill'}));
+ expect(()=>listSkills(x.store)).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+ expect(()=>viewSkill(x.store,'verified-workflow')).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+});

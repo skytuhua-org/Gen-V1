@@ -3,7 +3,7 @@ import {it,expect,afterEach} from 'vitest';
 import {writeFileSync} from 'node:fs';
 
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
+import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {pathToFileURL} from 'node:url';
 import {
  CodeIntelligence,LanguageServerPool,encodedLength,toUtf16Offset,fromUtf16Offset,applyTextEdit,
@@ -12,7 +12,6 @@ import {
 import {diagnosticObservationV1Schema} from '../packages/contracts/code-intelligence.ts';
 import {HarnessError} from '../packages/contracts/index.ts';
 
-const sha=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex');
 const disposables:{dispose():Promise<void>}[]=[];
 afterEach(async()=>{for(const d of disposables.splice(0))await d.dispose();cleanTempDirs();});
 

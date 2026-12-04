@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {sha256Hex as hash} from '../packages/core/hash.ts';
 import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -7,7 +7,6 @@ import {installPluginPackage,loadInstalledPlugins,removePlugin} from '../package
 
 // T05/R12: retiring the Visuals contribution deactivates the installed plugin without
 // deleting its package or private data, and an unrelated plugin still mounts.
-const hash=(value:string|Uint8Array)=>createHash('sha256').update(value).digest('hex');
 const visualsManifest=JSON.parse(await readFile('plugins/personal-visuals/plugin.json','utf8')) as Record<string,unknown>;
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const cleanup of cleanups.splice(0).reverse())await cleanup();});

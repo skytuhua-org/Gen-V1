@@ -3,7 +3,7 @@ import {it,expect,afterEach} from 'vitest';
 import {mkdirSync,writeFileSync,renameSync,symlinkSync,readFileSync} from 'node:fs';
 
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
+import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {
  canonicalRootIdentity,approvedFileDigests,createProjectTrust,verifyProjectTrust,
  assertProjectTrustCurrent,ProjectTrustLedger,trustScopeCovers,
@@ -15,7 +15,6 @@ import {
 import {withBoundFileRead} from '../packages/core/file-access';
 
 afterEach(()=>{cleanTempDirs();});
-const sha=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex');
 const digestOf=(path:string)=>sha(readFileSync(path));
 
 function projectFixture(){

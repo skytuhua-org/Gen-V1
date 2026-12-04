@@ -75,7 +75,7 @@ export function managedChildAllocationOperationArgs(input:Omit<ManagedChildAlloc
  };
 }
 
-export function managedChildApprovalCommitment(input: Omit<ManagedChildAllocationInput, 'approvalId'>): string {
+function managedChildApprovalCommitment(input: Omit<ManagedChildAllocationInput, 'approvalId'>): string {
   return digest({
     kind: 'workspace.managedChild.allocate.v1',
     workId: input.workId,
