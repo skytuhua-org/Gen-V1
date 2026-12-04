@@ -60,7 +60,7 @@ export function readResourceGrantAuthority(store: Store, resourceId: string): Re
 }
 
 const artifactAuthoritySchema = z.looseObject({
-  id: z.string().min(1), revision: z.number().int().positive(),
+  id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(),
   lifecycle: z.enum(['active', 'archived']).optional(),
   widget: z.unknown().optional(), spec: z.unknown().optional(),
 });
@@ -68,16 +68,16 @@ export function readArtifactAuthority(store: Store, artifactId: string): Artifac
   const stored = row(store, 'artifact', artifactId);
   if (!stored) return null;
   const artifact = checked(artifactAuthoritySchema, stored.value) as unknown as ArtifactRecord;
-  if (artifact.id !== artifactId || stored.threadId === null) invalidServerState();
+  if (artifact.id !== artifactId || artifact.threadId !== stored.threadId) invalidServerState();
   return artifact;
 }
 
-const artifactVersionAuthoritySchema = z.looseObject({ id: z.string().min(1), widget: z.unknown().optional() });
+const artifactVersionAuthoritySchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), widget: z.unknown().optional() });
 export function readArtifactVersionAuthority(store: Store, artifactId: string, revision: number): ArtifactRecord | null {
   const key = `${artifactId}@${revision}`;
   const stored = row(store, 'artifactVersion', key);
   if (!stored) return null;
   const artifact = checked(artifactVersionAuthoritySchema, stored.value) as unknown as ArtifactRecord;
-  if (artifact.id !== artifactId || stored.threadId === null) invalidServerState();
+  if (artifact.id !== artifactId || artifact.threadId !== stored.threadId) invalidServerState();
   return artifact;
 }
