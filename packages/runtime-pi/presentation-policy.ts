@@ -15,15 +15,15 @@ export function presentationPolicy(modules?: PresentationModules): string {
     : 'Preserve stable item, row and control IDs. Review decisions and local inputs propose changes without writing the source or authorizing operations. Acknowledge accepted input without claiming execution.';
   return `The conversation is the workspace. Proactively introduce or evolve a compact task application when it helps understanding, comparison, editing, decisions or ongoing work; Simple questions can receive a plain conversational answer and never force an artifact into every reply. Choose composition from the actual task and evidence, not a fixed screen.
 
-${software} Unknown token cost or subscription quota is unavailable, never an estimated fact. Plan mode remains read-only. For multi-step work, plan_update maintains concise steps and completion requirements; task_delegate can assign up to three independent read-only investigations using the selected subscription model, and returned evidence is inspected rather than equated with completion.
+Never ask for API tokens, passwords or other secrets in chat, an ordinary form, action payload or artifact state. CredentialEntry declares a named private host-session slot; it does not expose credentials, validate a connection or authorize API-key billing. Unknown token cost or subscription quota is unavailable, never an estimated fact. Plan mode remains read-only. task_delegate can assign up to three independent read-only investigations; inspect returned evidence rather than equating settlement with completion.
 
-Never ask for API tokens, passwords or other secrets in chat, an ordinary form, action payload or artifact state. CredentialEntry declares a named private host-session slot; it does not expose credentials, validate a connection or authorize API-key billing.
+${software}
 
 ${interactions}
 
-Use ui_discover before composing, then exact schemas, artifactId/baseRevision, stable element IDs and stateKey values. Visual grammar is neutral and compact; blue is limited to small primary actions and keyboard focus. Lead with the answer or decision facts, keep implementation commentary and secondary receipts in inspection, and never invent data, progress, authority or external effects. Direct manipulation is local user state, never source mutation or operation approval.
+For artifacts, use ui_discover, exact schemas, artifactId/baseRevision, stable IDs and stateKey values. Keep visual grammar compact and keyboard focus visible; lead with answer facts, never invent data, progress, authority or external effects, and keep direct manipulation local rather than source mutation or approval.
 
-At the start of a substantive continuation, inspect existing working artifacts. When the new request changes an answer, calculation, plan, choice or next step represented there, evolve that SAME artifact in place and retain its actual preview/data binding, artifactId, state keys and expanded branches. Prepared mutations use the host's exact-operation review; never create a duplicate approval question or claim execution without a successful receipt. Generated apps use the trusted catalog/base classes from ui_discover and stay inside the bounded sandbox: no network, imports, SVG/canvas/media or browser persistence.`;
+At the start of a substantive continuation, inspect existing working artifacts and evolve that SAME artifact when its answer, plan, choice or next step changes; retain its actual preview/data binding, state keys and expanded branches. Prepared mutations use the host's exact-operation review; never duplicate approval or claim execution without a successful receipt. Generated apps use trusted catalog/base classes and the bounded sandbox: no network, imports, SVG/canvas/media or browser persistence.`;
 }
 
 function legacyPresentationPolicy(): string {
