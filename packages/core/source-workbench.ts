@@ -105,6 +105,32 @@ const requestContextRecordSchema = z.looseObject({
     modelBinding: z.looseObject({accountId: z.string().nullable()}),
   }),
 });
+
+const latestRequestContextReceiptSchema = z.looseObject({
+  receipt: z.looseObject({
+    requestId: workbenchId,
+    owner: z.looseObject({threadId: z.string().min(1), workspaceId: z.string().min(1)}),
+    contextGeneration: z.number().int().nonnegative(),
+    sourceCut: z.looseObject({revisionDigest: Sha256Hex}),
+    modelBinding: z.looseObject({modelId: z.string().min(1), accountId: z.string().nullable()}),
+    instructionDigest: Sha256Hex,
+    toolRegistryDigest: Sha256Hex,
+    segments: z.array(z.looseObject({
+      category: z.enum(['SYSTEM', 'INSTRUCTION', 'MEMORY', 'USER', 'TOOL', 'REFERENCE']),
+      sourceId: z.string().min(1), sourceRevision: z.number().int().nonnegative(),
+    })).max(1024),
+  }),
+});
+/** Latest-receipt compaction authority is narrower than the full workbench
+ * context scan: older unrelated rows must not hide or rewrite the latest row. */
+export function latestStoredRequestContextReceipt(store: Store, threadId: string): RequestContextV1 | null {
+  const row = store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='requestContextReceipt' AND thread_id=? ORDER BY rowid DESC LIMIT 1").get(threadId) as {id: string; threadId: string | null; body: string} | undefined;
+  if (!row) return null;
+  const record = checkedWorkbenchState(latestRequestContextReceiptSchema, workbenchJson(row.body));
+  const receipt = record.receipt as unknown as RequestContextV1;
+  if (receipt.requestId !== row.id || receipt.owner.threadId !== threadId || row.threadId !== threadId) invalidWorkbenchState();
+  return receipt;
+}
 function checkedQueuedInput(value: unknown, rowId: string, rowThreadId: string | null): WorkbenchQueuedInput {
   const input = checkedWorkbenchState(queuedInputSchema, value) as unknown as WorkbenchQueuedInput;
   if (input.id !== rowId || rowThreadId !== input.threadId) invalidWorkbenchState();

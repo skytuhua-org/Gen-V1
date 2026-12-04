@@ -41,6 +41,27 @@ function checkedStoredMemory<T>(schema: z.ZodType<T>, value: unknown): T {
   if (!parsed.success) invalidStoredMemory();
   return parsed.data;
 }
+
+const memoryAuxiliaryRecoverySchema = z.looseObject({
+  id: z.string().min(1), status: z.string().min(1), settled: z.boolean(),
+  interrupted: z.boolean().nullable().optional(),
+  usage: z.looseObject({ modelCalls: z.number().int().nonnegative() }),
+});
+type MemoryAuxiliaryRecoveryValue = z.infer<typeof memoryAuxiliaryRecoverySchema>;
+/** Recovery scans every usage row without SQLite JSON extraction so malformed
+ * authority reaches the controlled memory boundary instead of raw SQLite. */
+export function projectMemoryAuxiliaryRecoveryRows(store: Store): { id: string; threadId: string | null; value: MemoryAuxiliaryRecoveryValue }[] {
+  const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('projectMemoryAuxiliaryUsage') as { id: string; threadId: string | null; body: string }[];
+  const selected: { id: string; threadId: string | null; value: MemoryAuxiliaryRecoveryValue }[] = [];
+  for (const row of rows) {
+    const raw = parseStoredMemoryJson(z.unknown(), row.body);
+    if (raw && typeof raw === 'object' && !Array.isArray(raw) && ((raw as {settled?: unknown}).settled === true || (raw as {interrupted?: unknown}).interrupted === true)) continue;
+    const value = checkedStoredMemory(memoryAuxiliaryRecoverySchema, raw);
+    if (value.id !== row.id) invalidStoredMemory();
+    if (value.settled === false && value.interrupted !== true) selected.push({ id: row.id, threadId: row.threadId, value });
+  }
+  return selected;
+}
 const sqlJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
 const sqlEntityJson = (path: string): string => `CASE WHEN json_valid(entity.body)=1 THEN json_extract(entity.body,'${path}') END`;
 const stamp = () => new Date().toISOString();
