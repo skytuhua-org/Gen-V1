@@ -16,7 +16,6 @@ import { cases, type TaskCase } from './cases.ts';
 import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
 
-const OPENAI_EVALUATION_KIND = 'openai-api-evaluation-v1';
 const terminal = new Set(['completed', 'failed', 'awaiting_input', 'interrupted', 'stopped']);
 type Arm = 'baseline' | 'candidate';
 type Execution = 'SETUP_FAILED' | 'FAILED' | 'CANCELLED' | 'TIMEOUT' | 'ABANDONED' | 'COMPLETED';
@@ -130,11 +129,20 @@ export function artifactAnswer(snapshot: Snapshot, threadId: string, expected: u
   return undefined;
 }
 
-async function writeEvaluationCredential(dataDir: string, key: string): Promise<string> {
+function readOAuthCredential(path: string): string {
+  const text = readFileSync(resolve(path), 'utf8');
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { throw new Error('OpenAI OAuth credential is not valid JSON'); }
+  const openai = (parsed as { openai?: { type?: unknown } } | null)?.openai;
+  if (openai?.type !== 'oauth') throw new Error('Benchmark requires a ChatGPT OAuth credential; API keys and ambient billing are refused');
+  return text;
+}
+
+async function writeOAuthCredential(dataDir: string, credential: string): Promise<string> {
   const piDir = join(dataDir, 'pi');
   await mkdir(piDir, { recursive: true });
   const authPath = join(piDir, 'auth.json');
-  await writeFile(authPath, JSON.stringify({ openai: { type: 'api_key', key, env: { HARNESS_CONNECTION_KIND: OPENAI_EVALUATION_KIND } } }), { mode: 0o600 });
+  await writeFile(authPath, credential, { mode: 0o600 });
   return authPath;
 }
 
@@ -143,14 +151,15 @@ type SideProcessConfig = {
   dataDir: string;
   pluginDir: string;
   modelId: string;
+  authFile: string;
 };
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
 const driverPath = fileURLToPath(import.meta.url);
 
-async function startSideInProcess(config: SideProcessConfig, key: string): Promise<HostSide> {
+async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> {
   const hostStartRequestedAt = new Date().toISOString();
-  const authPath = await writeEvaluationCredential(config.dataDir, key);
+  const authPath = await writeOAuthCredential(config.dataDir, readOAuthCredential(config.authFile));
   let host: RunningHost | undefined;
   try {
     const [port, widgetPort] = await Promise.all([freePort(), freePort()]);
@@ -202,11 +211,11 @@ async function closeSideProcess(child: ChildProcess): Promise<void> {
   }
 }
 
-async function startSide(arm: Arm, root: string, modelId: string, signal: AbortSignal): Promise<HostSide> {
+async function startSide(arm: Arm, root: string, modelId: string, signal: AbortSignal, authFile: string): Promise<HostSide> {
   const hostStartRequestedAt = new Date().toISOString();
   const dataDir = join(root, arm);
   const authPath = join(dataDir, 'pi', 'auth.json');
-  const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId };
+  const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile };
   const child = spawn(process.execPath, ['--import', 'tsx', driverPath, '--internal-host-side', JSON.stringify(config)], {
     cwd: repositoryRoot, env: process.env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
   });
@@ -248,11 +257,9 @@ async function startSide(arm: Arm, root: string, modelId: string, signal: AbortS
 
 async function runInternalHostSide(serialized: string): Promise<void> {
   const config = JSON.parse(serialized) as SideProcessConfig;
-  const key = process.env.OPENAI_API_KEY;
-  if (!key) throw new Error('OPENAI_API_KEY is required in the isolated host environment');
   let side: HostSide;
   try {
-    side = await startSideInProcess(config, key);
+    side = await startSideInProcess(config);
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 1000) : 'Isolated eval host startup failed';
     if (process.send) await new Promise<void>(done => process.send!({ type: 'error', message }, () => done()));
@@ -369,8 +376,7 @@ async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row,
     const report = new TaskAttemptEvidenceLog(store).report(threadId);
     return {
       usage: report.attempts,
-      // Retained host receipts cannot independently prove whole-task dispatch coverage.
-      usageCoverage: 'unknown',
+      usageCoverage: report.wholeTaskCoverage === 'complete' ? 'complete' : report.wholeTaskCoverage === 'incomplete' ? 'partial' : 'unknown',
     };
   } finally { store.close(); }
 }
@@ -519,19 +525,19 @@ function hardwareDigest(): string {
   return sha256(JSON.stringify({ platform: process.platform, arch: process.arch, node: process.version, cpus: cpus().map(cpu => cpu.model).sort(), memory: totalmem() }));
 }
 
-function lunaPricingVersion(): string {
-  const inputRate = 0.1, outputRate = 0.5, cacheReadRate = 0.01, cacheWriteRate = 0.125;
+function terraPricingVersion(): string {
+  const inputRate = 1, outputRate = 5, cacheReadRate = 0.05, cacheWriteRate = 1.25;
   return 'pi-openai-cost-' + sha256(JSON.stringify({ inputRate, outputRate, cacheReadRate, cacheWriteRate })).slice(0, 16);
 }
 
-function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCap: number, timeoutMs: number, key: string): void {
+function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCap: number, timeoutMs: number, credential: string): void {
   const config = manifest.options.config;
   if (!config) throw new Error('Refusing billable dispatch without a frozen paired live configuration');
-  if (modelId !== 'openai/gpt-6-luna' || config.provider !== 'openai' || config.model !== modelId || config.effort !== 'low') throw new Error('Manifest provider/model/effort does not match the authorized OpenAI low-effort target');
-  if (config.currency !== 'USD' || config.pricingVersion !== lunaPricingVersion()) throw new Error('Manifest pricing does not match the pinned GPT-6 Luna catalog rates');
+  if (modelId !== 'openai/gpt-6.1-terra' || config.provider !== 'openai' || config.model !== modelId || config.effort !== 'low') throw new Error('Manifest provider/model/effort does not match the authorized GPT-6.1 Terra low-effort target');
+  if (config.currency !== 'USD' || config.pricingVersion !== terraPricingVersion()) throw new Error('Manifest pricing does not match the pinned GPT-6.1 Terra catalog rates');
   if (config.hardwareDigest !== hardwareDigest()) throw new Error('Manifest hardware digest does not match this evaluator');
   if (!isDeepStrictEqual(config.cacheProtocol, { coldReceipt: 'uncontrolled-smoke', warmupReceipt: 'uncontrolled-smoke', maxAgeMs: 1 })) throw new Error('Smoke dispatch requires an explicitly uncontrolled cache protocol declaration');
-  if (config.accountScopeDigest !== accountScopeDigest(key)) throw new Error('Manifest account scope does not match the supplied evaluation credential');
+  if (config.accountScopeDigest !== accountScopeDigest(credential)) throw new Error('Manifest account scope does not match the supplied OAuth credential');
   if (Date.parse(config.authorizationExpiresAt) <= Date.now()) throw new Error('Frozen live authorization has expired');
   if (config.budget.costOrAllowance !== costCap || config.budget.taskTimeoutMs !== timeoutMs || config.budget.taskRetries !== 0) throw new Error('Driver budget, timeout, or retry settings do not match the frozen manifest');
   const argvDigest = sha256(JSON.stringify(process.argv.slice(2)));
@@ -589,12 +595,12 @@ function liveOutputDocument(manifest: Manifest, options: { modelId: string; cost
 }
 
 export async function runLiveSmoke(options: {
-  manifestPath: string; out: string; modelId: string; casePrefix?: string; costCap: number; timeoutMs: number;
+  manifestPath: string; out: string; modelId: string; authFile: string; casePrefix?: string; costCap: number; timeoutMs: number;
 }): Promise<{ rows: Row[]; stopped: string | null }> {
   const manifest = JSON.parse(await readFile(resolve(options.manifestPath), 'utf8')) as Manifest;
   verifyManifest(manifest);
-  if (!process.env.OPENAI_API_KEY) throw new Error('OPENAI_API_KEY is required in the evaluator environment');
-  validateFrozenAuthorization(manifest, options.modelId, options.costCap, options.timeoutMs, process.env.OPENAI_API_KEY);
+  const credential = readOAuthCredential(options.authFile);
+  validateFrozenAuthorization(manifest, options.modelId, options.costCap, options.timeoutMs, credential);
   const out = resolve(options.out);
   await mkdir(out, { recursive: false });
   const controller = new AbortController();
@@ -605,7 +611,7 @@ export async function runLiveSmoke(options: {
   await mkdir(root);
   const sides = new Map<Arm, HostSide>();
   try {
-    for (const arm of ['baseline', 'candidate'] as const) sides.set(arm, await startSide(arm, root, options.modelId, controller.signal));
+    for (const arm of ['baseline', 'candidate'] as const) sides.set(arm, await startSide(arm, root, options.modelId, controller.signal, resolve(options.authFile)));
     const rows: Row[] = [];
     let spent = 0;
     let stopped: string | null = null;
@@ -651,10 +657,11 @@ if (internalHostSideIndex >= 0 && process.argv[1] && import.meta.url === pathToF
   const values = new Map<string, string>();
   for (let index = 2; index < process.argv.length; index += 2) values.set(process.argv[index]!, process.argv[index + 1] ?? '');
   const manifestPath = values.get('--manifest'), out = values.get('--out');
-  if (!manifestPath || !out) throw new Error('Usage: tsx evals/token-efficiency/live-driver.ts --manifest FILE --out NEW_DIR [--model openai/gpt-6-luna] [--case-prefix everyday-] [--cost-cap 2] [--timeout-ms 120000]');
+  if (!manifestPath || !out || !values.get('--auth-file')) throw new Error('Usage: tsx evals/token-efficiency/live-driver.ts --manifest FILE --out NEW_DIR [--model openai/gpt-6.1-terra] [--case-prefix everyday-] [--cost-cap 2] [--timeout-ms 120000]');
   const result = await runLiveSmoke({
     manifestPath, out,
-    modelId: values.get('--model') ?? 'openai/gpt-6-luna',
+    modelId: values.get('--model') ?? 'openai/gpt-6.1-terra',
+    authFile: values.get('--auth-file') ?? '',
     casePrefix: values.get('--case-prefix'),
     costCap: Number(values.get('--cost-cap') ?? '2'),
     timeoutMs: Number(values.get('--timeout-ms') ?? '120000'),

@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto';
 import { attemptUsageEvidenceV1Schema, attemptUsageInputV1Schema, type AttemptUsageEvidenceV1, type AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 import type { Store } from '../storage/store.ts';
 import { aggregateAttemptUsage, upsertAttemptUsage } from './token-usage-normalization.ts';
-import type {
-  ModelRequestObservationV1,
-  ModelRequestOutcomeV1,
-  ModelRequestTimingsV1,
-  ModelRequestUsageV1,
+import {
+  modelRequestObservationV1Schema,
+  type ModelRequestObservationV1,
+  type ModelRequestOutcomeV1,
+  type ModelRequestTimingsV1,
+  type ModelRequestUsageV1,
 } from '../contracts/model-request.ts';
 
 const MODEL_REQUEST_STAGES = [
@@ -198,14 +199,41 @@ export class TaskAttemptEvidenceLog {
       totals.usageIncomplete += missingCoverage;
     }
     // Retention alone cannot prove that every phase and storage write arrived.
-    // A qualified whole-task comparison must use independent dispatch coverage.
+    // Compare the private usage ledger against the separate durable broker
+    // dispatch census. The census is redacted here to counts only; request IDs
+    // and account/model bindings never leave this private report.
     for (const total of Object.values(totals)) {
       if (typeof total !== 'object') continue;
       total.unknownCount += missingCoverage;
       total.completeTotal = null;
     }
+    const dispatchRows = this.store.db.prepare('SELECT kind, id, body FROM entities WHERE thread_id = ? AND kind IN (?, ?) ORDER BY rowid')
+      .all(taskKey, 'modelRequest', 'compactionModelRequest') as {kind: string; id: string; body: string}[];
+    const census = new Map<string, ModelRequestObservationV1>();
+    let invalidDispatchRows = 0;
+    for (const row of dispatchRows) {
+      let body: unknown;
+      try { body = JSON.parse(row.body); } catch { invalidDispatchRows++; continue; }
+      const wrapped = body && typeof body === 'object' ? (body as {value?: unknown}).value : null;
+      const parsed = modelRequestObservationV1Schema.safeParse(wrapped);
+      const expectedId = row.kind === 'modelRequest' ? 'modelRequest:' : 'compactionModelRequest:';
+      if (!parsed.success || parsed.data.owner.threadId !== taskKey || row.id !== expectedId + parsed.data.requestId || census.has(parsed.data.requestId)) {
+        invalidDispatchRows++;
+        continue;
+      }
+      census.set(parsed.data.requestId, parsed.data);
+    }
+    const attemptRequests = new Set([...entries.values()].map(receipt => receipt.requestId));
+    const uncoveredDispatches = [...census.keys()].filter(requestId => !attemptRequests.has(requestId)).length;
+    const unobservedAttempts = [...attemptRequests].filter(requestId => !census.has(requestId)).length;
+    const wholeTaskCoverage = census.size === 0
+      ? 'unverified' as const
+      : invalidRows === 0 && invalidDispatchRows === 0 && missingLineage === 0 && !retainedLimitReached && uncoveredDispatches === 0 && unobservedAttempts === 0
+        ? 'complete' as const
+        : 'incomplete' as const;
     return {
-      retainedLimitReached, invalidRows, missingLineage, wholeTaskCoverage: 'unverified' as const, totals,
+      retainedLimitReached, invalidRows, missingLineage, wholeTaskCoverage, dispatchObservations: census.size,
+      invalidDispatchRows, uncoveredDispatches, unobservedAttempts, totals,
       attempts: [...entries.values()].map(receipt => ({
         version: receipt.version, attemptDigest: modelAttemptDigest(receipt.attemptId),
         phase: receipt.phase, attemptScope: receipt.attemptScope, dispatch: receipt.dispatch, outcome: receipt.outcome,
