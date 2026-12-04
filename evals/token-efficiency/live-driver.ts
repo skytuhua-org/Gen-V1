@@ -898,6 +898,7 @@ export async function runLiveSmoke(options: {
       if (!side) continue;
       const row = await runSlot(side, manifest, slot, options.modelId, options.timeoutMs, controller.signal, fixtureBase);
       rows.push(row); side.rows.push(row);
+      await new Promise(done => setTimeout(done, 750));
       await writePartial();
       const cost = numericCost(row);
       if (cost === null) stopped = 'COST_PROVENANCE_UNKNOWN';
