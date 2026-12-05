@@ -355,6 +355,7 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   expect(lane.systemPrompt).toContain('Do not repeat equivalent searches');
   expect(lane.systemPrompt).toContain('under 8 KiB');
   expect(lane.systemPrompt).toContain('records embedded in larger files');
+  expect(lane.systemPrompt).toContain('evidence over 8 KiB');
   expect(lane.systemPrompt).toContain('do not batch larger secondary reads');
   expect(lane.systemPrompt).toContain('rare exact target value or identifier');
   expect(lane.systemPrompt).toContain('target value or file structure is unknown');
