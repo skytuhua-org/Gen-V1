@@ -124,9 +124,13 @@ function fixture(options: { idleExecutor?: ConstructorParameters<typeof Backgrou
 
 const command = (type: string, payload: Record<string, unknown> = {}, threadId?: string) => ({ id: randomUUID(), type, payload, ...(threadId ? { threadId } : {}) });
 
-async function deleteServiceTask(jobName: string): Promise<void> {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    childProcess.spawnSync("schtasks.exe", ["/End", "/TN", jobName], { windowsHide: true, stdio: "ignore" });
+async function deleteServiceTask(jobName: string, stopPath?: string): Promise<void> {
+  // Test cleanup knows the exact owned job directory even when a negative
+  // recovery assertion intentionally leaves the coordinator without custody.
+  // Use the worker's acknowledged stop channel first; `/End` is only fallback.
+  if (stopPath) writeFileSync(stopPath, new Date().toISOString());
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    if (attempt === 10) childProcess.spawnSync("schtasks.exe", ["/End", "/TN", jobName], { windowsHide: true, stdio: "ignore" });
     childProcess.spawnSync("schtasks.exe", ["/Delete", "/TN", jobName, "/F"], { windowsHide: true, stdio: "ignore" });
     if (childProcess.spawnSync("schtasks.exe", ["/Query", "/TN", jobName], { windowsHide: true, stdio: "ignore" }).status !== 0) return;
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -606,6 +610,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "service", lifetime: "APPROVED_SERVICE", command: { executable: process.execPath, argv: ["-e", "console.log('service-output')"], cwd: f.root, profileId: "p" } });
       expect(work.state).toBe("QUEUED");
       const started = await f.coordinator.startCommand(work.workId);
+      work = started;
       // A non-interactive short service command may legitimately finish before
       // the launch admission call returns; both states must carry the same job.
       expect(["RUNNING", "SETTLED"]).toContain(started.state);
@@ -640,6 +645,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       coordinator = new BackgroundWorkCoordinator({ store, executionGate: allowObserved, serviceSupervisor: supervisor });
       work = coordinator.admit(command("background.work.admit"), { owner, kind: "COMMAND", title: "restartable service", lifetime: "APPROVED_SERVICE", deadlineMs: Date.now() + 60_000, command: { executable: process.execPath, argv: ["-e", "console.log('restart-service-started');setTimeout(()=>console.log('restart-service-done'),30000)"], cwd: root, profileId: "p" } });
       const started = await coordinator.startCommand(work.workId);
+      work = started;
       expect(started.state).toBe("RUNNING");
       await waitFor(() => coordinator!.readOutput(work!.workId, thread.id, 0).output.includes("restart-service-started"));
       const job = started.launchAdmission?.serviceJob;
@@ -663,7 +669,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect(coordinator.work(work.workId).outcome).toBe("CANCELLED");
       expect(await supervisor.unregister(job!)).toBe(true);
     } finally {
-      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName);
+      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request.json"));
       try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
       try { store.close(); } catch { /* already closed in the simulated crash path */ }
       rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
@@ -685,6 +691,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       coordinator = new BackgroundWorkCoordinator({ store, executionGate: allowObserved, serviceSupervisor: supervisor });
       work = coordinator.admit(command("background.work.admit"), { owner, kind: "COMMAND", title: "proof drift service", lifetime: "APPROVED_SERVICE", deadlineMs: Date.now() + 30_000, command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},5000)"], cwd: root, profileId: "p" } });
       const started = await coordinator.startCommand(work.workId);
+      work = started;
       const job = started.launchAdmission?.serviceJob;
       expect(job).toBeTruthy();
       (coordinator as unknown as { sessions: Map<string, unknown> }).sessions.clear();
@@ -699,9 +706,8 @@ describe("M10-S07/G01 fork and service gates", () => {
       coordinator.recover();
       await waitFor(() => coordinator!.work(work!.workId).state === "UNKNOWN");
       expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work.workId)).toBe(false);
-      childProcess.spawnSync("schtasks.exe", ["/End", "/TN", job!.jobName], { windowsHide: true, stdio: "ignore" });
     } finally {
-      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName);
+      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request.json"));
       try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
       try { store.close(); } catch { /* already closed in the simulated crash path */ }
       rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
@@ -723,6 +729,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       coordinator = new BackgroundWorkCoordinator({ store, executionGate: allowObserved, serviceSupervisor: supervisor });
       work = coordinator.admit(command("background.work.admit"), { owner, kind: "COMMAND", title: "lost acknowledgment service", lifetime: "APPROVED_SERVICE", deadlineMs: Date.now() + 30_000, command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},5000)"], cwd: root, profileId: "p" } });
       const started = await coordinator.startCommand(work.workId);
+      work = started;
       const job = started.launchAdmission?.serviceJob;
       expect(job).toBeTruthy();
       (coordinator as unknown as { sessions: Map<string, unknown> }).sessions.clear();
@@ -734,9 +741,8 @@ describe("M10-S07/G01 fork and service gates", () => {
       await waitFor(() => coordinator!.work(work!.workId).state === "UNKNOWN");
       expect(coordinator!.work(work.workId).error).toContain("could not prove the exact service job");
       expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work.workId)).toBe(false);
-      childProcess.spawnSync("schtasks.exe", ["/End", "/TN", job!.jobName], { windowsHide: true, stdio: "ignore" });
     } finally {
-      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName);
+      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request.json"));
       try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
       try { store.close(); } catch { /* already closed in the simulated crash path */ }
       rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
@@ -758,6 +764,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       coordinator = new BackgroundWorkCoordinator({ store, executionGate: allowObserved, serviceSupervisor: supervisor });
       work = coordinator.admit(command("background.work.admit"), { owner, kind: "COMMAND", title: "owner revoked service", lifetime: "APPROVED_SERVICE", deadlineMs: Date.now() + 30_000, command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},5000)"], cwd: root, profileId: "p" } });
       const started = await coordinator.startCommand(work.workId);
+      work = started;
       const job = started.launchAdmission?.serviceJob;
       expect(job).toBeTruthy();
       store.internal("fixture.owner-revoked", thread.id, () => store.put("archivedThread", thread.id, null, true));
@@ -769,9 +776,8 @@ describe("M10-S07/G01 fork and service gates", () => {
       await waitFor(() => coordinator!.work(work!.workId).state === "UNKNOWN");
       expect(coordinator!.work(work.workId).error).toContain("OWNER_REVOKED");
       expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work.workId)).toBe(false);
-      childProcess.spawnSync("schtasks.exe", ["/End", "/TN", job!.jobName], { windowsHide: true, stdio: "ignore" });
     } finally {
-      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName);
+      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request.json"));
       try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
       try { store.close(); } catch { /* already closed in the simulated crash path */ }
       rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
@@ -787,6 +793,7 @@ describe("M10-S07/G01 fork and service gates", () => {
     try {
       work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "draining service", lifetime: "APPROVED_SERVICE", deadlineMs: f.now() + 60_000, command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>console.log('drain-service-done'),30000)"], cwd: f.root, profileId: "p" } });
       const started = await f.coordinator.startCommand(work.workId);
+      work = started;
       expect(started.state).toBe("RUNNING");
       await f.coordinator.drain(1_000);
       expect(f.coordinator.work(work.workId).state).toBe("RUNNING");
