@@ -1,4 +1,6 @@
 import {randomUUID} from 'node:crypto';
+import {lstat,realpath} from 'node:fs/promises';
+import {relative,resolve} from 'node:path';
 import {spawn,type IPty} from 'node-pty';
 import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
@@ -7,6 +9,9 @@ import {digest} from '../storage/store.ts';
 import type {ProjectTools} from './tools.ts';
 import {processEnvironment} from '../capabilities/process.ts';
 import {environmentSettingsFor} from '../core/environment-settings.ts';
+import {inside} from '../core/security.ts';
+import {withPathGuard} from '../core/file-access.ts';
+import {containsGuardMarker,terminalDirectoryPathSchema,terminalDirectoryProofs,type TerminalDirectorySelection} from './terminal-directory.ts';
 import {scanWorkspaceTerminalSessions,storedWorkspaceBinding,storedWorkspaceCustodyThread,storedWorkspaceProject,storedWorkspaceProjectRoot,storedWorkspaceProjectScript,storedWorkspaceScriptIntent,storedWorkspaceTerminalSession} from './workspace-custody-state.ts';
 
 const scriptRejections={
@@ -26,13 +31,16 @@ function scriptRejection(code:ScriptRejection){return new HarnessError(code,scri
 interface TerminalOpenInput {
  projectId:string;threadId?:string;terminalId?:string;cols?:number;rows?:number;
  program?:string;args?:string[];environment?:Record<string,string|undefined>;
+ directory?:TerminalDirectorySelection;
 }
 interface StoredScriptStartup {check:()=>string;attempt:()=>void}
-interface Session{id:string;projectId:string;threadId?:string;path:string;pty:IPty;output:string;offset:number;exited:boolean;exitCode:number|null;name:string|null;nameRevision:number;done:Promise<void>;startupFailed?:boolean}
+interface Session{id:string;projectId:string;threadId?:string;path:string;directory?:string;pty:IPty;output:string;offset:number;exited:boolean;exitCode:number|null;name:string|null;nameRevision:number;done:Promise<void>;startupFailed?:boolean}
+interface TerminalResult{id:string;projectId:string;threadId?:string;output:string;start:number;cursor:number;exited:boolean;exitCode:number|null;name:string|null;nameRevision:number}
 const identifier=z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/),dimension=z.number().int().min(2).max(500);
 /** Host owns processes; renderer visibility and native reparenting do not own their lifetime. */
 export class TerminalHost{
  private readonly sessions=new Map<string,Session>();
+ private readonly directoryStarts=new Map<string,{fingerprint:string;promise:Promise<TerminalResult>}>();
  private closing=false;
  constructor(private readonly projects:ProjectTools){
   const store=projects.store,unfinished=scanWorkspaceTerminalSessions(store).filter(item=>!item.session.exited);
@@ -40,7 +48,68 @@ export class TerminalHost{
  }
  private assertOpen(){if(this.closing)throw new HarnessError('HOST_CLOSING','Gen is closing. No new terminal can start.');}
  async open(input:TerminalOpenInput){
+  if(input.directory!==undefined){
+   // A directory launch is a distinct contract, not a root-start retry shape.
+   if(!input.terminalId)throw new HarnessError('INVALID_INPUT','A directory launch requires a caller terminal ID.');
+   return this.#startDirectory(input);
+  }
   return this.#start(input);
+ }
+/** In-flight starts count against capacity so interleaved directory opens
+ * cannot oversubscribe before their PTYs land in the session table. */
+ private liveCount(){return[...this.sessions.values()].filter(item=>!item.exited).length+this.directoryStarts.size;}
+ /** Join identical concurrent directory starts; reject a different request on the same ID. */
+ #startDirectory(input:TerminalOpenInput):Promise<TerminalResult>{
+  this.assertOpen();
+  const projectId=identifier.parse(input.projectId),threadId=input.threadId===undefined?undefined:identifier.parse(input.threadId),terminalId=identifier.parse(input.terminalId!);
+  const directory=input.directory!;
+  const fingerprint=JSON.stringify([projectId,threadId??null,directory.path]);
+  const pending=this.directoryStarts.get(terminalId);
+  if(pending){if(pending.fingerprint!==fingerprint)throw new HarnessError('CAPABILITY_DENIED','This terminal ID already belongs to another request.');return pending.promise;}
+  const reservation={fingerprint,promise:this.#openDirectory(projectId,threadId,terminalId,directory,input).finally(()=>{if(this.directoryStarts.get(terminalId)===reservation)this.directoryStarts.delete(terminalId);})};
+  this.directoryStarts.set(terminalId,reservation);
+  return reservation.promise;
+ }
+ /** A proof-backed launch: the selected folder is passed to the native spawn
+ * cwd only — never to the shell, a command, an input write or the layout. */
+ async #openDirectory(projectId:string,threadId:string|undefined,terminalId:string,directory:TerminalDirectorySelection,input:TerminalOpenInput):Promise<TerminalResult>{
+  const binding=await this.projects.binding(projectId,threadId);
+  this.assertOpen();
+  const relativePath=terminalDirectoryPathSchema.parse(directory.path),target=resolve(binding.path,relativePath||'.');
+  const existing=this.reopen(this.sessions.get(terminalId),projectId,threadId,binding.path,relativePath);
+  if(existing)return existing;
+  if(storedWorkspaceTerminalSession(this.projects.store,terminalId))throw new HarnessError('TERMINAL_ENDED','This terminal ended. Open a new terminal.');
+  const resolved=await realpath(target).catch(()=>{throw new HarnessError('CAPABILITY_DENIED','The selected folder is no longer available.')});
+  if(!inside(binding.path,resolved)||containsGuardMarker(relative(binding.path,resolved)))throw new HarnessError('CAPABILITY_DENIED','The selected folder cannot be used for a terminal in this workspace.');
+  const info=await lstat(target,{bigint:true});
+  if(info.isSymbolicLink()||!info.isDirectory())throw new HarnessError('CAPABILITY_DENIED','The selected folder cannot be used for a terminal in this workspace.');
+  const subject={projectId,threadId,bindingStamp:this.projects.terminalDirectoryStamp(projectId,binding),path:relativePath,dev:String(info.dev),ino:String(info.ino)};
+  if(!terminalDirectoryProofs().verify(directory.proof,subject))throw new HarnessError('CAPABILITY_DENIED','This folder listing changed. Refresh Files and choose it again.');
+  const shell=process.platform==='win32'?(process.env.COMSPEC??'C:/Windows/System32/cmd.exe'):(process.env.SHELL??'/bin/sh'),spawnArgs=process.platform==='win32'?['/D','/Q']:[];
+  const configured=await environmentSettingsFor(this.projects.store.dataDir).resolve(projectId);
+  this.assertOpen();
+  const current=await this.projects.binding(projectId,threadId);
+  this.assertOpen();
+  if(current.path!==binding.path||current.workspace?.id!==binding.workspace?.id)throw new HarnessError('WORKSPACE_CHANGED','The working copy changed before the terminal could start.');
+  // Directory custody pins the exact folder through native process creation;
+  // cwd is consumed at fork and the guard releases right after — it is not a
+  // sandbox claim on the interactive shell.
+  return withPathGuard([{path:target,leaf:false,readOnly:true}],new AbortController().signal,async()=>{
+   const again=await lstat(target,{bigint:true});
+   if(again.isSymbolicLink()||!again.isDirectory()||String(again.dev)!==subject.dev||String(again.ino)!==subject.ino)throw new HarnessError('CAPABILITY_DENIED','The selected folder changed before the terminal could start.');
+   if(!terminalDirectoryProofs().verify(directory.proof,subject))throw new HarnessError('CAPABILITY_DENIED','This folder listing changed. Refresh Files and choose it again.');
+   const opened=this.reopen(this.sessions.get(terminalId),projectId,threadId,binding.path,relativePath);
+   if(opened)return opened;
+   if(storedWorkspaceTerminalSession(this.projects.store,terminalId))throw new HarnessError('TERMINAL_ENDED','This terminal ended. Open a new terminal.');
+   // liveCount already includes this reservation — capacity is not doubled.
+   if(this.liveCount()>12)throw new HarnessError('TERMINAL_CAPACITY','Twelve terminals are already running. Stop one before opening another.');
+   let pty:IPty;
+   try{pty=spawn(shell,spawnArgs,{name:'xterm-256color',cwd:target,cols:dimension.parse(input.cols??100),rows:dimension.parse(input.rows??30),env:{...processEnvironment(),...configured} as Record<string,string>,useConpty:true});}
+   catch(error){throw error;}
+   try{
+    return await this.register0({terminalId,projectId,threadId,path:binding.path,directory:relativePath},pty);
+   }catch(error){this.sessions.delete(terminalId);try{pty.kill();}catch{/* the process is either unborn or already accountable */}throw error;}
+  });
  }
  async #start(input:TerminalOpenInput,script?:StoredScriptStartup){
   this.assertOpen();
@@ -69,7 +138,11 @@ export class TerminalHost{
   let pty:IPty;
   try{pty=spawn(input.program??shell,input.args??args,options);}
   catch(error){if(script)throw scriptRejection('TERMINAL_START_FAILED');throw error;}
-  let finish!:()=>void;const session:Session={id:terminalId,projectId,...(threadId?{threadId}:{}),path:binding.path,pty,output:'',offset:0,exited:false,exitCode:null,name:null,nameRevision:0,done:new Promise<void>(resolve=>{finish=resolve;})};
+  return this.register0({terminalId,projectId,threadId,path:binding.path},pty,script);
+ }
+ private async register0(input:{terminalId:string;projectId:string;threadId?:string;path:string;directory?:string},pty:IPty,script?:StoredScriptStartup){
+  const{terminalId,projectId,threadId}=input;
+  let finish!:()=>void;const session:Session={id:terminalId,projectId,...(threadId?{threadId}:{}),path:input.path,...(input.directory!==undefined?{directory:input.directory}:{}),pty,output:'',offset:0,exited:false,exitCode:null,name:null,nameRevision:0,done:new Promise<void>(resolve=>{finish=resolve;})};
   let registered=false,observingExit=false;
   const discardFailedStartup=()=>{
    try{this.discardFailedStartup(session);}
@@ -124,6 +197,7 @@ export class TerminalHost{
   }
   return this.result(session,0);
  }
+
  private scriptScope(projectId:string,threadId:string|undefined,scriptId:string){
   const store=this.projects.store,project=storedWorkspaceProject(store,projectId);
   const thread=threadId?storedWorkspaceCustodyThread(store,threadId):null;
@@ -205,9 +279,9 @@ export class TerminalHost{
   if(storedWorkspaceTerminalSession(store,session.id))store.internal('terminal.changed',session.threadId??null,()=>store.remove('terminalSession',session.id));
   this.sessions.delete(session.id);
  }
- private reopen(session:Session|undefined,projectId:string,threadId:string|undefined,path:string){
+ private reopen(session:Session|undefined,projectId:string,threadId:string|undefined,path:string,directory?:string){
   if(!session)return;
-  if(session.projectId!==projectId||session.threadId!==threadId||session.path!==path)throw new HarnessError('CAPABILITY_DENIED','Terminal belongs to another working copy.');
+  if(session.projectId!==projectId||session.threadId!==threadId||session.path!==path||session.directory!==directory)throw new HarnessError('CAPABILITY_DENIED','Terminal belongs to another working copy.');
   // A confirmed exit can be reopened after its durable rollback is retried.
   if(session.startupFailed&&session.exited){this.discardFailedStartup(session);return;}
   this.assertStartupAvailable(session);
