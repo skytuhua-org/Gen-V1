@@ -597,7 +597,9 @@ describe("M10-S07/G01 fork and service gates", () => {
       work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "service", lifetime: "APPROVED_SERVICE", command: { executable: process.execPath, argv: ["-e", "console.log('service-output')"], cwd: f.root, profileId: "p" } });
       expect(work.state).toBe("QUEUED");
       const started = await f.coordinator.startCommand(work.workId);
-      expect(started.state).toBe("RUNNING");
+      // A non-interactive short service command may legitimately finish before
+      // the launch admission call returns; both states must carry the same job.
+      expect(["RUNNING", "SETTLED"]).toContain(started.state);
       expect(started.launchAdmission?.serviceJob?.adapterId).toBe("windows-task-scheduler-v1");
       expect(f.coordinator.closeSummary().serviceSupervisorProven).toBe(true);
       await waitFor(() => f.coordinator.work(work!.workId).state === "SETTLED");

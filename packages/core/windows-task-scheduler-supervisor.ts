@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { open, readFile, stat, writeFile } from "node:fs/promises";
+import { userInfo, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { HarnessError } from "../contracts/index.ts";
@@ -42,6 +43,7 @@ const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes
 const iso = () => new Date().toISOString();
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const quoteArg = (value: string) => `"${value.replaceAll('"', '\\"')}"`;
+const escapeXml = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
 
 function writeJsonFile(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -90,7 +92,8 @@ export class WindowsTaskSchedulerSupervisor {
     this.schtasksPath = options.schtasksPath ?? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "schtasks.exe");
     this.nodeExecutable = options.nodeExecutable ?? process.execPath;
     this.workerScript = options.workerScript ?? fileURLToPath(new URL("./windows-service-worker.mjs", import.meta.url));
-    this.userIdentity = options.userIdentity ?? null;
+    const currentUser = userInfo().username, domain = process.env.USERDOMAIN ?? hostname();
+    this.userIdentity = options.userIdentity ?? (process.platform === "win32" && currentUser ? domain + "\\" + currentUser : null);
     this.proven = process.platform === "win32" && existsSync(this.schtasksPath)
       && (!options.expectedSchtasksSha256 || sha256(readFileSync(this.schtasksPath)) === options.expectedSchtasksSha256.toLowerCase());
   }
@@ -119,6 +122,7 @@ export class WindowsTaskSchedulerSupervisor {
     return {
       directory,
       specPath: join(directory, "spec.json"),
+      xmlPath: join(directory, "task.xml"),
       statusPath: join(directory, "status.json"),
       receiptPath: join(directory, "exit-receipt.json"),
       stopPath: join(directory, "stop-request"),
@@ -171,10 +175,13 @@ export class WindowsTaskSchedulerSupervisor {
     }
     writeJsonFile(paths.specPath, fullSpec);
     const job: ServiceJobMetadataV1 = { ...provisional, specDigest, registeredAt: iso() };
-    const action = `${quoteArg(this.nodeExecutable)} ${quoteArg(this.workerScript)} ${quoteArg(paths.specPath)}`;
-    const createArgs = ["/Create", "/TN", jobName, "/TR", action, "/SC", "ONCE", "/ST", "00:00"];
-    if (this.userIdentity) createArgs.push("/RU", this.userIdentity, "/IT");
-    const created = this.runSchtasks(createArgs);
+    if (!this.userIdentity) throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", "The exact local service account identity is unavailable.");
+    const action = `${quoteArg(this.workerScript)} ${quoteArg(paths.specPath)}`;
+    const taskXml = `<?xml version="1.0" encoding="UTF-16"?>\n<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n  <RegistrationInfo><Author>Gen-V1 M10 service supervisor</Author><Description>Exact owned background service job ${escapeXml(jobName)}</Description></RegistrationInfo>\n  <Triggers><TimeTrigger><StartBoundary>2000-01-01T00:00:00</StartBoundary><Enabled>true</Enabled></TimeTrigger></Triggers>\n  <Principals><Principal id="Author"><UserId>${escapeXml(this.userIdentity)}</UserId><LogonType>S4U</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden><RunOnlyIfIdle>false</RunOnlyIfIdle><WakeToRun>false</WakeToRun><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>7</Priority></Settings>\n  <Actions Context="Author"><Exec><Command>${escapeXml(this.nodeExecutable)}</Command><Arguments>${escapeXml(action)}</Arguments></Exec></Actions>\n</Task>\n`;
+    writeFileSync(paths.xmlPath, `\ufeff${taskXml}`, "utf16le");
+    // XML principal S4U gives same-user non-interactive custody without a
+    // password prompt or an interactive-desktop dependency.
+    const created = this.runSchtasks(["/Create", "/TN", jobName, "/XML", paths.xmlPath]);
     if (!created.ok) throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", `Task Scheduler registration failed: ${created.stderr || created.stdout || `exit ${created.status}`}`);
     const run = this.runSchtasks(["/Run", "/TN", jobName]);
     if (!run.ok) {

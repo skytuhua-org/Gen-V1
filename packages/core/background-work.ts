@@ -747,7 +747,10 @@ export class BackgroundWorkCoordinator {
       }
       if (changed || force) this.persistOutput(session, force);
     };
+    let releaseMonitoring!: () => void;
+    const monitoringGate = new Promise<void>(resolve => { releaseMonitoring = resolve; });
     const polling = (async () => {
+      await monitoringGate;
       while (!exited) {
         await pause(250);
         try { await collectOutput(false); } catch { /* final collection decides */ }
@@ -755,6 +758,7 @@ export class BackgroundWorkCoordinator {
     })();
     void polling.catch(() => {});
     session.done = (async () => {
+      await monitoringGate;
       let terminal: Awaited<ReturnType<LaunchedProcess["wait"]>> | null = null;
       let failure: unknown = null;
       try { terminal = await processHandle.wait(); }
@@ -807,11 +811,16 @@ export class BackgroundWorkCoordinator {
     })();
     void session.done.catch(() => {});
     this.sessions.set(workId, session);
-    return this.store.internal("background.command.started", null, () => {
+    const started = this.store.internal("background.command.started", null, () => {
       const current = this.requireWork(workId);
       this.store.put("backgroundOutput", workId, null, { workId, output: "", start: 0, updatedAt: iso(this.now()) });
       return this.transition({ ...current, launchAdmission }, "RUNNING", { processIdentity: identity, startedAtMs: this.now(), leaseGeneration: current.leaseGeneration + 1, leaseExpiresAtMs: this.now() + BACKGROUND_SCHEDULER_LIMITS.leaseMs });
     }) as BackgroundWorkRecord;
+    // The durable admission and exact identity are published before any exit
+    // receipt can transition the row. A fast service exit is then a normal
+    // RUNNING -> SETTLED transition, never a race that loses launch custody.
+    releaseMonitoring();
+    return started;
   }
 
   /** Adopt a still-running foreground process into an already admitted work
