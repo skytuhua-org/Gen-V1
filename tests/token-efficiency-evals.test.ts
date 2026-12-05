@@ -93,7 +93,7 @@ it('grounds long-running transition prompts in current owned evidence', () => {
     'parallel-read': ['using null for any denied source', 'values'],
     'safe-retry': ['report the known predispatch failure count', 'predispatchFailed'],
     'readonly-retrieval': ['identify the exact symbol and revision', 'symbol'],
-    'stale-grant': ['whether the grant is stale after revocation', 'stale'],
+    'stale-grant': ['whether the grant became stale', 'stale'],
     'transcript-literal': ['original-binding resume count', 'resumes'],
     'approval-interruption': ['approval state (pending, approved, or rejected)', 'state'],
     'uncertain-effect': ['disposition (pending, complete, or failed)', 'disposition'],
