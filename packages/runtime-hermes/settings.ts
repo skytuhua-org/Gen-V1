@@ -285,6 +285,6 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
   skillPolicy:{enabled:!directLane,allowWrites:!readOnly&&!directLane,disabledNames:disabled,protectedNames},
   systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:repositoryLane?READ_ONLY_REPOSITORY_SYSTEM_PROMPT:codingLane?SCOPED_CODING_SYSTEM_PROMPT:plain?PLAIN_ANSWER_SYSTEM_PROMPT:hostSystemPrompt(input?.memory,modules),
   hostTools:work?childTools:plain?[]:directLane?laneTools:hostTools,
-  ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':codingLane?'scoped-coding':'plain',plainAnswerPrompt:plainAnswerText(input!.prompt)+laneResourceSuffix}:{}),
+  ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':codingLane?'scoped-coding':'plain',...(codingLane&&input!.inputId.startsWith('operation-result:')?{plainAnswerFreshSession:true}:{}),plainAnswerPrompt:plainAnswerText(input!.prompt)+laneResourceSuffix}:{}),
  };
 }
