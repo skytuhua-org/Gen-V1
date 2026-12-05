@@ -1,6 +1,6 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {hostname} from 'node:os';
-import {lstat,mkdir,realpath,open,rm} from 'node:fs/promises';
+import {lstat,mkdir,realpath,open,rm,stat} from 'node:fs/promises';
 import {basename,dirname,extname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {z} from 'zod';
 import {Store,digest} from '../storage/store.ts';
@@ -27,6 +27,7 @@ import {approvalSchema} from '../contracts/tool-effects.ts';
 import {actionCommitment as operationActionCommitment} from '../core/tool-effects.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildWorkspaceBindingV1Schema,type ManagedChildAllocationInput,type ManagedChildWorkspaceBindingV1} from '../contracts/managed-child-workspace.ts';
 import { scanWorkspaceBindings, storedWorkspaceBinding, storedWorkspaceCustodyThread, storedWorkspaceGitFamily, storedWorkspaceProject, storedWorkspaceProjectRoot, scanWorkspaceCustodyThreads, scanWorkspaceProjectScripts, invalidWorkspaceCustody } from './workspace-custody-state.ts';
+import {desktopOpenBlocked} from '../desktop-contract/index.ts';
 
 interface Identity{dev:string;ino:string}
 export interface WorkspaceBinding {id:string;threadId:string;projectId:string;familyId?:string;path:string;branch:string;gitDirectory:string;commonDirectory:string;identity:Identity;gitDirectoryIdentity:Identity;commonDirectoryIdentity:Identity}
@@ -658,6 +659,18 @@ export class ProjectTools{
   if(targetOffset==='..'||targetOffset.startsWith('..'+sep)||isAbsolute(targetOffset))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
   const resolved=await realpath(target),resolvedOffset=relative(root,resolved);if(!inside(path,resolved)||resolvedOffset==='..'||resolvedOffset.startsWith('..'+sep)||isAbsolute(resolvedOffset)||gitSegment(resolvedOffset)||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
   return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const data=await readBoundFile(target,10*1024*1024);if(!type.signature(data))throw new HarnessError('UNSUPPORTED','This file is not a valid '+type.label+' image.');const ext=extname(relativePath).toLowerCase(),dimensions=sniffImageDimensions(ext,data);if(!dimensions&&ext!=='.svg')throw new HarnessError('UNSUPPORTED','The dimensions of this image could not be verified for safe decoding.');if(dimensions&&(dimensions.width>16384||dimensions.height>16384||dimensions.width*dimensions.height>64000000))throw new HarnessError('RESOURCE_LIMIT','This image is too large to decode safely.');if(dimensions&&dimensions.animated&&ext==='.png')throw new HarnessError('UNSUPPORTED','Animated PNG images are not previewed.');return{bytes:data,mime:type.mime,sha256:hash(data)};});
+ }
+ /** Desktop reveal/open resolves a real file or directory under the selected working copy. */
+ async desktopPath(projectId:string,threadId:string|undefined,relativePath:string):Promise<{path:string;kind:'file'|'directory';openable:boolean}>{
+  const{path}=await this.binding(projectId,threadId);
+  let input:string;try{input=pathName.parse(relativePath);}catch{throw new HarnessError('CAPABILITY_DENIED','Choose a file or folder inside this project.');}
+  if(gitSegment(input)||input.split(/[\\/]/).includes('.harness-directory-guard'))throw new HarnessError('CAPABILITY_DENIED','Choose a file or folder inside this project.');
+  const target=join(path,input),resolved=await realpath(target).catch((error:NodeJS.ErrnoException)=>{if(error?.code==='ENOENT')throw new HarnessError('NOT_FOUND','This file is no longer in the project. Refresh Files.');throw error;});
+  if(!inside(path,resolved)||gitSegment(relative(path,resolved)))throw new HarnessError('CAPABILITY_DENIED','Choose a file or folder inside this project.');
+  return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{
+   const info=await stat(resolved);
+   return{path:resolved,kind:info.isDirectory()?'directory':'file',openable:info.isDirectory()||!desktopOpenBlocked(basename(resolved))};
+  });
  }
  async dispose(){await Promise.allSettled([...this.queues.values()]);}
 }
