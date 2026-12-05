@@ -1,10 +1,11 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { open, lstat } from "node:fs/promises";
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { HarnessError, type ResourceGrant } from "../contracts/index.ts";
 import { assertNotStorage, canonical, resolveGrant, PROTECTED_STORAGE_DIRECTORIES, projectMemoryDeletionLedgerPath } from "./security.ts";
 import { readLinuxBoundFile, withLinuxBoundFileRead, type LinuxReadWitness } from './linux-file-read.ts';
@@ -48,6 +49,49 @@ const exitDiagnosticsGraceMs = 250;
 export function pathGuardRpcDeadline(command: unknown, metadataImport: boolean, startupAcquisition: boolean): number {
   return metadataImport ? 120_000 : command === 'acquire' && startupAcquisition ? 45_000 : 15_000;
 }
+
+// Compiling the fixed C# helper once per Windows user preserves per-operation
+// child custody while avoiding PowerShell startup and repeated Add-Type work.
+// The cache key is the exact source digest, compilation uses a unique draft and
+// atomic rename, and the PowerShell script remains the compatible fallback.
+type WindowsGuardCommand = { executable: string; args: string[] };
+let cachedWindowsGuardCommand: WindowsGuardCommand | undefined;
+function windowsPathGuardCommand(): WindowsGuardCommand {
+  if (cachedWindowsGuardCommand) return cachedWindowsGuardCommand;
+  const script = fileURLToPath(new URL("./windows-path-guard.ps1", import.meta.url));
+  const executable = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  cachedWindowsGuardCommand = { executable, args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script] };
+  try {
+    const root = process.env.SystemRoot ?? "C:\\Windows";
+    const compiler = [join(root, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"), join(root, "Microsoft.NET", "Framework", "v4.0.30319", "csc.exe")].find(existsSync);
+    const source = fileURLToPath(new URL("./windows-path-guard.cs", import.meta.url));
+    if (!compiler || !existsSync(source)) return cachedWindowsGuardCommand;
+    const manifestXml = '<?xml version="1.0" encoding="utf-8"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware></windowsSettings></application></assembly>';
+    const key = createHash("sha256").update(readFileSync(source)).update(manifestXml).digest("hex");
+    const cache = join(process.env.LOCALAPPDATA ?? tmpdir(), "Gen", "path-guard");
+    mkdirSync(cache, { recursive: true });
+    const name = "windows-path-guard-" + key + ".exe";
+    const output = join(cache, name);
+    if (!existsSync(output)) {
+      const directory = mkdtempSync(join(cache, "build-"));
+      const draft = join(directory, "windows-path-guard.exe");
+      const manifest = join(directory, "windows-path-guard.exe.manifest");
+      writeFileSync(manifest, manifestXml);
+      try {
+        const compiled = spawnSync(compiler, ["/nologo", "/target:exe", "/reference:System.Web.Extensions.dll", "/win32manifest:" + manifest, "/out:" + draft, source], { stdio: "pipe", windowsHide: true, timeout: 10_000 });
+        if (!compiled.error && compiled.status === 0 && existsSync(draft)) {
+          try { renameSync(draft, output); } catch (error) { if (!existsSync(output)) throw error; }
+        }
+      } finally {
+        try { rmSync(directory, { recursive: true, force: true }); } catch { /* Temporary compiler output cleanup is best-effort. */ }
+      }
+    }
+    // Never delete other digest-named executables here: another long-lived host can
+    // still have that exact path cached, and removal would break its later operations.
+    if (existsSync(output)) cachedWindowsGuardCommand = { executable: output, args: [] };
+  } catch { /* The fixed PowerShell helper remains the compatible fallback. */ }
+  return cachedWindowsGuardCommand;
+}
 function active(signal: AbortSignal) { if (signal.aborted) throw new HarnessError("CANCELLED", "Filesystem operation cancelled"); }
 
 /** A returned custody handle can outlive its caller's guard callback. Give it
@@ -73,9 +117,9 @@ export async function withPathGuard<T>(paths: GuardPath[], signal: AbortSignal, 
     return withLinuxDirectoryGuard(paths,signal,(current,manifest)=>sessions.run(current,()=>action(manifest)),onLoss);
   }
   if (process.platform !== "win32") throw denied();
-  // Use the system binary and a fixed script: no shell, profiles, PATH lookup or command interpolation.
-  const executable = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  const child = spawn(executable, ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", fileURLToPath(new URL("./windows-path-guard.ps1", import.meta.url))], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  // Use a fixed application-owned helper: no shell, profiles, PATH lookup or command interpolation.
+  const command = windowsPathGuardCommand();
+  const child = spawn(command.executable, command.args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
   child.stdout.setEncoding("utf8");
   const current: GuardSession = { exited: false, rpc: async () => [],loss:new Set(onLoss?[onLoss]:[]) };
   let releasing=false;
