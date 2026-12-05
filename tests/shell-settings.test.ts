@@ -19,12 +19,14 @@ describe('recoverable browser shell layout', () => {
     const value = readShellLayout();
     expect(value.activeTab).toBe('diff'); expect(value.openTabs).toContain('diff');
   });
-  it('clamps a persisted sidebar width below the resizable floor up to 196', () => {
+  it('clamps a persisted sidebar width below the resizable floor up to 232', () => {
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ sidebarWidth: 160 }) });
-    expect(readShellLayout().sidebarWidth).toBe(196);
+    expect(readShellLayout().sidebarWidth).toBe(232);
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ sidebarWidth: 248 }) });
+    expect(readShellLayout().sidebarWidth).toBe(248);
   });
   it('uses a usable layout when browser storage is corrupt or unavailable', () => {
-    vi.stubGlobal('localStorage', { getItem: () => '{broken' }); expect(readShellLayout().sidebarWidth).toBe(218);
+    vi.stubGlobal('localStorage', { getItem: () => '{broken' }); expect(readShellLayout().sidebarWidth).toBe(232);
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('Unavailable'); } }); expect(readShellLayout().rightPanelOpen).toBe(false);
   });
   it('restores pinned workspace tabs before unpinned tabs from persisted layout', () => {
