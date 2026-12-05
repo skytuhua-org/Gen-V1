@@ -50,7 +50,7 @@ function parseResponse<T>(schema: z.ZodType<T>, value: unknown): T {
   if (!parsed.success) throw invalidResponse();
   return parsed.data;
 }
-const readSchema = <T>(schema: z.ZodType<T>) => async (response: Response): Promise<T> => parseResponse(schema, await read<unknown>(response));
+export const readSchema = <T>(schema: z.ZodType<T>) => async (response: Response): Promise<T> => parseResponse(schema, await read<unknown>(response));
 
 const nonEmpty = z.string().min(1);
 const bootstrapSchema = z.object({ csrfToken: nonEmpty, widgetOrigin: nonEmpty.optional() });
