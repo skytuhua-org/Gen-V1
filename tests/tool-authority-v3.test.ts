@@ -1,8 +1,14 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { authorize, buildToolRegistry, ToolAuthority, TOOL_COVERAGE_NOTES } from '../packages/core/tool-authority.ts';
-import { actionCommitment, privateArgumentCommitment, publicRedactedSummary, createToolEffectFlags } from '../packages/core/tool-effects.ts';
+import { actionCommitment, privateArgumentCommitment, publicRedactedSummary, createToolEffectFlags, ToolEffectLedger } from '../packages/core/tool-effects.ts';
+import { Store } from '../packages/storage/store.ts';
+import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
 import { toolDefinitionSchema } from '../packages/contracts/tool-effects.ts';
 import type { Operation, Thread } from '../packages/contracts/index.ts';
+import type { ActorRole } from '../packages/contracts/tool-effects.ts';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -72,4 +78,81 @@ it('commits arguments privately and redacts secret-looking values publicly', () 
   expect(summary).not.toContain('s3cret-value');
   expect(summary).toContain('file_replace_prepare');
   expect(privateArgumentCommitment(call)).toBe(privateArgumentCommitment({ name: 'file_replace_prepare', args: { resourceId: 'r', api_token: 's3cret-value', commandId: 'different' } }));
+});
+
+it('builds a current per-entry host tool admission and lifecycle matrix', async () => {
+  const registry = buildToolRegistry(), root = await mkdtemp(join(tmpdir(), 'tool-authority-matrix-'));
+  const store = new Store(join(root, 'state'));
+  const ledger = new ToolEffectLedger(store, new ToolAuthority(registry), createToolEffectFlags({ 'audit.effectsV1': true, 'security.authorityV1': true }), testEffectAuthenticator());
+  const roles: ActorRole[] = ['user', 'run', 'planning_child', 'learning', 'side', 'background_read'];
+  const matrixThread = { id: owner.threadId, epoch: owner.epoch, runId: owner.runId, accountId: owner.accountBinding, projectId: owner.projectId, workspaceId: owner.workspaceId } as Thread;
+  try {
+    const rows = [];
+    for (const [index, entry] of registry.entries()) {
+      const role = entry.allowedRoles[0], positive = authorize(entry, role, owner, current);
+      const deniedRole = roles.find(candidate => !entry.allowedRoles.includes(candidate));
+      expect(deniedRole).toBeDefined();
+      expect(authorize(entry, deniedRole!, owner, current)).toEqual({ kind: 'DENY', reason: 'role_denied' });
+      expect(authorize(entry, role, { ...owner, epoch: owner.epoch + 1 }, current)).toEqual({ kind: 'DENY', reason: 'owner_revoked' });
+
+      const invocationId = 'matrix-' + index + '-' + entry.id;
+      const invokeInput = { call: { name: entry.id, args: { commandId: invocationId } }, ctx: { threadId: owner.threadId, runId: owner.runId, epoch: owner.epoch }, thread: matrixThread, role };
+      let lifecycle = 'SUCCEEDED_RECEIPT_PERSISTED';
+      if (entry.approval === 'explicit') {
+        await expect(ledger.invoke(invokeInput, async () => ({ unexpected: true }))).rejects.toMatchObject({ code: 'APPROVAL_REQUIRED' });
+        expect(ledger.get(invocationId)?.state).toBe('PREPARED');
+        lifecycle = 'NOT_RUN_APPROVAL_VEHICLE_MISSING';
+      } else {
+        await expect(ledger.invoke(invokeInput, async () => ({ tool: entry.id }))).resolves.toEqual({ tool: entry.id });
+        expect(ledger.get(invocationId)?.state).toBe('SUCCEEDED');
+      }
+
+      const beforeRevocation = ledger.get(invocationId);
+      await expect(ledger.invoke({ ...invokeInput, thread: { ...matrixThread, epoch: owner.epoch + 1 } }, async () => null)).rejects.toMatchObject({ code: 'AUTHORITY_DENIED' });
+      expect(ledger.get(invocationId)).toEqual(beforeRevocation);
+
+      let cancel = 'NOT_RUN_APPROVAL_VEHICLE_MISSING';
+      if (entry.approval !== 'explicit') {
+        const cancelId = invocationId + '-cancel';
+        ledger.admit({ call: { name: entry.id, args: { commandId: cancelId } }, owner, definition: entry });
+        ledger.settle(cancelId, { error: 'matrix cancellation' }, 'CANCELLED');
+        const cancelled = ledger.get(cancelId);
+        expect(cancelled?.state).toBe('CANCELLED');
+        expect(cancelled?.transitions.map(transition => transition.to)).toEqual(['PREPARED', 'DISPATCHED', 'CANCELLED']);
+        cancel = 'CANCELLED_RECEIPT_PERSISTED';
+      }
+
+      rows.push({
+        tool: entry.id,
+        risk: entry.risk,
+        replayClass: entry.replayClass,
+        executor: entry.executorBinding,
+        approval: entry.approval,
+        positiveAdmission: positive.kind,
+        roleDeny: 'role_denied',
+        ownerRevocation: 'owner_revoked',
+        lifecycle,
+        cancel,
+        history: 'PRESERVED_AFTER_OWNER_REVOCATION',
+      });
+    }
+
+    const coverageGaps = TOOL_COVERAGE_NOTES.filter(note => note.includes('COVERAGE_GAP'));
+    const matrix = { generatedFrom: 'buildToolRegistry()', entries: rows, coverageGaps };
+    expect(matrix.entries.map(row => row.tool)).toEqual(registry.map(entry => entry.id));
+    expect(new Set(matrix.entries.map(row => row.tool)).size).toBe(registry.length);
+    expect(matrix.coverageGaps.length).toBeGreaterThanOrEqual(2);
+    for (const row of matrix.entries) {
+      expect(row.positiveAdmission).toBe(row.approval === 'explicit' ? 'REQUIRE_APPROVAL' : 'ALLOW');
+      expect(row.roleDeny).toBe('role_denied');
+      expect(row.ownerRevocation).toBe('owner_revoked');
+      expect(row.history).toBe('PRESERVED_AFTER_OWNER_REVOCATION');
+      if (row.approval === 'explicit') expect(row.lifecycle).toBe('NOT_RUN_APPROVAL_VEHICLE_MISSING');
+      else expect(row.cancel).toBe('CANCELLED_RECEIPT_PERSISTED');
+    }
+    console.info('TOOL_AUTHORITY_MATRIX ' + JSON.stringify(matrix));
+  } finally {
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
