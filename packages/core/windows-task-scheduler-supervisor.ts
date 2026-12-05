@@ -129,7 +129,11 @@ export class WindowsTaskSchedulerSupervisor {
 
   async status(job: ServiceJobMetadataV1): Promise<WorkerStatus | null> {
     const status = await readJson<WorkerStatus>(this.paths(job).statusPath);
-    return status?.specDigest === job.specDigest ? status : null;
+    if (!status || status.specDigest !== job.specDigest || typeof status.state !== "string" || !["prepared", "running", "stopping", "exited"].includes(status.state)) return null;
+    if (!Number.isSafeInteger(status.workerPid) || status.workerPid! <= 0) return null;
+    if (status.state !== "prepared" && typeof status.startedAt !== "string") return null;
+    if (status.childPid !== undefined && status.childPid !== null && (!Number.isSafeInteger(status.childPid) || status.childPid <= 0)) return null;
+    return status;
   }
 
   async launch(input: { workId: string; spec: OwnedCommandSpec; deadlineMs: number }): Promise<{ job: ServiceJobMetadataV1; process: LaunchedProcess }> {
@@ -223,12 +227,18 @@ export class WindowsTaskSchedulerSupervisor {
         const current = await status();
         if (current?.state === "exited") {
           const receipt = await readJson<{ exitCode?: number | null; termination?: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" }>(paths.receiptPath);
-          return { exitCode: receipt?.exitCode ?? current.exitCode ?? null, termination: receipt?.termination ?? current.termination ?? "NONE" };
+          // The worker writes the receipt before the terminal status. A terminal
+          // status without that exact receipt is corrupt evidence, not success.
+          if (!receipt || (receipt.exitCode !== null && !Number.isSafeInteger(receipt.exitCode)) || !["NONE", "TIMEOUT", "CANCELLED", "SPAWN_ERROR"].includes(receipt.termination ?? "")) {
+            throw new HarnessError("VERIFICATION_BACKEND_FAILED", "The service worker terminal receipt is missing or malformed.");
+          }
+          return { exitCode: receipt.exitCode ?? null, termination: receipt.termination ?? "NONE" };
         }
         await sleep(100);
       }
     };
     const closed = wait().then(() => undefined);
+    void closed.catch(() => {});
     const instance = `${initialStatus?.workerPid ?? 0}:${initialStatus?.startedAt ?? "unstarted"}`;
     return {
       pid: initialStatus?.workerPid ?? 0,
