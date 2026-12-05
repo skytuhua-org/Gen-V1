@@ -350,10 +350,12 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
   expect(lane.systemPrompt).toContain('search excerpts are insufficient because the record establishes provenance');
-  expect(lane.systemPrompt).toContain('any small event/receipt/permission/binding/revision/transition record');
+  expect(lane.systemPrompt).toContain('standalone small event/receipt/revision/transition record');
   expect(lane.systemPrompt).toContain('before relying on secondary evidence or answering');
-  expect(lane.systemPrompt).toContain('Pair it only with bounded search, never larger whole-file reads');
-  expect(lane.systemPrompt).toContain('even if the requested value is already visible');
+  expect(lane.systemPrompt).toContain('Pair these small reads only with bounded search, never larger whole-file reads');
+  expect(lane.systemPrompt).toContain('even if the requested value is visible elsewhere');
+  expect(lane.systemPrompt).toContain('compact control-like or uncertain file under 1 KiB');
+  expect(lane.systemPrompt).toContain('read it once for provenance');
   expect(lane.systemPrompt).toContain('target or file structure is unknown');
   expect(lane.systemPrompt).toContain('admission/approval/revocation/permission/binding/receipt/transition/recovery/ownership');
   expect(lane.systemPrompt).toContain('rare exact target or identifier');
