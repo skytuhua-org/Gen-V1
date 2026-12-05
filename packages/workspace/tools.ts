@@ -577,7 +577,7 @@ export class ProjectTools{
      beforeWrite?.();await stashGit(['stash','push','--include-untracked','-m',z.string().trim().min(1).max(200).parse(input.message),'--',':!.harness-directory-guard',':!**/.harness-directory-guard']);
      const created=await this.stashEntries(stashGit),top=created[0];
      if(!top)throw new HarnessError('GIT_ERROR','The stash entry was not recorded.');
-     return{status:await this.status(metadata,path,signal,managed),result:{created:{...top,files:await this.stashFiles(stashGit,top.oid),filesTruncated:false}}};
+     const detail=await this.stashFiles(stashGit,top.oid);return{status:await this.status(metadata,path,signal,managed),result:{created:{...top,files:detail.files,filesTruncated:detail.truncated}}};
     }
     const entries=await this.stashEntries(stashGit),stashRevision=hash(entries.map(entry=>entry.oid).join('\n'));
     if(input.stashRevision!==stashRevision)throw new HarnessError('STASH_CHANGED','The stash list changed. Refresh it before retrying.');
@@ -658,11 +658,10 @@ export class ProjectTools{
    if(!oid||!/^[0-9a-f]{40}$/.test(oid))continue;
    const match=/^(?:WIP on|On) ([^:]+):\s*(.*)$/.exec(subject);
    entries.push({oid,index:entries.length,message:match?match[2]||subject:subject,branch:match?match[1]:null,createdAt});
-   if(entries.length>=50)break;
   }
   return entries;
  }
- private async stashFiles(git:(args:string[])=>Promise<string>,oid:string):Promise<StashFile[]>{
+ private async stashFiles(git:(args:string[])=>Promise<string>,oid:string):Promise<{files:StashFile[];truncated:boolean}>{
   const untracked=new Set<string>();
   try{for(const name of (await git(['ls-tree','-r','-z','--name-only',oid+'^3'])).split('\0'))if(name)untracked.add(name);}catch{/* No untracked parent. */}
   const files:StashFile[]=[],fields=(await git(['stash','show','--name-status','-z','--include-untracked',oid])).split('\0');
@@ -671,14 +670,18 @@ export class ProjectTools{
    const path=fields[++i];if(!path)break;
    if(letter==='R'||letter==='C'){const oldPath=path,next=fields[++i];if(!next)break;files.push({path:next,oldPath,status:'R',untracked:untracked.has(next)});}
    else if(letter==='A'||letter==='M'||letter==='D'||letter==='T')files.push({path,status:letter==='T'?'M':letter,untracked:untracked.has(path)});
-   if(files.length>=100)break;
+   // R-caps: at most 1000 files per entry; the caller reports truncation honestly.
+   if(files.length>=1000)return{files,truncated:true};
   }
-  return files;
+  return{files,truncated:false};
  }
  async stashList(projectId:string,threadId?:string):Promise<StashList>{
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,async(metadata,path,signal,managed)=>{
    const git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal,{LC_ALL:'C'}),entries=await this.stashEntries(git),list:StashEntry[]=[];
-   for(const entry of entries)list.push({...entry,files:await this.stashFiles(git,entry.oid),filesTruncated:false});
+   // R-caps: file details are fetched for at most 50 entries; `total` and the
+   // guarding revision still cover the complete reflog so a change beyond the
+   // cap is never silently missed. The section shows "Showing 50 of N".
+   for(const entry of entries.slice(0,50)){const detail=await this.stashFiles(git,entry.oid);list.push({...entry,files:detail.files,filesTruncated:detail.truncated});}
    return{stashRevision:hash(entries.map(entry=>entry.oid).join('\n')),entries:list,total:entries.length,gitWrite:managed};
   }));
  }

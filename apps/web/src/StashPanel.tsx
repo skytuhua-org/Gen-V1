@@ -40,6 +40,8 @@ export function StashPanel({ base, query, active, status, runActive, reload, ref
   // Two-step confirm disarms on a timer and whenever the list it guards changes.
   useEffect(() => { setArm(''); }, [stashes?.stashRevision]);
   useEffect(() => { if (!arm) return; const timer = setTimeout(() => setArm(''), 5000); return () => clearTimeout(timer); }, [arm]);
+  // R1: prefill the create name when the popover opens; the user can edit or replace it.
+  useEffect(() => { if (open) setName(current => current || (status?.branch ? 'WIP on ' + status.branch : 'WIP')); }, [open]);
   // Keep keyboard focus inside the section while rows appear/disappear.
   useEffect(() => { const document = section.current?.ownerDocument; if (!document) return; return retainFocus(document, () => section.current); }, [stashes]);
 
@@ -89,6 +91,7 @@ export function StashPanel({ base, query, active, status, runActive, reload, ref
   if (!active || !stashes || (stashes.entries.length === 0 && conflicts.length === 0) || stashes.gitWrite === false) {
     return <>
       {open && status?.gitWrite === true && <StashCreate anchor={trigger} open={open} setOpen={setOpen} input={input} name={name} setName={setName} busy={busy === 'stash-push'} onSubmit={async () => { await create(); }} />}
+      {error && <p role="alert" className="error-text">{error}</p>}
     </>;
   }
 
@@ -100,14 +103,15 @@ export function StashPanel({ base, query, active, status, runActive, reload, ref
   return <section className="stash-panel" ref={section} aria-label="Stashes">
     <div className="panel-toolbar stash-toolbar">
       <button type="button" className="stash-disclosure" aria-expanded={expanded === true} onClick={() => setExpanded(!(expanded === true))}>
-        <ChevronRight size={12} className="stash-chevron" aria-hidden />Stashes{stashes ? <small> ({stashes.total})</small> : null}
+        <ChevronRight size={12} className="stash-chevron" aria-hidden />Stashes{stashes ? <small> ({stashes.entries.length < stashes.total ? 'Showing ' + stashes.entries.length + ' of ' + stashes.total : stashes.total})</small> : null}
       </button>
     </div>
     {error && <p role="status" className="error-text">{error}</p>}
-    {conflicts.length > 0 && <div className="stash-conflict" role="status">
+    {conflicts.length > 0 && <div className="stash-conflict" role="alert">
       <p><TriangleAlert size={14} aria-hidden /> <strong>Stash applied with conflicts</strong></p>
       <p><small>Resolve the marked paths, then stage or drop the stash entry.</small></p>
       <ul>{conflicts.map(path => <li key={path}><button type="button" onClick={() => setShown(null)}>{path}</button></li>)}</ul>
+      <button type="button" className="stash-dismiss" onClick={() => setConflicts([])}>Dismiss</button>
     </div>}
     {expanded === true && entries.length > 0 && <ul className="live-change-list stash-list">
       {entries.map(entry => <li key={entry.oid} data-inserted={created.current.has(entry.oid) || undefined}>
@@ -117,8 +121,8 @@ export function StashPanel({ base, query, active, status, runActive, reload, ref
           <small>{[entry.branch, formatRelative(entry.createdAt), entry.files.length + ' file' + (entry.files.length === 1 ? '' : 's')].filter(Boolean).join(' · ')}{entry.branch && entry.branch !== status?.branch ? ' · Made in another thread' : ''}</small>
         </span>
         <span className="stash-actions">
-          <button type="button" disabled={Boolean(busy) || runActive || status?.gitWrite !== true} onClick={() => void act(entry, 'stash-apply')} ref={node => { if (node) rows.current.set(entry.oid, node); else rows.current.delete(entry.oid); }}>{actionLabel(entry, 'stash-apply')}</button>
-          <button type="button" disabled={Boolean(busy) || runActive || status?.gitWrite !== true} onClick={() => void act(entry, 'stash-pop')}>{actionLabel(entry, 'stash-pop')}</button>
+          <button type="button" aria-busy={busy === 'stash-apply:' + entry.oid || undefined} disabled={Boolean(busy) || runActive || status?.gitWrite !== true} onClick={() => void act(entry, 'stash-apply')} ref={node => { if (node) rows.current.set(entry.oid, node); else rows.current.delete(entry.oid); }}>{actionLabel(entry, 'stash-apply')}</button>
+          <button type="button" aria-busy={busy === 'stash-pop:' + entry.oid || undefined} disabled={Boolean(busy) || runActive || status?.gitWrite !== true} onClick={() => void act(entry, 'stash-pop')}>{actionLabel(entry, 'stash-pop')}</button>
           <button type="button" className="stash-drop" disabled={Boolean(busy) || runActive || status?.gitWrite !== true} onClick={() => setDropping(entry)}>{'Drop'}</button>
         </span>
         {shown === entry.oid && <ul className="stash-files">
@@ -130,8 +134,8 @@ export function StashPanel({ base, query, active, status, runActive, reload, ref
     {open && status?.gitWrite === true && <StashCreate anchor={trigger} open={open} setOpen={setOpen} input={input} name={name} setName={setName} busy={busy === 'stash-push'} onSubmit={create} />}
     <Modal open={dropping !== null} title="Drop stash entry?" className="stash-drop-dialog" onClose={() => { if (!busy) setDropping(null); }}>
       {dropping && <form onSubmit={event => { event.preventDefault(); const entry = dropping; setDropping(null); void act(entry, 'stash-drop', true); }}>
-        <p>Drop “{dropping.message}”? The stashed changes will not be recoverable.</p>
-        <div className="stash-drop-actions"><button type="button" autoFocus disabled={Boolean(busy)} onClick={() => setDropping(null)}>Cancel</button><button type="submit" disabled={Boolean(busy)}>Drop</button></div>
+        <p>{dropping.message} ({dropping.files.length} file{dropping.files.length === 1 ? '' : 's'}{dropping.branch ? ', made on ' + dropping.branch : ''}, {formatRelative(dropping.createdAt)}) will be deleted. This cannot be undone.</p>
+        <div className="stash-drop-actions"><button type="button" autoFocus disabled={Boolean(busy)} onClick={() => setDropping(null)}>Cancel</button><button type="submit" className="danger" aria-busy={busy === 'stash-drop:' + dropping.oid || undefined} disabled={Boolean(busy)}>Drop</button></div>
       </form>}
     </Modal>
   </section>;
@@ -145,7 +149,7 @@ function StashCreate({ anchor, open, setOpen, input, name, setName, busy, onSubm
     <form onSubmit={event => { event.preventDefault(); if (name.trim()) void onSubmit(); }} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setOpen(false); } }}>
       <label>Name<input ref={input} value={name} maxLength={200} required disabled={busy} onChange={event => setName(event.target.value)} placeholder="Describe the stash" /></label>
       <small>Includes untracked files. Staged changes come back unstaged.</small>
-      <button type="submit" disabled={busy || !name.trim()}>{busy ? 'Stashing…' : 'Stash changes'}</button>
+      <button type="submit" aria-busy={busy || undefined} disabled={busy || !name.trim()}>{busy ? 'Stashing…' : 'Stash changes'}</button>
     </form>
   </Popover>;
 }

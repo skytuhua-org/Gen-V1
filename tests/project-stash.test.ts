@@ -112,3 +112,38 @@ it('runs stash actions through the durable outcome layer with refusal codes inta
  const dropped=await outcomes.execute(projectId,{id:'stash-op-5',type:'stash-drop',threadId:'one',payload:{revision:(await tools.gitStatus(projectId,'one')).revision,expectedHead:fresh.head,oid:list.entries[0]!.oid,stashRevision:list.stashRevision}});
  expect(dropped.state).toBe('confirmed');expect((await tools.stashList(projectId,'one')).entries).toEqual([]);
 },120000);
+
+it('classifies interrupted stash writes from readback evidence',async()=>{
+ const{store,tools,projectId,managed}=await stashFixture();
+ const outcomes=new WorkspaceActionOutcomes(tools,{} as never);
+ // Recovery rule for push: a top entry absent from the pre-op reflog with the
+ // same message proves the push landed; an unchanged top proves it did not.
+ await writeFile(join(managed.path,'dirty.txt'),'x\n');const dirty=await tools.gitStatus(projectId,'one');
+ // ownerFence must match the live fence; recover it by running one real action first.
+ const first=await outcomes.execute(projectId,{id:'seed-op',type:'stash-push',threadId:'one',payload:{revision:dirty.revision,expectedHead:dirty.head,message:'seed'}});
+ expect(first.state).toBe('confirmed');
+ const seeded=store.get<{ownerFence:string}>('workspaceActionOutcome','seed-op')!;
+ expect(seeded.ownerFence).not.toBe('');
+ const fenceOf=()=>seeded.ownerFence;
+ // push-confirmed: git-side push happened outside the layer, intent left started.
+ const before=(await tools.stashList(projectId,'one')).entries.map(entry=>entry.oid);
+ const git2=(...args:string[])=>execFileSync('git',['-C',managed.path,...args],{windowsHide:true,encoding:'utf8'}).trim();
+ await writeFile(join(managed.path,'dirty.txt'),'y\n');
+ git2('stash','push','--include-untracked','-m','recovered push','--',':!.harness-directory-guard',':!**/.harness-directory-guard');
+ const idp='recover-push';
+ const status2pre=await tools.gitStatus(projectId,'one');
+ {const command={id:idp,type:'project.stash-push',payload:{revision:status2pre.revision,expectedHead:status2pre.head,message:'recovered push',projectId},threadId:'one'};
+  store.internal('fixture',null,()=>store.put('workspaceActionOutcome',idp,'one',{version:1,command,ownerFence:fenceOf(),status:'started',stashEvidence:{beforeOids:before}} as never));}
+ const recoveredPush=await outcomes.execute(projectId,{id:idp,type:'stash-push',threadId:'one',payload:{revision:status2pre.revision,expectedHead:status2pre.head,message:'recovered push'}});
+ expect(recoveredPush.state).toBe('confirmed');
+ // drop-confirmed: the target oid is already gone from the reflog.
+ const remaining=await tools.stashList(projectId,'one');
+ expect(remaining.entries.length).toBeGreaterThan(0);
+ const victim=remaining.entries[0]!;
+ git2('stash','drop','stash@{0}');
+ const idd='recover-drop',fresh2=await tools.gitStatus(projectId,'one'),list2=await tools.stashList(projectId,'one');
+ {const command={id:idd,type:'project.stash-drop',payload:{revision:fresh2.revision,expectedHead:fresh2.head,oid:victim.oid,stashRevision:list2.stashRevision,projectId},threadId:'one'};
+  store.internal('fixture',null,()=>store.put('workspaceActionOutcome',idd,'one',{version:1,command,ownerFence:fenceOf(),status:'started'} as never));}
+ const recoveredDrop=await outcomes.execute(projectId,{id:idd,type:'stash-drop',threadId:'one',payload:{revision:fresh2.revision,expectedHead:fresh2.head,oid:victim.oid,stashRevision:list2.stashRevision}});
+ expect(recoveredDrop.state).toBe('confirmed');
+},120000);
