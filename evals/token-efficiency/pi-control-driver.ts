@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { createAgentSession, ModelRuntime, SessionManager, SettingsManager, type AgentSession } from '@earendil-works/pi-coding-agent';
 import { cases, type TaskCase } from './cases.ts';
+import { parseStructuredAnswer } from './answer-artifact.ts';
 import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
 import { observePiAttemptUsage, type PiAttemptUsage } from '../../packages/runtime-pi/pi-usage-evidence.ts';
@@ -181,15 +182,6 @@ async function runCodingVerifier(root: string, caseId: string): Promise<{ frozen
   }
 }
 
-function parseJsonAnswer(text: string): unknown {
-  const trimmed = text.trim();
-  try { return JSON.parse(trimmed) as unknown; } catch { /* Fall through to a bounded object slice. */ }
-  const first = trimmed.indexOf('{');
-  const last = trimmed.lastIndexOf('}');
-  if (first < 0 || last <= first) return undefined;
-  try { return JSON.parse(trimmed.slice(first, last + 1)) as unknown; } catch { return undefined; }
-}
-
 function toolsFor(task: TaskCase): { noTools?: 'all'; tools?: string[] } {
   if (task.category === 'everyday' || task.category === 'multi-turn') return { noTools: 'all' };
   if (task.category === 'repository') return { tools: ['read', 'grep', 'find', 'ls'] };
@@ -198,7 +190,7 @@ function toolsFor(task: TaskCase): { noTools?: 'all'; tools?: string[] } {
 
 async function evidenceFor(task: TaskCase, workspace: string, assistantText: string, settledUserTurns: number, effectCount: number): Promise<Row['evidence']> {
   const captures: NonNullable<Row['evidence']>['captures'] = [];
-  const answer = parseJsonAnswer(assistantText);
+  const answer = parseStructuredAnswer(assistantText, task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected);
   for (const check of task.checks) {
     if (check.channel === 'artifact' && check.key === 'answer' && answer !== undefined) captures.push({ channel: 'artifact', key: 'answer', value: answer });
     if (check.channel === 'host' && check.key === 'effectCount') captures.push({ channel: 'host', key: 'effectCount', value: effectCount });
