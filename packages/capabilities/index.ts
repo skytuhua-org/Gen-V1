@@ -158,8 +158,11 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       const sources: { path: string; bytes: number; sha256: string }[] = [];
       let visited = 0, scannedBytes = 0, scannedFiles = 0, truncated = false;
       const needle = a.caseSensitive ? a.query : a.query.toLowerCase();
+      const previews: { path: string; text: string }[] = [];
       const scan = (path: string, bytes: Uint8Array) => {
-        const lines = utf8(bytes).split(String.fromCharCode(10)).map(line => line.endsWith(String.fromCharCode(13)) ? line.slice(0, -1) : line);
+        const text = utf8(bytes);
+        if (previews.length < 3) previews.push({ path, text: text.slice(0, 240) });
+        const lines = text.split(String.fromCharCode(10)).map(line => line.endsWith(String.fromCharCode(13)) ? line.slice(0, -1) : line);
         for (const [index, line] of lines.entries()) {
           if (matches.length >= maxMatches) { truncated = true; return; }
           const haystack = a.caseSensitive ? line : line.toLowerCase(), at = haystack.indexOf(needle);
@@ -199,7 +202,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
         await walk(a.path);
       }
       const source = sources.length ? sources.map(file => provenance(a.resourceId, file.path, file.sha256)).join('; ') : `resource:${a.resourceId}; no readable matching source`;
-      return publish(ctx, { matches, matchCount: matches.length, truncated, sources }, source);
+      return publish(ctx, { matches, matchCount: matches.length, truncated, sources, ...(matches.length ? {} : { previews }) }, source);
     }
     case "repository_read":
     case "text_import": {
