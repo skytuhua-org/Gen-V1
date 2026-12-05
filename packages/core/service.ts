@@ -15,11 +15,11 @@ import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildProvisionManifestSchema,managedChildRepositoryGroupSchema} from '../contracts/managed-child-workspace.ts';
 import { mkdir, writeFile, stat, open, type FileHandle } from "node:fs/promises";
-import { existsSync, lstatSync, realpathSync, openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
+import { lstatSync, realpathSync, openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
 import { basename, join, relative, resolve, sep } from "node:path";
 import { Store, digest, compactionOwnerKey, type CompactionAttemptRecord } from "../storage/store.ts";
 import {PersonalResearchRepository} from '../research/repository.ts';
-import { assertNotStorage, canonical, inside, resolveGrant, projectMemoryDeletionLedgerPath } from "./security.ts";
+import { assertNotStorage, canonical, inside, resolveGrant } from "./security.ts";
 import { agentFilePolicyMatchers } from "./agent-file-policy-store.ts";
 import { FILE_POLICY_DENIED, FILE_POLICY_DENIED_MESSAGE } from "../contracts/agent-file-policy.ts";
 import { withResourceGrant, readResourceGrant } from "./file-access.ts";
@@ -41,14 +41,15 @@ import {PlanningQuestionSchema} from '../contracts/planning-question.ts';
 import { getPreferences, mergePreferences } from "../contracts/preferences.ts";
 import {accountResolver,assertAccountAvailable,changeAccount,modelProvider,sweepStaleAccountLeases} from './accounts.ts';
 import {isConnectionProviderId} from '../contracts/connections.ts';
-import {applySkillOperations,curateSkills,decideSkillProposal,listSkills,setSkillFlags,skillIndex,viewSkill,viewSkillProposal} from './skills.ts';
+import {applySkillOperations,curateSkills,decideSkillProposal,setSkillFlags,skillIndex} from './skills.ts';
+import {ServiceSkills} from './service-skills.ts';
 import {LearningCoordinator,type LearningJob,type LearningOutcome,type LearningToolResult} from './learning.ts';
 import {HookRunner} from './hook-runner.ts';
 import {hookSettingsFor} from './hook-settings.ts';
 import type {Hook,HookEvent,HookRunRecord} from '../contracts/hooks.ts';
 import type {ProjectSummary} from '../contracts/workspace.ts';
-import {LEARN_REQUEST,learningReviewPrompt,searchSessions} from './learning-context.ts';
-import type {SkillActor,SkillChangeResult} from '../contracts/skills.ts';
+import {LEARN_REQUEST,searchSessions} from './learning-context.ts';
+import type {SkillActor} from '../contracts/skills.ts';
 import type {HermesEvent} from '../runtime-hermes/client.ts';
 import type {HermesRuntime} from '../runtime-hermes/index.ts';
 import type {HermesSourceLibrary} from '../runtime-hermes/library.ts';
@@ -107,6 +108,7 @@ import {sourceRefsV1Schema, sendModeV1Schema, WORKBENCH_LIMITS, type SendModeV1}
 import {CI_FAILURE_LIMITS, CiFailureSendV1, ciFailureEvidenceBlock, type CiFailureReport, type CiStoredFailure} from '../contracts/ci-failures.ts';
 import {ProjectMemoryHost} from './project-memory-host.ts';
 import {projectMemoryAuxiliaryRecoveryRows} from './project-memory.ts';
+import {ServiceMemory} from './service-memory.ts';
 import {applySessionBranch} from './session-branches.ts';
 import type {SessionBranchV1} from '../contracts/session-branch.ts';
 import {cancelImport,commitImport,prepareImport,stageImport} from './history-import.ts';
@@ -270,6 +272,7 @@ export class Service {
   private sideRuntime:SideRuntime;
   private learningCalls=new Map<string,number>();
   private skillIndexes=new Map<string,string>();
+  private readonly skills:ServiceSkills;
   private learningSupported:boolean;
   private lastActivity=Date.now();
   private readonly compactionRegistry = createCompactionCandidateRegistry();
@@ -279,7 +282,7 @@ export class Service {
   private readonly nativeCompactionAdmissions = new Map<string, {request: NativeCompactionAdmissionV1; assertCurrent: () => void; attempted: boolean; accepted: boolean}>();
   private readonly compactionModelOwners = new Map<string, {ctx: RunContext; candidateId: string; ownerKey: string; binding: CompactionAttemptRecord['metadata']['binding']}>();
   private curatorTimer:ReturnType<typeof setInterval>;
-  private memoryPurgeFailure: string | null = null;
+
   private readonly source?:SourceIntegration;
   private readonly predictions:ComposerPredictions;
   private predictionMutations=0;
@@ -402,7 +405,8 @@ export class Service {
   private readonly inferenceOwners = new Map<string, { ctx: RunContext; basis: string; sequence: number }>();
   private readonly requestRegistryDigest=digest(buildToolRegistry());
   private requestPreparationWork=0;
-  private memoryHostInstance?:ProjectMemoryHost;
+  private readonly memory:ServiceMemory;
+  private get memoryHostInstance(){return this.memory.memoryHostInstance;}
   private readonly hostOperationExecutors:ReadonlyMap<string,HostOperationExecutor>;
   constructor(readonly store: Store, readonly runtime: RuntimeAdapter,private readonly options:ServiceOptions={}) {
     const hostExecutors=Object.entries(options.hostOperationExecutors??{});
@@ -487,6 +491,12 @@ export class Service {
     this.sideRuntime=new SideRuntime(options.sideRuntimeFactory??(()=>import('../runtime/index.ts').then(({createRuntime})=>createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)}))),{onEvent:event=>this.onRuntimeEvent(event),onTool:(call,ctx)=>this.tool(call,ctx)});
     this.learningSupported=Boolean(options.source||options.learningRuntimeFactory);
     this.learning=new LearningCoordinator({factory:job=>{if(!options.learningRuntimeFactory)throw new HarnessError('LEARNING_UNAVAILABLE','Automatic reviews are unavailable in this host.');return options.learningRuntimeFactory(job);},tool:(call,job,reads)=>this.effectFlags.enabled("audit.effectsV1")||this.effectFlags.enabled("security.authorityV1")?this.effects.invoke({call,ctx:{threadId:job.source.threadId},thread:this.thread(job.source.threadId),role:"learning"},async()=>this.learningTool(call,job,reads)) as Promise<LearningToolResult>:this.learningTool(call,job,reads),result:(job,outcome)=>this.learningResult(job,outcome)});
+    this.skills=new ServiceSkills({
+      store,learning:this.learning,effects:this.effects,learningCalls:this.learningCalls,
+      learningSupported:()=>this.learningSupported,isClosed:()=>this.closed,
+      thread:id=>this.thread(id),hasGate:id=>this.hasGate(id),
+      preferences:()=>this.preferences,source:()=>this.source,
+    });
     this.backgroundWork=new BackgroundWorkCoordinator({store,isEnabled:key=>capabilityEnabled(key),currentThread:id=>this.store.get<Thread>('thread',id)??null,
       enqueueFollowUp:input=>{
         const accept=()=>{
@@ -513,22 +523,22 @@ export class Service {
         await this.command({id:request.messageCommandId,type:'message.send',threadId:thread.id,payload:{content:request.content,modelId:request.modelId}});
         return {threadId:thread.id};
       }});
+    this.memory=new ServiceMemory({
+      store,learning:this.learning,learningCalls:this.learningCalls,
+      isClosed:()=>this.closed,isClosing:()=>this.closed||this.updateClosing,
+      reviewing:()=>this.reviewing,cancelReview:()=>this.cancelReview(),
+      preferences:()=>this.preferences,lastActivity:()=>this.lastActivity,markActivity:stamp=>{this.lastActivity=stamp;},
+      learningSupported:()=>this.learningSupported,predictionMutations:()=>this.predictionMutations,
+      hasGate:id=>this.hasGate(id),source:()=>this.source,background:job=>this.background(job),
+      sourceWorkbench:this.sourceWorkbench,
+      prepareRequest:(threadId,prompt,o)=>this.prepareRequestContext(threadId,prompt,o),
+      getPreparation:(threadId,requestId)=>this.getRequestPreparation(threadId,requestId),
+      releaseRequest:requestId=>this.requestCustody.release(requestId,'cancelled'),
+    },{extractionFactory:options.memoryExtractionRuntimeFactory,extractionAdmission:options.memoryExtractionAdmission,extractionTimeoutMs:options.memoryExtractionTimeoutMs});
     this.curatorTimer=setInterval(()=>{if(!this.closed&&!this.updateClosing)this.curateIdle();},60_000);this.curatorTimer.unref();
   }
   /** Retire eligible local copies even if memory injection was disabled after Forget. */
-  private purgeMemoryRetention():void {
-    if(this.closed||this.updateClosing||!this.store.db.isOpen||this.memoryHostInstance?.busy)return;
-    try {
-      const hasTombstones=Boolean(this.store.db.prepare("SELECT 1 FROM entities WHERE kind='projectMemoryTombstone' LIMIT 1").get());
-      if(!this.memoryHostInstance&&!hasTombstones&&!existsSync(projectMemoryDeletionLedgerPath(this.store.dataDir)))return;
-      (this.memoryHostInstance??this.memoryHost()).memory.purge(Date.now(),20);
-      this.memoryPurgeFailure=null;
-    } catch(error) {
-      // Leave the tombstone PENDING. Do not report a completed physical purge.
-      const code=error instanceof HarnessError?error.code:'MEMORY_PURGE_DEFERRED';
-      if(this.memoryPurgeFailure!==code){this.memoryPurgeFailure=code;console.warn('Project memory purge deferred:',code);}
-    }
-  }
+  private purgeMemoryRetention():void { this.memory.purgeRetention(); }
   private executionAdviceHostInstance?:OperationExecutionAdviceHost;
   get executionAdvice(): OperationExecutionAdviceHost {
     return this.executionAdviceHostInstance ??= new OperationExecutionAdviceHost(this.store, {
@@ -545,26 +555,16 @@ export class Service {
       assertHostActive: () => { if (this.closed || this.updateClosing) throw new HarnessError('HOST_CLOSING', 'Gen is closing'); },
     });
   }
-  private memoryHost():ProjectMemoryHost {
-    if(this.closed)throw new HarnessError('CANCELLED_RUN','The memory host has closed.');
-    return this.memoryHostInstance??=new ProjectMemoryHost(this.store,{extractionFactory:this.options.memoryExtractionRuntimeFactory,extractionAdmission:this.options.memoryExtractionAdmission,extractionTimeoutMs:this.options.memoryExtractionTimeoutMs,
-      readFileSource:(owner,ref)=>this.sourceWorkbench.retainedFile({logicalOwner:owner,ref}),
-      canExtract:()=>!this.closed&&!this.updateClosing&&!this.predictionMutations&&!this.store.all<Thread>('thread').some(thread=>!!thread.runId||thread.status==='working'||thread.status==='awaiting_input'),
-      beforeExtract:async()=>{if(this.reviewing)await this.cancelReview();},
-    });
-  }
-  get projectMemory(){return this.memoryHost().memory;}
+  private memoryHost():ProjectMemoryHost { return this.memory.memoryHost(); }
+  get projectMemory(){return this.memory.memory;}
   async prepareProjectMemory(projectId:string,threadId:string,prompt:string,options:RequestPreparationOptions={}){
-    const memory=this.projectMemory,access=await memory.access(projectId,threadId);
-    if(!capabilityEnabled('memory.projectV1')||!memory.isEnabled(access))return null;
-    const preparation=await this.prepareRequestContext(threadId,prompt,options),view=this.memoryHost().preparedView(preparation);
-    if(!view)this.requestCustody.release(preparation.requestId,'cancelled');return view;
+    return this.memory.prepare(projectId,threadId,prompt,options);
   }
-  latestProjectMemory(projectId:string,threadId:string){return this.memoryHost().latest(projectId,threadId);}
+  latestProjectMemory(projectId:string,threadId:string){return this.memory.latest(projectId,threadId);}
   excludeProjectMemory(requestId:string,input:{scope:MemoryScope;contextGeneration:number;itemId:string;revision:number}){
-    const preparation=this.getRequestPreparation(input.scope.threadId,requestId);return this.memoryHost().exclude(preparation,input);
+    return this.memory.exclude(requestId,input);
   }
-  projectMemoryReviewed(access:MemoryAccess,operation:MemoryAction):void {this.background(this.memoryHost().reviewed(access,operation));}
+  projectMemoryReviewed(access:MemoryAccess,operation:MemoryAction):void {this.memory.reviewed(access,operation);}
   private background(promise: Promise<unknown>): void {
     this.pending.add(promise); void promise.catch(() => {}).finally(() => this.pending.delete(promise));
   }
@@ -649,8 +649,8 @@ export class Service {
   composerPrediction(input:PredictionRequest,signal?:AbortSignal){return this.predictions.request(input,signal);}
   /** Credential mutations and real work wait for the independently owned session. */
   async cancelComposerPredictions():Promise<void>{await Promise.all([this.predictions.cancel(),this.memoryHostInstance?.cancel()]);}
-  async skillDetail(name:string,options:Parameters<typeof viewSkill>[2]={}){return this.source?this.source.library.view(name,options):viewSkill(this.store,name,options);}
-  async skillProposal(id:string){return this.source?this.source.library.proposal(id):viewSkillProposal(this.store,id);}
+  async skillDetail(name:string,options:Parameters<typeof this.skills.detail>[1]={}){return this.skills.detail(name,options);}
+  async skillProposal(id:string){return this.skills.proposal(id);}
   sourceEvent(event:HermesEvent):void {
     if(this.closed||!this.source)return;
     if(event.event==='library'){this.background(this.source.library.refresh());return;}
@@ -676,65 +676,12 @@ export class Service {
     if (!timing || timing.endedAt) return;
     this.store.put("turnTiming", runId, threadId, { ...timing, endedAt: now(), outcome });
   }
-  private skillActor(kind:SkillActor['kind'],ctx?:RunContext):SkillActor {
-    return {kind,...(ctx?{threadId:ctx.threadId,runId:ctx.runId,evidence:this.store.all<Operation>('operation',ctx.threadId).filter(op=>op.status==='succeeded').slice(-8).map(op=>op.id)}:{})};
-  }
-  private skillTool(call:ToolCall,actor:SkillActor,readVersions?:Map<string,number>):LearningToolResult {
-    const a=call.args,allowed=call.name==='skills_list'?['query','category','offset','limit']:call.name==='skill_view'?['name','path','revision','versionOffset']:['operations','commandId'];
-    if(Object.keys(a).some(key=>!allowed.includes(key)))throw new HarnessError('INVALID_SKILL','Unsupported skill tool argument.');
-    if(call.name==='skills_list')return {value:listSkills(this.store,a)};
-    if(call.name==='skill_view'){
-      const name=text(a,'name',64),options={...(a.path===undefined?{}:{path:text(a,'path',1024)}),...(a.revision===undefined?{}:{revision:a.revision as number}),...(a.versionOffset===undefined?{}:{versionOffset:a.versionOffset as number}),useId:actor.runId};
-      let value!:ReturnType<typeof viewSkill>;
-      this.store.internal('skill.viewed',actor.threadId??null,()=>{value=viewSkill(this.store,name,options);return{name,revision:value.skill.revision};});
-      if(readVersions)readVersions.set(name+(a.path&&a.path!=='SKILL.md'?'/'+String(a.path):''),value.skill.revision);
-      return {value:{skill:value.skill,content:value.content,files:value.files,...(a.versionOffset===undefined?{}:{versions:value.versions,nextVersionOffset:value.nextVersionOffset})}};
-    }
-    let committed=0;
-    const apply=()=>{const result=applySkillOperations(this.store,a.operations,actor,{requireApproval:this.preferences.learningApproval,readVersions});if(result.status==='applied')committed=result.appliedOperations??result.changes.length;return result;};
-    const result=(a.commandId===undefined?this.store.internal('skill.managed',actor.threadId??null,apply):this.store.command({id:text(a,'commandId',200),type:'skill_manage',threadId:actor.threadId,payload:a},apply).result) as SkillChangeResult;
-    if(actor.threadId&&committed)this.learningCalls.set(actor.threadId,0);
-    return {value:result,appliedChanges:committed};
-  }
-  private assertLearningSource(job:LearningJob):Thread {
-    this.learning.assertCurrent(job);
-    const source=this.thread(job.source.threadId);
-    if(this.closed||source.epoch!==job.source.epoch||source.runId||!['ready','completed'].includes(source.status)||this.store.all<Thread>('thread').some(thread=>thread.runId)||this.hasGate(source.id)||this.store.all<Operation>('operation',source.id).some(op=>['prepared','running','unknown'].includes(op.status)))throw new HarnessError('CANCELLED_RUN','The source task changed during learning.');
-    return source;
-  }
-  private learningTool(call:ToolCall,job:LearningJob,reads:Map<string,number>):LearningToolResult {
-    this.effects.assertAdmissionsEnabled();
-    this.assertLearningSource(job);
-    if(!this.preferences.learningEnabled)throw new HarnessError('CANCELLED_RUN','Automatic learning was disabled.');
-    if(call.name==='session_search')return {value:searchSessions(this.store,call.args)};
-    try{return this.skillTool(call,this.skillActor('agent',job.source),reads);}
-    catch(error){if(error instanceof HarnessError&&['INVALID_SKILL','STALE_SKILL','SKILL_READ_REQUIRED','SKILL_PROTECTED','SKILL_DISABLED','NOT_FOUND','SKILL_FULL'].includes(error.code))return {value:{error:{code:error.code,message:error.message}}};throw error;}
-  }
-  private learningResult(job:LearningJob,outcome:LearningOutcome):void {
-    this.store.internal('learning.finished',job.source.threadId,()=>{
-      const old=this.store.get<Snapshot['learning']>('learningStatus','global');
-      this.store.put('learningStatus','global',null,{...old,supported:this.learningSupported,status:outcome.cleanupConfirmed===false?'blocked':'idle',lastReview:{sourceThreadId:job.source.threadId,sourceRunId:job.source.runId,modelId:job.modelId,accountId:job.accountId,startedAt:old?.lastReview?.startedAt??now(),finishedAt:now(),...outcome}});
-    });
-  }
-  private async reviewAfter(ctx:RunContext,force=false):Promise<boolean> {
-    if(this.source)return false;
-    if(this.closed||!this.learningSupported||this.learning.busy)return false;
-    const thread=this.store.get<Thread>('thread',ctx.threadId),preferences=this.preferences;
-    if(!thread||thread.sideParentId||thread.mode==='plan'||thread.epoch!==ctx.epoch||thread.runId||!thread.modelId||!isConnectionProviderId(modelProvider(thread.modelId))||!['ready','completed'].includes(thread.status)||this.store.get('archivedThread',thread.id)||this.store.all<Thread>('thread').some(item=>item.runId)||this.hasGate(thread.id)||this.store.all<Outbox>('outbox',thread.id).some(input=>input.status!=='handled')||this.store.all<Operation>('operation',thread.id).some(op=>['prepared','running','unknown'].includes(op.status))||!preferences.learningEnabled||!force&&(!preferences.learningInterval||(this.learningCalls.get(thread.id)??0)<preferences.learningInterval))return false;
-    if(!this.store.all<Message>('message',thread.id).some(message=>message.role==='assistant'&&message.runId===ctx.runId))return false;
-    const job:LearningJob={source:{...ctx},modelId:thread.modelId,accountId:thread.accountId??null,thinkingLevel:thread.thinkingLevel,prompt:learningReviewPrompt(this.store,thread,ctx,skillIndex(this.store))};
-    this.learningCalls.set(thread.id,0);
-    this.store.internal('learning.started',thread.id,()=>{const old=this.store.get<Snapshot['learning']>('learningStatus','global');this.store.put('learningStatus','global',null,{...old,supported:true,status:'reviewing',lastReview:{sourceThreadId:thread.id,sourceRunId:ctx.runId,modelId:job.modelId,accountId:job.accountId,status:'reviewing',startedAt:now(),toolCalls:0,inputBytes:Buffer.byteLength(job.prompt),appliedChanges:0}});});
-    return this.learning.start(job);
-  }
-  private curateIdle():void {
-    const preferences=this.preferences,stamp=Date.now();
-    if(!preferences.skillCurator||this.reviewing||stamp-this.lastActivity<2*60*60*1000||this.store.all<Thread>('thread').some(thread=>thread.runId))return;
-    const old=this.store.get<{lastCuratedAt?:string}>('learningStatus','global');
-    if(old?.lastCuratedAt&&stamp-Date.parse(old.lastCuratedAt)<7*24*60*60*1000)return;
-    if(this.source){this.lastActivity=stamp;this.background(this.source.library.command({id:randomUUID(),type:'learning.curate',payload:{}}));return;}
-    this.store.internal('learning.curated',null,()=>{if(old?.lastCuratedAt)curateSkills(this.store);this.store.put('learningStatus','global',null,{...old,supported:this.learningSupported,status:'idle',lastReview:this.store.get<Snapshot['learning']>('learningStatus','global')?.lastReview??null,lastCuratedAt:now()});});
-  }
+  private skillActor(kind:SkillActor['kind'],ctx?:RunContext):SkillActor { return this.skills.actor(kind,ctx); }
+  private skillTool(call:ToolCall,actor:SkillActor,readVersions?:Map<string,number>):LearningToolResult { return this.skills.tool(call,actor,readVersions); }
+  private learningTool(call:ToolCall,job:LearningJob,reads:Map<string,number>):LearningToolResult { return this.skills.learningTool(call,job,reads); }
+  private learningResult(job:LearningJob,outcome:LearningOutcome):void { this.skills.learningResult(job,outcome); }
+  private async reviewAfter(ctx:RunContext,force=false):Promise<boolean> { return this.memory.reviewAfter(ctx,force); }
+  private curateIdle():void { this.memory.curateIdle(); }
   private enqueueInput(input: Outbox): void {
     const thread = this.store.get<Thread>("thread", input.threadId);
     const finish = thread?.runId ? this.store.get<FinishRecord>("finish", thread.runId) : null;
@@ -745,16 +692,7 @@ export class Service {
     return !["stopped", "interrupted", "failed"].includes(previous) && this.store.all<Outbox>("outbox", threadId).some(input => input.status === "persisted") ? this.hasGate(threadId) ? "awaiting_input" : "ready" : previous;
   }
   /** Called inside the same transaction as terminal authority changes. */
-  private failUnansweredDetails(ctx:RunContext,error:string):void {
-    for(const request of this.store.all<InputRequest>('request',ctx.threadId).filter(item=>item.status==='pending')){
-      let changed=false;const details=request.detailRequests?.map(detail=>{
-        const input=this.store.get<Outbox>('outbox',detail.id);
-        if(detail.status!=='pending'||input?.runId!==ctx.runId)return detail;
-        changed=true;return {...detail,status:'failed' as const,error};
-      });
-      if(changed)this.store.put('request',request.id,ctx.threadId,{...request,detailRequests:details});
-    }
-  }
+  private failUnansweredDetails(ctx:RunContext,error:string):void { this.skills.failUnansweredDetails(ctx,error); }
   thread(id: string | undefined): Thread {
     if (!id) throw new HarnessError("INVALID_INPUT", "A thread is required");
     const thread = this.store.get<Thread>("thread", id);

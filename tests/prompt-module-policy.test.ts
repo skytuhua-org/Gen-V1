@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -299,7 +299,7 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect(lane.plainAnswerLane).toBe(true);
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted read-only project resourceId "project".');
-  expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read']);
+  expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
   expect((await hermesSettings(store, repositoryInput)).plainAnswerLane).toBeUndefined();
@@ -339,6 +339,72 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect((await hermesSettings(store, repositoryInput, optedIn)).plainAnswerLane).toBeUndefined();
 });
 
+it('primes only compact complete repository inventory metadata for the read-only lane', async () => {
+  const { store, grant } = host();
+  const project = grant('project');
+  mkdirSync(join(project.path, 'nested'), { recursive: true });
+  writeFileSync(join(project.path, 'scenario.json'), '{"event":"admit_read"}');
+  writeFileSync(join(project.path, 'nested', 'evidence.log'), 'Evidence E-1');
+  const task = 'Find the admitted evidence and return an answer artifact. Do not edit files.';
+  const lane = await hermesSettings(store, { ...input, prompt: 'Input input:' + String.fromCharCode(10) + task, resources: [project] }, optedIn);
+  expect(lane.answerLane).toBe('readonly-repository');
+  expect(lane.plainAnswerPrompt).toContain('Initial repository inventory JSON');
+  expect(lane.plainAnswerPrompt).toContain('\"path\":\"scenario.json\"');
+  expect(lane.plainAnswerPrompt).toContain('\"path\":\"nested/evidence.log\"');
+  expect(lane.plainAnswerPrompt).not.toContain('evidence E-1');
+
+  for (let index = 0; index < 129; index++) writeFileSync(join(project.path, `file-${String(index).padStart(3, '0')}.txt`), '');
+  const crowdedLane = await hermesSettings(store, { ...input, prompt: 'Input input:' + String.fromCharCode(10) + task, resources: [project] }, optedIn);
+  expect(crowdedLane.answerLane).toBe('readonly-repository');
+  expect(crowdedLane.plainAnswerPrompt).not.toContain('Initial repository inventory JSON');
+});
+
+it('admits first-turn evidence-grounded repository synthesis and rejects mutation requests', async () => {
+  const { store, grant } = host();
+  const project = grant('project');
+  const task = 'Summarize only the trusted opening decision by exact key and revision after reading the evolving source set. Return the exact requested result as an answer artifact grounded in the current owned evidence.';
+  const inputMarker = 'Input input:' + String.fromCharCode(10);
+  const synthesisInput: StartRun = { ...input, prompt: inputMarker + task, resources: [project] };
+  const lane = await hermesSettings(store, synthesisInput, optedIn);
+  expect(lane.plainAnswerLane).toBe(true);
+  expect(lane.answerLane).toBe('readonly-repository');
+  expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
+  expect(lane.systemPrompt).toContain('use it instead of repository_files unless it is absent or insufficient');
+  expect(lane.systemPrompt).toContain('search excerpts are insufficient because the record establishes provenance');
+  expect(lane.systemPrompt).toContain('standalone small event/receipt/revision/transition record');
+  expect(lane.systemPrompt).toContain('before relying on secondary evidence or answering');
+  expect(lane.systemPrompt).toContain('even if the requested value is visible elsewhere');
+  expect(lane.systemPrompt).toContain('compact control-like or uncertain file under 1 KiB');
+  expect(lane.systemPrompt).toContain('read it once for provenance');
+  expect(lane.systemPrompt).toContain('target or file structure is unknown');
+  expect(lane.systemPrompt).toContain('admission/approval/revocation/permission/binding/receipt/transition/recovery/ownership');
+  expect(lane.systemPrompt).toContain('rare exact target or identifier');
+  expect(lane.systemPrompt).toContain('evidence over 8 KiB');
+  expect(lane.systemPrompt).toContain('records embedded in larger files');
+  expect(lane.systemPrompt).toContain('first probe a requested key or the rarest single exact identifier token');
+  expect(lane.systemPrompt).toContain('never use generic severity labels, multi-word natural-language phrases or whitespace fragments');
+  expect(lane.systemPrompt).toContain('Do not repeat zero-match probes or try synonym chains');
+  expect(lane.systemPrompt).toContain('under 8 KiB');
+  expect(lane.systemPrompt).toContain('never read larger files whole merely for confirmation');
+  expect(lane.systemPrompt).toContain('do not repeat searches or add confirmation reads');
+  expect(lane.systemPrompt).toContain('Before declaring evidence missing');
+  expect(lane.systemPrompt).toContain('distinct structural or severity search');
+  expect(lane.systemPrompt).toContain('distinguish current accessible facts and actual invocations');
+  expect(lane.systemPrompt).toContain('denied admissions and stale cache');
+  expect(lane.systemPrompt).toContain('Admission decisions are not invocations');
+  expect(lane.systemPrompt).toContain('Cached former-scope values are historical');
+
+  const mutation = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + 'Find the source evidence, then edit the project file and report the result.' }, optedIn);
+  expect(mutation.plainAnswerLane).toBeUndefined();
+  expect(mutation.hostTools?.length).toBeGreaterThan(3);
+
+  const presentation = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + 'Find the source evidence and present an interactive table of the result grounded in the evidence.' }, optedIn);
+  expect(presentation.plainAnswerLane).toBeUndefined();
+  expect(presentation.hostTools?.length).toBeGreaterThan(3);
+  const grid = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + 'Find the source evidence and present a selectable evidence grid grounded in the evidence.' }, optedIn);
+  expect(grid.plainAnswerLane).toBeUndefined();
+  expect(grid.hostTools?.length).toBeGreaterThan(3);
+});
 it('keeps untrusted notes before the validated native project instruction block', async () => {
   const { store, grant } = host();
   const admitted = { ...input, resources: [grant('project')], memory: 'A saved note.' };

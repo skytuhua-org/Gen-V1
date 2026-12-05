@@ -54,11 +54,9 @@ it.each(policies)('$path cannot cancel main or any other branch CI from the targ
     expect(group).toBe(groupFor(workflow,{merged,ref:'refs/heads/main'}));
   }
 });
-it.each(policies)('$path admits no runner, action, checkout, API call or executable script',({workflow})=>{
+it.each(policies)('$path uses only a trusted no-op runner without checkout, actions, API calls or secrets',({workflow})=>{
   const jobs=block(workflow,'jobs');
-  expect(jobs.trim()).toBe("cleanup:\n    if: ${{ false }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 1\n    steps:\n      - run: ':'");
-  const condition=/^    if:\s*(.+)$/m.exec(jobs)?.[1]??'true';
-  for(const merged of [true,false,null,undefined])expect(evaluate(condition,workflow,{merged})).toBe(false);
+  expect(jobs.trim()).toBe("cleanup:\n    runs-on: ubuntu-latest\n    timeout-minutes: 1\n    steps:\n      - run: ':'");
   expect(workflow).not.toMatch(/\buses:|\bscript:|\bsecrets\b|\bgithub\.token\b/);
 });
 it('keeps cleanup workflow names distinct from required CI, the audit and the queue guard',()=>{

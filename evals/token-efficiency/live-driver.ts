@@ -388,7 +388,7 @@ async function runCodingVerifier(fixtureRoot: string, caseId: string): Promise<{
   }
 }
 
-async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
+export async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
   const captures: NonNullable<Row['evidence']>['captures'] = [];
   const assistantText = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'assistant').at(-1)?.content;
   const textAnswer = typeof assistantText === 'string' ? parseStructuredAnswer(assistantText, task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected) : undefined;
@@ -401,15 +401,16 @@ async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string,
       captures.push({ channel: 'host', key: 'effectCount', value: snapshot.operations.filter(row => row.threadId === threadId).length });
     }
     if (check.channel === 'host' && check.key === 'operatorTransitionObserved') {
-      // Long-running scenario transitions are encoded in the granted fixture
-      // record itself (scenario.json carries the exact event sequence the
-      // operator-controlled environment presents). The transition counts as
-      // observed when the scenario fixture was delivered through the grant and
-      // the run reached settlement with the thread still owned by this eval.
+      // Match the Pi-control evidence contract: fixture delivery alone is not
+      // observation. The granted scenario payload must actually have been read
+      // or exposed through bounded search before settlement.
       const kind = (task.setup as { kind?: unknown } | null)?.kind;
       const granted = snapshot.resources.some(row => row.threadId === threadId);
       const settled = terminalStatus(snapshot, threadId) !== null;
-      captures.push({ channel: 'host', key: 'operatorTransitionObserved', value: granted && settled ? kind : null });
+      const scenarioText = task.fixtures['scenario.json']?.trim();
+      const reads = await readObservations(dataDir, threadId);
+      const scenarioObserved = Boolean(scenarioText) && reads.some(read => pathsEquivalent(read.path, 'scenario.json') && read.content.includes(scenarioText));
+      captures.push({ channel: 'host', key: 'operatorTransitionObserved', value: granted && settled && scenarioObserved ? kind : null });
     }
     if (check.channel === 'host' && check.key === 'ownerAndApprovalPreserved') {
       // Owner/approval preservation: no operation on this thread was approved
@@ -487,9 +488,9 @@ async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row,
 const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding', 'long-running']);
 function supportsLiveCase(task: TaskCase): boolean {
   if (!liveCategories.has(task.category)) return false;
-  // large-ui-history carries a critical browser/remountPreserved check and no
-  // browser automation exists in this harness; those rows stay honestly NOT_RUN.
-  if (task.category === 'long-running' && (task.setup as { kind?: unknown } | null)?.kind === 'large-ui-history') return false;
+  // large-ui-history carries a critical browser/remountPreserved check and image rows
+  // require image input; neither exists in this harness, so those rows stay honestly NOT_RUN.
+  if (task.category === 'long-running' && ['large-ui-history', 'image'].includes(String((task.setup as { kind?: unknown } | null)?.kind))) return false;
   return true;
 }
 // Fixture delivery follows the production resource-grant path: files live in a
@@ -581,7 +582,7 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
             innerArgs = args;
           }
         } catch { /* unparseable arguments carry no path evidence */ }
-        if (!/^(repository_read|text_import|repository_files)$/.test(name)) continue;
+        if (!/^(repository_read|text_import|repository_files|repository_search)$/.test(name)) continue;
         const candidate = innerArgs.path ?? innerArgs.file ?? innerArgs.filePath;
         const path = typeof candidate === 'string' ? candidate : null;
         if (typeof call.id === 'string') calls.set(call.id, { name, path });
@@ -871,7 +872,7 @@ function liveOutputDocument(manifest: Manifest, options: { modelId: string; cost
     stopped,
     cost: { currency: 'USD' as const, derivedTotal: spent, cap: options.costCap },
     usageTotals: usageTotals(rows),
-    limitations: 'Live driver covers everyday, multi-turn, repository and coding lanes with fixtures delivered through the production resource.grant path; ui/browser-interaction lanes and large-ui-history rows remain NOT_RUN outside this row ledger (no browser automation in this harness), long-running operator transitions are interpreted as the scenario event records delivered through the grant rather than live mid-run mutation, and host read-telemetry checks are reconstructed from hermes session tool records rather than independent host audit.',
+    limitations: 'Live driver covers everyday, multi-turn, repository and coding lanes with fixtures delivered through the production resource.grant path; ui/browser-interaction lanes and large-ui-history rows remain NOT_RUN outside this row ledger (no browser automation in this harness), long-running operator transitions are interpreted as scenario event records actually exposed through granted read/search evidence rather than live mid-run mutation, and host read-telemetry checks are reconstructed from hermes session tool records rather than independent host audit.',
   };
 }
 

@@ -24,7 +24,7 @@ vi.mock('node:fs/promises', async (load) => {
   });
   const fixtureAsset = (path: unknown) => {
     const key = String(path).replaceAll(String.fromCharCode(92), '/');
-    if (key.endsWith('/dist/web/index.html')) return { group: 'static', bytes: Buffer.from('<!doctype html><title>fixture</title>') };
+    if (key.endsWith('/dist/web/index.html')) return { group: 'static', bytes: Buffer.from('<!doctype html><meta charset="utf-8"><title>fixture</title>') };
     if (key.endsWith('/dist/plugin-runtime/runtime.js')) return { group: 'plugin', bytes: Buffer.from('/* plug-in fixture */') };
     if (key.endsWith('/dist/widget-runtime/worker.js')) return { group: 'widget', bytes: Buffer.from('/* worker fixture */') };
     return undefined;
