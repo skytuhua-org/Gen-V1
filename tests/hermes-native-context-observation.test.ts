@@ -1,11 +1,7 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {createServer,type Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
-import {mkdtemp,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {Store} from '../packages/storage/store.ts';
-import {Service} from '../packages/core/service.ts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 import {createHermesEngine} from '../packages/runtime-hermes/index.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import type {Thread} from '../packages/contracts/index.ts';
@@ -35,10 +31,9 @@ async function localOpenAiEndpoint(requests:Record<string,unknown>[]){
 it.skipIf(process.platform!=='win32')('projects opaque native context through the real Service, Hermes worker and local-openai native transport',async()=>{
  const requests:Record<string,unknown>[]=[],base=await localOpenAiEndpoint(requests),previous=process.env.GEN_LOCAL_OPENAI_BASE_URL;
  process.env.GEN_LOCAL_OPENAI_BASE_URL=base;
- const directory=await mkdtemp(join(tmpdir(),'m04-native-observation-')),store=new Store(directory);
  __setCapabilityFlagForTests('context.compilerV1',true);
- const sourceEvents:unknown[]=[];const runtime=createHermesEngine({dataDir:directory,systemPrompt:'Stable host-owned system policy.',hostTools:[],skillPolicy:{enabled:false},onSourceEvent:event=>sourceEvents.push(event)});
- const service=new Service(store,runtime);
+ const sourceEvents:unknown[]=[];
+ const {store,service,close}=serviceTestFixture('m04-native-observation-',{runtime:({root})=>createHermesEngine({dataDir:root,systemPrompt:'Stable host-owned system policy.',hostTools:[],skillPolicy:{enabled:false},onSourceEvent:event=>sourceEvents.push(event)}),removeRoot:true,removeRootRetries:10,removeRootRetryDelay:100});
  try{
   await service.recover();
   const thread=(await service.command({id:crypto.randomUUID(),type:'thread.create',payload:{}})).result as Thread;
@@ -65,7 +60,7 @@ it.skipIf(process.platform!=='win32')('projects opaque native context through th
   expect(JSON.stringify([first,second])).not.toContain('PRIVATE_NATIVE_INPUT_');
  }finally{
   __setCapabilityFlagForTests('context.compilerV1',undefined);
-  await service.dispose();store.close();await rm(directory,{recursive:true,force:true,maxRetries:10,retryDelay:100});
+  await close();
   if(previous===undefined)delete process.env.GEN_LOCAL_OPENAI_BASE_URL;else process.env.GEN_LOCAL_OPENAI_BASE_URL=previous;
  }
 },240000);

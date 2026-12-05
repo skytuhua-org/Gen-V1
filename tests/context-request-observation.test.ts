@@ -1,4 +1,5 @@
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,16 +17,12 @@ import type { ModelRequestObservationV1 } from '../packages/contracts/model-requ
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of cleanup.splice(0)) await close(); });
 it('only projects minimal, current request observations under the host flag', async () => {
-  const path = mkdtempSync(join(tmpdir(), 'm04-observation-')), store = new Store(path);
   let callbacks!: RuntimeCallbacks;
   const runtime: RuntimeAdapter = { configure: next => { callbacks = next; }, models: async () => [],
     start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {},
     history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime);
-  cleanup.push(async () => {
-    __setCapabilityFlagForTests('context.compilerV1', undefined);
-    await service.dispose(); store.close(); rmSync(path, { recursive: true, force: true, maxRetries: 5 });
-  });
+  cleanup.push(async () => { __setCapabilityFlagForTests('context.compilerV1', undefined); });
+  const { store } = serviceTestFixture('m04-observation-', { runtime, removeRoot: true, removeRootRetries: 5, cleanup });
   const ctx = { threadId: 'thread', runId: 'run', epoch: 4 };
   store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
     id: ctx.threadId, epoch: ctx.epoch, runId: ctx.runId, title: 'Fixture', status: 'working',
@@ -65,15 +62,13 @@ it('only projects minimal, current request observations under the host flag', as
 });
 
 it('spills only large catalog results and retrieves the exact range under the same live owner', async () => {
-  const path = mkdtempSync(join(tmpdir(), 'm04-catalog-')), store = new Store(path);
   const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], start: async () => {},
     followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime, { toolEffectFlags: { 'audit.effectsV1': true, 'security.authorityV1': true }, toolEffectAuthenticator: testEffectAuthenticator() });
   cleanup.push(async () => {
     __setCapabilityFlagForTests('context.compilerV1', undefined);
     __setCapabilityFlagForTests('tools.deferredV1', undefined);
-    await service.dispose(); store.close(); rmSync(path, { recursive: true, force: true, maxRetries: 5 });
   });
+  const { store, service } = serviceTestFixture('m04-catalog-', { runtime, serviceOptions: { toolEffectFlags: { 'audit.effectsV1': true, 'security.authorityV1': true }, toolEffectAuthenticator: testEffectAuthenticator() }, removeRoot: true, removeRootRetries: 5, cleanup });
   const ctx = { threadId: 'thread', runId: 'run', epoch: 4 }, other = { ...ctx, threadId: 'other', runId: 'other-run' };
   const putThread = (binding: typeof ctx, accountId: string) => store.internal('fixture', binding.threadId, () => store.put('thread', binding.threadId, binding.threadId, {
     id: binding.threadId, epoch: binding.epoch, runId: binding.runId, title: 'Fixture', status: 'working', accountId,
@@ -96,14 +91,13 @@ it('spills only large catalog results and retrieves the exact range under the sa
 
 it('projects only metadata for admitted host input without changing the model-visible prompt', async () => {
   async function submit(compiler: boolean) {
-    const directory = mkdtempSync(join(tmpdir(), 'm04-host-projection-')), store = new Store(directory);
     let captured = '';
     const runtime: RuntimeAdapter = {
       configure: () => {}, models: async () => [{ id: 'test/model', name: 'Fixture model', provider: 'test' }],
       start: async input => { captured = input.prompt; }, followUp: async () => {}, cancel: async () => {},
       compact: async () => {}, history: async () => [], dispose: async () => {},
     };
-    const service = new Service(store, runtime);
+    const { store, service, close } = serviceTestFixture('m04-host-projection-', { runtime, removeRoot: true, removeRootRetries: 5, cleanup });
     __setCapabilityFlagForTests('context.compilerV1', compiler);
     try {
       store.internal('fixture', 'thread-host', () => {
@@ -116,7 +110,7 @@ it('projects only metadata for admitted host input without changing the model-vi
       return { captured, receipt: store.get<{ value: { hostProjection?: unknown } }>('usage', 'thread-host')?.value?.hostProjection };
     } finally {
       __setCapabilityFlagForTests('context.compilerV1', undefined);
-      await service.dispose(); store.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
+      await close();
     }
   }
   const disabled = await submit(false), enabled = await submit(true);
@@ -131,10 +125,9 @@ it('projects only metadata for admitted host input without changing the model-vi
 
 it('captures the automatic compaction requirement from the host flag without adding model-visible instructions', async () => {
   async function submit(enabled: boolean) {
-    const directory=mkdtempSync(join(tmpdir(),'m04-auto-policy-')),store=new Store(directory);
     let captured:import('../packages/contracts').StartRun|undefined,callbacks!:RuntimeCallbacks;
     const runtime:RuntimeAdapter={configure:next=>{callbacks=next;},models:async()=>[{id:'test/model',name:'Fixture',provider:'test'}],start:async input=>{captured=input;},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
-    const service=new Service(store,runtime);
+    const {store,service,close}=serviceTestFixture('m04-auto-policy-',{runtime,removeRoot:true,removeRootRetries:5,cleanup});
     __setCapabilityFlagForTests('context.lossAwareCompactionV1',enabled);
     try{
       store.internal('fixture','auto-policy',()=>{
@@ -160,7 +153,7 @@ it('captures the automatic compaction requirement from the host flag without add
       expect(store.get('requestContextGeneration',threadId)).toEqual(generation);
       expect(store.get('usage',threadId)).toEqual(usage);
       return captured!;
-    }finally{__setCapabilityFlagForTests('context.lossAwareCompactionV1',undefined);await service.dispose();store.close();rmSync(directory,{recursive:true,force:true,maxRetries:5});}
+    }finally{__setCapabilityFlagForTests('context.lossAwareCompactionV1',undefined);await close();}
   }
   const disabled=await submit(false),enabled=await submit(true);
   expect(disabled).not.toHaveProperty('automaticCompactionProtection');
@@ -170,11 +163,10 @@ it('captures the automatic compaction requirement from the host flag without add
 });
 
 it('does not implement loss-aware compaction by calling legacy native compaction', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'm04-compaction-gate-')), store = new Store(directory);
   let calls = 0;
   const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], start: async () => {},
     followUp: async () => {}, cancel: async () => {}, compact: async () => { calls++; }, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime);
+  const { store, service, close } = serviceTestFixture('m04-compaction-gate-', { runtime, removeRoot: true, removeRootRetries: 5, cleanup });
   try {
     const threadId = 'thread-compact-fixture';
     store.internal('fixture', threadId, () => store.put('thread', threadId, threadId, {
@@ -188,7 +180,7 @@ it('does not implement loss-aware compaction by calling legacy native compaction
     expect(store.sequence).toBe(before);
   } finally {
     __setCapabilityFlagForTests('context.lossAwareCompactionV1', undefined);
-    await service.dispose(); store.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
+    await close();
   }
 });
 

@@ -2,8 +2,7 @@ import { afterEach, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import { acquireProfileLease } from '../apps/server/profile-lease.ts';
 import { registerWorkspaceHost, workspaceHost } from '../apps/server/workspace-host.ts';
 import { HarnessError } from '../packages/contracts/index.ts';
@@ -36,21 +35,21 @@ it('refuses a planted ownership file that is not an ordinary private file', () =
 });
 
 it('registers a workspace host once per service and rejects a second registration', async () => {
-  const root = fixture(), store = new Store(join(root, 'state')), service = new Service(store, runtime);
+  const { service, close } = serviceTestFixture('server-lease-', { runtime, storePath: root => join(root, 'state'), removeRoot: true });
   try {
     const host = { projects: null!, terminals: null! };
     registerWorkspaceHost(service, host);
     expect(workspaceHost(service)).toBe(host);
     expect(() => registerWorkspaceHost(service, host)).toThrowError('already registered');
-  } finally { await service.dispose(); store.close(); }
+  } finally { await close(); }
 });
 
 it('creates a lazy workspace host for an unregistered service', async () => {
-  const root = fixture(), store = new Store(join(root, 'state2')), service = new Service(store, runtime);
+  const { service, close } = serviceTestFixture('server-lease-', { runtime, storePath: root => join(root, 'state2'), removeRoot: true });
   try {
     const host = workspaceHost(service);
     expect(host.projects).toBeDefined();
     expect(host.terminals).toBeDefined();
     expect(workspaceHost(service)).toBe(host);
-  } finally { await service.dispose(); store.close(); }
+  } finally { await close(); }
 });
