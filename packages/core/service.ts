@@ -1615,9 +1615,17 @@ export class Service {
           if (typeof root === 'string') {
             const {inventoryDependencies} = await import('../workspace/dependency-inventory.ts');
             const snapshot = await inventoryDependencies(root, {scopeKey: key});
-            if (snapshot.inputDigest !== result.inputDigest) {
-              result = {...result, fresh: false, status: 'stale'};
-              this.store.internal('dependencyScan.stale', thread.id, () => this.store.put('dependencyScan', key, thread.id, result!));
+            const current = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
+            if (!current || (scanId !== undefined && current.scanId !== scanId)) throw new HarnessError('STALE_REVISION', 'No current dependency check result; run a new check');
+            result = current;
+            if (current.fresh && snapshot.inputDigest !== current.inputDigest) {
+              const stale = {...current, fresh: false, status: 'stale' as const};
+              this.store.internal('dependencyScan.stale', thread.id, () => {
+                const latest = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
+                if (latest?.scanId === current.scanId && latest.checkedAt === current.checkedAt && latest.inputDigest === current.inputDigest && latest.fresh)
+                  this.store.put('dependencyScan', key, thread.id, stale);
+              });
+              result = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key) ?? stale;
             }
           }
         }

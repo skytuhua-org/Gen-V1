@@ -145,6 +145,10 @@ export class DependencyScanService {
    } catch { /* optional source failure is visible but never invalidates the local check */ }
   }
   assertCurrent();
+  const finalSnapshot = await inventory(args.root, {scopeKey: args.scopeKey});
+  if (finalSnapshot.inputDigest !== operation.preconditions.inputDigest)
+   throw new HarnessError('STALE_REVISION', 'Lockfiles changed while this check was running; run it again');
+  assertCurrent();
   const severities: Record<string, number> = {critical: 0, high: 1, medium: 2, low: 3, unknown: 4};
   const findings: DependencyFinding[] = [...normalized.findings].sort((a, b) =>
    (severities[a.severity] ?? 9) - (severities[b.severity] ?? 9)
@@ -155,7 +159,7 @@ export class DependencyScanService {
   const incompleteLocalEvidence = args.basis.truncated || args.basis.coverage.some(item =>
    (item.format !== 'unknown' && item.status !== 'scanned')
    || (item.status === 'excluded' && ['candidate-cap', 'occurrence-cap', 'directory-entry-cap'].includes(item.reason ?? '')));
-  const incompleteProviderEvidence = (scan.coverage?.length ?? 0) > 0 || normalized.coverage.length > 0;
+  const incompleteProviderEvidence = (scan.coverage?.length ?? 0) > 0 || normalized.coverage.some(note => !/^advisory-.+: withdrawn$/.test(note));
   const status = scan.status === 'unavailable' ? 'unavailable' : scan.status === 'complete' && !incompleteLocalEvidence && !incompleteProviderEvidence ? 'complete' : 'partial';
   return finish({
    scanId: operation.id, status, checkedAt: this.deps.now?.() ?? new Date().toISOString(),
@@ -177,9 +181,18 @@ export class DependencyScanService {
    if (typeof root === 'string') {
     const inventory = this.deps.inventory ?? inventoryDependencies;
     const snapshot = await inventory(root, {scopeKey: key});
-    if (snapshot.inputDigest !== result.inputDigest) {
-     result = {...result, fresh: false, status: 'stale'};
-     this.store.internal('dependencyScan.stale', scope.threadId, () => this.store.put(DEPENDENCY_SCAN_RESULT, key, scope.threadId, result!));
+    const current = this.store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, key);
+    if (!current || (input.scanId !== undefined && current.scanId !== input.scanId))
+     throw new HarnessError('STALE_REVISION', 'No current dependency check result for this scope; run a new check');
+    result = current;
+    if (current.fresh && snapshot.inputDigest !== current.inputDigest) {
+     const stale = {...current, fresh: false, status: 'stale' as const};
+     this.store.internal('dependencyScan.stale', scope.threadId, () => {
+      const latest = this.store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, key);
+      if (latest?.scanId === current.scanId && latest.checkedAt === current.checkedAt && latest.inputDigest === current.inputDigest && latest.fresh)
+       this.store.put(DEPENDENCY_SCAN_RESULT, key, scope.threadId, stale);
+     });
+     result = this.store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, key) ?? stale;
     }
    }
   }

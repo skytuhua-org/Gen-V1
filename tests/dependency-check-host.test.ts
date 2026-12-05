@@ -12,6 +12,7 @@ import type {Operation} from '../packages/contracts/index.ts';
 import type {DependencyScanResult} from '../packages/contracts/dependency-check.ts';
 import type {OsvTransport} from '../packages/workspace/dependency-osv.ts';
 import {buildToolRegistry} from '../packages/core/tool-authority.ts';
+import {inventoryDependencies} from '../packages/workspace/dependency-inventory.ts';
 
 let root: string, stateDir: string, store: Store;
 const projectId = 'proj-1', threadId = 'thread-1';
@@ -259,6 +260,47 @@ describe('accepted result semantics', () => {
     const page = await scan.read(ownerScope(), {scanId: op.id});
     expect(page.status).toBe('stale');
     expect(page.fresh).toBe(false);
+  });
+  it('read does not overwrite a newer scan accepted during freshness revalidation', async () => {
+    await put('package.json', '{}'); await put('package-lock.json', publicLock());
+    const op = await approvedOp();
+    await scan.execute(op, ctxFor());
+    const scope = ownerScope(), key = dependencyScopeKey(scope);
+    const replacing: typeof inventoryDependencies = async (...args) => {
+      const snapshot = await inventoryDependencies(...args);
+      const current = store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, key);
+      if (current) store.internal('fixture.scan', threadId, () => store.put(DEPENDENCY_SCAN_RESULT, key, threadId, {...current, scanId: 'newer-scan', checkedAt: '2026-11-22T00:00:00.000Z'}));
+      return snapshot;
+    };
+    await makeScan({inventory: replacing}).read(scope);
+    expect(store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, key)!.scanId).toBe('newer-scan');
+  });
+  it('lockfile edits during provider evidence collection abort acceptance', async () => {
+    await put('package.json', '{}'); await put('package-lock.json', publicLock());
+    const racing: OsvTransport = async (url, init) => {
+      if (url.includes('querybatch')) await put('package-lock.json', npmLock({'node_modules/leftpad': {version: '1.3.1', resolved: 'https://registry.npmjs.org/leftpad/-/leftpad-1.3.1.tgz'}}));
+      return detailTransport(url, init);
+    };
+    const scan2 = makeScan({transport: racing});
+    const op = await scan2.prepare({projectId, threadId, binding: {root, owner: ownerScope()}, sources: {}});
+    op.approved = true; op.status = 'running';
+    putOp(op);
+    await expect(scan2.execute(op, ctxFor())).rejects.toThrowError(/changed/i);
+    expect(store.get(DEPENDENCY_SCAN_RESULT, dependencyScopeKey(ownerScope()))).toBeNull();
+  });
+  it('withdrawn advisories do not make an otherwise complete check partial', async () => {
+    await put('package.json', '{}'); await put('package-lock.json', publicLock());
+    const withdrawnTransport: OsvTransport = async (url, init) => {
+      if (url.includes('/vulns/')) return osvResponse({id: 'GHSA-aaaa-0001', modified: '2024-01-01T00:00:00Z', withdrawn: '2024-02-01T00:00:00Z', affected: [{package: {name: 'leftpad'}, ranges: [{type: 'SEMVER', events: [{introduced: '0'}, {fixed: '1.4.0'}]}]}]});
+      return transport(url, init);
+    };
+    const scan2 = makeScan({transport: withdrawnTransport});
+    const op = await scan2.prepare({projectId, threadId, binding: {root, owner: ownerScope()}, sources: {}});
+    op.approved = true; op.status = 'running';
+    putOp(op);
+    const out = await scan2.execute(op, ctxFor()) as DependencyScanResult;
+    expect(out.status).toBe('complete');
+    expect(out.findings).toHaveLength(0);
   });
   it('passes the approved GitHub origin to the Dependabot evidence source', async () => {
     await put('package.json', '{}'); await put('package-lock.json', publicLock());
