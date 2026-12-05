@@ -207,6 +207,6 @@ export const ReplyMarkdown = memo(function ReplyMarkdown({ text,animate=false,in
       }
     }
     return {nodes,headings};
-  }, [text,renderOutline]);
+  }, [text,renderOutline,animate]);
   return <>{renderOutline?.(parsed.headings)}<SentenceReveal className="markdown" text={text} animate={animate} initialReveal={initialReveal}>{parsed.nodes}</SentenceReveal></>;
 });
