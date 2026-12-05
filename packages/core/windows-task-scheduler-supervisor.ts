@@ -123,6 +123,7 @@ export class WindowsTaskSchedulerSupervisor {
       directory,
       specPath: join(directory, "spec.json"),
       xmlPath: join(directory, "task.xml"),
+      workerPath: join(directory, "windows-service-worker.mjs"),
       statusPath: join(directory, "status.json"),
       receiptPath: join(directory, "exit-receipt.json"),
       stopPath: join(directory, "stop-request"),
@@ -151,8 +152,12 @@ export class WindowsTaskSchedulerSupervisor {
       if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new HarnessError("DUPLICATE_COMMAND", "A service job directory already owns this deterministic job identity.");
       throw error;
     }
+    const workerBytes = readFileSync(this.workerScript);
+    writeFileSync(paths.workerPath, workerBytes);
     const spec = {
       schemaVersion: 1,
+      nodeExecutableSha256: sha256(readFileSync(this.nodeExecutable)),
+      workerScriptSha256: sha256(workerBytes),
       executable: input.spec.executable,
       argv: input.spec.argv,
       cwd: input.spec.cwd,
@@ -176,7 +181,7 @@ export class WindowsTaskSchedulerSupervisor {
     writeJsonFile(paths.specPath, fullSpec);
     const job: ServiceJobMetadataV1 = { ...provisional, specDigest, registeredAt: iso() };
     if (!this.userIdentity) throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", "The exact local service account identity is unavailable.");
-    const action = `${quoteArg(this.workerScript)} ${quoteArg(paths.specPath)}`;
+    const action = `${quoteArg(paths.workerPath)} ${quoteArg(paths.specPath)}`;
     const taskXml = `<?xml version="1.0" encoding="UTF-16"?>\n<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n  <RegistrationInfo><Author>Gen-V1 M10 service supervisor</Author><Description>Exact owned background service job ${escapeXml(jobName)}</Description></RegistrationInfo>\n  <Triggers><TimeTrigger><StartBoundary>2000-01-01T00:00:00</StartBoundary><Enabled>true</Enabled></TimeTrigger></Triggers>\n  <Principals><Principal id="Author"><UserId>${escapeXml(this.userIdentity)}</UserId><LogonType>S4U</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden><RunOnlyIfIdle>false</RunOnlyIfIdle><WakeToRun>false</WakeToRun><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>7</Priority></Settings>\n  <Actions Context="Author"><Exec><Command>${escapeXml(this.nodeExecutable)}</Command><Arguments>${escapeXml(action)}</Arguments></Exec></Actions>\n</Task>\n`;
     writeFileSync(paths.xmlPath, `\ufeff${taskXml}`, "utf16le");
     // XML principal S4U gives same-user non-interactive custody without a
@@ -206,6 +211,9 @@ export class WindowsTaskSchedulerSupervisor {
       const { specDigest: _omit, ...unsigned } = parsed as Record<string, unknown> & { specDigest?: string };
       void _omit;
       if (!specDigest || specDigest !== job.specDigest || sha256(stableJson(unsigned)) !== job.specDigest) return null;
+      const runtime = parsed as { nodeExecutableSha256?: unknown; workerScriptSha256?: unknown };
+      if (typeof runtime.nodeExecutableSha256 !== "string" || typeof runtime.workerScriptSha256 !== "string") return null;
+      if (sha256(readFileSync(this.nodeExecutable)) !== runtime.nodeExecutableSha256 || sha256(readFileSync(paths.workerPath)) !== runtime.workerScriptSha256) return null;
     } catch { return null; }
     const queried = this.runSchtasks(["/Query", "/TN", job.jobName], 5_000);
     const status = await this.status(job);

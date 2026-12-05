@@ -600,6 +600,25 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect(existsSync(join(occupied, "foreign-marker"))).toBe(true);
     } finally { rmSync(probe, { recursive: true, force: true }); }
   });
+  it.skipIf(process.platform !== "win32")("refuses service reconnect when the exact worker runtime bytes change", async () => {
+    const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-runtime-drift-"));
+    const jobs = join(probe, "jobs");
+    const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
+    let job: Awaited<ReturnType<WindowsTaskSchedulerSupervisor["launch"]>>["job"] | null = null;
+    try {
+      const launched = await supervisor.launch({ workId: randomUUID(), deadlineMs: Date.now() + 30_000, spec: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},10000)"], cwd: probe } });
+      job = launched.job;
+      writeFileSync(join(jobs, job.jobName, "windows-service-worker.mjs"), "// tampered runtime\n");
+      expect(await new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs }).reconnect(job)).toBeNull();
+      await launched.process.terminate();
+      await launched.process.wait();
+      expect(await supervisor.unregister(job)).toBe(true);
+    } finally {
+      if (job) await deleteServiceTask(job.jobName, join(jobs, job.jobName, "stop-request"));
+      rmSync(probe, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+    }
+  });
+
   it.skipIf(process.platform !== "win32")("runs APPROVED_SERVICE through the real Task Scheduler supervisor", async () => {
     const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-supervisor-"));
     const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: join(probe, "jobs") });
@@ -669,7 +688,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect(coordinator.work(work.workId).outcome).toBe("CANCELLED");
       expect(await supervisor.unregister(job!)).toBe(true);
     } finally {
-      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request.json"));
+      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request"));
       try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
       try { store.close(); } catch { /* already closed in the simulated crash path */ }
       rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
@@ -707,7 +726,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       await waitFor(() => coordinator!.work(work!.workId).state === "UNKNOWN");
       expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work.workId)).toBe(false);
     } finally {
-      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request.json"));
+      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request"));
       try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
       try { store.close(); } catch { /* already closed in the simulated crash path */ }
       rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
@@ -742,7 +761,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect(coordinator!.work(work.workId).error).toContain("could not prove the exact service job");
       expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work.workId)).toBe(false);
     } finally {
-      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request.json"));
+      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request"));
       try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
       try { store.close(); } catch { /* already closed in the simulated crash path */ }
       rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
@@ -777,7 +796,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect(coordinator!.work(work.workId).error).toContain("OWNER_REVOKED");
       expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work.workId)).toBe(false);
     } finally {
-      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request.json"));
+      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request"));
       try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
       try { store.close(); } catch { /* already closed in the simulated crash path */ }
       rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
