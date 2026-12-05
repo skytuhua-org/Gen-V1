@@ -41,25 +41,31 @@ writeJson(statusPath, {
   startedAt: null, updatedAt: now(), stopAcknowledged: false,
 });
 
+const outputErrors = [];
+let outputClosed = Promise.resolve();
 const finish = (exitCode, signal, reason) => {
   if (finished) return;
   finished = true;
   clearInterval(poller);
-  const observedAt = now();
-  writeJson(receiptPath, {
-    specDigest: spec.specDigest, workerPid: process.pid, childPid: child?.pid ?? null,
-    exitCode, signal: signal ?? null, termination: reason, observedAt,
-    stopAcknowledged: stopRequested,
+  void outputClosed.then(() => {
+    const observedAt = now();
+    const captureFailed = outputErrors.length > 0;
+    const finalReason = captureFailed && reason === 'NONE' ? 'SPAWN_ERROR' : reason;
+    writeJson(receiptPath, {
+      specDigest: spec.specDigest, workerPid: process.pid, childPid: child?.pid ?? null,
+      exitCode, signal: signal ?? null, termination: finalReason, observedAt,
+      stopAcknowledged: stopRequested,
+      ...(captureFailed ? { outputError: outputErrors.join('; ') } : {}),
+    });
+    writeJson(statusPath, {
+      state: 'exited', specDigest: spec.specDigest, workerPid: process.pid, childPid: child?.pid ?? null,
+      startedAt: startedAtIso, updatedAt: observedAt, stopAcknowledged: stopRequested,
+      exitCode, termination: finalReason,
+    });
+    // Do not call process.exit here: the terminal status is written only after
+    // stdout/stderr file streams finish, then the event loop drains naturally.
+    process.exitCode = captureFailed ? 1 : exitCode ?? 1;
   });
-  writeJson(statusPath, {
-    state: 'exited', specDigest: spec.specDigest, workerPid: process.pid, childPid: child?.pid ?? null,
-    startedAt: startedAtIso, updatedAt: observedAt, stopAcknowledged: stopRequested,
-    exitCode, termination: reason,
-  });
-  // Do not call process.exit here: stdout/stderr file streams must flush their
-  // final bytes before the worker exits. Clearing the interval and closing the
-  // child handles lets the event loop finish naturally.
-  process.exitCode = exitCode ?? 1;
 };
 
 const terminateTree = () => {
@@ -103,8 +109,18 @@ child.once('spawn', () => {
     startedAt: startedAtIso, updatedAt: startedAtIso, stopAcknowledged: false,
   });
 });
-child.stdout.pipe(createWriteStream(stdoutPath));
-child.stderr.pipe(createWriteStream(stderrPath));
+const stdoutStream = createWriteStream(stdoutPath);
+const stderrStream = createWriteStream(stderrPath);
+const streamClosed = (stream, label) => new Promise(resolve => {
+  stream.once('error', error => {
+    outputErrors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+    resolve();
+  });
+  stream.once('finish', resolve);
+});
+outputClosed = Promise.all([streamClosed(stdoutStream, 'stdout'), streamClosed(stderrStream, 'stderr')]);
+child.stdout.pipe(stdoutStream);
+child.stderr.pipe(stderrStream);
 child.once('close', (exitCode, signal) => {
   const reason = termination !== 'NONE' ? termination : 'NONE';
   finish(exitCode, signal, reason);
