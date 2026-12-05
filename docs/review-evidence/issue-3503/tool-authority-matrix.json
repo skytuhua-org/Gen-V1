@@ -3,11 +3,11 @@
   "kind": "TOOL_AUTHORITY_MATRIX_V1",
   "evidenceClass": "SYNTHETIC_OFFLINE_AUTHORITY_LEDGER",
   "command": "pnpm exec tsx scripts/tool-authority-matrix.ts --out docs/review-evidence/issue-3503/tool-authority-matrix.json --markdown docs/review-evidence/issue-3503/tool-authority-matrix.md",
-  "generatedAt": "2026-12-05T12:17:18.855Z",
-  "platform": "linux",
-  "nodeVersion": "v24.11.1",
-  "registryDigest": "31ed51ef840273e4908bad5f9ed7fb8dbc4c76bf3ad462e9f86488578f672047",
-  "registryEntries": 39,
+  "generatedAt": "2026-12-05T15:14:30.949Z",
+  "platform": "win32",
+  "nodeVersion": "v24.22.2",
+  "registryDigest": "da7a51998d4d5dda5e7685d09adc171f523418272d06fd7124a97a201c46ea07",
+  "registryEntries": 40,
   "rows": [
     {
       "id": "ui_discover",
@@ -719,6 +719,36 @@
     },
     {
       "id": "repository_files",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run",
+        "planning_child",
+        "learning",
+        "background_read"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "repository_search",
       "risk": "READ",
       "replayClass": "READ_RETRYABLE",
       "executorBinding": "read",
