@@ -1,0 +1,207 @@
+{
+  "schemaVersion": 3,
+  "auditAncestorSha": "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54",
+  "executionBaseSha": "82b390e05dd6c0dd3aa46b8808effccc25d26af8",
+  "inspectedPaths": [
+    {
+      "path": "apps/server/code-intelligence-routes.ts",
+      "blobSha": "83a974e5a65994c37f9073c471c257d601d2254e"
+    },
+    {
+      "path": "packages/contracts/execution-profile.ts",
+      "blobSha": "a656682e50456915138bb91a1cccc452fb1045a5"
+    },
+    {
+      "path": "packages/contracts/implementation-evidence.ts",
+      "blobSha": "2fd51eaf0147910f74197a9b9edecc837a1a2111"
+    },
+    {
+      "path": "packages/core/debug-session.ts",
+      "blobSha": "b4bafdf93387ebbbcf12e9e01cec5eef9377c129"
+    },
+    {
+      "path": "packages/core/execution-policy.ts",
+      "blobSha": "44f86c1a07c58273ba28c4cf438e9bc4b4504383"
+    },
+    {
+      "path": "packages/core/operation-project-trust.ts",
+      "blobSha": "71b13def8ab02a376688126554a9be548e26a3bc"
+    },
+    {
+      "path": "packages/core/package-screening.ts",
+      "blobSha": "9f31d3ea10c94e5fd9dd42f41b10e4cf79833599"
+    },
+    {
+      "path": "packages/core/project-trust.ts",
+      "blobSha": "bb6a1709b1f60f917f3cbdde64dac21c5c1b1253"
+    },
+    {
+      "path": "packages/core/secret-references.ts",
+      "blobSha": "d225e9d379b66777894caccfbb6a8f7f9c0837f8"
+    },
+    {
+      "path": "packages/core/verification-executor-binding.ts",
+      "blobSha": "be8df8a7391fadcc0fb05d09593eec3a082d87bf"
+    },
+    {
+      "path": "packages/core/verification-executor.ts",
+      "blobSha": "811a9fdd56a4b506c29eefff9c16f89fcd1a7909"
+    },
+    {
+      "path": "packages/plugins/installation.ts",
+      "blobSha": "4cbf2e92478ffb7fafc4ebfd0c39b89d614a3f4a"
+    },
+    {
+      "path": "packages/plugins/isolated-host.ts",
+      "blobSha": "08c7211ee9b4d3e266cab8ea45a6a7dff3ab4bb9"
+    },
+    {
+      "path": "scripts/verify-readiness.ts",
+      "blobSha": "50f606625d853cb2e0a7bf51fc3cb758148c1a33"
+    },
+    {
+      "path": "tests/debug-policy-v3.test.ts",
+      "blobSha": "2b69fdac167b6b7ac2c4a012d3276501fb5e5950"
+    },
+    {
+      "path": "tests/execution-boundary-v3.test.ts",
+      "blobSha": "743220a4e8d53f6f98c4cee42275eaf8eb92524f"
+    },
+    {
+      "path": "tests/execution-platform-proof-v3.test.ts",
+      "blobSha": "b1c8ccd803ca7317a3dd77ba04d1c38620c05358"
+    },
+    {
+      "path": "tests/m14-evidence-gates.test.ts",
+      "blobSha": "45ddbaaad492c2d93b5212a1df444fa73d6de252"
+    },
+    {
+      "path": "tests/operation-project-trust-v3.test.ts",
+      "blobSha": "8aaed45396ac1558fc8d5e2aee5ca62dbf147a5b"
+    },
+    {
+      "path": "tests/package-screening-cache-v3.test.ts",
+      "blobSha": "77019abbd7258751a3b5e62579eb1daf443f6157"
+    },
+    {
+      "path": "tests/plugin-lifecycle-v3.test.ts",
+      "blobSha": "89da093adc90e856296df5e5e3004f7934bccf52"
+    },
+    {
+      "path": "tests/plugin-protocol-decisions-v6.test.ts",
+      "blobSha": "30345339ff6a5e4d89fb7bc3143d3e10c86cfd40"
+    },
+    {
+      "path": "tests/project-trust-custody-v3.test.ts",
+      "blobSha": "943709086f42e9948a6a08dbc44c1e456c4b9564"
+    },
+    {
+      "path": "tests/project-trust-hardlinks-v3.test.ts",
+      "blobSha": "08a5bc5e7e3de050542b2bbccd3fe25eced6ea16"
+    },
+    {
+      "path": "tests/project-trust-v3.test.ts",
+      "blobSha": "d321c6d07ea1d2cfd13f737b424789ec47193554"
+    },
+    {
+      "path": "tests/project-trust-verification-races-v3.test.mjs",
+      "blobSha": "c034fc24807d778ec600f7ad1e06704f119ca0b6"
+    },
+    {
+      "path": "tests/readiness-manifest.test.ts",
+      "blobSha": "deeb9280fb405184ee13e21daad45626060191c4"
+    },
+    {
+      "path": "tests/research-baseline.test.ts",
+      "blobSha": "89490de3a58405b48f080baee5a9f411f3d4ec88"
+    },
+    {
+      "path": "tests/secret-approval-lifetime-v3.test.ts",
+      "blobSha": "80b11bd6e3398c610c9140217496dd6b6bd45df4"
+    },
+    {
+      "path": "tests/secret-custody-v3.test.ts",
+      "blobSha": "ccbe2b4048a71252a9455b09256752b4915e982b"
+    },
+    {
+      "path": "tests/secret-redaction-json-v3.test.ts",
+      "blobSha": "a3a5e00b3cf82530001afea8d492fe1e04871b26"
+    },
+    {
+      "path": "tests/secret-resolution-races-v3.test.ts",
+      "blobSha": "3adc1b4093e762b09280075bf80a226577311d58"
+    },
+    {
+      "path": "tests/verification-executor-binding.test.ts",
+      "blobSha": "62f65adf690955e568e760ed77a75d7ed7104f8d"
+    },
+    {
+      "path": "tests/verification-executor.test.ts",
+      "blobSha": "3b9c5f19e5fa382a06ade8616f57cd72d9d235da"
+    }
+  ],
+  "publicContracts": [
+    {
+      "name": "M01.ImplementationEvidenceV3",
+      "version": "2fd51eaf0147910f74197a9b9edecc837a1a2111",
+      "testIds": [
+        "tests/research-baseline.test.ts",
+        "tests/m14-evidence-gates.test.ts"
+      ]
+    },
+    {
+      "name": "M03.ExecutionProfileV1",
+      "version": "a656682e50456915138bb91a1cccc452fb1045a5",
+      "testIds": [
+        "tests/project-trust-v3.test.ts",
+        "tests/execution-boundary-v3.test.ts"
+      ]
+    },
+    {
+      "name": "M03.ProjectTrustV1",
+      "version": "bb6a1709b1f60f917f3cbdde64dac21c5c1b1253",
+      "testIds": [
+        "tests/project-trust-v3.test.ts",
+        "tests/project-trust-hardlinks-v3.test.ts",
+        "tests/project-trust-custody-v3.test.ts",
+        "tests/project-trust-verification-races-v3.test.mjs"
+      ]
+    },
+    {
+      "name": "M03.SecretRefV1",
+      "version": "d225e9d379b66777894caccfbb6a8f7f9c0837f8",
+      "testIds": [
+        "tests/secret-custody-v3.test.ts",
+        "tests/secret-approval-lifetime-v3.test.ts",
+        "tests/secret-resolution-races-v3.test.ts",
+        "tests/secret-redaction-json-v3.test.ts"
+      ]
+    },
+    {
+      "name": "M03.ExecutionPolicy",
+      "version": "44f86c1a07c58273ba28c4cf438e9bc4b4504383",
+      "testIds": [
+        "tests/execution-boundary-v3.test.ts",
+        "tests/execution-platform-proof-v3.test.ts",
+        "tests/debug-policy-v3.test.ts"
+      ]
+    },
+    {
+      "name": "M03.PackageScreeningV1",
+      "version": "9f31d3ea10c94e5fd9dd42f41b10e4cf79833599",
+      "testIds": [
+        "tests/package-screening-cache-v3.test.ts"
+      ]
+    },
+    {
+      "name": "M03.VerificationExecutorBinding",
+      "version": "be8df8a7391fadcc0fb05d09593eec3a082d87bf",
+      "testIds": [
+        "tests/verification-executor-binding.test.ts",
+        "tests/verification-executor.test.ts"
+      ]
+    }
+  ],
+  "acceptedDependencyCommits": [],
+  "approvedDrift": []
+}

@@ -1,4 +1,4 @@
-import {afterEach,expect,it} from 'vitest';
+import {afterEach,expect,it,vi} from 'vitest';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -10,7 +10,24 @@ import type {RuntimeAdapter,RuntimeCallbacks,StartRun,Thread} from '../packages/
 
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const cleanup of cleanups.splice(0))await cleanup();});
-async function setup(createNativeRuntime?:()=>RuntimeAdapter){const root=await mkdtemp(join(tmpdir(),'harness-integration-host-')),store=new Store(root),stamp=new Date().toISOString();const thread:Thread={id:'owner',title:'owner',projectName:'fixture',projectId:'project',createdAt:stamp,updatedAt:stamp,status:'working',epoch:3,runId:'active-run',modelId:'openai/test',accountId:null,sessionPath:null};store.internal('fixture',null,()=>{store.put('thread',thread.id,thread.id,thread);store.put('workspaceProject','project',null,{id:'project',name:'fixture',authority:{kind:'local'},rootPath:root,createdAt:stamp});});const disabled:string[][]=[];const host=createIntegrationHost({store,workspace:new WorkspaceRepository(store),runtime:{refreshIntegrations:async ids=>{disabled.push(ids);}},createNativeRuntime,capacity:new ModelCapacity(2)});cleanups.push(async()=>{await host.close();store.close();await rm(root,{recursive:true,force:true});});return {host,store,thread,disabled};}
+async function setup(createNativeRuntime?:()=>RuntimeAdapter,promptModules=false){const root=await mkdtemp(join(tmpdir(),'harness-integration-host-')),store=new Store(root),stamp=new Date().toISOString();const thread:Thread={id:'owner',title:'owner',projectName:'fixture',projectId:'project',createdAt:stamp,updatedAt:stamp,status:'working',epoch:3,runId:'active-run',modelId:'openai/test',accountId:null,sessionPath:null};store.internal('fixture',null,()=>{store.put('thread',thread.id,thread.id,thread);store.put('workspaceProject','project',null,{id:'project',name:'fixture',authority:{kind:'local'},rootPath:root,createdAt:stamp});});const disabled:string[][]=[];const host=createIntegrationHost({store,workspace:new WorkspaceRepository(store),runtime:{refreshIntegrations:async ids=>{disabled.push(ids);}},createNativeRuntime,capacity:new ModelCapacity(2),...(promptModules?{promptModules:true}:{})});cleanups.push(async()=>{await host.close();store.close();await rm(root,{recursive:true,force:true});});return {host,store,thread,disabled,root};}
+it('disables integrations and host tools only inside the guarded plain-answer eval lane',async()=>{
+ const {host,thread}=await setup(undefined,true);
+ const input:StartRun={threadId:thread.id,runId:thread.runId!,epoch:thread.epoch,inputId:'plain-input',prompt:'Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa. Produce only the requested JSON object.',modelId:thread.modelId!,accountId:null,sessionPath:null,resources:[]};
+ const settings=await host.settingsFor(input);
+ expect(settings.plainAnswerLane).toBe(true);expect(settings.integrations).toEqual({enabled:[],ponytailMode:'off'});expect(settings.hostTools).toEqual([]);expect(settings.projectRoot).toBeUndefined();
+ const uncertain=await host.settingsFor({...input,prompt:'Help me choose a useful approach.'});
+ expect(uncertain.plainAnswerLane).toBeUndefined();expect(uncertain.integrations?.enabled.length).toBeGreaterThan(0);expect(uncertain.hostTools?.length).toBeGreaterThan(0);
+});
+it('retains only the lane-selected read-only repository tools while disabling integrations',async()=>{
+ const {host,store,thread,root}=await setup(undefined,true);
+ const grant={id:'project',kind:'project' as const,threadId:thread.id,path:root,label:'project',writable:false,createdAt:'2026-01-01T00:00:00Z'};
+ store.internal('fixture.grant',thread.id,()=>store.put('resource',grant.id,thread.id,grant));
+ const input:StartRun={threadId:thread.id,runId:thread.runId!,epoch:thread.epoch,inputId:'repository-input',prompt:'Find the exact source line for the capacity symbol. Return path, symbol, line, revision and source. Do not edit files.',modelId:thread.modelId!,accountId:null,sessionPath:null,resources:[grant]};
+ const settings=await host.settingsFor(input);
+ expect(settings.plainAnswerLane).toBe(true);expect(settings.answerLane).toBe('readonly-repository');expect(settings.integrations).toEqual({enabled:[],ponytailMode:'off'});expect(settings.projectRoot).toBeUndefined();
+ expect(settings.hostTools?.map(tool=>tool.name).sort()).toEqual(['repository_files','repository_read']);
+});
 it('uses only current stored thread authority and refuses tool-supplied account or path choices',async()=>{
  const {host}=await setup();await expect(host.additionalTool({name:'integration_list',args:{accountId:'foreign'}},{threadId:'owner',runId:'active-run',epoch:3})).rejects.toThrow(/arguments/i);
  await expect(host.additionalTool({name:'integration_list',args:{}},{threadId:'owner',runId:'old-run',epoch:3})).rejects.toThrow(/owner|stale|run/i);
@@ -65,4 +82,35 @@ it('keeps Biome write proposals and Spec Kit initialization unavailable in plan 
  const scope={authority:{kind:'local'} as const,threadId:thread.id};
  await expect(host.manager.command('biome','format',{paths:['.'],write:true},scope)).rejects.toThrow(/plan mode/i);
  await expect(host.manager.command('spec-kit','init',{},scope)).rejects.toThrow(/plan mode/i);
+});
+
+it('drains independent native owners before reporting a failed close and retries only unconfirmed teardown',async()=>{
+ const attempts=[0,0],failure=new Error('fixture native close failure'),managerFailure=new Error('fixture manager close failure');
+ let next=0,finishSecond!:()=>void,secondEntered!:()=>void;
+ const secondGate=new Promise<void>(accept=>{finishSecond=accept;}),secondStarted=new Promise<void>(accept=>{secondEntered=accept;});
+ const {host}=await setup(()=>{
+  const owner=next++;let callbacks:RuntimeCallbacks;
+  return {configure:value=>{callbacks=value;},models:async()=>[],start:async input=>callbacks.onEvent({...input,type:'settled'}),followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{
+   const attempt=++attempts[owner];if(attempt===1||owner===0&&attempt===2)throw failure;
+   if(owner===1&&attempt===2){secondEntered();await secondGate;}
+  }};
+ });
+ const scope={authority:{kind:'local'} as const,threadId:'owner',projectId:'project',modelId:'openai/test',accountId:null};
+ for(let i=0;i<2;i++)await expect(host.complete(scope,'fixture completion')).rejects.toBe(failure);
+ const original=host.manager.dispose.bind(host.manager),managerClose=vi.spyOn(host.manager,'dispose').mockRejectedValueOnce(managerFailure).mockImplementation(original);
+ try{
+  let settled=false;
+  const close=host.close().then(()=>{settled=true;return undefined;},error=>{settled=true;return error;});
+  const concurrent=host.close().catch((error:unknown)=>error);
+  expect(await Promise.race([secondStarted.then(()=> 'draining'),close.then(()=> 'settled')])).toBe('draining');
+  expect(settled).toBe(false);
+  await expect(host.complete(scope,'late request')).rejects.toThrow(/closed/);
+  finishSecond();
+  const result=await close;
+  expect(result).toBeInstanceOf(AggregateError);expect((result as AggregateError).errors).toEqual([managerFailure,failure]);
+  expect(await concurrent).toBe(result);
+  expect(attempts).toEqual([2,2]);expect(managerClose).toHaveBeenCalledTimes(1);
+  await Promise.all([host.close(),host.close()]);await host.close();
+  expect(attempts).toEqual([3,2]);expect(managerClose).toHaveBeenCalledTimes(2);
+ }finally{finishSecond();managerClose.mockRestore();}
 });

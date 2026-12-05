@@ -1,11 +1,11 @@
 import {randomUUID} from 'node:crypto';
-import {lstatSync,readFileSync,renameSync} from 'node:fs';
+import {lstatSync,renameSync} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {lstat,readFile,rm,writeFile} from 'node:fs/promises';
+import {lstat,rm,writeFile} from 'node:fs/promises';
 import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
 import {secureDirectory} from '../runtime-official/manifest.ts';
-import {withPathGuard} from '../core/file-access.ts';
+import {readBoundFile,withPathGuard} from '../core/file-access.ts';
 import {windowsSecretCodec,type SecretCodec} from '../storage/secret-codec.ts';
 
 // Public application identifier from cli/cli v2.87.3 internal/authflow/flow.go.
@@ -29,7 +29,7 @@ export class GitHubAuth{
   if(this.device!==device||device.controller.signal.aborted||device.expires<=Date.now()){this.stop(device);throw new HarnessError('GITHUB_AUTH_EXPIRED','GitHub sign-in expired, was cancelled or was replaced. Start a new sign-in.');}
  }
  cancel(id:string){if(this.completed?.id===id)return{status:'authenticated' as const,login:this.completed.login};if(this.device?.id===id)this.stop(this.device);return{status:'cancelled' as const};}
- async token(){const folder=await this.folder(),path=join(folder,'credentials.json');try{const info=await lstat(path);if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||info.size>8192)throw Error('Invalid credential file.');const loaded=await withPathGuard([{path,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const raw=await readFile(path,'utf8'),stored=JSON.parse(raw),legacy=stored?.version===1;return{raw,legacy,value:credential.parse(legacy?stored:JSON.parse(await this.codec.unprotect(protectedCredential.parse(stored).protected)))};});if(loaded.legacy)try{const serialized=await this.protect(loaded.value),temporary=join(folder,randomUUID()+'.tmp');await withPathGuard([{path:folder,leaf:false,allowChildWrites:true}],new AbortController().signal,async()=>{try{await writeFile(temporary,serialized,{flag:'wx',mode:0o600});await mutateCredential(path,()=>{const current=lstatSync(path);if(!current.isFile()||current.isSymbolicLink()||current.nlink!==1||current.size>8192)throw Error('Invalid credential file.');if(readFileSync(path,'utf8')!==loaded.raw)return;renameSync(temporary,path);});}finally{await rm(temporary,{force:true});}});}catch{}return loaded.value.token;}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')throw new HarnessError('GITHUB_AUTH_REQUIRED','Sign in to GitHub for this Gen V1 profile.');throw error;}}
+ async token(){const folder=await this.folder(),path=join(folder,'credentials.json');try{const info=await lstat(path);if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||info.size>8192)throw Error('Invalid credential file.');const loaded=await withPathGuard([{path,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const raw=(await readBoundFile(path,8192)).toString('utf8'),stored=JSON.parse(raw),legacy=stored?.version===1;return{raw,legacy,value:credential.parse(legacy?stored:JSON.parse(await this.codec.unprotect(protectedCredential.parse(stored).protected)))};});if(loaded.legacy)try{const serialized=await this.protect(loaded.value),temporary=join(folder,randomUUID()+'.tmp');await withPathGuard([{path:folder,leaf:false,allowChildWrites:true}],new AbortController().signal,async()=>{try{await writeFile(temporary,serialized,{flag:'wx',mode:0o600});await mutateCredential(path,async()=>{const current=lstatSync(path);if(!current.isFile()||current.isSymbolicLink()||current.nlink!==1||current.size>8192)throw Error('Invalid credential file.');if((await readBoundFile(path,8192)).toString('utf8')!==loaded.raw)return;renameSync(temporary,path);});}finally{await rm(temporary,{force:true});}});}catch{/* Migrating the legacy credential file is best effort; the valid token is still returned. */}return loaded.value.token;}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')throw new HarnessError('GITHUB_AUTH_REQUIRED','Sign in to GitHub for this Gen V1 profile.');throw error;}}
  async start(){
   if(this.device)this.stop(this.device);
   const device:Device={id:randomUUID(),code:'',userCode:'',url:'https://github.com/login/device',expires:Infinity,interval:0,next:0,controller:new AbortController(),polling:false};this.device=device;

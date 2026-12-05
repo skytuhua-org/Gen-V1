@@ -14,6 +14,8 @@ interface Expected {documentHash:string|null;fileHashes:Record<string,string>;en
 interface Projection {name:string;fingerprint:string;sourceId?:string;expected:Expected}
 interface Intent {hash:string;state:'prepared'|'uncertain';method:string;params:Record<string,unknown>;at:string}
 const failure=(message:string,code='INVALID_SKILL'):never=>{throw new HarnessError(code,message);};
+const invalidHermesProposalState=():never=>failure('Durable Hermes proposal state is invalid.','SKILL_STORE_INVALID');
+const proposalJson=(body:string):unknown=>{try{return JSON.parse(body);}catch{return invalidHermesProposalState();}};
 const checked=(value:unknown):Record<string,unknown>=>{
  if(!value||typeof value!=='object'||Array.isArray(value))return failure('Original Hermes returned an invalid write result.','HERMES_PROTOCOL');
  const result=value as Record<string,unknown>;
@@ -231,7 +233,8 @@ export class HermesSourceLibrary {
     return this.store.command(command,()=>{this.store.put('skillProposal',proposalId!,null,{...proposal!,status:'rejected',decidedAt:new Date().toISOString()});return{status:'rejected',changes:[],proposalId};});
    }
    if(p.approve){const revisions=new Map<string,number>();for(const op of proposal!.operations){const current=revisions.get(op.name)??this.store.get<SkillSummary>('skill',op.name)?.revision??0;if(op.baseRevision!==current)failure('A proposed skill changed. Inspect it before approving.','STALE_SKILL');revisions.set(op.name,current+1);}}
-   const sourceId=(this.store.db.prepare("SELECT id FROM entities WHERE kind=? AND json_extract(body,'$.id')=?").get('hermesProposal',proposalId) as {id:string}|undefined)?.id??proposalId;
+   const proposalRows=this.store.db.prepare('SELECT id, body FROM entities WHERE kind=? ORDER BY rowid').all('hermesProposal') as {id:string;body:string}[];
+   const sourceId=proposalRows.find(row=>{const value=proposalJson(row.body);return !!value&&typeof value==='object'&&!Array.isArray(value)&&(value as {id?:unknown}).id===proposalId;})?.id??proposalId;
    targets=proposal!.targets;method='skills.decide';params={id:sourceId,approve:p.approve};
   }else if(command.type==='learning.curate'){if(p.consolidate!==undefined&&typeof p.consolidate!=='boolean')failure('Choose an explicit curation mode.');method='skills.curate';params={dryRun:false,consolidate:p.consolidate===true};}
   else failure('Unknown source library command.','UNKNOWN_CAPABILITY');

@@ -1,0 +1,10 @@
+$ corepack pnpm exec vitest run tests/runtime-local-openai.test.ts --maxWorkers=1
+
+ RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m05
+
+
+ Test Files  1 passed (1)
+      Tests  5 passed (5)
+   Start at  05:11:37
+   Duration  1.21s (import 50%, tests 37%, transform 13%)
+

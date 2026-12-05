@@ -1,0 +1,35 @@
+
+ RUN  v5.1.1 /home/ubuntu/repos/Gen-V1
+
+(node:25355) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+fatal: path 'tests/contract.test.ts' does not exist in '1182be9e20e8d2e64f30edf71aeade382f091bf7'
+fatal: path 'tests/contract.test.ts' exists on disk, but not in '1182be9e20e8d2e64f30edf71aeade382f091bf7'
+fatal: path 'tests/contract.test.ts/case.ts' does not exist in '088ba85951035ae47ef5429f1c37afe61f2a0d52'
+fatal: path 'tests/no-second-contract.test.ts' does not exist in '088ba85951035ae47ef5429f1c37afe61f2a0d52'
+fatal: Not a valid object name 1182be9e20e8d2e64f30edf71aeade382f091bf7:tests/locked/example.test.ts
+fatal: path 'tests/absent.test.ts' does not exist in '1182be9e20e8d2e64f30edf71aeade382f091bf7'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: path 'tests/no-such-contract.test.ts' does not exist in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+(node:25784) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:25814) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:25832) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:25825) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:25839) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  11 passed (11)
+      Tests  237 passed (237)
+   Start at  15:42:56
+   Duration  7.61s (tests 81%, import 16%, transform 3%)
+
+    Isolate  11 workers spawned · ~100ms startup each (spawn + environment, per file)
+             at least ~448ms faster with isolate: false — reuses workers across files instead of one per file
+

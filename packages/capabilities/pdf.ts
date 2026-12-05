@@ -4,7 +4,6 @@ import {fileURLToPath} from 'node:url';
 import {HarnessError} from '../contracts/index.ts';
 import type {PdfArgs} from './schemas.ts';
 import {PDF_LIMITS,type PdfInspection,type PdfJob} from './pdf-protocol.ts';
-export {PDF_LIMITATIONS} from './pdf-protocol.ts';
 export type {PdfInspection} from './pdf-protocol.ts';
 
 const require=createRequire(import.meta.url),loader=require.resolve('tsx/cjs/api'),entry=fileURLToPath(new URL('./pdf-worker.ts',import.meta.url));
@@ -40,7 +39,7 @@ async function run(job:PdfJob,signal?:AbortSignal):Promise<PdfInspection|Uint8Ar
    }
    finish(new HarnessError('PDF_WORKER_ERROR','Invalid or oversized PDF worker result.'));
   });
-  worker.once('error',error=>finish(new HarnessError('PDF_WORKER_ERROR',error.message.slice(0,1000))));
+  worker.once('error',error=>finish(new HarnessError('PDF_WORKER_ERROR',(error instanceof Error?error.message:String(error)).slice(0,1000))));
   worker.once('exit',code=>{if(!finished)finish(new HarnessError('PDF_WORKER_EXIT',`PDF worker exited without a result (${code}).`));});
   if(signal?.aborted)abort();
  });

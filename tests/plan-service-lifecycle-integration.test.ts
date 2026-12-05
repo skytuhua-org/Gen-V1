@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve,sep} from 'node:path';
 import {Store} from '../packages/storage/store.ts';
 import {Service} from '../packages/core/service.ts';
-import {PLAN_RUNTIME_GUIDANCE} from '../packages/core/planning-tools.ts';
+import {PLAN_RUNTIME_GUIDANCE,PLAN_RUNTIME_GUIDANCE_COMPACT} from '../packages/core/planning-tools.ts';
 import type {Thread,RuntimeAdapter,RuntimeCallbacks,StartRun} from '../packages/contracts/index.ts';
 const closes:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of closes.splice(0))await close();});
@@ -39,4 +39,15 @@ it('passes truthful plan guidance and the current revision to a new runtime run'
  expect(plan.value.run).toEqual({runId:x.ctx().runId,epoch:x.ctx().epoch});
  expect(x.prompt()).toContain(PLAN_RUNTIME_GUIDANCE);
  expect(x.prompt()).toContain('Current plan revision: '+plan.revision+'\n');
+});
+it('uses compact plan guidance only for the host-composed prompt candidate',async()=>{
+ const base=realpathSync(tmpdir()),dir=mkdtempSync(join(base,'plan-compact-')),store=new Store(dir);let input!:StartRun;
+ const runtime:RuntimeAdapter={configure:()=>{},models:async()=>[{id:'test/model',provider:'test',name:'Test'}],start:async value=>{input=value;},followUp:async value=>{input=value;},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
+ const service=new Service(store,runtime,{promptModules:true});
+ try{
+  const thread=(await service.command({id:crypto.randomUUID(),type:'thread.create',payload:{}})).result as Thread;
+  await service.command({id:crypto.randomUUID(),type:'message.send',payload:{content:'Inspect actual source',modelId:'test/model'},threadId:thread.id});
+  expect(input.prompt).toContain(PLAN_RUNTIME_GUIDANCE_COMPACT);
+  expect(input.prompt).not.toContain(PLAN_RUNTIME_GUIDANCE);
+ }finally{await service.dispose();store.close();rmSync(dir,{recursive:true,force:true});}
 });
