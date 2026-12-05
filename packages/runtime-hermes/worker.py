@@ -39,6 +39,7 @@ COMPACTION_SPEC = importlib.util.spec_from_file_location("harness_compaction_pro
 COMPACTION = importlib.util.module_from_spec(COMPACTION_SPEC)
 COMPACTION_SPEC.loader.exec_module(COMPACTION)
 MAX_FRAME_BYTES = 32 * 1024 * 1024
+SCOPED_WRITE_HANDOFF = "The replacement is prepared for approval. I will confirm the write receipt before calling it complete."
 BUNDLED_INTEGRATIONS = frozenset({"humanizer", "emil", "impeccable", "graphify", "promptfoo", "biome", "superpowers", "spec-kit", "context7", "ponytail"})
 class SourceConflictError(RuntimeError):
     code = "STALE_SKILL"
@@ -992,20 +993,43 @@ class Worker:
             if self.cancelled.is_set():
                 data["cancelled"] = True
                 return
+            if params.get("answerLane") == "scoped-coding" and getattr(self.agent, "_scoped_coding_budget_wrapped", False) is not True:
+                original_budget_fallback = self.agent._handle_max_iterations
+                def scoped_budget_fallback(messages, api_call_count, _original=original_budget_fallback):
+                    last = messages[-1] if messages else None
+                    if isinstance(last, dict) and last.get("role") == "tool" and (last.get("tool_name") or last.get("name")) == "file_replace_prepare":
+                        return SCOPED_WRITE_HANDOFF
+                    return _original(messages, api_call_count)
+                self.agent._handle_max_iterations = scoped_budget_fallback
+                self.agent._scoped_coding_budget_wrapped = True
             self.agent._plain_answer_lane = params.get("plainAnswerLane") is True
             self.agent.background_review_callback = lambda summary: self.event("review", {"summary": summary})
             self.event("started", {"engineClass": "run_agent.AIAgent", "agentInstance": self.agent_instance,
                 "itersSinceSkill": self.agent._iters_since_skill, "tools": sorted(self.agent.valid_tool_names)})
             self.foreground_active = True
             finish_writes = self.bind_completed_writes(params)
+            fresh_receipt = params.get("plainAnswerFreshSession") is True
+            retained_history = copy.deepcopy(self.history) if fresh_receipt else None
+            turn_history = [] if fresh_receipt else self.history
             try:
                 with self.automatic_compaction(params), self.native_checkpoint(params):
-                    result = self.agent.run_conversation(params.get("prompt", ""), conversation_history=self.history,
+                    result = self.agent.run_conversation(params.get("prompt", ""), conversation_history=turn_history,
                         task_id=str((self.ctx or {}).get("runId") or "harness"))
             finally:
                 finish_writes()
                 self.foreground_active = False
-            self.history = copy.deepcopy(result.get("messages") or self.agent._last_messages or [])
+            exit_reason = str(result.get("turn_exit_reason") or "")
+            if params.get("answerLane") == "scoped-coding" and (exit_reason == "pending_tool_result" or exit_reason.startswith("max_iterations_reached(")):
+                messages = result.get("messages") or []
+                prepared = any(isinstance(message, dict) and message.get("role") == "tool" and (message.get("tool_name") or message.get("name")) == "file_replace_prepare" for message in messages)
+                if prepared:
+                    for message in reversed(messages):
+                        if isinstance(message, dict) and message.get("role") == "assistant":
+                            message["content"] = SCOPED_WRITE_HANDOFF
+                            break
+                    result.update(final_response=SCOPED_WRITE_HANDOFF, completed=True, failed=False, partial=False, turn_exit_reason="prepared_operation_handoff")
+            result_messages = copy.deepcopy(result.get("messages") or self.agent._last_messages or [])
+            self.history = (retained_history or []) + result_messages if fresh_receipt else result_messages
             data["result"] = result
             data.update(text=result.get("final_response", ""), sessionPath=params.get("sessionPath"),
                 usage=[item for item in self.native_usage if item["phase"] == "foreground"], agentInstance=self.agent_instance, itersSinceSkill=self.agent._iters_since_skill)

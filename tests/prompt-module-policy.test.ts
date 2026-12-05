@@ -230,6 +230,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   const lane = await hermesSettings(store, codingInput, optedIn);
   expect(lane.plainAnswerLane).toBe(true);
   expect(lane.answerLane).toBe('scoped-coding');
+  expect(lane.plainAnswerFreshSession).toBeUndefined();
   expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted writable project resourceId "project".');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
@@ -266,6 +267,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   const receiptLane = await hermesSettings(store, receiptInput, optedIn);
   expect(receiptLane.plainAnswerLane).toBe(true);
   expect(receiptLane.answerLane).toBe('scoped-coding');
+  expect(receiptLane.plainAnswerFreshSession).toBe(true);
   expect(receiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
 
   store.internal('fixture.unfinishedOperation', input.threadId, () => store.put('operation', 'operation', input.threadId, {
