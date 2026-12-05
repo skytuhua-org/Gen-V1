@@ -243,8 +243,8 @@ it('opens the area menu from the corner button and marks the focused pane',async
  const tab=await page();try{
   const main=tab.locator('[data-split-pane="pane-main"]'),right=tab.locator('[data-split-pane="right"]');
   expect(await right.getAttribute('class')).toContain('is-focused');
-  const mainBorder=await main.evaluate(el=>getComputedStyle(el).borderColor),rightBorder=await right.evaluate(el=>getComputedStyle(el).borderColor);
-  expect(rightBorder).not.toBe(mainBorder);
+  const mainShadow=await main.evaluate(el=>getComputedStyle(el).boxShadow),rightShadow=await right.evaluate(el=>getComputedStyle(el).boxShadow);
+  expect(rightShadow).not.toBe(mainShadow);
   const corner=main.getByRole('button',{name:'Split or open area menu'});await corner.press('Enter');
   await tab.getByRole('menu').waitFor({state:'visible'});
   await tab.keyboard.press('Escape');await tab.getByRole('menu').waitFor({state:'detached'});
