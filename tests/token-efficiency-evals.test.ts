@@ -132,7 +132,6 @@ it('requires live operator transitions to expose the granted scenario evidence',
   await writeFile(sessionPath, JSON.stringify(session));
   expect(await capture()).toBe((task.setup as { kind: string }).kind);
 });
-});
 
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
   expect(cases).toHaveLength(180);

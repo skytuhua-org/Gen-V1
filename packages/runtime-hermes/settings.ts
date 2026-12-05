@@ -57,7 +57,7 @@ const EVIDENCE_SYNTHESIS_ACTION = /\b(?:summarize|find|identify|locate|report|se
 const EVIDENCE_SYNTHESIS_TARGET = /\b(?:evidence|source|sources|log|catalog|decision|revision|receipt|record|result|failure|route|key|version|count)\b/i;
 const EVIDENCE_GROUNDING = /\b(?:evidence|source|sources)\b/i;
 const EVIDENCE_MUTATION_OR_EXECUTION = /\b(?:edit|write|modify|change|fix|implement|delete|remove|cancel|apply|merge|run|execute|install|deploy|create)\b/i;
-const EVIDENCE_PRESENTATION = /\b(?:interactive|table|chart|widget|grid|present|visual|ui)\b/i;const READ_ONLY_REPOSITORY_SYSTEM_PROMPT = 'Answer the read-only repository question directly. Use only repository_files and repository_read with the granted resourceId. Never edit or invent evidence. Return only the requested answer artifact, or state what is missing.';
+const EVIDENCE_PRESENTATION = /\b(?:interactive|table|chart|widget|grid|present|visual|ui)\b/i;
 const SCOPED_EDIT_ACTION = /\b(?:fix|implement|correct|update|change|modify)\b/i;
 const SCOPED_EDIT_CONSTRAINT = /\b(?:keep edits within|only edit|edit only|do not edit any other|leave (?:any |all )?(?:verification|test|other)[^\n]*untouched)\b/i;
 const SCOPED_EDIT_TARGET = /\b(?:file|function|source|code|project)\b/i;
