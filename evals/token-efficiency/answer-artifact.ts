@@ -15,8 +15,14 @@ function scalarValue(raw: string, expected: unknown): unknown {
       return Array.isArray(parsed) ? parsed : undefined;
     } catch { return undefined; }
   }
-  if (!value || /^[{[]/.test(value)) return undefined;
+  if (!value) return undefined;
   if (value.length >= 2 && value.startsWith('`') && value.endsWith('`')) value = value.slice(1, -1);
+  if (typeof expected === 'string' && /^[{[]/.test(value)) {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      if (parsed && typeof parsed === 'object') return undefined;
+    } catch { /* A bracket-leading scalar is still plain text when it is not JSON. */ }
+  }
   if (typeof expected === 'number') {
     if (!/^-?(?:\d+|\d*\.\d+)$/.test(value)) return undefined;
     const parsed = Number(value);

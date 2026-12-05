@@ -79,9 +79,8 @@ for(const policy of ['off','reduced'] as const)test(`app ${policy} settles follo
 test('prompt navigation animates once through intermediate frames and lands without tail attachment',async({page})=>{
  await page.emulateMedia({reducedMotion:'no-preference'});
  await mount(page);
- await page.evaluate(()=>{const f=window.conversationFixture;f.controller.scrollTo(440);});
  await page.evaluate(()=>{
-  const f=window.conversationFixture,samples:number[]=[];f.promptNavigationSamples=samples;f.promptNavigationLanded=false;
+  const f=window.conversationFixture,samples:number[]=[];f.controller.scrollTo(440);f.promptNavigationSamples=samples;f.promptNavigationLanded=false;
   f.controller.navigateTo(100,()=>{f.promptNavigationLanded=true;});
   const started=performance.now();
   const sample=()=>{samples.push(f.element.scrollTop);if(performance.now()-started<550)requestAnimationFrame(sample);};

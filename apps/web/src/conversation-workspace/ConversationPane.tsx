@@ -86,8 +86,9 @@ export function ConversationPane({conversation: {state, reader}, hidden = false,
       <div className="scoped-conversation-messages">
         {state.nextCursor && <button type="button" className="ui-action-trigger" disabled={pending || state.historyLimited} onClick={() => {focusAfterRead.current = reading.current.anchor?.id ?? state.messages[0]?.head.id ?? null; void reader.loadOlder();}}>{state.historyLimited ? 'History limit reached' : state.historyPending ? 'Loading older messages…' : 'Load older messages'}</button>}
         {state.messages.map((message,index) => {const roleLabel=messageRoleLabel(message.head.role,'Activity'),hasTime=Boolean(message.head.role!=='activity'&&formatMessageTime(message.head.createdAt,timeFormat));return <Fragment key={message.head.id}>{rowBreaks.has(index) && <ConversationDayDivider dayKey={rowBreaks.get(index) ?? ''} now={localNow}/>}<article data-message-id={message.head.id} className="scoped-conversation-message" tabIndex={-1} aria-label={roleLabel+(hasTime?', '+formatMessageDateTime(message.head.createdAt,timeFormat):'')}>
-          <span className="scoped-conversation-role">{roleLabel}{hasTime&&<>{' · '}<MessageTime createdAt={message.head.createdAt} timeFormat={timeFormat}/></>}</span>
+          <span className="sr-only">{roleLabel}</span>
           <div className="scoped-conversation-text">{message.text}</div>
+          {hasTime&&<span className="scoped-conversation-role"><MessageTime createdAt={message.head.createdAt} timeFormat={timeFormat}/></span>}
           {message.tail.nextContentCursor && <button type="button" className="ui-action-trigger" disabled={message.pending || message.limited} onClick={() => {focusAfterRead.current = message.head.id; void reader.loadContent(message.head.id);}}>{message.limited ? 'Content limit reached' : message.pending ? 'Loading text…' : 'Read more'}</button>}
         </article></Fragment>;})}
         {state.pending && <p role="status">{state.phase === 'resync' ? 'Refreshing conversation…' : 'Loading conversation…'}</p>}

@@ -488,9 +488,9 @@ async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row,
 const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding', 'long-running']);
 function supportsLiveCase(task: TaskCase): boolean {
   if (!liveCategories.has(task.category)) return false;
-  // large-ui-history carries a critical browser/remountPreserved check and no
-  // browser automation exists in this harness; those rows stay honestly NOT_RUN.
-  if (task.category === 'long-running' && (task.setup as { kind?: unknown } | null)?.kind === 'large-ui-history') return false;
+  // large-ui-history carries a critical browser/remountPreserved check and image rows
+  // require image input; neither exists in this harness, so those rows stay honestly NOT_RUN.
+  if (task.category === 'long-running' && ['large-ui-history', 'image'].includes(String((task.setup as { kind?: unknown } | null)?.kind))) return false;
   return true;
 }
 // Fixture delivery follows the production resource-grant path: files live in a
