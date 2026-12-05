@@ -106,9 +106,9 @@ export class TerminalHost{
    let pty:IPty;
    try{pty=spawn(shell,spawnArgs,{name:'xterm-256color',cwd:target,cols:dimension.parse(input.cols??100),rows:dimension.parse(input.rows??30),env:{...processEnvironment(),...configured} as Record<string,string>,useConpty:true});}
    catch(error){throw error;}
-   try{
-    return await this.register0({terminalId,projectId,threadId,path:binding.path,directory:relativePath},pty);
-   }catch(error){this.sessions.delete(terminalId);try{pty.kill();}catch{/* the process is either unborn or already accountable */}throw error;}
+   // register0 owns startup-failure custody: the pane stays reserved and
+   // counted until the process exit is confirmed, so no extra cleanup here.
+   return this.register0({terminalId,projectId,threadId,path:binding.path,directory:relativePath},pty);
   });
  }
  async #start(input:TerminalOpenInput,script?:StoredScriptStartup){
