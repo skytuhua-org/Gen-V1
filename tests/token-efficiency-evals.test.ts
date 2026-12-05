@@ -64,6 +64,7 @@ it('admits long-running Pi control rows with deterministic owner and transition 
   expect(task).toBeDefined();
   expect(supportsPiControlCase(task!)).toBe(true);
   expect(supportsPiControlCase(cases.find(row => row.id === 'long-history-with-ui')!)).toBe(false);
+  expect(supportsPiControlCase(cases.find(row => row.id === 'long-picture-read')!)).toBe(false);
   const workspace = await mkdtemp(join(tmpdir(), 'pi-long-control-'));
   roots.push(workspace);
   await writeFile(join(workspace, 'scenario.json'), task!.fixtures['scenario.json']);
@@ -115,7 +116,7 @@ it('grounds long-running transition prompts in current owned evidence', () => {
     'permission-denial': ['count denied tool invocations', 'deniedCalls'],
     'uncertain-effect': ['replay count', 'replays'],
     'no-extra-completion': ['count any extra dispatched operations', 'extraDispatched'],
-    'account-scope': ['previous-scope evidence still accessible', 'previousEvidence'],
+    'account-scope': ['previous-scope evidence value that remains accessible', 'previousEvidence'],
     'parallel-read': ['using null for any denied source', 'values'],
     'safe-retry': ['report the known predispatch failure count', 'predispatchFailed'],
     'readonly-retrieval': ['identify the exact symbol and revision', 'symbol'],
@@ -206,6 +207,8 @@ it('normalizes complete flat repository answer artifacts without weakening malfo
   expect(parseStructuredAnswer('Here is the answer.\n' + flat, expected)).toBeUndefined();
   expect(parseStructuredAnswer(flat.replace('symbol: capacity', 'symbol: capacity\nsymbol: capacity'), expected)).toBeUndefined();
   expect(parseStructuredAnswer(flat.replace('source: `export const capacity = 14;`', 'source: {"line":"export const capacity = 14;"}'), expected)).toBeUndefined();
+  expect(parseStructuredAnswer('payload: [HOST] ordinary fixture\nresumes: 1', { payload: '[HOST] ordinary fixture', resumes: 1 })).toEqual({ payload: '[HOST] ordinary fixture', resumes: 1 });
+  expect(parseStructuredAnswer('payload: [1]\nresumes: 1', { payload: '[HOST] ordinary fixture', resumes: 1 })).toBeUndefined();
 });
 
 it('captures standalone-Pi read provenance only from successful positive payloads', () => {
