@@ -122,7 +122,7 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
     const work = service.agentWork.inspect(workId);
     if (!work || work.parentOwner.threadId !== taskId) throw new HarnessError('NOT_FOUND', 'Work unavailable');
     const state = outputState(work);
-    return {workId, output: state.current ? state.output!.value : null,
+    return {workId, outputRef: work.outputRef, output: state.current ? state.output!.value : null,
       reportedOutcome: state.reportedOutcome, verification: state.verification, outputStatus: state.outputStatus,
       evidence: evidenceDetails(work), lateArtifacts: service.agentWork.lateArtifacts(workId).length};
   });

@@ -25,7 +25,7 @@ const message = {
   messageId: 'm1', taskId: 'task-1', senderOwner: {threadId: 'thread-1'}, recipientOwner: {threadId: 'owner-thread-1'},
   senderTitle: 'Parent', recipientTitle: 'Child', topic: 'Status', text: null, receipt: {status: 'POSTED', at}, createdAt: at,
 };
-const output = {workId: 'w1', output: {result: 'done'}, lateArtifacts: 0, reportedOutcome: 'COMPLETED', verification: 'VERIFIED', outputStatus: 'current', evidence: []};
+const output = {workId: 'w1', outputRef: {id: 'agent-output:w1', revision: 1}, output: {result: 'done'}, lateArtifacts: 0, reportedOutcome: 'COMPLETED', verification: 'VERIFIED', outputStatus: 'current', evidence: []};
 const plan = {extension: false, planId: 'plan-1'};
 
 const install = (overrides: Record<string, unknown> = {}) => {
@@ -69,7 +69,7 @@ it.each([
   ['foreign message field', '/api/agent-work/messages', {messages: [{...message, raw: 'durable'}]}],
   ['invalid message timestamp', '/api/agent-work/messages', {messages: [{...message, createdAt: 'x'}]}],
   ['invalid output verification', '/api/agent-work/output', {...output, verification: 'CLAIMED'}],
-  ['foreign output field', '/api/agent-work/output', {...output, outputRef: {id: 'x', revision: 1}}],
+  ['foreign output field', '/api/agent-work/output', {...output, rawDurablePath: 'C:/private'}],
   ['invalid plan node id', '/api/agent-work/plan', {...plan, extension: true, weights: [{nodeId: 'bad node', units: 1}]}],
 ] as const)('rejects malformed %s', async (_name, path, body) => {
   install({[path]: body});

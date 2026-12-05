@@ -96,7 +96,7 @@ const messageRowSchema=z.strictObject({
 });
 const boundedJson=z.unknown().refine(value=>new TextEncoder().encode(JSON.stringify(value)).byteLength<=65536,'Output evidence is too large');
 const outputSchema=z.strictObject({
- workId:id,output:boundedJson,lateArtifacts:count,reportedOutcome:z.enum(['COMPLETED','INCOMPLETE','BLOCKED']).nullable(),verification:verificationSchema,outputStatus:outputStatusSchema,evidence:z.array(evidenceDetailSchema).max(8),
+ workId:id,outputRef:refSchema.nullable(),output:boundedJson,lateArtifacts:count,reportedOutcome:z.enum(['COMPLETED','INCOMPLETE','BLOCKED']).nullable(),verification:verificationSchema,outputStatus:outputStatusSchema,evidence:z.array(evidenceDetailSchema).max(8),
 });
 const progressSchema=z.strictObject({completed:count,pending:count,unknown:count,total:count});
 const nodeIdMap=(values:Record<string,unknown>)=>Object.keys(values).length<=96&&Object.keys(values).every(key=>id.safeParse(key).success);
