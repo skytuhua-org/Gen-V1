@@ -178,6 +178,9 @@ it('admits only a first-turn self-contained structured answer into the eval ever
   expect(plain.plainAnswerLane).toBe(true);
   expect(plain.plainAnswerPrompt).toBe('Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa. Produce only the requested JSON object as the answer artifact.');
   expect(plain.systemPrompt).toBe(PLAIN_ANSWER_SYSTEM_PROMPT);
+  const setup = await hermesSettings(store, { ...plainInput, prompt: 'Input input:\nKeep source read-only. All drafts must use EUR and exactly three lines.' }, optedIn);
+  expect(setup.plainAnswerLane).toBe(true);
+  expect(setup.plainAnswerPrompt).toBe('Keep source read-only. All drafts must use EUR and exactly three lines.');
   expect(plain.hostTools).toEqual([]);
   expect(plain.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((plain.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
@@ -197,6 +200,22 @@ it('admits only a first-turn self-contained structured answer into the eval ever
     id: 'prior', threadId: input.threadId, role: 'assistant', content: 'earlier answer', createdAt: '2026-01-01T00:00:00Z', runId: 'earlier-run',
   }));
   expect((await hermesSettings(store, plainInput, optedIn)).plainAnswerLane).toBeUndefined();
+});
+
+it('admits an exact self-contained lane continuation without reopening host capabilities', async () => {
+  const { store } = host();
+  store.internal('fixture.multiTurn', input.threadId, () => {
+    store.put('message', 'first-user', input.threadId, { id: 'first-user', threadId: input.threadId, role: 'user', content: 'Keep source read-only. All drafts must use EUR and exactly three lines.', createdAt: '2026-01-01T00:00:00Z', runId: input.runId });
+    store.put('message', 'first-assistant', input.threadId, { id: 'first-assistant', threadId: input.threadId, role: 'assistant', content: 'Acknowledged.', createdAt: '2026-01-01T00:00:01Z', runId: input.runId });
+    store.put('message', 'second-user', input.threadId, { id: 'second-user', threadId: input.threadId, role: 'user', content: 'Use EUR and return currency only.', createdAt: '2026-01-01T00:00:02Z', runId: input.runId });
+    store.put('outbox', 'continue', input.threadId, { id: 'continue', threadId: input.threadId, messageId: 'second-user' });
+  });
+  const continuationInput = { ...input, inputId: 'continue', prompt: 'Use EUR and return currency only.' };
+  const continuation = await hermesSettings(store, continuationInput, optedIn);
+  expect(continuation.plainAnswerLane).toBe(true);
+  expect(continuation.plainAnswerPrompt).toBe('Use EUR and return currency only.');
+  expect(continuation.hostTools).toEqual([]);
+  expect((await hermesSettings(store, { ...continuationInput, memory: 'remembered preference' }, optedIn)).plainAnswerLane).toBeUndefined();
 });
 
 it('keeps untrusted notes before the validated native project instruction block', async () => {

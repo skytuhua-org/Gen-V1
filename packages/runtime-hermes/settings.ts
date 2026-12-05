@@ -47,13 +47,14 @@ const MANAGED_WORKTREE_TOOLS:NonNullable<HermesSettings['hostTools']>=[
 const invalidHermesSettingsState = (): never => { throw new HarnessError('HERMES_SETTINGS_STORE_INVALID', 'Durable Hermes settings state is invalid.'); };
 const artifactJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
 const STRUCTURED_ANSWER = /(\b(?:return|produce|devuelve)\b[\s\S]*\bjson\b|\bjson\b[\s\S]*\b(?:return|produce|devuelve)\b)/i;
+const PLAIN_STATE_SETUP = /\b(?:keep|preserve|record|maintain|default|allowed|never|always|must|do not|for all|baseline|initial|original|reserve|cite|planned|safety|budget|ticket|review request|priority|required|requires|approved|authorized|stored|set|user-facing|acceptance|checklist|revision)\b/i;
 const EXTERNAL_CONTEXT = /\b(?:file|files|repo|repository|project|codebase|implement|fix|bug|test|tests|build|deploy|search|browse|web|database|remember|memory|skill|install|command|shell|git|screenshot|image|document|pdf)\b/i;
 
 function sha256(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
-function plainAnswerText(prompt: string): string {
+export function plainAnswerText(prompt: string): string {
   const marker = /^Input [^:\n]+:\n/m.exec(prompt);
   return (marker ? prompt.slice(marker.index + marker[0].length) : prompt).trim();
 }
@@ -62,6 +63,21 @@ function hasActiveArtifact(store: Store, thread: Thread): boolean {
   return Boolean(store.db.prepare(`SELECT 1 FROM entities WHERE kind='artifact' AND thread_id=?
     AND ${artifactJson('$.threadId')}=? AND ${artifactJson('$.kind')} IN ('structured','widget')
     AND ${artifactJson('$.lifecycle')}='active' LIMIT 1`).get(thread.id, thread.id));
+}
+
+function plainTextSafe(text: string): boolean {
+  return Boolean(text) && text.length <= 1000 && !EXTERNAL_CONTEXT.test(text);
+}
+
+function initialPlainIntent(text: string): boolean {
+  return STRUCTURED_ANSWER.test(text) || PLAIN_STATE_SETUP.test(text);
+}
+
+function messageText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.map(part => part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string'
+    ? (part as { text: string }).text : '').join('');
 }
 
 /** Conservative eval-only T27 application: only a first-turn, self-contained
@@ -75,13 +91,19 @@ function plainAnswerEveryday(store: Store, input: StartRun | undefined, thread: 
     || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
     || (thread.accountId ?? null) !== (input.accountId ?? null) || input.memory || input.resources.length
     || input.completedWrites?.length || input.sourceRefs?.length || input.approvedProjectContext
-    || (input.inputIds ?? [input.inputId]).length !== 1 || input.sessionPath !== null || hasActiveArtifact(store, thread)) return false;
+    || (input.inputIds ?? [input.inputId]).length !== 1 || hasActiveArtifact(store, thread)) return false;
   const currentMessages = new Set((input.inputIds ?? [input.inputId])
     .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter(Boolean));
-  if (store.all<Message>('message', thread.id).some(message => !currentMessages.has(message.id)
-    && (message.role === 'user' || message.role === 'assistant'))) return false;
+  const priorMessages = store.all<Message>('message', thread.id).filter(message => !currentMessages.has(message.id)
+    && (message.role === 'user' || message.role === 'assistant'));
   const text = plainAnswerText(input.prompt);
-  if (!text || text.length > 1000 || !STRUCTURED_ANSWER.test(text) || EXTERNAL_CONTEXT.test(text)) return false;
+  if (!plainTextSafe(text)) return false;
+  if (!priorMessages.length) {
+    if (input.sessionPath !== null || !initialPlainIntent(text)) return false;
+  } else {
+    const userTurns = priorMessages.filter(message => message.role === 'user').map(message => messageText(message.content));
+    if (!userTurns.length || !initialPlainIntent(userTurns[0]) || userTurns.some(turn => !plainTextSafe(turn))) return false;
+  }
   const binding = {
     threadId: thread.id, runId: input.runId, epoch: input.epoch, kind: 'main' as const,
     mode: thread.mode ?? 'build' as const, workspaceId: thread.workspaceId ?? null, projectId: thread.projectId ?? null,
