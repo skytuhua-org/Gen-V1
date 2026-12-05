@@ -17,7 +17,7 @@ const browserFixture=useBundledBrowserServer(`
     function Harness(){const[active,setActive]=React.useState(true),[hidden,setHidden]=React.useState(false);window.setActive=setActive;window.hide=()=>flushSync(()=>setHidden(true));window.reveal=()=>flushSync(()=>setHidden(false));window.speculateInactive=()=>{window.suspend=true;React.startTransition(()=>setActive(false));};return <React.Suspense fallback={<p>Suspended</p>}><SecureArtifactProvider value={{artifactId:'synthetic-artifact',threadId:'synthetic-thread',revision:1,active}}><CredentialEntry slotKey="syntheticSlot" label="Synthetic test value" service="Offline fixture"/></SecureArtifactProvider><Block active={active} hidden={hidden}/></React.Suspense>;}
     root.render(<Harness/>);
   `,{
-  scriptPath:'/component.js',notFound:true,html:'<!doctype html><link rel="icon" href="data:,"><div id="root"></div><script src="/component.js"></script>',
+  scriptPath:'/component.js',notFound:true,html:'<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><div id="root"></div><script src="/component.js"></script>',
   plugins:[{
     name:'offline-credential-api',setup(plugin){
       plugin.onResolve({filter:/^\.\/api$/},args=>basename(args.importer)==='CredentialEntry.tsx'?{path:'credential-api',namespace:'offline'}:undefined);
