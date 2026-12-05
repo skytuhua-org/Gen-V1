@@ -386,6 +386,7 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
     const sideCommand=!retry&&/^\/(?:btw|side)(?:\s|$)/i.exec(draft.trim());
     if(sideCommand){
       if(!thread){setError('Start a main conversation before asking a side question.');return;}
+      if(skills.length){setError('Selected skills apply only to the main conversation. Remove them before sending a side question.');return;}
       const generation=journalGeneration(`draft:${key}`);setError('');
       try{await onSide(draft.trim().slice(sideCommand[0].length).trim());await journalCompareAndSwap(`draft:${key}`,generation,'');}catch(cause){fail(cause);}
       return;
