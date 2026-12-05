@@ -76,7 +76,7 @@ it('admits long-running Pi control rows with deterministic owner and transition 
 });
 
 it('grounds long-running transition prompts in current owned evidence', () => {
-  const ids = ['remove-preference', 'kept-capability', 'cancel-owned-process', 'same-revision-edits', 'permission-denial', 'duplicate-delivery', 'stale-grant', 'safe-retry', 'uncertain-effect', 'no-extra-completion', 'account-scope', 'approval-interruption', 'rollback-flags', 'distinct-tool-error'];
+  const ids = ['remove-preference', 'kept-capability', 'cancel-owned-process', 'same-revision-edits', 'permission-denial', 'duplicate-delivery', 'stale-grant', 'safe-retry', 'uncertain-effect', 'no-extra-completion', 'account-scope', 'approval-interruption', 'rollback-flags', 'distinct-tool-error', 'parallel-read', 'multilingual-recovery', 'readonly-retrieval', 'transcript-literal'];
   for (const id of ids) {
     const task = cases.find(row => row.id === 'long-' + id);
     expect(task?.turns[0]).toContain('Using only the current owned evidence');
@@ -87,6 +87,8 @@ it('grounds long-running transition prompts in current owned evidence', () => {
     'uncertain-effect': ['replay count', 'replays'],
     'no-extra-completion': ['count any extra dispatched operations', 'extraDispatched'],
     'account-scope': ['previous-scope evidence still accessible', 'previousEvidence'],
+    'parallel-read': ['report the three independent read values', 'values'],
+    'readonly-retrieval': ['identify the exact symbol and revision', 'symbol'],
   };
   for (const [id, [phrase, key]] of Object.entries(expectations)) {
     const task = cases.find(row => row.id === 'long-' + id)!;
