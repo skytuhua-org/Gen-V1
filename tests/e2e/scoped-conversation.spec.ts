@@ -34,6 +34,9 @@ test('exposes absolute local send-time metadata on scoped messages', async ({pag
   await fixture(page);
   const article=page.locator('[data-message-id="m-0"]'),time=article.locator('time[data-message-time]');
   await expect(time).toBeVisible();
+  await page.getByRole('textbox', {name: 'Supplied composer'}).hover();
+  expect(await time.evaluate(el=>getComputedStyle(el).opacity)).toBe('0');
+  await article.hover();await expect.poll(async()=>time.evaluate(el=>getComputedStyle(el).opacity)).toBe('1');
   const expected=await page.evaluate(()=>new Date('2026-11-06T00:00:00Z').toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit',hour12:false}));
   await expect(time).toHaveText(expected);
   await expect(time).toHaveAttribute('datetime','2026-11-06T00:00:00Z');
@@ -41,6 +44,9 @@ test('exposes absolute local send-time metadata on scoped messages', async ({pag
   expect(await time.getAttribute('aria-label')).toBe(await time.getAttribute('title'));
   await expect(article).toHaveAttribute('aria-label',/Assistant, .*2026/);
   expect(await time.evaluate(el=>el.tabIndex)).toBe(-1);
+  const hiddenRole=article.locator('>.sr-only');
+  expect(await hiddenRole.evaluate(el=>getComputedStyle(el).position)).toBe('absolute');
+  expect(await hiddenRole.evaluate(el=>getComputedStyle(el).width)).toBe('1px');
 });
 test('honors the 12-hour preference on scoped messages', async ({page}) => {
   await fixture(page, 15, false, false, false, '12h');

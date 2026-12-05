@@ -51,6 +51,7 @@ Expect Windows SmartScreen to show a
 
 ### Conversations and agents
 
+- Messages now show their send time; long threads show date headers.
 - Add thread export to Markdown from the header or sidebar Options menu; the
   host assembles the complete stored thread (prompts, replies, plan, tool
   activity, operations, memory), redacts secrets and home paths, and saves via
