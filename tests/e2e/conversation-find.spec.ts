@@ -280,6 +280,30 @@ test('prompt navigation moves focus between user rows with keyboard and button p
  expect(await page.locator('[data-message-id="m8"]').getAttribute('aria-label')).toBe('Your prompt 5 of 5');
 });
 
+test('prompt navigation keeps row identity when transcript geometry changes',async({page})=>{
+ const snapshot=shellSnapshot();
+ const filler='Assistant reply with enough content to create scrollable distance between prompts. '.repeat(8);
+ snapshot.messages=Array.from({length:10},(_,i)=>({...snapshot.messages[0],id:'m'+i,role:i%2===0?'user':'assistant',content:i%2===0?`Prompt number ${i/2+1} please review.`:`${filler}${i}`}));
+ await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await serveTaskSplitLayout(page,snapshot);await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
+ await expect(page.locator('[data-prompt-row]')).toHaveCount(5);
+ await page.locator('.conversation-scroll').focus();
+ for(let step=0;step<6;step++){
+  const current=await page.evaluate(()=>document.activeElement?.getAttribute('data-message-id'));
+  if(current==='m8')break;
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.waitForTimeout(280);
+ }
+ await expect(page.locator('[data-message-id="m8"]')).toBeFocused();
+ await page.evaluate(()=>{
+  const spacer=document.createElement('div');spacer.style.height='320px';spacer.dataset.testSpacer='true';
+  document.querySelector('.conversation-scroll')?.prepend(spacer);
+ });
+ await page.waitForTimeout(350);
+ await expect(page.getByRole('button',{name:'Next prompt',exact:true})).toBeDisabled();
+ await page.keyboard.press('Alt+ArrowDown');
+ await expect(page.locator('[data-message-id="m8"]')).toBeFocused();
+});
+
 test('prompt navigation ignores composer editing and hidden owners never dispatch',async({page})=>{
  const snapshot=shellSnapshot();
  const filler='Assistant reply with enough content to create scrollable distance between prompts. '.repeat(8);

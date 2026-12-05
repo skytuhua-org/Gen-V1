@@ -93,7 +93,13 @@ export function usePromptNavigation({owner,active,frame,scroller,wrapper,control
   };
   const invalidate=()=>{cursor.current=null;};
   const manualKey=(event:KeyboardEvent)=>{if(!event.altKey&&SCROLL_KEYS.has(event.key))cursor.current=null;};
-  const reschedule=()=>{cursor.current=null;const focused=scrolling.ownerDocument.activeElement as HTMLElement|null;if(focused&&!focused.isConnected)scrolling.focus({preventScroll:true});refresh();};
+  const reschedule=()=>{
+   const focused=scrolling.ownerDocument.activeElement as HTMLElement|null;
+   const focusedRow=focused?.closest?.('[data-prompt-row]') as HTMLElement|null;
+   cursor.current=focusedRow?.dataset.messageId??null;
+   if(focused&&!focused.isConnected)scrolling.focus({preventScroll:true});
+   refresh();
+  };
   const rail=element.querySelector('.chat-scroll-indicator');
   const railKey=(event:Event)=>manualKey(event as KeyboardEvent);
   const stopObservingExtent=observeConversationExtent(scrolling,reschedule);
