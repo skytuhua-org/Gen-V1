@@ -120,6 +120,12 @@ describe("domain permission wrapper and file operations", () => {
     expect(s.calls.every(call => !call.write)).toBe(true);
     const caseSensitive = await handleDomainTool("repository_search", { resourceId: "project", path: "large.log", query: "Needle", caseSensitive: true }, s.ctx) as DataRecord;
     expect((caseSensitive.value as any).matchCount).toBe(0);
+    const longName = `long-${"path".repeat(24)}.log`;
+    await writeFile(join(s.root, longName), "needle three");
+    const twoSources = await handleDomainTool("repository_search", { resourceId: "project", query: "needle", maxMatches: 10 }, s.ctx) as DataRecord;
+    expect((twoSources.value as any).sources).toHaveLength(2);
+    expect(twoSources.provenance.length).toBeGreaterThan(200);
+    expect(twoSources.provenance.length).toBeLessThanOrEqual(8192);
     await expect(handleDomainTool("repository_search", { resourceId: "project", query: "needle", shell: true }, s.ctx)).rejects.toThrow();
 
     await writeFile(join(s.root, "minified.json"), '{"first":"needle","second":"needle"}');

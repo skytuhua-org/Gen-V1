@@ -215,7 +215,9 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
         };
         await walk();
       }
-      const source = sources.length ? sources.map(file => provenance(a.resourceId, file.path, file.sha256)).join('; ') : `resource:${a.resourceId}; no readable matching source`;
+      const fullProvenance = sources.length ? sources.map(file => provenance(a.resourceId, file.path, file.sha256)).join('; ') : `resource:${a.resourceId}; no readable matching source`;
+      const provenanceSuffix = '; provenance truncated; exact source hashes are in value.sources';
+      const source = fullProvenance.length <= 8192 ? fullProvenance : fullProvenance.slice(0, 8192 - provenanceSuffix.length) + provenanceSuffix;
       return publish(ctx, { matches, matchCount: matchTotal, truncated, sources, ...(skippedFiles ? { skippedFiles } : {}), ...(matches.length ? {} : { previews }) }, source);
     }
     case "repository_read":

@@ -61,7 +61,7 @@ const ownerSchema=z.strictObject({threadId:id,runId:id.nullable(),epoch:count});
 const childBudgetSchema=z.strictObject({tokens:z.number().int().positive().max(1_000_000).nullable(),ms:z.number().int().positive().max(1_000_000).nullable()});
 const evidenceDetailSchema=z.strictObject({
  id:z.string().min(1).max(200),revision,currentRevision:revision.nullable(),status:z.enum(['current','stale','missing','wrong-owner']),
- provenance:z.string().max(200).nullable(),outcome:z.string().max(200).nullable(),requirementIds:z.array(id).max(16),reason:z.string().max(1000).nullable(),
+ provenance:z.string().max(8192).nullable(),outcome:z.string().max(200).nullable(),requirementIds:z.array(id).max(16),reason:z.string().max(1000).nullable(),
 });
 const workRowSchema=z.strictObject({
  workId:id,role:z.enum(['PLAN_READ','RESEARCH_READ','CODE_WORKTREE','QA']),state:z.enum(['QUEUED','RUNNING','WAITING_HUMAN','COMPLETED_REPORTED','VERIFIED','FAILED','CANCELLED','INTERRUPTED']),

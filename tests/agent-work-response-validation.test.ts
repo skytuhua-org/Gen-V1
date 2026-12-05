@@ -54,6 +54,9 @@ it('accepts canonical bounded agent-work read-model responses', async () => {
   await expect(api.getAgentWorkInputs('task-1', 'owner-thread-1')).resolves.toMatchObject({inputs: [{inputId: 'in-1'}]});
   await expect(api.getAgentWorkMessages('task-1')).resolves.toMatchObject({messages: [{messageId: 'm1', text: null}]});
   await expect(api.getAgentWorkOutput('task-1', 'w1')).resolves.toMatchObject({workId: 'w1', verification: 'VERIFIED'});
+  const provenance = ['sources/one.ts', 'sources/two.ts'].map(path => `resource:project; ${path}; sha256:${'a'.repeat(64)}`).join('; ');
+  install({'/api/agent-work/output': {...output, evidence: [{id: 'evidence-1', revision: 1, currentRevision: 1, status: 'stale', provenance, outcome: 'PASS', requirementIds: [], reason: null}]}});
+  await expect(api.getAgentWorkOutput('task-1', 'w1')).resolves.toMatchObject({evidence: [{provenance}]});
   await expect(api.getAgentWorkPlan('task-1')).resolves.toEqual(plan);
 });
 
