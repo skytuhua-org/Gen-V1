@@ -32,8 +32,16 @@ test('a rapid graph reversal brakes from its visible velocity while paths stay a
       return originalFetch(input, init);
     }) as typeof fetch;
   });
-  await page.route('**/api/snapshot*', route => {
+  await page.route('**/api/snapshot*', async route => {
     const reversalRequested = new URL(route.request().url()).searchParams.has('graphReversal');
+    if (reversalRequested) {
+      // Keep the already-issued reversal response in flight until the first
+      // movement is visible. This removes the variable refresh roundtrip that
+      // otherwise decides whether the reversal lands in or after the spring's
+      // high-velocity phase; a timeout only prevents a hung fixture and still
+      // lets the assertions expose the missing movement.
+      await page.waitForFunction(() => (window as unknown as { graphReversalReleased?: boolean }).graphReversalReleased === true, undefined, { timeout: 5000 }).catch(() => {});
+    }
     const response = !insertionPublished ? initialResponse : !reversalRequested ? insertedResponse : reversedResponse;
     return route.fulfill({ json: response });
   });
@@ -41,33 +49,44 @@ test('a rapid graph reversal brakes from its visible velocity while paths stay a
   const graph = page.locator('.task-graph'); await expect(graph.locator('[data-node-id=base]')).toBeVisible();
   const insertionSeq = host.snapshot.seq + 1, reversalSeq = insertionSeq + 1;
   insertedResponse.seq = insertionSeq; reversedResponse.seq = reversalSeq;
+  const insertionEvent = { seq: insertionSeq, id: `fixture-event-${insertionSeq}`, type: 'settings.update', threadId: null, payload: { result: host.snapshot.settings }, occurredAt: '2026-10-29T23:00:00.000Z' };
   const reversalEvent = { seq: reversalSeq, id: `fixture-event-${reversalSeq}`, type: 'settings.update', threadId: null, payload: { result: host.snapshot.settings }, occurredAt: '2026-10-29T23:00:00.000Z' };
-  await graph.evaluate((graph, reversalEvent) => {
+  insertionPublished = true;
+  await graph.evaluate((graph, events) => {
     const dot = () => graph.querySelector('[data-node-id=base] .task-graph-dot')!.getBoundingClientRect();
-    Object.assign(window, { reversalObservation: new Promise((resolve, reject) => {
+    Object.assign(window, { reversalObservation: new Promise(resolve => {
+      const initialY = dot().y - graph.getBoundingClientRect().top;
+      let reversalQueued = false;
       const observer = new MutationObserver(() => {
-        if (graph.querySelector('[data-node-id^="prep-"]')) return; observer.disconnect();
+        if (graph.querySelector('[data-node-id^="prep-"]')) {
+          if (!reversalQueued) {
+            reversalQueued = true;
+            const releaseStarted = performance.now();
+            const releaseWhenMoving = () => {
+              if (dot().y - graph.getBoundingClientRect().top > initialY + 1 || performance.now() - releaseStarted >= 1000)
+                (window as unknown as { graphReversalReleased?: boolean }).graphReversalReleased = true;
+              else requestAnimationFrame(releaseWhenMoving);
+            };
+            requestAnimationFrame(releaseWhenMoving);
+            (window as unknown as { graphReversalRequested?: boolean }).graphReversalRequested = true;
+            window.dispatchEvent(new CustomEvent('task-fixture-update', { detail: events.reversal }));
+          }
+          return;
+        }
+        observer.disconnect();
         const baseline = dot().y - graph.getBoundingClientRect().top, frames: { t: number; y: number; gap: number }[] = [], started = performance.now();
         const sample = () => {
           const box = dot(), path = graph.querySelector<SVGPathElement>('.graph-edge')!, point = path.getPointAtLength(0), endpoint = new DOMPoint(point.x, point.y).matrixTransform(path.getScreenCTM()!);
           frames.push({ t: performance.now() - started, y: box.y - graph.getBoundingClientRect().top, gap: Math.hypot(endpoint.x - box.x - box.width / 2, endpoint.y - box.y - box.height / 2) });
-          if (performance.now() - started < 650) requestAnimationFrame(sample); else resolve({ baseline, frames });
+          if (performance.now() - started < 650) requestAnimationFrame(sample); else resolve({ baseline, initialY, frames });
         }; requestAnimationFrame(sample);
       }); observer.observe(graph, { childList: true, subtree: true });
-      let reversed = false; const started = performance.now(), initialY = dot().y - graph.getBoundingClientRect().top;
-      const reverseWhenMoving = () => {
-        if (!reversed && dot().y - graph.getBoundingClientRect().top > initialY + 1) {
-          reversed = true; (window as unknown as { graphReversalRequested?: boolean }).graphReversalRequested = true; window.dispatchEvent(new CustomEvent('task-fixture-update', { detail: reversalEvent })); return;
-        }
-        if (!reversed && performance.now() - started < 1000) requestAnimationFrame(reverseWhenMoving);
-        else if (!reversed) reject(Error('The graph did not begin moving'));
-      };
-      requestAnimationFrame(reverseWhenMoving);
+      window.dispatchEvent(new CustomEvent('task-fixture-update', { detail: events.insertion }));
     }) });
-  }, reversalEvent);
-  insertionPublished = true; await host.publish();
-  const observation = await page.evaluate(() => (window as unknown as { reversalObservation: Promise<{ baseline: number; frames: {t:number;y:number;gap:number}[] }> }).reversalObservation);
+  }, { insertion: insertionEvent, reversal: reversalEvent });
+  const observation = await page.evaluate(() => (window as unknown as { reversalObservation: Promise<{ baseline: number; initialY: number; frames: {t:number;y:number;gap:number}[] }> }).reversalObservation);
   await test.info().attach('graph-reversal-observation', { body: JSON.stringify(observation), contentType: 'application/json' });
+  expect(observation.baseline).toBeGreaterThan(observation.initialY + 1);
   expect(Math.max(...observation.frames.filter(frame => frame.t < 90).map(frame => frame.y)) - observation.baseline).toBeGreaterThan(.3);
   expect(Math.max(...observation.frames.map(frame => frame.gap))).toBeLessThan(2);
   expect(observation.frames.at(-1)!.y).toBeLessThan(observation.baseline - 10);
