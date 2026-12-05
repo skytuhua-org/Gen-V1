@@ -63,6 +63,15 @@ export function createExplorerIntegration(deps: {
     const args = value === undefined ? ['query', key] : ['query', key, '/v', value];
     const result = await run(args);
     if (result.code === 0) return result.stdout;
+    // reg.exe localizes its absent-key text, so the English message cannot be
+    // the absence signal. For these fixed HKCU paths, a successful parent-hive
+    // probe proves reg.exe and the user hive are readable; exit 1 then means
+    // the fixed key/value is absent. If the probe also fails, preserve the
+    // original failure as unknown rather than guessing disabled/enabled.
+    if (result.code === 1) {
+      const probe = await run(['query', `${EXPLORER_HIVE}\\Software`]);
+      if (probe.code === 0) return null;
+    }
     if (REG_NOT_FOUND.test(result.stderr)) return null;
     throw new Error(`reg.exe query failed (${result.code}): ${result.stderr.trim() || 'unknown error'}`);
   };
