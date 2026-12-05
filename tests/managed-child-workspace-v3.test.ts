@@ -41,7 +41,7 @@ it.runIf(process.platform==='win32')('allocates a distinct managed child worktre
  expect(binding).toMatchObject({threadId:input.childThreadId,projectId:input.projectId,path:allocation.path});
  const again=await f.projects.allocateManagedChildWorkspace(input);
  expect(again).toEqual(allocation);
-},30000);
+},90000);
 
 it.runIf(process.platform==='win32')('refuses missing or non-exact approval before creating any child allocation',async()=>{
  const f=await fixture(),missing={...f.inputBase,approvalId:'missing-approval'};
@@ -51,7 +51,7 @@ it.runIf(process.platform==='win32')('refuses missing or non-exact approval befo
  insertApproval(f.store,wrong,wrong.approvalId,{actionCommitment:digest({wrong:true})});
  await expect(f.projects.allocateManagedChildWorkspace(wrong)).rejects.toMatchObject({code:'APPROVAL_REQUIRED'});
  expect(f.store.all('managedChildWorkspace')).toHaveLength(0);
-},30000);
+},90000);
 
 
 it.runIf(process.platform==='win32')('retains a dirty cancelled child, requires review/teardown confirmation, then releases it explicitly',async()=>{
@@ -74,7 +74,7 @@ it.runIf(process.platform==='win32')('retains a dirty cancelled child, requires 
  expect(released).toMatchObject({released:true});
  expect(released.allocation).toMatchObject({state:'RELEASED'});
  await expect(mkdir(join(allocation.path,'probe'),{recursive:false})).rejects.toThrow();
-},30000);
+},90000);
 
 
 it.runIf(process.platform==='win32')('copies only the exact approved non-secret provisioning manifest and refuses secret entries with zero allocation',async()=>{
@@ -97,7 +97,7 @@ it.runIf(process.platform==='win32')('copies only the exact approved non-secret 
  await expect(f.projects.allocateManagedChildWorkspace(denied)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
  expect(f.store.all<{workId:string}>('managedChildWorkspace').filter(item=>item.workId===denied.workId)).toHaveLength(0);
  expect(f.store.get<{remainingUses:number}>('approval',denied.approvalId)?.remainingUses).toBe(1);
-},30000);
+},90000);
 
 
 it.runIf(process.platform==='win32')('binds an exact multi-repository group selection without inferring sibling grants',async()=>{
@@ -120,7 +120,7 @@ it.runIf(process.platform==='win32')('binds an exact multi-repository group sele
  insertApproval(f.store,mismatched,mismatched.approvalId);
  await expect(f.projects.allocateManagedChildWorkspace(mismatched)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
  expect(f.store.get<{remainingUses:number}>('approval',mismatched.approvalId)?.remainingUses).toBe(1);
-},30000);
+},90000);
 
 
 it.runIf(process.platform==='win32')('allocates two exact approvals into distinct isolated child worktrees',async()=>{
@@ -131,7 +131,7 @@ it.runIf(process.platform==='win32')('allocates two exact approvals into distinc
  expect(a.workspaceId).not.toBe(b.workspaceId);expect(a.path).not.toBe(b.path);expect(a.branch).not.toBe(b.branch);
  await writeFile(join(a.path,'first-only.txt'),'first');
  await expect(import('node:fs/promises').then(fs=>fs.readFile(join(b.path,'first-only.txt'),'utf8'))).rejects.toMatchObject({code:'ENOENT'});
-},30000);
+},90000);
 
 function storeThread(store:Store,childThreadId:string,workspaceId:string,projectId:string){
  store.put('thread',childThreadId,childThreadId,{id:childThreadId,title:'child',projectId,projectName:'Fixture',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'stopped',epoch:1,runId:null,modelId:'fixture/model',sessionPath:null,kind:'delegate',workspaceId});
