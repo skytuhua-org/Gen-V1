@@ -1,8 +1,8 @@
 
-> gen-v1@0.6.5 build C:\g75
+> gen-v1@0.6.5 build <checkout>
 > node scripts/build.mjs
 
-Plugin worker built: C:\g75\dist\plugin-worker
+Plugin worker built: <checkout>\dist\plugin-worker
 [36mvite v8.4.0 [32mbuilding client environment for production...[36m[39m
 
 [43m[30m WARN [39m[49m [36minlineDynamicImports[39m option is ignored because [36mcodeSplitting: false[39m is set.

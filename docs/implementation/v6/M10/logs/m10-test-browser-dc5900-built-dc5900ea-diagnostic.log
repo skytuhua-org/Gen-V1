@@ -1,8 +1,8 @@
 
-> gen-v1@0.6.5 test:browser C:\g62
+> gen-v1@0.6.5 test:browser <checkout>
 > node --import tsx scripts/test-browser.ts
 
-Browser results: C:\g62\test-results\browser\run-1796434638335-4d52c84d-6ee0-4a66-8732-0a708f75c556
+Browser results: <checkout>\test-results\browser\run-1796434638335-4d52c84d-6ee0-4a66-8732-0a708f75c556
 
 Browser suite: root (23 spec files)
 [WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
@@ -259,7 +259,7 @@ M01_LATENCY_STAGE_REPORT {"fixture":"Host contract fixture (no model inference)"
           |                                                                                                       ^
       102 | });
       103 |
-        at C:\g62\tests\e2e\latency.spec.ts:101:103
+        at <checkout>\tests\e2e\latency.spec.ts:101:103
 
     Error Context: test-results\browser\run-1796434638335-4d52c84d-6ee0-4a66-8732-0a708f75c556\root\artifacts\latency-records-local-comm-0054b--independently-of-inference\error-context.md
 

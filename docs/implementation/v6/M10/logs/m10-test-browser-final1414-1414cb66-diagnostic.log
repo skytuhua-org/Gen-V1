@@ -1,8 +1,8 @@
 
-> gen-v1@0.6.5 test:browser C:\g75
+> gen-v1@0.6.5 test:browser <checkout>
 > node --import tsx scripts/test-browser.ts
 
-Browser results: C:\g75\test-results\browser\run-1796462045978-626a5085-45a8-42c6-8a0a-bff1aed51f9c
+Browser results: <checkout>\test-results\browser\run-1796462045978-626a5085-45a8-42c6-8a0a-bff1aed51f9c
 
 Browser suite: root (23 spec files)
 [WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
@@ -2457,7 +2457,7 @@ Running 8 tests using 1 worker
       91 |  const samples=await page.evaluate(()=>window.conversationFixture.promptNavigationSamples??[]);
       92 |  expect(samples.some(top=>top<440&&top>100)).toBe(true);
       93 |  expect(await page.evaluate(()=>window.conversationFixture.element.scrollTop)).toBe(100);
-        at C:\g75\tests\e2e\conversation-scroll.spec.ts:90:110
+        at <checkout>\tests\e2e\conversation-scroll.spec.ts:90:110
 
     Error Context: test-results\browser\run-1796462045978-626a5085-45a8-42c6-8a0a-bff1aed51f9c\conversation-scroll\artifacts\conversation-scroll-prompt-c5022-nds-without-tail-attachment\error-context.md
 
@@ -2786,7 +2786,7 @@ Running 32 tests using 1 worker
       18 |  await option.click();await expect(option).toHaveAttribute('aria-selected','true');
       19 |  const selection=option.locator('.schedule-choice');await expect(selection.locator('svg')).toBeVisible();
       20 |  const contrast=await selection.evaluate(node=>{const rgb=(color:string)=>color.match(/[\d.]+/g)!.slice(0,3).map(Number).map(v=>{const c=v/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;});const lum=(color:string)=>{const c=rgb(color);return .2126*c[0]+.7152*c[1]+.0722*c[2];};const style=getComputedStyle(node),fg=lum(style.color),bg=lum(style.backgroundColor);return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);});
-        at C:\g75\tests\e2e\clarity-schedule-logs.spec.ts:17:131
+        at <checkout>\tests\e2e\clarity-schedule-logs.spec.ts:17:131
 
     Error Context: test-results\browser\run-1796462045978-626a5085-45a8-42c6-8a0a-bff1aed51f9c\clarity-schedule-logs\artifacts\clarity-schedule-logs-time-bb76a-n-visibly-distinct-in-light\error-context.md
 
@@ -2812,7 +2812,7 @@ Running 32 tests using 1 worker
       18 |  await option.click();await expect(option).toHaveAttribute('aria-selected','true');
       19 |  const selection=option.locator('.schedule-choice');await expect(selection.locator('svg')).toBeVisible();
       20 |  const contrast=await selection.evaluate(node=>{const rgb=(color:string)=>color.match(/[\d.]+/g)!.slice(0,3).map(Number).map(v=>{const c=v/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;});const lum=(color:string)=>{const c=rgb(color);return .2126*c[0]+.7152*c[1]+.0722*c[2];};const style=getComputedStyle(node),fg=lum(style.color),bg=lum(style.backgroundColor);return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);});
-        at C:\g75\tests\e2e\clarity-schedule-logs.spec.ts:17:131
+        at <checkout>\tests\e2e\clarity-schedule-logs.spec.ts:17:131
 
     Error Context: test-results\browser\run-1796462045978-626a5085-45a8-42c6-8a0a-bff1aed51f9c\clarity-schedule-logs\artifacts\clarity-schedule-logs-time-77435-in-visibly-distinct-in-dark\error-context.md
 
@@ -3077,7 +3077,7 @@ Running 12 tests using 1 worker
       161 | });
       162 |
       163 | test.describe('touch composer', () => {
-        at C:\g75\tests\e2e\composer-prediction.spec.ts:160:117
+        at <checkout>\tests\e2e\composer-prediction.spec.ts:160:117
 
     Error Context: test-results\browser\run-1796462045978-626a5085-45a8-42c6-8a0a-bff1aed51f9c\composer-prediction\artifacts\composer-prediction-deskto-f6990-metrics-and-accept-in-place\error-context.md
 

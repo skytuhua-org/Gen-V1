@@ -1,26 +1,26 @@
 
-> gen-v1@0.6.5 test C:\g75
+> gen-v1@0.6.5 test <checkout>
 > pnpm build:credential-lease && pnpm build:widgets && vitest run
 
 
-> gen-v1@0.6.5 build:credential-lease C:\g75
+> gen-v1@0.6.5 build:credential-lease <checkout>
 > node --import tsx scripts/build-windows-credential-lease.ts
 
 Windows credential lease built.
 
-> gen-v1@0.6.5 build:widgets C:\g75
+> gen-v1@0.6.5 build:widgets <checkout>
 > node scripts/build-widgets.mjs
 
 
- RUN  v5.1.2 C:/g75
+ RUN  v5.1.2 <checkout>
 
 (node:10940) TimeoutOverflowWarning: 2147483648 does not fit into a 32-bit signed integer.
 Timeout duration was set to 1.
 (Use `node --trace-warnings ...` to show where the warning was created)
-X [ERROR] Could not resolve "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-manifest-KinEDu\\install\\resources\\host\\packages\\core\\host-flags.ts"
+X [ERROR] Could not resolve "<user-home>\\AppData\\Local\\Temp\\rc-manifest-KinEDu\\install\\resources\\host\\packages\\core\\host-flags.ts"
 
     <stdin>:1:218:
-      1 │ ...bled} from "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-m...
+      1 │ ...bled} from "<user-home>\\AppData\\Local\\Temp\\rc-m...
         ╵               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 fatal: path 'tests/contract.test.ts' does not exist in '237f937550081c709b4261dcb9e1f46b5472d9e3'
@@ -235,7 +235,7 @@ fatal: no upstream configured for branch 'master'
 fatal: Needed a single revision
 fatal: no upstream configured for branch 'master'
 fatal: Needed a single revision
-Cloning into 'C:\Users\Administrator\AppData\Local\Temp\gen-history-direct-uXDE22\shallow'...
+Cloning into '<user-home>\AppData\Local\Temp\gen-history-direct-uXDE22\shallow'...
 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 fatal: git cat-file: could not get object info
@@ -305,7 +305,7 @@ fatal: Needed a single revision
 warning: in the working copy of 'lib.txt', LF will be replaced by CRLF the next time Git touches it
 fatal: no upstream configured for branch 'master'
 fatal: no upstream configured for branch 'master'
-Cloning into 'C:/Users/Administrator/AppData/Local/Temp/gen-project-Jtz9EF/data/worktrees/930abe7f-bc45-4b7a-81b9-b7126401fb6b/vendor/lib'...
+Cloning into '<user-home>/AppData/Local/Temp/gen-project-Jtz9EF/data/worktrees/930abe7f-bc45-4b7a-81b9-b7126401fb6b/vendor/lib'...
 done.
 warning: in the working copy of '.gitmodules', LF will be replaced by CRLF the next time Git touches it
 fatal: no upstream configured for branch 'master'
@@ -348,7 +348,7 @@ warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next 
 
   You need to set the output format to "esm" for "import.meta" to work correctly.
 
-fatal: Unable to create 'C:/Users/Administrator/AppData/Local/Temp/harness-staged-v3-7DHoLt/worktree/.git/index.lock': File exists.
+fatal: Unable to create '<user-home>/AppData/Local/Temp/harness-staged-v3-7DHoLt/worktree/.git/index.lock': File exists.
 
 Another git process seems to be running in this repository, e.g.
 an editor opened by 'git commit'. Please make sure all processes

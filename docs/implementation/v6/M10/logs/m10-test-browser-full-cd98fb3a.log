@@ -1,8 +1,8 @@
 
-> gen-v1@0.6.5 test:browser C:\g75
+> gen-v1@0.6.5 test:browser <checkout>
 > node --import tsx scripts/test-browser.ts
 
-Browser results: C:\g75\test-results\browser\run-1796478668077-c53e7d05-29b0-4557-bffe-ac0d840741d6
+Browser results: <checkout>\test-results\browser\run-1796478668077-c53e7d05-29b0-4557-bffe-ac0d840741d6
 
 Browser suite: root (23 spec files)
 [WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:

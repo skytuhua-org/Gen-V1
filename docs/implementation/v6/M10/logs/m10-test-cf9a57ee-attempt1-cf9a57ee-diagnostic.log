@@ -1,20 +1,20 @@
 
-> gen-v1@0.6.5 test C:\g49
+> gen-v1@0.6.5 test <checkout>
 > pnpm build:credential-lease && pnpm build:widgets && vitest run
 
 
-> gen-v1@0.6.5 build:credential-lease C:\g49
+> gen-v1@0.6.5 build:credential-lease <checkout>
 > node --import tsx scripts/build-windows-credential-lease.ts
 
 windows-credential-lease.cc
    Creating library windows-credential-lease.lib and object windows-credential-lease.exp
 Windows credential lease built.
 
-> gen-v1@0.6.5 build:widgets C:\g49
+> gen-v1@0.6.5 build:widgets <checkout>
 > node scripts/build-widgets.mjs
 
 
- RUN  v5.1.2 C:/g49
+ RUN  v5.1.2 <checkout>
 
  ❯ tests/human-handoff-v3.test.ts (17 tests | 2 failed) 22403ms
    ❯ M10 human handoff host binding (6)
@@ -23,10 +23,10 @@ Windows credential lease built.
 (node:10076) TimeoutOverflowWarning: 2147483648 does not fit into a 32-bit signed integer.
 Timeout duration was set to 1.
 (Use `node --trace-warnings ...` to show where the warning was created)
-X [ERROR] Could not resolve "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-manifest-B6Z1wl\\install\\resources\\host\\packages\\core\\host-flags.ts"
+X [ERROR] Could not resolve "<user-home>\\AppData\\Local\\Temp\\rc-manifest-B6Z1wl\\install\\resources\\host\\packages\\core\\host-flags.ts"
 
     <stdin>:1:218:
-      1 │ ...bled} from "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-m...
+      1 │ ...bled} from "<user-home>\\AppData\\Local\\Temp\\rc-m...
         ╵               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 fatal: path 'tests/contract.test.ts' does not exist in '06c472cee9a9f6f5a1c84127069f19c374ebde10'
@@ -238,7 +238,7 @@ fatal: no upstream configured for branch 'master'
 fatal: Needed a single revision
 fatal: no upstream configured for branch 'master'
 fatal: Needed a single revision
-Cloning into 'C:\Users\Administrator\AppData\Local\Temp\gen-history-direct-egCMlw\shallow'...
+Cloning into '<user-home>\AppData\Local\Temp\gen-history-direct-egCMlw\shallow'...
 fatal: git cat-file: could not get object info
 fatal: git cat-file: could not get object info
 warning: in the working copy of 'r.txt', LF will be replaced by CRLF the next time Git touches it
@@ -299,7 +299,7 @@ warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next 
 fatal: no upstream configured for branch 'master'
 fatal: Needed a single revision
 warning: in the working copy of 'lib.txt', LF will be replaced by CRLF the next time Git touches it
-Cloning into 'C:/Users/Administrator/AppData/Local/Temp/gen-project-ZExnqh/data/worktrees/5f1099c6-9a6f-4c0b-83be-bbf19011fd3a/vendor/lib'...
+Cloning into '<user-home>/AppData/Local/Temp/gen-project-ZExnqh/data/worktrees/5f1099c6-9a6f-4c0b-83be-bbf19011fd3a/vendor/lib'...
 done.
 warning: in the working copy of '.gitmodules', LF will be replaced by CRLF the next time Git touches it
 fatal: no upstream configured for branch 'master'
@@ -339,7 +339,7 @@ warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next 
   You need to set the output format to "esm" for "import.meta" to work correctly.
 
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-fatal: Unable to create 'C:/Users/Administrator/AppData/Local/Temp/harness-staged-v3-KSjiQO/worktree/.git/index.lock': File exists.
+fatal: Unable to create '<user-home>/AppData/Local/Temp/harness-staged-v3-KSjiQO/worktree/.git/index.lock': File exists.
 
 Another git process seems to be running in this repository, e.g.
 an editor opened by 'git commit'. Please make sure all processes
@@ -420,12 +420,12 @@ Gen V1 retained 1 Git snapshot temporary entry because cleanup could not be conf
 
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-C:\g49\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\g49\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)
@@ -435,12 +435,12 @@ Error: AttachConsole failed
     at node:internal/main/run_main_module:33:47
 
 Node.js v24.22.2
-C:\g49\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\g49\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)
@@ -474,12 +474,12 @@ warning: in the working copy of '.gitignore', LF will be replaced by CRLF the ne
 warning: in the working copy of 'packages/contracts/hashing.ts', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'packages/contracts/implementation-evidence.ts', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'scripts/verify-m05-evidence.ts', LF will be replaced by CRLF the next time Git touches it
-C:\g49\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\g49\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)

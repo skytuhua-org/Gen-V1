@@ -1,8 +1,8 @@
 
-> gen-v1@0.6.5 test:browser C:\g49
+> gen-v1@0.6.5 test:browser <checkout>
 > node --import tsx scripts/test-browser.ts
 
-Browser results: C:\g49\test-results\browser\run-1796454728085-0d576ca0-fe72-4a2a-8b74-ba4e7ed117f6
+Browser results: <checkout>\test-results\browser\run-1796454728085-0d576ca0-fe72-4a2a-8b74-ba4e7ed117f6
 
 Browser suite: root (23 spec files)
 [WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
@@ -1052,7 +1052,7 @@ Running 41 tests using 1 worker
       245 | });
       246 |
       247 | test('pending recovery blocks edits, Save and Delete without overwriting the unread draft', async ({ page }, info) => {
-        at C:\g49\tests\e2e\memory-recovery.spec.ts:244:85
+        at <checkout>\tests\e2e\memory-recovery.spec.ts:244:85
 
     attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
     test-results\browser\run-1796454728085-0d576ca0-fe72-4a2a-8b74-ba4e7ed117f6\memory-recovery\artifacts\memory-recovery-Cancel-and-b9936-draft-and-restore-Add-focus\test-failed-1.png
@@ -1454,7 +1454,7 @@ Running 35 tests using 1 worker
     Error: locator.click: Test timeout of 30000ms exceeded.
     Browser logs:
 
-    <launching> C:\Program Files\Google\Chrome\Application\chrome.exe --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=C:\Users\ADMINI~1\AppData\Local\Temp\playwright_chromiumdev_profile-GGnaNw --remote-debugging-pipe --no-startup-window
+    <launching> C:\Program Files\Google\Chrome\Application\chrome.exe --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=<user-home>\AppData\Local\Temp\playwright_chromiumdev_profile-GGnaNw --remote-debugging-pipe --no-startup-window
     <launched> pid=8420
     [pid=8420] <gracefully close start>
     Call log:
@@ -1492,7 +1492,7 @@ Running 35 tests using 1 worker
       96 |   const item = menu(page).getByRole('menuitemcheckbox', {name: 'Mute completion alerts'});
       97 |   await expect(item).toHaveAttribute('aria-checked', 'false');
       98 |   await expect(item).toHaveAttribute('title', 'Silence future completion banners and sounds. Failures and requests still follow notification settings.');
-        at C:\g49\tests\e2e\sidebar-shared-menu.spec.ts:95:23
+        at <checkout>\tests\e2e\sidebar-shared-menu.spec.ts:95:23
 
     attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
     test-results\browser\run-1796454728085-0d576ca0-fe72-4a2a-8b74-ba4e7ed117f6\sidebar-shared-menu\artifacts\sidebar-shared-menu-Mute-c-0d2f1-ome-and-shows-the-indicator-sidebar-menu\test-failed-1.png
@@ -1529,7 +1529,7 @@ Running 35 tests using 1 worker
       107 |   await options(page).click();
       108 |   const item = menu(page).getByRole('menuitemcheckbox', {name: 'Mute completion alerts'});
       109 |   await expect(item).toHaveAttribute('aria-checked', 'true');
-        at C:\g49\tests\e2e\sidebar-shared-menu.spec.ts:106:101
+        at <checkout>\tests\e2e\sidebar-shared-menu.spec.ts:106:101
 
     attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
     test-results\browser\run-1796454728085-0d576ca0-fe72-4a2a-8b74-ba4e7ed117f6\sidebar-shared-menu\artifacts\sidebar-shared-menu-a-mute-fad48-sts-false-without-replaying-sidebar-menu\test-failed-1.png
@@ -1552,7 +1552,7 @@ Running 35 tests using 1 worker
     Error: locator.click: Test timeout of 30000ms exceeded.
     Browser logs:
 
-    <launching> C:\Program Files\Google\Chrome\Application\chrome.exe --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=C:\Users\ADMINI~1\AppData\Local\Temp\playwright_chromiumdev_profile-PR6SIg --remote-debugging-pipe --no-startup-window
+    <launching> C:\Program Files\Google\Chrome\Application\chrome.exe --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,PreconnectToSearch,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --enable-unsafe-swiftshader --edge-skip-compat-layer-relaunch --disable-stack-profiler --disable-infobars --disable-sync --do-not-de-elevate --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=<user-home>\AppData\Local\Temp\playwright_chromiumdev_profile-PR6SIg --remote-debugging-pipe --no-startup-window
     <launched> pid=9040
     [pid=9040] <gracefully close start>
     Call log:
@@ -1590,7 +1590,7 @@ Running 35 tests using 1 worker
       119 |   await menu(page).getByRole('menuitemcheckbox', {name: 'Mute completion alerts'}).click();
       120 |   await expect(page.locator('.ui-toast[data-tone="error"]')).toContainText('Could not save completion alert preference. Try again.');
       121 | });
-        at C:\g49\tests\e2e\sidebar-shared-menu.spec.ts:118:23
+        at <checkout>\tests\e2e\sidebar-shared-menu.spec.ts:118:23
 
     attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
     test-results\browser\run-1796454728085-0d576ca0-fe72-4a2a-8b74-ba4e7ed117f6\sidebar-shared-menu\artifacts\sidebar-shared-menu-a-reje-9c44b-te-raises-the-failure-toast-sidebar-menu\test-failed-1.png

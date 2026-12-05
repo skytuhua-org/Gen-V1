@@ -1,8 +1,8 @@
 
-> gen-v1@0.6.5 test:browser C:\g49
+> gen-v1@0.6.5 test:browser <checkout>
 > node --import tsx scripts/test-browser.ts
 
-Browser results: C:\g49\test-results\browser\run-1796442787156-fcf82d52-70fa-45a7-92a8-d5357a597b36
+Browser results: <checkout>\test-results\browser\run-1796442787156-fcf82d52-70fa-45a7-92a8-d5357a597b36
 
 Browser suite: root (23 spec files)
 [WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
@@ -1602,7 +1602,7 @@ Running 9 tests using 1 worker
       44 |   await expect(highlighted(page)).toContainText('Bravo thread');
       45 |   await page.keyboard.press('Tab');
       46 |   await expect(highlighted(page)).toContainText('Charlie thread');
-        at C:\g49\tests\e2e\thread-switching.spec.ts:43:32
+        at <checkout>\tests\e2e\thread-switching.spec.ts:43:32
 
     Error Context: test-results\browser\run-1796442787156-fcf82d52-70fa-45a7-92a8-d5357a597b36\thread-switching\artifacts\thread-switching-Ctrl-Tab--bdd24-peats-cycle-release-commits\error-context.md
 
@@ -1637,7 +1637,7 @@ Running 9 tests using 1 worker
       59 |   await expect(highlighted(page)).toContainText('Delta thread');
       60 |   // Repeating the modified chord must keep cycling backward rather than being
       61 |   // consumed as modal Shift+Tab focus traversal at the first control.
-        at C:\g49\tests\e2e\thread-switching.spec.ts:58:32
+        at <checkout>\tests\e2e\thread-switching.spec.ts:58:32
 
     Error Context: test-results\browser\run-1796442787156-fcf82d52-70fa-45a7-92a8-d5357a597b36\thread-switching\artifacts\thread-switching-Ctrl-Shif-cc121-e-cancels-without-switching\error-context.md
 
@@ -1674,7 +1674,7 @@ Running 9 tests using 1 worker
       76 | });
       77 |
       78 | test('Alt+Shift+U opens the next unread thread', async ({page}) => {
-        at C:\g49\tests\e2e\thread-switching.spec.ts:75:33
+        at <checkout>\tests\e2e\thread-switching.spec.ts:75:33
 
     Error Context: test-results\browser\run-1796442787156-fcf82d52-70fa-45a7-92a8-d5357a597b36\thread-switching\artifacts\thread-switching-Ctrl-2-op-6dc8e-isible-sidebar-row-directly\error-context.md
 
@@ -1711,7 +1711,7 @@ Running 9 tests using 1 worker
       82 | });
       83 |
       84 | test('a rebound non-digit sidebar shortcut opens its visible row', async ({page}) => {
-        at C:\g49\tests\e2e\thread-switching.spec.ts:81:33
+        at <checkout>\tests\e2e\thread-switching.spec.ts:81:33
 
     Error Context: test-results\browser\run-1796442787156-fcf82d52-70fa-45a7-92a8-d5357a597b36\thread-switching\artifacts\thread-switching-Alt-Shift-U-opens-the-next-unread-thread\error-context.md
 
@@ -1748,7 +1748,7 @@ Running 9 tests using 1 worker
       88 | });
       89 |
       90 | test('next unread stays within rows visible after search filtering', async ({page}) => {
-        at C:\g49\tests\e2e\thread-switching.spec.ts:87:33
+        at <checkout>\tests\e2e\thread-switching.spec.ts:87:33
 
     Error Context: test-results\browser\run-1796442787156-fcf82d52-70fa-45a7-92a8-d5357a597b36\thread-switching\artifacts\thread-switching-a-rebound-ad7ae-rtcut-opens-its-visible-row\error-context.md
 
@@ -1783,7 +1783,7 @@ Running 9 tests using 1 worker
       103 |   await page.keyboard.press('Enter');
       104 |   await page.keyboard.up('Control');
       105 |   await expect(switcher(page)).toHaveCount(0);
-        at C:\g49\tests\e2e\thread-switching.spec.ts:102:32
+        at <checkout>\tests\e2e\thread-switching.spec.ts:102:32
 
     Error Context: test-results\browser\run-1796442787156-fcf82d52-70fa-45a7-92a8-d5357a597b36\thread-switching\artifacts\thread-switching-Enter-ins-a5672-mits-the-highlighted-thread\error-context.md
 
@@ -1818,7 +1818,7 @@ Running 9 tests using 1 worker
       114 |   await page.keyboard.press('ArrowDown');
       115 |   await expect(highlighted(page)).toContainText('Charlie thread');
       116 |   await page.keyboard.press('ArrowUp');
-        at C:\g49\tests\e2e\thread-switching.spec.ts:113:35
+        at <checkout>\tests\e2e\thread-switching.spec.ts:113:35
 
     Error Context: test-results\browser\run-1796442787156-fcf82d52-70fa-45a7-92a8-d5357a597b36\thread-switching\artifacts\thread-switching-arrow-keys-move-the-preview-highlight\error-context.md
 
@@ -1853,7 +1853,7 @@ Running 9 tests using 1 worker
       139 |   await switcher(page).screenshot({path: join(outDir, 'switcher-preview-light-reduced.png')});
       140 |   await page.keyboard.up('Control');
       141 | });
-        at C:\g49\tests\e2e\thread-switching.spec.ts:138:32
+        at <checkout>\tests\e2e\thread-switching.spec.ts:138:32
 
     Error Context: test-results\browser\run-1796442787156-fcf82d52-70fa-45a7-92a8-d5357a597b36\thread-switching\artifacts\thread-switching-switcher--312c1-ht-theme-and-reduced-motion\error-context.md
 

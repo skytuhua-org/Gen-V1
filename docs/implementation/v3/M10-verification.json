@@ -1022,27 +1022,27 @@
         {
           "id": "pnpm typecheck",
           "status": "PASS",
-          "evidence": "m10-typecheck-cd98fb3a.log; fixed-cut cd98fb3abc24a7ab7e07dcfe770d1982e78f0acd; 2,135 files; no type errors; sha256 98e3c0f401b06c4debaf3f81c81ba586a4bcc451ad5aef10d12fc67658c9778b"
+          "evidence": "m10-typecheck-cd98fb3a.log; fixed-cut cd98fb3abc24a7ab7e07dcfe770d1982e78f0acd; 2,135 files; no type errors; sha256 bcb09da4bffa6a1871ba237c021fb309cd3e57a90a4f6f31983d9954843004b8"
         },
         {
           "id": "pnpm lint",
           "status": "PASS",
-          "evidence": "m10-lint-cd98fb3a.log; fixed-cut cd98fb3abc24a7ab7e07dcfe770d1982e78f0acd; 816 sources; 0 UI guard violations; sha256 af5c78ed6cefdfb369e20ea8410beb28ee87047d233fa86908eb8666b3b97de7"
+          "evidence": "m10-lint-cd98fb3a.log; fixed-cut cd98fb3abc24a7ab7e07dcfe770d1982e78f0acd; 816 sources; 0 UI guard violations; sha256 a1fa3cc11e641884fd93657c2427273302af06fce4b2099297de82c19d6cc253"
         },
         {
           "id": "pnpm test",
           "status": "PASS",
-          "evidence": "m10-test-full-cd98fb3a.log; fixed-cut cd98fb3abc24a7ab7e07dcfe770d1982e78f0acd; 10893 passed / 0 failed / 198 skipped; sha256 3ba90bfc170044ed1ebc0918224d80f4409ebd44d61b7e2020ef0494742f12e2"
+          "evidence": "m10-test-full-cd98fb3a.log; fixed-cut cd98fb3abc24a7ab7e07dcfe770d1982e78f0acd; 10893 passed / 0 failed / 198 skipped; sha256 122141e9ef2e8b1f08cceff6535673cd2f6f4709ea477eff980282de6f81360a"
         },
         {
           "id": "pnpm build",
           "status": "PASS",
-          "evidence": "m10-build-cd98fb3a.log; fixed-cut cd98fb3abc24a7ab7e07dcfe770d1982e78f0acd; build completed; sha256 1d7d3e79a3b0938275aa6ee996b00e962f1a2ca5566aa6f8bcb141f4ce28d7a3"
+          "evidence": "m10-build-cd98fb3a.log; fixed-cut cd98fb3abc24a7ab7e07dcfe770d1982e78f0acd; build completed; sha256 d3e85833758794e9fc5174c9cb7a0e6d01ba797ec56690ea8a7476894e26eaf1"
         },
         {
           "id": "pnpm test:browser",
           "status": "PASS",
-          "evidence": "m10-test-browser-full-cd98fb3a.log; fixed-cut cd98fb3abc24a7ab7e07dcfe770d1982e78f0acd; 3112 passed / 0 failed / 8 skipped / 0 flaky across 99 suite result files; sha256 f07369c44fbfb9c53a69a6f6143c0bb8a3f64d16b405688ac000922125aa9d1a"
+          "evidence": "m10-test-browser-full-cd98fb3a.log; fixed-cut cd98fb3abc24a7ab7e07dcfe770d1982e78f0acd; 3112 passed / 0 failed / 8 skipped / 0 flaky across 99 suite result files; sha256 a2da6b1a0be030693ae390088ac106fbfbb729c55cc6dc68cc3bfadd6fcf0df3"
         }
       ],
       "commands": [
@@ -1510,7 +1510,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-browser-dc5900-built-dc5900ea-diagnostic.log",
-          "logDigest": "610f8a2cbbad10d4b6b08d3eb7f0ca2b86a92b856a359ec99d538da43965a19e"
+          "logDigest": "1017d08fbbb83f7d35f94fa71016c56f8efb91497b4f84ddf3787cdd7b339a5d"
         },
         {
           "argv": [
@@ -1525,7 +1525,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-browser-494514e1-494514e1-diagnostic.log",
-          "logDigest": "5d8e492fdd863cc38758bae28d6457a45d74ce5d75d9a06a860090d65a5800cd"
+          "logDigest": "30a664e34b751f36483e39dcfbe9db58ec02bb71a840b02e5eca853a8a1d08c5"
         },
         {
           "argv": [
@@ -1540,7 +1540,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-browser-final1414-1414cb66-diagnostic.log",
-          "logDigest": "b8dcacc8e90d0c79e82e63f8d11bc3e12ec67171bbff1b01e75732e348320f45"
+          "logDigest": "2f34772f35c9384940c62d406c37c60e5d8f191c46fc6562280ddfa814c60f23"
         },
         {
           "argv": [
@@ -1555,7 +1555,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-cf9a57ee-attempt1-cf9a57ee-diagnostic.log",
-          "logDigest": "638f582a228bde062ee11973861798202c53922b11e2a12c1c9c99c560db3c50"
+          "logDigest": "93aa3b478fef6ba0846e31d05368cf68a34376872de13c3c49916ac71a67d370"
         },
         {
           "argv": [
@@ -1570,7 +1570,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-full-attempt1-cd98fb3a-diagnostic.log",
-          "logDigest": "58e5b4cde50e56268daf37704cbe55d8377554b6e52901e811bdb3ae72ecd8c0"
+          "logDigest": "51d4b3c39f3cad8dc75ac2e9f1cf29bb439e0ed37459e9658e9cd3000210839b"
         },
         {
           "argv": [
@@ -1585,7 +1585,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-full-attempt2-cd98fb3a-diagnostic.log",
-          "logDigest": "b76041d45d3468259d83d58ba1d9956f2772407057e0ebb5392c0d10f9b69c94"
+          "logDigest": "47d2a1272a431fdff1aaf65eeae31661f67295cbe2a99fcf39239a521afb5504"
         },
         {
           "argv": [
@@ -1600,7 +1600,7 @@
           "termination": "CANCELLED",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-browser-cf9a57ee-partial-cf9a57ee-diagnostic.log",
-          "logDigest": "d4050acdf124aa96e692550d7fafde556529241da0c21fb66ab80706594b8d28"
+          "logDigest": "a1b687e0824a9cd5515c0a13bf71fd4fed72bce7b20edc5d16dc878f3855a9b8"
         },
         {
           "argv": [
@@ -1615,7 +1615,7 @@
           "termination": "CANCELLED",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-browser-ebf8f91b-partial-ebf8f91b-diagnostic.log",
-          "logDigest": "271fba01902e76b5a86cdd09bc72459b0952bcf9f241f73b3589b8fe9a10b6af"
+          "logDigest": "45d75fa509fcc53471ca8c8b139c19fb13181e50ca89dfb6e705c1674fac755c"
         },
         {
           "argv": [
@@ -1630,7 +1630,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-typecheck-cd98fb3a.log",
-          "logDigest": "98e3c0f401b06c4debaf3f81c81ba586a4bcc451ad5aef10d12fc67658c9778b"
+          "logDigest": "bcb09da4bffa6a1871ba237c021fb309cd3e57a90a4f6f31983d9954843004b8"
         },
         {
           "argv": [
@@ -1645,7 +1645,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-lint-cd98fb3a.log",
-          "logDigest": "af5c78ed6cefdfb369e20ea8410beb28ee87047d233fa86908eb8666b3b97de7"
+          "logDigest": "a1fa3cc11e641884fd93657c2427273302af06fce4b2099297de82c19d6cc253"
         },
         {
           "argv": [
@@ -1660,7 +1660,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-full-cd98fb3a.log",
-          "logDigest": "3ba90bfc170044ed1ebc0918224d80f4409ebd44d61b7e2020ef0494742f12e2"
+          "logDigest": "122141e9ef2e8b1f08cceff6535673cd2f6f4709ea477eff980282de6f81360a"
         },
         {
           "argv": [
@@ -1675,7 +1675,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-build-cd98fb3a.log",
-          "logDigest": "1d7d3e79a3b0938275aa6ee996b00e962f1a2ca5566aa6f8bcb141f4ce28d7a3"
+          "logDigest": "d3e85833758794e9fc5174c9cb7a0e6d01ba797ec56690ea8a7476894e26eaf1"
         },
         {
           "argv": [
@@ -1690,7 +1690,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-browser-full-cd98fb3a.log",
-          "logDigest": "f07369c44fbfb9c53a69a6f6143c0bb8a3f64d16b405688ac000922125aa9d1a"
+          "logDigest": "a2da6b1a0be030693ae390088ac106fbfbb729c55cc6dc68cc3bfadd6fcf0df3"
         }
       ],
       "artifactRefs": [
@@ -4105,7 +4105,7 @@
     "HOLD_FORK_LIVE_ACCEPTANCE: deterministic review-fork custody passes on the merged cut (242/242 focused tests), and production idle review admits only finite registered read-only repository/import tools under exact authority/grant revalidation; no operator-supplied approved auxiliary model/budget/API/native proof exists for live acceptance.",
     "HOLD_EXECUTION_PROFILE: production command launch requires an operator-approved M03 profile, trust and installed backend; none is configured on this host.",
     "Fresh exact-main Windows full `pnpm test` PASS after PR #3185 on merge commit 0f0dc7451e609293faaba32b0d98fdc3c0798cd3: 771 files passed / 5 skipped; 9,492 tests passed / 103 skipped; exit 0. Earlier full-suite failure records are superseded by the merged synchronization calibrations and remain in prior evidence/history.",
-    "Fixed-cut cd98fb3abc24a7ab7e07dcfe770d1982e78f0acd pnpm test:browser PASS: 3112 passed / 0 failed / 8 skipped / 0 flaky across 99 suite result files Evidence log docs/implementation/v6/M10/logs/m10-test-browser-full-cd98fb3a.log sha256 f07369c44fbfb9c53a69a6f6143c0bb8a3f64d16b405688ac000922125aa9d1a. This supersedes earlier failed browser diagnostics; all failed browser attempts remain preserved in m10.gates command evidence.",
+    "Fixed-cut cd98fb3abc24a7ab7e07dcfe770d1982e78f0acd pnpm test:browser PASS: 3112 passed / 0 failed / 8 skipped / 0 flaky across 99 suite result files Evidence log docs/implementation/v6/M10/logs/m10-test-browser-full-cd98fb3a.log sha256 a2da6b1a0be030693ae390088ac106fbfbb729c55cc6dc68cc3bfadd6fcf0df3. This supersedes earlier failed browser diagnostics; all failed browser attempts remain preserved in m10.gates command evidence.",
     "HOLD_SOURCE_DRIFT resolved in session 4: the conflicted join with origin/main (then 33639138, re-captured as 567498568611bc33379b31a0630dfaf3691b339f after further main drift) was resolved under explicit user authorization. Resolution kept both integrations â€” M15/M04 flag keys beside the four M10 keys, main's customDock/onActiveViewsChange split-root plus background-work wiring, main's CRLF server.ts plus both route registrations â€” no blanket ours/theirs. The earlier abort-and-hold record stays in the v6 handoff.",
     "Session-3 re-verification on the pre-merge cut (merge abort had restored a byte-identical tree): pnpm build:widgets, the four targeted suites (60/60 tests), pnpm typecheck, pnpm lint and pnpm build all exit 0; separate ledger receipts-r3.jsonl. Session-4 re-ran the full gate sequence on the merged cut with -final receipts; the pre-merge -final rows are preserved in receipts-final-archived.jsonl and git history.",
     "bundleStatus computes PARTIAL because the deterministic full-repository gates pass while externally gated platform/native phases remain BLOCKED; deterministic M10 phases pass and the named external holds remain open.",

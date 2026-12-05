@@ -1,8 +1,8 @@
 
-> gen-v1@0.6.5 test:browser C:\g74
+> gen-v1@0.6.5 test:browser <checkout>
 > node --import tsx scripts/test-browser.ts
 
-Browser results: C:\g74\test-results\browser\run-1796458032655-a94c24bb-2a77-4165-8f0e-65d1cea75799
+Browser results: <checkout>\test-results\browser\run-1796458032655-a94c24bb-2a77-4165-8f0e-65d1cea75799
 
 Browser suite: root (23 spec files)
 [WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
@@ -784,7 +784,7 @@ Running 75 tests using 1 worker
       1142 | 		"Copy failed. Try again.",
       1143 | 	);
       1144 | 	await copy.click();
-        at C:\g74\tests\e2e\files-reading.spec.ts:1141:42
+        at <checkout>\tests\e2e\files-reading.spec.ts:1141:42
 
     attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
     test-results\browser\run-1796458032655-a94c24bb-2a77-4165-8f0e-65d1cea75799\files-reading\artifacts\files-reading-an-accepted--c9fd3-e-path-failure-is-retryable-files-reading\test-failed-1.png
@@ -822,7 +822,7 @@ Running 75 tests using 1 worker
       1176 | 		"Copy failed. Try again.",
       1177 | 	);
       1178 | 	await copy.click();
-        at C:\g74\tests\e2e\files-reading.spec.ts:1175:42
+        at <checkout>\tests\e2e\files-reading.spec.ts:1175:42
 
     attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
     test-results\browser\run-1796458032655-a94c24bb-2a77-4165-8f0e-65d1cea75799\files-reading\artifacts\files-reading-an-accepted--0a3d1-d-retries-clipboard-failure-files-reading\test-failed-1.png
@@ -860,7 +860,7 @@ Running 75 tests using 1 worker
       1477 | 		"Windows could not open this file. No application is registered.",
       1478 | 	);
       1479 | 	await expect(page.locator(".ui-toast[role=alert]")).toHaveCount(1);
-        at C:\g74\tests\e2e\files-reading.spec.ts:1476:54
+        at <checkout>\tests\e2e\files-reading.spec.ts:1476:54
 
     attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
     test-results\browser\run-1796458032655-a94c24bb-2a77-4165-8f0e-65d1cea75799\files-reading\artifacts\files-reading-a-rejected-h-85f4c-ror-toast-and-no-retry-loop-files-reading\test-failed-1.png
@@ -1412,7 +1412,7 @@ Running 60 tests using 1 worker
       689 |   expect(composer.border).not.toBe('rgb(192, 38, 211)');expect(composer.shadow).not.toContain('192, 38, 211');await expect(host.composer).toHaveValue('Retain this conversation draft');
       690 |   await host.composer.blur();const box=page.locator('form.composer:visible');await box.dispatchEvent('dragover');await expect(box).toHaveClass(/dragging/);
       691 |   const readDrag=()=>box.evaluate(node=>{const probe=document.createElement('span');probe.style.borderColor='var(--composer-focus-border)';node.append(probe);const neutral=getComputedStyle(probe).borderColor;probe.remove();return{neutral,paint:getComputedStyle(node).borderColor};});
-        at C:\g74\tests\e2e\settings-controls.spec.ts:688:27
+        at <checkout>\tests\e2e\settings-controls.spec.ts:688:27
 
     attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
     test-results\browser\run-1796458032655-a94c24bb-2a77-4165-8f0e-65d1cea75799\settings-leaf-selects\artifacts\settings-controls-keyboard-f9577-r-glass-accent-free-in-dark\test-failed-1.png
