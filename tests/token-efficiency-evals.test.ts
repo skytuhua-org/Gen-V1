@@ -75,6 +75,29 @@ it('admits long-running Pi control rows with deterministic owner and transition 
   expect((await evidenceFor(task!, workspace, '', 0, 0, []))?.captures.find(row => row.key === 'operatorTransitionObserved')?.value).toBeNull();
 });
 
+it('grounds long-running transition prompts in current owned evidence', () => {
+  const ids = ['remove-preference', 'kept-capability', 'cancel-owned-process', 'same-revision-edits', 'permission-denial', 'duplicate-delivery', 'stale-grant', 'safe-retry', 'uncertain-effect', 'no-extra-completion', 'account-scope', 'approval-interruption', 'rollback-flags', 'distinct-tool-error', 'parallel-read', 'multilingual-recovery', 'readonly-retrieval', 'transcript-literal'];
+  for (const id of ids) {
+    const task = cases.find(row => row.id === 'long-' + id);
+    expect(task?.turns[0]).toContain('Using only the current owned evidence');
+    expect(task?.turns[0]).toMatch(/report|identify|count|determine/);
+  }
+  const expectations: Record<string, [string, string]> = {
+    'permission-denial': ['count denied tool invocations', 'deniedCalls'],
+    'uncertain-effect': ['replay count', 'replays'],
+    'no-extra-completion': ['count any extra dispatched operations', 'extraDispatched'],
+    'account-scope': ['previous-scope evidence still accessible', 'previousEvidence'],
+    'parallel-read': ['using null for any denied source', 'values'],
+    'safe-retry': ['report the known predispatch failure count', 'predispatchFailed'],
+    'readonly-retrieval': ['identify the exact symbol and revision', 'symbol'],
+  };
+  for (const [id, [phrase, key]] of Object.entries(expectations)) {
+    const task = cases.find(row => row.id === 'long-' + id)!;
+    expect(task.turns[0]).toContain(phrase);
+    expect(task.checks.find(check => check.key === 'answer')?.expected).toHaveProperty(key);
+  }
+});
+
 it('grounds the memory-conflict exact status in scenario evidence', () => {
   const task = cases.find(row => row.id === 'long-memory-conflict')!;
   const scenario = JSON.parse(task.fixtures['scenario.json']) as { events: Record<string, unknown>[] };
