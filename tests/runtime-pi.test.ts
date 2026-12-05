@@ -39,6 +39,7 @@ it("clears the Windows cancellation grace timer when the worker exits", async ()
     child.exitCode = 0;
     child.emit("exit", 0, null);
     await cancelled;
+    expect(String(vi.mocked(childProcess.execFile).mock.calls[0]?.[0]).toLowerCase().endsWith(String.raw`\system32\taskkill.exe`)).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
     expect(child.kill).not.toHaveBeenCalled();
   } finally {

@@ -4,6 +4,7 @@
 // native dependency, and no renderer-controlled key, value, or executable path.
 
 import { execFile as nodeExecFile } from 'node:child_process';
+import { windowsSystemTool } from '../../packages/capabilities/windows-system-tools.ts';
 import { promisify } from 'node:util';
 import type { ExplorerIntegrationState, ExplorerIntegrationStatus } from '../../packages/desktop-contract/index.ts';
 
@@ -49,7 +50,7 @@ export function createExplorerIntegration(deps: {
 
   const run = async (args: readonly string[]): Promise<{ code: number; stdout: string; stderr: string }> => {
     try {
-      const result = await execFile('reg.exe', args, { windowsHide: true, timeout: QUERY_TIMEOUT_MS });
+      const result = await execFile(windowsSystemTool('reg.exe'), args, { windowsHide: true, timeout: QUERY_TIMEOUT_MS });
       return { code: 0, stdout: result.stdout, stderr: result.stderr };
     } catch (error) {
       const cause = error as { code?: number | string; stdout?: string; stderr?: string };

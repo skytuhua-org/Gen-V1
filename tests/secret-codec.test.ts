@@ -44,6 +44,7 @@ describe('windowsSecretCodec protocol on win32', () => {
       const pending = windowsSecretCodec().protect('sk-live-value');
       expect(spawnSpy).toHaveBeenCalledTimes(1);
       const [cmd, args] = spawnSpy.mock.calls[0]! as unknown as [string, string[]];
+      expect(cmd.toLowerCase().endsWith(String.raw`\system32\windowspowershell\v1.0\powershell.exe`)).toBe(true);
       // The secret value must travel through stdin, never the command line.
       expect(cmd + args.join(' ')).not.toContain('sk-live-value');
       const written = JSON.parse((child.stdin.end as ReturnType<typeof vi.fn>).mock.calls[0]![0]);
