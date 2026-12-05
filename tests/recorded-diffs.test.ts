@@ -12,7 +12,13 @@ const diffs = [
 const render = (patch: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(RecordedDiffs, { diffs, preferences: { ...DEFAULT_PREFERENCES, ...patch } }));
 // Intraline marks wrap changed runs in noninteractive spans, so copy fidelity is
 // verified on the rendered text rather than HTML serialization contiguity.
-const textOf = (html: string) => html.replace(/<[^>]+>/g, '');
+const textOf = (html: string) => {
+  let out = html, previous = '';
+  // Strip to a fixed point: a single pass can re-form tag-shaped text across
+  // removed boundaries, which incomplete-multi-character sanitization flags.
+  while (out !== previous) { previous = out; out = out.replace(/<[^>]+>/g, ''); }
+  return out;
+};
 
 describe('recorded comparison display scope', () => {
   it('keeps recorded provenance and unified source verbatim', () => {
