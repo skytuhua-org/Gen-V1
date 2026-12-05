@@ -12,8 +12,8 @@ import {join} from 'node:path';
 const servers:Server[]=[];
 afterEach(async()=>{await Promise.all(servers.splice(0).map(server=>new Promise<void>(resolve=>server.close(()=>resolve()))));});
 
-async function endpoint(handler:(body:string,path:string|undefined)=>[number,unknown]){
- const server=createServer((request,response)=>{let body='';request.on('data',chunk=>body+=chunk);request.on('end',()=>{const [status,value]=handler(body,request.url);response.writeHead(status,{'content-type':'application/json'});response.end(JSON.stringify(value));});});
+async function endpoint(handler:(body:string,path:string|undefined)=>[number,unknown]|[number,unknown,string]){
+ const server=createServer((request,response)=>{let body='';request.on('data',chunk=>body+=chunk);request.on('end',()=>{const [status,value,raw]=handler(body,request.url);response.writeHead(status,{'content-type':'application/json'});response.end(raw??JSON.stringify(value));});});
  servers.push(server);await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
 }
@@ -52,6 +52,23 @@ it('discovers loopback models and completes with wire memory and zero monetary c
  await driver.close();
 });
 
+
+it('classifies malformed completion JSON instead of leaking a raw parser failure',async()=>{
+ const base=await endpoint((_body,path)=>path==='/v1/models'?[200,{data:[{id:'model.gguf'}]}]:[200,null,'{']);
+ const env={GEN_LOCAL_OPENAI_BASE_URL:base} as NodeJS.ProcessEnv;
+ const events:[string,Record<string,unknown>|undefined][]=[];let observedCount=0;
+ const context:DriverContext={
+  dataDir:'data',taskDir:'task',manifest:{} as never,mcp:{} as never,memory:'',modelOnly:true,purpose:'memory-extraction',
+  current:()=>true,event:(type,value)=>events.push([type,value]),observed:async()=>{observedCount++;return ['input-a'];},inputIds:()=>['input-a'],own:()=>{},ready:()=>{},
+ };
+ const driver=await openLocalOpenAi(context,'model.gguf',env);
+ await driver.submit({uuid:'wire-1',text:'extract evidence',inputIds:['input-a']});
+ await vi.waitFor(()=>expect(events.some(([type])=>type==='settled')).toBe(true),{timeout:2000,interval:10});
+ expect(observedCount).toBe(0);
+ expect(events.find(([type])=>type==='error')?.[1]?.message).toBe('The local model endpoint returned unreadable JSON.');
+ expect(events.some(([,value])=>String(value?.message??'').includes('Unexpected token'))).toBe(false);
+ await driver.close();
+});
 
 it('persists the required host checkpoint before the stateless local compaction boundary',async()=>{
  const base=await endpoint(()=>[200,{data:[{id:'model.gguf'}]}]),previous=process.env.GEN_LOCAL_OPENAI_BASE_URL;process.env.GEN_LOCAL_OPENAI_BASE_URL=base;
