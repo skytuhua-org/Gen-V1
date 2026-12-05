@@ -1526,6 +1526,8 @@ test("granted resources never show the local-host file menu", async ({
 		.click({ button: "right" });
 	await expect(page.getByRole("menu")).toHaveCount(0);
 	expect(await projectCalls(page)).toEqual([]);
+	});
+
 
 const launchEntries = () => [
 	{
