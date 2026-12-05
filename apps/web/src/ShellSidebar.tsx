@@ -212,12 +212,13 @@ export function ShellSidebar({
     return () => cancelAnimationFrame(reorderNoticeFrame.current);
   }, [search, filter]);
   const [showAllSettled, setShowAllSettled] = useState(false);
-  const [activeThreadIndex, setActiveThreadIndex] = useState(0);
+  const [activeThreadIndex, setActiveThreadIndex] = useState<number | null>(null);
+  const [focusedThreadId, setFocusedThreadId] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   const navRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    setActiveThreadIndex(0);
+    setActiveThreadIndex(null);
   }, [search, filter, showAllSettled, layout.folded]);
   const threadMove = useThreadMove(elementRef, matching,
     !mobile && !layout.sidebarCollapsed,
@@ -274,12 +275,15 @@ export function ShellSidebar({
     ...(settledFolded ? [] : visibleSettled),
   ];
   const navigableIndexes = new Map(navigableThreads.map((item, index) => [item.id, index]));
-  const selectedThreadIndex = navigableThreads.length ? Math.min(activeThreadIndex, navigableThreads.length - 1) : 0;
+  const fallbackThreadIndex = selectedId ? navigableIndexes.get(selectedId) ?? 0 : 0;
+  const rovingThreadIndex = navigableThreads.length ? Math.min(activeThreadIndex ?? fallbackThreadIndex, navigableThreads.length - 1) : 0;
   const focusThreadRow = (index: number) => {
     const item = navigableThreads[index];
     if (!item) return;
     setActiveThreadIndex(index);
-    navRef.current?.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(item.id)}"] .thread-item`)?.focus();
+    const element = navRef.current?.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(item.id)}"] .thread-item`);
+    element?.focus();
+    element?.scrollIntoView({ block: 'nearest' });
   };
   // The switcher's positional slots follow exactly the row order the sidebar renders.
   const rowOrderKey = navigableThreads.map(item => item.id).join(',');
@@ -377,6 +381,7 @@ export function ShellSidebar({
     return <span className="sidebar-thread-menu-button" {...threadMove.menuEvents}>
       <ActionMenu label={`Options for ${displayThreadTitle(item)}`} icon={<MoreHorizontal size={14} aria-hidden="true" />} iconOnly
         open={menuId === item.id} onOpenChange={open => setMenuId(open ? item.id : null)} menuClassName="sidebar-thread-options"
+        triggerTabIndex={focusedThreadId === item.id ? 0 : -1}
         items={[
           ...(onPlaceThread ? [{id: 'place', label: 'Place in workspace', icon: <PanelRight size={13} aria-hidden="true" />, shortcut: shortcutKeys('Alt+Enter'), onSelect: () => onPlaceThread(item)}] : []),
           ...(detachThread ? [{id: 'detach', label: 'Detach thread', icon: <ExternalLink size={13} />, onSelect: () => detachThread(item)}] : []),
@@ -417,6 +422,8 @@ export function ShellSidebar({
         title={locked ? REORDER_PAUSED : undefined}
         className={`sidebar-thread-row ${compactSettled ? 'sidebar-settled-row' : ''} ${item.id === selectedId ? 'active' : ''} ${item.kind === 'delegate' ? 'sidebar-delegate' : ''} ${reorder.dragging?.id === item.id ? 'sidebar-drag-source' : ''}`}
         style={{ '--project-color': projectColor({ kind: 'local' }, item.projectId, preferences.projectColors) } as CSSProperties}
+        onFocus={() => setFocusedThreadId(item.id)}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusedThreadId(null); }}
       >
         <ThreadHoverCard facts={{scope,title:displayThreadTitle(item),project:item.projectName?{name:item.projectName,monogram:projectMonogram(item.projectName)}:undefined,model:item.modelId??undefined,reasoning:item.thinkingLevel??undefined,activity:threadStatus(item),lastActivity:{label:threadAge(item.updatedAt, now),at:item.updatedAt},parent:item.parentThreadId?{threadId:item.parentThreadId,title:displayThreadTitle(matching.find(parent=>parent.id===item.parentThreadId), '')||undefined}:undefined}}
           cache={hoverCache} loadFacts={copy&&scope.projectId?loadPersonalThreadHover:undefined} projectColors={preferences.projectColors} onOpenPR={onOpenThreadPR} preferredSide="right"
@@ -447,10 +454,10 @@ export function ShellSidebar({
                 if (!reorder.cancel()) searchRef.current?.focus();
                 return;
               }
-              if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+              if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End')) {
                 const index = navigableIndexes.get(item.id);
                 if (index !== undefined) {
-                  const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+                  const next = event.key === 'Home' ? 0 : event.key === 'End' ? navigableThreads.length - 1 : index + (event.key === 'ArrowDown' ? 1 : -1);
                   if (next >= 0 && next < navigableThreads.length) {
                     event.preventDefault();
                     focusThreadRow(next);
@@ -464,7 +471,7 @@ export function ShellSidebar({
           }}
           aria-label={threadRowLabel(item)}
           aria-current={item.id === selectedId ? 'page' : undefined}
-          tabIndex={navigableIndexes.get(item.id) === selectedThreadIndex ? 0 : -1}
+          tabIndex={navigableIndexes.get(item.id) === rovingThreadIndex ? 0 : -1}
           onFocus={event => {
             const index = navigableIndexes.get(item.id);
             if (index !== undefined) setActiveThreadIndex(index);
@@ -535,6 +542,7 @@ export function ShellSidebar({
           <button type="button" className="sidebar-row-action" aria-label={`Archive ${displayThreadTitle(item)}`}
             title={item.runId ? 'Stop the task before archiving.' : 'Archive'}
             disabled={Boolean(item.runId)}
+            tabIndex={focusedThreadId === item.id ? 0 : -1}
             onClick={() => archive(item.id)}>
             <Archive size={13} aria-hidden="true" />
           </button>
@@ -712,7 +720,7 @@ export function ShellSidebar({
           <button type="button" className="icon-button" aria-label="Clear thread filter" title="Show all threads" onClick={() => setFilter('all')}><X size={12} /></button>
         </div>
       )}
-      <nav id="threads-nav" className="thread-list" aria-label="Threads" tabIndex={0} ref={navRef}>
+      <nav id="threads-nav" className="thread-list" aria-label="Threads" tabIndex={navigableThreads.length === 0 ? 0 : undefined} ref={navRef}>
         {group('pinned', 'Pinned', pinned, {
           list: 'pinned',
           keepVisible: !locked,

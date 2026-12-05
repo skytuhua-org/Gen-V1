@@ -48,7 +48,7 @@ function unregistered(binding: KeyboardBinding, text: string): string | null {
 /** Native control behavior rather than an app chord: these keys move focus or are recorded, never dispatched as a shortcut. */
 const NATIVE_KEYS: Record<string, readonly string[]> = {
   'apps/web/src/App.tsx': ['enter', 'tab', 'arrowup', 'arrowdown'],
-  'apps/web/src/ShellSidebar.tsx': ['escape', 'arrowdown', 'arrowup'],
+  'apps/web/src/ShellSidebar.tsx': ['escape', 'arrowdown', 'arrowup', 'home', 'end'],
   'apps/web/src/TerminalBody.tsx': ['tab', 'enter', 'escape'],
   'apps/web/src/Settings.tsx': ['tab', ',', 'control', 'meta', 'alt', 'shift', 'backspace', 'delete', 'enter', ' '],
   'packages/ui-shell/Toast.tsx': ['escape'],
