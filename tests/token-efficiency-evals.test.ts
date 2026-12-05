@@ -55,7 +55,7 @@ it('applies the shared artifact clarification only to final non-JSON turns', () 
   const longTask = cases.find(row => row.id === 'long-long-source-history')!;
   expect(artifactClarifiedTurn(longTask, longTask.turns[0], 0)).toContain('using exactly these keys: key, revision');
   const scalarTask = cases.find(row => row.id === 'long-rollback-flags')!;
-  expect(artifactClarifiedTurn(scalarTask, scalarTask.turns[0], 0)).toContain('Use lowercase true or false for boolean values.');
+  expect(artifactClarifiedTurn(scalarTask, scalarTask.turns[0], 0)).toContain('Use lowercase true or false for boolean values, never null.');
   const nullableTask = cases.find(row => row.id === 'long-child-budget')!;
   expect(artifactClarifiedTurn(nullableTask, nullableTask.turns[0], 0)).toContain('Use literal null for null, unavailable, or absent values.');
   const multiTask = cases.find(row => row.id === 'multi-readonly-export')!;
