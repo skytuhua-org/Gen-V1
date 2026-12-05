@@ -3252,7 +3252,7 @@
     "packages/contracts/planning.ts",
     "packages/contracts/plugin-worker.ts",
     "packages/contracts/preferences.ts",
-  "packages/contracts/project-files.ts",
+    "packages/contracts/project-files.ts",
     "packages/contracts/project-memory.ts",
     "packages/contracts/project-search.ts",
     "packages/contracts/request-context.ts",
