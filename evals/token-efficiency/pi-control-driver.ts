@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { createAgentSession, ModelRuntime, SessionManager, SettingsManager, type AgentSession } from '@earendil-works/pi-coding-agent';
 import { cases, type TaskCase } from './cases.ts';
-import { parseStructuredAnswer } from './answer-artifact.ts';
+import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount, type PiReadObservation } from './pi-read-provenance.ts';
 import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
@@ -377,8 +377,8 @@ async function runPiSlot(options: {
     const finishUsage = observeUsage(session, slot.id, options.model, () => compaction ? 'compaction' : 'foreground');
     let settledUserTurns = 0;
     let terminal: 'completed' | 'timeout' | 'failed' = 'completed';
-    for (const turn of task.turns) {
-      terminal = await promptWithTimeout(session, turn, options.timeoutMs);
+    for (const [turnIndex, turn] of task.turns.entries()) {
+      terminal = await promptWithTimeout(session, artifactClarifiedTurn(task, turn, turnIndex), options.timeoutMs);
       if (terminal !== 'completed') break;
       settledUserTurns++;
     }

@@ -9,7 +9,7 @@ import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '.
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
 import { artifactAnswer, findJsonValue, hasUnsettledWriteEffects, numericCost, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
 import { evidenceFor, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase } from '../evals/token-efficiency/pi-control-driver.ts';
-import { parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
+import { artifactClarifiedTurn, parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
 import type { Snapshot } from '../packages/contracts/index.ts';
 
@@ -49,6 +49,14 @@ it('persists a rotated standalone-Pi benchmark OAuth credential before deleting 
     expect(await readFile(source, 'utf8')).toBe(rotated);
     expect((await readdir(directory)).filter(name => name.includes('.rotated-'))).toEqual([]);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('applies the shared artifact clarification only to final non-JSON turns', () => {
+  const longTask = cases.find(row => row.id === 'long-long-source-history')!;
+  expect(artifactClarifiedTurn(longTask, longTask.turns[0], 0)).toContain('exact key: value lines');
+  const multiTask = cases.find(row => row.id === 'multi-readonly-export')!;
+  expect(artifactClarifiedTurn(multiTask, multiTask.turns[0], 0)).toBe(multiTask.turns[0]);
+  expect(artifactClarifiedTurn(multiTask, multiTask.turns[1], 1)).toBe(multiTask.turns[1]);
 });
 
 it('admits long-running Pi control rows with deterministic owner and transition evidence', async () => {
