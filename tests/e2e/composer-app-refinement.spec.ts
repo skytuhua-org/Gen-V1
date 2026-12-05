@@ -16,6 +16,7 @@ async function fixture(page:Page,started=false,empty=false,modelsState:'ready'|'
  if(empty)snapshot.messages=[];
  const host=await serveTaskFixture(page,snapshot),commands:HostCommand[]=[],workspaceCommands:HostCommand[]=[];
  if(modelsState!=='ready')await page.route('**/api/models**',route=>route.fulfill(modelsState==='error'?{status:500,json:{error:{code:'INTERNAL',message:'Synthetic model catalog unavailable'}}}:{json:{models:[]}}));
+  if(model)await page.route(`**/api/models**`,route=>route.fulfill({json:{models:[{id:model,provider:model.split('/')[0],name:'Fixture'}]}}));
  const envelope:WorkspaceEnvelope={projects:[{id:'first',name:'First project',rootPath:'C:/fixture/first',authority:{kind:'local'},createdAt:'2026-11-04T00:00:00.000Z'},{id:'second',name:'Second project',rootPath:'C:/fixture/second',authority:{kind:'local'},createdAt:'2026-11-04T00:00:00.000Z'},{id:'private',name:'Other authority',authority:{kind:'plugin',pluginId:'fixture-plugin',scopeId:'private'},rootPath:'C:/not-personal',createdAt:'2026-11-04T00:00:00.000Z'}],state:{version:1,revision:0,activeCanvasId:'main',canvases:[createWorkspaceCanvas('workspace','Workspace','main')],profiles:[],disabledKinds:[],integrations:{}}};
  await page.route('**/api/workspace',route=>route.fulfill({json:envelope}));
  await page.route('**/api/workspace/commands',async route=>{
