@@ -235,6 +235,7 @@ export interface ServiceOptions {
     forkApi?:BackgroundWorkOptions['forkApi'];
     intakeAuth?:IntakeAuth;
     intakeFetch?:typeof fetch;
+    serviceSupervisor?:BackgroundWorkOptions['serviceSupervisor'];
   };
 }
 export class Service {
@@ -501,7 +502,7 @@ export class Service {
         const accepted=this.store.inTransaction?accept():this.store.internal('background.input.accepted',input.threadId,accept);
         if(accepted)queueMicrotask(()=>this.background(this.deliverOutbox(input.threadId)));
       },
-      gate:options.background?.gate,executionGate:options.background?.executionGate,idleExecutor:options.background?.idleExecutor,forkApi:options.background?.forkApi,
+      gate:options.background?.gate,executionGate:options.background?.executionGate,idleExecutor:options.background?.idleExecutor,forkApi:options.background?.forkApi,serviceSupervisor:options.background?.serviceSupervisor,
       revalidateAuthority:work=>{try{const thread=this.store.get<Thread>('thread',work.owner.threadId);if(thread?.modelId)assertAccountAvailable(this.store,modelProvider(thread.modelId),thread.accountId??null);return{ok:true};}catch(error){return{ok:false,blockedReason:error instanceof HarnessError?error.code:'ACCOUNT_UNAVAILABLE'};}},
       publishOutput:input=>this.contextResultsHost.publishOutput(input),
       onPaused:()=>{this.intake.stop();}});

@@ -1,0 +1,269 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { open, readFile, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { HarnessError } from "../contracts/index.ts";
+import type { LaunchedProcess } from "./project-verification.ts";
+import type { OwnedCommandSpec } from "./background-work.ts";
+import { stableJson } from "./security.ts";
+
+export const WINDOWS_TASK_SCHEDULER_SUPERVISOR_ID = "windows-task-scheduler-v1";
+const OUTPUT_READ_BYTES = 1024 * 1024;
+
+export interface ServiceJobMetadataV1 {
+  adapterId: string;
+  jobName: string;
+  specDigest: string;
+  registeredAt: string;
+}
+
+export interface WindowsTaskSchedulerSupervisorOptions {
+  jobsRoot: string;
+  schtasksPath?: string;
+  expectedSchtasksSha256?: string;
+  nodeExecutable?: string;
+  workerScript?: string;
+  userIdentity?: string;
+}
+
+interface WorkerStatus {
+  state?: string;
+  specDigest?: string;
+  workerPid?: number;
+  childPid?: number | null;
+  startedAt?: string | null;
+  exitCode?: number | null;
+  termination?: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR";
+}
+
+const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
+const iso = () => new Date().toISOString();
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+const quoteArg = (value: string) => `"${value.replaceAll('"', '\\"')}"`;
+
+function writeJsonFile(path: string, value: unknown): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const temporary = `${path}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`);
+  // Windows rename does not reliably replace an existing destination. Missing
+  // or malformed status is unproven evidence, never success.
+  rmSync(path, { force: true });
+  renameSync(temporary, path);
+}
+
+async function readJson<T>(path: string): Promise<T | null> {
+  try { return JSON.parse(await readFile(path, "utf8")) as T; } catch { return null; }
+}
+
+async function readTail(path: string, maxBytes = OUTPUT_READ_BYTES): Promise<{ start: number; bytes: Buffer }> {
+  try {
+    const info = await stat(path);
+    const start = Math.max(0, info.size - maxBytes);
+    const handle = await open(path, "r");
+    try {
+      const bytes = Buffer.alloc(info.size - start);
+      if (!bytes.length) return { start, bytes };
+      let offset = 0;
+      while (offset < bytes.length) {
+        const count = (await handle.read(bytes, offset, bytes.length - offset, start + offset)).bytesRead;
+        if (!count) break;
+        offset += count;
+      }
+      return { start, bytes: bytes.subarray(0, offset) };
+    } finally { await handle.close(); }
+  } catch { return { start: 0, bytes: Buffer.alloc(0) }; }
+}
+
+export class WindowsTaskSchedulerSupervisor {
+  readonly adapterId = WINDOWS_TASK_SCHEDULER_SUPERVISOR_ID;
+  readonly proven: boolean;
+  private readonly jobsRoot: string;
+  private readonly schtasksPath: string;
+  private readonly nodeExecutable: string;
+  private readonly workerScript: string;
+  private readonly userIdentity: string | null;
+
+  constructor(options: WindowsTaskSchedulerSupervisorOptions) {
+    this.jobsRoot = options.jobsRoot;
+    this.schtasksPath = options.schtasksPath ?? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "schtasks.exe");
+    this.nodeExecutable = options.nodeExecutable ?? process.execPath;
+    this.workerScript = options.workerScript ?? fileURLToPath(new URL("./windows-service-worker.mjs", import.meta.url));
+    this.userIdentity = options.userIdentity ?? null;
+    this.proven = process.platform === "win32" && existsSync(this.schtasksPath)
+      && (!options.expectedSchtasksSha256 || sha256(readFileSync(this.schtasksPath)) === options.expectedSchtasksSha256.toLowerCase());
+  }
+
+  private jobName(workId: string): string {
+    return `GenV1-M10-${sha256(workId).slice(0, 32)}`;
+  }
+
+  private runSchtasks(args: string[], timeoutMs = 10_000): { ok: boolean; stdout: string; stderr: string; status: number | null } {
+    const result = spawnSync(this.schtasksPath, args, { encoding: "utf8", windowsHide: true, timeout: timeoutMs });
+    return { ok: result.status === 0, stdout: result.stdout ?? "", stderr: result.stderr ?? "", status: result.status };
+  }
+
+  private async waitForStatus(job: ServiceJobMetadataV1, states: readonly string[], timeoutMs: number): Promise<WorkerStatus | null> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const status = await this.status(job);
+      if (status?.state && states.includes(status.state)) return status;
+      await sleep(100);
+    }
+    return null;
+  }
+
+  private paths(job: ServiceJobMetadataV1) {
+    const directory = join(this.jobsRoot, job.jobName);
+    return {
+      directory,
+      specPath: join(directory, "spec.json"),
+      statusPath: join(directory, "status.json"),
+      receiptPath: join(directory, "exit-receipt.json"),
+      stopPath: join(directory, "stop-request"),
+      stdoutPath: join(directory, "stdout.bin"),
+      stderrPath: join(directory, "stderr.bin"),
+    };
+  }
+
+  async status(job: ServiceJobMetadataV1): Promise<WorkerStatus | null> {
+    const status = await readJson<WorkerStatus>(this.paths(job).statusPath);
+    return status?.specDigest === job.specDigest ? status : null;
+  }
+
+  async launch(input: { workId: string; spec: OwnedCommandSpec; deadlineMs: number }): Promise<{ job: ServiceJobMetadataV1; process: LaunchedProcess }> {
+    if (!this.proven) throw new HarnessError("HOLD_SUPERVISOR", "The approved Windows Task Scheduler identity is unavailable.");
+    const jobName = this.jobName(input.workId);
+    const registeredAt = iso();
+    const provisional: ServiceJobMetadataV1 = { adapterId: this.adapterId, jobName, specDigest: "", registeredAt };
+    const paths = this.paths(provisional);
+    mkdirSync(paths.directory, { recursive: true });
+    const spec = {
+      schemaVersion: 1,
+      executable: input.spec.executable,
+      argv: input.spec.argv,
+      cwd: input.spec.cwd,
+      environment: input.spec.environment ?? {},
+      deadlineMs: input.deadlineMs,
+      statusPath: paths.statusPath,
+      receiptPath: paths.receiptPath,
+      stopPath: paths.stopPath,
+      stdoutPath: paths.stdoutPath,
+      stderrPath: paths.stderrPath,
+    };
+    const specDigest = sha256(stableJson(spec));
+    const fullSpec = { ...spec, specDigest };
+    writeJsonFile(paths.specPath, fullSpec);
+    const job: ServiceJobMetadataV1 = { ...provisional, specDigest };
+    const existing = this.runSchtasks(["/Query", "/TN", jobName], 5_000);
+    if (existing.ok) throw new HarnessError("DUPLICATE_COMMAND", "A Task Scheduler job already owns this deterministic job identity.");
+    const action = `${quoteArg(this.nodeExecutable)} ${quoteArg(this.workerScript)} ${quoteArg(paths.specPath)}`;
+    const createArgs = ["/Create", "/TN", jobName, "/TR", action, "/SC", "ONCE", "/ST", "00:00"];
+    if (this.userIdentity) createArgs.push("/RU", this.userIdentity, "/IT");
+    const created = this.runSchtasks(createArgs);
+    if (!created.ok) throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", `Task Scheduler registration failed: ${created.stderr || created.stdout || `exit ${created.status}`}`);
+    const run = this.runSchtasks(["/Run", "/TN", jobName]);
+    if (!run.ok) {
+      this.runSchtasks(["/Delete", "/TN", jobName, "/F"], 5_000);
+      throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", `Task Scheduler start failed: ${run.stderr || run.stdout || `exit ${run.status}`}`);
+    }
+    const started = await this.waitForStatus(job, ["running", "stopping", "exited"], 10_000);
+    if (!started) {
+      this.runSchtasks(["/End", "/TN", jobName], 5_000);
+      throw new HarnessError("CLEANUP_FAILED", "Task Scheduler accepted the job but the owned worker did not acknowledge start.");
+    }
+    return { job, process: this.processFacade(job, started) };
+  }
+
+  async reconnect(job: ServiceJobMetadataV1): Promise<LaunchedProcess | null> {
+    if (!this.proven || job.adapterId !== this.adapterId) return null;
+    const paths = this.paths(job);
+    try {
+      const raw = await readFile(paths.specPath);
+      const parsed = JSON.parse(raw.toString("utf8")) as { specDigest?: string };
+      const specDigest = typeof parsed.specDigest === "string" ? parsed.specDigest : null;
+      const { specDigest: _omit, ...unsigned } = parsed as Record<string, unknown> & { specDigest?: string };
+      void _omit;
+      if (!specDigest || specDigest !== job.specDigest || sha256(stableJson(unsigned)) !== job.specDigest) return null;
+    } catch { return null; }
+    const queried = this.runSchtasks(["/Query", "/TN", job.jobName], 5_000);
+    const status = await this.status(job);
+    if (!status || (!queried.ok && status.state !== "exited")) return null;
+    return this.processFacade(job, status);
+  }
+
+  async unregister(job: ServiceJobMetadataV1): Promise<boolean> {
+    if (job.adapterId !== this.adapterId) return false;
+    const status = await this.status(job);
+    if (!status || status.state !== "exited") return false;
+    const deleted = this.runSchtasks(["/Delete", "/TN", job.jobName, "/F"], 5_000);
+    return deleted.ok || !this.runSchtasks(["/Query", "/TN", job.jobName], 5_000).ok;
+  }
+
+  private processFacade(job: ServiceJobMetadataV1, initialStatus: WorkerStatus | null): LaunchedProcess {
+    const paths = this.paths(job);
+    let cursor: [number, number] = [0, 0];
+    let cachedStatus = initialStatus;
+    const status = async () => {
+      cachedStatus = await this.status(job) ?? cachedStatus;
+      return cachedStatus;
+    };
+    const wait = async () => {
+      for (;;) {
+        const current = await status();
+        if (current?.state === "exited") {
+          const receipt = await readJson<{ exitCode?: number | null; termination?: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" }>(paths.receiptPath);
+          return { exitCode: receipt?.exitCode ?? current.exitCode ?? null, termination: receipt?.termination ?? current.termination ?? "NONE" };
+        }
+        await sleep(100);
+      }
+    };
+    const closed = wait().then(() => undefined);
+    const instance = `${initialStatus?.workerPid ?? 0}:${initialStatus?.startedAt ?? "unstarted"}`;
+    return {
+      pid: initialStatus?.workerPid ?? 0,
+      identityToken: `windows-task-scheduler:${job.jobName}:${job.specDigest}:${instance}`,
+      tree: async () => {
+        const current = await status();
+        return [current?.workerPid ?? 0, typeof current?.childPid === "number" ? current.childPid : 0].filter(pid => pid > 0);
+      },
+      wait,
+      terminate: async () => {
+        await writeFile(paths.stopPath, `${iso()}\n`, { flag: "wx" }).catch(error => {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        });
+        let terminal = await this.waitForStatus(job, ["exited"], 5_000);
+        if (!terminal) {
+          this.runSchtasks(["/End", "/TN", job.jobName], 5_000);
+          terminal = await this.waitForStatus(job, ["exited"], 5_000);
+        }
+        if (!terminal) throw new HarnessError("CLEANUP_FAILED", "The service worker did not acknowledge stop within the bounded wait.");
+      },
+      log: async () => {
+        const [stdout, stderr] = await Promise.all([readTail(paths.stdoutPath), readTail(paths.stderrPath)]);
+        return { text: stdout.bytes.toString("utf8") + stderr.bytes.toString("utf8"), truncated: stdout.start > 0 || stderr.start > 0 };
+      },
+      stdioClosed: closed,
+      outputEvents: async () => {
+        const [stdout, stderr] = await Promise.all([readTail(paths.stdoutPath), readTail(paths.stderrPath)]);
+        const events: { stream: 0 | 1; bytes: Uint8Array }[] = [];
+        const streamStart: [number, number] = [stdout.start, stderr.start];
+        for (const [streamIndex, stream] of [[0, stdout], [1, stderr]] as const) {
+          const end = stream.start + stream.bytes.length;
+          if (end > cursor[streamIndex]) {
+            let offset = Math.max(0, cursor[streamIndex] - stream.start);
+            // A retained tail can begin in the middle of a UTF-8 scalar. Drop
+            // orphaned continuation bytes as part of the same loss; do not
+            // invent replacement characters at a false boundary.
+            if (stream.start > 0) while (offset < stream.bytes.length && (stream.bytes[offset]! & 0xc0) === 0x80) offset += 1;
+            streamStart[streamIndex] = stream.start + offset;
+            if (offset < stream.bytes.length) events.push({ stream: streamIndex, bytes: new Uint8Array(stream.bytes.subarray(offset)) });
+            cursor[streamIndex] = end;
+          }
+        }
+        return { start: streamStart[0] + streamStart[1], streamStart, events };
+      },
+    };
+  }
+}
