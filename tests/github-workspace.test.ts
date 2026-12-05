@@ -64,9 +64,11 @@ async function createdPullRequest(readCreated:()=>Promise<string>,access:{gitWri
  const github=new GitHubTools(projects,{} as TerminalHost),run=vi.fn(async(_path:string,args:string[])=>{
   await mkdir(join(root,'github','config'),{recursive:true});
   for(const flag of ['--body-file','--input'])if(args.includes(flag)){const path=args[args.indexOf(flag)+1];payloads.push({path,bytes:await readFile(path)});}
+  if(args[0]==='api'&&args.includes('POST'))return JSON.stringify({id:77});
   if(args[0]==='api')return JSON.stringify({object:{sha:status.head}});
   if(args[0]==='pr'&&args[1]==='create')return url+'\n';
-  if(args[0]==='pr'&&args[1]==='view')return readCreated();
+  if(args[0]==='pr'&&args[1]==='view'&&args[args.indexOf('--json')+1]==='headRefOid')return readCreated();
+  if(args[0]==='pr'&&args[1]==='view')return JSON.stringify({number:12,title:'Review',url,state:'OPEN',headRefOid:status.head,headRefName:status.branch,isDraft:false,baseRefOid:'0'.repeat(40),files:[],reviews:[],statusCheckRollup:[]});
   throw Error('Unexpected GitHub command');
  });(github as unknown as {run:typeof run}).run=run;
  return{github,run,git,gitStatus,status,url,root,payloads,input:{title:'Review',head:status.head,revision:status.revision,push:false}};
