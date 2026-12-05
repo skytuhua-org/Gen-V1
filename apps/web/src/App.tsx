@@ -1464,7 +1464,15 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     writePlacementRecord({...base,pending:intent});
     try{
       await prepareWorkspace();
-      const next=await convSplitState.send(type,{...payload,baseRevision:intent.baseRevision});
+      let next:SplitWorkspaceLayout;
+      try{next=await convSplitState.send(type,{...payload,baseRevision:intent.baseRevision});}
+      catch(cause){
+        // A held preflight can lose a revision race to a concurrent command;
+        // retry once against the freshest committed revision (the send hook
+        // defaults baseRevision to it) rather than failing the placement.
+        if(!(cause instanceof ApiError)||cause.code!=='WORKSPACE_CHANGED')throw cause;
+        next=await convSplitState.send(type,payload);
+      }
       if(expectationHolds(next,intent.expectation))commit(next);
       else writePlacementRecord({...base,pending:undefined,recovery:'layout-changed'});
     }catch(cause){const message=messageOf(cause);convSplitState.dismissError(message);reportError(message);}
