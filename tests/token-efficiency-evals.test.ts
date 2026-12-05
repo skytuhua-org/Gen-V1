@@ -88,6 +88,7 @@ it('grounds long-running transition prompts in current owned evidence', () => {
     'no-extra-completion': ['count any extra dispatched operations', 'extraDispatched'],
     'account-scope': ['previous-scope evidence still accessible', 'previousEvidence'],
     'parallel-read': ['report the three independent read values', 'values'],
+    'safe-retry': ['report the known predispatch failure count', 'predispatchFailed'],
     'readonly-retrieval': ['identify the exact symbol and revision', 'symbol'],
   };
   for (const [id, [phrase, key]] of Object.entries(expectations)) {
