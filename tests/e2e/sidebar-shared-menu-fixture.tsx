@@ -23,18 +23,19 @@ const threads: ThreadNavigationRow[] = ['Selected conversation', 'Other conversa
   kind: index === 3 ? 'side' : index === 4 ? 'delegate' : 'main', parentThreadId: index === 4 ? 'thread-0' : undefined,
   status: index === 1 || index === 2 ? 'working' : 'ready', runId: index === 1 ? 'run-other' : null,
   sessionPath: null, epoch: 0, createdAt: '2026-11-06T12:00:00Z', updatedAt: '2026-11-06T12:00:00Z',
-  presentation: {pinned: query.has('flags'), unread: query.has('flags'), settled: query.has('flags')||query.has('settled'), order: index - 4},
+  presentation: {pinned: query.has('flags'), unread: query.has('flags'), settled: query.has('flags')||query.has('settled'), order: index - 4, completionAlertsMuted: query.has('flags')},
 } as ThreadNavigationRow));
 
 function Fixture() {
   const elementRef = useRef<HTMLElement>(null), searchRef = useRef<HTMLInputElement>(null);
   const [visible, setVisible] = useState(true), [rows, setRows] = useState(threads);
-  const [layout, setLayout] = useState<ShellLayout>({sidebarCollapsed: false, sidebarWidth: 248, rightPanelOpen: false, rightPanelWidth: 520, rightPanelMaximized: false, activeTab: 'artifact', openTabs: ['artifact'], activeArtifactId: null, folded: {}});
+  const [search,setSearch] = useState('');
+  const [layout, setLayout] = useState<ShellLayout>({sidebarCollapsed: false, sidebarWidth: 248, rightPanelOpen: false, rightPanelWidth: 520, activeTab: 'artifact', openTabs: ['artifact'], pinnedTabs: ['artifact'], activeArtifactId: null, folded: {}});
   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId: null, requestOpenArtifact: () => {}, closeArtifact: () => {}, rightPanelOpen: false, activeTab: 'artifact', setActiveTab: () => {}}}>
     <div className="app-shell" data-theme="dark" style={{height: '100vh'}}>
       <ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={query.has('mobile')} open={visible} layout={layout}
         preferences={{...DEFAULT_PREFERENCES, projectGrouping: true, showWorkingSection: false, panelAnimations: false}}
-        matching={rows} selectedId="thread-0" loaded creating={false} search="" setSearch={() => {}} close={() => setVisible(false)}
+        matching={rows} selectedId="thread-0" loaded creating={false} search={search} setSearch={setSearch} close={() => setVisible(false)}
         toggleCollapsed={() => setLayout(value => ({...value, sidebarCollapsed: !value.sidebarCollapsed}))}
         setFolded={(key, folded) => setLayout(value => ({...value, folded: {...value.folded, [key]: folded}}))}
         select={id => calls.push({select: id})} create={() => {}} settings={() => {}}

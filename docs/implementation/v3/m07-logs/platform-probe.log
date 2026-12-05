@@ -1,0 +1,7 @@
+M07 platform probe
+2026-12-01T06:24:07Z
+v24.22.2
+10.30.3
+typescript-language-server=missing
+pyright-langserver=missing
+ExecutionBackend exposes stdin/stdout interactive custody: false

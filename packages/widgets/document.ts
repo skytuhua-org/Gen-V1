@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSyncBounded } from '../core/file-access.ts';
 import { resolve } from 'node:path';
 import { WIDGET_BASE_CSS } from './theme.ts';
 
 // Hash the actual import-free browser artifact, never loader-transformed function
 // source. Missing assets fail closed in dev and production alike.
 function receiverBytes(): string {
-  try { return readFileSync(resolve('dist/widget-runtime/receiver.js'), 'utf8'); }
-  catch { throw new Error('Trusted widget receiver is missing. Run pnpm build:widgets before starting the application or tests.'); }
+  try { return readFileSyncBounded(resolve('dist/widget-runtime/receiver.js'), 4 * 1024 * 1024).toString('utf8'); }
+  catch { throw new Error('Trusted widget receiver is missing, oversized, or unstable. Run pnpm build:widgets before starting the application or tests.'); }
 }
 const bootstrap = receiverBytes();
 if (/<\/script/i.test(bootstrap)) throw new Error('Trusted widget receiver contains an unsafe script terminator.');

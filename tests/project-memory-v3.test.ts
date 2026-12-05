@@ -5,6 +5,7 @@ import { registeredCapabilityFlags } from '../packages/core/capability-flags.ts'
 import { memoryFixture } from './project-memory-fixture.ts';
 import { memoryItemV1Schema } from '../packages/contracts/project-memory.ts';
 import { lexicalRecall } from '../packages/core/memory-retrieval.ts';
+import { digest } from '../packages/storage/store.ts';
 import { MemoryConsolidator } from '../packages/core/memory-consolidation.ts';
 
 const fixtures: Awaited<ReturnType<typeof memoryFixture>>[] = [];
@@ -115,4 +116,72 @@ it('allows disabling project memory after a selected source conversation becomes
   f.act({ action: 'configure', enabled: false, baseRevision: view.configRevision, sourceThreadIds: view.sourceThreadIds }, access);
   expect(f.memory.read(access).enabled).toBe(false);
   expect(f.memory.accepted(access)).toEqual([]);
+});
+
+
+it('fails closed instead of trusting malformed stored project-memory rows', async () => {
+  const f = await fixture(), item = f.accept();
+  const row = f.store.get<Record<string, unknown>>('projectMemoryItem', item.id)!;
+  f.store.internal('fixture.corrupt-memory-row', null, () => f.store.put('projectMemoryItem', item.id, null, { ...row, item: { ...(row.item as Record<string, unknown>), sourceRefs: [] } }));
+  expect(() => f.memory.read(f.access)).toThrow(/stored project memory is invalid/i);
+  expect(() => f.memory.accepted(f.access)).toThrow(/stored project memory is invalid/i);
+});
+
+it('fails closed instead of trusting malformed scope and deletion rows', async () => {
+  const f = await fixture();
+  const config = f.store.all<{ id: string }>('projectMemoryScope')[0];
+  f.store.internal('fixture.corrupt-memory-scope', null, () => f.store.put('projectMemoryScope', config.id, null, { ...config, revision: 'not-a-number' }));
+  expect(() => f.memory.read(f.access)).toThrow(/stored project memory is invalid/i);
+  f.store.internal('fixture.repair-memory-scope', null, () => f.store.put('projectMemoryScope', config.id, null, { ...config, revision: 1 }));
+  f.store.internal('fixture.corrupt-memory-tombstone', null, () => f.store.put('projectMemoryTombstone', 'bad-row', null, { profileId: f.access.profileId, projectId: f.access.projectId, accountId: f.access.accountId, tombstone: { projectIdentity: f.access.projectIdentity } }));
+  expect(() => f.memory.tombstones(f.access)).toThrow(/stored project memory is invalid/i);
+});
+
+it('denies malformed retained source snapshots instead of treating them as authorized evidence', async () => {
+  const f = await fixture(), key = digest(f.ref), source = f.store.get<Record<string, unknown>>('projectMemorySource', key)!;
+  f.store.internal('fixture.corrupt-memory-source', 'thread', () => f.store.put('projectMemorySource', key, 'thread', { ...source, content: 42 }));
+  expect(f.memory.sourceAvailable(f.access, f.ref)).toBe(false);
+  expect(() => f.propose('Malformed evidence must not be reusable.')).toThrow();
+});
+
+it.each(['{malformed', 'null'])('fails closed with controlled memory errors for invalid item JSON: %s', async body => {
+  const f = await fixture();
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('projectMemoryItem', 'corrupt-item', null, body);
+  expect(() => f.memory.read(f.access)).toThrow(/stored project memory is invalid/i);
+  expect(() => f.memory.accepted(f.access)).toThrow(/stored project memory is invalid/i);
+});
+
+it.each(['{malformed', 'null'])('fails closed with controlled memory errors for invalid tombstone JSON: %s', async body => {
+  const f = await fixture();
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('projectMemoryTombstone', 'corrupt-tombstone', null, body);
+  expect(() => f.memory.tombstones(f.access)).toThrow(/stored project memory is invalid/i);
+  expect(() => f.memory.accepted(f.access)).toThrow(/stored project memory is invalid/i);
+});
+
+it.each(['{malformed', 'null'])('fails closed with controlled memory errors for invalid source JSON: %s', async body => {
+  const f = await fixture();
+  f.store.internal('fixture.second-source', 'thread', () => f.store.put('message', 'second-source', 'thread', { ...f.store.get<Record<string, unknown>>('message', 'source')!, id: 'second-source', content: 'A distinct source for validation.' }));
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('projectMemorySource', 'corrupt-source', null, body);
+  expect(() => f.memory.captureMessage(f.access, 'second-source')).toThrow(/stored project memory is invalid/i);
+});
+
+it.each(['{malformed', 'null'])('fails closed with controlled memory errors for invalid revision JSON: %s', async body => {
+  const f = await fixture(), item = f.accept();
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('projectMemoryRevision', 'corrupt-revision', null, body);
+  expect(() => f.act({ action: 'forget', itemId: item.id, baseRevision: item.revision })).toThrow(/stored project memory is invalid/i);
+});
+
+it.each(['projectMemoryAuxiliaryUsage', 'projectMemoryRequestUsage'])('fails closed with controlled memory errors for invalid usage JSON: %s', async kind => {
+  const f = await fixture();
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run(kind, 'corrupt-usage', null, '{malformed');
+  expect(() => f.memory.usage(f.access)).toThrow(/stored project memory is invalid/i);
+});
+
+it('creates guarded memory indexes when malformed rows predate memory initialization', async () => {
+  const f = await memoryFixture(store => {
+    store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('projectMemoryAuxiliaryUsage', 'preexisting-corruption', null, '{malformed');
+  });
+  fixtures.push(f);
+  expect(() => f.memory.usage(f.access)).toThrow(/stored project memory is invalid/i);
+  expect(() => f.memory.usage(f.access)).not.toThrow(/malformed JSON/i);
 });

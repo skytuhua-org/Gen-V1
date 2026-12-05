@@ -1,8 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { build } from 'esbuild';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
-import { chromium, expect as pw, type Browser, type Page } from '@playwright/test';
+import { expect as pw, type Page } from '@playwright/test';
+import { useBundledBrowserServer } from './fixtures/bundled-browser-server.ts';
 import { expectArtifactGeometry, holdArtifactJournal, releaseArtifactJournal } from './e2e/artifact-settle-host';
 
 // R13/AUD-10: a deliberate disclosure collapse must shrink the whole container
@@ -87,6 +86,19 @@ function Fixture() {
 createRoot(document.getElementById('root')!).render(<Fixture />);
 `;
 
+let css: string;
+beforeAll(async () => {
+  const cssFiles = ['packages/ui-shell/tokens.css', 'apps/web/src/styles.css', 'apps/web/src/task-motion.css', 'apps/web/src/task-interface.css', 'apps/web/src/task-table.css', 'apps/web/src/loading-state.css', 'apps/web/src/markdown.css', 'apps/web/src/sentence-reveal.css', 'apps/web/src/frontend-fidelity.css'];
+  css = (await Promise.all(cssFiles.map(file => readFile(file, 'utf8')))).join('\n');
+});
+const host = useBundledBrowserServer(fixture, {
+  scriptPath: null,
+  edgeOnWindows: true,
+  timeout: 120_000,
+  htmlContentType: 'text/html; charset=utf-8',
+  html: script => `<style>${css}</style><div id="root"></div><script>${script}</script>`,
+});
+
 type EntranceRecord = { target: string; journalHeld: boolean; artifactPending: boolean; duration: number; frames: Array<{ opacity?: string; transform?: string }>; height: number; afterTop?: number };
 type Paint = { height: number | null; afterTop: number; pending: boolean; restoring: boolean; statusVisible: boolean; artifactVisible: boolean };
 type ProbeWindow = Window & { artifactEntrances: EntranceRecord[]; artifactAnimations: Animation[]; artifactPaints: Paint[]; artifactJournalPending?: boolean };
@@ -168,14 +180,14 @@ async function publish(page: Page, options: { journalHeld?: boolean; note?: bool
   await finishEntrance(page);
 }
 
-async function openPage(browser: Browser, query: string, options: { hold?: Parameters<typeof holdArtifactJournal>[1] } = {}): Promise<Page> {
-  const page = await browser.newPage();
+async function openPage(query: string, options: { hold?: Parameters<typeof holdArtifactJournal>[1] } = {}): Promise<Page> {
+  const page = await host.browser.newPage();
   await page.addInitScript(resetJournal);
   if (options.hold) await holdArtifactJournal(page, options.hold);
   await page.addInitScript(probes);
   await page.route('**/api/**', route => route.fulfill({ status: 404 }));
   await page.setViewportSize({ width: 1024, height: 1000 });
-  await page.goto(`${base}/${query}`);
+  await page.goto(`${host.origin}/${query}`);
   await pw(page.getByRole('button', { name: 'Publish artifact', exact: true })).toBeVisible();
   return page;
 }
@@ -185,22 +197,10 @@ async function collapse(page: Page, name = 'Recovered details') {
   await settleBranch(page, false);
 }
 
-let browser: Browser, server: Server, base: string;
 
 describe('artifact settle and deliberate collapse', () => {
-  beforeAll(async () => {
-    const script = (await build({ stdin: { contents: fixture, resolveDir: process.cwd(), loader: 'tsx' }, loader: { '.css': 'empty' }, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' } })).outputFiles[0]!.text;
-    const cssFiles = ['packages/ui-shell/tokens.css', 'apps/web/src/styles.css', 'apps/web/src/task-motion.css', 'apps/web/src/task-interface.css', 'apps/web/src/task-table.css', 'apps/web/src/loading-state.css', 'apps/web/src/markdown.css', 'apps/web/src/sentence-reveal.css', 'apps/web/src/frontend-fidelity.css'];
-    const css = (await Promise.all(cssFiles.map(file => readFile(file, 'utf8')))).join('\n');
-    server = createServer((_request, response) => { response.setHeader('content-type', 'text/html; charset=utf-8'); response.end(`<style>${css}</style><div id="root"></div><script>${script}</script>`); });
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-    const address = server.address(); base = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
-    browser = await chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'msedge' } : {}) });
-  }, 120_000);
-  afterAll(async () => { await browser?.close(); server?.close(); });
-
   it('deliberate collapse shrinks the whole artifact and lifts following content, reopen restores the saved input', async () => {
-    const page = await openPage(browser, '?variant=disclosure&hostOpen=true', { hold: { note: 'Keep this saved note', open: true } });
+    const page = await openPage('?variant=disclosure&hostOpen=true', { hold: { note: 'Keep this saved note', open: true } });
     await publish(page, { journalHeld: true });
     await settleBranch(page, true);
     const expanded = await geometry(page);
@@ -227,7 +227,7 @@ describe('artifact settle and deliberate collapse', () => {
   });
 
   it('restoration reserves final layout while held and keeps following content fixed (split stability invariant)', async () => {
-    const page = await openPage(browser, '?variant=plain&rows=6', { hold: { note: 'Keep this saved note' } });
+    const page = await openPage('?variant=plain&rows=6', { hold: { note: 'Keep this saved note' } });
     await page.getByRole('button', { name: 'Publish artifact', exact: true }).click();
     await restoringStatus(page);
     expect((await paints(page)).some(paint => paint.pending && !paint.artifactVisible), 'the held read samples a hidden artifact reservation').toBe(true);
@@ -240,7 +240,7 @@ describe('artifact settle and deliberate collapse', () => {
   });
 
   it('journal restoration gates the entrance: nothing plays while held, one body reveal after release', async () => {
-    const page = await openPage(browser, '?variant=plain', { hold: { note: 'Keep this saved note' } });
+    const page = await openPage('?variant=plain', { hold: { note: 'Keep this saved note' } });
     await page.getByRole('button', { name: 'Publish artifact', exact: true }).click();
     await restoringStatus(page);
     expect((await paints(page)).some(paint => paint.pending), 'the journal hold was active during restoration').toBe(true);
@@ -260,7 +260,7 @@ describe('artifact settle and deliberate collapse', () => {
   });
 
   it('one body entrance keeps outer geometry stable and cleans up when publication is interrupted', async () => {
-    const page = await openPage(browser, '?variant=plain&rows=6');
+    const page = await openPage('?variant=plain&rows=6');
     await publish(page);
     const entrances = await page.evaluate(() => (window as unknown as ProbeWindow).artifactEntrances);
     expect(entrances).toHaveLength(1);
@@ -298,7 +298,7 @@ describe('artifact settle and deliberate collapse', () => {
   });
 
   it('nested disclosures, sibling evidence and focus safety shrink without blank slots', async () => {
-    const page = await openPage(browser, '?variant=nested&hostOpen=true', { hold: { note: 'Keep this saved note', open: true, childOpen: true, innerNote: 'Keep this saved note' } });
+    const page = await openPage('?variant=nested&hostOpen=true', { hold: { note: 'Keep this saved note', open: true, childOpen: true, innerNote: 'Keep this saved note' } });
     await publish(page, { journalHeld: true });
     await settleBranch(page, true);
     const innerNote = page.getByRole('textbox', { name: 'Destination note', exact: true });
@@ -328,7 +328,7 @@ describe('artifact settle and deliberate collapse', () => {
   });
 
   it('a Steps panel inside a disclosure collapses and restores its saved step input', async () => {
-    const page = await openPage(browser, '?variant=steps&hostOpen=true', { hold: { note: 'Keep this saved note', open: true, detailNote: 'Saved step draft' } });
+    const page = await openPage('?variant=steps&hostOpen=true', { hold: { note: 'Keep this saved note', open: true, detailNote: 'Saved step draft' } });
     await publish(page, { journalHeld: true });
     await settleBranch(page, true);
     const stepInput = page.locator('.artifact .task-step-content > [role="group"]:not([hidden])').getByRole('textbox', { name: 'Detail note', exact: true });
@@ -349,7 +349,7 @@ describe('artifact settle and deliberate collapse', () => {
   });
 
   it('an inline artifact body keeps no empty reserve below its content', async () => {
-    const page = await openPage(browser, '?variant=tiny');
+    const page = await openPage('?variant=tiny');
     await publish(page, { note: false });
     const trigger = await page.locator('.disclosure-trigger').evaluate(node => node.getBoundingClientRect().height);
     const body = await page.locator('.artifact-body').evaluate(node => node.getBoundingClientRect().height);
@@ -368,7 +368,7 @@ describe('artifact settle and deliberate collapse', () => {
   });
 
   it('reduced and off motion collapse instantly and rapid reversal settles the last state', async () => {
-    const page = await openPage(browser, '?variant=disclosure&hostOpen=true', { hold: { note: 'Keep this saved note', open: true } });
+    const page = await openPage('?variant=disclosure&hostOpen=true', { hold: { note: 'Keep this saved note', open: true } });
     await publish(page, { journalHeld: true });
     await settleBranch(page, true);
     const expanded = await geometry(page);
@@ -396,7 +396,7 @@ describe('artifact settle and deliberate collapse', () => {
   });
 
   it('streaming answer growth moves following content down in flow without a gap', async () => {
-    const page = await openPage(browser, '?variant=disclosure&hostOpen=true&rows=4', { hold: { note: 'Keep this saved note', open: true } });
+    const page = await openPage('?variant=disclosure&hostOpen=true&rows=4', { hold: { note: 'Keep this saved note', open: true } });
     await publish(page, { journalHeld: true });
     await settleBranch(page, true);
     const before = await geometry(page);
@@ -410,7 +410,7 @@ describe('artifact settle and deliberate collapse', () => {
   });
 
   it('a failed disclosure action keeps error and retry truthful', async () => {
-    const page = await openPage(browser, '?variant=request');
+    const page = await openPage('?variant=request');
     await publish(page);
     const error = page.locator('.disclosure-error');
     await pw(error).toBeVisible();
@@ -419,7 +419,7 @@ describe('artifact settle and deliberate collapse', () => {
   });
 
   it('journal reload restores the bound disclosure state without replaying the entrance', async () => {
-    const page = await openPage(browser, '?variant=disclosure');
+    const page = await openPage('?variant=disclosure');
     await publish(page);
     await page.getByRole('button', { name: 'Recovered details', exact: true }).click();
     await settleBranch(page, true);
