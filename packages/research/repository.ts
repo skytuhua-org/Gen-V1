@@ -30,7 +30,14 @@ const documentHeadSchema = z.strictObject({
   sha256: researchHashSchema, savedAt: z.string(),
 });
 const documentSchema = documentHeadSchema.extend({body: z.string(), citations: z.array(researchPassageSchema)}).strict();
-const materialSchema = z.strictObject({base64: z.string().regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/)});
+const researchMaterialBase64 = (value: string): boolean => {
+  // A linear character class: repeated fixed-size regex groups overflow the
+  // runtime's regex stack on valid multi-MiB captured material.
+  if (value.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) return false;
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  return value.length / 4 * 3 - padding <= RESEARCH_SOURCE_BYTES;
+};
+const materialSchema = z.strictObject({base64: z.string().refine(researchMaterialBase64)});
 function checkedResearch<T>(schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value);
   if (!parsed.success) invalidResearchState();

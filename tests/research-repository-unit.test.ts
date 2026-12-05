@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {PersonalResearchRepository} from '../packages/research/repository.ts';
 import {digest} from '../packages/storage/store.ts';
 import {abcHash,context,researchFixture} from './research-fixture.ts';
-import type {ResearchContext} from '../packages/contracts/research.ts';
+import {RESEARCH_SOURCE_BYTES,type ResearchContext} from '../packages/contracts/research.ts';
 
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanups.splice(0).reverse())await close();});
@@ -148,6 +148,16 @@ it('fails closed on malformed durable source, material and document rows',async(
  expect(()=>f.repo.document(context,head.id)).toThrow(expect.objectContaining({code:'RESEARCH_STORE_INVALID'}));
 });
 
+it('reads a maximum-size capture without regex stack overflow',async()=>{
+ const f=await setup(),bytes=Buffer.alloc(RESEARCH_SOURCE_BYTES,0x61),hash=createHash('sha256').update(bytes).digest('hex');
+ const source={...context,id:'large-source',revision:1,title:'Large',identity:{kind:'text'},status:'captured',capturedAt:'2026-01-01T00:00:00Z',sha256:hash,bytes:bytes.length,materialId:prefix+hash};
+ f.store.internal('t.large-material',null,()=>{
+  f.store.put('researchMaterial',prefix+hash,context.threadId,{base64:bytes.toString('base64')});
+  f.store.put('researchSource',prefix+source.id,context.threadId,source);
+  f.store.put('researchSourceVersion',prefix+source.id+'@1',context.threadId,source);
+ });
+ expect(f.repo.passage(context,{sourceId:source.id,revision:1,sha256:hash,start:0,end:1}).text).toBe('a');
+});
 it('marks saved citations unavailable when the capture content goes missing',async()=>{
  const f=await setup();putSource(f);
  const head={...context,id:'doc-capture',revision:1,kind:'findings',title:'Findings',sha256:abcHash,savedAt:'2026-01-01T00:00:00Z'};
