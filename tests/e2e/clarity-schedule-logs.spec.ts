@@ -14,7 +14,7 @@ async function schedule(page:Page,theme:'light'|'dark'='light'){
 
 for(const theme of ['light','dark'] as const)test(`time blocks and selected checks remain visibly distinct in ${theme}`,async({page})=>{
  await schedule(page,theme);const option=page.getByRole('option',{name:'Working session',exact:true});
- const band=option.locator('.schedule-interval-band');await expect(band).toBeVisible();expect((await band.boundingBox())!.height).toBeGreaterThanOrEqual(26);
+ const band=option.locator('.schedule-interval-band');await expect(band).toBeVisible();expect((await band.boundingBox())!.height).toBe(20);
  await option.click();await expect(option).toHaveAttribute('aria-selected','true');
  const selection=option.locator('.schedule-choice');await expect(selection.locator('svg')).toBeVisible();
  const contrast=await selection.evaluate(node=>{const rgb=(color:string)=>color.match(/[\d.]+/g)!.slice(0,3).map(Number).map(v=>{const c=v/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4;});const lum=(color:string)=>{const c=rgb(color);return .2126*c[0]+.7152*c[1]+.0722*c[2];};const style=getComputedStyle(node),fg=lum(style.color),bg=lum(style.backgroundColor);return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);});

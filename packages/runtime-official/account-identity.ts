@@ -1,10 +1,11 @@
-import { lstat, readFile, realpath, writeFile } from 'node:fs/promises';
+import { lstat, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { AccountInfo } from '@anthropic-ai/claude-agent-sdk';
 import type { AccountIdentity } from '../contracts/authentication.ts';
 import { HarnessError } from '../contracts/index.ts';
 import { officialRuntimeHome } from './environment.ts';
 import { secureDirectory, within } from './manifest.ts';
+import { readBoundFile } from '../core/file-access.ts';
 
 type Provider = 'cursor-sdk' | 'claude-code';
 const field = (value: unknown): string | null => typeof value === 'string' && value.trim() && value.length <= 320 && !/[\x00-\x1f\x7f]/.test(value) ? value.trim() : null;
@@ -24,7 +25,7 @@ export async function readOfficialIdentity(dataDir: string, provider: Provider):
   try {
     const info = await lstat(file, { bigint: true });
     if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1n || info.size > 4096n || !within(await realpath(resolve(dataDir)), await realpath(file))) throw mismatch();
-    const value = JSON.parse(await readFile(file, 'utf8')) as AccountIdentity;
+    const value = JSON.parse((await readBoundFile(file, 4096)).toString('utf8')) as AccountIdentity;
     if (!value || !['verified', 'metadata'].includes(value.availability) || (provider === 'cursor-sdk' ? value.availability !== 'verified' || typeof value.subject !== 'string' || !/^[1-9][0-9]{0,15}$/.test(value.subject) : value.subject !== null || !field(value.email))) throw mismatch();
     return value;
   } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }

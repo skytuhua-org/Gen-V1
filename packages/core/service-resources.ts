@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { basename, relative, sep } from "node:path";
 
 import {
   HarnessError,
@@ -11,8 +12,11 @@ import {
   type UserStateRecord,
 } from "../contracts/index.ts";
 import type { Store } from "../storage/store.ts";
-import { resolveGrant } from "./security.ts";
+import { canonical, resolveGrant } from "./security.ts";
+import { agentFilePolicyMatchers } from "./agent-file-policy-store.ts";
+import { FILE_POLICY_DENIED, FILE_POLICY_DENIED_MESSAGE } from "../contracts/agent-file-policy.ts";
 import type { ToolEffectLedger } from "./tool-effects.ts";
+import type { ManagedGitFamily } from "../capabilities/git-access.ts";
 import { threadData } from "./ui-admission.ts";
 
 type Lease = { id: string; threadId: string; clientId: string; fields: string[]; expiresAt: number };
@@ -32,6 +36,8 @@ export interface ServiceResourcesHost {
     withResource?<T>(id: string, relativePath: string | undefined, write: boolean, action: (filename: string) => Promise<T>): Promise<T>;
     publishData(value: unknown, provenance: string): DataRecord;
     progress(message: string, counts?: Record<string, number>): unknown;
+    denyFilePath?(path: string): boolean;
+    managedGitFamily?(cwd: string): ManagedGitFamily | undefined | Promise<ManagedGitFamily | undefined>;
   };
 }
 
@@ -74,7 +80,27 @@ export class ServiceResources {
   async resolveResource(threadId: string, id: string, relativePath?: string, write = false): Promise<string> {
     const grant = this.host.store.get<ResourceGrant>("resource", id);
     if (!grant || grant.threadId !== threadId) throw new HarnessError("CAPABILITY_DENIED", "Resource is not granted to this thread");
-    return resolveGrant(grant, relativePath, write, this.host.store.dataDir);
+    const candidate = await resolveGrant(grant, relativePath, write, this.host.store.dataDir);
+    await this.assertAgentFilePolicy(threadId, grant, candidate);
+    return candidate;
+  }
+
+  private filePolicyGuards = new Map<string, { denies: (path: string) => boolean }>();
+
+  agentFilePolicy(threadId: string) {
+    const projectId = this.host.store.get<Thread>("thread", threadId)?.projectId ?? null;
+    const guard = agentFilePolicyMatchers(this.host.store, projectId);
+    const key = `${projectId ?? ""}@${guard.revision}`;
+    let cached = this.filePolicyGuards.get(key);
+    if (!cached) { cached = guard; if (this.filePolicyGuards.size > 64) this.filePolicyGuards.clear(); this.filePolicyGuards.set(key, cached); }
+    return cached;
+  }
+
+  async assertAgentFilePolicy(threadId: string, grant: ResourceGrant, candidate: string) {
+    const rootRelative = grant.kind === "project"
+      ? relative(await canonical(grant.path), candidate).split(sep).join("/")
+      : basename(candidate);
+    if (this.agentFilePolicy(threadId).denies(rootRelative)) throw new HarnessError(FILE_POLICY_DENIED, FILE_POLICY_DENIED_MESSAGE);
   }
 
   data(threadId: string, id: string, revision?: number): DataRecord {
@@ -112,11 +138,10 @@ export class ServiceResources {
 
   /** M09 read-role domain context: resources resolve read-only, operation
    * preparation is denied before effects, evidence publishing stays open. */
-  agentReadDomain(threadId: string) {
+  agentReadDomain(threadId: string, signal = new AbortController().signal) {
     const { host } = this;
     host.effects.assertAdmissionsEnabled();
-    const signal = new AbortController().signal,
-      domain = host.context(threadId, signal);
+    const domain = host.context(threadId, signal);
     return {
       threadId,
       signal,
@@ -132,6 +157,8 @@ export class ServiceResources {
             },
           }
         : {}),
+      denyFilePath: (path: string) => domain.denyFilePath?.(path) ?? false,
+      managedGitFamily: domain.managedGitFamily,
       publishData: (value: unknown, provenance: string) => domain.publishData(value, provenance),
       prepareOperation: (): never => {
         throw new HarnessError("AGENT_TOOL_DENIED", "Agent children cannot prepare operations");
