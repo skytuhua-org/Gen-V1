@@ -420,8 +420,8 @@ progress::-moz-progress-bar { background:var(--text); border-radius:4px; }
 :where(.thread-item, .empty-state) { animation: ui-item-in var(--ui-motion-insert) var(--ui-ease-enter); }
 :where([role="tabpanel"], [role="tabpanel"] > *) { animation: ui-item-in var(--ui-motion-tab) var(--ui-ease-enter); }
 @keyframes ui-item-out { to { opacity:0; transform:translateY(3px); } }
-:where(.message[data-arrival="true"], .resource-chip:not([data-leaving]), .turn-duration[data-arrival="true"]) { animation: ui-item-in var(--ui-motion-insert) var(--ui-ease-enter); }
-:where(.resource-chip[data-leaving]) { pointer-events:none; animation: ui-item-out var(--ui-motion-remove) var(--ui-ease-move) both; }
+:where(.message[data-arrival="true"], .resource-chip:not([data-leaving]), .pasted-text-chip:not([data-leaving]), .turn-duration[data-arrival="true"]) { animation: ui-item-in var(--ui-motion-insert) var(--ui-ease-enter); }
+:where(.resource-chip[data-leaving], .pasted-text-chip[data-leaving]) { pointer-events:none; animation: ui-item-out var(--ui-motion-remove) var(--ui-ease-move) both; }
 @keyframes ui-confirmation { from { opacity:0; transform:scale(.96); } to { opacity:1; transform:scale(1); } }
 :where(.success-confirmation,.save-state[data-save-state="saved"]>svg,.message-user[data-arrival="true"]) { animation:ui-confirmation var(--ui-motion-success) var(--ui-ease-enter); }
 @media(prefers-reduced-motion:reduce) { :where(.success-confirmation,.save-state[data-save-state="saved"]>svg,.message-user[data-arrival="true"]) { animation-name:ui-popover-fade; animation-delay:0s; } }
@@ -434,7 +434,7 @@ progress::-moz-progress-bar { background:var(--text); border-radius:4px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :where(.message[data-arrival="true"], .resource-chip, .thread-item, .empty-state, [role="tabpanel"], [role="tabpanel"] > *, .turn-duration[data-arrival="true"]) { animation-name: ui-popover-fade; animation-duration:var(--ui-motion-press); }
+  :where(.message[data-arrival="true"], .resource-chip, .pasted-text-chip, .thread-item, .empty-state, [role="tabpanel"], [role="tabpanel"] > *, .turn-duration[data-arrival="true"]) { animation-name: ui-popover-fade; animation-duration:var(--ui-motion-press); }
   :where(details)::details-content { transition:none; content-visibility:visible; block-size:auto; }
   :where(details:not([open]))::details-content { display:none; }
 }

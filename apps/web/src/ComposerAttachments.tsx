@@ -3,11 +3,13 @@ import {useLayoutEffect, useRef, useState, type ReactNode} from 'react';
 import type {ResourceGrant} from '../../../packages/contracts';
 import './composer-entry.css';
 import {TerminalExcerpt} from './TerminalExcerpt';
+import {PastedTextChip} from './PastedText';
+import type {PastedText} from './pasted-text';
 import type {TimeFormat} from './time-format';
 import type {TerminalExcerpt as Excerpt} from './terminal-excerpts';
 import {animateTask} from './task-motion';
 
-type Attachment = {id:string;resource:ResourceGrant;excerpt?:never}|{id:string;excerpt:Excerpt;resource?:never};
+type Attachment = {id:string;resource:ResourceGrant;excerpt?:never;paste?:never}|{id:string;excerpt:Excerpt;resource?:never;paste?:never}|{id:string;paste:PastedText;resource?:never;excerpt?:never};
 function AttachmentItem({leaving,children,onExit}:{leaving:boolean;children:ReactNode;onExit:()=>void}) {
  const element=useRef<HTMLDivElement>(null),finish=useRef(onExit),interrupted=useRef<Keyframe|undefined>(undefined);
  finish.current=onExit;
@@ -41,8 +43,8 @@ const announceAdded=(arrived:readonly ResourceGrant[]):string=>{
  const rest=arrived.length-count;
  return prefix+names+(rest>0?`, and ${rest} more`:'');
 };
-export function ComposerAttachments({resources,excerpts=[],disabled=false,onEditExcerpt,onRemoveExcerpt,onRemoveResource,removeBlocked,timeFormat}:{resources:readonly ResourceGrant[];excerpts?:readonly Excerpt[];disabled?:boolean;onEditExcerpt?:(id:string,text:string)=>Promise<void>;onRemoveExcerpt?:(id:string)=>Promise<void>;onRemoveResource?:(resource:ResourceGrant)=>Promise<void>;removeBlocked?:'read-only'|'archived';timeFormat?:TimeFormat}) {
- const attachments:Attachment[]=[...resources.filter(resource=>resource.kind!=='project').map(resource=>({id:'resource:'+resource.id,resource})),...excerpts.map(excerpt=>({id:'excerpt:'+excerpt.id,excerpt}))];
+export function ComposerAttachments({resources,excerpts=[],pastes=[],disabled=false,onEditExcerpt,onRemoveExcerpt,onEditPaste,onRemovePaste,onInsertPaste,onRemoveResource,removeBlocked,timeFormat}:{resources:readonly ResourceGrant[];excerpts?:readonly Excerpt[];pastes?:readonly PastedText[];disabled?:boolean;onEditExcerpt?:(id:string,text:string)=>Promise<void>;onRemoveExcerpt?:(id:string)=>Promise<void>;onEditPaste?:(id:string,text:string)=>Promise<void>;onRemovePaste?:(id:string)=>Promise<void>;onInsertPaste?:(id:string,text:string)=>void;onRemoveResource?:(resource:ResourceGrant)=>Promise<void>;removeBlocked?:'read-only'|'archived';timeFormat?:TimeFormat}) {
+ const attachments:Attachment[]=[...resources.filter(resource=>resource.kind!=='project').map(resource=>({id:'resource:'+resource.id,resource})),...excerpts.map(excerpt=>({id:'excerpt:'+excerpt.id,excerpt})),...pastes.map(paste=>({id:'paste:'+paste.id,paste}))];
  const granted=resources.filter(resource=>resource.kind!=='project');
  // Keep recently removed chips mounted long enough for their exit animation.
  const cache=useRef(new Map<string,Attachment>()),firstRun=useRef(true),[leaving,setLeaving]=useState<ReadonlySet<string>>(new Set());
@@ -66,6 +68,6 @@ export function ComposerAttachments({resources,excerpts=[],disabled=false,onEdit
  const empty=!retained.length;
  const removeTitle=removeBlocked==='read-only'?'Removal unavailable: thread is read-only':removeBlocked==='archived'?'Removal unavailable: thread is archived':'Remove resource';
  return <><span role="status" className="sr-only">{[removed,added].filter(Boolean).join(' ')}</span>{empty?null:<div className="composer-attachment-band" data-state="open" role="group" aria-label="Attachments"><div className="composer-attachment-clip"><div className="resource-strip">
-  {retained.map(item=>{const outgoing=!current.has(item.id);return <AttachmentItem key={item.id} leaving={outgoing} onExit={()=>{cache.current.delete(item.id);setLeaving(previous=>{const next=new Set(previous);next.delete(item.id);return next;});}}>{item.resource?<span className="resource-chip" data-leaving={outgoing||undefined} aria-hidden={outgoing||undefined} title={`${item.resource.path} · ${item.resource.writable?'Approved writes allowed':'Read only: the agent can view this file but cannot change it'}`}><File size={12}/>{item.resource.label}<span className="sr-only">{`${item.resource.path} · ${item.resource.writable?'Approved writes allowed':'Read only: the agent can view this file but cannot change it'}`}</span>{!item.resource.writable&&<Lock size={10} aria-label="Read only" className="resource-chip-readonly"/>}{onRemoveResource&&!outgoing&&<button type="button" className="resource-chip-remove" aria-label={`Remove resource ${item.resource.label}`} title={removeTitle} disabled={Boolean(removeBlocked)} aria-disabled={Boolean(removeBlocked)||undefined} onClick={()=>remove(item.resource!)}><X size={10}/></button>}</span>:<TerminalExcerpt excerpt={item.excerpt!} disabled={disabled||!onEditExcerpt||!onRemoveExcerpt} onEdit={text=>onEditExcerpt!(item.excerpt!.id,text)} onRemove={()=>onRemoveExcerpt!(item.excerpt!.id)} timeFormat={timeFormat}/>}</AttachmentItem>;})}
+  {retained.map(item=>{const outgoing=!current.has(item.id);return <AttachmentItem key={item.id} leaving={outgoing} onExit={()=>{cache.current.delete(item.id);setLeaving(previous=>{const next=new Set(previous);next.delete(item.id);return next;});}}>{item.resource?<span className="resource-chip" data-leaving={outgoing||undefined} aria-hidden={outgoing||undefined} title={`${item.resource.path} · ${item.resource.writable?'Approved writes allowed':'Read only: the agent can view this file but cannot change it'}`}><File size={12}/>{item.resource.label}<span className="sr-only">{`${item.resource.path} · ${item.resource.writable?'Approved writes allowed':'Read only: the agent can view this file but cannot change it'}`}</span>{!item.resource.writable&&<Lock size={10} aria-label="Read only" className="resource-chip-readonly"/>}{onRemoveResource&&!outgoing&&<button type="button" className="resource-chip-remove" aria-label={`Remove resource ${item.resource.label}`} title={removeTitle} disabled={Boolean(removeBlocked)} aria-disabled={Boolean(removeBlocked)||undefined} onClick={()=>remove(item.resource!)}><X size={10}/></button>}</span>:item.excerpt?<TerminalExcerpt excerpt={item.excerpt} disabled={disabled||!onEditExcerpt||!onRemoveExcerpt} onEdit={text=>onEditExcerpt!(item.excerpt!.id,text)} onRemove={()=>onRemoveExcerpt!(item.excerpt!.id)} timeFormat={timeFormat}/>:<PastedTextChip paste={item.paste!} disabled={disabled||!onEditPaste||!onRemovePaste||!onInsertPaste} onEdit={text=>onEditPaste!(item.paste!.id,text)} onRemove={()=>onRemovePaste!(item.paste!.id)} onInsert={text=>onInsertPaste!(item.paste!.id,text)}/>}</AttachmentItem>;})}
  </div></div></div>}</>;
 }
