@@ -131,13 +131,22 @@ export async function importDraftTransfer(text:string,input:ReferenceInput,signa
   // An emptied paste record (its last chip was removed) is not a draft: only
   // paste records that still hold chips count as existing local content.
   const pasteKeys=[...group.map(member=>member.key.startsWith('draft-pastes:')),...chipCompanions.map(()=>false),...pasteCompanions.map(()=>true)];
+  const pasteEmpty=existing.map((record,index)=>{
+   if(!record||!pasteKeys[index])return false;
+   try{return readPastedTexts((record as{value?:unknown}).value??record).length===0;}catch{return false;}
+  });
   const occupied=existing.some((record,index)=>{
-   if(!record)return false;
+   if(!record||pasteEmpty[index])return false;
    if(!pasteKeys[index])return true;
    try{return readPastedTexts((record as{value?:unknown}).value??record).length>0;}catch{return true;}
   });
   if(occupied){finish(group,'retained','A local entry already exists; it was not replaced');continue;}
-  const saved=group.length===1?await journalCompareAndSwap(group[0].key,undefined,group[0].record.value):await journalCompareAndSwapMany(group.map(member=>({key:member.key,generation:undefined,value:member.record.value})),[]);
+  const generationOf=(key:string):string|undefined=>{
+   const memberIndex=group.findIndex(member=>member.key===key);
+   if(memberIndex>=0&&pasteEmpty[memberIndex])return (existing[memberIndex] as{generation?:string}).generation;
+   return undefined;
+  };
+  const saved=group.length===1?await journalCompareAndSwap(group[0].key,generationOf(group[0].key),group[0].record.value):await journalCompareAndSwapMany(group.map(member=>({key:member.key,generation:generationOf(row.key),value:member.record.value})),[]);
   finish(group,saved?'imported':'retained',saved?undefined:'A local edit arrived during import');
  }
  return rows.map(row=>results.get(row.key)!);
