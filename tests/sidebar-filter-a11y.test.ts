@@ -387,9 +387,9 @@ it('completes the roving thread-list keyboard contract on the selected row',asyn
   await page.getByRole('button',{name:'Filter threads',exact:true}).click();
   await page.getByRole('menuitemradio',{name:'All threads',exact:true}).click();
   await expect.poll(()=>nav.getAttribute('tabindex')).toBeNull();
-  await page.evaluate(()=>window.setThreadFolded({pinned:true,working:true,settled:true}));
+  await page.evaluate(()=>(window as unknown as {setThreadFolded:(value:Record<string,boolean>)=>void}).setThreadFolded({pinned:true,working:true,settled:true}));
   await expect.poll(()=>nav.getAttribute('tabindex')).toBe('0');
-  await page.evaluate(()=>window.setThreadFolded({}));
+  await page.evaluate(()=>(window as unknown as {setThreadFolded:(value:Record<string,boolean>)=>void}).setThreadFolded({}));
   await expect.poll(()=>nav.getAttribute('tabindex')).toBeNull();
  }finally{await page.close();}
 });
