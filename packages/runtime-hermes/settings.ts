@@ -1,20 +1,295 @@
-import {HarnessError,type StartRun,type Thread,type Snapshot} from '../contracts/index.ts';
+import {isDeepStrictEqual} from 'node:util';
+import {createHash} from 'node:crypto';
+import {HarnessError,type Message,type Operation,type ResourceGrant,type StartRun,type Thread,type Snapshot} from '../contracts/index.ts';
 import type {Store} from '../storage/store.ts';
 import type {SkillSummary} from '../contracts/skills.ts';
 import {getPreferences} from '../contracts/preferences.ts';
-import {createHostTools,hostSystemPrompt,loadDomainTools} from '../runtime-pi/tool-definitions.ts';
+import {createHostTools,hostSystemPrompt,loadDomainTools,PLAIN_ANSWER_SYSTEM_PROMPT,type HostPromptModules} from '../runtime-pi/tool-definitions.ts';
+import {proposeTaskProfile} from '../core/token-efficiency-profile.ts';
 import type {HermesSettings} from './index.ts';
+import {z} from 'zod';
+import {agentResultSchemaFor,type AgentWorkV1} from '../contracts/agent-work.ts';
+import {agentWorkToolNames} from '../core/agent-work.ts';
+
+/** Embedding a standalone schema document inside a larger one breaks its
+ * root-local `$ref`s, which would then resolve against the outer document
+ * root (and dangle). Rewrite them onto the embedded copy's real location so
+ * the advertised contract resolves exactly what the host validates against
+ * the standalone schema. A schema carrying its own `$id` is a separate
+ * resource whose refs already resolve inside itself, so it — and any
+ * `$id`-scoped subtree — passes through unchanged. */
+const schemaMaps=new Set(['properties','patternProperties','$defs','definitions','dependentSchemas','dependencies']);
+const schemaChildren=new Set([
+ 'additionalProperties','additionalItems','unevaluatedProperties','propertyNames','items','prefixItems','contains',
+ 'unevaluatedItems','contentSchema','not','if','then','else','allOf','anyOf','oneOf',
+]);
+function embedSchema(schema:unknown,prefix:string):unknown{
+ function walk(node:unknown):unknown{
+  if(Array.isArray(node))return node.map(walk);
+  if(!node||typeof node!=='object'||typeof(node as Record<string,unknown>).$id==='string')return node;
+  return Object.fromEntries(Object.entries(node).map(([key,value])=>{
+   if(key==='$ref'&&typeof value==='string'&&(value==='#'||value.startsWith('#/')))return [key,'#'+prefix+value.slice(1)];
+   if(schemaMaps.has(key)&&value&&typeof value==='object'&&!Array.isArray(value))
+    return [key,Object.fromEntries(Object.entries(value).map(([name,child])=>[name,walk(child)]))];
+   // Other keywords can contain literal data, not schema references.
+   return [key,schemaChildren.has(key)?walk(value):value];
+  }));
+ }
+ return walk(schema);
+}
+
+const MANAGED_WORKTREE_TOOLS:NonNullable<HermesSettings['hostTools']>=[
+ {name:'worktree_read',description:'Read one UTF-8 file inside the exactly allocated managed child worktree. The host mediates the read through the proven confined backend.',parameters:{type:'object',properties:{grantId:{type:'string'},path:{type:'string',minLength:1,maxLength:1024}},required:['grantId','path'],additionalProperties:false}},
+ {name:'worktree_write',description:'Write one UTF-8 file inside the exactly allocated managed child worktree. The host mediates the write through the proven confined backend; no sibling or parent path is addressable.',parameters:{type:'object',properties:{grantId:{type:'string'},path:{type:'string',minLength:1,maxLength:1024},text:{type:'string',maxLength:1048576}},required:['grantId','path','text'],additionalProperties:false}},
+ {name:'worktree_git',description:'Confined Git execution is currently unavailable; calling it returns an explicit unsupported error rather than falling back to host Git.',parameters:{type:'object',properties:{grantId:{type:'string'}},required:['grantId'],additionalProperties:false}},
+];
+
+const invalidHermesSettingsState = (): never => { throw new HarnessError('HERMES_SETTINGS_STORE_INVALID', 'Durable Hermes settings state is invalid.'); };
+const artifactJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
+const STRUCTURED_ANSWER = /(\b(?:return|produce|devuelve)\b[\s\S]*\bjson\b|\bjson\b[\s\S]*\b(?:return|produce|devuelve)\b)/i;
+const PLAIN_STATE_SETUP = /\b(?:keep|preserve|record|maintain|default|allowed|never|always|must|do not|for all|baseline|initial|original|reserve|cite|planned|safety|budget|ticket|review request|priority|required|requires|approved|authorized|stored|set|user-facing|acceptance|checklist|revision)\b/i;
+const EXTERNAL_CONTEXT = /\b(?:file|files|repo|repository|project|codebase|implement|fix|bug|test|tests|build|deploy|search|browse|web|database|remember|memory|skill|install|command|shell|git|screenshot|image|document|pdf)\b/i;
+const READ_ONLY_CONSTRAINT = /\b(?:do not edit|read[- ]only|without (?:editing|modifying|changing)|no (?:edits|changes|modifications))\b/i;
+const REPOSITORY_EVIDENCE_ACTION = /\b(?:find|identify|cite|locate|inspect|answer|return)\b/i;
+const REPOSITORY_EVIDENCE_TARGET = /\b(?:path|file|files|symbol|line|source|repository|project|code)\b/i;
+const READ_ONLY_REPOSITORY_SYSTEM_PROMPT = 'Answer the read-only repository question directly. Use only repository_files and repository_read with the granted resourceId. Never edit or invent evidence. Return only the requested answer artifact, or state what is missing.';
+const SCOPED_EDIT_ACTION = /\b(?:fix|implement|correct|update|change|modify)\b/i;
+const SCOPED_EDIT_CONSTRAINT = /\b(?:keep edits within|only edit|edit only|do not edit any other|leave (?:any |all )?(?:verification|test|other)[^\n]*untouched)\b/i;
+const SCOPED_EDIT_TARGET = /\b(?:file|function|source|code|project)\b/i;
+const SCOPED_FILE_PATH = /(?:^|\s)(?:\.?\/)?(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+\b/;
+const SCOPED_VERIFICATION_EXECUTION = /\b(?:run|execute|perform|invoke)\s+(?:the\s+)?(?:tests?|test\s+suite|verification|verifier|pytest|npm\s+test)\b|\b(?:test|verify|validate)\s+(?:the\s+|your\s+)?(?:fix|change|implementation|work|solution|it|this)\b|\bmake\s+sure\b[^\n]*\b(?:tests?|verification|validation)\b/i;
+const SCOPED_WRITE_HANDOFF_TEXT = 'The replacement is prepared for approval. I will confirm the write receipt before calling it complete.';
+const SCOPED_CODING_SYSTEM_PROMPT = 'Complete the scoped coding fix directly. Use only repository_read and file_replace_prepare with the granted resourceId. Read before preparing a replacement, keep edits within the user-authorized file, never touch verification files or invent test results. After preparing a replacement, stop without claiming it was written. When a write receipt arrives, confirm the actual outcome and stop.';
+
+function sha256(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+export function plainAnswerText(prompt: string): string {
+  const marker = /^Input [^\n]+:\n/m.exec(prompt);
+  return (marker ? prompt.slice(marker.index + marker[0].length) : prompt).trim();
+}
+
+function hasActiveArtifact(store: Store, thread: Thread): boolean {
+  return Boolean(store.db.prepare(`SELECT 1 FROM entities WHERE kind='artifact' AND thread_id=?
+    AND ${artifactJson('$.threadId')}=? AND ${artifactJson('$.kind')} IN ('structured','widget')
+    AND ${artifactJson('$.lifecycle')}='active' LIMIT 1`).get(thread.id, thread.id));
+}
+
+function plainTextSafe(text: string): boolean {
+  return Boolean(text) && text.length <= 1000 && !EXTERNAL_CONTEXT.test(text);
+}
+
+function initialPlainIntent(text: string): boolean {
+  return STRUCTURED_ANSWER.test(text) || PLAIN_STATE_SETUP.test(text);
+}
+
+function messageText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.map(part => part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string'
+    ? (part as { text: string }).text : '').join('');
+}
+
+function readOnlyRepositoryText(text: string): boolean {
+  return Boolean(text) && text.length <= 1000 && READ_ONLY_CONSTRAINT.test(text)
+    && REPOSITORY_EVIDENCE_ACTION.test(text) && REPOSITORY_EVIDENCE_TARGET.test(text);
+}
+
+function emptyApprovedProjectScan(context: StartRun['approvedProjectContext']): boolean {
+  if (!context) return true;
+  const instructions = context.instructions;
+  return !context.instructionText && !instructions.entries.length && !instructions.duplicates.length
+    && !instructions.overlaps.length && instructions.omittedRoots === 0;
+}
+
+function scopedCodingText(text: string): boolean {
+  return Boolean(text) && text.length <= 1200 && SCOPED_EDIT_ACTION.test(text)
+    && SCOPED_EDIT_CONSTRAINT.test(text) && SCOPED_EDIT_TARGET.test(text) && SCOPED_FILE_PATH.test(text)
+    && !SCOPED_VERIFICATION_EXECUTION.test(text);
+}
+
+function currentInputMessages(store: Store, input: StartRun): Set<string> {
+  return new Set((input.inputIds ?? [input.inputId])
+    .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter((id): id is string => typeof id === 'string'));
+}
+
+function priorConversationMessages(store: Store, thread: Thread, input: StartRun): Message[] {
+  const currentMessages = currentInputMessages(store, input);
+  return store.all<Message>('message', thread.id).filter(message => !currentMessages.has(message.id)
+    && (message.role === 'user' || message.role === 'assistant'));
+}
+
+function validCompletedWrite(input: StartRun, operationId: string): boolean {
+  const writes = input.completedWrites ?? [];
+  return writes.length <= 1 && writes.every(write => write.operationId === operationId && write.inputId === input.inputId);
+}
+
+/** A scoped coding lane may continue only for the terminal receipt of the exact
+ * approved file replacement it prepared. The receipt is host-generated custody
+ * evidence, not a new user instruction or another write approval. */
+function codingReceiptContinuation(store: Store, input: StartRun, thread: Thread, grant: ResourceGrant, priorMessages: Message[]): boolean {
+  if (!input.inputId.startsWith('operation-result:') || !validCompletedWrite(input, input.inputId.slice('operation-result:'.length))) return false;
+  const operationId = input.inputId.slice('operation-result:'.length);
+  const operation = store.get<Operation>('operation', operationId);
+  if (!operation || operation.threadId !== thread.id || operation.kind !== 'file.replace' || operation.approved !== true
+    || !['succeeded', 'failed', 'cancelled', 'unknown'].includes(operation.status)
+    || operation.resourceIds.length !== 1 || operation.resourceIds[0] !== grant.id) return false;
+  const args = operation.args;
+  if (args.resourceId !== grant.id || typeof args.path !== 'string' || typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return false;
+  const userTurns = priorMessages.filter(message => message.role === 'user').map(message => messageText(message.content));
+  const lastAssistant = [...priorMessages].reverse().find(message => message.role === 'assistant');
+  if (messageText(lastAssistant?.content) !== SCOPED_WRITE_HANDOFF_TEXT) return false;
+  return userTurns.length === 1 && scopedCodingText(userTurns[0] ?? '')
+    && plainAnswerText(input.prompt).startsWith('Executor receipt: operation ' + operationId);
+}
+
+/** Conservative eval-only lane for a first-turn explicitly scoped coding fix.
+ * The scope constraint and named file are required because admission narrows
+ * the write surface. Only the authenticated operation receipt may continue the
+ * lane; every other history, instruction or artifact keeps the full surface. */
+function scopedCodingLane(store: Store, input: StartRun | undefined, thread: Thread | null,
+  promptModules: boolean): boolean {
+  if (!promptModules || !input || !thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId
+    || thread.mode === 'plan' || (thread.status !== 'working' && thread.status !== 'awaiting_input')
+    || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
+    || (thread.accountId ?? null) !== (input.accountId ?? null) || input.memory
+    || input.sourceRefs?.length || !emptyApprovedProjectScan(input.approvedProjectContext)
+    || (input.inputIds ?? [input.inputId]).length !== 1 || input.resources.length !== 1) return false;
+  const [grant] = input.resources;
+  if (grant.kind !== 'project' || grant.writable !== true || grant.threadId !== thread.id
+    || !isDeepStrictEqual(grant, store.get<ResourceGrant>('resource', grant.id))) return false;
+  const priorMessages = priorConversationMessages(store, thread, input);
+  const text = plainAnswerText(input.prompt);
+  if (!priorMessages.length) {
+    return input.sessionPath === null && !input.completedWrites?.length && !hasActiveArtifact(store, thread) && scopedCodingText(text);
+  }
+  return codingReceiptContinuation(store, input, thread, grant, priorMessages);
+}
+
+/** Conservative eval-only read-only repository lane. The explicit no-edit
+ * constraint is required because admission narrows the tool surface; every
+ * uncertain or multi-turn request keeps the full memory/skills/artifact surface. */
+function readOnlyRepositoryLane(store: Store, input: StartRun | undefined, thread: Thread | null,
+  promptModules: boolean): boolean {
+  if (!promptModules || !input || !thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId
+    || thread.mode === 'plan' || (thread.status !== 'working' && thread.status !== 'awaiting_input')
+    || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
+    || (thread.accountId ?? null) !== (input.accountId ?? null) || input.memory
+    || input.completedWrites?.length || input.sourceRefs?.length || !emptyApprovedProjectScan(input.approvedProjectContext)
+    || (input.inputIds ?? [input.inputId]).length !== 1 || input.sessionPath !== null
+    || hasActiveArtifact(store, thread) || input.resources.length !== 1) return false;
+  const [grant] = input.resources;
+  if (grant.kind !== 'project' || grant.writable !== false || grant.threadId !== thread.id
+    || !isDeepStrictEqual(grant, store.get<ResourceGrant>('resource', grant.id))) return false;
+  const currentMessages = new Set((input.inputIds ?? [input.inputId])
+    .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter((id): id is string => typeof id === 'string'));
+  const priorMessages = store.all<Message>('message', thread.id).filter(message => !currentMessages.has(message.id)
+    && (message.role === 'user' || message.role === 'assistant'));
+  return !priorMessages.length && readOnlyRepositoryText(plainAnswerText(input.prompt));
+}
+
+/** Conservative eval-only T27 application: only a first-turn, self-contained
+ * structured-answer transformation enters the everyday lane. Anything uncertain
+ * keeps the full memory/skills/artifact surface. The already admitted foreground
+ * call is the minimal positive budget; no optional paid work is admitted here. */
+function plainAnswerEveryday(store: Store, input: StartRun | undefined, thread: Thread | null,
+  tools: NonNullable<HermesSettings['hostTools']>, promptModules: boolean): boolean {
+  if (!promptModules || !input || !thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId
+    || thread.mode === 'plan' || (thread.status !== 'working' && thread.status !== 'awaiting_input')
+    || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
+    || (thread.accountId ?? null) !== (input.accountId ?? null) || input.memory || input.resources.length
+    || input.completedWrites?.length || input.sourceRefs?.length || input.approvedProjectContext
+    || (input.inputIds ?? [input.inputId]).length !== 1 || hasActiveArtifact(store, thread)) return false;
+  const currentMessages = new Set((input.inputIds ?? [input.inputId])
+    .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter((id): id is string => typeof id === 'string'));
+  const priorMessages = store.all<Message>('message', thread.id).filter(message => !currentMessages.has(message.id)
+    && (message.role === 'user' || message.role === 'assistant'));
+  const text = plainAnswerText(input.prompt);
+  if (!plainTextSafe(text)) return false;
+  if (!priorMessages.length) {
+    if (input.sessionPath !== null || !initialPlainIntent(text)) return false;
+  } else {
+    const userTurns = priorMessages.filter(message => message.role === 'user').map(message => messageText(message.content));
+    if (!userTurns.length || !initialPlainIntent(userTurns[0]) || userTurns.some(turn => !plainTextSafe(turn))) return false;
+  }
+  const binding = {
+    threadId: thread.id, runId: input.runId, epoch: input.epoch, kind: 'main' as const,
+    mode: thread.mode ?? 'build' as const, workspaceId: thread.workspaceId ?? null, projectId: thread.projectId ?? null,
+    modelId: input.modelId, accountId: input.accountId ?? null, thinkingLevel: input.thinkingLevel ?? thread.thinkingLevel ?? null,
+    grantDigest: sha256(input.resources), catalogDigest: sha256(tools.map(tool => tool.name).sort()),
+    configDigest: sha256({ candidate: 'promptModules', lane: 'everyday-eval' }),
+  };
+  const advice = proposeTaskProfile({
+    optIn: true, captured: binding, current: binding, lifecycle: 'new', phase: 'answer', intent: 'plain_answer',
+    override: null, required: [], admitted: [], budget: { remainingCalls: 1, remainingTokens: 1, remainingMs: 1 },
+    child: null, optionalReviewApproved: false, pendingApproval: false, deniedRequired: false, cancelled: false,
+  });
+  return advice.status === 'PROPOSED' && advice.profile === 'everyday';
+}
+
+function currentPromptModules(store: Store, input: StartRun | undefined,
+  tools: NonNullable<HermesSettings['hostTools']>): HostPromptModules | undefined {
+  if (!input) return undefined;
+  // Catalog realization awaits, so candidate selection must use the current stored owner and preferences.
+  const thread = store.get<Thread>('thread', input.threadId);
+  if (!thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId
+    || (thread.status !== 'working' && thread.status !== 'awaiting_input')
+    || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
+    || !Array.isArray(input.resources)
+    || (thread.accountId ?? null) !== (input.accountId ?? null) || store.get('archivedThread', thread.id)) return undefined;
+
+  const hasTool = (name: string) => tools.some(tool => tool.name === name);
+  const currentGrant = (kind: ResourceGrant['kind']) => input.resources.some(grant => grant.kind === kind
+    && grant.threadId === thread.id && isDeepStrictEqual(grant, store.get<ResourceGrant>('resource', grant.id)));
+  if (store.db.prepare("SELECT 1 FROM entities WHERE kind='artifact' AND thread_id=? AND json_valid(body)<>1 LIMIT 1").get(thread.id)) invalidHermesSettingsState();
+  const activeArtifact = store.db.prepare(`SELECT 1 FROM entities WHERE kind='artifact' AND thread_id=?
+    AND ${artifactJson('$.threadId')}=? AND ${artifactJson('$.kind')} IN ('structured','widget')
+    AND ${artifactJson('$.lifecycle')}='active' LIMIT 1`).get(thread.id, thread.id);
+  const build = thread.mode !== 'plan';
+  const explicitLearning = store.get<Snapshot['settings']>('settings', 'global')?.preferences?.learningEnabled === true;
+  return {
+    software: hasTool('repository_read') && currentGrant('project'),
+    interactions: hasTool('ui_discover') && hasTool('ui_present') && Boolean(activeArtifact),
+    database: build && hasTool('database_inspect') && hasTool('database_prepare') && currentGrant('database'),
+    skillAuthoring: build && explicitLearning,
+  };
+}
 
 /** Capture the app's role and controls; original Hermes owns cadence and tool schemas. */
-export async function hermesSettings(store:Store,input?:StartRun):Promise<HermesSettings>{
- const preferences=getPreferences(store.get<Snapshot['settings']>('settings','global')??{}),thread=input?store.get<Thread>('thread',input.threadId):null;
+export async function hermesSettings(store:Store,input?:StartRun,options?:{readonly promptModules?:boolean}):Promise<HermesSettings>{
+ const saved=store.get<Snapshot['settings']>('settings','global');
+ const preferences=getPreferences(saved??{}),thread=input?store.get<Thread>('thread',input.threadId):null;
+ const work=thread?.kind==='delegate'&&thread.jobId?store.get<AgentWorkV1>('agentWork',thread.jobId):null;
+ if(work&&(!input||work.childOwner.threadId!==input.threadId||work.childOwner.runId!==input.runId||work.childOwner.epoch!==input.epoch||thread?.runId!==input.runId||thread.epoch!==input.epoch))throw new HarnessError('CAPABILITY_DENIED','The typed child run owner is stale.');
  const skills=store.all<SkillSummary>('skill'),disabled=skills.filter(skill=>!skill.enabled||skill.state==='archived'||skill.migrationError).map(skill=>skill.name),protectedNames=skills.filter(skill=>skill.protected).map(skill=>skill.name);
- const readOnly=thread?.mode==='plan'||Boolean(thread?.sideParentId);
+ const readOnly=thread?.mode==='plan'||Boolean(thread?.sideParentId)||Boolean(work);
  const tools=createHostTools(await loadDomainTools(),async()=>{throw new HarnessError('CAPABILITY_DENIED','Tool metadata cannot execute a capability.');}).filter(tool=>!['skills_list','skill_view','skill_manage'].includes(tool.name));
+ const hostTools:NonNullable<HermesSettings['hostTools']>=tools.map(({name,description,parameters})=>({name:name==='session_search'?'harness_session_search':name,description,parameters:parameters as Record<string,unknown>}));
+ const allowed=work?new Set(agentWorkToolNames(work.role)):null;
+ const childTools=work?[
+  ...hostTools.filter(tool=>allowed!.has(tool.name)),
+  ...(work.role==='CODE_WORKTREE'?MANAGED_WORKTREE_TOOLS:[]),
+  {name:'agent_progress',description:'Acknowledge progress on this assigned child work.',parameters:{type:'object',properties:{message:{type:'string',maxLength:2000}},additionalProperties:false}},
+  {name:'agent_result',description:'Submit the assigned work result against both its declared output contract and role schema.',parameters:{type:'object',properties:{output:{allOf:[embedSchema(work.expectedOutputSchema,'/properties/output/allOf/0'),embedSchema(z.toJSONSchema(agentResultSchemaFor(work.role)),'/properties/output/allOf/1')]}},required:['output'],additionalProperties:false}},
+ ]:hostTools;
+ const modules=options?.promptModules===true&&!work?currentPromptModules(store,input,hostTools):undefined;
+ const plain=plainAnswerEveryday(store,input,thread,hostTools,options?.promptModules===true&&!work);
+ const repositoryLane=readOnlyRepositoryLane(store,input,thread,options?.promptModules===true&&!work);
+ const codingLane=scopedCodingLane(store,input,thread,options?.promptModules===true&&!work);
+ const directLane=plain||repositoryLane||codingLane;
+ const repositoryTools=hostTools.filter(tool=>['repository_files','repository_read'].includes(tool.name));
+ const codingTools=hostTools.filter(tool=>['repository_read','file_replace_prepare'].includes(tool.name));
+ const laneTools=repositoryLane?repositoryTools:codingLane?codingTools:[];
+ const toolSearch:Record<string,unknown>={listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']};
+ if(directLane)toolSearch.enabled='off';
+ const compression=options?.promptModules===true?{agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:toolSearch}}:{};
+ const laneResourceSuffix=repositoryLane?'\n\nUse the granted read-only project resourceId '+JSON.stringify(input?.resources[0]?.id)+'.':codingLane?'\n\nUse the granted writable project resourceId '+JSON.stringify(input?.resources[0]?.id)+'.':'';
  return {
-  config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false}},
-  skillPolicy:{enabled:true,allowWrites:!readOnly,disabledNames:disabled,protectedNames},
-  systemPrompt:hostSystemPrompt(input?.memory),
-  hostTools:tools.map(({name,description,parameters})=>({name:name==='session_search'?'harness_session_search':name,description,parameters:parameters as Record<string,unknown>})),
+  config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...compression},
+  skillPolicy:{enabled:!directLane,allowWrites:!readOnly&&!directLane,disabledNames:disabled,protectedNames},
+  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:repositoryLane?READ_ONLY_REPOSITORY_SYSTEM_PROMPT:codingLane?SCOPED_CODING_SYSTEM_PROMPT:plain?PLAIN_ANSWER_SYSTEM_PROMPT:hostSystemPrompt(input?.memory,modules),
+  hostTools:work?childTools:plain?[]:directLane?laneTools:hostTools,
+  ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':codingLane?'scoped-coding':'plain',...(codingLane&&input!.inputId.startsWith('operation-result:')?{plainAnswerFreshSession:true}:{}),plainAnswerPrompt:plainAnswerText(input!.prompt)+laneResourceSuffix}:{}),
  };
 }

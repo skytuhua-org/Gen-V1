@@ -1,8 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { buildServer } from '../apps/server/server.ts';
-import { Service, type ServiceOptions } from '../packages/core/service.ts';
+import type { ServiceOptions } from '../packages/core/service.ts';
+import { serverTestApp } from './fixtures/server-test-app.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import { PROJECT_MEMORY_LIMITS, memoryPreparedRequestSchema, memoryScope, type MemoryPreparedRequest } from '../packages/contracts/project-memory.ts';
 import type { RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts/index.ts';
@@ -12,9 +11,7 @@ import { memoryFixture } from './project-memory-fixture.ts';
 // controlled RuntimeAdapter. It does not claim native terminal/provider evidence.
 vi.mock('node-pty', () => ({ spawn: () => { throw Error('PTY is outside the memory request HTTP fixture'); } }));
 
-const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   __setCapabilityFlagForTests('memory.projectV1', undefined);
   vi.restoreAllMocks();
 });
@@ -41,12 +38,9 @@ async function fixture(options: ServiceOptions = {}, excludedText = 'SQLite pers
     start: async input => { starts.push(input); }, followUp: async input => { starts.push(input); },
     cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
   };
-  const service = new Service(f.store, runtime, { requestContextEnabled: true, prepareWorkspace: async () => {}, ...options });
-  const app = await buildServer(service, { port: 4317, dev: false });
-  cleanups.push(async () => { await app.close(); await service.dispose(); f.store.close(); rmSync(f.root, { recursive: true, force: true }); });
-  const host = { host: '127.0.0.1:4317' };
-  const bootstrap = await app.inject({ url: '/api/bootstrap', headers: host });
-  const headers = { ...host, cookie: String(bootstrap.headers['set-cookie']).split(';')[0], 'x-harness-csrf': bootstrap.json().csrfToken };
+  const { app, service, host, headers } = await serverTestApp('project-memory-request-http-', {
+    existingStore: f, runtime, serviceOptions: { requestContextEnabled: true, prepareWorkspace: async () => {}, ...options }, removeRoot: true,
+  });
   const prefix = '/api/projects/project/memory/requests';
   const prompt = 'SQLite project persistence';
   const body = { threadId: 'thread', prompt, modelId: 'test/model', thinkingLevel: 'high' };

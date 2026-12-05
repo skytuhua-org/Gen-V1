@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "pnpm",
+    "test",
+    "--maxWorkers=4"
+  ],
+  "cwdIdentity": "C:\\m03-proof-run",
+  "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+  "startedAt": "2026-12-03T11:52:36.054Z",
+  "endedAt": "2026-12-03T12:27:35.113Z",
+  "exitCode": 0,
+  "termination": "NONE",
+  "status": "PASS",
+  "boundedLogRef": "docs/implementation/v3/m03-final/logs/test.log",
+  "logDigest": "1072630a3b4f2cf1dfa91a7fab428b3b9f14e706dbe42f745dad2645acd1023e"
+}

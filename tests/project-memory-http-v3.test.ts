@@ -1,27 +1,19 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { memoryFixture } from './project-memory-fixture.ts';
-import { buildServer } from '../apps/server/server.ts';
-import { Service } from '../packages/core/service.ts';
+import { serverTestApp } from './fixtures/server-test-app.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import { memoryScope, projectMemoryViewSchema, memorySourceDetailSchema, memoryForgetPreviewSchema, memoryMutationResultSchema, memoryExportSchema } from '../packages/contracts/project-memory.ts';
-import type { RuntimeAdapter } from '../packages/contracts/index.ts';
 
 // HTTP/Store integration does not open terminals. Keep the unrelated native PTY
 // dependency inert; an accidental terminal call fails this fixture explicitly.
 vi.mock('node-pty', () => ({ spawn: () => { throw Error('PTY is outside the memory HTTP fixture'); } }));
 
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => { __setCapabilityFlagForTests('memory.projectV1', undefined); for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
+afterEach(() => { __setCapabilityFlagForTests('memory.projectV1', undefined); });
 async function fixture() {
   const f = await memoryFixture();
   __setCapabilityFlagForTests('memory.projectV1', true);
-  const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(f.store, runtime), app = await buildServer(service, { port: 4317, dev: false });
-  cleanups.push(async () => { await app.close(); await service.dispose(); f.store.close(); rmSync(f.root, { recursive: true, force: true }); });
-  const host = { host: '127.0.0.1:4317' }, boot = await app.inject({url: '/api/bootstrap', headers: host});
-  const headers = { ...host, cookie: String(boot.headers['set-cookie']).split(';')[0], 'x-harness-csrf': boot.json().csrfToken };
+  const { app, host, headers } = await serverTestApp('project-memory-http-', { existingStore: f, removeRoot: true });
   return { ...f, app, headers, host, get: (suffix: string) => app.inject({ url: '/api/projects/project/memory' + suffix, headers }) };
 }
 

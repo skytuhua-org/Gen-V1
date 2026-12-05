@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {InboxView} from '../../../apps/web/src/InboxView';
+import {useAttention} from '../../../apps/web/src/useAttention';
 import type {AttentionItem} from '../../../packages/contracts/attention';
 import '../../../apps/web/src/styles.css';
 
@@ -17,7 +18,12 @@ const initial: AttentionItem[] = [
 ].map(item => ({...item, createdAt: '2026-11-06T12:00:00Z', updatedAt: '2026-11-06T12:00:00Z', popupDismissed: false, notificationKey: item.id + ':' + item.state, destination: {threadId: item.threadId}} as AttentionItem));
 
 function Fixture() {
-  const [items, setItems] = useState(initial), [error, setError] = useState('');
+  const [items, setItems] = useState(() => {
+    const params=new URLSearchParams(location.search);
+    if(params.has('empty'))return [];
+    if(params.get('long')==='1000')return [...initial,...Array.from({length:995},(_,index)=>({...initial[1],id:'seed-'+index,title:'Result '+index,read:index!==994}))];
+    return initial;
+  }), [error, setError] = useState('');
   window.inboxControls.items = items;
   const result = (mode: Mode, message: string, succeed: () => void) => {
     if (mode === 'throw') throw Error(message);
@@ -43,4 +49,8 @@ function Fixture() {
     onOpenThread={id => {window.inboxControls.calls.push({type: 'open', id}); const mode=window.inboxControls.openMode,apply=()=>result(mode, 'Navigation failed.', () => {});return window.inboxControls.holdOpen?window.inboxControls.holdOpen.then(apply):apply();}}/>
   </div></main>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+function NetworkInbox(){
+  const attention=useAttention();
+  return <main><div className="fixture-inbox"><InboxView attention={attention} onOpenThread={()=>{}}/></div></main>;
+}
+createRoot(document.getElementById('root')!).render(new URLSearchParams(location.search).has('network')?<NetworkInbox/>:<Fixture/>);

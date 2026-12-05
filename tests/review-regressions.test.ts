@@ -1,10 +1,10 @@
 import {deferred} from './fixtures/deferred.ts';
 import { afterEach, expect, it, vi } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, symlinkSync } from "node:fs";
+import { mkdirSync, writeFileSync, renameSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { Store } from "../packages/storage/store.ts";
 import { Service } from "../packages/core/service.ts";
+import { serviceTestFixture } from "./fixtures/server-test-app.ts";
 import type { RuntimeAdapter, RuntimeCallbacks, StartRun, Thread, ArtifactRecord } from "../packages/contracts/index.ts";
 import { widgetDefinition } from "../packages/core/widgets.ts";
 import {Value} from '@sinclair/typebox/value';
@@ -14,12 +14,10 @@ import {UI_TOOLS} from '../packages/runtime-pi/tool-definitions.ts';
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { vi.restoreAllMocks(); for (const fn of cleanup.splice(0).reverse()) await fn(); });
 async function setup() {
-  const dir = mkdtempSync(join(tmpdir(), "harness-review-")), store = new Store(join(dir, "state"));
   let callbacks!: RuntimeCallbacks;
   const starts: StartRun[] = [], follows: StartRun[] = [];
   const runtime: RuntimeAdapter = { configure: c => { callbacks = c; }, models: async () => [{ id: "test/model", name: "Test", provider: "test" }], start: async i => { starts.push(i); }, followUp: async i => { follows.push(i); }, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime); await service.recover();
-  cleanup.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true }); });
+  const { root: dir, store, service } = serviceTestFixture("harness-review-", { runtime, storePath: path => join(path, "state"), removeRoot: true, cleanup }); await service.recover();
   const send = (type: string, payload: Record<string, unknown> = {}, threadId = thread.id, id = crypto.randomUUID()) => service.command({ id, type, payload, threadId });
   const thread = (await service.command({ id: crypto.randomUUID(), type: "thread.create", payload: {} })).result as Thread;
   const run = async () => { await send("message.send", { content: "Inspect", modelId: "test/model" }); return starts[0]; };
@@ -99,6 +97,63 @@ it("enforces client lease ownership on widget checkpoints", async () => {
   await x.send("edit.begin", { stateId: a.stateId, clientId: "owner" });
   await expect(x.send("widget.checkpoint", { artifactId: a.artifactId, revision: 1, stateSchemaVersion: 1, baseStateRevision: 0, values: { draft: "overwrite" }, clientId: "other" })).rejects.toMatchObject({ code: "USER_EDIT_CONFLICT" });
   await expect(x.send("widget.checkpoint", { artifactId: a.artifactId, revision: 1, stateSchemaVersion: 1, baseStateRevision: 0, values: { draft: "saved" }, clientId: "owner" })).resolves.toMatchObject({ result: { values: { draft: "saved" } } });
+});
+
+const widgetArgs = { html: "<p>Draft</p>", inputSchema: {}, eventSchema: {}, stateSchema: { type: "object" } };
+
+function widgetProjections(store: Store, threadId: string) {
+  return ["artifact", "artifactVersion", "userState", "message"].map(kind => store.all(kind, threadId));
+}
+
+it.each([
+  { label: "nonnumeric text", stateSchemaVersion: "abc" },
+  { label: "numeric text", stateSchemaVersion: "1" },
+  { label: "null", stateSchemaVersion: null },
+  { label: "boolean", stateSchemaVersion: true },
+  { label: "object", stateSchemaVersion: {} },
+  { label: "fraction", stateSchemaVersion: 2.5 },
+  { label: "zero", stateSchemaVersion: 0 },
+  { label: "negative integer", stateSchemaVersion: -1 },
+  { label: "unsafe integer", stateSchemaVersion: Number.MAX_SAFE_INTEGER + 1 },
+])("rejects $label as a widget state schema version before creating artifact state", async ({ stateSchemaVersion }) => {
+  const x = await setup(), input = await x.run();
+  const before = widgetProjections(x.store, x.thread.id);
+  await expect.soft(x.service.tool({
+    name: "ui_create_widget",
+    args: { ...widgetArgs, stateSchemaVersion },
+  }, input)).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  expect(widgetProjections(x.store, x.thread.id)).toEqual(before);
+});
+
+it("rejects an invalid widget state schema version on update without changing saved artifact state", async () => {
+  const x = await setup(), input = await x.run();
+  const { artifactId, revision } = await x.service.tool({ name: "ui_create_widget", args: widgetArgs }, input) as { artifactId: string; revision: number };
+  await x.send("widget.checkpoint", { artifactId, revision, stateSchemaVersion: 1, baseStateRevision: 0, values: { draft: "saved" }, clientId: "owner" });
+
+  const before = widgetProjections(x.store, x.thread.id);
+  await expect.soft(x.service.tool({
+    name: "ui_create_widget",
+    args: { ...widgetArgs, artifactId, baseRevision: revision, html: "<p>Changed</p>", stateSchemaVersion: "1", commandId: crypto.randomUUID() },
+  }, input)).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  expect(widgetProjections(x.store, x.thread.id)).toEqual(before);
+});
+
+it.each([
+  { label: "the default", versionArgs: {}, expectedVersion: 1 },
+  { label: "an explicit version", versionArgs: { stateSchemaVersion: 3 }, expectedVersion: 3 },
+  { label: "the largest safe integer", versionArgs: { stateSchemaVersion: Number.MAX_SAFE_INTEGER }, expectedVersion: Number.MAX_SAFE_INTEGER },
+])("preserves a saved widget using $label across update and checkpoint", async ({ versionArgs, expectedVersion }) => {
+  const x = await setup(), input = await x.run();
+  const args = { ...widgetArgs, ...versionArgs };
+  const { artifactId } = await x.service.tool({ name: "ui_create_widget", args }, input) as { artifactId: string };
+  await expect(x.service.tool({
+    name: "ui_create_widget",
+    args: { ...args, artifactId, baseRevision: 1, html: "<p>Updated</p>" },
+  }, input)).resolves.toMatchObject({ artifactId, revision: 2 });
+  expect(x.store.get("artifact", artifactId)).toMatchObject({ widget: { stateSchemaVersion: expectedVersion } });
+  await expect(x.send("widget.checkpoint", {
+    artifactId, revision: 2, stateSchemaVersion: expectedVersion, baseStateRevision: 0, values: { draft: "saved" }, clientId: "owner",
+  })).resolves.toMatchObject({ result: { values: { draft: "saved" } } });
 });
 
 it("does not overwrite a Stop that races with model discovery during resume", async () => {

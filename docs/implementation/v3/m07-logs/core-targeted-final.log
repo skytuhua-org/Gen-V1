@@ -1,0 +1,43 @@
+===== lsp-revisions final exact command (19/19) =====
+
+ RUN  v5.1.1 <checkout>
+
+
+ Test Files  1 passed (1)
+      Tests  19 passed (19)
+   Start at  07:59:35
+   Duration  2.82s (tests 95%, import 3%, transform 2%)
+
+
+===== edit-preview final exact command (12/12) =====
+
+ RUN  v5.1.1 <checkout>
+
+
+ Test Files  1 passed (1)
+      Tests  12 passed (12)
+   Start at  07:59:38
+   Duration  244ms (import 63%, transform 22%, tests 12%, worker 3%)
+
+
+===== rename-recovery final exact command (27/27) =====
+
+ RUN  v5.1.1 <checkout>
+
+
+ Test Files  1 passed (1)
+      Tests  27 passed (27)
+   Start at  07:59:39
+   Duration  72.85s (tests 100%)
+
+
+===== debug-policy final exact command (14/14) =====
+
+ RUN  v5.1.1 <checkout>
+
+
+ Test Files  1 passed (1)
+      Tests  14 passed (14)
+   Start at  08:00:53
+   Duration  273ms (import 55%, transform 30%, tests 11%, worker 4%)
+

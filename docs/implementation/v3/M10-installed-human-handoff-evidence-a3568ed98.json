@@ -1,0 +1,918 @@
+{
+  "version": 1,
+  "createdAt": "2026-12-03T09:10:35.956Z",
+  "passed": true,
+  "scope": "Installed Windows desktop human handoff renderer/IME-contract evidence: answer acceptance, decline cancellation and restart persistence in the exact owned installed application.",
+  "sourceSha": "a3568ed989b131cfc4b723bc2207ef94bc886186",
+  "installerSha256": "f8cd2f44ddada45764c15e2296ce4db226514b769ce49f2cf9dd28f231e73013",
+  "payloadSha256": "c729507e9900c82b3418e4fa41c003186ec95a27ce5366504af4a58033f01611",
+  "installedVerificationDirectory": "C:\\g41\\.harness-e-562b08f43c1e",
+  "limitations": [
+    "No production backend command execution or service-lifetime survival is claimed.",
+    "Renderer CompositionEvent coverage is not automation of a third-party operating-system IME product.",
+    "No approval, supervisor, fork or external-intake gate is closed by this evidence."
+  ],
+  "receipt": {
+    "createdAt": "2026-12-03T09:01:20.183Z",
+    "setup": "C:\\g41\\dist\\desktop-release-0.6.5\\Gen-V1-Setup-0.6.5-win-x64.exe",
+    "setupSha256": "f8cd2f44ddada45764c15e2296ce4db226514b769ce49f2cf9dd28f231e73013",
+    "expectedUnpacked": "C:\\g41\\dist\\desktop-release-0.6.5\\win-unpacked",
+    "installDirectory": "C:\\g41\\.harness-app-3f7ed0cae6a6",
+    "nsisGuid": "f973205b-ac9b-56c0-baad-730abd2ca4b3",
+    "version": "0.6.5",
+    "scope": "Owned temporary per-user installation, exact payload/provider custody, two personal installed executable launches per requested phase with local recovery, and identity-bound uninstall. No sign-in, credentials, inference or user-profile adoption in the baseline acceptance flow. The M10 installed human scenario uses a disposable seeded profile and no credentials, inference or production command execution. Host-owned background UI activation is explicit only in the isolated verification launch.",
+    "inference": "none",
+    "auth": "none",
+    "integrationDisclosure": {
+      "scope": "The M10 installed human scenario uses a disposable seeded profile and no credentials, inference or production command execution. Host-owned background UI activation is explicit only in the isolated verification launch.",
+      "inference": "none",
+      "auth": "none"
+    },
+    "memoryRetentionRequested": false,
+    "memoryEnabledRequested": false,
+    "launches": [
+      {
+        "iteration": 1,
+        "mode": "personal",
+        "memoryMode": null,
+        "controlBrowserEnabled": false,
+        "pid": 8356,
+        "readyMs": 10733,
+        "verifiedOwner": true,
+        "ports": {
+          "hostPort": 63759,
+          "widgetPort": 63760,
+          "debugPort": 63761
+        },
+        "exitCode": 0,
+        "executable": "C:\\g41\\.harness-app-3f7ed0cae6a6\\Gen V1.exe",
+        "passed": true
+      },
+      {
+        "iteration": 2,
+        "mode": "personal",
+        "memoryMode": null,
+        "controlBrowserEnabled": false,
+        "pid": 4800,
+        "readyMs": 8844,
+        "verifiedOwner": true,
+        "ports": {
+          "hostPort": 63759,
+          "widgetPort": 63760,
+          "debugPort": 63761
+        },
+        "exitCode": 0,
+        "executable": "C:\\g41\\.harness-app-3f7ed0cae6a6\\Gen V1.exe",
+        "passed": true
+      }
+    ],
+    "passed": true,
+    "preflightObservations": [
+      {
+        "stage": "before-install",
+        "startedAt": "2026-12-03T09:01:20.184Z",
+        "timeoutMs": 60000,
+        "elapsedMs": 2274,
+        "status": "completed",
+        "subphases": [
+          {
+            "phase": "script-start",
+            "scriptElapsedMs": 52,
+            "observedElapsedMs": 1787
+          },
+          {
+            "phase": "registry-complete",
+            "scriptElapsedMs": 149,
+            "observedElapsedMs": 1866
+          },
+          {
+            "phase": "shortcuts-complete",
+            "scriptElapsedMs": 185,
+            "observedElapsedMs": 1902
+          },
+          {
+            "phase": "cache-complete",
+            "scriptElapsedMs": 189,
+            "observedElapsedMs": 1906
+          },
+          {
+            "phase": "processes-complete",
+            "scriptElapsedMs": 200,
+            "observedElapsedMs": 1917
+          },
+          {
+            "phase": "result-complete",
+            "scriptElapsedMs": 485,
+            "observedElapsedMs": 2202
+          }
+        ]
+      },
+      {
+        "stage": "pre-install-recheck",
+        "startedAt": "2026-12-03T09:01:22.458Z",
+        "timeoutMs": 60000,
+        "elapsedMs": 2170,
+        "status": "completed",
+        "subphases": [
+          {
+            "phase": "script-start",
+            "scriptElapsedMs": 33,
+            "observedElapsedMs": 1660
+          },
+          {
+            "phase": "registry-complete",
+            "scriptElapsedMs": 89,
+            "observedElapsedMs": 1708
+          },
+          {
+            "phase": "shortcuts-complete",
+            "scriptElapsedMs": 142,
+            "observedElapsedMs": 1760
+          },
+          {
+            "phase": "cache-complete",
+            "scriptElapsedMs": 147,
+            "observedElapsedMs": 1765
+          },
+          {
+            "phase": "processes-complete",
+            "scriptElapsedMs": 155,
+            "observedElapsedMs": 1773
+          },
+          {
+            "phase": "result-complete",
+            "scriptElapsedMs": 523,
+            "observedElapsedMs": 2141
+          }
+        ]
+      },
+      {
+        "stage": "after-install",
+        "startedAt": "2026-12-03T09:08:29.356Z",
+        "timeoutMs": 60000,
+        "elapsedMs": 2255,
+        "status": "completed",
+        "subphases": [
+          {
+            "phase": "script-start",
+            "scriptElapsedMs": 52,
+            "observedElapsedMs": 1717
+          },
+          {
+            "phase": "registry-complete",
+            "scriptElapsedMs": 163,
+            "observedElapsedMs": 1811
+          },
+          {
+            "phase": "shortcuts-complete",
+            "scriptElapsedMs": 199,
+            "observedElapsedMs": 1847
+          },
+          {
+            "phase": "cache-complete",
+            "scriptElapsedMs": 203,
+            "observedElapsedMs": 1851
+          },
+          {
+            "phase": "processes-complete",
+            "scriptElapsedMs": 215,
+            "observedElapsedMs": 1863
+          },
+          {
+            "phase": "result-complete",
+            "scriptElapsedMs": 532,
+            "observedElapsedMs": 2180
+          }
+        ]
+      },
+      {
+        "stage": "before-uninstall",
+        "startedAt": "2026-12-03T09:10:10.242Z",
+        "timeoutMs": 60000,
+        "elapsedMs": 2250,
+        "status": "completed",
+        "subphases": [
+          {
+            "phase": "script-start",
+            "scriptElapsedMs": 49,
+            "observedElapsedMs": 1739
+          },
+          {
+            "phase": "registry-complete",
+            "scriptElapsedMs": 161,
+            "observedElapsedMs": 1835
+          },
+          {
+            "phase": "shortcuts-complete",
+            "scriptElapsedMs": 193,
+            "observedElapsedMs": 1867
+          },
+          {
+            "phase": "cache-complete",
+            "scriptElapsedMs": 196,
+            "observedElapsedMs": 1870
+          },
+          {
+            "phase": "processes-complete",
+            "scriptElapsedMs": 207,
+            "observedElapsedMs": 1881
+          },
+          {
+            "phase": "result-complete",
+            "scriptElapsedMs": 514,
+            "observedElapsedMs": 2189
+          }
+        ]
+      },
+      {
+        "stage": "after-uninstall-poll",
+        "startedAt": "2026-12-03T09:10:30.445Z",
+        "timeoutMs": 60000,
+        "elapsedMs": 2434,
+        "status": "completed",
+        "subphases": [
+          {
+            "phase": "script-start",
+            "scriptElapsedMs": 43,
+            "observedElapsedMs": 1776
+          },
+          {
+            "phase": "registry-complete",
+            "scriptElapsedMs": 120,
+            "observedElapsedMs": 1842
+          },
+          {
+            "phase": "shortcuts-complete",
+            "scriptElapsedMs": 159,
+            "observedElapsedMs": 1880
+          },
+          {
+            "phase": "cache-complete",
+            "scriptElapsedMs": 162,
+            "observedElapsedMs": 1883
+          },
+          {
+            "phase": "processes-complete",
+            "scriptElapsedMs": 183,
+            "observedElapsedMs": 1905
+          },
+          {
+            "phase": "result-complete",
+            "scriptElapsedMs": 636,
+            "observedElapsedMs": 2358
+          }
+        ]
+      },
+      {
+        "stage": "after-uninstall",
+        "startedAt": "2026-12-03T09:10:33.707Z",
+        "timeoutMs": 60000,
+        "elapsedMs": 2247,
+        "status": "completed",
+        "subphases": [
+          {
+            "phase": "script-start",
+            "scriptElapsedMs": 38,
+            "observedElapsedMs": 1731
+          },
+          {
+            "phase": "registry-complete",
+            "scriptElapsedMs": 106,
+            "observedElapsedMs": 1788
+          },
+          {
+            "phase": "shortcuts-complete",
+            "scriptElapsedMs": 155,
+            "observedElapsedMs": 1837
+          },
+          {
+            "phase": "cache-complete",
+            "scriptElapsedMs": 159,
+            "observedElapsedMs": 1842
+          },
+          {
+            "phase": "processes-complete",
+            "scriptElapsedMs": 167,
+            "observedElapsedMs": 1850
+          },
+          {
+            "phase": "result-complete",
+            "scriptElapsedMs": 535,
+            "observedElapsedMs": 2217
+          }
+        ]
+      }
+    ],
+    "preflight": {
+      "entries": [],
+      "shortcuts": [
+        {
+          "present": false,
+          "path": "C:\\Users\\Administrator\\Desktop\\Gen V1.lnk"
+        },
+        {
+          "present": false,
+          "path": "C:\\Users\\Administrator\\Desktop\\Generative Harness.lnk"
+        },
+        {
+          "present": false,
+          "path": "C:\\Users\\Public\\Desktop\\Gen V1.lnk"
+        },
+        {
+          "present": false,
+          "path": "C:\\Users\\Public\\Desktop\\Generative Harness.lnk"
+        },
+        {
+          "present": false,
+          "path": "C:\\Users\\Administrator\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Gen V1.lnk"
+        },
+        {
+          "present": false,
+          "path": "C:\\Users\\Administrator\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Generative Harness.lnk"
+        },
+        {
+          "present": false,
+          "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Gen V1.lnk"
+        },
+        {
+          "present": false,
+          "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Generative Harness.lnk"
+        }
+      ],
+      "updaterCache": {
+        "present": false,
+        "path": "C:\\Users\\Administrator\\AppData\\Local\\generative-harness-desktop-updater"
+      },
+      "runningAppPids": []
+    },
+    "expectedPayload": {
+      "files": 95301,
+      "bytes": 2612113572,
+      "sha256": "c729507e9900c82b3418e4fa41c003186ec95a27ce5366504af4a58033f01611",
+      "maxInstalledPathLength": 213
+    },
+    "scenarioPreparation": {
+      "kind": "m10-installed-human-seed",
+      "profilePath": "C:\\g41\\.harness-e-562b08f43c1e\\host",
+      "threadId": "installed-m10-human-owner",
+      "answerWorkId": "installed-m10-human-answer-work",
+      "declineWorkId": "installed-m10-human-decline-work",
+      "answerRequestId": "installed-m10-human-answer-request",
+      "declineRequestId": "installed-m10-human-decline-request"
+    },
+    "installerProgressSetup": "ready",
+    "installerObservation": {
+      "phase": "installer",
+      "startedAt": "2026-12-03T09:01:25.377Z",
+      "timeoutMs": 1200000,
+      "elapsedMs": 423978,
+      "status": "completed",
+      "pid": 6524,
+      "spawnElapsedMs": 4,
+      "exit": {
+        "elapsedMs": 423978,
+        "code": 0,
+        "signal": null
+      },
+      "close": {
+        "elapsedMs": 423978,
+        "code": 0,
+        "signal": null
+      },
+      "stdoutBytes": 0,
+      "stderrBytes": 0,
+      "failure": null,
+      "terminationRequested": false,
+      "pathProgress": [
+        {
+          "elapsedMs": 30018,
+          "durationMs": 10,
+          "status": "completed",
+          "root": "ordinary",
+          "sampledFiles": 16,
+          "absent": 16,
+          "sizeMatched": 0,
+          "sizeMismatched": 0,
+          "refused": 0,
+          "uninstaller": "absent"
+        },
+        {
+          "elapsedMs": 120026,
+          "durationMs": 10,
+          "status": "completed",
+          "root": "ordinary",
+          "sampledFiles": 16,
+          "absent": 16,
+          "sizeMatched": 0,
+          "sizeMismatched": 0,
+          "refused": 0,
+          "uninstaller": "absent"
+        },
+        {
+          "elapsedMs": 300012,
+          "durationMs": 21,
+          "status": "completed",
+          "root": "ordinary",
+          "sampledFiles": 16,
+          "absent": 5,
+          "sizeMatched": 11,
+          "sizeMismatched": 0,
+          "refused": 0,
+          "uninstaller": "absent"
+        }
+      ]
+    },
+    "installCommand": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "",
+      "elapsedMs": 423978
+    },
+    "installedRegistry": [
+      {
+        "hive": "HKCU",
+        "view": 64,
+        "values": {
+          "InstallLocation": "C:\\g41\\.harness-app-3f7ed0cae6a6"
+        },
+        "kind": "install"
+      },
+      {
+        "hive": "HKCU",
+        "view": 64,
+        "values": {
+          "DisplayVersion": "0.6.5",
+          "UninstallString": "\"C:\\g41\\.harness-app-3f7ed0cae6a6\\Uninstall Gen V1.exe\" /currentuser"
+        },
+        "kind": "uninstall"
+      },
+      {
+        "hive": "HKCU",
+        "view": 32,
+        "values": {
+          "InstallLocation": "C:\\g41\\.harness-app-3f7ed0cae6a6"
+        },
+        "kind": "install"
+      },
+      {
+        "hive": "HKCU",
+        "view": 32,
+        "values": {
+          "DisplayVersion": "0.6.5",
+          "UninstallString": "\"C:\\g41\\.harness-app-3f7ed0cae6a6\\Uninstall Gen V1.exe\" /currentuser"
+        },
+        "kind": "uninstall"
+      }
+    ],
+    "payloadCustody": {
+      "matches": true,
+      "files": 95301,
+      "bytes": 2612113572,
+      "sha256": "c729507e9900c82b3418e4fa41c003186ec95a27ce5366504af4a58033f01611"
+    },
+    "providerVerification": {
+      "passed": true,
+      "receipt": "C:\\g41\\.harness-packaged-providers\\run-1796288973686-f455dc4d-354f-4d3d-9f26-8d69fc481724\\verification.json"
+    },
+    "installedIntegration": {
+      "status": "bound",
+      "buildReference": "urn:sha256:64b0815b4b8849f9b80dd26aebf8742d4467be01872abf79fbf228f894834b1a",
+      "controlAddon": {
+        "packageRelativePath": "resources/host/packages/core/windows-control-bridge.node",
+        "sha256": "96c4aa945c7631e6b808dfa851fc6f609722ea75acf5a67c853a392049c51176"
+      }
+    },
+    "launchDiagnostics": [
+      {
+        "iteration": 1,
+        "pid": 8356,
+        "available": true,
+        "clock": "since-launch-observer-attached",
+        "hashScope": "prefix",
+        "hashLimitBytes": 262144,
+        "lineLimitBytes": 2048,
+        "eventLimit": 32,
+        "streams": {
+          "stdout": {
+            "bytes": 2,
+            "hashedBytes": 2,
+            "sha256": "7eb70257593da06f682a3ddda54a9d260d4fc514f645237f5ca74b08f8da61a6",
+            "truncated": false
+          },
+          "stderr": {
+            "bytes": 1528,
+            "hashedBytes": 1528,
+            "sha256": "54d8e0940d7565ab2a0e5771ae576cbee6a78818d96d56662a42bf5a6f118188",
+            "truncated": false
+          }
+        },
+        "events": [
+          {
+            "stage": "app-ready",
+            "elapsedMs": 25,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 231
+          },
+          {
+            "stage": "layout-ready",
+            "elapsedMs": 30,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 235
+          },
+          {
+            "stage": "shell-ready",
+            "elapsedMs": 50,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 255
+          },
+          {
+            "stage": "backend-starting",
+            "elapsedMs": 51,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 256
+          },
+          {
+            "stage": "backend-ready",
+            "elapsedMs": 9800,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 10005
+          },
+          {
+            "stage": "backend-active",
+            "elapsedMs": 9806,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 10011
+          },
+          {
+            "stage": "backend-output",
+            "elapsedMs": 9806,
+            "error": null,
+            "output": {
+              "stdout": {
+                "bytes": 37,
+                "hashedBytes": 37,
+                "sha256": "1441fe3287e6f793afd6985855e66e444f3c650777b97e47cc9a03e1740d9f7e",
+                "truncated": false
+              },
+              "stderr": {
+                "bytes": 0,
+                "hashedBytes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "truncated": false
+              }
+            },
+            "stream": "stderr",
+            "observedElapsedMs": 10011
+          },
+          {
+            "stage": "main-opening",
+            "elapsedMs": 9806,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 10011
+          },
+          {
+            "stage": "main-document-loaded",
+            "elapsedMs": 10213,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 10418
+          },
+          {
+            "stage": "main-ready",
+            "elapsedMs": 10458,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 10663
+          }
+        ],
+        "firstFailure": null,
+        "rejectedLines": 0,
+        "overlongLines": 0,
+        "spawnError": null,
+        "exit": {
+          "elapsedMs": 20016,
+          "code": 0,
+          "signal": null
+        },
+        "close": {
+          "elapsedMs": 20016,
+          "code": 0,
+          "signal": null
+        },
+        "memoryMode": null
+      },
+      {
+        "iteration": 2,
+        "pid": 4800,
+        "available": true,
+        "clock": "since-launch-observer-attached",
+        "hashScope": "prefix",
+        "hashLimitBytes": 262144,
+        "lineLimitBytes": 2048,
+        "eventLimit": 32,
+        "streams": {
+          "stdout": {
+            "bytes": 2,
+            "hashedBytes": 2,
+            "sha256": "7eb70257593da06f682a3ddda54a9d260d4fc514f645237f5ca74b08f8da61a6",
+            "truncated": false
+          },
+          "stderr": {
+            "bytes": 1526,
+            "hashedBytes": 1526,
+            "sha256": "0c2cf54717626eeaac15c63d60efa5944dbb4c1d00de4e2352f62d83c3097e17",
+            "truncated": false
+          }
+        },
+        "events": [
+          {
+            "stage": "app-ready",
+            "elapsedMs": 22,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 219
+          },
+          {
+            "stage": "layout-ready",
+            "elapsedMs": 30,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 226
+          },
+          {
+            "stage": "shell-ready",
+            "elapsedMs": 41,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 237
+          },
+          {
+            "stage": "backend-starting",
+            "elapsedMs": 41,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 237
+          },
+          {
+            "stage": "backend-ready",
+            "elapsedMs": 8028,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 8225
+          },
+          {
+            "stage": "backend-active",
+            "elapsedMs": 8034,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 8231
+          },
+          {
+            "stage": "backend-output",
+            "elapsedMs": 8035,
+            "error": null,
+            "output": {
+              "stdout": {
+                "bytes": 37,
+                "hashedBytes": 37,
+                "sha256": "1441fe3287e6f793afd6985855e66e444f3c650777b97e47cc9a03e1740d9f7e",
+                "truncated": false
+              },
+              "stderr": {
+                "bytes": 0,
+                "hashedBytes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "truncated": false
+              }
+            },
+            "stream": "stderr",
+            "observedElapsedMs": 8231
+          },
+          {
+            "stage": "main-opening",
+            "elapsedMs": 8035,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 8231
+          },
+          {
+            "stage": "main-document-loaded",
+            "elapsedMs": 8170,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 8367
+          },
+          {
+            "stage": "main-ready",
+            "elapsedMs": 8399,
+            "error": null,
+            "stream": "stderr",
+            "observedElapsedMs": 8596
+          }
+        ],
+        "firstFailure": null,
+        "rejectedLines": 0,
+        "overlongLines": 0,
+        "spawnError": null,
+        "exit": {
+          "elapsedMs": 11092,
+          "code": 0,
+          "signal": null
+        },
+        "close": {
+          "elapsedMs": 11092,
+          "code": 0,
+          "signal": null
+        },
+        "memoryMode": null
+      }
+    ],
+    "launchReadiness": [
+      {
+        "iteration": 1,
+        "memoryMode": null,
+        "pid": 8356,
+        "timeoutMs": 80000,
+        "status": "ready",
+        "observations": [
+          {
+            "phase": "waiting",
+            "elapsedMs": 0,
+            "process": {
+              "alive": true,
+              "exitCode": null,
+              "signalCode": null
+            },
+            "pages": {
+              "total": 0,
+              "ownedOrigin": 0,
+              "file": 0,
+              "blank": 0,
+              "other": 0,
+              "closed": 0
+            }
+          },
+          {
+            "phase": "candidate",
+            "elapsedMs": 10174,
+            "process": {
+              "alive": true,
+              "exitCode": null,
+              "signalCode": null
+            },
+            "pages": {
+              "total": 2,
+              "ownedOrigin": 1,
+              "file": 1,
+              "blank": 0,
+              "other": 0,
+              "closed": 0
+            }
+          },
+          {
+            "phase": "ready",
+            "elapsedMs": 10179,
+            "process": {
+              "alive": true,
+              "exitCode": null,
+              "signalCode": null
+            },
+            "pages": {
+              "total": 2,
+              "ownedOrigin": 1,
+              "file": 1,
+              "blank": 0,
+              "other": 0,
+              "closed": 0
+            }
+          }
+        ]
+      },
+      {
+        "iteration": 2,
+        "memoryMode": null,
+        "pid": 4800,
+        "timeoutMs": 80000,
+        "status": "ready",
+        "observations": [
+          {
+            "phase": "waiting",
+            "elapsedMs": 0,
+            "process": {
+              "alive": true,
+              "exitCode": null,
+              "signalCode": null
+            },
+            "pages": {
+              "total": 0,
+              "ownedOrigin": 0,
+              "file": 0,
+              "blank": 0,
+              "other": 0,
+              "closed": 0
+            }
+          },
+          {
+            "phase": "candidate",
+            "elapsedMs": 8145,
+            "process": {
+              "alive": true,
+              "exitCode": null,
+              "signalCode": null
+            },
+            "pages": {
+              "total": 2,
+              "ownedOrigin": 1,
+              "file": 1,
+              "blank": 0,
+              "other": 0,
+              "closed": 0
+            }
+          },
+          {
+            "phase": "ready",
+            "elapsedMs": 8153,
+            "process": {
+              "alive": true,
+              "exitCode": null,
+              "signalCode": null
+            },
+            "pages": {
+              "total": 2,
+              "ownedOrigin": 1,
+              "file": 1,
+              "blank": 0,
+              "other": 0,
+              "closed": 0
+            }
+          }
+        ]
+      }
+    ],
+    "integrations": [
+      {
+        "iteration": 1,
+        "kind": "installed-verifier-integration",
+        "receipt": {
+          "kind": "m10-installed-human-handoff",
+          "status": "PASS",
+          "iteration": 1,
+          "compositionGuard": "PASS",
+          "answerAccepted": "PASS",
+          "declineCancelled": "PASS",
+          "threadEditorRestored": "PASS",
+          "commands": [
+            "background.human.respond",
+            "background.human.decline"
+          ],
+          "screenshot": {
+            "file": "m10-human-iteration1.png",
+            "bytes": 80212,
+            "sha256": "3d428bab9a2f75f729ec3e8f613f380213300f9eaf1970dd457cf88e062d66d8"
+          },
+          "limitation": "Renderer CompositionEvent contract only; no operating-system IME product automation is claimed."
+        }
+      },
+      {
+        "iteration": 2,
+        "kind": "installed-verifier-integration",
+        "receipt": {
+          "kind": "m10-installed-human-handoff",
+          "status": "PASS",
+          "iteration": 2,
+          "restartPersistence": "PASS",
+          "answerState": "ANSWERED",
+          "declineState": "DECLINED",
+          "screenshot": {
+            "file": "m10-human-iteration2.png",
+            "bytes": 80518,
+            "sha256": "a9c36278ac294d2fdc29f9bbabf32948f521ba805f888099d2d90cee1b6dbe9d"
+          }
+        }
+      }
+    ],
+    "cleanup": {
+      "status": "uninstalled-owned-installation",
+      "command": {
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": "",
+        "elapsedMs": 17947
+      },
+      "cache": {
+        "status": "removed-owned-exact-file",
+        "sha256": "f8cd2f44ddada45764c15e2296ce4db226514b769ce49f2cf9dd28f231e73013"
+      },
+      "shortcuts": "absent",
+      "installationKeys": "absent",
+      "nativeProcesses": "absent"
+    }
+  }
+}

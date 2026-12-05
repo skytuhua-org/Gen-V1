@@ -1,9 +1,10 @@
-import {mkdir,readFile,rename,writeFile,lstat,realpath,unlink} from 'node:fs/promises';
+import {mkdir,rename,writeFile,lstat,realpath,unlink} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
 import {hookSchema,hooksDocumentSchema,type Hook,type HooksDocument} from '../contracts/hooks.ts';
+import {readBoundFile} from './file-access.ts';
 
 // Hooks are global (device-level): a single file-backed document under
 // <dataDir>/hooks/, which security.ts lists as PROTECTED_STORAGE so agent file
@@ -25,7 +26,7 @@ export class HookSettings {
  private readonly file:string;
  private cached:HooksDocument|undefined;
  constructor(dataDir:string){this.directory=resolve(dataDir,'hooks');this.file=join(this.directory,'hooks.json');void this.load().catch(()=>{});}
- private async load():Promise<HooksDocument>{try{const info=await lstat(this.file);if(!info.isFile()||info.isSymbolicLink()||info.size>2*1024*1024)throw Error('Invalid hooks storage');this.cached=hooksDocumentSchema.parse(JSON.parse(await readFile(this.file,'utf8')));return this.cached;}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return empty();throw new HarnessError('HOOKS_UNAVAILABLE','Hooks could not be read. Existing hooks are kept on disk.');}}
+ private async load():Promise<HooksDocument>{try{const info=await lstat(this.file);if(!info.isFile()||info.isSymbolicLink()||info.size>2*1024*1024)throw Error('Invalid hooks storage');this.cached=hooksDocumentSchema.parse(JSON.parse((await readBoundFile(this.file,2*1024*1024)).toString('utf8')));return this.cached;}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT'){this.cached=empty();return this.cached;}throw new HarnessError('HOOKS_UNAVAILABLE','Hooks could not be read. Existing hooks are kept on disk.');}}
  async read():Promise<HooksDocument>{await this.queue.catch(()=>{});return this.load();}
  /** Cached parsed document for the runner: one in-memory lookup per tool call, no file read. */
  snapshot():HooksDocument{return this.cached??empty();}
