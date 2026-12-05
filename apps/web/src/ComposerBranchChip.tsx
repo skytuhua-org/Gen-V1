@@ -54,9 +54,9 @@ export function ComposerBranchChip({projectId,threadId,context,working=false,dis
  useEffect(()=>{if(open||!present)return;const timeout=window.setTimeout(()=>setPresent(false),140);return()=>window.clearTimeout(timeout);},[open,present]);
  useEffect(()=>{if(working&&!wasWorking.current)close(false);if(wasWorking.current&&!working&&threadId)void reload();wasWorking.current=working;},[working,threadId,reload]);
  useEffect(()=>{if(!git)setOpen(false);},[git]);
- function close(restoreFocus=false){setOpen(false);setConfirming(null);setCreating(false);setFailure(null);if(restoreFocus)trigger.current?.focus();}
- function show(){if(locked)return;setQuery('');setActive('');setConfirming(null);setCreating(false);setFailure(null);void reload();setPresent(true);setOpen(true);}
- async function finish(result:BranchActionResult,label:string){
+ const close=(restoreFocus=false)=>{setOpen(false);setConfirming(null);setCreating(false);setFailure(null);if(restoreFocus)trigger.current?.focus();}
+ const show=()=>{if(locked)return;setQuery('');setActive('');setConfirming(null);setCreating(false);setFailure(null);void reload();setPresent(true);setOpen(true);}
+ const finish=async(result:BranchActionResult,label:string)=>{
   setPending(null);
   if(result.state==='confirmed'){setSwitched(label);setNotice('Switched to '+label);close(false);return;}
   if(result.state==='uncertain'){setFailure({code:result.code??'ACTION_UNCERTAIN',message:'Gen could not confirm the branch change. Check the branch before retrying.'});return;}
@@ -82,7 +82,7 @@ export function ComposerBranchChip({projectId,threadId,context,working=false,dis
   if(event.altKey||event.ctrlKey||event.metaKey)return;
   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(confirming||creating){setConfirming(null);setCreating(false);return;}close(true);return;}
   if(event.key==='ArrowDown'||event.key==='ArrowUp'){
-   event.preventDefault();const index=visible.findIndex(item=>item===activeItem),count=visible.length;if(!count)return;
+   event.preventDefault();const index=visible.indexOf(activeItem),count=visible.length;if(!count)return;
    const next=(index+(event.key==='ArrowDown'?1:-1)+count)%count;setActive(visible[next].entry.name);return;
   }
   if(event.key==='Enter'){event.preventDefault();if(activeItem)void pick(activeItem.entry,activeItem.source);}
@@ -126,7 +126,7 @@ export function ComposerBranchChip({projectId,threadId,context,working=false,dis
        <button type="button" className="composer-branch-primary" disabled={Boolean(nameProblem)||pending!==null} onClick={()=>void create()}>Create</button>
        <button type="button" onClick={()=>setCreating(false)}>Cancel</button>
       </div>:
-      <button type="button" className="composer-branch-create-row" onClick={()=>{setCreating(true);setName(!visible.length?query:'');window.setTimeout(()=>createInput.current?.focus());}}>Create branch from here</button>}
+      <button type="button" className="composer-branch-create-row" onClick={()=>{setCreating(true);setName(!visible.length?query:'');window.setTimeout(()=>createInput.current?.focus(),0);}}>Create branch from here</button>}
      {creating&&name&&nameProblem&&<p className="composer-branch-note" role="status">{nameProblem}</p>}
     </div>
     {!list?.canSwitch&&list?.reason&&<p className="composer-branch-note" role="note">{list.reason==='run-active'?'A run is active. Branch switching is disabled until it finishes.':list.reason==='read-only'?'This working copy is read-only.':'Git is not available in this project.'}</p>}

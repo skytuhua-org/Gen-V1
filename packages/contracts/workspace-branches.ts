@@ -1,11 +1,12 @@
 import { z } from 'zod';
+import { Sha256Hex } from './hashing.ts';
 
 // `GET /api/projects/:projectId/branches` response for the composer branch
 // picker (plan docs/agent-plans/composer-branch-chip.md r1). Read-only: it
 // never writes to the working copy and carries no write authority beyond the
 // existing context read.
 const oid = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
-const revision = z.string().regex(/^[a-f0-9]{64}$/);
+const revision = Sha256Hex;
 export const branchEntrySchema = z.strictObject({
   /** 'feature/x' or 'origin/feature/x'. */
   name: z.string().min(1).max(250),
