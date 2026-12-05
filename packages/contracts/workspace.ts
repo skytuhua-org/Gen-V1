@@ -58,6 +58,7 @@ export const workspaceCommandResultSchema=workspaceEnvelopeSchema.extend({connec
 export type WorkspaceCommandResult=WorkspaceEnvelope & {connectedProjectId?:string};
 const boundedText=(maximum:number)=>z.string().min(1).max(maximum).refine(value=>!/[\u0000-\u001f\u007f]/.test(value));
 const nullableCount=z.number().int().nonnegative().max(1_000_000_000).nullable();
+const projectScriptCommand=z.string().min(1).max(8000).refine(value=>value.trim()===value);
 const commitHash=z.string().regex(/^[0-9a-f]{40}$/i);
 export const projectContextSchema=z.strictObject({
  project:projectSummarySchema,
@@ -71,7 +72,9 @@ export const projectContextSchema=z.strictObject({
  revision:boundedText(500).optional(),
  changes:z.strictObject({added:nullableCount,removed:nullableCount,files:nullableCount}),
  lineage:z.array(z.strictObject({id:workspaceIdSchema,title:z.string().max(500),status:boundedText(100),parentThreadId:workspaceIdSchema.optional(),kind:boundedText(100).optional()})).max(1000),
- scripts:z.array(z.strictObject({id:workspaceIdSchema,name:boundedText(200),command:boundedText(2000)})).max(500),
+ scripts:z.array(z.strictObject({id:workspaceIdSchema,name:boundedText(200),command:projectScriptCommand})).max(500),
+ lineageTruncated:z.number().int().nonnegative().optional(),
+ scriptsTruncated:z.number().int().nonnegative().optional(),
  capabilities:z.strictObject({git:z.boolean(),gitWrite:z.boolean().optional(),untrackedIncluded:z.boolean().optional(),terminal:z.boolean(),pullRequests:z.boolean()}),
  undo:z.strictObject({eligible:z.boolean(),reason:z.string().max(1000).optional(),head:commitHash.optional(),branch:z.string().max(500).optional(),subject:z.string().max(1000).optional()}).optional(),
  error:boundedText(2000).optional(),
