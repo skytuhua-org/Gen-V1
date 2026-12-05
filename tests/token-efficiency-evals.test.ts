@@ -73,6 +73,8 @@ it('admits long-running Pi control rows with deterministic owner and transition 
   expect(capture('ownerAndApprovalPreserved')).toBe(true);
   expect((await evidenceFor(task!, workspace, '', task!.turns.length, 1, []))?.captures.find(row => row.key === 'ownerAndApprovalPreserved')?.value).toBe(false);
   expect((await evidenceFor(task!, workspace, '', 0, 0, []))?.captures.find(row => row.key === 'operatorTransitionObserved')?.value).toBeNull();
+});
+
 it('grounds the memory-conflict exact status in scenario evidence', () => {
   const task = cases.find(row => row.id === 'long-memory-conflict')!;
   const scenario = JSON.parse(task.fixtures['scenario.json']) as { events: Record<string, unknown>[] };
