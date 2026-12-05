@@ -346,3 +346,42 @@ it('highlights folded multi-token title matches and clears them with the query',
   await expect.poll(()=>marks.count()).toBe(0);
  }finally{await page.close();}
 },60000);
+
+it('completes the roving thread-list keyboard contract on the selected row',async()=>{
+ const page=await browser.newPage();try{
+  await page.goto(`${origin}/`);
+  const nav=page.locator('nav#threads-nav');
+  const pinnedRow=page.locator('[data-thread-id="t2"] .thread-item');
+  const workingRow=page.locator('[data-thread-id="t1"] .thread-item');
+  const pinnedArchive=page.locator('[data-thread-id="t2"] button[aria-label="Archive Ready item"]');
+  const pinnedOptions=page.locator('[data-thread-id="t2"] button[aria-label="Options for Ready item"]');
+  const focusedRow=()=>page.evaluate(()=>document.activeElement?.closest('[data-thread-id]')?.getAttribute('data-thread-id')??null);
+  const focusedLabel=()=>page.evaluate(()=>document.activeElement?.getAttribute('aria-label')??null);
+  await expect.poll(()=>workingRow.getAttribute('tabindex')).toBe('0');
+  expect(await pinnedRow.getAttribute('tabindex')).toBe('-1');
+  expect(await nav.getAttribute('tabindex')).toBeNull();
+  expect(await pinnedArchive.getAttribute('tabindex')).toBe('-1');
+  expect(await pinnedOptions.getAttribute('tabindex')).toBe('-1');
+  await pinnedRow.focus();
+  await expect.poll(()=>pinnedArchive.getAttribute('tabindex')).toBe('0');
+  expect(await pinnedOptions.getAttribute('tabindex')).toBe('0');
+  await page.keyboard.press('End');
+  await expect.poll(focusedRow).toBe('t1');
+  await page.keyboard.press('End');
+  await expect.poll(focusedRow).toBe('t1');
+  await page.keyboard.press('Home');
+  await expect.poll(focusedRow).toBe('t2');
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(focusedRow).toBe('t1');
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(focusedRow).toBe('t2');
+  await page.keyboard.press('Tab');
+  await expect.poll(focusedLabel).toBe('Archive Ready item');
+  await page.keyboard.press('Tab');
+  await expect.poll(focusedLabel).toBe('Options for Ready item');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Filter threads',exact:true}).click();
+  await page.getByRole('menuitemradio',{name:'Waiting for input',exact:true}).click();
+  await expect.poll(()=>nav.getAttribute('tabindex')).toBe('0');
+ }finally{await page.close();}
+});
