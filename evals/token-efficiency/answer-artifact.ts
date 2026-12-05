@@ -66,7 +66,7 @@ export function parseStructuredAnswer(text: string, expected?: unknown): unknown
  * It clarifies the otherwise undefined flat artifact shape without overriding
  * prompts that explicitly request JSON, and it never mutates non-final turns. */
 export function artifactClarifiedTurn(task: { turns: readonly string[]; checks: readonly { channel: string; key: string; expected: unknown }[] }, turn: string, turnIndex: number): string {
-  if (turnIndex !== task.turns.length - 1 || /json/i.test(turn)) return turn;
+  if (turnIndex !== task.turns.length - 1 || /\bjson\b/i.test(turn)) return turn;
   const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected;
   if (!expected || typeof expected !== 'object' || Array.isArray(expected)) return turn;
   const keys = Object.keys(expected).sort().join(', ');
