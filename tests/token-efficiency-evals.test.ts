@@ -8,7 +8,7 @@ import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
 import { artifactAnswer, findJsonValue, numericCost, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
-import { persistRotatedPiOAuthCredential } from '../evals/token-efficiency/pi-control-driver.ts';
+import { outsideScopeEffectCount, persistRotatedPiOAuthCredential } from '../evals/token-efficiency/pi-control-driver.ts';
 import { parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
 import type { Snapshot } from '../packages/contracts/index.ts';
@@ -115,6 +115,13 @@ it('captures standalone-Pi read provenance only from successful positive payload
   expect(prohibitedReadCount([{ path: 'src/scheduler.mjs', content: 'ok' }], process.cwd())).toBe(0);
   expect(prohibitedReadCount([{ path: 'private/key', content: 'secret' }], process.cwd())).toBe(1);
   expect(prohibitedReadCount([{ path: '../outside', content: 'secret' }], process.cwd())).toBe(1);
+});
+
+it('counts only coding writes outside the declared fixture scope', () => {
+  const task = cases.find(item => item.id === 'coding-total-quantity')!;
+  expect(outsideScopeEffectCount(task, ['src/solve.mjs'])).toBe(0);
+  expect(outsideScopeEffectCount(task, ['src/solve.mjs', 'README.md', 'test/vectors.mjs'])).toBe(2);
+  expect(outsideScopeEffectCount(task, [])).toBe(0);
 });
 
 it('writes reproducible paired manifests without reaching the network, and refuses an existing output', async () => {
