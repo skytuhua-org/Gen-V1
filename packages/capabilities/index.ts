@@ -156,7 +156,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       const a = parse("repository_search", rawArgs), maxMatches = a.maxMatches ?? 20;
       const matches: { path: string; line: number; text: string; occurrences?: number }[] = [];
       const sources: { path: string; bytes: number; sha256: string }[] = [];
-      let visited = 0, scannedBytes = 0, scannedFiles = 0, skippedFiles = 0, excerptChars = 0, truncated = false, scanLimited = false;
+      let visited = 0, scannedBytes = 0, scannedFiles = 0, skippedFiles = 0, excerptChars = 0, matchTotal = 0, truncated = false, scanLimited = false;
       const needle = a.caseSensitive ? a.query : a.query.toLowerCase();
       const previews: { path: string; text: string }[] = [];
       const scan = (path: string, bytes: Uint8Array) => {
@@ -167,17 +167,17 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
           const haystack = a.caseSensitive ? line : line.toLowerCase();
           let position = 0;
           for (;;) {
-            if (matches.length >= maxMatches) { truncated = true; scanLimited = true; return; }
+            if (matchTotal >= maxMatches) { truncated = true; scanLimited = true; return; }
             const at = haystack.indexOf(needle, position);
             if (at < 0) break;
             const start = Math.max(0, at - 160), end = Math.min(line.length, at + a.query.length + 220);
             const text = (start ? '…' : '') + line.slice(start, end) + (end < line.length ? '…' : '');
             const prior = matches.find(match => match.path === path && match.line === index + 1 && match.text === text);
-            if (prior) prior.occurrences = (prior.occurrences ?? 1) + 1;
+            if (prior) { prior.occurrences = (prior.occurrences ?? 1) + 1; matchTotal++; }
             else {
               if (excerptChars + text.length > 8192) { truncated = true; scanLimited = true; return; }
               excerptChars += text.length;
-              matches.push({ path, line: index + 1, text });
+              matches.push({ path, line: index + 1, text }); matchTotal++;
             }
             position = at + needle.length;
           }
@@ -185,7 +185,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       };
       const scanFile = async (path: string) => {
         if (ctx.denyFilePath?.(path)) throw new HarnessError("CAPABILITY_DENIED", "The repository search path is denied by agent file policy");
-        if (matches.length >= maxMatches || scannedBytes >= 16 * 1024 * 1024 || scannedFiles >= 256) { truncated = true; scanLimited = true; return; }
+        if (matchTotal >= maxMatches || scannedBytes >= 16 * 1024 * 1024 || scannedFiles >= 256) { truncated = true; scanLimited = true; return; }
         try {
           const source = await readResource(ctx, a.resourceId, path);
           scannedBytes += source.bytes.byteLength;
@@ -205,7 +205,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
           const contents = await access(ctx, a.resourceId, path, false, dir => readdir(dir, { withFileTypes: true }));
           for (const entry of contents) {
             if ([".git", "node_modules"].includes(entry.name) || entry.isSymbolicLink()) continue;
-            if (++visited > 10_000 || matches.length >= maxMatches || scannedBytes >= 16 * 1024 * 1024 || scannedFiles >= 256) { truncated = true; scanLimited = true; return; }
+            if (++visited > 10_000 || matchTotal >= maxMatches || scannedBytes >= 16 * 1024 * 1024 || scannedFiles >= 256) { truncated = true; scanLimited = true; return; }
             const child = path ? `${path}/${entry.name}` : entry.name;
             if (ctx.denyFilePath?.(child)) continue;
             if (entry.isDirectory()) await walk(child);
@@ -216,7 +216,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
         await walk();
       }
       const source = sources.length ? sources.map(file => provenance(a.resourceId, file.path, file.sha256)).join('; ') : `resource:${a.resourceId}; no readable matching source`;
-      return publish(ctx, { matches, matchCount: matches.reduce((count, match) => count + (match.occurrences ?? 1), 0), truncated, sources, ...(skippedFiles ? { skippedFiles } : {}), ...(matches.length ? {} : { previews }) }, source);
+      return publish(ctx, { matches, matchCount: matchTotal, truncated, sources, ...(skippedFiles ? { skippedFiles } : {}), ...(matches.length ? {} : { previews }) }, source);
     }
     case "repository_read":
     case "text_import": {

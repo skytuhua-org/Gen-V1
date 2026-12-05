@@ -57,7 +57,7 @@ const EVIDENCE_SYNTHESIS_ACTION = /\b(?:summarize|find|identify|locate|report|se
 const EVIDENCE_SYNTHESIS_TARGET = /\b(?:evidence|source|sources|log|catalog|decision|revision|receipt|record|result|failure|route|key|version|count)\b/i;
 const EVIDENCE_GROUNDING = /\b(?:evidence|source|sources)\b/i;
 const EVIDENCE_MUTATION_OR_EXECUTION = /\b(?:edit|write|modify|change|fix|implement|delete|remove|cancel|apply|merge|run|execute|install|deploy|create)\b/i;
-const EVIDENCE_PRESENTATION = /\b(?:interactive|table|chart|widget|present|visual|ui)\b/i;
+const EVIDENCE_PRESENTATION = /\b(?:interactive|table|chart|widget|grid|present|visual|ui)\b/i;
 
 function sha256(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');

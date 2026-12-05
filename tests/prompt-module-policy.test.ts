@@ -289,6 +289,9 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   const presentation = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + 'Find the source evidence and present an interactive table of the result grounded in the evidence.' }, optedIn);
   expect(presentation.plainAnswerLane).toBeUndefined();
   expect(presentation.hostTools?.length).toBeGreaterThan(3);
+  const grid = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + 'Find the source evidence and present a selectable evidence grid grounded in the evidence.' }, optedIn);
+  expect(grid.plainAnswerLane).toBeUndefined();
+  expect(grid.hostTools?.length).toBeGreaterThan(3);
 });
 it('keeps untrusted notes before the validated native project instruction block', async () => {
   const { store, grant } = host();
