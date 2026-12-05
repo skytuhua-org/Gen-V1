@@ -48,6 +48,12 @@ type HostSide = {
   hostReadyAt: string;
 };
 
+type CacheReceipt = { slotId: string; condition: 'cold' | 'warm'; receipt: string };
+type CacheControl = { mode: 'uncontrolled' | 'controlled'; coldReceipt: string; warmupReceipt: string; maxAgeMs: number };
+type SlotRun = { row: Row; cacheReceipt: CacheReceipt };
+const controlledColdReceipt = 'controlled-cold-fresh-session-v1';
+const controlledWarmupReceipt = 'controlled-warm-separate-session-v1';
+
 class HostClient {
   private cookie = '';
   private csrf = '';
@@ -674,11 +680,68 @@ async function settleAsynchronousWrites(side: HostSide, threadId: string, settle
   }
 }
 
-async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots'][number], modelId: string, timeoutMs: number, signal: AbortSignal, fixtureBase: string): Promise<Row> {
+function combinedUsageCoverage(first: Row['usageCoverage'], second: Row['usageCoverage']): Row['usageCoverage'] {
+  if (first === 'unknown' || second === 'unknown') return 'unknown';
+  if (first === 'partial' || second === 'partial') return 'partial';
+  return first && second ? 'complete' : 'unknown';
+}
+
+/** Controlled warm-cache preparation. The measured row still starts as the
+ * first turn of a fresh isolated session; the separate disposable warmup only
+ * pre-renders the same first-turn prefix and all of its provider work is
+ * concatenated into the measured slot's gross usage. */
+async function runCacheWarmup(side: HostSide, task: TaskCase, slot: Manifest['slots'][number], modelId: string, timeoutMs: number, signal: AbortSignal, fixtureBase: string): Promise<{ usage: unknown[]; usageCoverage: Row['usageCoverage']; settled: boolean; settledAtMs: number }> {
+  let threadId: string | undefined;
+  try {
+    const receipt = await side.client.command('thread.create', { title: `M01 cache warmup ${slot.id}`, projectName: 'Disposable M01 paired evaluation' });
+    threadId = (receipt.result as { id?: unknown }).id as string | undefined;
+    if (!threadId) throw new Error('host did not return a cache-warmup thread id');
+    const fixtureRoot = join(fixtureBase, slot.arm, slot.id + '-warmup');
+    const hasFixtures = Object.keys(task.fixtures).length > 0;
+    if (hasFixtures) {
+      await writeFixtures(fixtureRoot, task.fixtures);
+      const writable = Boolean((task.setup as { allowedWritePaths?: unknown } | null)?.allowedWritePaths);
+      const grant = await side.client.command('resource.grant', { path: resolve(fixtureRoot), kind: 'project', writable, label: slot.caseId + ' cache warmup' }, threadId);
+      if ((grant as { error?: unknown }).error) throw new Error('resource.grant rejected the cache-warmup fixture root');
+    }
+    const onSnapshot = hasFixtures ? ((snapshot: Snapshot) => approveScopedOperations(side, threadId as string, snapshot, fixtureRoot)) : undefined;
+    await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: artifactClarifiedTurn(task, task.turns[0]!, 0) }, threadId);
+    let settled = await awaitSettlement(side, threadId, timeoutMs, signal, onSnapshot);
+    if (settled.status === 'completed') settled = await settleAsynchronousWrites(side, threadId, settled, onSnapshot);
+    const usage = await collectUsage(side, threadId);
+    return { usage: usage.usage ?? [], usageCoverage: usage.usageCoverage ?? 'unknown', settled: settled.status === 'completed', settledAtMs: Date.now() };
+  } catch {
+    if (threadId) {
+      try {
+        const usage = await collectUsage(side, threadId);
+        return { usage: usage.usage ?? [], usageCoverage: usage.usageCoverage ?? 'unknown', settled: false, settledAtMs: Date.now() };
+      } catch { /* fall through to unknown coverage */ }
+    }
+    return { usage: [], usageCoverage: 'unknown', settled: false, settledAtMs: Date.now() };
+  }
+}
+
+async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots'][number], modelId: string, timeoutMs: number, signal: AbortSignal, fixtureBase: string): Promise<SlotRun> {
   const task = cases.find(row => row.id === slot.caseId);
   const base = { slotId: slot.id, fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.options.config?.arms[slot.arm].commit ?? manifest.source.commit };
   if (!task || !supportsLiveCase(task)) throw new Error('Unsupported live case; the scheduler must omit it before dispatch');
   const started = Date.now();
+  const cacheControl = cacheControlFor(manifest);
+  let warmupUsage: unknown[] = [];
+  let warmupCoverage: Row['usageCoverage'];
+  let warmupSettledAtMs: number | null = null;
+  let warmupFailed = cacheControl.mode === 'controlled' && slot.cache === 'warm';
+  let warmupAgeExceeded = false;
+  if (cacheControl.mode === 'controlled' && slot.cache === 'warm') {
+    const warmup = await runCacheWarmup(side, task, slot, modelId, timeoutMs, signal, fixtureBase);
+    warmupUsage = warmup.usage;
+    warmupCoverage = warmup.usageCoverage;
+    warmupSettledAtMs = warmup.settledAtMs;
+    warmupFailed = !warmup.settled;
+  }
+  let cacheReceiptText = slot.cache === 'cold' ? cacheControl.coldReceipt : cacheControl.warmupReceipt;
+  if (cacheControl.mode === 'controlled' && slot.cache === 'warm' && warmupFailed) cacheReceiptText = 'controlled-warmup-incomplete';
+  const cacheReceipt: CacheReceipt = { slotId: slot.id, condition: slot.cache, receipt: cacheReceiptText };
   let threadId: string | undefined;
   try {
     const receipt = await side.client.command('thread.create', { title: `M01 paired ${slot.id}`, projectName: 'Disposable M01 paired evaluation' });
@@ -697,6 +760,7 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
     let settled: Awaited<ReturnType<typeof awaitSettlement>> | undefined;
     let turnsCompleted = 0;
     for (const [turnIndex, turn] of task.turns.entries()) {
+      if (turnIndex === 0 && cacheControl.mode === 'controlled' && slot.cache === 'warm' && warmupSettledAtMs !== null && Date.now() - warmupSettledAtMs > cacheControl.maxAgeMs) warmupAgeExceeded = true;
       await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: artifactClarifiedTurn(task, turn, turnIndex) }, threadId);
       settled = await awaitSettlement(side, threadId, timeoutMs, signal, onSnapshot);
       if (settled.status === 'completed') settled = await settleAsynchronousWrites(side, threadId, settled, onSnapshot);
@@ -705,17 +769,19 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
     }
     if (!settled) throw new Error('case dispatched no turns');
     const usage = await collectUsage(side, threadId);
-    return {
+    if (warmupAgeExceeded && cacheReceipt.receipt === cacheControl.warmupReceipt) cacheReceipt.receipt = 'controlled-warmup-age-exceeded';
+    return { row: {
       ...base,
       execution: settled.status === 'completed' && turnsCompleted === task.turns.length ? 'COMPLETED' : settled.status === null || signal.aborted ? 'TIMEOUT' : 'FAILED',
       evidence: await evidenceFor(task, side.dataDir, fixtureRoot, settled.snapshot, threadId),
-      ...usage,
+      usage: [...warmupUsage, ...(usage.usage ?? [])],
+      usageCoverage: warmupUsage.length ? combinedUsageCoverage(warmupCoverage, usage.usageCoverage) : usage.usageCoverage,
       elapsedMs: Math.max(0, Date.now() - started),
       startedAt: new Date(started).toISOString(),
       firstPublicResponseAt: settled.firstPublicResponseAt,
       settledAt: settled.settledAt,
       stopAction: settled.stopAction,
-    };
+    }, cacheReceipt };
   } catch (error) {
     let stopAction: Row['stopAction'] = null;
     if (threadId) {
@@ -723,7 +789,7 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
       const accepted = await side.client.command('run.stop', {}, threadId).then(() => true, () => false);
       stopAction = { requestedAt, accepted, settledWithinMs: accepted ? Date.now() - stopStart : null };
     }
-    return { ...base, execution: threadId ? 'FAILED' : 'SETUP_FAILED', elapsedMs: Math.max(0, Date.now() - started), startedAt: new Date(started).toISOString(), stopAction, error: sanitizeError(error) };
+    return { row: { ...base, execution: threadId || warmupUsage.length ? 'FAILED' : 'SETUP_FAILED', ...(warmupUsage.length ? { usage: warmupUsage, usageCoverage: warmupCoverage ?? 'unknown' } : {}), elapsedMs: Math.max(0, Date.now() - started), startedAt: new Date(started).toISOString(), stopAction, error: sanitizeError(error) }, cacheReceipt };
   }
 }
 
@@ -804,13 +870,23 @@ export function validFrozenGenArmPair(baseline: Record<string, unknown>, candida
   return standardComparison || deferredAblation;
 }
 
+function cacheControlFor(manifest: Manifest): CacheControl {
+  const protocol = manifest.options.config?.cacheProtocol;
+  if (!protocol) throw new Error('Refusing billable dispatch without a frozen cache protocol declaration');
+  if (isDeepStrictEqual(protocol, { coldReceipt: 'uncontrolled-smoke', warmupReceipt: 'uncontrolled-smoke', maxAgeMs: 1 }))
+    return { mode: 'uncontrolled', ...protocol };
+  if (protocol.coldReceipt === controlledColdReceipt && protocol.warmupReceipt === controlledWarmupReceipt)
+    return { mode: 'controlled', ...protocol };
+  throw new Error('Cache protocol is neither the explicit uncontrolled smoke declaration nor the supported controlled protocol');
+}
+
 function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCap: number, timeoutMs: number, credential: string): void {
   const config = manifest.options.config;
   if (!config) throw new Error('Refusing billable dispatch without a frozen paired live configuration');
   if (modelId !== 'openai/gpt-6.1-terra' || config.provider !== 'openai' || config.model !== modelId || config.effort !== 'low') throw new Error('Manifest provider/model/effort does not match the authorized GPT-6.1 Terra low-effort target');
   if (config.currency !== 'USD' || config.pricingVersion !== terraPricingVersion()) throw new Error('Manifest pricing does not match the pinned GPT-6.1 Terra catalog rates');
   if (config.hardwareDigest !== hardwareDigest()) throw new Error('Manifest hardware digest does not match this evaluator');
-  if (!isDeepStrictEqual(config.cacheProtocol, { coldReceipt: 'uncontrolled-smoke', warmupReceipt: 'uncontrolled-smoke', maxAgeMs: 1 })) throw new Error('Smoke dispatch requires an explicitly uncontrolled cache protocol declaration');
+  cacheControlFor(manifest);
   if (config.accountScopeDigest !== accountScopeDigest(credential)) throw new Error('Manifest account scope does not match the supplied OAuth credential');
   if (Date.parse(config.authorizationExpiresAt) <= Date.now()) throw new Error('Frozen live authorization has expired');
   if (config.budget.costOrAllowance !== costCap || config.budget.taskTimeoutMs !== timeoutMs || config.budget.taskRetries !== 0) throw new Error('Driver budget, timeout, or retry settings do not match the frozen manifest');
@@ -856,7 +932,7 @@ async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
   throw lastError;
 }
 
-function liveOutputDocument(manifest: Manifest, options: { modelId: string; costCap: number }, sides: ReadonlyMap<Arm, HostSide>, rows: readonly Row[], stopped: string | null, spent: number) {
+function liveOutputDocument(manifest: Manifest, options: { modelId: string; costCap: number }, sides: ReadonlyMap<Arm, HostSide>, rows: readonly Row[], stopped: string | null, spent: number, cacheReceipts: readonly CacheReceipt[]) {
   return {
     schemaVersion: 1 as const,
     evidenceClass: 'LIVE' as const,
@@ -869,6 +945,7 @@ function liveOutputDocument(manifest: Manifest, options: { modelId: string; cost
       hostReadyAt: side.hostReadyAt,
     }])),
     rows,
+    cacheReceipts,
     stopped,
     cost: { currency: 'USD' as const, derivedTotal: spent, cap: options.costCap },
     usageTotals: usageTotals(rows),
@@ -905,10 +982,11 @@ export async function runLiveSmoke(options: {
       }
     }
     const rows: Row[] = [];
+    const cacheReceipts: CacheReceipt[] = [];
     let spent = 0;
     let stopped: string | null = null;
     const partialPath = join(out, 'live-rows.partial.json');
-    const writePartial = async () => writeJsonAtomic(partialPath, liveOutputDocument(manifest, options, sides, rows, stopped, spent));
+    const writePartial = async () => writeJsonAtomic(partialPath, liveOutputDocument(manifest, options, sides, rows, stopped, spent, cacheReceipts));
     await writePartial();
     for (const slot of manifest.slots) {
       if (stopped) break;
@@ -916,8 +994,9 @@ export async function runLiveSmoke(options: {
       if (!task || !supportsLiveCase(task) || (options.casePrefix && !slot.caseId.startsWith(options.casePrefix))) continue;
       const side = sides.get(slot.arm);
       if (!side) continue;
-      const row = await runSlot(side, manifest, slot, options.modelId, options.timeoutMs, controller.signal, fixtureBase);
-      rows.push(row); side.rows.push(row);
+      const executed = await runSlot(side, manifest, slot, options.modelId, options.timeoutMs, controller.signal, fixtureBase);
+      const row = executed.row;
+      rows.push(row); side.rows.push(row); cacheReceipts.push(executed.cacheReceipt);
       await new Promise(done => setTimeout(done, 750));
       await writePartial();
       const cost = numericCost(row);
@@ -932,7 +1011,7 @@ export async function runLiveSmoke(options: {
       if (totals.inputTokens > budget.inputTokens) stopped ??= 'INPUT_TOKEN_CAP_EXCEEDED';
       if (totals.outputTokens > budget.outputTokens) stopped ??= 'OUTPUT_TOKEN_CAP_EXCEEDED';
     }
-    await writeJsonAtomic(join(out, 'live-rows.json'), liveOutputDocument(manifest, options, sides, rows, stopped, spent));
+    await writeJsonAtomic(join(out, 'live-rows.json'), liveOutputDocument(manifest, options, sides, rows, stopped, spent, cacheReceipts));
     return { rows, stopped };
   } finally {
     controller.abort();

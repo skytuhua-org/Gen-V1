@@ -49,6 +49,7 @@ export const replayInputSchema = z.strictObject({
   arms: z.record(z.string(), z.strictObject({ hostStartRequestedAt: timestamp, hostReadyAt: timestamp })).optional(),
   components: z.record(z.string(), driverLabel).optional(),
   rows: z.array(recordedRowSchema),
+  cacheReceipts: z.array(z.strictObject({ slotId: z.string().min(1).max(200), condition: z.enum(['cold', 'warm']), receipt: z.string().min(1).max(200) })).optional(),
   stopped: z.string().max(1000).nullable().optional(),
   cost: z.strictObject({ currency: z.string().regex(/^[A-Z]{3}$/), derivedTotal: z.number().nonnegative(), cap: z.number().nonnegative() }).optional(),
   usageTotals: z.strictObject({
@@ -139,6 +140,23 @@ export function replay(manifest: Manifest, input: unknown) {
   }
   const taskById = new Map(cases.map(task => [task.id, task]));
   const slots = manifest.slots.map(slot => ({ ...slot, status: grade(taskById.get(slot.caseId)!, rowBySlot.get(slot.id)) }));
+  const cacheBySlot = new Map<string, NonNullable<typeof recording.cacheReceipts>[number]>();
+  for (const receipt of recording.cacheReceipts ?? []) {
+    if (!scheduled.has(receipt.slotId) || cacheBySlot.has(receipt.slotId)) throw new Error('Unexpected or duplicate cache receipt');
+    cacheBySlot.set(receipt.slotId, receipt);
+  }
+  const cacheProtocol = { verified: 0, unverified: 0, mismatched: 0 };
+  if (recording.cacheReceipts) {
+    for (const row of recording.rows) {
+      if (row.execution === 'SETUP_FAILED') continue;
+      const slot = scheduled.get(row.slotId)!;
+      const receipt = cacheBySlot.get(row.slotId);
+      const expected = slot.cache === 'cold' ? manifest.options.config?.cacheProtocol.coldReceipt : manifest.options.config?.cacheProtocol.warmupReceipt;
+      if (!receipt || !expected || receipt.condition !== slot.cache) cacheProtocol.unverified++;
+      else if (receipt.receipt === expected) cacheProtocol.verified++;
+      else cacheProtocol.mismatched++;
+    }
+  }
   const setupFailures = recording.rows.filter(row => row.execution === 'SETUP_FAILED').length;
   const notRun = slots.length - recording.rows.length;
   const completePairs = slots.filter((slot, index) => index % 2 === 0 &&
@@ -153,6 +171,7 @@ export function replay(manifest: Manifest, input: unknown) {
     status, completePairs, validStarts, setupFailures, notRun, slots,
     verifiedSuccesses: slots.filter(slot => slot.status === 'SUCCESS_VERIFIED').length,
     usage: attemptCoverage(recording.rows, notRun),
+    cacheProtocol: recording.cacheReceipts ? cacheProtocol : null,
     // Keep dispositions and sanitized counters without copying raw execution or assistant text.
     rows: recording.rows.map(({ evidence, ...row }) => ({ ...row, captures: evidence?.captures.map(capture => ({
       channel: capture.channel, key: capture.key,
