@@ -38,7 +38,7 @@ describe('muted completions never reach the desktop notification delivery', () =
   it('keeps a muted completion out of the mixed batch while siblings deliver', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gen-delivery-mute-'));
     const store = new Store(dir), service = new Service(store, runtime), attention = new AttentionRepository(store);
-    cleanups.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true }); });
+    cleanups.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
     store.internal('fixture', null, () => { store.put('thread', 'muted', 'muted', thread('muted')); store.put('thread', 'loud', 'loud', thread('loud')); });
     attention.read();
     await service.command({ id: randomUUID(), type: 'thread.presentation', threadId: 'muted', payload: { completionAlertsMuted: true } });
@@ -52,7 +52,7 @@ describe('muted completions never reach the desktop notification delivery', () =
   it('consumes the muted completion even when the claim overflow would drop it', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gen-delivery-mute-'));
     const store = new Store(dir), service = new Service(store, runtime), attention = new AttentionRepository(store);
-    cleanups.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true }); });
+    cleanups.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
     store.internal('fixture', null, () => {
       store.put('thread', 'muted', 'muted', thread('muted'));
       for (let i = 0; i < 35; i++) store.put('thread', `loud-${i}`, `loud-${i}`, thread(`loud-${i}`));
@@ -76,7 +76,7 @@ describe('muted completions never reach the desktop notification delivery', () =
     const dir = mkdtempSync(join(tmpdir(), 'gen-delivery-mute-'));
     const store = new Store(dir), service = new Service(store, runtime);
     const rendererA = new AttentionRepository(store), rendererB = new AttentionRepository(store);
-    cleanups.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true }); });
+    cleanups.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
     store.internal('fixture', 't1', () => store.put('thread', 't1', 't1', thread('t1')));
     rendererA.read(); rendererB.read();
     complete(store, 't1'); // pending completion, unclaimed
@@ -91,8 +91,9 @@ describe('muted completions never reach the desktop notification delivery', () =
 
   it('survives a store close and reopen with flag and consumed state intact', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gen-delivery-mute-'));
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     let store = new Store(dir);
+    cleanups.push(async () => { try { store.close(); } catch {}
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
     const service = new Service(store, runtime), attention = new AttentionRepository(store);
     store.internal('fixture', 't1', () => store.put('thread', 't1', 't1', thread('t1')));
     attention.read();
@@ -101,7 +102,7 @@ describe('muted completions never reach the desktop notification delivery', () =
     expect((await desktopDelivery(attention)).items).toEqual([]);
     await service.dispose(); store.close();
     // reopen: same SQLite file, fresh repository = a new renderer process
-    store = new Store(dir); cleanups.push(() => store.close());
+    store = new Store(dir);
     const reopened = new AttentionRepository(store);
     expect((await desktopDelivery(reopened)).items).toEqual([]); // nothing replays
     expect(reopened.read().items).toHaveLength(1); // inbox row persisted

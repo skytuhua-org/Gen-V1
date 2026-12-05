@@ -17,7 +17,7 @@ function setup() {
   const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
   const service = new Service(store, runtime);
   const attention = new AttentionRepository(store);
-  cleanups.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true }); });
+  cleanups.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   const thread: Thread = { id: 'thread-a', title: 'Busy monitor', projectName: 'P', projectId: 'p1', status: 'working', epoch: 1, runId: 'run-a', modelId: null, sessionPath: null, createdAt: '2026-11-04T00:00:00.000Z', updatedAt: '2026-11-04T00:00:00.000Z' };
   store.internal('fixture.thread', thread.id, () => store.put('thread', thread.id, thread.id, thread));
   const send = (type: string, payload: Record<string, unknown> = {}, threadId = thread.id, id = randomUUID()) => service.command({ id, type, payload, threadId });
