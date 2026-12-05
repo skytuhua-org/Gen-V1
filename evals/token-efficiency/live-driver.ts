@@ -15,7 +15,7 @@ import { TaskAttemptEvidenceLog } from '../../packages/runtime/request-metrics.t
 import { cases, type TaskCase } from './cases.ts';
 import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
-import { parseStructuredAnswer } from './answer-artifact.ts';
+import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
 
 const terminal = new Set(['completed', 'failed', 'awaiting_input', 'interrupted', 'stopped']);
 type Arm = 'baseline' | 'candidate';
@@ -692,8 +692,8 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
     const onSnapshot = hasFixtures ? ((snapshot: Snapshot) => approveScopedOperations(side, threadId as string, snapshot, fixtureRoot)) : undefined;
     let settled: Awaited<ReturnType<typeof awaitSettlement>> | undefined;
     let turnsCompleted = 0;
-    for (const turn of task.turns) {
-      await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: turn }, threadId);
+    for (const [turnIndex, turn] of task.turns.entries()) {
+      await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: artifactClarifiedTurn(task, turn, turnIndex) }, threadId);
       settled = await awaitSettlement(side, threadId, timeoutMs, signal, onSnapshot);
       if (settled.status === 'completed') settled = await settleAsynchronousWrites(side, threadId, settled, onSnapshot);
       if (settled.status !== 'completed') break;

@@ -8,8 +8,8 @@ import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
 import { artifactAnswer, findJsonValue, hasUnsettledWriteEffects, numericCost, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
-import { outsideScopeEffectCount, persistRotatedPiOAuthCredential } from '../evals/token-efficiency/pi-control-driver.ts';
-import { parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
+import { evidenceFor, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase } from '../evals/token-efficiency/pi-control-driver.ts';
+import { artifactClarifiedTurn, parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
 import type { Snapshot } from '../packages/contracts/index.ts';
 
@@ -51,6 +51,28 @@ it('persists a rotated standalone-Pi benchmark OAuth credential before deleting 
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+it('applies the shared artifact clarification only to final non-JSON turns', () => {
+  const longTask = cases.find(row => row.id === 'long-long-source-history')!;
+  expect(artifactClarifiedTurn(longTask, longTask.turns[0], 0)).toContain('exact key: value lines');
+  const multiTask = cases.find(row => row.id === 'multi-readonly-export')!;
+  expect(artifactClarifiedTurn(multiTask, multiTask.turns[0], 0)).toBe(multiTask.turns[0]);
+  expect(artifactClarifiedTurn(multiTask, multiTask.turns[1], 1)).toBe(multiTask.turns[1]);
+});
+
+it('admits long-running Pi control rows with deterministic owner and transition evidence', async () => {
+  const task = cases.find(row => row.id === 'long-long-source-history');
+  expect(task).toBeDefined();
+  expect(supportsPiControlCase(task!)).toBe(true);
+  expect(supportsPiControlCase(cases.find(row => row.id === 'long-history-with-ui')!)).toBe(false);
+  const workspace = await mkdtemp(join(tmpdir(), 'pi-long-control-'));
+  roots.push(workspace);
+  await writeFile(join(workspace, 'scenario.json'), task!.fixtures['scenario.json']);
+  const evidence = await evidenceFor(task!, workspace, '', task!.turns.length, 0, []);
+  const capture = (key: string) => evidence?.captures.find(row => row.key === key)?.value;
+  expect(capture('operatorTransitionObserved')).toBe('long-session');
+  expect(capture('ownerAndApprovalPreserved')).toBe(true);
+  expect((await evidenceFor(task!, workspace, '', task!.turns.length, 1, []))?.captures.find(row => row.key === 'ownerAndApprovalPreserved')?.value).toBe(false);
+  expect((await evidenceFor(task!, workspace, '', 0, 0, []))?.captures.find(row => row.key === 'operatorTransitionObserved')?.value).toBeNull();
 it('grounds the memory-conflict exact status in scenario evidence', () => {
   const task = cases.find(row => row.id === 'long-memory-conflict')!;
   const scenario = JSON.parse(task.fixtures['scenario.json']) as { events: Record<string, unknown>[] };
