@@ -156,7 +156,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       const a = parse("repository_search", rawArgs), maxMatches = a.maxMatches ?? 20;
       const matches: { path: string; line: number; text: string; occurrences?: number }[] = [];
       const sources: { path: string; bytes: number; sha256: string }[] = [];
-      let visited = 0, scannedBytes = 0, scannedFiles = 0, skippedFiles = 0, truncated = false, scanLimited = false;
+      let visited = 0, scannedBytes = 0, scannedFiles = 0, skippedFiles = 0, excerptChars = 0, truncated = false, scanLimited = false;
       const needle = a.caseSensitive ? a.query : a.query.toLowerCase();
       const previews: { path: string; text: string }[] = [];
       const scan = (path: string, bytes: Uint8Array) => {
@@ -174,7 +174,11 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
             const text = (start ? '…' : '') + line.slice(start, end) + (end < line.length ? '…' : '');
             const prior = matches.find(match => match.path === path && match.line === index + 1 && match.text === text);
             if (prior) prior.occurrences = (prior.occurrences ?? 1) + 1;
-            else matches.push({ path, line: index + 1, text });
+            else {
+              if (excerptChars + text.length > 8192) { truncated = true; scanLimited = true; return; }
+              excerptChars += text.length;
+              matches.push({ path, line: index + 1, text });
+            }
             position = at + needle.length;
           }
         }
