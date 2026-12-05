@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { open, lstat } from "node:fs/promises";
-import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { HarnessError, type ResourceGrant } from "../contracts/index.ts";
@@ -86,14 +86,9 @@ function windowsPathGuardCommand(): WindowsGuardCommand {
         try { rmSync(directory, { recursive: true, force: true }); } catch { /* Temporary compiler output cleanup is best-effort. */ }
       }
     }
-    if (existsSync(output)) {
-      for (const stale of readdirSync(cache)) {
-        if (/^windows-path-guard-[0-9a-f]{64}\.exe$/.test(stale) && stale !== name) {
-          try { rmSync(join(cache, stale), { force: true }); } catch { /* Another process can still be using its source-versioned helper. */ }
-        }
-      }
-      cachedWindowsGuardCommand = { executable: output, args: [] };
-    }
+    // Never delete other digest-named executables here: another long-lived host can
+    // still have that exact path cached, and removal would break its later operations.
+    if (existsSync(output)) cachedWindowsGuardCommand = { executable: output, args: [] };
   } catch { /* The fixed PowerShell helper remains the compatible fallback. */ }
   return cachedWindowsGuardCommand;
 }
