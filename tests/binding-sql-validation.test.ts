@@ -76,6 +76,7 @@ const binding = (testFile = 'src/a.test.ts'): RepositoryTestBinding => ({
   test: fileIdentity('/work/src/a.test.ts'),
   argv: ['--test', '--', testFile],
   definition: { id: 'repository_test_prepare', version: 1, schemaDigest: hash, executorBinding: 'domain-prepare' },
+  runtime: { foregroundWaitMs: 120_000, hardRuntimeMs: 600_000 },
 });
 
 describe('parseRepositoryTestOperation', () => {

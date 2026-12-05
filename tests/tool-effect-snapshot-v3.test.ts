@@ -172,6 +172,12 @@ describe('tool effect immutable read snapshots', () => {
     assert.throws(() => x.reader.context({ threadId: 't1' }), { code: 'LEDGER_SNAPSHOT_LIMIT' });
     assert.equal(x.page().effects[0]?.outcome, undefined);
   });
+  it.each(['event payload', 'effect body'])('fails closed with a controlled error for malformed durable JSON: %s', target => {
+    const x = fixture(1);
+    if (target === 'event payload') x.store.db.prepare("UPDATE events SET payload='{malformed' WHERE type LIKE 'toolEffect.%'").run();
+    else x.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='toolEffect' AND id='i1'").run();
+    assert.throws(() => x.reader.context({ threadId: 't1' }), { code: 'TOOL_AUTHORITY_STORE_INVALID' });
+  });
   it('expires evicted scopes and all scopes after dispose', () => {
     const x = fixture(1);
     for (let i = 0; i < 512; i++) x.reader.context({ threadId: 't1' });

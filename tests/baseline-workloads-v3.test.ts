@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -8,10 +8,8 @@ import type { Operation, Thread } from '../packages/contracts/index.ts';
 import { createContextCompiler, type ImmutableContextCut } from '../packages/core/context-compiler.ts';
 import { createContextToolDiscovery, createProgressiveToolSession } from '../packages/core/context-tool-discovery.ts';
 import { inspectTask } from '../packages/core/task-inspection.ts';
-import {
-  benchmarkRecordSchema, type BenchmarkMeasurement, type BenchmarkRecord, type BenchmarkRun,
-} from '../packages/contracts/implementation-evidence.ts';
-import { benchmarkReportHtml } from '../scripts/research-baseline.ts';
+import { type BenchmarkMeasurement, type BenchmarkRecord, type BenchmarkRun } from '../packages/contracts/implementation-evidence.ts';
+import { recordOfflineBenchmark } from './fixtures/offline-benchmark-receipt.ts';
 
 const directories: string[] = [];
 const temporary = () => {
@@ -34,25 +32,7 @@ const arm = (role: BenchmarkRun['role'], elapsedMs: number, inputBytes: number |
   role, status: 'PASS', measurement: { ...unmeasured, elapsedMs, inputBytes, outputBytes },
 });
 function emit(record: BenchmarkRecord, observations: Record<string, unknown>) {
-  expect(benchmarkRecordSchema.safeParse(record).success).toBe(true);
-  for (const run of [record.baseline!, record.candidate!]) {
-    expect(run.measurement.elapsedMs).toBeGreaterThanOrEqual(0);
-    for (const field of ['requests', 'coldStartMs', 'firstPublicResponseMs', 'cacheInputBytes', 'cacheOutputBytes', 'totalCostBytes', 'backgroundCostBytes', 'completionQuality'] as const)
-      expect(run.measurement[field]).toBeNull();
-  }
-  const receipt = {
-    scope: 'OFFLINE_CORE_ONLY', scenariosOutsideThisReceipt: ['oversized-output', 'memory-conflict', 'cancellation', 'concurrent-edits'], workflowSha: process.env.GITHUB_SHA ?? null,
-    runtime: { node: process.version, platform: process.platform, architecture: process.arch },
-    record, observations,
-  };
-  const json = JSON.stringify(receipt), directory = temporary();
-  writeFileSync(join(directory, 'benchmark.json'), json, { flag: 'wx' });
-  writeFileSync(join(directory, 'benchmark.html'), benchmarkReportHtml([record]), { flag: 'wx' });
-  expect(JSON.parse(readFileSync(join(directory, 'benchmark.json'), 'utf8'))).toEqual(receipt);
-  expect(readFileSync(join(directory, 'benchmark.html'), 'utf8')).toContain(record.fixture);
-  // CI retains this measured receipt in the job log. Temporary report files are
-  // owned by this test; no historical evidence or production output is replaced.
-  console.info('M01_OFFLINE_BENCHMARK ' + json);
+  recordOfflineBenchmark(temporary(), record, observations);
 }
 const limitations = [
   'Current core code with synthetic local inputs; no provider or native model request was executed.',

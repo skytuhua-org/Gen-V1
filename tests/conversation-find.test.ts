@@ -23,7 +23,7 @@ it('maps non-overlapping matches across inline nodes without rescanning each pre
  const ranges:{setStart:ReturnType<typeof vi.fn>;setEnd:ReturnType<typeof vi.fn>}[]=[];
  const walker={currentNode:null as unknown,nextNode(){this.currentNode=nodes.shift()??null;return this.currentNode;}};
  const originals=[...nodes];
- const block={closest:()=>null};
+ const block={closest:()=>null,classList:{contains:()=>false},dataset:{}};
  const root={querySelectorAll:()=>[block],ownerDocument:{
   createTreeWalker:()=>walker,
   createRange:()=>{const range={setStart:vi.fn(),setEnd:vi.fn()};ranges.push(range);return range;},

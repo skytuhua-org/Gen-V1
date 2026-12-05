@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "pnpm",
+    "test:browser"
+  ],
+  "cwdIdentity": "C:\\m03-proof-run",
+  "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+  "startedAt": "2026-12-03T10:23:04.150Z",
+  "endedAt": "2026-12-03T12:19:06.059Z",
+  "exitCode": 1,
+  "termination": "NONE",
+  "status": "FAIL",
+  "boundedLogRef": "docs/implementation/v3/m03-final/logs/test-browser.log",
+  "logDigest": "b17b4ff7623ebeb1687c21597ea814d3b67ecbe45112d114f01f789f346cb80f"
+}

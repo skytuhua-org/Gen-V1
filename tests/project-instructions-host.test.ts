@@ -41,7 +41,7 @@ function fixture(files: Record<string, string>, finalize?: (store: Store, grant:
   mkdirSync(root);
   for (const [path, content] of Object.entries(files)) writeFileSync(join(root, path), content);
   const info = statSync(root, { bigint: true });
-  const grant: ResourceGrant = { id: 'project', threadId: 'thread', kind: 'project', path: root, label: 'Approved project', writable: false, createdAt: '', identity: { dev: String(info.dev), ino: String(info.ino) } };
+  const grant: ResourceGrant = { id: 'project', threadId: 'thread', kind: 'project', path: root, label: 'Approved project', writable: false, createdAt: '2026-01-01T00:00:00.000Z', identity: { dev: String(info.dev), ino: String(info.ino) } };
   const starts: StartRun[] = [];
   let callbacks!: RuntimeCallbacks;
   const compactionCustody: number[] = [], compactionReadOnlyCustody: number[] = [];

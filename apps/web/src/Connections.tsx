@@ -5,7 +5,7 @@ import {settingsOperation} from './settings-operations';
  * Copyright (c) 2026 T3 Tools Inc. MIT License.
  * Source and complete license: third-party/t3code/README.md.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ExternalLink, LogIn } from 'lucide-react';
 import { SUBSCRIPTION_CONNECTIONS, isConnectionProviderId, type SubscriptionConnection } from '../../../packages/contracts/connections';
 import type { Snapshot } from '../../../packages/contracts';
@@ -16,7 +16,7 @@ import type { ConnectionAccount } from '../../../packages/contracts/accounts';
 import { command } from './api';
 import { useDesktop } from './desktop-context';
 import './connections.css';
-const AUTH_LABELS: Record<string, string> = {error: 'Status unavailable', checking: 'Checking connection…', cancelling: 'Stopping sign-in', configured: 'Saved, not verified', authenticated: 'Signed in', 'signed-out': 'Not signed in', blocked: 'Connection blocked', 'signing-in': 'Sign-in in progress', unavailable: 'Unavailable', unknown: 'Status unknown'};
+const AUTH_LABELS: Record<string, string> = {error: 'Status unavailable', checking: 'Checking connection…', cancelling: 'Stopping sign-in', configured: 'Saved, not verified', authenticated: 'Signed in', rejected: 'Not accepted', 'signed-out': 'Not signed in', blocked: 'Connection blocked', 'signing-in': 'Sign-in in progress', unavailable: 'Unavailable', unknown: 'Status unknown'};
 function AccountReadiness({ target, flow, desktop, login, label, busy, onAuthChanged }: { target: AccountAuthTarget; flow?: AccountLoginFlow; desktop: ReturnType<typeof useDesktop>; login: () => void; label:string; busy:boolean; onAuthChanged:AccountAuthChanged }) {
   const [auth, setAuth] = useState<AccountAuthStatus | null>(null), [checking, setChecking] = useState(()=>!flow||!['opening','waiting','cancelling','blocked'].includes(flow.state)), [error, setError] = useState('');
   const generation = useRef(0), pending = useRef(false), read = useRef<AbortController|null>(null);
@@ -45,14 +45,14 @@ function AccountReadiness({ target, flow, desktop, login, label, busy, onAuthCha
   const identity=auth?.identity.availability==='unavailable'?'':[auth?.identity.email??auth?.identity.subject,auth?.identity.organization,auth?.identity.subscription].filter(Boolean).join(' · ');
   return <div className="connection-account-auth" aria-busy={checking || !!active} data-state={connectionState}>
     <p className="connection-auth-summary" role="status"><strong>{AUTH_LABELS[connectionState] ?? connectionState.replaceAll('-', ' ')}</strong></p>
-    {auth&&['blocked','unavailable'].includes(auth.state)&&<p role="status">{auth.message}</p>}
+    {auth&&['blocked','rejected','unavailable'].includes(auth.state)&&<p role="status">{auth.message}</p>}
     {identity&&<p>{identity}</p>}
     {flow && <p className="connection-flow-message" data-flow-state={flow.state} aria-live="polite">{flow.message}</p>}
     {error && <p className="error-text" role="status">{error}</p>}
     <div className="connection-account-actions">{desktop?<button className="secondary connection-account-primary" disabled={busy||checking||!!active||blocked||identityBound} onClick={login}><LogIn size={14}/>{flow&&['failed','cancelled'].includes(flow.state)?'Retry sign-in':`Connect ${label}`}</button>:null}<button className={desktop ? 'quiet' : 'secondary connection-account-primary'} disabled={checking || !!active || flow?.state==='blocked'} onClick={() => void check()}>Check connection</button>
     {active && desktop?.bridge.cancelSignIn && <button className="quiet" disabled={flow.state === 'cancelling'} onClick={() => {const version=generation.current;void desktop.cancelSignIn(flow.id).catch(() => {if(version===generation.current)setError('Native shutdown could not be confirmed. Check connection status.');}); }}>Cancel sign-in</button>}
     {auth?.localSignout && <button className="quiet" disabled={checking || !!active || blocked || auth.state === 'signed-out'} onClick={() => void signout()}>Sign out locally</button>}</div>
-    {!desktop && <details className="connection-terminal"><summary>Connect from a terminal</summary><p>Run this on the computer hosting Gen V1, then check the connection.</p><code>pnpm agent:login --provider {target.providerId}{target.accountId?` --account-id ${target.accountId}`:''}</code></details>}
+    {!desktop && <details className="connection-terminal" data-setting-id="connect-from-terminal"><summary>Connect from a terminal</summary><p>Run this on the computer hosting Gen V1, then check the connection.</p><code>pnpm agent:login --provider {target.providerId}{target.accountId?` --account-id ${target.accountId}`:''}</code></details>}
   </div>;
 }
 
@@ -95,7 +95,7 @@ function AccountPicker({ connection, accounts, selectedAccountId, selectedMethod
   </div>;
 }
 
-export function Connections({ snapshot, refresh, loadModels, onAuthChanged, providerId, onProviderChange }: { snapshot: Pick<Snapshot, 'settings' | 'accounts'>; refresh: () => Promise<void>; loadModels: (refresh?: boolean) => Promise<void>; onAuthChanged:AccountAuthChanged; providerId:string; onProviderChange:(id:string)=>void }) {
+export function Connections({ snapshot, refresh, loadModels, onAuthChanged, providerId, onProviderChange }: { snapshot: Pick<Snapshot, 'settings' | 'accounts'>; refresh: () => Promise<void>; loadModels: (refresh?: boolean, target?: AccountAuthTarget) => Promise<void>; onAuthChanged:AccountAuthChanged; providerId:string; onProviderChange:(id:string)=>void }) {
   const desktop = useDesktop();
   const [busy, setBusy] = useState(''), [notice, setNotice] = useState(''), [error, setError] = useState('');
   const pending = useRef(false);
@@ -111,7 +111,7 @@ export function Connections({ snapshot, refresh, loadModels, onAuthChanged, prov
   const run: AccountAction = async (type, payload) => {
     if (pending.current) return false;
     pending.current = true; setBusy(type); setError(''); setNotice('');
-    try { await settingsOperation(async () => {await command(type, payload); await refresh(); if (type === 'account.select') await loadModels(true);}); return true; }
+    try { await settingsOperation(async () => {await command(type, payload); await refresh(); if (type === 'account.select') await loadModels(true, {providerId: payload.providerId as AccountAuthTarget['providerId'], accountId: payload.accountId as string | null});}); return true; }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'The account could not be updated. Try again.'); return false; }
     finally { pending.current = false; setBusy(''); }
   };
@@ -123,8 +123,18 @@ export function Connections({ snapshot, refresh, loadModels, onAuthChanged, prov
     catch (cause) { if(latestTarget.current===key)setError(cause instanceof Error ? cause.message : 'The sign-in console could not open.'); }
     finally { pending.current = false; setBusy(''); }
   };
+  const providerButtons=useRef<Record<string,HTMLButtonElement|null>>({});
+  const selectProvider=(id:string,focus=false)=>{
+    onProviderChange(id);setError('');setNotice('');
+    if(focus)requestAnimationFrame(()=>providerButtons.current[id]?.focus());
+  };
+  const providerKeyDown=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{
+    const moves:Record<string,number>={ArrowRight:index+1,ArrowDown:index+1,ArrowLeft:index-1,ArrowUp:index-1,Home:0,End:rows.length-1};
+    const next=moves[event.key];if(next===undefined)return;
+    event.preventDefault();selectProvider(rows[(next+rows.length)%rows.length]!.id,true);
+  };
   return <section className="connection-list" aria-label="AI subscription connections">
-    <nav className="connection-providers" aria-label="Subscription providers">{rows.map(row=><button type="button" key={row.id} aria-pressed={row.id===connection?.id} onClick={()=>{onProviderChange(row.id);setError('');setNotice('');}}>{row.label}</button>)}</nav>
+    <nav aria-label="Subscription providers"><div role="radiogroup" className="connection-providers" aria-label="Provider">{rows.map((row,index)=><button type="button" role="radio" aria-checked={row.id===connection?.id} tabIndex={row.id===connection?.id?0:-1} key={row.id} ref={element=>{providerButtons.current[row.id]=element;}} onClick={()=>selectProvider(row.id)} onKeyDown={event=>providerKeyDown(event,index)}>{row.id===connection?.id&&<Check size={12} strokeWidth={2.5} aria-hidden="true"/>}{row.label}</button>)}</div></nav>
     {otherFlow&&<p role="status">A sign-in still owns {SUBSCRIPTION_CONNECTIONS.find(row=>row.id===ownedFlow.providerId)?.label}. <button className="quiet" onClick={()=>{onProviderChange(ownedFlow.providerId);setChoices(current=>({...current,[ownedFlow.providerId]:ownedFlow.accountId??LEGACY}));setError('');setNotice('');}}>View sign-in</button></p>}
     {notice && <p role="status">{notice}</p>}{error && <p role="status" className="error-text">{error}</p>}
     {connection&&<article className="connection-row" data-provider={connection.id} data-setting-id={`provider-${connection.id}`}><header><strong>{connection.label}</strong></header>
@@ -132,7 +142,7 @@ export function Connections({ snapshot, refresh, loadModels, onAuthChanged, prov
         <AccountReadiness key={accountTargetKey(connection.id,accountId)} target={{providerId:connection.id,accountId}} label={selectedAccount?.label??connection.label} busy={!!busy||!!otherFlow} flow={desktop?.flows[accountTargetKey(connection.id,accountId)]} desktop={desktop} login={()=>void login(connection.id,accountId??undefined)} onAuthChanged={onAuthChanged}/>
         <AccountPicker key={connection.id} connection={connection} accounts={snapshot.accounts??[]} selectedAccountId={snapshot.settings.selectedAccounts?.[connection.id]} selectedMethodId={selectedMethodId} select={id=>{setChoices(current=>({...current,[connection.id]:id}));setNotice('');setError('');}} busy={busy} run={run}/>
       </>:<p>Unavailable. {connection.status==='runtime-pending'?'Runtime integration is pending.':'This connection has not been verified for the harness.'}</p>}
-      <details><summary>Runtime and setup details</summary><p>{connection.description}</p><p className="connection-policy">No automatic account switching or API billing fallback. Provider Extra Usage settings still apply.</p><a href={connection.sources[0]} target="_blank" rel="noreferrer">Connection details<ExternalLink size={12}/></a></details>
+      <details data-setting-id="runtime-setup-details"><summary>Runtime and setup details</summary><p>{connection.description}</p><p className="connection-policy">No automatic account switching or API billing fallback. Provider Extra Usage settings still apply.</p><a href={connection.sources[0]} target="_blank" rel="noreferrer" aria-label={`View source: ${connection.sources[0].split('/').pop()}`}>Connection details<ExternalLink size={12}/></a></details>
     </article>}
   </section>;
 }

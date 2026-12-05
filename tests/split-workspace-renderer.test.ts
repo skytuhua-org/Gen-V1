@@ -1,6 +1,6 @@
 import {beforeAll,afterAll,describe,expect,it} from 'vitest';
 import {build} from 'esbuild';
-import {chromium,type Browser,type Page} from '@playwright/test';
+import {chromium,expect as browserExpect,type Browser,type Page} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 
@@ -10,23 +10,24 @@ const fixture=`
 import React,{useEffect,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {WorkspaceSplitLayout} from './apps/web/src/WorkspaceSplitLayout.tsx';
+import {ChatView} from './packages/ui-shell/ChatView.tsx';
 import {createSplitWorkspaceLayout,applySplitWorkspaceCommand} from './packages/core/split-workspace-layout.ts';
 let initial=createSplitWorkspaceLayout('test-layout');
 initial=applySplitWorkspaceCommand(initial,'view.open',{view:{id:'one',kind:'thread',binding:{authority:{kind:'local'},threadId:'one'}}});
 initial=applySplitWorkspaceCommand(initial,'pane.split',{paneId:'pane-main',newPaneId:'right',splitId:'columns',axis:'horizontal',view:{id:'two',kind:'thread',binding:{authority:{kind:'local'},threadId:'two'}}});
 window.mounts={};window.commands=[];window.editorChoices=[];window.flushRejected=false;window.deferEditorChoice=false;
-function Editor({id,active}){const[value,setValue]=useState('');useEffect(()=>{window.mounts[id]=(window.mounts[id]||0)+1;},[]);return <div><label>{id}<input aria-label={'Draft '+id} value={value} onChange={e=>setValue(e.target.value)}/></label><iframe title={'Frame '+id} srcDoc='<input value="same renderer"/>'/><span>{active?'visible':'hidden'}</span></div>}
-function Fixture(){const[layout,setLayout]=useState(initial);window.currentLayout=layout;window.issue=(type,payload)=>setLayout(current=>applySplitWorkspaceCommand(current,type,payload));return <WorkspaceSplitLayout layout={layout} showHistory={false} emptyMainPaneId={window.emptyMain?'pane-main':undefined} editorOptions={[{id:'thread',title:'Conversation'},{id:'diff',title:'Diff'}]} onSelectEditor={async(kind,paneId)=>{window.editorChoices.push({kind,paneId});if(window.deferEditorChoice)await new Promise(resolve=>{window.finishEditorChoice=resolve;});}} onDropThread={async()=>{window.threadDrops=(window.threadDrops||0)+1;}} title={view=>view.id} prepare={async()=>{if(window.flushRejected)throw Error('Draft flush failed. Keep this view open.');}} onCommand={async(type,payload)=>{window.commands.push({type,payload});setLayout(current=>applySplitWorkspaceCommand(current,type,payload));}} renderView={(view,active)=><Editor id={view.id} active={active}/>}/>}
-createRoot(document.getElementById('root')).render(<Fixture/>);
+function Editor({id,active}){const[value,setValue]=useState('');useEffect(()=>{window.mounts[id]=(window.mounts[id]||0)+1;},[]);const body=<div><label>{id}<input aria-label={'Draft '+id} value={value} onChange={e=>setValue(e.target.value)}/></label><iframe title={'Frame '+id} srcDoc='<input value="same renderer"/>'/><span>{active?'visible':'hidden'}</span></div>;return window.useChatHeader?<ChatView enabled={false} header={<strong>Thread {id}</strong>} actions={<button aria-label={'Find '+id}>Find</button>}>{body}</ChatView>:body;}
+function Fixture({onDrop=true}){const[layout,setLayout]=useState(initial);window.currentLayout=layout;window.issue=(type,payload)=>setLayout(current=>applySplitWorkspaceCommand(current,type,payload));return <WorkspaceSplitLayout layout={layout} showHistory={false} emptyMainPaneId={window.emptyMain?'pane-main':undefined} editorOptions={[{id:'thread',title:'Conversation'},{id:'diff',title:'Diff'}]} onSelectEditor={async(kind,paneId)=>{window.editorChoices.push({kind,paneId});if(window.deferEditorChoice)await new Promise(resolve=>{window.finishEditorChoice=resolve;});if(window.openEditorViews)window.issue('view.open',{paneId,view:{id:'editor:'+kind,kind,binding:{authority:{kind:'local'}}}});}} onDropThread={onDrop?async()=>{window.threadDrops=(window.threadDrops||0)+1;}:undefined} title={view=>view.id} prepare={async()=>{if(window.flushRejected)throw Error('Draft flush failed. Keep this view open.');}} onCommand={async(type,payload)=>{window.commands.push({type,payload});if(window.commandFault)throw Error(window.commandFault);setLayout(current=>applySplitWorkspaceCommand(current,type,payload));}} renderView={(view,active)=><Editor id={view.id} active={active}/>}/>}
+const host=createRoot(document.getElementById('root'));window.setDropEnabled=(enabled)=>host.render(<Fixture onDrop={enabled}/>);host.render(<Fixture/>);
 `;
 beforeAll(async()=>{
  const root=fileURLToPath(new URL('../',import.meta.url));
  const bundled=await build({stdin:{contents:fixture,resolveDir:root,sourcefile:'split-renderer-fixture.tsx',loader:'tsx'},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'},logLevel:'silent'});
- script=bundled.outputFiles[0]!.text;css=(await Promise.all(['packages/ui-shell/tokens.css','packages/ui-shell/controls.css','apps/web/src/workspace-split.css'].map(path=>readFile(new URL('../'+path,import.meta.url),'utf8')))).join('\n').replace("@import './tokens.css';",'');
+ script=bundled.outputFiles[0]!.text;css=(await Promise.all(['packages/ui-shell/tokens.css','packages/ui-shell/controls.css','apps/web/src/workspace-split.css','packages/ui-shell/chat-view.css'].map(path=>readFile(new URL('../'+path,import.meta.url),'utf8')))).join('\n').replace("@import './tokens.css';",'');
  browser=await chromium.launch({headless:true,...(process.env.GEN_TEST_BROWSER_CHANNEL?{channel:process.env.GEN_TEST_BROWSER_CHANNEL}:{})});
 });
 afterAll(async()=>{await browser?.close();});
-async function page(){const page=await browser.newPage({viewport:{width:1440,height:900}});await page.setContent('<html><head></head><body style="margin:0"><div id="root" style="display:flex;height:100vh"></div></body></html>');await page.addStyleTag({content:css});await page.addScriptTag({content:script});await page.getByRole('textbox',{name:'Draft one'}).waitFor({state:'visible'});return page;}
+async function page(headers=false){const page=await browser.newPage({viewport:{width:1440,height:900}});await page.setContent('<html><head></head><body style="margin:0"><div id="root" style="display:flex;height:100vh"></div></body></html>');await page.addStyleTag({content:'*{box-sizing:border-box}'+css});await page.evaluate(headers=>{(window as unknown as {useChatHeader:boolean}).useChatHeader=headers;},headers);await page.addScriptTag({content:script});await page.getByRole('textbox',{name:'Draft one'}).waitFor({state:'visible'});return page;}
 async function issue(page:Page,type:string,payload:Record<string,unknown>){await page.evaluate(({type,payload})=>(window as unknown as {issue:(type:string,payload:Record<string,unknown>)=>void}).issue(type,payload),{type,payload});}
 
 it('uses the shared area menu for keyboard editor selection, Escape and outside dismissal',async()=>{
@@ -46,6 +47,39 @@ it('uses the shared area menu for keyboard editor selection, Escape and outside 
   await tab.waitForFunction(()=>!document.querySelector('[role="menu"][data-state="open"]')&&(document.activeElement as HTMLElement)?.getAttribute('aria-label')==='Area actions');
   expect(await tab.getByRole('menu').count()).toBe(0);expect(await trigger.evaluate(node=>node===document.activeElement)).toBe(true);
   await trigger.click();await tab.getByRole('menu').waitFor();await tab.getByRole('textbox',{name:'Draft two'}).click();await tab.waitForFunction(()=>!document.querySelector('[role="menu"][data-state="open"]'));expect(await tab.getByRole('menu').count()).toBe(0);
+ }finally{await tab.close();}
+});
+
+it('merges single-thread headers, keeps multiple-view tabs, and preserves the editor DOM',async()=>{
+ const tab=await page(true);try{
+  const pane=tab.locator('[data-split-pane="pane-main"]');
+  await browserExpect(pane.locator('.split-thread-header')).toBeVisible();
+  await browserExpect(pane.getByRole('tablist')).toBeHidden();
+  await browserExpect(pane.getByRole('button',{name:'Find one',exact:true})).toBeVisible();
+  expect((await pane.locator('.split-pane-header').boundingBox())!.height).toBe(40);
+  await pane.getByRole('button',{name:'Split this area',exact:true}).focus();
+  await tab.keyboard.press('Tab');await browserExpect(pane.getByRole('button',{name:'Area actions',exact:true})).toBeFocused();
+  await tab.keyboard.press('Tab');await browserExpect(pane.getByRole('button',{name:'Minimize area',exact:true})).toBeFocused();
+  await tab.keyboard.press('Tab');await browserExpect(pane.getByRole('button',{name:'Find one',exact:true})).toBeFocused();
+  await tab.getByRole('textbox',{name:'Draft one'}).fill('Retain the live editor');
+  await tab.evaluate(()=>{(window as any).savedEditor=document.querySelector('[aria-label="Draft one"]');});
+  await issue(tab,'view.move',{viewId:'two',paneId:'pane-main'});
+  await browserExpect(pane.getByRole('tablist')).toBeVisible();await browserExpect(pane.getByRole('tab')).toHaveCount(2);
+  await issue(tab,'pane.focus',{paneId:'pane-main'});
+  await tab.setViewportSize({width:500,height:270});
+  await browserExpect(pane.getByRole('tablist')).toBeVisible();
+  await browserExpect(pane.getByRole('combobox',{name:'Active workspace area',exact:true})).toBeVisible();
+  await tab.setViewportSize({width:1440,height:900});
+  await pane.getByRole('tab',{name:'one',exact:true}).click();
+  await browserExpect(tab.getByRole('textbox',{name:'Draft one'})).toHaveValue('Retain the live editor');
+  expect(await tab.evaluate(()=>(window as any).savedEditor===document.querySelector('[aria-label="Draft one"]'))).toBe(true);
+  await issue(tab,'view.park',{viewId:'two'});
+  await browserExpect(pane.getByRole('tablist')).toBeHidden();
+  await pane.getByRole('button',{name:'Minimize area',exact:true}).click();
+  await browserExpect(pane.getByRole('button',{name:'Restore area',exact:true})).toBeVisible();
+  await pane.getByRole('button',{name:'Restore area',exact:true}).click();
+  await browserExpect(pane.getByRole('button',{name:'Find one',exact:true})).toBeVisible();
+  expect(await tab.evaluate(()=>(window as any).mounts)).toEqual({one:1,two:1});
  }finally{await tab.close();}
 });
 
@@ -79,6 +113,8 @@ it('uses a shared narrow-area chooser without remounting either editor',async()=
   await tab.getByRole('textbox',{name:'Draft one'}).fill('Retained narrow draft');
   await tab.setViewportSize({width:500,height:270});
   const trigger=tab.getByRole('combobox',{name:'Active workspace area',exact:true});await trigger.click();
+  expect(await tab.locator('.split-workspace-tools').count()).toBe(0);
+  expect(await trigger.locator('xpath=ancestor::*[contains(@class,"split-pane-header")]').count()).toBe(1);
   expect(await tab.getByRole('listbox',{name:'Active workspace area',exact:true}).count()).toBe(1);
   await tab.getByRole('option',{name:'one',exact:true}).click();await tab.getByRole('textbox',{name:'Draft one'}).waitFor({state:'visible'});
   expect(await tab.getByRole('textbox',{name:'Draft one'}).inputValue()).toBe('Retained narrow draft');
@@ -92,6 +128,36 @@ it('does not reopen a menu after responsive layout removes its owning pane',asyn
   await tab.setViewportSize({width:500,height:900});await tab.getByRole('menu').waitFor({state:'hidden'});
   await tab.setViewportSize({width:1440,height:900});await tab.waitForFunction(()=>document.querySelectorAll('[data-split-pane]').length===2);
   expect(await tab.getByRole('menu').count()).toBe(0);
+ }finally{await tab.close();}
+});
+
+it('empty areas expose Choose a view to keyboard users and focus the filled tab',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{(window as unknown as {openEditorViews:boolean}).openEditorViews=true;});
+  await issue(tab,'view.park',{viewId:'two'});const empty=tab.locator('[data-split-pane="right"] .split-empty');await empty.waitFor();
+  expect(await empty.textContent()).toContain('Empty area');expect(await empty.textContent()).toContain('Drop a thread here, or choose a view:');
+  const chooser=empty.getByRole('button',{name:'Choose a view',exact:true});await chooser.focus();expect(await chooser.evaluate(node=>node===document.activeElement)).toBe(true);expect(await chooser.getAttribute('aria-haspopup')).toBe('menu');
+  await chooser.press('Enter');const menu=tab.getByRole('menu',{name:'Choose a view',exact:true});await menu.waitFor();await menu.getByRole('menuitem',{name:'Editor: Diff',exact:true}).press('Enter');
+  await tab.waitForFunction(()=>(window as unknown as {editorChoices:{kind:string;paneId:string}[]}).editorChoices.some(choice=>choice.kind==='diff'&&choice.paneId==='right'));
+  const active=tab.locator('[data-split-pane="right"] [role="tab"][aria-selected="true"]');await active.waitFor();expect(await active.textContent()).toContain('editor:diff');expect(await active.evaluate(node=>node===document.activeElement)).toBe(true);
+  expect(await empty.count()).toBe(0);
+ }finally{await tab.close();}
+});
+
+it('keeps the no-drop empty copy and adds the same chooser',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{(window as unknown as {setDropEnabled:(enabled:boolean)=>void}).setDropEnabled(false)});
+  await issue(tab,'view.park',{viewId:'two'});const empty=tab.locator('[data-split-pane="right"] .split-empty');await empty.waitFor();
+  expect(await empty.textContent()).toContain('Add a tool');expect(await empty.textContent()).toContain('Choose a tool from Panels or the area menu.');expect(await empty.getByRole('button',{name:'Choose a view',exact:true}).count()).toBe(1);
+ }finally{await tab.close();}
+});
+
+it('keeps the empty chooser centered and wrapped in a narrow pane',async()=>{
+ const tab=await page();try{
+  await issue(tab,'pane.focus',{paneId:'right'});await tab.setViewportSize({width:400,height:600});await issue(tab,'view.park',{viewId:'two'});
+  const empty=tab.locator('[data-split-pane="right"] .split-empty');await empty.waitFor();const subtext=empty.locator('span').first(),chooser=empty.getByRole('button',{name:'Choose a view',exact:true});
+  expect((await subtext.boundingBox())!.width).toBeLessThanOrEqual(220);await chooser.waitFor();const emptyBox=(await empty.boundingBox())!,chooserBox=(await chooser.boundingBox())!;
+  expect(Math.abs((emptyBox.x+emptyBox.width/2)-(chooserBox.x+chooserBox.width/2))).toBeLessThan(3);expect(chooserBox.width).toBeGreaterThan(0);
  }finally{await tab.close();}
 });
 
@@ -113,6 +179,64 @@ it('supports keyboard divider movement and cancels pointer previews without a co
   await tab.mouse.move(box.x+box.width/2,box.y+120);await tab.mouse.down();await tab.mouse.move(box.x+100,box.y+120);await tab.keyboard.press('Escape');await tab.mouse.up();
   expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(before);
   expect(await divider.getAttribute('aria-valuenow')).toBe('51');
+ }finally{await tab.close();}
+});
+it('accumulates rapid keyboard divider presses into one debounced commit',async()=>{
+ const tab=await page();try{
+  const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();
+  for(let i=0;i<10;i++)await divider.press('ArrowRight');
+  // Optimistic: aria-valuenow and the % tooltip already reflect the preview.
+  expect(await divider.getAttribute('aria-valuenow')).toBe('60');
+  await tab.locator('.split-divider span').waitFor({state:'visible'});expect(await tab.locator('.split-divider span').innerText()).toMatch(/60% width/);
+  await tab.waitForFunction(()=>Math.abs((window as unknown as {currentLayout:{root:{ratio:number}}}).currentLayout.root.ratio-.6)<.001);
+  const resizes=await tab.evaluate(()=>(window as unknown as {commands:{type:string;payload:{ratio:number}}[]}).commands.filter(command=>command.type==='pane.resize'));
+  expect(resizes).toHaveLength(1);expect(resizes[0]!.payload.ratio).toBeCloseTo(.6,3);
+  expect(await divider.getAttribute('aria-valuenow')).toBe('60');
+ }finally{await tab.close();}
+});
+it('announces measured divider bounds and keeps the current value inside them',async()=>{
+ const tab=await page();try{
+  const divider=tab.getByRole('separator',{name:'Resize columns'});
+  await expect.poll(async()=>divider.getAttribute('aria-valuemin')).not.toBeNull();
+  let minimum=Number(await divider.getAttribute('aria-valuemin')),maximum=Number(await divider.getAttribute('aria-valuemax'));
+  expect(minimum).toBeGreaterThan(5);expect(maximum).toBeLessThan(95);
+  await issue(tab,'pane.resize',{splitId:'columns',ratio:.3,span:1434});
+  await tab.waitForFunction(()=>Math.abs((window as unknown as {currentLayout:{root:{ratio:number}}}).currentLayout.root.ratio-.3)<.001);
+  await tab.setViewportSize({width:700,height:900});
+  await expect.poll(async()=>Number(await divider.getAttribute('aria-valuemin'))).toBeCloseTo(320/694*100,3);
+  minimum=Number(await divider.getAttribute('aria-valuemin'));maximum=Number(await divider.getAttribute('aria-valuemax'));
+  expect(Number(await divider.getAttribute('aria-valuenow'))).toBeCloseTo(minimum,5);
+  await divider.focus();await divider.press('End');
+  await tab.waitForFunction(()=>Math.abs((window as unknown as {currentLayout:{root:{ratio:number}}}).currentLayout.root.ratio-(54/100))<.01);
+  expect(Number(await divider.getAttribute('aria-valuenow'))).toBeCloseTo(maximum,5);
+  await issue(tab,'pane.join',{paneId:'right'});
+  await issue(tab,'pane.split',{paneId:'pane-main',newPaneId:'bottom',splitId:'rows',axis:'vertical',view:{id:'three',kind:'thread',binding:{authority:{kind:'local'},threadId:'three'}}});
+  const rows=tab.getByRole('separator',{name:'Resize rows'});
+  await expect.poll(async()=>rows.getAttribute('aria-valuemin')).not.toBeNull();
+  await tab.setViewportSize({width:1440,height:450});
+  await expect.poll(async()=>Number(await rows.getAttribute('aria-valuemax'))).toBeCloseTo((1-220/444)*100,3);
+  const low=Number(await rows.getAttribute('aria-valuemin')),high=Number(await rows.getAttribute('aria-valuemax'));
+  expect(low).toBeCloseTo(220/444*100,3);expect(high).toBeCloseTo((1-220/444)*100,3);expect(low).not.toBe(high);
+  await rows.focus();await rows.press('Home');
+  await tab.waitForFunction(()=>Math.abs((window as unknown as {currentLayout:{root:{ratio:number}}}).currentLayout.root.ratio-220/444)<.001);
+  const homeValue=Number(await rows.getAttribute('aria-valuenow'));expect(homeValue).toBeCloseTo(low,5);
+  await rows.press('End');
+  await tab.waitForFunction(()=>Math.abs((window as unknown as {currentLayout:{root:{ratio:number}}}).currentLayout.root.ratio-(1-220/444))<.001);
+  expect(Number(await rows.getAttribute('aria-valuenow'))).toBeCloseTo(high,5);expect(Number(await rows.getAttribute('aria-valuenow'))).not.toBe(homeValue);
+  await tab.setViewportSize({width:1440,height:430});
+  await browserExpect(tab.getByRole('combobox',{name:'Active workspace area',exact:true})).toBeVisible();
+  await browserExpect(rows).toHaveCount(0);
+ }finally{await tab.close();}
+});
+it('cancels a pending keyboard resize preview on Escape without a command',async()=>{
+ const tab=await page();try{
+  const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();
+  const before=await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length);
+  await divider.press('ArrowRight');await divider.press('ArrowRight');
+  await tab.keyboard.press('Escape');
+  expect(await divider.getAttribute('aria-valuenow')).toBe('50');
+  await tab.waitForTimeout(400);
+  expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(before);
  }finally{await tab.close();}
 });
 it('retains layout when draft flush fails and restores desktop geometry after narrow mode',async()=>{
@@ -158,4 +282,25 @@ it('keeps editor and recovery controls reachable inside a short pane',async()=>{
  }finally{await tab.close();}
 });
 
+it('dedupes identical command errors into one dismissible banner',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{(window as unknown as {commandFault?:string}).commandFault='Synthetic command fault';});
+  const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();
+  await divider.press('ArrowRight');await tab.getByRole('alert').waitFor({state:'visible'});
+  await divider.press('ArrowRight');await tab.waitForFunction(()=>(window as unknown as {commands:unknown[]}).commands.length>=2);
+  expect(await tab.getByRole('alert').count()).toBe(1);expect(await tab.getByRole('alert').innerText()).toContain('Synthetic command fault');
+  await tab.getByRole('button',{name:'Dismiss'}).click();expect(await tab.getByRole('alert').count()).toBe(0);
+ }finally{await tab.close();}
 });
+it('retries a revision conflict once then shows one friendly banner',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{(window as unknown as {commandFault?:string}).commandFault='The layout revision changed. Refresh before applying this operation.';});
+  const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();await divider.press('ArrowRight');
+  await tab.getByRole('alert').waitFor({state:'visible'});
+  expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(2);
+  expect(await tab.getByRole('alert').count()).toBe(1);
+  const text=await tab.getByRole('alert').innerText();expect(text).toContain("Couldn't apply that change");expect(text).not.toContain('revision changed');
+ }finally{await tab.close();}
+});
+});
+
