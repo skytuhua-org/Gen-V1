@@ -1,0 +1,6 @@
+
+Running 1 test using 1 worker
+
+  ok 1 tests\e2e\project-memory-host.spec.ts:2301:1 › R10-M05 missing pinned source blocks mutation but preserves review, draft and deletion fence access (29.0s)
+
+  1 passed (33.5s)

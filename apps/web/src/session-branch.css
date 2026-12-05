@@ -1,6 +1,60 @@
 .session-branch-dialog {
   max-width: 640px;
 }
+.session-branch-history-menu {
+  min-width: 320px;
+  max-width: min(360px, calc(100vw - 32px));
+  max-height: min(480px, calc(100vh - 120px));
+  overflow-y: auto;
+}
+.session-branch-history-menu .ui-control-option {
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  transition: background-color var(--ui-motion-hover) var(--ui-ease-move);
+}
+.session-branch-history-menu .ui-control-option:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--subtle, var(--hover, #262626));
+}
+.session-branch-history-menu .ui-control-option:focus-visible {
+  outline: 2px solid var(--ui-focus-ring, var(--focus, #808080));
+  outline-offset: -1px;
+}
+.session-branch-history-menu .ui-control-option:active:not(:disabled, [aria-disabled="true"]) {
+  background: var(--border, #333);
+}
+.session-branch-history-menu .ui-control-option > svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+}
+.session-branch-history-menu .ui-control-option > span {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+.session-branch-history-menu .ui-control-label {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.session-branch-history-menu .ui-control-description {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted, #969696);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@media (prefers-reduced-motion: reduce) {
+  .session-branch-history-menu .ui-control-option {
+    transition: none;
+  }
+}
 .session-branch-transcript {
   max-height: 45vh;
   overflow-y: auto;
@@ -32,6 +86,18 @@
 .session-branch-lineage {
   margin: 4px 0 0;
   font-size: 12px;
+}
+.session-branch-lineage p {
+  margin: 0;
+}
+.session-branch-quoted-context {
+  margin-top: 4px;
+}
+.session-branch-quoted-context summary {
+  cursor: pointer;
+}
+.session-branch-lineage-quotes {
+  max-height: 180px;
 }
 .session-branch-quote {
   display: flex;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Sha256Hex } from './hashing.ts';
 import { toolOwnerSchema } from './tool-effects.ts';
 
 /** M16 consented browser and desktop actions — contract layer.
@@ -15,7 +16,7 @@ export const CONTROL_QUEUE_CAP = 16;
 export const CONTROL_MAX_OBSERVATION_AGE_MS = 2_000;
 
 const nonEmpty = z.string().min(1);
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const sha256 = Sha256Hex;
 
 /** D01/S01: three separately named modes. Only the first may reuse M06 QA
  * defaults; an existing session never inherits access from a visible
@@ -23,17 +24,17 @@ const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 export const controlModeSchema = z.enum(['FRESH_VERIFICATION_BROWSER', 'CONSENTED_EXISTING_TAB', 'SELECTED_DESKTOP_APPLICATION']);
 export type ControlMode = z.infer<typeof controlModeSchema>;
 
-export const controlTargetKindSchema = z.enum(['APPLICATION', 'BROWSER_TAB']);
+const controlTargetKindSchema = z.enum(['APPLICATION', 'BROWSER_TAB']);
 
 /** Interact operations. CAPTURE is deliberately absent: observation is a
  * separate permission from input (D03). */
-export const controlInteractOperationSchema = z.enum(['CLICK', 'TYPE', 'KEYPRESS', 'UPLOAD', 'DOWNLOAD', 'NAVIGATE']);
+const controlInteractOperationSchema = z.enum(['CLICK', 'TYPE', 'KEYPRESS', 'UPLOAD', 'DOWNLOAD', 'NAVIGATE']);
 export type ControlInteractOperation = z.infer<typeof controlInteractOperationSchema>;
 
-export const controlActionKindSchema = z.enum(['CAPTURE', 'CLICK', 'TYPE', 'KEYPRESS', 'UPLOAD', 'DOWNLOAD', 'NAVIGATE']);
+const controlActionKindSchema = z.enum(['CAPTURE', 'CLICK', 'TYPE', 'KEYPRESS', 'UPLOAD', 'DOWNLOAD', 'NAVIGATE']);
 export type ControlActionKind = z.infer<typeof controlActionKindSchema>;
 
-export const controlGeometryV1Schema = z.strictObject({
+const controlGeometryV1Schema = z.strictObject({
   x: z.number(),
   y: z.number(),
   width: z.number().positive(),
@@ -109,7 +110,7 @@ export type ControlActionV1 = z.infer<typeof controlActionV1Schema>;
 /** C03: a user-scoped capture artifact. No automatic password detection or
  * complete redaction is guaranteed in this version; visible content may
  * include private data (S05). */
-export const captureScopeV1Schema = z.strictObject({
+const captureScopeV1Schema = z.strictObject({
   kind: z.enum(['WINDOW', 'TAB', 'REGION']),
   region: controlGeometryV1Schema.nullable(),
 });
@@ -158,7 +159,6 @@ export const controlDriverManifestV1Schema = z.strictObject({
   captureBounds: controlDriverRegistrationV1Schema.shape.captureBounds,
   stopRoute: controlDriverRegistrationV1Schema.shape.stopRoute,
 });
-export type ControlDriverManifestV1 = z.infer<typeof controlDriverManifestV1Schema>;
 
 /** Stored capture record (store kind 'controlCapture'). Extends CaptureV1
  * with the host-owned artifact location and content digest; the image bytes
@@ -195,7 +195,7 @@ export function classifyControlAction(action: ControlActionKind, redactedParamet
 /** Consent request record (store kind 'controlConsent'). A pending request is
  * what makes the disabled capability presentation visible; it grants nothing
  * by itself. */
-export const consentRequestStateSchema = z.enum(['PENDING', 'GRANTED', 'DENIED', 'UNAVAILABLE', 'EXPIRED']);
+const consentRequestStateSchema = z.enum(['PENDING', 'GRANTED', 'DENIED', 'UNAVAILABLE', 'EXPIRED']);
 
 export const consentRequestV1Schema = z.strictObject({
   consentId: nonEmpty,
@@ -214,7 +214,7 @@ export type ConsentRequestV1 = z.infer<typeof consentRequestV1Schema>;
 /** G: the capability surface the UI binds to. `state` keeps disabled,
  * consent-pending and active presentations distinct; 'unavailable' means no
  * live control is active and names the current capability reason. */
-export const controlSurfaceModelV1Schema = z.strictObject({
+const controlSurfaceModelV1Schema = z.strictObject({
   state: z.enum(['unavailable', 'consent', 'active']),
   liveControlActive: z.boolean(),
   modes: z.array(z.strictObject({ mode: controlModeSchema, available: z.boolean(), reason: z.string().nullable() })),

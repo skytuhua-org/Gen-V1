@@ -1,23 +1,17 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {mkdtempSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
 import {Store} from '../packages/storage/store.ts';
-import {Service} from '../packages/core/service.ts';
 import type {ConnectionAccount} from '../packages/contracts/accounts.ts';
 import type {RuntimeAdapter,RuntimeCallbacks,StartRun,Thread} from '../packages/contracts/index.ts';
 import {accountResolver,beginAccountLogin,endAccountLogin,resolveLoginAccount} from '../packages/core/accounts.ts';
 import {createRuntime} from '../packages/runtime/index.ts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanup.splice(0))await close();});
 function fixture(routed=false){
- const dir=mkdtempSync(join(tmpdir(),'harness-accounts-')),store=new Store(dir);
  let callbacks!:RuntimeCallbacks;
  const runtime:RuntimeAdapter={configure:value=>{callbacks=value;},models:vi.fn(async()=>[{id:'openai/model',provider:'openai',name:'Model'}]),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(async()=>[]),dispose:vi.fn(async()=>{})};
- const router=routed?createRuntime({dataDir:dir,accounts:accountResolver(store)},{pi:()=>runtime,official:()=>({...runtime,configure:()=>{}})}):runtime;
- const service=new Service(store,router),send=(type:string,payload:Record<string,unknown>,threadId?:string,id=crypto.randomUUID())=>service.command({id,type,payload,threadId});
- cleanup.push(async()=>{await service.dispose();store.close();rmSync(dir,{recursive:true,force:true});});
+ const {store,service}=serviceTestFixture('harness-accounts-',{runtime:({root,store})=>routed?createRuntime({dataDir:root,accounts:accountResolver(store)},{pi:()=>runtime,official:()=>({...runtime,configure:()=>{}})}):runtime,removeRoot:true,cleanup}),send=(type:string,payload:Record<string,unknown>,threadId?:string,id=crypto.randomUUID())=>service.command({id,type,payload,threadId});
  const account=async(label='Personal',providerId='openai')=>(await send('account.create',{providerId,label})).result as ConnectionAccount;
  const thread=async()=>(await send('thread.create',{})).result as Thread;
  return {store,service,runtime,send,account,thread,event:(type:string)=>callbacks.onEvent({...vi.mocked(runtime.start).mock.calls.at(-1)![0],type})};

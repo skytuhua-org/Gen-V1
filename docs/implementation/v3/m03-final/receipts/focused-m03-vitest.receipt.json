@@ -1,0 +1,24 @@
+{
+  "argv": [
+    "pnpm",
+    "exec",
+    "vitest",
+    "run",
+    "tests/execution-boundary-v3.test.ts",
+    "tests/execution-platform-proof-v3.test.ts",
+    "tests/project-trust-hardlinks-v3.test.ts",
+    "tests/project-trust-custody-v3.test.ts",
+    "tests/project-trust-verification-races-v3.test.mjs",
+    "tests/operation-project-trust-v3.test.ts",
+    "tests/secret-resolution-races-v3.test.ts"
+  ],
+  "cwdIdentity": "C:\\m03-proof-run",
+  "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+  "startedAt": "2026-12-03T12:37:00.725Z",
+  "endedAt": "2026-12-03T12:37:20.491Z",
+  "exitCode": 0,
+  "termination": "NONE",
+  "status": "PASS",
+  "boundedLogRef": "docs/implementation/v3/m03-final/logs/focused-m03-vitest.log",
+  "logDigest": "6d652de2358706179bec8b33e5d0fd59ad61f15d743ba8a90a8f15a6d4b18b43"
+}

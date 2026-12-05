@@ -1,0 +1,13 @@
+.sr-only { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+.message-time { display:block; font-size:11px; color:var(--muted); line-height:1.4; transition:opacity var(--ui-motion-hover) var(--ui-ease-move); }
+.side-message>.message-time,.scoped-conversation-role>.message-time { margin-top:4px; }
+@media (hover:hover) {
+  .message-time { opacity:0; }
+  .message:hover .message-time,.message:focus-within .message-time,.scoped-conversation-message:hover .message-time,.scoped-conversation-message:focus-within .message-time,.side-message:hover .message-time,.side-message:focus-within .message-time { opacity:1; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .message-time { transition:none; }
+}
+.conversation-day-divider { position:sticky; top:0; z-index:1; display:flex; align-items:center; gap:12px; margin:26px 0; background:var(--canvas); color:var(--muted); font-size:11px; line-height:1.4; }
+.conversation-day-divider::before,.conversation-day-divider::after { content:""; flex:1 1 0; border-top:1px solid var(--border); }
+.conversation-day-label { padding:2px 10px; background:var(--surface); border:1px solid var(--border); border-radius:12px; }

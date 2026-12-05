@@ -95,6 +95,43 @@ packages:
     expect(snap.occurrences.find(o => o.name === 'lodash')!.importerPath).toBe('packages/util');
   });
 
+  it.each([
+    'https://registry.npmjs.org',
+    'https://registry.npmjs.org/',
+    'https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz',
+  ])('accepts a tarball at the exact npm registry origin: %s', async tarball => {
+    await put('pnpm-lock.yaml', pnpmLock + `  pkg@1.0.0:\n    resolution: {tarball: ${JSON.stringify(tarball)}}\n`);
+    const snap = await inventoryDependencies(root);
+    expect(snap.coverage).toContainEqual(expect.objectContaining({relativePath: 'pnpm-lock.yaml', status: 'scanned'}));
+    expect(snap.occurrences.map(o => o.name)).toContain('pkg');
+  });
+
+  it.each([
+    'https://registry.npmjs.org.evil.example/pkg.tgz',
+    'https://registry.npmjs.org:invalid/pkg.tgz',
+    'https://registry.npmjs.org:444/pkg.tgz',
+    'https://registry.npmjs.org@registry.npmjs.org/pkg.tgz',
+    'https://@registry.npmjs.org/pkg.tgz',
+    'https:///registry.npmjs.org/pkg.tgz',
+    '',
+    null,
+    'blob:https://registry.npmjs.org/pkg.tgz',
+    'https:registry.npmjs.org/pkg.tgz',
+    'file:../pkg.tgz',
+  ])('excludes all pins in a lock with a non-public tarball: %s', async tarball => {
+    await put('pnpm-lock.yaml', pnpmLock + `  pkg@1.0.0:\n    resolution: {integrity: sha512-pkg, tarball: ${JSON.stringify(tarball)}}\n`);
+    const snap = await inventoryDependencies(root);
+    expect(snap.coverage).toContainEqual(expect.objectContaining({relativePath: 'pnpm-lock.yaml', status: 'private_registry'}));
+    expect(snap.occurrences).toEqual([]);
+  });
+
+  it('keeps explicitly non-registry resolutions private even with an npm tarball', async () => {
+    await put('pnpm-lock.yaml', pnpmLock + '  pkg@1.0.0:\n    resolution: {type: git, tarball: "https://registry.npmjs.org/pkg.tgz"}\n');
+    const snap = await inventoryDependencies(root);
+    expect(snap.coverage).toContainEqual(expect.objectContaining({relativePath: 'pnpm-lock.yaml', status: 'private_registry'}));
+    expect(snap.occurrences).toEqual([]);
+  });
+
   it('rejects unsupported lockfile versions', async () => {
     await put('pnpm-lock.yaml', "lockfileVersion: '6.0'\n");
     const snap = await inventoryDependencies(root);
@@ -165,6 +202,63 @@ describe('enumeration bounds and provenance', () => {
     expect(snap.occurrences).toEqual([]);
   });
 
+  it('treats scoped custom registries as private provenance', async () => {
+    await put('.npmrc', '@corp:registry=https://npm.corp.example/\n');
+    await put('package-lock.json', npmLock({'node_modules/a': {version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz'}}));
+    const snap = await inventoryDependencies(root);
+    expect(snap.coverage.find(c => c.relativePath === 'package-lock.json')!.status).toBe('private_registry');
+    expect(snap.occurrences).toEqual([]);
+  });
+
+  it('accepts scoped registry config only when it exactly names the public registry', async () => {
+    await put('.npmrc', '@public:registry=https://registry.npmjs.org/\n');
+    await put('package-lock.json', npmLock({'node_modules/a': {version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz'}}));
+    const snap = await inventoryDependencies(root);
+    expect(snap.coverage.find(c => c.relativePath === 'package-lock.json')!.status).toBe('scanned');
+    expect(snap.occurrences.map(o => o.name)).toEqual(['a']);
+  });
+
+  it('does not follow registry-config symlinks and treats unknown config as private', async () => {
+    const target = `${root}-outside-npmrc`;
+    await writeFile(target, 'registry=https://registry.npmjs.org/\n');
+    try {
+      await symlink(target, join(root, '.npmrc'), 'file');
+      await put('package-lock.json', npmLock({'node_modules/a': {version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz'}}));
+      const snap = await inventoryDependencies(root);
+      expect(snap.coverage.find(c => c.relativePath === 'package-lock.json')!.status).toBe('private_registry');
+      expect(snap.occurrences).toEqual([]);
+    } finally { await rm(target, {force: true}); }
+  });
+
+  it('treats oversized registry config as unknown instead of reading it unbounded', async () => {
+    await put('.npmrc', `${'registry=https://registry.npmjs.org/\n'}${' '.repeat(64 * 1024)}`);
+    await put('package-lock.json', npmLock({'node_modules/a': {version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz'}}));
+    const snap = await inventoryDependencies(root);
+    expect(snap.coverage.find(c => c.relativePath === 'package-lock.json')!.status).toBe('private_registry');
+    expect(snap.occurrences).toEqual([]);
+  });
+
+  it('does not follow importer manifest symlinks when deriving directness', async () => {
+    const target = `${root}-outside-package.json`;
+    await writeFile(target, JSON.stringify({dependencies: {a: '1.0.0'}}));
+    try {
+      await symlink(target, join(root, 'package.json'), 'file');
+      await put('package-lock.json', npmLock({'node_modules/a': {version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz'}}));
+      const snap = await inventoryDependencies(root);
+      expect(snap.coverage.find(c => c.relativePath === 'package-lock.json')!.status).toBe('scanned');
+      expect(snap.occurrences[0].directness).toBe('unknown');
+    } finally { await rm(target, {force: true}); }
+  });
+
+  it('bounds importer manifest reads with the same file cap', async () => {
+    const lock = npmLock({'node_modules/a': {version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz'}});
+    await put('package-lock.json', lock);
+    await put('package.json', `{"dependencies":{"a":"1.0.0"},"pad":"${'x'.repeat(1024)}"}`);
+    const snap = await inventoryDependencies(root, {limits: {maxFileBytes: Math.max(Buffer.byteLength(lock), 256)}});
+    expect(snap.coverage.find(c => c.relativePath === 'package-lock.json')!.status).toBe('scanned');
+    expect(snap.occurrences[0].directness).toBe('unknown');
+  });
+
   it('inputDigest changes with file bytes and is stable across reruns', async () => {
     await put('package-lock.json', npmLock({'node_modules/a': {version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz'}}));
     const first = await inventoryDependencies(root);
@@ -226,4 +320,24 @@ describe('contracts', () => {
     expect(result.findings[0].severity).toBe('high');
     expect(() => dependencyScanResultSchema.parse({...result, status: 'clean'})).toThrow();
   });
+});
+
+it('does not label an unrelated pnpm package sharing a direct dependency version as direct', async () => {
+  await put('pnpm-lock.yaml', `lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      synthetic-direct:
+        specifier: ^1.2.3
+        version: 1.2.3
+packages:
+  synthetic-direct@1.2.3:
+    resolution: {integrity: sha512-abc}
+  synthetic-transitive@1.2.3:
+    resolution: {integrity: sha512-def}
+`);
+  const snapshot = await inventoryDependencies(root);
+  expect(snapshot.occurrences.find(item => item.name === 'synthetic-direct' && item.importerPath === '.')?.directness).toBe('direct');
+  expect(snapshot.occurrences.find(item => item.name === 'synthetic-direct' && item.importerPath === undefined)?.directness).toBe('direct');
+  expect(snapshot.occurrences.find(item => item.name === 'synthetic-transitive')?.directness).toBe('transitive');
 });

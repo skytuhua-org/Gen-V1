@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { displayFilePath } from "../apps/web/src/files/FilesView.tsx";
+import {
+	formatExactBytes,
+	formatFileSize,
+} from "../apps/web/src/files/file-size.ts";
 
 // displayFilePath renders invisible filename characters explicitly while keeping
 // the raw path for reads (apps/web/src/files/FilesView.tsx).
@@ -29,5 +33,26 @@ describe("displayFilePath", () => {
 		// \x00 is not in the escaped range; assert the documented boundary.
 		expect(displayFilePath("a\0b")).toBe("a\0b");
 		expect(displayFilePath("a b")).toBe("a b");
+	});
+});
+
+describe("formatFileSize", () => {
+	it("keeps small sizes in bytes", () => {
+		expect(formatFileSize(0)).toBe("0 B");
+		expect(formatFileSize(999)).toBe("999 B");
+		expect(formatFileSize(1023)).toBe("1,023 B");
+	});
+
+	it("uses binary units with at most one decimal place", () => {
+		expect(formatFileSize(1024)).toBe("1 KB");
+		expect(formatFileSize(1536)).toBe("1.5 KB");
+		expect(formatFileSize(10 * 1024)).toBe("10 KB");
+		expect(formatFileSize(1024 * 1024)).toBe("1 MB");
+		expect(formatFileSize(1.25 * 1024 * 1024)).toBe("1.3 MB");
+	});
+
+	it("keeps exact localized bytes for tooltips", () => {
+		expect(formatExactBytes(5)).toBe("5 bytes");
+		expect(formatExactBytes(1023)).toBe("1,023 bytes");
 	});
 });

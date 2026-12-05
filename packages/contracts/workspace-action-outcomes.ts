@@ -1,13 +1,14 @@
 import { z } from 'zod';
+import { Sha256Hex } from './hashing.ts';
 import type { CommandReceipt } from './index.ts';
 import type { ComparisonIdentity } from './code-review.ts';
 
 // Durable command IDs retain the same domain at admission and read-only recovery.
 const identifier = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
-const revision = z.string().regex(/^[a-f0-9]{64}$/),
+const revision = Sha256Hex,
   oid = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
 const repo = z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
-export const workspaceActionTypeSchema = z.enum(['stage', 'unstage', 'commit', 'undo', 'review-pr', 'create-pr']);
+export const workspaceActionTypeSchema = z.enum(['stage', 'unstage', 'discard', 'commit', 'undo', 'review-pr', 'create-pr', 'fetch', 'pull']);
 type WorkspaceActionType = z.infer<typeof workspaceActionTypeSchema>;
 export const workspaceActionEnvelopeSchema = z.strictObject({
   id: identifier,
@@ -33,6 +34,7 @@ const text = (max: number) =>
 export const workspaceActionPayloadSchemas = {
   stage: z.strictObject({ ...local, paths }),
   unstage: z.strictObject({ ...local, paths }),
+  discard: z.strictObject({ ...local, paths: z.array(z.string().min(1).max(1024)).length(1) }),
   commit: z.strictObject({ ...local, message: text(4000).refine((value) => value.trim().length > 0) }),
   undo: z.strictObject({ ...local }),
   'review-pr': z.strictObject({
@@ -52,6 +54,8 @@ export const workspaceActionPayloadSchemas = {
     head: oid,
     revision,
   }),
+  fetch: z.strictObject({ ...local }),
+  pull: z.strictObject({ ...local }),
 };
 type WorkspaceActionPayload = z.infer<(typeof workspaceActionPayloadSchemas)[WorkspaceActionType]>;
 export const workspaceActionOwnerSchema = z.strictObject({

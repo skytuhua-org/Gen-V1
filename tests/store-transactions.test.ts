@@ -1,43 +1,37 @@
-import {afterEach, describe, expect, it, vi} from "vitest";
-import {mkdtempSync, rmSync} from "node:fs";
+import {describe, expect, it, vi} from "vitest";
+import {trackStoreFixtureClose as trackClose, trackStoreFixtureDirectory} from "./fixtures/store-fixture-cleanup.ts";
+import {mkdtempSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {DatabaseSync} from "node:sqlite";
 import {Store} from "../packages/storage/store.ts";
 
-// Windows holds open database handles: every connection must close before any
-// fixture directory is removed, and one failing cleanup must not skip the rest.
-const connections: (() => void)[] = [];
-const directories: string[] = [];
-afterEach(() => {
-  const errors: unknown[] = [];
-  for (const close of connections.splice(0).reverse()) {
-    try { close(); } catch (error) { errors.push(error); }
-  }
-  for (const dir of directories.splice(0)) {
-    try { rmSync(dir, { recursive: true, force: true }); } catch (error) { errors.push(error); }
-  }
-  if (errors.length) throw new AggregateError(errors, "fixture cleanup failed");
-});
-// SQLite refuses a second close; a test that closes a store itself must not
-// turn cleanup red, but every other close failure is collected and reported.
-function trackClose(close: () => void) {
-  connections.push(() => {
-    try { close(); } catch (error) {
-      if (error instanceof Error && error.message === "database is not open") return;
-      throw error;
-    }
-  });
-}
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), "harness-store-txn-"));
-  directories.push(dir);
+  trackStoreFixtureDirectory(dir);
   const store = new Store(dir);
   trackClose(() => store.close());
   return store;
 }
 
 describe("store transaction consistency", () => {
+  it.each([null, undefined])("preserves a thrown %s after rolling back the write", cause => {
+    const store = setup();
+    let observed: unknown = Symbol("transaction did not throw");
+    try {
+      store.internal("fixture.nullish.failure", null, () => {
+        store.put("sample", "nullish", null, {v: 1});
+        throw cause;
+      });
+    } catch (error) {
+      observed = error;
+    }
+    expect(store.get("sample", "nullish")).toBeNull();
+    expect(store.sequence).toBe(0);
+    expect(store.db.isTransaction).toBe(false);
+    expect(observed).toBe(cause);
+  });
+
   it("maps a second writer's lock to STORE_BUSY instead of a raw SQLite error", () => {
     const store = setup();
     const other = new DatabaseSync(join(store.dataDir, "harness.sqlite"));

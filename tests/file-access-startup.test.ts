@@ -128,6 +128,17 @@ it('still denies native acquisition failure immediately and retains its numeric 
   expect(g.child.stdin.writableEnded).toBe(true);
 });
 
+it('retains native details written between process exit and stream close', async () => {
+  const g = guard(), action = vi.fn(async () => undefined);
+  const observed = observe(startupGuard([path], signal(), action));
+  await vi.advanceTimersByTimeAsync(0);
+  g.child.emit('exit', 1, null);
+  g.child.stderr.write('GUARD_NATIVE_ERROR:32\n');
+  g.child.emit('close', 1, null);
+  expect((await observed.result).error).toMatchObject({ code: 'CAPABILITY_DENIED', details: { nativeCode: '32' } });
+  expect(action).not.toHaveBeenCalled();
+});
+
 it('does not enter the action if cancelled while waiting for a valid startup reply', async () => {
   const g = guard(), controller = new AbortController(), action = vi.fn(async () => undefined);
   const observed = observe(startupGuard([path], controller.signal, action));
@@ -138,10 +149,15 @@ it('does not enter the action if cancelled while waiting for a valid startup rep
   expect(g.child.stdin.writableEnded).toBe(true);
 });
 
-it('keeps unrelated first acquisitions at fifteen seconds', async () => {
+it('bounds unrelated first acquisitions at the cold-start deadline', async () => {
   const g = guard(), action = vi.fn(async () => undefined);
   const observed = observe(withPathGuard([path], signal(), action));
+  // Every freshly spawned guard is cold regardless of caller context: PowerShell
+  // startup and C# initialization affect its first round-trip, so the cold
+  // budget applies even without the startup opt-in (issue #2741).
   await vi.advanceTimersByTimeAsync(14_999);
+  expect(observed.settled()).toBe(false);
+  await vi.advanceTimersByTimeAsync(30_000);
   expect(observed.settled()).toBe(false);
   await vi.advanceTimersByTimeAsync(1);
   expect((await observed.result).error).toMatchObject({ code: 'CAPABILITY_DENIED' });
@@ -150,17 +166,28 @@ it('keeps unrelated first acquisitions at fifteen seconds', async () => {
 });
 
 
-it('rejects late sixteen-second replies on each fresh ordinary guard', async () => {
+it('admits a slow cold first reply but rejects replies past the cold deadline on each fresh ordinary guard', async () => {
   for (let attempt = 0; attempt < 2; attempt++) {
     const g = guard(), action = vi.fn(async () => 'guarded');
     const observed = observe(withPathGuard([path], signal(), action));
-    await vi.advanceTimersByTimeAsync(14_999);
+    // A reply inside the cold budget is accepted even beyond fifteen seconds.
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(observed.settled()).toBe(false); expect(action).not.toHaveBeenCalled();
+    g.reply(0);
+    expect(await observed.result).toEqual({ value: 'guarded', error: undefined });
+    expect(action).toHaveBeenCalledOnce();
+    expect(g.child.stdin.writableEnded).toBe(true);
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const g = guard(), action = vi.fn(async () => 'guarded');
+    const observed = observe(withPathGuard([path], signal(), action));
+    await vi.advanceTimersByTimeAsync(44_999);
     expect(observed.settled()).toBe(false); expect(action).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1_001); g.reply(0);
     expect((await observed.result).error).toMatchObject({code: 'CAPABILITY_DENIED'});
     expect(action).not.toHaveBeenCalled(); expect(g.child.stdin.writableEnded).toBe(true);
   }
-  expect(spawn).toHaveBeenCalledTimes(2);
+  expect(spawn).toHaveBeenCalledTimes(4);
 });
 
 it('settles a denied startup acquisition inside the bounded close when the child never exits', async () => {
@@ -220,13 +247,26 @@ it('still returns the action value when the close is confirmed after one kill at
   expect(g.child.unref).not.toHaveBeenCalled();
 });
 
+it('classifies native diagnostics that arrive after exit grace but before close', async () => {
+  const g = guard({ closeOnEnd: false, closeOnKill: false }), action = vi.fn(async () => undefined);
+  const observed = observe(startupGuard([path], signal(), action));
+  await vi.advanceTimersByTimeAsync(0);
+  g.child.emit('exit', 1, null);
+  await vi.advanceTimersByTimeAsync(250);
+  g.child.stderr.write('GUARD_NATIVE_ERROR:32\nGUARD_NATIVE_MESSAGE:Replacement destination bytes changed\n');
+  g.close(1);
+  expect((await observed.result).error).toMatchObject({ code: 'PRECONDITION_FAILED', details: { nativeCode: '32' } });
+  expect(action).not.toHaveBeenCalled();
+});
+
 it('keeps the denied error and its native details through an unconfirmed close', async () => {
   const g = guard({ closeOnEnd: false, closeOnKill: false }), action = vi.fn(async () => undefined);
   const observed = observe(startupGuard([path], signal(), action));
   await vi.advanceTimersByTimeAsync(0);
   g.child.stderr.write('GUARD_NATIVE_ERROR:32\n'); g.child.emit('exit', 1, null);
-  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(249);
   expect(observed.settled()).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
   await vi.advanceTimersByTimeAsync(2_000);
   expect(g.child.kill).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(2_000);

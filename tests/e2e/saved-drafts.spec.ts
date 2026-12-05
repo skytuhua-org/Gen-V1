@@ -7,7 +7,15 @@ async function setup(page:Page,query=''){
  const snapshot=shellSnapshot(),writes:string[]=[];await page.addInitScript(shellInit);await page.route('**/api/**',async r=>{if(r.request().method()!=='GET')writes.push(new URL(r.request().url()).pathname);return shellRoute(r,snapshot,false);});await page.goto('/fixture'+query);await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();return writes;
 }
 const draft=(page:Page)=>page.getByRole('textbox',{name:'Message',exact:true});
-async function open(page:Page){await page.getByRole('button',{name:'Saved drafts',exact:true}).click();await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toBeVisible();}
+async function open(page:Page){
+ const direct=page.getByRole('button',{name:'Saved drafts',exact:true});
+ if(await direct.count())await direct.click();
+ else{
+  await page.getByRole('button',{name:'More composer actions',exact:true}).click();
+  await page.getByRole('menuitem',{name:'Saved drafts',exact:true}).click();
+ }
+ await expect(page.getByRole('dialog',{name:'Saved drafts',exact:true})).toBeVisible();
+}
 async function save(page:Page,text='Compare the changes with the checklist and flag anything missing.',name='Review the release notes'){
  await draft(page).fill(text);await open(page);await page.getByRole('button',{name:'Save current prompt'}).click();await page.getByLabel('Draft name',{exact:true}).fill(name);await page.getByRole('button',{name:'Save draft',exact:true}).click();await expect(page.getByRole('dialog',{name:'Save prompt',exact:true})).toBeHidden();
 }

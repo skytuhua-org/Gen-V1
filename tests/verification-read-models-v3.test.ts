@@ -279,3 +279,38 @@ it('projects browser assertion details by their fields even when the observation
   expect(model.rows[0].details).toMatchObject({observationKind: 'browser', exitCode: null, detail: null, visual});
   expect(model.rows[0]).toMatchObject({outcome: 'FAIL', freshness: 'CURRENT'});
 });
+
+
+it('fails closed for a malformed durable declaration before freshness decisions', async () => {
+  const f = fixture(); f.save();
+  f.store.internal('test.corrupt-declaration', 't1', () => f.store.put('verificationDeclaration', 't1', 't1', {...f.declaration, environmentId: ''}));
+  await expect(verificationPanelModel(f.store, 't1')).rejects.toMatchObject({code: 'VERIFICATION_STORE_INVALID'});
+});
+
+it('fails closed for a durable observation whose key or custody disagrees with its body', async () => {
+  const f = fixture(); f.save();
+  f.store.internal('test.corrupt-observation', 't1', () => {
+    f.store.put('checkObservation', 'check-1', 't1', {...f.observation, checkId: 'different-check'});
+    f.store.put('checkObservation', 'other-thread-check', 't1', {...f.observation, checkId: 'other-thread-check', owner: {...owner, threadId: 'other-thread'}});
+  });
+  await expect(verificationPanelModel(f.store, 't1')).rejects.toMatchObject({code: 'VERIFICATION_STORE_INVALID'});
+});
+
+it('fails closed for a durable assessment whose custody or identity disagrees with its body', async () => {
+  const f = fixture(); const saved = f.save();
+  f.store.internal('test.corrupt-assessment', 't1', () => f.store.put('assessment', saved.assessmentId, 't1', {...saved, threadId: 'other-thread'}));
+  await expect(verificationPanelModel(f.store, 't1')).rejects.toMatchObject({code: 'VERIFICATION_STORE_INVALID'});
+});
+
+it('fails closed for an unsettled effect whose storage key disagrees with its invocation', async () => {
+  const f = fixture(); f.save();
+  const effect: ToolEffectRecord = {effectId: 'effect-1', invocationId: 'effect-1', attemptId: 1, parentInvocationId: null, owner, toolId: 'external_write', definitionDigest: 'definition', privateArgumentCommitment: 'arguments', publicRedactedSummary: 'Write is not settled', targetPreconditions: [], approvalId: null, state: 'UNKNOWN_EXTERNAL_OUTCOME', providerReceiptRef: null, createdAt: f.stamp, updatedAt: f.stamp, threadId: 't1', transitions: [{from: 'DISPATCHED', to: 'UNKNOWN_EXTERNAL_OUTCOME', at: f.stamp}]};
+  f.store.internal('test.corrupt-effect', 't1', () => f.store.put('toolEffect', 'storage-key', 't1', effect));
+  await expect(verificationPanelModel(f.store, 't1')).rejects.toMatchObject({code: 'VERIFICATION_STORE_INVALID'});
+});
+
+it('fails closed for a malformed durable thread before ownership projection', async () => {
+  const f = fixture(); f.save();
+  f.store.internal('test.corrupt-thread', 't1', () => f.store.put('thread', 't1', 't1', {id: 't1', epoch: 'not-a-number', runId: 'r1'}));
+  await expect(verificationPanelModel(f.store, 't1')).rejects.toMatchObject({code: 'VERIFICATION_STORE_INVALID'});
+});

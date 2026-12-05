@@ -1,0 +1,31 @@
+argv: ["C:/hostedtoolcache/node/24.22.2/x64/node.exe", "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js", "install", "--frozen-lockfile"]
+cwd: C:/Users/Administrator/repos/Gen-V1-m01-current
+executable: C:/hostedtoolcache/node/24.22.2/x64/node.exe
+status: PASS
+termination: NONE
+exitCode: 0
+--- stdout ---
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages: +2
+++
+
+   ╭───────────────────────────────────────────────╮
+   │                                               │
+   │     Update available! 10.30.3 → 12.23.0.      │
+   │     Changelog: https://pnpm.io/v/12.23.0      │
+   │   To update, run: corepack use pnpm@12.23.0   │
+   │                                               │
+   ╰───────────────────────────────────────────────╯
+
+Progress: resolved 2, reused 0, downloaded 2, added 2, done
+
+dependencies:
++ undici 8.12.2
+
+devDependencies:
++ @axe-core/playwright 4.14.0
+
+Done in 17.4s using pnpm v10.30.3
+
+--- stderr ---

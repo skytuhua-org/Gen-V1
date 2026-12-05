@@ -61,7 +61,7 @@ in the owned child environment by the launching verifier — the flag snapshot i
 every other process stays default-off; the shipped build and defaults are
 unchanged.
 
-## 2a. Proposed integration interface (NOT yet applied — shared files stay untouched)
+## 2a. Integration interface (applied in `scripts/verify-installed-desktop.ts`)
 
 `verify-installed-desktop.ts` would gain one opt-in flag
 (`--m16-browser-control`, implies no memory phases). Inside `launchInstalled`,
@@ -85,9 +85,11 @@ All inputs are values the lifecycle already computes or verifies
 (`setupSha256`, `packageContentManifest`, `DisplayVersion`, and the launched
 `executable` path). The scenario additionally guards every renderer call on
 the owned-origin page; `window.close()`/exit stays in `launchInstalled`.
-Because `verify-installed-desktop.ts` is under M15's active custody, this is
-proposed only — the scenario stands alone and is callable from any driver that
-supplies the same verified inputs (e.g. a thin local wrapper on a clean box).
+This interface is now checked in. `verify-installed-desktop.ts` accepts the
+binding through `controlBrowserEnabled`, keeps launch 1 default-off, and injects
+`HARNESS_FLAG_CONTROL_CONSENTED_BROWSER_V1=true` only into owned launch 2; the
+scenario callback runs only on that second launch. The standalone launcher still
+does not exist by design.
 
 ## 3. Hosted `ci.yml` installer runner — assessment
 
@@ -116,7 +118,7 @@ the hosted runner's interactive session provides; the browser-tab slice needs
 no native artifact at all (`browser-tab` registers without
 `windows-control-bridge.node`).
 
-## 3a. Native bridge packaging gate — /std:c++20 (pending clean-box proof)
+## 3a. Native bridge packaging gate — /std:c++20 (clean-box proof completed)
 
 Run `44417512648` job `135201569165` (windows-latest, MSVC 14.51.36231) failed
 in `build-windows-control-bridge.ts` with `C2338 STL1011` from
@@ -191,25 +193,65 @@ An unrelated `Tests (shard 4/4)` `view-loading-state` fixture failure also
 appears in run `44426869497` — separate file, separate owner surface, not
 an M16 gate.
 
-## 4. Missing host prerequisites for live proof
+## 4. Final clean Windows proof record — completed
 
-Recorded honestly — proof is NOT obtained here:
+Final implementation/proof source: `5be6fa1c0ea778d67cf1ee65cce7d80c1fd3fdc1`,
+cut at base `040afe6d404eefa21d862f4e7d62d4d1b59e3fbb`. Production flags remain
+false; the control flag existed only inside owned installed launch 2.
 
-1. A clean, non-degraded Windows host (hosted runner or an isolated verifier)
-   with the exact-cut packaged app — `WIN-M0N0V07LGM1` is degraded
-   (unreaped owned PowerShell) and must not be used.
-2. The integration hook (§2a) or an equivalent thin wrapper driving
-   `runInstalledBrowserControlScenario` on the verified installed page —
-   expected receipt phases: `session-bound → thread-created → consent-requested →
-   browser-opened → consent-granted → capture-bound → interact-denied →
-   stop-revoked`, then the harness's own clean-exit proof.
-   The scenario cannot run standalone (no launcher) — by design, so the
-   installed receipt cannot be minted from an unrelated payload.
-3. For `SELECTED_DESKTOP_APPLICATION`: the built `windows-control-bridge.node`
-   at the recorded digest on a session host (native-window slice stays
-   `HOLD_DRIVER_SPECIFICATION` until then).
-4. Reviewer approval — `reviewerApproval` stays `false` regardless of receipts.
+### Exact artifact custody
 
-Until (1)+(2) produce a passing `verification.json`, the browser consent/
-capture/Stop slice remains `HOLD_PLATFORM_PROOF`. No native-input proof exists;
-`HOLD_NATIVE_INPUT` and `HOLD_PICKER_BINDING` are unchanged.
+- Installer: `Gen-V1-Setup-0.6.5-win-x64.exe`, 477327168 bytes, SHA-256
+  `86f4dc9d8ee53bd8a7e9d3aadadd03ea90d0b209c7f0b6b74dbf53d32b9461c2`.
+- Installed executable SHA-256 `0f039a3420bd1eb1ac7964df4fb34fa1ebbc387c74d15681dcd0ea9cf9c44813`.
+- Unpacked payload SHA-256 `6f6ea3b2f8063d8ff85efbb67b8187285f0e27ab1ef95242a7d71f46fcef4ed3`.
+- Packaged addon `windows-control-bridge.node`, 263168 bytes, SHA-256
+  `c0f4d2f92412be60cca966263e5c8ad86820e539b84aa3aa6ffa092d7b6106ff`.
+- Canonical wheel projection: 91 pinned wheel hashes verified; packaging used
+  `wheel-canonical-record-v2`, not a mutable pip install tree.
+
+### Installed browser-tab proof — PASS
+
+Bounded command `docs/implementation/v6/M16/logs/m16-installed-browser-control.log`
+ran 2026-12-02T20:50:04Z through 21:01:54Z, exit 0 / termination NONE; command
+record digest `cf26427b357685440eb375f7443aee46a99f081fb005bbecd03273126fc7986b`.
+The installed lifecycle passed provider verification, installed verification and
+one integration callback. Launch 1 (`controlBrowserEnabled=false`) and launch 2
+(`controlBrowserEnabled=true`) each verified ownership and exited 0; readiness was
+11.499 s and 8.846 s respectively.
+
+The owned launch-2 receipt completed `session-bound → thread-created →
+consent-requested → browser-opened → consent-granted → capture-bound →
+interact-denied → stop-revoked`. The exact selected target was
+`tab:b8449c5c-2435-4a39-b83d-f8a935c3fe51@3` with session identity
+`nav|2|geo|941|139|499|821|dpi|1`. Capture wrote
+`control-captures/c4284f6b-ea85-4f84-becd-4b1d70293ff1/capture-2d3363d7-cd25-4e04-9a36-168a1f249988.png`,
+2872 bytes, 499×821, SHA-256
+`0492f52297820e056f7e7b0fd2ea5c4776198bc0bbb4b39207caecb25ae22e47`.
+An unconsented CLICK was denied `CAPABILITY_DENIED`; independent Stop revoked the
+grant and post-stop capture was denied `CAPABILITY_DENIED`. Redacted receipt:
+`docs/implementation/v6/M16/artifacts/m16-installed-browser-control-5be6fa1c.json`.
+
+### Packaged native-window fixture — PASS
+
+Bounded command `docs/implementation/v6/M16/logs/m16-windows-control-fixture.log`
+ran 2026-12-02T21:02:16Z through 21:02:20Z, exit 0 / termination NONE; command
+record digest `86c589b7ff5acf6b32affc73b35a49af2411e2367edcd56f08dfad727b184d09`.
+The packaged addon loaded, owned Notepad enumeration/capture passed, focus stealing
+remained bound to the selected owned window, geometry drift changed session
+identity, destruction/replacement/drop all refused stale bindings, and the system
+picker remained explicitly refused. Minimization closed the original WGC item;
+after restore the fixture required and obtained a fresh exact binding (`wgc-16`
+after the original binding), which is the recorded fail-closed semantic. Redacted
+receipt: `docs/implementation/v6/M16/artifacts/m16-windows-control-fixture-5be6fa1c.json`.
+
+### Remaining holds — not waived
+
+- `HOLD_SYSTEM_PICKER`: the system GraphicsCapturePicker still cannot return an
+  authoritative HWND binding and remains refused.
+- `HOLD_NATIVE_INPUT`: native-window input remains unsupported; the browser proof
+  was Observe-only and did not authorize input.
+- `HOLD_MULTI_MONITOR_AND_SESSION_PERMISSION`: this verifier has one monitor and
+  one OS session; those acceptance cells remain unproven rather than simulated.
+- `HOLD_REAL_ACCOUNT_WRITE`: no real-account write proof was run or authorized.
+- Production flags and reviewer approval remain false outside the owned verifier.

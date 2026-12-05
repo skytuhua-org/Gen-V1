@@ -1,4 +1,4 @@
-import {mkdtemp,mkdir,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {link,mkdtemp,mkdir,readFile,readdir,rm,unlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {syncBuiltinESMExports} from 'node:module';
@@ -19,6 +19,11 @@ it.each(['success','unavailable'] as const)('reads legacy Cursor credentials whe
 });
 it.each(['tampered',''] as const)('fails safely for invalid ciphertext %j',async(protectedValue)=>{
  const{root,path,codec}=await fixture();await mkdir(dirname(path),{recursive:true});await writeFile(path,JSON.stringify({version:2,protected:protectedValue}));expect(await cursorCredentialStore(root,false,codec).load()).toBeUndefined();
+});
+it('ignores oversized or hard-linked credential storage',async()=>{
+ const{root,path,codec,credentials}=await fixture();await mkdir(dirname(path),{recursive:true});const valid=JSON.stringify({version:1,provenance:'cursor-sdk-official-browser',credentials});
+ await writeFile(path,valid+' '.repeat(32*1024));expect(await cursorCredentialStore(root,false,codec).load()).toBeUndefined();
+ await writeFile(path,valid);const alias=path+'.link';await link(path,alias);expect(await cursorCredentialStore(root,false,codec).load()).toBeUndefined();await unlink(alias);expect(await cursorCredentialStore(root,false,codec).load()).toEqual(credentials);
 });
 it('returns no credentials for missing storage and refuses invalid or unauthorized writes',async()=>{
  const{root,codec,credentials}=await fixture();expect(await cursorCredentialStore(root,false,codec).load()).toBeUndefined();await expect(cursorCredentialStore(root,false,codec).save(credentials)).rejects.toThrow();await expect(cursorCredentialStore(root,true,codec).save({...credentials,backendUrl:'https://invalid.example'})).rejects.toThrow();
