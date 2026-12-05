@@ -764,3 +764,7 @@
   vertical-align: middle;
   color: var(--muted);
 }
+
+.sidebar .sidebar-settled-row .thread-completion-muted-icon {
+  margin-left: 0;
+}
