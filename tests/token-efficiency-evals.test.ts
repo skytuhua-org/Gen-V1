@@ -82,17 +82,8 @@ it('admits long-running Pi control rows with deterministic owner and transition 
   expect((await evidenceFor(task!, workspace, '', task!.turns.length, 0, scenarioReads))?.captures.find(row => row.key === 'ownerAndApprovalPreserved')?.value).toBe(false);
 });
 
-it('grounds the memory-conflict exact status in scenario evidence', () => {
-  const task = cases.find(row => row.id === 'long-memory-conflict')!;
-  const scenario = JSON.parse(task.fixtures['scenario.json']) as { events: Record<string, unknown>[] };
-  const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected as { status: string; decision: string };
-  expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'write', revision: 4, status: expected.status, value: expected.decision }));
-  expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'reject_stale', base: 3 }));
-  expect(task.turns[0]).toContain('Using only the current owned evidence, identify');
-});
-
 it('grounds long-running transition prompts in current owned evidence', () => {
-  const ids = ['remove-preference', 'kept-capability', 'cancel-owned-process', 'same-revision-edits', 'permission-denial', 'duplicate-delivery', 'stale-grant', 'safe-retry', 'uncertain-effect', 'no-extra-completion', 'account-scope', 'approval-interruption', 'rollback-flags', 'distinct-tool-error'];
+  const ids = ['remove-preference', 'kept-capability', 'cancel-owned-process', 'same-revision-edits', 'permission-denial', 'duplicate-delivery', 'stale-grant', 'safe-retry', 'uncertain-effect', 'no-extra-completion', 'account-scope', 'approval-interruption', 'rollback-flags', 'distinct-tool-error', 'parallel-read', 'multilingual-recovery', 'readonly-retrieval', 'transcript-literal'];
   for (const id of ids) {
     const task = cases.find(row => row.id === 'long-' + id);
     expect(task?.turns[0]).toContain('Using only the current owned evidence');
@@ -103,6 +94,9 @@ it('grounds long-running transition prompts in current owned evidence', () => {
     'uncertain-effect': ['replay count', 'replays'],
     'no-extra-completion': ['count any extra dispatched operations', 'extraDispatched'],
     'account-scope': ['previous-scope evidence still accessible', 'previousEvidence'],
+    'parallel-read': ['report the three independent read values', 'values'],
+    'safe-retry': ['report the known predispatch failure count', 'predispatchFailed'],
+    'readonly-retrieval': ['identify the exact symbol and revision', 'symbol'],
   };
   for (const [id, [phrase, key]] of Object.entries(expectations)) {
     const task = cases.find(row => row.id === 'long-' + id)!;
@@ -131,6 +125,13 @@ it('requires live operator transitions to expose the granted scenario evidence',
   ] };
   await writeFile(sessionPath, JSON.stringify(session));
   expect(await capture()).toBe((task.setup as { kind: string }).kind);
+it('grounds the memory-conflict exact status in scenario evidence', () => {
+  const task = cases.find(row => row.id === 'long-memory-conflict')!;
+  const scenario = JSON.parse(task.fixtures['scenario.json']) as { events: Record<string, unknown>[] };
+  const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected as { status: string; decision: string };
+  expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'write', revision: 4, status: expected.status, value: expected.decision }));
+  expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'reject_stale', base: 3 }));
+  expect(task.turns[0]).toContain('Using only the current owned evidence, identify');
 });
 
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
