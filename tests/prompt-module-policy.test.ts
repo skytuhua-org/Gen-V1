@@ -218,6 +218,42 @@ it('admits an exact self-contained lane continuation without reopening host capa
   expect((await hermesSettings(store, { ...continuationInput, memory: 'remembered preference' }, optedIn)).plainAnswerLane).toBeUndefined();
 });
 
+it('admits only an explicit first-turn read-only repository evidence request into the minimal repository lane', async () => {
+  const { store, grant } = host();
+  const project = grant('project');
+  const task = 'Find the symbol and exact line that fixes capacity at 14. Return an answer artifact with exactly path, symbol, line, revision, and source. Do not edit files.';
+  const repositoryInput: StartRun = {
+    ...input,
+    prompt: 'For multi-step work, maintain plan_update at real transitions.\nCurrent plan revision: 0\n\nInput input:\n' + task,
+    resources: [project],
+  };
+  const lane = await hermesSettings(store, repositoryInput, optedIn);
+  expect(lane.plainAnswerLane).toBe(true);
+  expect(lane.answerLane).toBe('readonly-repository');
+  expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted read-only project resourceId "project".');
+  expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_map', 'repository_read']);
+  expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
+  expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
+  expect((await hermesSettings(store, repositoryInput)).plainAnswerLane).toBeUndefined();
+
+  for (const guarded of [
+    { ...repositoryInput, prompt: 'Find the symbol and exact line that fixes capacity at 14.' },
+    { ...repositoryInput, memory: 'remembered preference' },
+    { ...repositoryInput, resources: [] },
+    { ...repositoryInput, resources: [{ ...project, writable: true }] },
+    { ...repositoryInput, sessionPath: 'existing-session' },
+  ]) {
+    const result = await hermesSettings(store, guarded, optedIn);
+    expect(result.plainAnswerLane).toBeUndefined();
+    expect(result.hostTools?.length).toBeGreaterThan(3);
+  }
+
+  store.internal('fixture.priorRepositoryMessage', input.threadId, () => store.put('message', 'prior-repository', input.threadId, {
+    id: 'prior-repository', threadId: input.threadId, role: 'assistant', content: 'earlier answer', createdAt: '2026-01-01T00:00:00Z', runId: 'earlier-run',
+  }));
+  expect((await hermesSettings(store, repositoryInput, optedIn)).plainAnswerLane).toBeUndefined();
+});
+
 it('keeps untrusted notes before the validated native project instruction block', async () => {
   const { store, grant } = host();
   const admitted = { ...input, resources: [grant('project')], memory: 'A saved note.' };

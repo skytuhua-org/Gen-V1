@@ -49,6 +49,10 @@ const artifactJson = (path: string): string => `CASE WHEN json_valid(body)=1 THE
 const STRUCTURED_ANSWER = /(\b(?:return|produce|devuelve)\b[\s\S]*\bjson\b|\bjson\b[\s\S]*\b(?:return|produce|devuelve)\b)/i;
 const PLAIN_STATE_SETUP = /\b(?:keep|preserve|record|maintain|default|allowed|never|always|must|do not|for all|baseline|initial|original|reserve|cite|planned|safety|budget|ticket|review request|priority|required|requires|approved|authorized|stored|set|user-facing|acceptance|checklist|revision)\b/i;
 const EXTERNAL_CONTEXT = /\b(?:file|files|repo|repository|project|codebase|implement|fix|bug|test|tests|build|deploy|search|browse|web|database|remember|memory|skill|install|command|shell|git|screenshot|image|document|pdf)\b/i;
+const READ_ONLY_CONSTRAINT = /\b(?:do not edit|read[- ]only|without (?:editing|modifying|changing)|no (?:edits|changes|modifications))\b/i;
+const REPOSITORY_EVIDENCE_ACTION = /\b(?:find|identify|cite|locate|inspect|answer|return)\b/i;
+const REPOSITORY_EVIDENCE_TARGET = /\b(?:path|file|files|symbol|line|source|repository|project|code)\b/i;
+const READ_ONLY_REPOSITORY_SYSTEM_PROMPT = 'Answer the read-only repository question directly. Use only repository_files, repository_map and repository_read with the exact granted resourceId. Never edit files, invent evidence or claim unverified effects. Return only the requested answer artifact when the evidence is sufficient; otherwise state what is missing.';
 
 function sha256(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -78,6 +82,33 @@ function messageText(content: unknown): string {
   if (!Array.isArray(content)) return '';
   return content.map(part => part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string'
     ? (part as { text: string }).text : '').join('');
+}
+
+function readOnlyRepositoryText(text: string): boolean {
+  return Boolean(text) && text.length <= 1000 && READ_ONLY_CONSTRAINT.test(text)
+    && REPOSITORY_EVIDENCE_ACTION.test(text) && REPOSITORY_EVIDENCE_TARGET.test(text);
+}
+
+/** Conservative eval-only read-only repository lane. The explicit no-edit
+ * constraint is required because admission narrows the tool surface; every
+ * uncertain or multi-turn request keeps the full memory/skills/artifact surface. */
+function readOnlyRepositoryLane(store: Store, input: StartRun | undefined, thread: Thread | null,
+  promptModules: boolean): boolean {
+  if (!promptModules || !input || !thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId
+    || thread.mode === 'plan' || (thread.status !== 'working' && thread.status !== 'awaiting_input')
+    || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
+    || (thread.accountId ?? null) !== (input.accountId ?? null) || input.memory
+    || input.completedWrites?.length || input.sourceRefs?.length || input.approvedProjectContext
+    || (input.inputIds ?? [input.inputId]).length !== 1 || input.sessionPath !== null
+    || hasActiveArtifact(store, thread) || input.resources.length !== 1) return false;
+  const [grant] = input.resources;
+  if (grant.kind !== 'project' || grant.writable !== false || grant.threadId !== thread.id
+    || !isDeepStrictEqual(grant, store.get<ResourceGrant>('resource', grant.id))) return false;
+  const currentMessages = new Set((input.inputIds ?? [input.inputId])
+    .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter(Boolean));
+  const priorMessages = store.all<Message>('message', thread.id).filter(message => !currentMessages.has(message.id)
+    && (message.role === 'user' || message.role === 'assistant'));
+  return !priorMessages.length && readOnlyRepositoryText(plainAnswerText(input.prompt));
 }
 
 /** Conservative eval-only T27 application: only a first-turn, self-contained
@@ -166,14 +197,17 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  ]:hostTools;
  const modules=options?.promptModules===true&&!work?currentPromptModules(store,input,hostTools):undefined;
  const plain=plainAnswerEveryday(store,input,thread,hostTools,options?.promptModules===true&&!work);
+ const repositoryLane=readOnlyRepositoryLane(store,input,thread,options?.promptModules===true&&!work);
+ const directLane=plain||repositoryLane;
+ const repositoryTools=hostTools.filter(tool=>['repository_files','repository_map','repository_read'].includes(tool.name));
  const toolSearch:Record<string,unknown>={listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']};
- if(plain)toolSearch.enabled='off';
+ if(directLane)toolSearch.enabled='off';
  const compression=options?.promptModules===true?{agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:toolSearch}}:{};
  return {
   config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...compression},
-  skillPolicy:{enabled:!plain,allowWrites:!readOnly&&!plain,disabledNames:disabled,protectedNames},
-  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:plain?PLAIN_ANSWER_SYSTEM_PROMPT:hostSystemPrompt(input?.memory,modules),
-  hostTools:work?childTools:plain?[]:hostTools,
-  ...(plain?{plainAnswerLane:true,plainAnswerPrompt:plainAnswerText(input!.prompt)}:{}),
+  skillPolicy:{enabled:!directLane,allowWrites:!readOnly&&!directLane,disabledNames:disabled,protectedNames},
+  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:repositoryLane?READ_ONLY_REPOSITORY_SYSTEM_PROMPT:plain?PLAIN_ANSWER_SYSTEM_PROMPT:hostSystemPrompt(input?.memory,modules),
+  hostTools:work?childTools:plain?[]:repositoryLane?repositoryTools:hostTools,
+  ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':'plain',plainAnswerPrompt:repositoryLane?plainAnswerText(input!.prompt)+'\n\nUse the granted read-only project resourceId '+JSON.stringify(input!.resources[0]!.id)+'.':plainAnswerText(input!.prompt)}:{}),
  };
 }
