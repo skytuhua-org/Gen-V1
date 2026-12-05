@@ -47,13 +47,14 @@ const MANAGED_WORKTREE_TOOLS:NonNullable<HermesSettings['hostTools']>=[
 const invalidHermesSettingsState = (): never => { throw new HarnessError('HERMES_SETTINGS_STORE_INVALID', 'Durable Hermes settings state is invalid.'); };
 const artifactJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
 const STRUCTURED_ANSWER = /(\b(?:return|produce|devuelve)\b[\s\S]*\bjson\b|\bjson\b[\s\S]*\b(?:return|produce|devuelve)\b)/i;
+const PLAIN_STATE_SETUP = /\b(?:keep|preserve|record|maintain|default|allowed|never|always|must|do not|for all|baseline|initial|original|reserve|cite|planned|safety|budget|ticket|review request|priority)\b/i;
 const EXTERNAL_CONTEXT = /\b(?:file|files|repo|repository|project|codebase|implement|fix|bug|test|tests|build|deploy|search|browse|web|database|remember|memory|skill|install|command|shell|git|screenshot|image|document|pdf)\b/i;
 
 function sha256(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
-function plainAnswerText(prompt: string): string {
+export function plainAnswerText(prompt: string): string {
   const marker = /^Input [^:\n]+:\n/m.exec(prompt);
   return (marker ? prompt.slice(marker.index + marker[0].length) : prompt).trim();
 }
@@ -81,7 +82,8 @@ function plainAnswerEveryday(store: Store, input: StartRun | undefined, thread: 
   if (store.all<Message>('message', thread.id).some(message => !currentMessages.has(message.id)
     && (message.role === 'user' || message.role === 'assistant'))) return false;
   const text = plainAnswerText(input.prompt);
-  if (!text || text.length > 1000 || !STRUCTURED_ANSWER.test(text) || EXTERNAL_CONTEXT.test(text)) return false;
+  if (!text || text.length > 1000 || EXTERNAL_CONTEXT.test(text)
+    || (!STRUCTURED_ANSWER.test(text) && !PLAIN_STATE_SETUP.test(text))) return false;
   const binding = {
     threadId: thread.id, runId: input.runId, epoch: input.epoch, kind: 'main' as const,
     mode: thread.mode ?? 'build' as const, workspaceId: thread.workspaceId ?? null, projectId: thread.projectId ?? null,

@@ -178,6 +178,9 @@ it('admits only a first-turn self-contained structured answer into the eval ever
   expect(plain.plainAnswerLane).toBe(true);
   expect(plain.plainAnswerPrompt).toBe('Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa. Produce only the requested JSON object as the answer artifact.');
   expect(plain.systemPrompt).toBe(PLAIN_ANSWER_SYSTEM_PROMPT);
+  const setup = await hermesSettings(store, { ...plainInput, prompt: 'Input input:\nKeep source read-only. All drafts must use EUR and exactly three lines.' }, optedIn);
+  expect(setup.plainAnswerLane).toBe(true);
+  expect(setup.plainAnswerPrompt).toBe('Keep source read-only. All drafts must use EUR and exactly three lines.');
   expect(plain.hostTools).toEqual([]);
   expect(plain.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((plain.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
