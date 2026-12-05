@@ -352,7 +352,7 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   expect(lane.systemPrompt).toContain('search excerpts are insufficient because the record establishes provenance');
   expect(lane.systemPrompt).toContain('standalone small event/receipt/revision/transition record');
   expect(lane.systemPrompt).toContain('before relying on secondary evidence or answering');
-  expect(lane.systemPrompt).toContain('Pair these small reads only with bounded search, never larger whole-file reads');
+  expect(lane.systemPrompt).toContain('pair these small reads with one bounded search in the same round');
   expect(lane.systemPrompt).toContain('even if the requested value is visible elsewhere');
   expect(lane.systemPrompt).toContain('compact control-like or uncertain file under 1 KiB');
   expect(lane.systemPrompt).toContain('read it once for provenance');
