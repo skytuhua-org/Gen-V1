@@ -80,6 +80,16 @@ function fixture(options: { submitInputAvailable?: () => boolean } = {}) {
   return createM17RemoteFixture({ cleanup, prefix: 'm17-transport-', seedThreads: true, submitInputAvailable: options.submitInputAvailable });
 }
 
+it('rejects oversized TLS identity material before opening a remote listener', async () => {
+  const { pairing, sync } = fixture();
+  const certs = mkdtempSync(join(tmpdir(), 'm17-oversized-certs-'));
+  cleanup.push(() => rmSync(certs, { recursive: true, force: true }));
+  writeFileSync(join(certs, 'server.crt'), Buffer.alloc(64 * 1024 + 1));
+  writeFileSync(join(certs, 'server.key'), 'key');
+  const port = await freeLoopbackPort();
+  await expect(buildRemoteReadSyncServer(pairing, sync, { host: '127.0.0.1', port, tls: { certPath: join(certs, 'server.crt'), keyPath: join(certs, 'server.key') }, clientAuth: true })).rejects.toMatchObject({ code: 'REMOTE_TRANSPORT_DISABLED' });
+});
+
 it('M17-S01 owned-test TLS transport: identity enforcement, auth gate, bounded read, revocation and teardown', async () => {
   const { store, pairing, sync } = fixture();
   const certs = mkdtempSync(join(tmpdir(), 'm17-certs-'));

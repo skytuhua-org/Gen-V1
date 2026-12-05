@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {lstat,mkdir,open,readFile,readdir,rename,rm,unlink,writeFile} from 'node:fs/promises';
+import {lstat,mkdir,open,readdir,rename,rm,unlink,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import {dirname,isAbsolute,join,parse,relative,resolve,sep} from 'node:path';
@@ -154,7 +154,7 @@ const pidAlive=(pid:number)=>{try{process.kill(pid,0);return true;}catch(error){
 async function reclaimableLock(path:string):Promise<boolean>{
  try{
   const info=await lstat(path),age=Date.now()-info.mtimeMs;if(age>LOCK_STALE_MS)return true;
-  let claim:{pid?:unknown}|undefined;try{claim=JSON.parse(await readFile(path,'utf8')) as {pid?:unknown};}catch{claim=undefined;}
+  let claim:{pid?:unknown}|undefined;try{claim=JSON.parse((await boundedFile(path,4096)).toString('utf8')) as {pid?:unknown};}catch{claim=undefined;}
   if(typeof claim?.pid!=='number'||!Number.isInteger(claim.pid)||claim.pid<=0)return age>LOCK_UNVERIFIED_MS;
   return !pidAlive(claim.pid);
  }catch(error){return missing(error);}

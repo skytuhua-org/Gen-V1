@@ -1,5 +1,5 @@
 import {sha256Hex} from '../core/hash.ts';
-import {lstat,readFile} from 'node:fs/promises';
+import {lstat,open} from 'node:fs/promises';
 import {relative,resolve} from 'node:path';
 import type {IntegrationId,IntegrationStatus} from '../contracts/integrations.ts';
 
@@ -20,7 +20,16 @@ export function payloadPath(root:string,path:string){
 }
 export async function ordinaryFile(path:string,maxBytes=64*1024*1024,allowPackageHardlinks=false){
  const info=await lstat(path);if(!info.isFile()||info.isSymbolicLink()||!allowPackageHardlinks&&info.nlink!==1||info.size>maxBytes)throw Error('Integration payload requires bounded ordinary files: '+path);
- const data=await readFile(path);if(data.length!==info.size)throw Error('Integration payload changed while reading');return data;
+ const handle=await open(path,'r');
+ try{
+  const opened=await handle.stat();
+  if(!opened.isFile()||opened.size!==info.size||(!allowPackageHardlinks&&opened.nlink!==1))throw Error('Integration payload changed while reading');
+  const data=Buffer.alloc(info.size+1);let length=0;
+  while(length<data.length){const part=await handle.read(data,length,data.length-length,length);if(!part.bytesRead)break;length+=part.bytesRead;}
+  const after=await handle.stat();
+  if(length!==info.size||after.size!==info.size||(!allowPackageHardlinks&&after.nlink!==1))throw Error('Integration payload changed while reading');
+  return data.subarray(0,length);
+ }finally{await handle.close();}
 }
 /** pnpm dependencies can be hardlinked; native Biome exceeds source-file limits. */
 export const dependencyFile=(path:string)=>ordinaryFile(path,256*1024*1024,true);
