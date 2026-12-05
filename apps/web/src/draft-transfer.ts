@@ -96,7 +96,7 @@ export async function importDraftTransfer(text:string,input:ReferenceInput,signa
  }
  for(const [threadId,companions]of groups){
   signal?.throwIfAborted();
-  const active=rows.find(row=>row.key==='draft:'+threadId),group=active?[active,...companions]:companions;
+  const active=rows.find(row=>row.key==='draft:'+threadId),pasteRows=rows.filter(row=>row.key==='draft-pastes:'+threadId),group=[...(active?[active]:[]),...companions,...pasteRows];
   if(group.some(row=>results.has(row.key))){finish(group,'blocked','A source context owner could not be validated');continue;}
   const error=!active?'Source context must be paired with its prompt in the backup':group.map(row=>referenceError(row.key,row.record.value,snapshot,true)).find(Boolean);
   if(error){finish(group,'blocked',error);continue;}
@@ -123,7 +123,8 @@ export async function importDraftTransfer(text:string,input:ReferenceInput,signa
   const error=group.map(member=>referenceError(member.key,member.record.value,snapshot,true)).find(Boolean);
   if(error){finish(group,'blocked',error);continue;}
   if(group.some(member=>member.key.startsWith('draft:')&&localSources.some(source=>sourceThread(source.key)===member.key.slice(6)))){finish(group,'retained','Local source context already exists; its prompt was not replaced');continue;}
-  const existing=await Promise.all(group.map(member=>journalReadRecord(member.key)));signal?.throwIfAborted();
+  const chipCompanions=group.filter(member=>member.key.startsWith('draft-pastes:')).map(member=>journalReadRecord('draft:'+member.key.slice('draft-pastes:'.length)));
+  const existing=await Promise.all([...group.map(member=>journalReadRecord(member.key)),...chipCompanions]);signal?.throwIfAborted();
   if(existing.some(Boolean)){finish(group,'retained','A local entry already exists; it was not replaced');continue;}
   const saved=group.length===1?await journalCompareAndSwap(group[0].key,undefined,group[0].record.value):await journalCompareAndSwapMany(group.map(member=>({key:member.key,generation:undefined,value:member.record.value})),[]);
   finish(group,saved?'imported':'retained',saved?undefined:'A local edit arrived during import');
