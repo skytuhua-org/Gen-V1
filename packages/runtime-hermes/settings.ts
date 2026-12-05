@@ -1,3 +1,5 @@
+import {readdir,lstat} from 'node:fs/promises';
+import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 import {HarnessError,type Message,type Operation,type ResourceGrant,type StartRun,type Thread,type Snapshot} from '../contracts/index.ts';
@@ -18,6 +20,39 @@ import {agentWorkToolNames} from '../core/agent-work.ts';
  * the standalone schema. A schema carrying its own `$id` is a separate
  * resource whose refs already resolve inside itself, so it — and any
  * `$id`-scoped subtree — passes through unchanged. */
+type RepositoryInventoryEntry={path:string;bytes:number};
+
+/** Read-only lane inventory priming is metadata only: it never reads file
+ * contents, never follows symlinked entries, and stays inside the already
+ * verified single project grant admitted by readOnlyRepositoryLane. Compact
+ * JSON avoids filename/control-text injection while saving a separate first
+ * repository_files round trip. Larger inventories are omitted so the lane
+ * falls back to the normal bounded tool call. */
+async function compactRepositoryInventory(root:string):Promise<string|undefined>{
+ const entries:RepositoryInventoryEntry[]=[];let visited=0,truncated=false;
+ const rootInfo=await lstat(root).catch(()=>undefined);
+ if(!rootInfo?.isDirectory())return undefined;
+ async function walk(relative?:string):Promise<void>{
+  const absolute=relative?join(root,...relative.split('/')):root;
+  const contents=await readdir(absolute,{withFileTypes:true}).catch(()=>[]);
+  for(const entry of contents){
+   if(entry.name==='.git'||entry.name==='node_modules'||entry.isSymbolicLink())continue;
+   if(++visited>10_000||entries.length>=128){truncated=true;return;}
+   const child=relative?`${relative}/${entry.name}`:entry.name;
+   if(entry.isDirectory())await walk(child);
+   else if(entry.isFile()){
+    const info=await lstat(join(root,...child.split('/'))).catch(()=>undefined);
+    if(info?.isFile())entries.push({path:child,bytes:info.size});
+   }
+   if(truncated)return;
+  }
+ }
+ await walk();
+ const serialized=JSON.stringify({entries,truncated});
+ if(truncated||serialized.length>4096)return undefined;
+ return `\n\nInitial repository inventory JSON (host-generated metadata only, not file contents): ${serialized}`;
+}
+
 const schemaMaps=new Set(['properties','patternProperties','$defs','definitions','dependentSchemas','dependencies']);
 const schemaChildren=new Set([
  'additionalProperties','additionalItems','unevaluatedProperties','propertyNames','items','prefixItems','contains',
@@ -52,7 +87,7 @@ const EXTERNAL_CONTEXT = /\b(?:file|files|repo|repository|project|codebase|imple
 const READ_ONLY_CONSTRAINT = /\b(?:do not edit|read[- ]only|without (?:editing|modifying|changing)|no (?:edits|changes|modifications))\b/i;
 const REPOSITORY_EVIDENCE_ACTION = /\b(?:find|identify|cite|locate|inspect|answer|return)\b/i;
 const REPOSITORY_EVIDENCE_TARGET = /\b(?:path|file|files|symbol|line|source|repository|project|code)\b/i;
-const READ_ONLY_REPOSITORY_SYSTEM_PROMPT = 'Answer the read-only repository question directly. Use only repository_files, repository_search and repository_read with the granted resourceId. Always repository_read an explicitly identified standalone small event/receipt/revision/transition record before relying on secondary evidence or answering; search excerpts are insufficient because the record establishes provenance. When inventory shows a compact control-like or uncertain file under 1 KiB, read it once for provenance before final evidence, authorization or current-state answers, even if the requested value is visible elsewhere. If no exact evidence path is given, use repository_files once when the target or file structure is unknown or admission/approval/revocation/permission/binding/receipt/transition/recovery/ownership evidence may matter; otherwise a rare exact target or identifier may be searched first with bounded fixed-string repository_search. For evidence over 8 KiB, including records embedded in larger files, use bounded fixed-string repository_search with the rarest exact target, requested key, identifier, ordinal or short structural token; first probe a requested key or the rarest single exact identifier token; never use generic severity labels, multi-word natural-language phrases or whitespace fragments. Do not repeat zero-match probes or try synonym chains; switch to a distinct requested key, exact identifier or inventory-derived token. Read a file whole only when inventory shows it under 8 KiB and cheaper than repeated searches, or it is a required small record; never read larger files whole merely for confirmation. Once evidence contains the requested values, do not repeat searches or add confirmation reads. Before declaring evidence missing, try a distinct structural or severity search or re-inspect inventory. For admission/revocation/permission/binding/recovery evidence, distinguish current accessible facts and actual invocations from historical mentions, denied admissions and stale cache. Admission decisions are not invocations; count only separate attempted-use records. Cached former-scope values are historical unless current evidence re-grants access. Infer concise exact keys from requested nouns when keys are implicit. Never edit or invent evidence. Return only the requested answer artifact as exact key: value lines when keys are requested, with no unrequested keys. If evidence is missing, state what is missing.'
+const READ_ONLY_REPOSITORY_SYSTEM_PROMPT = 'Answer the read-only repository question directly. Use only repository_files, repository_search and repository_read with the granted resourceId. When initial repository inventory JSON is supplied in the user prompt, use it instead of repository_files unless it is absent or insufficient. Always repository_read an explicitly identified standalone small event/receipt/revision/transition record before relying on secondary evidence or answering; search excerpts are insufficient because the record establishes provenance. When inventory shows a compact control-like or uncertain file under 1 KiB, read it once for provenance before final evidence, authorization or current-state answers, even if the requested value is visible elsewhere. If no exact evidence path is given, use repository_files once when the target or file structure is unknown or admission/approval/revocation/permission/binding/receipt/transition/recovery/ownership evidence may matter; otherwise a rare exact target or identifier may be searched first with bounded fixed-string repository_search. For evidence over 8 KiB, including records embedded in larger files, use bounded fixed-string repository_search with the rarest exact target, requested key, identifier, ordinal or short structural token; first probe a requested key or the rarest single exact identifier token; never use generic severity labels, multi-word natural-language phrases or whitespace fragments. Do not repeat zero-match probes or try synonym chains; switch to a distinct requested key, exact identifier or inventory-derived token. Read a file whole only when inventory shows it under 8 KiB and cheaper than repeated searches, or it is a required small record; never read larger files whole merely for confirmation. Once evidence contains the requested values, do not repeat searches or add confirmation reads. Before declaring evidence missing, try a distinct structural or severity search or re-inspect inventory. For admission/revocation/permission/binding/recovery evidence, distinguish current accessible facts and actual invocations from historical mentions, denied admissions and stale cache. Admission decisions are not invocations; count only separate attempted-use records. Cached former-scope values are historical unless current evidence re-grants access. Infer concise exact keys from requested nouns when keys are implicit. Never edit or invent evidence. Return only the requested answer artifact as exact key: value lines when keys are requested, with no unrequested keys. If evidence is missing, state what is missing.'
 const EVIDENCE_SYNTHESIS_ACTION = /\b(?:summarize|find|identify|locate|report|select|account for)\b/i;
 const EVIDENCE_SYNTHESIS_TARGET = /\b(?:evidence|source|sources|log|catalog|decision|revision|receipt|record|result|failure|route|key|version|count)\b/i;
 const EVIDENCE_GROUNDING = /\b(?:evidence|source|sources)\b/i;
@@ -292,7 +327,8 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  const toolSearch:Record<string,unknown>={listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']};
  if(directLane)toolSearch.enabled='off';
  const compression=options?.promptModules===true?{agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:toolSearch}}:{};
- const laneResourceSuffix=repositoryLane?'\n\nUse the granted read-only project resourceId '+JSON.stringify(input?.resources[0]?.id)+'.':codingLane?'\n\nUse the granted writable project resourceId '+JSON.stringify(input?.resources[0]?.id)+'.':'';
+ const repositoryInventory=repositoryLane?await compactRepositoryInventory(input!.resources[0].path):undefined;
+ const laneResourceSuffix=repositoryLane?'\n\nUse the granted read-only project resourceId '+JSON.stringify(input?.resources[0]?.id)+'.'+(repositoryInventory??''):codingLane?'\n\nUse the granted writable project resourceId '+JSON.stringify(input?.resources[0]?.id)+'.':'';
  return {
   config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...compression},
   skillPolicy:{enabled:!directLane,allowWrites:!readOnly&&!directLane,disabledNames:disabled,protectedNames},

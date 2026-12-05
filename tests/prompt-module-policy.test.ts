@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -339,6 +339,26 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect((await hermesSettings(store, repositoryInput, optedIn)).plainAnswerLane).toBeUndefined();
 });
 
+it('primes only compact complete repository inventory metadata for the read-only lane', async () => {
+  const { store, grant } = host();
+  const project = grant('project');
+  mkdirSync(join(project.path, 'nested'), { recursive: true });
+  writeFileSync(join(project.path, 'scenario.json'), '{"event":"admit_read"}');
+  writeFileSync(join(project.path, 'nested', 'evidence.log'), 'Evidence E-1');
+  const task = 'Find the admitted evidence and return an answer artifact. Do not edit files.';
+  const lane = await hermesSettings(store, { ...input, prompt: 'Input input:' + String.fromCharCode(10) + task, resources: [project] }, optedIn);
+  expect(lane.answerLane).toBe('readonly-repository');
+  expect(lane.plainAnswerPrompt).toContain('Initial repository inventory JSON');
+  expect(lane.plainAnswerPrompt).toContain('\"path\":\"scenario.json\"');
+  expect(lane.plainAnswerPrompt).toContain('\"path\":\"nested/evidence.log\"');
+  expect(lane.plainAnswerPrompt).not.toContain('evidence E-1');
+
+  for (let index = 0; index < 129; index++) writeFileSync(join(project.path, `file-${String(index).padStart(3, '0')}.txt`), '');
+  const crowdedLane = await hermesSettings(store, { ...input, prompt: 'Input input:' + String.fromCharCode(10) + task, resources: [project] }, optedIn);
+  expect(crowdedLane.answerLane).toBe('readonly-repository');
+  expect(crowdedLane.plainAnswerPrompt).not.toContain('Initial repository inventory JSON');
+});
+
 it('admits first-turn evidence-grounded repository synthesis and rejects mutation requests', async () => {
   const { store, grant } = host();
   const project = grant('project');
@@ -349,6 +369,7 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   expect(lane.plainAnswerLane).toBe(true);
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
+  expect(lane.systemPrompt).toContain('use it instead of repository_files unless it is absent or insufficient');
   expect(lane.systemPrompt).toContain('search excerpts are insufficient because the record establishes provenance');
   expect(lane.systemPrompt).toContain('standalone small event/receipt/revision/transition record');
   expect(lane.systemPrompt).toContain('before relying on secondary evidence or answering');
