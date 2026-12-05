@@ -103,9 +103,7 @@ export class TerminalHost{
    if(storedWorkspaceTerminalSession(this.projects.store,terminalId))throw new HarnessError('TERMINAL_ENDED','This terminal ended. Open a new terminal.');
    // liveCount already includes this reservation — capacity is not doubled.
    if(this.liveCount()>12)throw new HarnessError('TERMINAL_CAPACITY','Twelve terminals are already running. Stop one before opening another.');
-   let pty:IPty;
-   try{pty=spawn(shell,spawnArgs,{name:'xterm-256color',cwd:target,cols:dimension.parse(input.cols??100),rows:dimension.parse(input.rows??30),env:{...processEnvironment(),...configured} as Record<string,string>,useConpty:true});}
-   catch(error){throw error;}
+   const pty=spawn(shell,spawnArgs,{name:'xterm-256color',cwd:target,cols:dimension.parse(input.cols??100),rows:dimension.parse(input.rows??30),env:{...processEnvironment(),...configured} as Record<string,string>,useConpty:true});
    // register0 owns startup-failure custody: the pane stays reserved and
    // counted until the process exit is confirmed, so no extra cleanup here.
    return this.register0({terminalId,projectId,threadId,path:binding.path,directory:relativePath},pty);
