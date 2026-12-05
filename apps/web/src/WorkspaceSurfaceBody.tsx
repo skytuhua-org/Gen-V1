@@ -29,6 +29,7 @@ import type {TerminalExcerptComposer} from './TerminalBody';
 import {TerminalBody} from './TerminalBody.tsx';
 import './workspace-tools.css';
 import {ProjectFiles} from './files/ProjectFiles';
+import {onWorkspaceChanged} from './useThreadBranch.ts';
 import {CodeIntelligencePanel} from './CodeIntelligencePanel';
 import {ConnectFolderNotice,canConnectFolder} from './ConnectFolderNotice';
 import {panelLabels} from './WorkspaceControls';
@@ -89,6 +90,7 @@ function DiffBody({base,query,active,fallback,checkpointOwner,selectiveEnabled=f
   const first=(next?value.stagedDiff:value.diff)?.trim().split(/\r?\n/,1)[0]?.slice(0,160);
   setAnnouncement(`${next?'Staged diff':'Unstaged diff'}. ${first||emptyDiff}`);
  };
+ useEffect(()=>onWorkspaceChanged(detail=>{if(detail.threadId===(query.get('threadId')??undefined))void load();}),[query,load]);
  const apply=async(type:string,path:string)=>{if(!value||value.gitWrite!==true||pending)return;setPending(true);try{await post(base+'/actions',{id:crypto.randomUUID(),type,payload:{paths:[path],revision:value.revision,expectedHead:value.head},...(query.get('threadId')?{threadId:query.get('threadId')}:{})});await load();}catch(error){setError(message(error));}finally{setPending(false);}};
  const[discarding,setDiscarding]=useState<GitFile|null>(null),[discardPending,setDiscardPending]=useState(false),[discardError,setDiscardError]=useState(''),[leaving,setLeaving]=useState(''),cancelRef=useRef<HTMLButtonElement|null>(null);
  const discardText=(file:GitFile)=>{
