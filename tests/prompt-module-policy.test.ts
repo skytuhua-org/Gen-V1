@@ -231,7 +231,7 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect(lane.plainAnswerLane).toBe(true);
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted read-only project resourceId "project".');
-  expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_map', 'repository_read']);
+  expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read']);
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
   expect((await hermesSettings(store, repositoryInput)).plainAnswerLane).toBeUndefined();

@@ -26,7 +26,7 @@ it('retains only the lane-selected read-only repository tools while disabling in
  const input:StartRun={threadId:thread.id,runId:thread.runId!,epoch:thread.epoch,inputId:'repository-input',prompt:'Find the exact source line for the capacity symbol. Return path, symbol, line, revision and source. Do not edit files.',modelId:thread.modelId!,accountId:null,sessionPath:null,resources:[grant]};
  const settings=await host.settingsFor(input);
  expect(settings.plainAnswerLane).toBe(true);expect(settings.answerLane).toBe('readonly-repository');expect(settings.integrations).toEqual({enabled:[],ponytailMode:'off'});expect(settings.projectRoot).toBeUndefined();
- expect(settings.hostTools?.map(tool=>tool.name).sort()).toEqual(['repository_files','repository_map','repository_read']);
+ expect(settings.hostTools?.map(tool=>tool.name).sort()).toEqual(['repository_files','repository_read']);
 });
 it('uses only current stored thread authority and refuses tool-supplied account or path choices',async()=>{
  const {host}=await setup();await expect(host.additionalTool({name:'integration_list',args:{accountId:'foreign'}},{threadId:'owner',runId:'active-run',epoch:3})).rejects.toThrow(/arguments/i);

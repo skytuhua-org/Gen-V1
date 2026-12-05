@@ -52,7 +52,7 @@ const EXTERNAL_CONTEXT = /\b(?:file|files|repo|repository|project|codebase|imple
 const READ_ONLY_CONSTRAINT = /\b(?:do not edit|read[- ]only|without (?:editing|modifying|changing)|no (?:edits|changes|modifications))\b/i;
 const REPOSITORY_EVIDENCE_ACTION = /\b(?:find|identify|cite|locate|inspect|answer|return)\b/i;
 const REPOSITORY_EVIDENCE_TARGET = /\b(?:path|file|files|symbol|line|source|repository|project|code)\b/i;
-const READ_ONLY_REPOSITORY_SYSTEM_PROMPT = 'Answer the read-only repository question directly. Use only repository_files, repository_map and repository_read with the exact granted resourceId. Never edit files, invent evidence or claim unverified effects. Return only the requested answer artifact when the evidence is sufficient; otherwise state what is missing.';
+const READ_ONLY_REPOSITORY_SYSTEM_PROMPT = 'Answer the read-only repository question directly. Use only repository_files and repository_read with the granted resourceId. Never edit or invent evidence. Return only the requested answer artifact, or state what is missing.';
 
 function sha256(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -206,7 +206,7 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  const plain=plainAnswerEveryday(store,input,thread,hostTools,options?.promptModules===true&&!work);
  const repositoryLane=readOnlyRepositoryLane(store,input,thread,options?.promptModules===true&&!work);
  const directLane=plain||repositoryLane;
- const repositoryTools=hostTools.filter(tool=>['repository_files','repository_map','repository_read'].includes(tool.name));
+ const repositoryTools=hostTools.filter(tool=>['repository_files','repository_read'].includes(tool.name));
  const toolSearch:Record<string,unknown>={listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']};
  if(directLane)toolSearch.enabled='off';
  const compression=options?.promptModules===true?{agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:toolSearch}}:{};
