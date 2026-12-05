@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { Store, digest } from "../packages/storage/store.ts";
 import { Service } from "../packages/core/service.ts";
 import { ExternalIntakeCoordinator, type IntakeRecord } from "../packages/core/external-intake.ts";
-import { serverTestApp } from "./fixtures/server-test-app.ts";
+import { serverTestApp, serviceTestFixture } from "./fixtures/server-test-app.ts";
 import { __setCapabilityFlagForTests } from "../packages/core/capability-flags.ts";
 import type { Message, RuntimeAdapter, Thread } from "../packages/contracts/index.ts";
 
@@ -336,16 +336,13 @@ describe("M10-T05/D05 untrusted content and approval gates", () => {
 
 describe("M10-S10 approved external tasks use the manual task gates", () => {
   it("routes approval through thread.create and message.send on the real Service", async () => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-intake-service-"));
-    const store = new Store(join(root, "state"));
     const starts: { threadId: string; prompt: string }[] = [];
     const runtime: RuntimeAdapter = {
       configure: () => {}, models: async () => [{ id: "test/model", provider: "test", name: "Test" }],
       start: async input => { starts.push({ threadId: input.threadId, prompt: input.prompt }); },
       followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
     };
-    const service = new Service(store, runtime, { background: { intakeAuth: { token: async () => "gh-token", login: "octocat" }, intakeFetch: async () => jsonResponse([issue()]) } });
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+    const { store, service } = serviceTestFixture("m10-intake-service-", { runtime, serviceOptions: { background: { intakeAuth: { token: async () => "gh-token", login: "octocat" }, intakeFetch: async () => jsonResponse([issue()]) } }, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 8, removeRootRetryDelay: 150, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     __setCapabilityFlagForTests("integrations.intakeV1", true);
     await service.command(command("intake.configure", { repositoryId: REPO, enabled: true, projectId: "old-default" }));
     await service.command(command("intake.configure", { repositoryId: REPO, enabled: true }));
@@ -693,11 +690,8 @@ describe("M10 durable approval identity across crash and rejection races", () =>
   });
 
   it("recovery re-delivers a persisted input that a crash left on an approved task", async () => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-intake-recover-"));
-    const store = new Store(join(root, "state"));
     const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [{ id: "test/model", provider: "test", name: "Test" }], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-    const service = new Service(store, runtime);
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+    const { store, service } = serviceTestFixture("m10-intake-recover-", { runtime, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 8, removeRootRetryDelay: 150, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     // Stranded state: the approval decision and persisted input both committed,
     // then the host died before the queued delivery ran.
     store.internal("intake.stranded", null, () => {

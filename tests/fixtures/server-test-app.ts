@@ -1,5 +1,5 @@
 import { afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
@@ -88,21 +88,30 @@ export async function serverTestApp(prefix: string, options: ServerTestAppOption
 
 type ServiceTestFixtureOptions = {
   storePath?: (root: string) => string;
-  runtime?: RuntimeAdapter;
+  runtime?: RuntimeAdapter | ((context: { root: string; store: Store }) => RuntimeAdapter);
   serviceOptions?: ServiceOptions;
   removeRoot?: boolean;
   disposeService?: boolean;
-  cleanup?: (() => Promise<void>)[];
+  cleanup?: (() => void | Promise<void>)[];
   removeRootRetries?: number;
+  removeRootRetryDelay?: number;
+  ignoreServiceDisposeError?: boolean;
+  realpath?: boolean;
 };
 
 export function serviceTestFixture(prefix: string, options: ServiceTestFixtureOptions = {}) {
-  const root = mkdtempSync(join(tmpdir(), prefix)), store = new Store(options.storePath?.(root) ?? root);
-  const runtime = options.runtime ?? emptyRuntime(), service = new Service(store, runtime, options.serviceOptions);
+  const root = mkdtempSync(join(options.realpath ? realpathSync(tmpdir()) : tmpdir(), prefix)), store = new Store(options.storePath?.(root) ?? root);
+  const runtime = (typeof options.runtime === 'function' ? options.runtime({ root, store }) : options.runtime) ?? emptyRuntime(), service = new Service(store, runtime, options.serviceOptions);
   (options.cleanup ?? close).push(async () => {
-    if (options.disposeService !== false) await service.dispose();
-    store.close();
-    if (options.removeRoot) rmSync(root, { recursive: true, force: true, ...(options.removeRootRetries === undefined ? {} : { maxRetries: options.removeRootRetries }) });
+    try {
+      if (options.disposeService !== false) {
+        if (options.ignoreServiceDisposeError) await service.dispose().catch(() => {}); else await service.dispose();
+      }
+    } finally {
+      store.close();
+      const removal = { recursive: true, force: true, ...(options.removeRootRetries === undefined ? {} : { maxRetries: options.removeRootRetries }), ...(options.removeRootRetryDelay === undefined ? {} : { retryDelay: options.removeRootRetryDelay }) } as const;
+      if (options.removeRoot) rmSync(root, removal);
+    }
   });
   return { root, store, runtime, service };
 }

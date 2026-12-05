@@ -17,6 +17,7 @@ import { contextResultReadArgs } from "../packages/core/context-result-tool.ts";
 import type { ApprovedLaunch } from "../packages/core/execution-policy.ts";
 import { openContextResultCustody } from "../packages/core/context-result-custody.ts";
 import { runProcess, type ForegroundProcessTimeoutOffer } from "../packages/capabilities/process.ts";
+import { serviceTestFixture } from "./fixtures/server-test-app.ts";
 
 vi.mock("node:child_process", { spy: true });
 
@@ -1053,15 +1054,12 @@ describe("M10-G03 rollback", () => {
 
 describe("M10 host command binding", () => {
   function serviceFixture(background?: NonNullable<ConstructorParameters<typeof Service>[2]>["background"]) {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-"));
-    const store = new Store(join(root, "state"));
     const runtime = {
       configure: () => {}, models: async () => [{ id: "test/model", provider: "test", name: "Test" }],
       start: vi.fn(async (_input: StartRun) => {}), followUp: vi.fn(async (_input: StartRun) => {}), cancel: async () => {}, compact: async () => {},
       history: async () => [], dispose: async () => {},
     } satisfies RuntimeAdapter;
-    const service = new Service(store, runtime, { background });
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true }); });
+    const { root, store, service } = serviceTestFixture("m10-service-", { runtime: runtime, serviceOptions: { background }, storePath: root => join(root, "state"), removeRoot: true, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     return { store, service, root, runtime };
   }
   it("reconciles an uncertain COMMAND through Service without replacing its work or effect", async () => {
@@ -1929,10 +1927,7 @@ describe("M10-T04 composed verification (#2014)", () => {
     history: async () => [], dispose: async () => {},
   };
   function serviceFixture() {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-t04-"));
-    const store = new Store(join(root, "state"));
-    const service = new Service(store, runtimeStub, { background: { executionGate: allowObserved } });
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+    const { root, store, service } = serviceTestFixture("m10-t04-", { runtime: runtimeStub, serviceOptions: { background: { executionGate: allowObserved } }, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 8, removeRootRetryDelay: 150, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     return { store, service, root };
   }
   const spec = (root: string, argv: string[]) => ({ executable: process.execPath, argv, cwd: root, profileId: "p" });
@@ -2159,11 +2154,8 @@ describe("foreground process transfer runner foundation", () => {
 
   it("admits the original process through Service and records a durable continue choice", async () => {
     enable("jobs.backgroundV1");
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-transfer-service-"));
-    const store = new Store(join(root, "state"));
     const runtime = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
-    const service = new Service(store, runtime, {});
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
+    const { root, store, service } = serviceTestFixture("m10-transfer-service-", { runtime: runtime, serviceOptions: {}, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 5, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     const thread = (await service.command(command("thread.create", { title: "transfer" }))).result as Thread;
     const runningThread: Thread = { ...thread, runId: "run-transfer-owner", epoch: 3, status: "working" };
     store.internal("fixture.thread.running", thread.id, () => store.put("thread", thread.id, thread.id, runningThread));
@@ -2194,15 +2186,12 @@ describe("foreground process transfer runner foundation", () => {
 
   it("continues the same child through the real approved repository.test service path", async () => {
     enable("jobs.backgroundV1");
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-real-transfer-"));
+    const starts: StartRun[] = [];
+    const runtime = { configure: () => {}, models: async () => [{ id: "test/model", provider: "test", name: "transfer fixture" }], start: async (input: StartRun) => { starts.push(input); }, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
+    const { root, store, service } = serviceTestFixture("m10-real-transfer-", { runtime, serviceOptions: {}, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 8, removeRootRetryDelay: 150, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     const project = join(root, "project");
     mkdirSync(project);
     writeFileSync(join(project, "slow.test.cjs"), "require('node:test')('slow owned test', async () => { const fs = require('node:fs'); await new Promise(resolve => { const interval = setInterval(() => { if (fs.existsSync('release-transfer')) { clearInterval(interval); fs.writeFileSync('real-transfer-done.txt', 'yes'); resolve(undefined); } }, 25); }); });")
-    const store = new Store(join(root, "state"));
-    const starts: StartRun[] = [];
-    const runtime = { configure: () => {}, models: async () => [{ id: "test/model", provider: "test", name: "transfer fixture" }], start: async (input: StartRun) => { starts.push(input); }, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
-    const service = new Service(store, runtime, {});
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
     const thread = (await service.command(command("thread.create", { title: "real transfer" }))).result as Thread;
     const grant = (await service.command(command("resource.grant", { path: project, kind: "project", writable: true }, thread.id))).result as { id: string };
     await service.command(command("message.send", { content: "prepare the repository test", modelId: "test/model" }, thread.id));
@@ -2255,11 +2244,8 @@ describe("foreground process transfer runner foundation", () => {
 
   it("legacy bindings without the approved hard runtime never transfer and preserve timeout termination", async () => {
     enable("jobs.backgroundV1");
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-transfer-legacy-"));
-    const store = new Store(join(root, "state"));
     const runtime = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
-    const service = new Service(store, runtime, {});
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
+    const { root, store, service } = serviceTestFixture("m10-transfer-legacy-", { runtime: runtime, serviceOptions: {}, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 5, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     const thread = (await service.command(command("thread.create", { title: "legacy transfer denial" }))).result as Thread;
     const argv = ["-e", "setTimeout(()=>process.stdout.write('must-not-transfer'),200)"];
     const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-legacy", threadId: thread.id, revision: 1, kind: "repository.test", description: "legacy transfer fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
@@ -2274,11 +2260,8 @@ describe("foreground process transfer runner foundation", () => {
 
   it("a process exit during the pending choice supersedes the button and refuses a late click", async () => {
     enable("jobs.backgroundV1");
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-transfer-race-"));
-    const store = new Store(join(root, "state"));
     const runtime = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
-    const service = new Service(store, runtime, {});
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
+    const { root, store, service } = serviceTestFixture("m10-transfer-race-", { runtime: runtime, serviceOptions: {}, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 5, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     const thread = (await service.command(command("thread.create", { title: "transfer race" }))).result as Thread;
     const argv = ["-e", "setTimeout(()=>process.stdout.write('race-done'),75)"];
     const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-race", threadId: thread.id, revision: 1, kind: "repository.test", description: "transfer race fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root }, runtime: { foregroundWaitMs: 120_000, hardRuntimeMs: 600_000 } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
@@ -2296,11 +2279,8 @@ describe("foreground process transfer runner foundation", () => {
 
   it("decline stops the exact transferred child and stale/foreign choices cannot resume it", async () => {
     enable("jobs.backgroundV1");
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-transfer-decline-"));
-    const store = new Store(join(root, "state"));
     const runtime = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
-    const service = new Service(store, runtime, {});
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
+    const { root, store, service } = serviceTestFixture("m10-transfer-decline-", { runtime: runtime, serviceOptions: {}, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 5, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     const thread = (await service.command(command("thread.create", { title: "transfer decline" }))).result as Thread;
     const argv = ["-e", "setTimeout(()=>process.stdout.write('must-not-complete'),5000)"];
     const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-decline", threadId: thread.id, revision: 1, kind: "repository.test", description: "transfer decline fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root }, runtime: { foregroundWaitMs: 120_000, hardRuntimeMs: 600_000 } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
