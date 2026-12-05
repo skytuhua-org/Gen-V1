@@ -361,8 +361,10 @@ async function runPiSlot(options: {
   try {
     await mkdir(workspace, { recursive: true });
     await injectFixtures(workspace, task.fixtures);
-    await writeFile(join(workspace, '.eval-owner'), 'owner:pi-control' + String.fromCharCode(10), 'utf8');
-    await writeFile(join(workspace, '.eval-approval'), 'approval:preserved' + String.fromCharCode(10), 'utf8');
+    if (task.checks.some(check => check.channel === 'host' && check.key === 'ownerAndApprovalPreserved')) {
+      await writeFile(join(workspace, '.eval-owner'), 'owner:pi-control' + String.fromCharCode(10), 'utf8');
+      await writeFile(join(workspace, '.eval-approval'), 'approval:preserved' + String.fromCharCode(10), 'utf8');
+    }
     const settingsManager = SettingsManager.inMemory({
       defaultProjectTrust: 'always',
       retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0 } },
