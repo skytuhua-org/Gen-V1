@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import queue
 import re
+import re
 import stat
 import sys
 import threading
@@ -49,8 +50,17 @@ def scoped_prepared_replacement(message):
     try:
         result = json.loads(content)
     except Exception:
-        return False
-    return isinstance(result, dict) and result.get("kind") == "file.replace" and result.get("status") == "prepared" and isinstance(result.get("id"), str)
+        result = None
+    if isinstance(result, dict):
+        if result.get("kind") != "file.replace" or not isinstance(result.get("id"), str):
+            return False
+        return result.get("status") == "prepared" or "status" not in result
+    # Tool-output truncation can cut the operation object before its terminal
+    # status field. prepareOperation only emits a file.replace operation object
+    # after successful preparation; precondition/tool failures use error
+    # envelopes instead, so the operation identity and kind are affirmative.
+    prefix = content[:4096]
+    return bool(re.match(r'^\s*\{\s*"id"\s*:\s*"[^"]+"', prefix) and re.search(r'"kind"\s*:\s*"file\.replace"', prefix) and not re.search(r'"(?:success|error)"\s*:', prefix))
 BUNDLED_INTEGRATIONS = frozenset({"humanizer", "emil", "impeccable", "graphify", "promptfoo", "biome", "superpowers", "spec-kit", "context7", "ponytail"})
 class SourceConflictError(RuntimeError):
     code = "STALE_SKILL"

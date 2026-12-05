@@ -427,7 +427,9 @@ class WorkerFixture(unittest.TestCase):
                 if call["name"] == "repository_read":
                     result = {"read": "scoped-read-result"}
                 if call["name"] == "file_replace_prepare":
-                    result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "status": "failed" if self.scoped_prepare_failed else "prepared", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
+                    result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
+                    if self.scoped_prepare_failed:
+                        result["status"] = "failed"
                 if call["name"] == "$context.compaction.commit":
                     if self.on_compaction_commit is not None:
                         self.on_compaction_commit()
@@ -462,7 +464,9 @@ class WorkerFixture(unittest.TestCase):
                 if call["name"] == "repository_read":
                     result = {"read": "scoped-read-result"}
                 if call["name"] == "file_replace_prepare":
-                    result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "status": "failed" if self.scoped_prepare_failed else "prepared", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
+                    result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
+                    if self.scoped_prepare_failed:
+                        result["status"] = "failed"
                 self.proc.stdin.write(json.dumps({"hostResult": {"id": call["id"], "result": result}}) + "\n")
                 self.proc.stdin.flush()
             else:
