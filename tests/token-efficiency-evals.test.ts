@@ -9,6 +9,7 @@ import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '.
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
 import { artifactAnswer, findJsonValue, numericCost, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
 import { persistRotatedPiOAuthCredential } from '../evals/token-efficiency/pi-control-driver.ts';
+import { parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import type { Snapshot } from '../packages/contracts/index.ts';
 
 const roots: string[] = [];
@@ -84,6 +85,19 @@ it('extracts only exact structured-artifact JSON answers for live smoke evidence
   expect(findJsonValue({ nested: [{ kPa: 250, extra: true }] }, expected)).toBeUndefined();
   expect(artifactAnswer(snapshot, 'thread', expected)).toEqual(expected);
   expect(artifactAnswer(snapshot, 'other', expected)).toBeUndefined();
+});
+
+it('normalizes complete flat repository answer artifacts without weakening malformed evidence', () => {
+  const expected = { path: 'src/scheduler.mjs', symbol: 'capacity', line: 2, revision: 'r2', source: 'export const capacity = 14;' };
+  const flat = 'path: src/scheduler.mjs  \nsymbol: capacity\nline: 2\nrevision: r2\nsource: `export const capacity = 14;`';
+  expect(parseStructuredAnswer(flat, expected)).toEqual(expected);
+  expect(parseStructuredAnswer(JSON.stringify(expected), expected)).toEqual(expected);
+  expect(parseStructuredAnswer(flat.replace('line: 2', 'line: two'), expected)).toBeUndefined();
+  expect(parseStructuredAnswer(flat.replace('revision: r2\n', ''), expected)).toBeUndefined();
+  expect(parseStructuredAnswer(flat + '\nextra: true', expected)).toBeUndefined();
+  expect(parseStructuredAnswer('Here is the answer.\n' + flat, expected)).toBeUndefined();
+  expect(parseStructuredAnswer(flat.replace('symbol: capacity', 'symbol: capacity\nsymbol: capacity'), expected)).toBeUndefined();
+  expect(parseStructuredAnswer(flat.replace('source: `export const capacity = 14;`', 'source: {"line":"export const capacity = 14;"}'), expected)).toBeUndefined();
 });
 
 it('writes reproducible paired manifests without reaching the network, and refuses an existing output', async () => {
