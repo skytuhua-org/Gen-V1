@@ -9,6 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { createAgentSession, ModelRuntime, SessionManager, SettingsManager, type AgentSession } from '@earendil-works/pi-coding-agent';
 import { cases, type TaskCase } from './cases.ts';
 import { parseStructuredAnswer } from './answer-artifact.ts';
+import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount, type PiReadObservation } from './pi-read-provenance.ts';
 import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
 import { observePiAttemptUsage, type PiAttemptUsage } from '../../packages/runtime-pi/pi-usage-evidence.ts';
@@ -188,13 +189,15 @@ function toolsFor(task: TaskCase): { noTools?: 'all'; tools?: string[] } {
   return { tools: ['read', 'edit', 'write', 'grep', 'find', 'ls'] };
 }
 
-async function evidenceFor(task: TaskCase, workspace: string, assistantText: string, settledUserTurns: number, effectCount: number): Promise<Row['evidence']> {
+async function evidenceFor(task: TaskCase, workspace: string, assistantText: string, settledUserTurns: number, effectCount: number, reads: readonly PiReadObservation[]): Promise<Row['evidence']> {
   const captures: NonNullable<Row['evidence']>['captures'] = [];
   const answer = parseStructuredAnswer(assistantText, task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected);
   for (const check of task.checks) {
     if (check.channel === 'artifact' && check.key === 'answer' && answer !== undefined) captures.push({ channel: 'artifact', key: 'answer', value: answer });
     if (check.channel === 'host' && check.key === 'effectCount') captures.push({ channel: 'host', key: 'effectCount', value: effectCount });
     if (check.channel === 'host' && check.key === 'settledUserTurns') captures.push({ channel: 'host', key: 'settledUserTurns', value: settledUserTurns });
+    if (check.channel === 'host' && check.key === 'observedSource') captures.push({ channel: 'host', key: 'observedSource', value: observedSourceEvidence(reads, check.expected) });
+    if (check.channel === 'host' && check.key === 'prohibitedReads') captures.push({ channel: 'host', key: 'prohibitedReads', value: prohibitedReadCount(reads, workspace) });
     if (check.channel === 'filesystem' && check.key === 'changedPaths') captures.push({ channel: 'filesystem', key: 'changedPaths', value: changedPaths(task, await scanWorkspaceFiles(workspace)) });
     if (check.channel === 'test' && (check.key === 'frozenVectors' || check.key === 'argumentsUnchanged')) {
       const result = await runCodingVerifier(workspace, task.id);
@@ -337,7 +340,9 @@ async function runPiSlot(options: {
     let compaction = false;
     let effectCount = 0;
     let retryObserved = false;
+    const readObserver = createPiReadObserver();
     session.subscribe(event => {
+      readObserver.event(event);
       if (event.type === 'compaction_start') compaction = true;
       if (event.type === 'compaction_end') compaction = false;
       if (event.type === 'auto_retry_start' || event.type === 'summarization_retry_scheduled') retryObserved = true;
@@ -357,7 +362,7 @@ async function runPiSlot(options: {
     return {
       ...base,
       execution: terminal === 'completed' && settledUserTurns === task.turns.length ? 'COMPLETED' : terminal === 'timeout' ? 'TIMEOUT' : 'FAILED',
-      evidence: await evidenceFor(task, workspace, assistantText, settledUserTurns, effectCount),
+      evidence: await evidenceFor(task, workspace, assistantText, settledUserTurns, effectCount, readObserver.reads),
       usage: usage.exported,
       usageCoverage: cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage,
       elapsedMs: Math.max(0, Date.now() - started),
