@@ -125,6 +125,8 @@ it('requires live operator transitions to expose the granted scenario evidence',
   ] };
   await writeFile(sessionPath, JSON.stringify(session));
   expect(await capture()).toBe((task.setup as { kind: string }).kind);
+});
+
 it('grounds the memory-conflict exact status in scenario evidence', () => {
   const task = cases.find(row => row.id === 'long-memory-conflict')!;
   const scenario = JSON.parse(task.fixtures['scenario.json']) as { events: Record<string, unknown>[] };
