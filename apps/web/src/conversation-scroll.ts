@@ -40,7 +40,7 @@ export function createConversationScroll(element:HTMLElement){
  let spring=createSpringValue(element.scrollTop,write);
  let navFrame=0,navSettle:(()=>void)|null=null;
  const cancelNavigation=()=>{if(navFrame)cancelAnimationFrame(navFrame);navFrame=0;navSettle=null;};
- const interrupt=()=>{cancelNavigation();spring.dispose();spring=createSpringValue(element.scrollTop,write);following=false;};
+ const interrupt=()=>{cancelNavigation();spring.dispose();spring=createSpringValue(element.scrollTop,write);ownedTop=undefined;following=false;};
  const follow=()=>{if(!disposed&&!dragging&&following)spring.to(maximum(),readMotionPolicy()!=='full'||document.visibilityState==='hidden'||!element.getClientRects().length);};
  const observed=new Set<Element>();
  const observer=new ResizeObserver(follow);
