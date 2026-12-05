@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { constants, lstat, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { constants, lstat, mkdir, open, rename, unlink } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { HarnessError } from "../contracts/index.ts";
@@ -42,10 +42,15 @@ function invalidRenameJournal(): never {
   throw new HarnessError("RENAME_JOURNAL_INVALID", "The rename recovery journal is invalid.");
 }
 
-async function readRenameJournal(journalDir: string, planId: string): Promise<RenameJournal> {
+const RENAME_JOURNAL_MAX_BYTES = 4 * 1024 * 1024;
+export async function readRenameJournal(journalDir: string, planId: string): Promise<RenameJournal> {
+  const path = join(journalDir, "journal.json");
   let body: string;
-  try { body = await readFile(join(journalDir, "journal.json"), "utf8"); }
-  catch (error) {
+  try {
+    const info = await lstat(path);
+    if (!info.isFile() || info.isSymbolicLink()) invalidRenameJournal();
+    body = (await readBoundFile(path, RENAME_JOURNAL_MAX_BYTES)).toString("utf8");
+  } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new HarnessError("NOT_FOUND", "No rename journal exists for this plan.");
     invalidRenameJournal();
   }

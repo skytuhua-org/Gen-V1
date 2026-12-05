@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { diff as diffLines } from "node:util";
 import { z } from "zod";
@@ -22,6 +22,24 @@ import {
 // about which agent authored a line, so unattributed writes are recorded as
 // process-window evidence instead of guessing an author. Two agents editing
 // the same path keep independent receipts — the journal never merges them.
+
+const EDIT_JOURNAL_BLOB_MAX_BYTES = 8 * 1024 * 1024;
+function readFileSyncBounded(path: string, maxBytes: number): Buffer {
+  const fd = openSync(path, "r");
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile() || info.size > maxBytes) throw new HarnessError("RESOURCE_LIMIT", "Journal blob exceeds its byte limit");
+    const bytes = Buffer.alloc(Math.min(info.size + 1, maxBytes + 1));
+    let length = 0;
+    while (length < bytes.length) {
+      const count = readSync(fd, bytes, length, bytes.length - length, length);
+      if (!count) break;
+      length += count;
+    }
+    if (length !== info.size || fstatSync(fd).size !== info.size) throw new HarnessError("RESOURCE_LIMIT", "Journal blob changed during read");
+    return bytes.subarray(0, length);
+  } finally { closeSync(fd); }
+}
 
 const EDIT_JOURNAL_KIND = "workspaceEditReceipt" as const;
 const EDIT_JOURNAL_PREPARED_KIND = "workspaceEditPrepared" as const;
@@ -133,7 +151,7 @@ export class EditJournal {
       writeFileSync(target, data, { flag: "wx", mode: 0o600 });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      if (!readFileSync(target).equals(data)) throw error;
+      if (!readFileSyncBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) throw error;
     }
     return ref;
   }
@@ -141,7 +159,7 @@ export class EditJournal {
   /** Fetch a stored blob by ref (its sha256), verifying content on read. */
   readBlob(ref: string): Buffer | null {
     try {
-      const bytes = readFileSync(join(this.blobRoot, ref));
+      const bytes = readFileSyncBounded(join(this.blobRoot, ref), EDIT_JOURNAL_BLOB_MAX_BYTES);
       return sha256hex(bytes) === ref ? bytes : null;
     } catch {
       return null;

@@ -8,6 +8,7 @@ import { projectContextGrantDigest } from '../packages/core/approved-project-con
 import { discoverCapabilities } from '../packages/core/discovery.ts';
 import { PLAN_RUNTIME_GUIDANCE } from '../packages/core/planning-tools.ts';
 import { hermesSettings } from '../packages/runtime-hermes/settings.ts';
+import { PLAIN_ANSWER_SYSTEM_PROMPT } from '../packages/runtime-pi/tool-definitions.ts';
 import { projectContextSystemPrompt } from '../packages/runtime/project-context.ts';
 import { Store } from '../packages/storage/store.ts';
 
@@ -50,7 +51,7 @@ it('keeps the default host prefix byte-identical and preserves the original tool
   expect(createHash('sha256').update(legacy.systemPrompt!).digest('hex')).toBe(controlDigest);
   const candidate = await hermesSettings(store, input, optedIn);
   expect(candidate.hostTools).toEqual(legacy.hostTools);
-  expect(candidate.config).toEqual(legacy.config);
+  expect(candidate.config).toEqual({...legacy.config,agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:{listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']}}});
   expect(candidate.skillPolicy).toEqual(legacy.skillPolicy);
   expect(candidate.hostTools?.find(tool => tool.name === 'plan_update')?.description).toBe(PLAN_RUNTIME_GUIDANCE);
 });
@@ -164,6 +165,38 @@ it('rechecks explicit learning settings after awaiting the installed tool catalo
   const capture = hermesSettings(store, input, optedIn);
   setLearning(false);
   expect((await capture).systemPrompt).not.toContain(authoring);
+});
+
+it('admits only a first-turn self-contained structured answer into the eval everyday lane', async () => {
+  const { store } = host();
+  const plainInput: StartRun = {
+    ...input,
+    prompt: 'For multi-step work, maintain plan_update at real transitions.\nCurrent plan revision: 0\n\nInput input:\nConvert 2.50 bar to kilopascals. Return JSON with numeric key kPa. Produce only the requested JSON object as the answer artifact.',
+    requestContext: { requestId: 'request:fixture' } as never,
+  };
+  const plain = await hermesSettings(store, plainInput, optedIn);
+  expect(plain.plainAnswerLane).toBe(true);
+  expect(plain.plainAnswerPrompt).toBe('Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa. Produce only the requested JSON object as the answer artifact.');
+  expect(plain.systemPrompt).toBe(PLAIN_ANSWER_SYSTEM_PROMPT);
+  expect(plain.hostTools).toEqual([]);
+  expect(plain.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
+  expect((plain.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
+
+  for (const guarded of [
+    { ...plainInput, memory: 'remembered preference' },
+    { ...plainInput, sessionPath: 'existing-session' },
+    { ...plainInput, prompt: 'Help me choose a useful approach.' },
+    { ...plainInput, prompt: 'Read the project file and return JSON with the answer.' },
+  ]) {
+    const result = await hermesSettings(store, guarded, optedIn);
+    expect(result.plainAnswerLane).toBeUndefined();
+    expect(result.hostTools?.length).toBeGreaterThan(0);
+  }
+
+  store.internal('fixture.priorMessage', input.threadId, () => store.put('message', 'prior', input.threadId, {
+    id: 'prior', threadId: input.threadId, role: 'assistant', content: 'earlier answer', createdAt: '2026-01-01T00:00:00Z', runId: 'earlier-run',
+  }));
+  expect((await hermesSettings(store, plainInput, optedIn)).plainAnswerLane).toBeUndefined();
 });
 
 it('keeps untrusted notes before the validated native project instruction block', async () => {

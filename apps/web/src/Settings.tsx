@@ -9,9 +9,9 @@ import { getPreferences, DEFAULT_PREFERENCES, type UiPreferences } from '../../.
 import { Select } from '../../../packages/ui-shell/Select';
 import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
 import { toast } from '../../../packages/ui-shell/Toast';
-import { command, getModels } from './api';
+import { command, getModels, getShellSettings } from './api';
 import type { SettingsInventoryRow } from './settings-inventory';
-import { buildSupportedSettings, searchSettings, GROUPS, type SupportedSettingRow } from './settings-registry';
+import { buildSupportedSettings, searchSettings, settingVisible, GROUPS, type SupportedSettingRow } from './settings-registry';
 import { PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, chordFor, chordNeedsModifier, findChordConflict, shortcutKeys, isReservedChord } from './keyboard-bindings';
 import type { QuickAskRegistration } from '../../../packages/desktop-contract/index';
 import { matchesShortcut } from './shell-layout';
@@ -50,6 +50,7 @@ const preferenceRows: Record<string, { key: keyof UiPreferences; options?: reado
   'unpin-confirmation': { key: 'unpinConfirmation', description: 'Ask before removing a pinned thread.' },
   'composer-context': { key: 'showComposerContext', description: 'Show conversation capacity beside the composer.' },
   'harness-composer-predictions': { key: 'composerPredictions', description: 'Uses the selected model and subscription quota.' },
+  'image-generation': { key: 'imageGeneration', description: 'Generate and edit images in a thread with the signed-in subscription. Generation consumes subscription usage faster than text turns.' },
   'thread-details-items': { key: 'showThreadDetails', description: 'Show task status in the conversation header.' },
   'project-grouping': { key: 'projectGrouping', description: 'Group sidebar threads by project.' },
   'project-order': { key: 'projectOrder', options: ['recent', 'created', 'manual'], labels: ['Recent activity', 'Creation time', 'Manual'], description: 'Order project groups in the sidebar.' },
@@ -70,7 +71,7 @@ export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('time-format', 'Time format', 'general'), row('archive-confirmation', 'Archive confirmation', 'general'), row('unpin-confirmation', 'Unpin confirmation', 'general'),
   row('harness-personalization', 'Appearance', 'appearance', 'theme dark light system accent custom contrast density compact comfortable touch fonts interface prompt code size radius motion speed reduced preview reset'),
   row('chat-width', 'Chat width', 'appearance', '680 760 full comfortable wide message composer'), row('word-wrap', 'Code line wrap', 'appearance'), row('harness-project-colors', 'Project colors', 'appearance', 'palette custom hex'),
-  row('send-shortcut', 'Send shortcut', 'chat'), row('composer-context', 'Composer context', 'chat'), row('harness-composer-predictions', 'Suggest my next message', 'chat'), row('thread-details-items', 'Thread details', 'chat'), row('project-grouping', 'Group threads by project', 'chat'), row('project-order', 'Project order', 'chat'), row('working-shelf', 'Working section', 'chat'),
+  row('send-shortcut', 'Send shortcut', 'chat'), row('composer-context', 'Composer context', 'chat'), row('harness-composer-predictions', 'Suggest my next message', 'chat'), row('image-generation', 'Image generation', 'chat', 'pictures media create'), row('thread-details-items', 'Thread details', 'chat'), row('project-grouping', 'Group threads by project', 'chat'), row('project-order', 'Project order', 'chat'), row('working-shelf', 'Working section', 'chat'),
   row('harness-local-models', 'Available models', 'providers', 'refresh runtime'), row('default-model', 'Default model', 'providers'), row('harness-accounts', 'Accounts', 'providers', 'subscriptions sign in credentials'), row('harness-runtime', 'Local runtime & environments', 'providers', 'environment variables secret local host'), row('network-proxy', 'Network proxy', 'providers', 'proxy corporate networking HTTPS_PROXY NO_PROXY bypass endpoint credentials'),
   ...SUBSCRIPTION_CONNECTIONS.map(connection => row(`provider-${connection.id}`, connection.label, 'providers', `${connection.id} ${connection.description}`)),
   ...APPEARANCE_FIELDS.filter(field => field.id !== 'chat-width' && field.id !== 'word-wrap').map(field => row(field.id, field.label, 'appearance', field.terms)),
@@ -172,7 +173,8 @@ const SUPPORTED_SETTINGS = buildSupportedSettings(SETTINGS_ROWS, SETTINGS_SECTIO
 function PreferenceControl({ item, preferences, update, busy, disabled }: { item: SettingsInventoryRow; preferences: UiPreferences; update: (value: Partial<UiPreferences>) => Promise<void>; busy: boolean; disabled?: boolean }) {
   const definition = preferenceRows[item.id]!, value = preferences[definition.key], off = busy || disabled;
   if (definition.options) return <Select aria-label={item.title} disabled={off} value={String(value)} onValueChange={next => void update({ [definition.key]: next })} options={definition.options.map((option, index) => ({ value: option, label: definition.labels?.[index] ?? option }))}/>;
-  return <button type="button" role="switch" aria-label={item.title} aria-checked={Boolean(value)} disabled={off} className="settings-switch" onClick={() => void update({ [definition.key]: !value })}><span/></button>;
+  // Keep keyboard focus on the switch during a write so a repeat press can't activate the dialog's Close button.
+  return <button type="button" role="switch" aria-label={item.title} aria-checked={Boolean(value)} aria-disabled={busy || undefined} disabled={disabled} className="settings-switch" onClick={() => { if (!off) void update({ [definition.key]: !value }); }}><span/></button>;
 }
 function ShortcutInput({ action, label, value, bindings, save, busy }: { action: keyof UiPreferences['keybindings']; label: string; value: string; bindings: UiPreferences['keybindings']; save: (key: string, value: string) => void; busy: boolean }) {
   const desktop = useDesktop();
@@ -444,7 +446,9 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   };
   const searching = query.trim().length > 0;
   const platform = desktop ? 'desktop' : 'browser';
-  const rows = searching ? searchSettings(query, SUPPORTED_SETTINGS, platform) : SUPPORTED_SETTINGS.filter(item => !item.searchOnly && item.section === section && (item.platform === 'all' || item.platform === platform));
+  const [flags, setFlags] = useState<Record<string, boolean>>({});
+  useEffect(() => { let live = true; void getShellSettings().then(value => { if (live) setFlags(value.flags ?? {}); }).catch(() => {}); return () => { live = false; }; }, []);
+  const rows = (searching ? searchSettings(query, SUPPORTED_SETTINGS, platform) : SUPPORTED_SETTINGS.filter(item => !item.searchOnly && item.section === section && (item.platform === 'all' || item.platform === platform))).filter(item => settingVisible(item, flags));
   const matches = (id: string) => rows.some(item => item.id === id);
   const heading = searching ? `Search results (${rows.length})` : visibleSections.find(([id]) => id === section)?.[1];
   const HeadingIcon = searching ? Search : SECTION_ICONS[section] ?? Settings2;
@@ -454,7 +458,6 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const revealTarget = (item: SupportedSettingRow) => { chooseSection(item.section, () => { if(item.targetId.startsWith('provider-'))setConnectionProvider(item.targetId.slice('provider-'.length)); setPendingTarget({targetId: item.targetId, focusLabel: item.focusLabel, focusId: item.id}); }); };
   const details = (item: SettingsInventoryRow): { description: string; control: ReactNode } => {
     if (item.id === 'thread-notifications') return { description: desktop ? preferenceRows[item.id]!.description : `${preferenceRows[item.id]!.description} Desktop notifications and sounds only work in the Windows app.`, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy} disabled={!desktop}/> };
-    if (item.id === 'in-app-notifications') return { description: preferenceRows[item.id]!.description, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy} disabled={busy}/> };
     if (preferenceRows[item.id]) return { description: preferenceRows[item.id]!.description, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy}/> };
     if (item.id.startsWith('harness-keybinding-')) { const action = item.id.slice('harness-keybinding-'.length) as keyof UiPreferences['keybindings']; return { description: desktop ? 'Focus and press a shortcut.' : "Focus and press a shortcut. Browser-reserved keys can't be used.", control: <ShortcutInput action={action} label={item.title} value={preferences.keybindings[action]} bindings={preferences.keybindings} busy={busy} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/> }; }
     if (item.id.startsWith('license-')) { const notice = DEPENDENCY_NOTICES.find(([name]) => name === item.title)!; return { description: `Version ${notice[1]} · ${notice[2]}. Complete LICENSE and NOTICE files remain in the installed package.`, control: <a href={`https://www.npmjs.com/package/${encodeURIComponent(notice[0])}/v/${notice[1]}`} target="_blank" rel="noreferrer" aria-label={`Package notice for ${notice[0]}`}>Package notice<ExternalLink size={12} aria-hidden="true" focusable="false"/></a> }; }

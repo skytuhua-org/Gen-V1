@@ -1,9 +1,9 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyRateLimit from '@fastify/rate-limit';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { HarnessError } from '../../packages/contracts/index.ts';
+import { readBoundFile } from '../../packages/core/file-access.ts';
 import { RequestRateLimit } from './request-rate-limit.ts';
 import {
   DEVICE_GRANT_TTL_MS,
@@ -35,6 +35,8 @@ import { capabilityEnabled } from '../../packages/core/capability-flags.ts';
 import { sha256Hex } from '../../packages/core/hash.ts';
 import { writeStoreEvent, type Store } from '../../packages/storage/store.ts';
 import type { ReadSyncHost } from '../../packages/core/read-sync.ts';
+
+const TLS_IDENTITY_MAX_BYTES = 64 * 1024;
 
 /** M17 device pairing host (S02/D01/D02). The host owns pairing records and
  * grants in the canonical Store; a presented code is never sufficient without
@@ -366,7 +368,7 @@ export async function buildRemoteReadSyncServer(pairing: DevicePairingHost, sync
   const parsed = remoteTransportConfigV1Schema.parse(config);
   let cert: Buffer, key: Buffer;
   try {
-    [cert, key] = await Promise.all([readFile(parsed.tls.certPath), readFile(parsed.tls.keyPath)]);
+    [cert, key] = await Promise.all([readBoundFile(parsed.tls.certPath, TLS_IDENTITY_MAX_BYTES), readBoundFile(parsed.tls.keyPath, TLS_IDENTITY_MAX_BYTES)]);
   } catch {
     throw new HarnessError(REMOTE_TRANSPORT_DISABLED, 'The configured TLS certificate or key is unreadable; remote access stays disabled.');
   }

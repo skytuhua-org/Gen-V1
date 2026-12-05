@@ -1,9 +1,10 @@
-import {mkdir,readFile,rename,writeFile,lstat,realpath,unlink} from 'node:fs/promises';
+import {mkdir,rename,writeFile,lstat,realpath,unlink} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
 import {windowsSecretCodec,type SecretCodec} from '../storage/secret-codec.ts';
+import {readBoundFile} from './file-access.ts';
 export {windowsSecretCodec,type SecretCodec} from '../storage/secret-codec.ts';
 
 // These values are for project tools. Subscription runtimes retain their own
@@ -27,7 +28,7 @@ export class EnvironmentSettings {
  private readonly codec:SecretCodec;
  private readonly secretStorageAvailable:boolean;
  constructor(dataDir:string,codec?:SecretCodec){this.directory=resolve(dataDir,'environment');this.file=join(this.directory,'values.json');this.codec=codec??windowsSecretCodec();this.secretStorageAvailable=Boolean(codec)||process.platform==='win32';}
- private async load():Promise<EnvironmentDocument>{try{const info=await lstat(this.file);if(!info.isFile()||info.isSymbolicLink()||info.size>2*1024*1024)throw Error('Invalid environment storage');return document.parse(JSON.parse(await readFile(this.file,'utf8')));}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return empty();throw new HarnessError('ENVIRONMENT_UNAVAILABLE','Environment settings could not be read. Existing values are retained.');}}
+ private async load():Promise<EnvironmentDocument>{try{const info=await lstat(this.file);if(!info.isFile()||info.isSymbolicLink()||info.size>2*1024*1024)throw Error('Invalid environment storage');return document.parse(JSON.parse((await readBoundFile(this.file,2*1024*1024)).toString('utf8')));}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return empty();throw new HarnessError('ENVIRONMENT_UNAVAILABLE','Environment settings could not be read. Existing values are retained.');}}
  private metadata(value:EnvironmentDocument):EnvironmentMetadata{return{revision:value.revision,secretStorageAvailable:this.secretStorageAvailable,appliesTo:'new-project-terminals',entries:value.entries.map(({stored:_stored,...item})=>({...item,configured:true}))};}
  async read():Promise<EnvironmentMetadata>{await this.queue.catch(()=>{});return this.metadata(await this.load());}
  private mutate(action:(value:EnvironmentDocument)=>Promise<EnvironmentDocument>){const next=this.queue.catch(()=>{}).then(async()=>{

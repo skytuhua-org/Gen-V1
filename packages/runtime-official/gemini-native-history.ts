@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { readFile, readdir, realpath, stat } from 'node:fs/promises';
+import { readdir, realpath, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { HarnessError } from '../contracts/index.ts';
+import { readBoundFile } from '../core/file-access.ts';
 import { officialRuntimeHome } from './environment.ts';
 import type { HistoryReceipt } from './internal.ts';
 import { within, type ManifestState } from './manifest.ts';
@@ -14,7 +15,7 @@ async function boundedFile(root: string, path: string, maximum: number): Promise
   if (!within(await realpath(root), actual)) throw mismatch();
   const info = await stat(actual);
   if (!info.isFile() || info.size > maximum) throw new HarnessError('OFFICIAL_HISTORY_LIMIT', 'Official Gemini history exceeds the bounded reader limit. Input delivery remains unresolved.');
-  return readFile(actual, 'utf8');
+  return (await readBoundFile(actual, maximum)).toString('utf8');
 }
 
 /** Published 0.66 storage: projects.json maps normalized cwd to a .project_root-bound slug. */

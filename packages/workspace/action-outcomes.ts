@@ -283,7 +283,7 @@ export class WorkspaceActionOutcomes {
         else if (input.type === 'create-pr') result = await this.github.create(projectId, input.threadId, input.payload, beginWrite);
         else if (input.type === 'fetch') result = await this.github.fetch(projectId, input.threadId, beginWrite);
         else if (input.type === 'pull') result = await this.github.pull(projectId, input.threadId, input.payload as {revision:string;expectedHead:string}, beginWrite);
-        else result = await this.projects.gitAction(projectId, input.threadId, { type: input.type, ...payload }, input.type === 'undo' ? beginWrite : undefined);
+        else result = await this.projects.gitAction(projectId, input.threadId, { type: input.type, ...payload, operationId: command.id }, input.type === 'undo' ? beginWrite : undefined);
         let fresh: Fence | undefined;
         try {
           fresh = await this.fence(projectId, input);

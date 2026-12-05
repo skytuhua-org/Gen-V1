@@ -13,6 +13,7 @@ import { createHermesService } from "../apps/server/hermes-service.ts";
 import * as hermes from "../packages/runtime-hermes/index.ts";
 import type { HermesClient } from "../packages/runtime-hermes/client.ts";
 import type { HumanStepV1 } from "../packages/contracts/background-work.ts";
+import { serviceTestFixture } from "./fixtures/server-test-app.ts";
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
@@ -135,11 +136,8 @@ describe("M10-D04 answer replay semantics", () => {
 
 describe("M10 human handoff host binding", () => {
   it("runs respond/decline through Service.command with durable outbox receipts", async () => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-handoff-service-"));
-    const store = new Store(join(root, "state"));
     const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [{ id: "test/model", provider: "test", name: "Test" }], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-    const service = new Service(store, runtime);
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+    const { store, service } = serviceTestFixture("m10-handoff-service-", { runtime, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 8, removeRootRetryDelay: 150, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     __setCapabilityFlagForTests("jobs.backgroundV1", true);
     const thread = (await service.command(command("thread.create", { title: "Handoff" }))).result as Thread;
     const work = (await service.command(command("background.work.admit", { kind: "MAINTENANCE", title: "step" }, thread.id))).result as BackgroundWorkRecord;
@@ -155,12 +153,9 @@ describe("M10 human handoff host binding", () => {
     expect(step.resumeBinding.workId).toBe(work.workId);
   });
   it("delivers the follow-up outside the answer transaction on a model-bound thread", async () => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-handoff-delivery-"));
-    const store = new Store(join(root, "state"));
     const starts: string[] = [];
     const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [{ id: "test/model", provider: "test", name: "Test" }], start: async input => { starts.push(input.inputId); }, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-    const service = new Service(store, runtime);
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+    const { store, service } = serviceTestFixture("m10-handoff-delivery-", { runtime, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 8, removeRootRetryDelay: 150, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     __setCapabilityFlagForTests("jobs.backgroundV1", true);
     const thread = (await service.command(command("thread.create", { title: "Bound" }))).result as Thread;
     store.internal("fixture.model", thread.id, () => store.put("thread", thread.id, thread.id, { ...thread, modelId: "test/model", accountId: null }));
@@ -173,8 +168,6 @@ describe("M10 human handoff host binding", () => {
     expect(store.get<{ status: string }>("outbox", inputId)!.status).toBe("processing");
   });
   it("binds one human follow-up to exact runtime acknowledgment and handling without a duplicate", async () => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-human-native-ack-"));
-    const store = new Store(join(root, "state"));
     const starts: StartRun[] = [], followUps: StartRun[] = [];
     let callbacks: RuntimeCallbacks | undefined;
     const emit = (input: StartRun, type: string, fields: Record<string, unknown> = {}) =>
@@ -190,8 +183,7 @@ describe("M10 human handoff host binding", () => {
       followUp: async input => { followUps.push(input); },
       cancel: async () => {}, compact: async () => {}, history: async () => starts.flatMap(input => input.inputIds ?? [input.inputId]), dispose: async () => {},
     };
-    const service = new Service(store, runtime);
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+    const { root, store, service } = serviceTestFixture("m10-human-native-ack-", { runtime, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 8, removeRootRetryDelay: 150, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     __setCapabilityFlagForTests("jobs.backgroundV1", true);
     const thread = (await service.command(command("thread.create", { title: "Native handoff" }))).result as Thread;
     store.internal("fixture.model", thread.id, () => store.put("thread", thread.id, thread.id, { ...thread, modelId: "test/model", accountId: null }));
@@ -425,8 +417,6 @@ describe("M10 human handoff host binding", () => {
   });
 
   it("restart custody reconciles an acknowledged unhandled human follow-up without blind resubmission", async () => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-human-native-restart-"));
-    const store = new Store(join(root, "state"));
     const starts: StartRun[] = [];
     let callbacks: RuntimeCallbacks | undefined;
     const emit = (input: StartRun, type: string, fields: Record<string, unknown> = {}) =>
@@ -442,8 +432,7 @@ describe("M10 human handoff host binding", () => {
       followUp: async () => { throw new Error("restart must begin a new owned run"); },
       cancel: async () => {}, compact: async () => {}, history: async () => starts.length ? [starts[0]!.inputId] : [], dispose: async () => {},
     };
-    const service = new Service(store, runtime);
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+    const { root, store, service } = serviceTestFixture("m10-human-native-restart-", { runtime, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 8, removeRootRetryDelay: 150, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     __setCapabilityFlagForTests("jobs.backgroundV1", true);
     const thread = (await service.command(command("thread.create", { title: "Restart handoff" }))).result as Thread;
     store.internal("fixture.model", thread.id, () => store.put("thread", thread.id, thread.id, { ...thread, modelId: "test/model", accountId: null }));

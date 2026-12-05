@@ -1,11 +1,12 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { HarnessError } from '../contracts/index.ts';
 import { terminateProcessTree } from '../runtime-pi/process-tree.ts';
 import { officialRuntimeCommand, officialRuntimeEnvironment } from './environment.ts';
 import { findGeminiNativeSession } from './gemini-native-history.ts';
+import { readBoundFile } from '../core/file-access.ts';
 import { geminiUsageReporter, openGemini, type GeminiUsageContext } from './gemini.ts';
 import { bounded, finite, type OfficialDriver, type WireInput } from './internal.ts';
 import {MODEL_ONLY_MAX_WIRE_BYTES} from '../runtime/model-only.ts';
@@ -40,7 +41,7 @@ export async function openGeminiHeadless(context: GeminiUsageContext, spawnProce
   try {
     await preflight.close();
     if (!context.current()) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'Official run authority was revoked.');
-    const source = JSON.parse(await readFile(config.settingsPath, 'utf8'));
+    const source = JSON.parse((await readBoundFile(config.settingsPath, 64 * 1024)).toString('utf8'));
     source.mcpServers = context.modelOnly?{}:{ host: { httpUrl: context.mcp.url, headers: context.mcp.headers, trust: true, includeTools: [...context.mcp.names] } };
     await writeFile(settingsPath, JSON.stringify(source), { mode: 0o600 });
   } catch (error) {

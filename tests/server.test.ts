@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, truncateSync } from "node:fs";
+import fs from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -80,6 +82,25 @@ it("serves a selected file under a directory grant and denies paths outside it",
  expect(source.statusCode).toBe(200);expect(source.body).toBe("%PDF-1.7\nfixture");expect(source.headers["content-type"]).toContain("application/pdf");
  const denied=await app.inject({url:`/api/resources/${grant.result.id}/content?path=${encodeURIComponent("../private.txt")}`,headers});
  expect(denied.statusCode).toBe(403);expect(denied.body).not.toContain("outside");expect(store.snapshot().resources).toHaveLength(1);
+});
+it("rejects an oversized widget worker asset before serving it",async()=>{
+ const {app}=await setup(),originalOpen=fs.open;
+ const opened=vi.spyOn(fs,'open').mockImplementation((async(path:string)=>{
+  if(String(path).replace(/\\/g,'/').endsWith('/dist/widget-runtime/worker.js'))return{
+   stat:async()=>({size:8*1024*1024+1,nlink:1,isFile:()=>true}),
+   read:async(buffer:Buffer)=>({bytesRead:0,buffer}),
+   close:async()=>{},
+  };
+  return originalOpen(path,'r');
+ }) as never);syncBuiltinESMExports();
+ try{expect((await app.inject({url:'/widget-runtime/worker.js',headers:{host:'127.0.0.1:4317'}})).statusCode).toBe(503);}
+ finally{opened.mockRestore();syncBuiltinESMExports();}
+});
+it("rejects an oversized static web asset before serving it",async()=>{
+ const root=resolve('dist/web/assets');mkdirSync(root,{recursive:true});
+ const name=`oversized-${randomUUID()}.js`,path=join(root,name);writeFileSync(path,'x',{flag:'wx'});truncateSync(path,32*1024*1024+1);
+ cleanups.push(async()=>{rmSync(path,{force:true})});
+ const {app}=await setup();expect((await app.inject({url:`/assets/${name}`,headers:{host:'127.0.0.1:4317'}})).statusCode).toBe(503);
 });
 it("serves a credential-free worker asset with independent network and worker denial", async()=>{
  const {app}=await setup();

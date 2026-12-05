@@ -1,21 +1,13 @@
-import { afterEach, expect, it, describe as describeUi, beforeAll as beforeAllUi, afterAll as afterAllUi } from 'vitest';
+import { expect, it, describe as describeUi, beforeAll as beforeAllUi, afterAll as afterAllUi } from 'vitest';
 import { build as buildUi } from 'esbuild';
 import { chromium as chromiumUi, expect as expectUi, type Browser as UiBrowser, type Page as UiPage } from '@playwright/test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { Store } from '../packages/storage/store';
-import { Service } from '../packages/core/service';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import type { RuntimeAdapter, StartRun, Thread } from '../packages/contracts';
 
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 async function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), 'harness-memory-'));
-  const store = new Store(dir); const starts: StartRun[] = [];
+  const starts: StartRun[] = [];
   const runtime: RuntimeAdapter = { configure() {}, models: async () => [{ id: 'test/model', provider: 'test', name: 'Test' }], start: async input => { starts.push(input); }, followUp: async input => { starts.push(input); }, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime);
-  cleanups.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true }); });
+  const { store, service } = serviceTestFixture('harness-memory-', { runtime, removeRoot: true });
   const command = async (type: string, payload: Record<string, unknown>, threadId?: string, id: string = crypto.randomUUID()) => service.command({ id, type, payload, threadId });
   const thread = (await command('thread.create', { title: 'Notes' })).result as Thread;
   return { store, service, starts, command, threadId: thread.id };

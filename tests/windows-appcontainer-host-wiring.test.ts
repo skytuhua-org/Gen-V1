@@ -112,6 +112,40 @@ describe('windows-appcontainer-v1 operator host composition',()=>{
     expect(hold(ENV,noEvidence)).toBe('CONFIG_INVALID');
     expect(hold(ENV,{...hostConfig(),approvedConfiguration:{...hostConfig().approvedConfiguration,backendId:'windows-docker-container-v1'}})).toBe('CONFIG_INVALID');
     expect(hold(ENV,{...hostConfig(),proof:{...hostConfig().proof,status:'FAIL'}})).toBe('CONFIG_INVALID');
+    expect(hold(ENV,JSON.stringify(hostConfig())+' '.repeat(64*1024))).toBe('CONFIG_UNREADABLE');
+  });
+  it('passes explicit byte caps into the composition read boundary',()=>{
+    const readLimits:number[]=[],configLimits:number[]=[];
+    const config=hostConfig();
+    const composed=composeWindowsAppContainerHost(ENV,io(config,{
+      readConfig:(_path,maxBytes)=>{configLimits.push(maxBytes);return JSON.stringify(config);},
+      readBytes:(path,maxBytes)=>{readLimits.push(maxBytes);return evidence.get(path)??readFileSync(path);},
+    }));
+    expect(composed.status).toBe('COMPOSED');
+    expect(configLimits).toEqual([64*1024]);
+    expect(readLimits.slice(0,3)).toEqual([1024*1024,1024*1024,1024*1024]);
+    expect(readLimits[3]).toBe(256*1024);
+  });
+  it('enforces production opened-file byte caps before materializing config or evidence',()=>{
+    const root=mkdtempSync(join(tmpdir(),'appc-bounded-read-'));
+    try{
+      const configPath=join(root,'operator.json'),evidencePath=join(root,'proof.json');
+      writeFileSync(configPath,Buffer.alloc(64*1024+1,1));
+      writeFileSync(evidencePath,Buffer.alloc(256*1024+1,1));
+      expect(()=>defaultWindowsAppContainerHostIo.readConfig(configPath,64*1024)).toThrow(/byte limit/);
+      expect(()=>defaultWindowsAppContainerHostIo.readBytes(evidencePath,256*1024)).toThrow(/byte limit/);
+      writeFileSync(configPath,'{}');
+      writeFileSync(evidencePath,'{}');
+      expect(defaultWindowsAppContainerHostIo.readConfig(configPath,64*1024)).toBe('{}');
+      expect(defaultWindowsAppContainerHostIo.readBytes(evidencePath,256*1024).toString('utf8')).toBe('{}');
+    }finally{rmSync(root,{recursive:true,force:true});}
+  });
+  it('rejects an oversized but otherwise valid native proof artifact before parsing it',()=>{
+    const config=hostConfig();
+    const paddedEvidence=Buffer.from(JSON.stringify(artifact(config.approvedConfiguration))+' '.repeat(256*1024));
+    evidence.set(EVIDENCE,paddedEvidence);
+    config.proof.evidenceSha256=sha256(paddedEvidence);
+    expect(hold(ENV,config)).toBe('EVIDENCE_MISMATCH');
   });
   it('rejects a missing or different launcher and a different OS release',()=>{
     expect(hold(ENV,hostConfig(),{exists:()=>false})).toBe('LAUNCHER_MISSING');
@@ -177,7 +211,7 @@ describe('windows-appcontainer-v1 operator host composition',()=>{
     const config={...base,approvedConfiguration,
       proof:{...base.proof,backendConfigurationSha256:windowsAppContainerConfigurationSha256(approvedConfiguration),evidenceRef:committed,evidenceSha256:sha256(bytes)},
       approvalRecord:base.approvalRecord};
-    const real={readBytes:readFileSync,osRelease:()=>osRelease,fileSha256:()=>recorded.launcherSha256};
+    const real={readBytes:(path:string)=>readFileSync(path),osRelease:()=>osRelease,fileSha256:()=>recorded.launcherSha256};
     const {approvalRecord,...withoutApproval}=config;
     expect(hold(ENV,withoutApproval,real)).toBe(current?'APPROVAL_RECORD_ABSENT':'EVIDENCE_MISMATCH');
     expect(hold(ENV,config,real)).toBe(current?'COMPOSED':'EVIDENCE_MISMATCH');

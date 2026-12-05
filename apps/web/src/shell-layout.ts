@@ -4,7 +4,7 @@ import { throttleLatest } from './coalesced-updates';
 import type { WorkspaceTab } from './workspace-context';
 
 export interface ShellLayout { sidebarCollapsed: boolean; sidebarWidth: number; rightPanelOpen: boolean; rightPanelWidth: number; activeTab: WorkspaceTab; openTabs: WorkspaceTab[]; pinnedTabs: WorkspaceTab[]; activeArtifactId: string | null; folded: Record<string, boolean> }
-const defaults: ShellLayout = { sidebarCollapsed: false, sidebarWidth: 218, rightPanelOpen: false, rightPanelWidth: 500, activeTab: 'artifact', openTabs: ['artifact'], pinnedTabs: ['artifact'], activeArtifactId: null, folded: {} };
+const defaults: ShellLayout = { sidebarCollapsed: false, sidebarWidth: 232, rightPanelOpen: false, rightPanelWidth: 500, activeTab: 'artifact', openTabs: ['artifact'], pinnedTabs: ['artifact'], activeArtifactId: null, folded: {} };
 const WORKSPACE_TABS: WorkspaceTab[] = ['artifact', 'plan', 'files', 'diff', 'notes', 'output', 'usage', 'terminal', 'pull-request', 'linked-pull-requests'];
 function orderWorkspaceTabs(openTabs: WorkspaceTab[], pinnedTabs: WorkspaceTab[]): WorkspaceTab[] {
   const open = [...new Set(openTabs.filter(tab => WORKSPACE_TABS.includes(tab)))];
@@ -28,7 +28,7 @@ export function readShellLayout(): ShellLayout {
     const openTabs = storedOpen.includes(activeTab) ? storedOpen : [...storedOpen, activeTab];
     const storedPinned = Array.isArray(value.pinnedTabs) ? value.pinnedTabs.filter((tab): tab is WorkspaceTab => WORKSPACE_TABS.includes(tab)) : defaults.pinnedTabs;
     const pinnedTabs = [...new Set(storedPinned.filter(tab => openTabs.includes(tab)))];
-    return { ...defaults, sidebarCollapsed: value.sidebarCollapsed === true, sidebarWidth: typeof value.sidebarWidth === 'number' && Number.isFinite(value.sidebarWidth) ? Math.max(196, Math.min(380, value.sidebarWidth)) : defaults.sidebarWidth,
+    return { ...defaults, sidebarCollapsed: value.sidebarCollapsed === true, sidebarWidth: typeof value.sidebarWidth === 'number' && Number.isFinite(value.sidebarWidth) ? Math.max(232, Math.min(380, value.sidebarWidth)) : defaults.sidebarWidth,
       rightPanelOpen: value.rightPanelOpen === true, rightPanelWidth: typeof value.rightPanelWidth === 'number' && Number.isFinite(value.rightPanelWidth) ? Math.max(280, Math.min(720, value.rightPanelWidth)) : defaults.rightPanelWidth,
       activeTab, openTabs: orderWorkspaceTabs(openTabs, pinnedTabs), pinnedTabs, activeArtifactId: typeof value.activeArtifactId === 'string' ? value.activeArtifactId : null,
       folded: value.folded && typeof value.folded === 'object' ? Object.fromEntries(Object.entries(value.folded).filter(([key, state]) => key.length < 220 && typeof state === 'boolean')) : {} };

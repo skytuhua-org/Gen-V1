@@ -1,9 +1,11 @@
 import {isDeepStrictEqual} from 'node:util';
-import {HarnessError,type ResourceGrant,type StartRun,type Thread,type Snapshot} from '../contracts/index.ts';
+import {createHash} from 'node:crypto';
+import {HarnessError,type Message,type ResourceGrant,type StartRun,type Thread,type Snapshot} from '../contracts/index.ts';
 import type {Store} from '../storage/store.ts';
 import type {SkillSummary} from '../contracts/skills.ts';
 import {getPreferences} from '../contracts/preferences.ts';
-import {createHostTools,hostSystemPrompt,loadDomainTools,type HostPromptModules} from '../runtime-pi/tool-definitions.ts';
+import {createHostTools,hostSystemPrompt,loadDomainTools,PLAIN_ANSWER_SYSTEM_PROMPT,type HostPromptModules} from '../runtime-pi/tool-definitions.ts';
+import {proposeTaskProfile} from '../core/token-efficiency-profile.ts';
 import type {HermesSettings} from './index.ts';
 import {z} from 'zod';
 import {agentResultSchemaFor,type AgentWorkV1} from '../contracts/agent-work.ts';
@@ -44,6 +46,56 @@ const MANAGED_WORKTREE_TOOLS:NonNullable<HermesSettings['hostTools']>=[
 
 const invalidHermesSettingsState = (): never => { throw new HarnessError('HERMES_SETTINGS_STORE_INVALID', 'Durable Hermes settings state is invalid.'); };
 const artifactJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
+const STRUCTURED_ANSWER = /(\b(?:return|produce|devuelve)\b[\s\S]*\bjson\b|\bjson\b[\s\S]*\b(?:return|produce|devuelve)\b)/i;
+const EXTERNAL_CONTEXT = /\b(?:file|files|repo|repository|project|codebase|implement|fix|bug|test|tests|build|deploy|search|browse|web|database|remember|memory|skill|install|command|shell|git|screenshot|image|document|pdf)\b/i;
+
+function sha256(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+function plainAnswerText(prompt: string): string {
+  const marker = /^Input [^:\n]+:\n/m.exec(prompt);
+  return (marker ? prompt.slice(marker.index + marker[0].length) : prompt).trim();
+}
+
+function hasActiveArtifact(store: Store, thread: Thread): boolean {
+  return Boolean(store.db.prepare(`SELECT 1 FROM entities WHERE kind='artifact' AND thread_id=?
+    AND ${artifactJson('$.threadId')}=? AND ${artifactJson('$.kind')} IN ('structured','widget')
+    AND ${artifactJson('$.lifecycle')}='active' LIMIT 1`).get(thread.id, thread.id));
+}
+
+/** Conservative eval-only T27 application: only a first-turn, self-contained
+ * structured-answer transformation enters the everyday lane. Anything uncertain
+ * keeps the full memory/skills/artifact surface. The already admitted foreground
+ * call is the minimal positive budget; no optional paid work is admitted here. */
+function plainAnswerEveryday(store: Store, input: StartRun | undefined, thread: Thread | null,
+  tools: NonNullable<HermesSettings['hostTools']>, promptModules: boolean): boolean {
+  if (!promptModules || !input || !thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId
+    || thread.mode === 'plan' || (thread.status !== 'working' && thread.status !== 'awaiting_input')
+    || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
+    || (thread.accountId ?? null) !== (input.accountId ?? null) || input.memory || input.resources.length
+    || input.completedWrites?.length || input.sourceRefs?.length || input.approvedProjectContext
+    || (input.inputIds ?? [input.inputId]).length !== 1 || input.sessionPath !== null || hasActiveArtifact(store, thread)) return false;
+  const currentMessages = new Set((input.inputIds ?? [input.inputId])
+    .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter(Boolean));
+  if (store.all<Message>('message', thread.id).some(message => !currentMessages.has(message.id)
+    && (message.role === 'user' || message.role === 'assistant'))) return false;
+  const text = plainAnswerText(input.prompt);
+  if (!text || text.length > 1000 || !STRUCTURED_ANSWER.test(text) || EXTERNAL_CONTEXT.test(text)) return false;
+  const binding = {
+    threadId: thread.id, runId: input.runId, epoch: input.epoch, kind: 'main' as const,
+    mode: thread.mode ?? 'build' as const, workspaceId: thread.workspaceId ?? null, projectId: thread.projectId ?? null,
+    modelId: input.modelId, accountId: input.accountId ?? null, thinkingLevel: input.thinkingLevel ?? thread.thinkingLevel ?? null,
+    grantDigest: sha256(input.resources), catalogDigest: sha256(tools.map(tool => tool.name).sort()),
+    configDigest: sha256({ candidate: 'promptModules', lane: 'everyday-eval' }),
+  };
+  const advice = proposeTaskProfile({
+    optIn: true, captured: binding, current: binding, lifecycle: 'new', phase: 'answer', intent: 'plain_answer',
+    override: null, required: [], admitted: [], budget: { remainingCalls: 1, remainingTokens: 1, remainingMs: 1 },
+    child: null, optionalReviewApproved: false, pendingApproval: false, deniedRequired: false, cancelled: false,
+  });
+  return advice.status === 'PROPOSED' && advice.profile === 'everyday';
+}
 
 function currentPromptModules(store: Store, input: StartRun | undefined,
   tools: NonNullable<HermesSettings['hostTools']>): HostPromptModules | undefined {
@@ -91,10 +143,15 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
   {name:'agent_result',description:'Submit the assigned work result against both its declared output contract and role schema.',parameters:{type:'object',properties:{output:{allOf:[embedSchema(work.expectedOutputSchema,'/properties/output/allOf/0'),embedSchema(z.toJSONSchema(agentResultSchemaFor(work.role)),'/properties/output/allOf/1')]}},required:['output'],additionalProperties:false}},
  ]:hostTools;
  const modules=options?.promptModules===true&&!work?currentPromptModules(store,input,hostTools):undefined;
+ const plain=plainAnswerEveryday(store,input,thread,hostTools,options?.promptModules===true&&!work);
+ const toolSearch:Record<string,unknown>={listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']};
+ if(plain)toolSearch.enabled='off';
+ const compression=options?.promptModules===true?{agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:toolSearch}}:{};
  return {
-  config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false}},
-  skillPolicy:{enabled:true,allowWrites:!readOnly,disabledNames:disabled,protectedNames},
-  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:hostSystemPrompt(input?.memory,modules),
-  hostTools:childTools,
+  config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...compression},
+  skillPolicy:{enabled:!plain,allowWrites:!readOnly&&!plain,disabledNames:disabled,protectedNames},
+  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:plain?PLAIN_ANSWER_SYSTEM_PROMPT:hostSystemPrompt(input?.memory,modules),
+  hostTools:work?childTools:plain?[]:hostTools,
+  ...(plain?{plainAnswerLane:true,plainAnswerPrompt:plainAnswerText(input!.prompt)}:{}),
  };
 }

@@ -31,7 +31,7 @@ const piAttemptUsageSchema = attemptUsageInputV1Schema.pick({
   attemptId: true, phase: true, attemptScope: true, dispatch: true, outcome: true, source: true, format: true, raw: true, pricing: true, measurementRef: true,
 }).extend({ providerId: z.string().min(1).max(200), modelId: z.string().min(1).max(300) });
 
-export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,projectSemanticInput }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean }): RuntimeAdapter {
+export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,projectSemanticInput,retryDisabled }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean }): RuntimeAdapter {
   const modelOnly=requestedModelOnly||purpose==='prediction'||purpose==='memory-extraction';
   const storage = resolve(dataDir);
   let callbacks: RuntimeCallbacks | undefined;
@@ -196,7 +196,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,p
       };
       try {
         const measureAttemptUsage = (command === 'start' || command === 'compact') && callbacks?.onNativeAttemptUsage;
-        worker.process.send({ type: "command", requestId, command, dataDir: storage, ...(modelOnly?{modelOnly:true}:{}), ...(purpose?{purpose}:{}), ...(measureAttemptUsage ? { measureAttemptUsage: true } : {}), ...args }, error => {
+        worker.process.send({ type: "command", requestId, command, dataDir: storage, ...(modelOnly?{modelOnly:true}:{}), ...(purpose?{purpose}:{}), ...(measureAttemptUsage ? { measureAttemptUsage: true } : {}), ...(retryDisabled===true?{retryDisabled:true}:{}), ...args }, error => {
           if (error) fail(error);
         });
       } catch (error) { fail(error); }
