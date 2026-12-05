@@ -1106,7 +1106,11 @@
 		transition: none !important;
 	}
 
+}
+
 .files-list li > button[data-menu-open] {
 	background: var(--hover);
+}
 .files-context-menu {
+	padding: 0;
 }
