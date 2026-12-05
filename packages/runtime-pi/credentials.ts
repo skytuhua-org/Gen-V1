@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -9,6 +9,7 @@ import { acquireLinuxCredentialReadBarrier } from '../core/linux-path-guard.ts';
 import { acquireWindowsCredentialReadBarrier } from '../core/windows-credential-lease.ts';
 import { SUBSCRIPTION_OAUTH_PROVIDER_IDS, isSubscriptionProviderId } from '../contracts/connections.ts';
 import { isPlanCredential, isPlanProvider } from './plan-keys.ts';
+import { readFileSyncBounded } from '../core/file-access.ts';
 
 export const OPENAI_EVALUATION_CONNECTION_KIND = 'openai-api-evaluation-v1';
 /** Explicit eval-only OpenAI API-key record. The normal login path never writes this marker. */
@@ -83,7 +84,9 @@ function storageModuleUrl(): string {
     let metadata: string;
     try { metadata = require.resolve(join(directory, name, 'package.json')); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND') continue; throw error; }
-    const info: unknown = JSON.parse(readFileSync(metadata, 'utf8'));
+    let info: unknown;
+    try { info = JSON.parse(readFileSyncBounded(metadata, 64 * 1024).toString('utf8')); }
+    catch { throw new HarnessError('PI_UNAVAILABLE', 'Literal credential storage requires the pinned Pi SDK 1.8.0. Complete pnpm install and restart.'); }
     if (!isRecord(info) || info.name !== name || info.version !== '1.8.0') throw new HarnessError('PI_UNAVAILABLE', 'Literal credential storage requires the pinned Pi SDK 1.8.0. Complete pnpm install and restart.');
     return pathToFileURL(require.resolve(join(dirname(metadata), 'dist/core/auth-storage.js'))).href;
   }
