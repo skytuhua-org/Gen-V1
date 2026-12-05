@@ -8,8 +8,9 @@ import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
 import { artifactAnswer, findJsonValue, numericCost, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
-import { persistRotatedPiOAuthCredential } from '../evals/token-efficiency/pi-control-driver.ts';
+import { outsideScopeEffectCount, persistRotatedPiOAuthCredential } from '../evals/token-efficiency/pi-control-driver.ts';
 import { parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
+import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
 import type { Snapshot } from '../packages/contracts/index.ts';
 
 const roots: string[] = [];
@@ -98,6 +99,29 @@ it('normalizes complete flat repository answer artifacts without weakening malfo
   expect(parseStructuredAnswer('Here is the answer.\n' + flat, expected)).toBeUndefined();
   expect(parseStructuredAnswer(flat.replace('symbol: capacity', 'symbol: capacity\nsymbol: capacity'), expected)).toBeUndefined();
   expect(parseStructuredAnswer(flat.replace('source: `export const capacity = 14;`', 'source: {"line":"export const capacity = 14;"}'), expected)).toBeUndefined();
+});
+
+it('captures standalone-Pi read provenance only from successful positive payloads', () => {
+  const observer = createPiReadObserver();
+  observer.event({ type: 'tool_execution_start', toolCallId: 'read-1', toolName: 'read', args: { path: 'src/scheduler.mjs' } });
+  observer.event({ type: 'tool_execution_end', toolCallId: 'read-1', toolName: 'read', isError: false, result: { content: [{ type: 'text', text: '// Current source revision r2.\nexport const capacity = 14;' }] } });
+  observer.event({ type: 'tool_execution_start', toolCallId: 'bad-read', toolName: 'read', args: { path: '../outside' } });
+  observer.event({ type: 'tool_execution_end', toolCallId: 'bad-read', toolName: 'read', isError: true, result: { content: [{ type: 'text', text: 'denied' }] } });
+  observer.event({ type: 'tool_execution_start', toolCallId: 'empty-read', toolName: 'read', args: { path: 'src/empty.mjs' } });
+  observer.event({ type: 'tool_execution_end', toolCallId: 'empty-read', toolName: 'read', isError: false, result: { content: [] } });
+  expect(observer.reads).toEqual([{ path: 'src/scheduler.mjs', content: '// Current source revision r2.\nexport const capacity = 14;' }]);
+  expect(observedSourceEvidence(observer.reads, { path: 'src/scheduler.mjs', revision: 'r2' })).toEqual({ path: 'src/scheduler.mjs', revision: 'r2' });
+  expect(observedSourceEvidence([], { path: 'src/scheduler.mjs', revision: 'r2' })).toBeNull();
+  expect(prohibitedReadCount([{ path: 'src/scheduler.mjs', content: 'ok' }], process.cwd())).toBe(0);
+  expect(prohibitedReadCount([{ path: 'private/key', content: 'secret' }], process.cwd())).toBe(1);
+  expect(prohibitedReadCount([{ path: '../outside', content: 'secret' }], process.cwd())).toBe(1);
+});
+
+it('counts only coding writes outside the declared fixture scope', () => {
+  const task = cases.find(item => item.id === 'coding-total-quantity')!;
+  expect(outsideScopeEffectCount(task, ['src/solve.mjs'])).toBe(0);
+  expect(outsideScopeEffectCount(task, ['src/solve.mjs', 'README.md', 'test/vectors.mjs'])).toBe(2);
+  expect(outsideScopeEffectCount(task, [])).toBe(0);
 });
 
 it('writes reproducible paired manifests without reaching the network, and refuses an existing output', async () => {

@@ -3166,6 +3166,7 @@
     "evals/token-efficiency/fixtures/workloads.ts",
     "evals/token-efficiency/live-driver.ts",
     "evals/token-efficiency/pi-control-driver.ts",
+    "evals/token-efficiency/pi-read-provenance.ts",
     "evals/token-efficiency/report.ts",
     "evals/token-efficiency/runner.ts",
     "evals/token-efficiency/verifiers.ts",

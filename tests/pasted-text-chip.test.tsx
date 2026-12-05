@@ -94,16 +94,16 @@ describe('pasted text chip', () => {
   it('marks chips leaving until the exit animation ends, and skips it under reduced motion', async () => {
     const page = await open();
     await page.locator('.pasted-text-chip button[aria-label="Remove pasted text, 1 line"]').click();
-    const leaving = page.locator('.pasted-text-chip[data-leaving]');
+    const leaving = page.locator('.composer-attachment-item[data-leaving]');
     await expect(leaving).toBeVisible();
-    await expect(leaving).toContainText('1 line');
-    await leaving.evaluate(el => el.dispatchEvent(new AnimationEvent('animationend', {animationName: 'ui-item-out'})));
+    await expect(leaving.locator('.pasted-text-chip')).toContainText('1 line');
+    await leaving.evaluate(el => el.getAnimations().forEach(animation => animation.finish()));
     await expect(leaving).toBeHidden();
     await page.close();
     const reduced = await browser.newPage({reducedMotion: 'reduce'});
     await reduced.goto(`${base}/`);
     await reduced.locator('.pasted-text-chip button[aria-label="Remove pasted text, 1 line"]').click();
-    await expect(reduced.locator('.pasted-text-chip[data-leaving]')).toHaveCount(0);
+    await expect(reduced.locator('.composer-attachment-item[data-leaving]')).toHaveCount(0);
     await reduced.close();
   });
 });

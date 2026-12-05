@@ -20,6 +20,7 @@ import {
   PanelRight,
   Pencil,
   Pin,
+  BellOff,
   Search,
   Settings2,
   SquarePen,
@@ -211,12 +212,13 @@ export function ShellSidebar({
     return () => cancelAnimationFrame(reorderNoticeFrame.current);
   }, [search, filter]);
   const [showAllSettled, setShowAllSettled] = useState(false);
-  const [activeThreadIndex, setActiveThreadIndex] = useState(0);
+  const [activeThreadIndex, setActiveThreadIndex] = useState<number | null>(null);
+  const [focusedThreadId, setFocusedThreadId] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
   const navRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    setActiveThreadIndex(0);
+    setActiveThreadIndex(null);
   }, [search, filter, showAllSettled, layout.folded]);
   const threadMove = useThreadMove(elementRef, matching,
     !mobile && !layout.sidebarCollapsed,
@@ -273,12 +275,15 @@ export function ShellSidebar({
     ...(settledFolded ? [] : visibleSettled),
   ];
   const navigableIndexes = new Map(navigableThreads.map((item, index) => [item.id, index]));
-  const selectedThreadIndex = navigableThreads.length ? Math.min(activeThreadIndex, navigableThreads.length - 1) : 0;
+  const fallbackThreadIndex = selectedId ? navigableIndexes.get(selectedId) ?? 0 : 0;
+  const rovingThreadIndex = navigableThreads.length ? Math.min(activeThreadIndex ?? fallbackThreadIndex, navigableThreads.length - 1) : 0;
   const focusThreadRow = (index: number) => {
     const item = navigableThreads[index];
     if (!item) return;
     setActiveThreadIndex(index);
-    navRef.current?.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(item.id)}"] .thread-item`)?.focus();
+    const element = navRef.current?.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(item.id)}"] .thread-item`);
+    element?.focus();
+    element?.scrollIntoView({ block: 'nearest' });
   };
   // The switcher's positional slots follow exactly the row order the sidebar renders.
   const rowOrderKey = navigableThreads.map(item => item.id).join(',');
@@ -376,6 +381,7 @@ export function ShellSidebar({
     return <span className="sidebar-thread-menu-button" {...threadMove.menuEvents}>
       <ActionMenu label={`Options for ${displayThreadTitle(item)}`} icon={<MoreHorizontal size={14} aria-hidden="true" />} iconOnly
         open={menuId === item.id} onOpenChange={open => setMenuId(open ? item.id : null)} menuClassName="sidebar-thread-options"
+        triggerTabIndex={focusedThreadId === item.id ? 0 : -1}
         items={[
           ...(onPlaceThread ? [{id: 'place', label: 'Place in workspace', icon: <PanelRight size={13} aria-hidden="true" />, shortcut: shortcutKeys('Alt+Enter'), onSelect: () => onPlaceThread(item)}] : []),
           ...(detachThread ? [{id: 'detach', label: 'Detach thread', icon: <ExternalLink size={13} />, onSelect: () => detachThread(item)}] : []),
@@ -386,6 +392,9 @@ export function ShellSidebar({
             title: locked ? reorderDisabledTitle : undefined, onSelect: () => { reorder.move(item, 1); }},
           {id: 'pin', label: item.presentation?.pinned ? 'Unpin thread' : 'Pin thread', icon: <Pin size={13} />,
             onSelect: () => presentation(item, {pinned: !item.presentation?.pinned})},
+          {id: 'mute-completions', label: 'Mute completion alerts', icon: <BellOff size={13} />, checked: item.presentation?.completionAlertsMuted === true,
+            title: 'Silence future completion banners and sounds. Failures and requests still follow notification settings.',
+            onSelect: async () => { const next = !(item.presentation?.completionAlertsMuted === true); try { if (await presentation(item, {completionAlertsMuted: next})) toast(next ? `Future completion alerts muted for “${displayThreadTitle(item)}”. Failures and requests still follow notification settings.` : `Completion alerts unmuted for “${displayThreadTitle(item)}”. Earlier completions will not replay.`, {durationMs: 6000}); } catch { toast('Could not save completion alert preference. Try again.', {tone: 'error'}); } }},
           {id: 'unread', label: item.presentation?.unread ? 'Mark as read' : 'Mark as unread', icon: <Circle size={13} />,
             onSelect: () => presentation(item, {unread: !item.presentation?.unread})},
           ...(canExportThreads ? [{id: 'export', label: 'Export as Markdown…', icon: <FileDown size={13} />, onSelect: () => exportThread(item)}] : []),
@@ -413,6 +422,8 @@ export function ShellSidebar({
         title={locked ? REORDER_PAUSED : undefined}
         className={`sidebar-thread-row ${compactSettled ? 'sidebar-settled-row' : ''} ${item.id === selectedId ? 'active' : ''} ${item.kind === 'delegate' ? 'sidebar-delegate' : ''} ${reorder.dragging?.id === item.id ? 'sidebar-drag-source' : ''}`}
         style={{ '--project-color': projectColor({ kind: 'local' }, item.projectId, preferences.projectColors) } as CSSProperties}
+        onFocus={() => setFocusedThreadId(item.id)}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusedThreadId(null); }}
       >
         <ThreadHoverCard facts={{scope,title:displayThreadTitle(item),project:item.projectName?{name:item.projectName,monogram:projectMonogram(item.projectName)}:undefined,model:item.modelId??undefined,reasoning:item.thinkingLevel??undefined,activity:threadStatus(item),lastActivity:{label:threadAge(item.updatedAt, now),at:item.updatedAt},parent:item.parentThreadId?{threadId:item.parentThreadId,title:displayThreadTitle(matching.find(parent=>parent.id===item.parentThreadId), '')||undefined}:undefined}}
           cache={hoverCache} loadFacts={copy&&scope.projectId?loadPersonalThreadHover:undefined} projectColors={preferences.projectColors} onOpenPR={onOpenThreadPR} preferredSide="right"
@@ -443,10 +454,10 @@ export function ShellSidebar({
                 if (!reorder.cancel()) searchRef.current?.focus();
                 return;
               }
-              if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+              if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End')) {
                 const index = navigableIndexes.get(item.id);
                 if (index !== undefined) {
-                  const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+                  const next = event.key === 'Home' ? 0 : event.key === 'End' ? navigableThreads.length - 1 : index + (event.key === 'ArrowDown' ? 1 : -1);
                   if (next >= 0 && next < navigableThreads.length) {
                     event.preventDefault();
                     focusThreadRow(next);
@@ -460,7 +471,7 @@ export function ShellSidebar({
           }}
           aria-label={threadRowLabel(item)}
           aria-current={item.id === selectedId ? 'page' : undefined}
-          tabIndex={navigableIndexes.get(item.id) === selectedThreadIndex ? 0 : -1}
+          tabIndex={navigableIndexes.get(item.id) === rovingThreadIndex ? 0 : -1}
           onFocus={event => {
             const index = navigableIndexes.get(item.id);
             if (index !== undefined) setActiveThreadIndex(index);
@@ -502,12 +513,14 @@ export function ShellSidebar({
                       ) : <span className="thread-item-status-label">{threadStatus(item)}</span>}
                     </span>
                   )}
+                  {item.presentation?.completionAlertsMuted === true && <span className="thread-completion-muted-icon" title="Completion alerts muted"><BellOff size={11} aria-hidden="true" /></span>}
                   <time dateTime={item.updatedAt}>{threadAge(item.updatedAt, now)}</time>
                 </span>
               </span>
               <span className="thread-item-title">
                 {item.presentation?.unread && <span className="unread-dot" aria-hidden="true" />}
                 <span className="thread-item-title-text">{threadSearchTitleParts(displayThreadTitle(item), search).map((part, index) => part.marked ? <mark key={index} className="thread-search-hit">{part.text}</mark> : part.text)}</span>
+                {item.presentation?.completionAlertsMuted === true && <span className="thread-completion-muted-icon" title="Completion alerts muted"><BellOff size={12} aria-hidden="true" /><span className="sr-only">Completion alerts muted</span></span>}
                 {item.presentation?.pinned && <span className="thread-pin-badge"><Pin size={11} aria-hidden="true" /></span>}
               </span>
               {(branch || item.kind === 'delegate') && (
@@ -529,6 +542,7 @@ export function ShellSidebar({
           <button type="button" className="sidebar-row-action" aria-label={`Archive ${displayThreadTitle(item)}`}
             title={item.runId ? 'Stop the task before archiving.' : 'Archive'}
             disabled={Boolean(item.runId)}
+            tabIndex={focusedThreadId === item.id ? 0 : -1}
             onClick={() => archive(item.id)}>
             <Archive size={13} aria-hidden="true" />
           </button>
@@ -706,7 +720,7 @@ export function ShellSidebar({
           <button type="button" className="icon-button" aria-label="Clear thread filter" title="Show all threads" onClick={() => setFilter('all')}><X size={12} /></button>
         </div>
       )}
-      <nav id="threads-nav" className="thread-list" aria-label="Threads" tabIndex={0} ref={navRef}>
+      <nav id="threads-nav" className="thread-list" aria-label="Threads" tabIndex={navigableThreads.length === 0 ? 0 : undefined} ref={navRef}>
         {group('pinned', 'Pinned', pinned, {
           list: 'pinned',
           keepVisible: !locked,
