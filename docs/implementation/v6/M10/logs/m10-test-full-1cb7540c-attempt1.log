@@ -1,14 +1,14 @@
 
-> gen-v1@0.6.5 test C:\g62
+> gen-v1@0.6.5 test <checkout>
 > pnpm build:credential-lease && pnpm build:widgets && vitest run
 
 
-> gen-v1@0.6.5 build:credential-lease C:\g62
+> gen-v1@0.6.5 build:credential-lease <checkout>
 > node --import tsx scripts/build-windows-credential-lease.ts
 
 Windows credential lease built.
 
-> gen-v1@0.6.5 build:widgets C:\g62
+> gen-v1@0.6.5 build:widgets <checkout>
 > node scripts/build-widgets.mjs
 
 
@@ -111,7 +111,7 @@ fatal: no upstream configured for branch 'master'
 fatal: Needed a single revision
 fatal: no upstream configured for branch 'master'
 fatal: Needed a single revision
-Cloning into 'C:\Users\Administrator\AppData\Local\Temp\gen-history-direct-oTFJC1\shallow'...
+Cloning into '<user-home>\AppData\Local\Temp\gen-history-direct-oTFJC1\shallow'...
 fatal: git cat-file: could not get object info
 fatal: git cat-file: could not get object info
 fatal: no upstream configured for branch 'master'
@@ -213,10 +213,10 @@ remove the file manually to continue.
 (node:3576) TimeoutOverflowWarning: 2147483648 does not fit into a 32-bit signed integer.
 Timeout duration was set to 1.
 (Use `node --trace-warnings ...` to show where the warning was created)
-X [ERROR] Could not resolve "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-manifest-HnXgUh\\install\\resources\\host\\packages\\core\\host-flags.ts"
+X [ERROR] Could not resolve "<user-home>\\AppData\\Local\\Temp\\rc-manifest-HnXgUh\\install\\resources\\host\\packages\\core\\host-flags.ts"
 
     <stdin>:1:218:
-      1 │ ...bled} from "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-m...
+      1 │ ...bled} from "<user-home>\\AppData\\Local\\Temp\\rc-m...
         ╵               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 fatal: path 'tests/contract.test.ts' does not exist in '9722f86d413c5308d2c8ae08e3a8306963f22aec'
@@ -275,12 +275,12 @@ Gen V1 could not persist terminal exit state.
 Gen V1 could not persist terminal exit state.
 Gen V1 could not persist terminal exit state.
 Gen V1 could not persist terminal exit state.
-C:\g62\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\g62\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)
@@ -290,12 +290,12 @@ Error: AttachConsole failed
     at node:internal/main/run_main_module:33:47
 
 Node.js v24.22.2
-C:\g62\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\g62\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)
@@ -448,12 +448,12 @@ HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output"
 HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-C:\g62\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\g62\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)

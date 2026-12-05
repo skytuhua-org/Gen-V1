@@ -1405,7 +1405,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-typecheck-1cb7540c.log",
-          "logDigest": "2484bb0565994fb132e9e8b1647b474d573787196edf5a21a92dbdfda6e79fac"
+          "logDigest": "5139f5ca4d8563577f72b47869575e2cbdf4ec8be01adb8e8c42f0360437f12f"
         },
         {
           "argv": [
@@ -1420,7 +1420,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-lint-1cb7540c.log",
-          "logDigest": "9734a7df02f4f115fe754b7bfa9e7590587744fe3cb636d4484a965125877ef5"
+          "logDigest": "877334042e4db545d8b4f3900f706523b131f3db35404e976aec78ee60f921a5"
         },
         {
           "argv": [
@@ -1435,7 +1435,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-build-1cb7540c.log",
-          "logDigest": "def9ddae9bbf3370b1fe3f58ffdacf0e8acf8ab3d9bd44fd50833fed4006d457"
+          "logDigest": "2cd4b0858faafefea4291ad4dd0d6a73b9446006fd433e83c1660befea2f250a"
         },
         {
           "argv": [
@@ -1450,7 +1450,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-browser-full-1cb7540c.log",
-          "logDigest": "0a4b0b8f599c80f3e76e399b74f7cf531ac6b9ba12c84ebf107d603ae2ca71e4"
+          "logDigest": "a480cae5a1f011c8e884a64d3f55ff850cbbb06aad55cd991f7b37df0ef98fe5"
         },
         {
           "argv": [
@@ -1465,7 +1465,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-full-1cb7540c-attempt1.log",
-          "logDigest": "814125ed9d2e623ec0772e9d2ed7337b83bc97859eac73fdde3d2fc22f48b1a8"
+          "logDigest": "fdea51990a75e4595dea1108faf175bcd1ee9d9c3ff79a33d831a381540a975b"
         },
         {
           "argv": [
@@ -1480,7 +1480,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-full-1cb7540c-attempt2.log",
-          "logDigest": "090642d1c62e3fcae30bd97e89961fdf91fa28211bc6e5a99b1c46df7117d47f"
+          "logDigest": "2c9e59239f3531dc2b42d46945305fce7303ed4f45b876320c4fe6373bf8b151"
         },
         {
           "argv": [
@@ -1495,7 +1495,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-full-1cb7540c-pass.log",
-          "logDigest": "dc76d99aa77d98dceaf24f3f1c192ed02e9c892798e9902405e71ee15ca4a071"
+          "logDigest": "dbcecb74875a677187be3c84118a11da7e18aef5e6c1f2842dada92972630020"
         },
         {
           "argv": [

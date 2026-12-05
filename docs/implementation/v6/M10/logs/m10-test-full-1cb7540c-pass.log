@@ -1,14 +1,14 @@
 
-> gen-v1@0.6.5 test C:\g62
+> gen-v1@0.6.5 test <checkout>
 > pnpm build:credential-lease && pnpm build:widgets && vitest run
 
 
-> gen-v1@0.6.5 build:credential-lease C:\g62
+> gen-v1@0.6.5 build:credential-lease <checkout>
 > node --import tsx scripts/build-windows-credential-lease.ts
 
 Windows credential lease built.
 
-> gen-v1@0.6.5 build:widgets C:\g62
+> gen-v1@0.6.5 build:widgets <checkout>
 > node scripts/build-widgets.mjs
 
 
@@ -107,7 +107,7 @@ fatal: no upstream configured for branch 'master'
 fatal: Needed a single revision
 fatal: no upstream configured for branch 'master'
 fatal: Needed a single revision
-Cloning into 'C:\Users\Administrator\AppData\Local\Temp\gen-history-direct-J9bqj7\shallow'...
+Cloning into '<user-home>\AppData\Local\Temp\gen-history-direct-J9bqj7\shallow'...
 fatal: git cat-file: could not get object info
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 fatal: git cat-file: could not get object info
@@ -211,10 +211,10 @@ remove the file manually to continue.
 (node:8188) TimeoutOverflowWarning: 2147483648 does not fit into a 32-bit signed integer.
 Timeout duration was set to 1.
 (Use `node --trace-warnings ...` to show where the warning was created)
-X [ERROR] Could not resolve "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-manifest-ajK8ya\\install\\resources\\host\\packages\\core\\host-flags.ts"
+X [ERROR] Could not resolve "<user-home>\\AppData\\Local\\Temp\\rc-manifest-ajK8ya\\install\\resources\\host\\packages\\core\\host-flags.ts"
 
     <stdin>:1:218:
-      1 │ ...bled} from "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-m...
+      1 │ ...bled} from "<user-home>\\AppData\\Local\\Temp\\rc-m...
         ╵               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 ▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
@@ -259,12 +259,12 @@ Gen V1 retained 1 Git snapshot temporary entry because cleanup could not be conf
 
   You need to set the output format to "esm" for "import.meta" to work correctly.
 
-C:\g62\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\g62\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)
@@ -274,12 +274,12 @@ Error: AttachConsole failed
     at node:internal/main/run_main_module:33:47
 
 Node.js v24.22.2
-C:\g62\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\g62\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)
@@ -446,12 +446,12 @@ Gen V1 could not persist terminal exit state.
 Gen V1 could not persist terminal exit state.
 Gen V1 could not persist terminal exit state.
 Gen V1 could not persist terminal exit state.
-C:\g62\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
 
 Error: AttachConsole failed
-    at Object.<anonymous> (C:\g62\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
     at Module._compile (node:internal/modules/cjs/loader:1929:14)
     at Object..js (node:internal/modules/cjs/loader:2060:10)
     at Module.load (node:internal/modules/cjs/loader:1651:32)

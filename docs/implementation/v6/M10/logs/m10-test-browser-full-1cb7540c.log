@@ -1,8 +1,8 @@
 
-> gen-v1@0.6.5 test:browser C:\g49
+> gen-v1@0.6.5 test:browser <checkout>
 > node --import tsx scripts/test-browser.ts
 
-Browser results: C:\g49\test-results\browser\run-1796406137253-de7e7fdc-67da-4c8b-930b-45c38e1e23d8
+Browser results: <checkout>\test-results\browser\run-1796406137253-de7e7fdc-67da-4c8b-930b-45c38e1e23d8
 
 Browser suite: root (23 spec files)
 [WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
@@ -1304,7 +1304,7 @@ Running 60 tests using 1 worker
       75 |   await dialog.getByRole('tablist',{name:'Settings sections'}).getByRole('tab',{name:'Appearance',exact:true}).click();await expect(dialog.getByRole('heading',{name:'Appearance',exact:true})).toBeVisible();await capture(`settings-${theme}`);
       76 |   expect(await dialog.evaluate(node=>getComputedStyle(node).boxShadow)).not.toBe('none');
       77 |   await flatFill('.ui-modal.settings-dialog','--canvas');await flatFill('.settings-navigation','--sidebar');
-        at C:\g49\tests\e2e\settings-controls.spec.ts:74:63
+        at <checkout>\tests\e2e\settings-controls.spec.ts:74:63
 
     attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
     test-results\browser\run-1796406137253-de7e7fdc-67da-4c8b-930b-45c38e1e23d8\settings-leaf-selects\artifacts\settings-controls-ornament-3427d-ontrast-preferences-in-dark\test-failed-1.png
@@ -1336,7 +1336,7 @@ Running 60 tests using 1 worker
       75 |   await dialog.getByRole('tablist',{name:'Settings sections'}).getByRole('tab',{name:'Appearance',exact:true}).click();await expect(dialog.getByRole('heading',{name:'Appearance',exact:true})).toBeVisible();await capture(`settings-${theme}`);
       76 |   expect(await dialog.evaluate(node=>getComputedStyle(node).boxShadow)).not.toBe('none');
       77 |   await flatFill('.ui-modal.settings-dialog','--canvas');await flatFill('.settings-navigation','--sidebar');
-        at C:\g49\tests\e2e\settings-controls.spec.ts:74:63
+        at <checkout>\tests\e2e\settings-controls.spec.ts:74:63
 
     attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
     test-results\browser\run-1796406137253-de7e7fdc-67da-4c8b-930b-45c38e1e23d8\settings-leaf-selects\artifacts\settings-controls-ornament-73678-ntrast-preferences-in-light\test-failed-1.png
@@ -2989,7 +2989,7 @@ Running 16 tests using 1 worker
       203 | });
       204 |
       205 | test('production overview and compact usage retain their exact destinations under reduced motion and light zoom',async({page})=>{
-        at C:\g49\tests\e2e\wo5-app-integration.spec.ts:202:15
+        at <checkout>\tests\e2e\wo5-app-integration.spec.ts:202:15
 
     Error Context: test-results\browser\run-1796406137253-de7e7fdc-67da-4c8b-930b-45c38e1e23d8\wo5-app-integration\artifacts\wo5-app-integration-Settin-6a419-nd-only-records-it-for-Stop\error-context.md
 
