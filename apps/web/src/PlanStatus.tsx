@@ -24,8 +24,9 @@ export interface PlanStatusProps {
   onOpenAgentTranscript?: (job: AgentJob, threadId: string) => void;
 }
 type PlanContext = Pick<Thread, "runId" | "epoch" | "status">;
-export const collapseStorageKey = "harness:plan-collapse:v2";
-export const legacyCollapseStorageKey = "harness:plan-collapse:v1";
+import { storageKeys, readString, writeJson } from './local-store';
+export const collapseStorageKey = storageKeys.planCollapseV2;
+const legacyCollapseStorageKey = "harness:plan-collapse:v1";
 const maxKeyLength = 400, maxEntries = 128, maxRecordBytes = 65536;
 export const planDefaultCollapsed = (kind: string, status: string | undefined): boolean =>
   kind === "step" ? status === "completed" || status === "accepted" : status === "completed";
@@ -129,11 +130,11 @@ export function PlanStatus({ snapshot, threadId, loading, error, focusAgentId, o
   if (retained.threadId !== threadId || retained.record !== record || retained.owner !== owner || retained.unavailable !== unavailable)
     setRetained({ threadId, record, owner, unavailable });
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() =>
-    readPlanCollapse((key) => localStorage.getItem(key)),
+    readPlanCollapse(readString),
   );
   useEffect(() => {
     try {
-      localStorage.setItem(collapseStorageKey, JSON.stringify(boundPlanCollapse(collapsed)));
+      writeJson(collapseStorageKey, boundPlanCollapse(collapsed));
     } catch {
       /* Optional disclosure preferences never block the plan. */
     }
@@ -332,10 +333,7 @@ export function PlanStatus({ snapshot, threadId, loading, error, focusAgentId, o
         )}
         {timeline.steps.length ? (
           <>
-            <p className="plan-boundary">
-              Start <span>{timeline.authority === "approved" ? "Approved plan" : "Proposed plan"}</span>
-            </p>
-            <ol className="plan-steps">
+            <ol className="plan-steps" aria-label={timeline.authority === "approved" ? "Approved plan" : "Proposed plan"}>
               {timeline.steps.map((step, index) => (
                 <TimelineStep
                   key={step.id}

@@ -1,0 +1,12 @@
+command=corepack pnpm typecheck
+argv=["corepack", "pnpm", "typecheck"]
+cwd=C:\Users\Administrator\repos\Gen-V1-m02-evidence
+startedAt=2026-11-30T10:35:42.332219Z
+endedAt=2026-11-30T10:35:43.742481Z
+exitCode=0
+--- output ---
+
+> gen-v1@0.6.5 typecheck C:\Users\Administrator\repos\Gen-V1-m02-evidence
+> bun check --no-script
+
+✓ No type errors in 1,780 files [898.12ms]

@@ -1,0 +1,6 @@
+
+Running 1 test using 1 worker
+
+  ok 1 tests\e2e\floating-windows.spec.ts:141:1 › closing the Project overview preserves its draft on reload (7.0s)
+
+  1 passed (18.5s)

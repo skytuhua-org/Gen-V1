@@ -9,7 +9,7 @@ interface SessionBranchReadRouteHost {
 }
 
 const page = z.strictObject({
-  cursor: z.string().min(1).max(512).optional(),
+  cursor: z.string().min(1).max(4096).optional(),
   limit: z.string().regex(/^[1-9][0-9]?$|^100$/).transform(Number).optional(),
 });
 

@@ -76,3 +76,55 @@ it('leaves fresh overflow pending rather than claiming items not returned to the
   expect(new Set([...first, ...next].map(item => item.id)).size).toBe(31);
   expect(reopened.claimDelivery().items).toEqual([]);
 });
+
+
+it('fails closed instead of trusting a malformed stored attention row', () => {
+  const {store, attention} = setup();
+  attention.read();
+  const request = question('thread-a');
+  store.internal('fixture.request', request.threadId, () => store.put('request', request.id, request.threadId, request));
+  const item = attention.read().items[0]!;
+  const row = store.get<Record<string, unknown>>('attentionItem', item.id)!;
+  store.internal('fixture.corrupt-attention', item.threadId, () => store.put('attentionItem', item.id, item.threadId, {...row, pending: 'yes'}));
+  expect(() => attention.read()).toThrowError(expect.objectContaining({code: 'ATTENTION_STORE_INVALID'}));
+  expect(() => attention.claimDelivery()).toThrowError(expect.objectContaining({code: 'ATTENTION_STORE_INVALID'}));
+});
+
+it('fails closed when a stored attention row key does not match its durable identity', () => {
+  const {store, attention} = setup();
+  attention.read();
+  const request = question('thread-a');
+  store.internal('fixture.request', request.threadId, () => store.put('request', request.id, request.threadId, request));
+  const item = attention.read().items[0]!;
+  const row = store.get<Record<string, unknown>>('attentionItem', item.id)! as {item: Record<string, unknown>};
+  store.internal('fixture.mismatched-attention-key', item.threadId, () => store.put('attentionItem', item.id, item.threadId, {
+    ...row, item: {...row.item, id: 'different-attention-item'},
+  }));
+  expect(() => attention.read()).toThrowError(expect.objectContaining({code: 'ATTENTION_STORE_INVALID'}));
+});
+
+it('fails closed instead of skipping or trusting a malformed run-failure row', () => {
+  const {store, attention, thread} = setup();
+  store.internal('fixture.corrupt-run-failure', thread.id, () => store.put('runFailure', 'bad-row', thread.id, {
+    threadId: thread.id, runId: 42, epoch: 1, projectId: thread.projectId ?? null, occurredAt: new Date().toISOString(),
+  }));
+  expect(() => attention.read()).toThrowError(expect.objectContaining({code: 'ATTENTION_STORE_INVALID'}));
+});
+
+it('fails closed when a run-failure body names a different thread than its SQL custody', () => {
+  const {store, attention, thread} = setup();
+  store.internal('fixture.cross-custody-run-failure', thread.id, () => store.put('runFailure', 'run-cross-custody', thread.id, {
+    threadId: 'other-thread', runId: 'run-cross-custody', epoch: 1, projectId: thread.projectId ?? null, occurredAt: new Date().toISOString(),
+  }));
+  expect(() => attention.read()).toThrowError(expect.objectContaining({code: 'ATTENTION_STORE_INVALID'}));
+});
+
+it('fails closed when a stored attention row names a different thread than its SQL custody', () => {
+  const {store, attention} = setup();
+  const request = question('thread-a');
+  store.internal('fixture.request', request.threadId, () => store.put('request', request.id, request.threadId, request));
+  const item = attention.read().items[0]!;
+  const row = store.get<Record<string, unknown>>('attentionItem', item.id)! as {item: Record<string, unknown>};
+  store.internal('fixture.cross-custody-attention', 'other-thread', () => store.put('attentionItem', item.id, 'other-thread', row));
+  expect(() => attention.read()).toThrowError(expect.objectContaining({code: 'ATTENTION_STORE_INVALID'}));
+});

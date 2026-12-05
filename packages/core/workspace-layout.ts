@@ -10,6 +10,22 @@ const name=z.string().trim().min(1).max(100),revision=z.number().int().nonnegati
 const expectedReviewOwner=z.strictObject({projectId:workspaceIdSchema,workingCopyId:workspaceIdSchema,revision:z.string().min(1).max(2048)});
 const now=()=>new Date().toISOString();
 const missing=(kind:string)=>new HarnessError('NOT_FOUND',`The ${kind} is no longer available.`);
+
+function invalidWorkspaceState():never{throw new HarnessError('WORKSPACE_STORE_INVALID','Durable workspace state is invalid.');}
+function workspaceJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidWorkspaceState();}}
+function workspaceRow(store:Store,kind:string,id:string):{threadId:string|null;value:unknown}|null{
+ const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind,id) as {threadId:string|null;body:string}|undefined;
+ return row===undefined?null:{threadId:row.threadId,value:workspaceJson(row.body)};
+}
+function checkedWorkspaceState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidWorkspaceState();return parsed.data;}
+const workspaceThreadStateSchema=z.looseObject({id:z.string().min(1),projectId:z.string().nullable().optional(),projectName:z.string().nullable().optional(),workspaceId:z.string().nullable().optional(),kind:z.enum(['main','side','delegate']).optional(),sideParentId:z.string().nullable().optional(),parentThreadId:z.string().nullable().optional(),epoch:z.number().int().nonnegative().optional(),updatedAt:z.string().optional(),modelId:z.string().nullable().optional(),thinkingLevel:z.string().nullable().optional()});
+function checkedWorkspaceThread(value:unknown,id:string,threadId:string|null):Thread{const thread=checkedWorkspaceState(workspaceThreadStateSchema,value) as unknown as Thread;if(thread.id!==id||threadId!==id)invalidWorkspaceState();return thread;}
+function storedWorkspaceThread(store:Store,id:string):Thread|null{const row=workspaceRow(store,'thread',id);return row?checkedWorkspaceThread(row.value,id,row.threadId):null;}
+function storedWorkspaceThreads(store:Store):Thread[]{const rows=store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=?').all('thread') as {id:string;threadId:string|null;body:string}[];return rows.map(row=>checkedWorkspaceThread(workspaceJson(row.body),row.id,row.threadId));}
+function storedWorkspaceState(store:Store):WorkspaceState{const row=workspaceRow(store,'workspaceState','personal');if(!row)return initial();if(row.threadId!==null)invalidWorkspaceState();return checkedWorkspaceState(workspaceStateSchema,row.value);}
+const workspaceProjectStateSchema=z.strictObject({id:workspaceIdSchema,name:z.string().trim().min(1).max(100),authority:z.discriminatedUnion('kind',[z.strictObject({kind:z.literal('local')}),z.strictObject({kind:z.literal('plugin'),pluginId:z.string().min(1),scopeId:z.string().min(1)})]),rootPath:z.string().min(1).max(32768).optional(),repository:z.string().max(1000).optional(),createdAt:z.string().datetime()});
+function storedWorkspaceProjects(store:Store):ProjectSummary[]{const rows=store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=?').all('workspaceProject') as {id:string;threadId:string|null;body:string}[];return rows.map(row=>{const project=checkedWorkspaceState(workspaceProjectStateSchema,workspaceJson(row.body));if(project.id!==row.id||row.threadId!==null)invalidWorkspaceState();return project;});}
+
 export function createWorkspaceCanvas(preset:CanvasLayout['preset'],label:string,id:string=randomUUID(),binding?:PanelBinding):CanvasLayout{
  if(preset==='research'&&(!binding||binding.authority.kind!=='local'||!binding.threadId))throw new HarnessError('THREAD_REQUIRED','Choose a conversation before opening Research.');
  const kinds:PanelPlacement['kind'][]=preset==='code-review'?['files','diff','terminal','linked-pull-requests']:preset==='research'?['thread','files','notes']:[];
@@ -28,7 +44,7 @@ function terminalReferences(state:WorkspaceState){
 /** Layout transactions never change task ownership, accounts, credentials or company state. */
 export class WorkspaceRepository{
  constructor(readonly store:Store){}
- read():WorkspaceEnvelope{return{state:terminalReferences(workspaceStateSchema.parse(this.store.get('workspaceState','personal')??initial())),projects:this.store.all<ProjectSummary>('workspaceProject')};}
+ read():WorkspaceEnvelope{return{state:terminalReferences(storedWorkspaceState(this.store)),projects:storedWorkspaceProjects(this.store)};}
  command(command:HostCommand){
   if(!command.type.startsWith('workspace.'))throw new HarnessError('INVALID_INPUT','Choose a workspace command.');
   return this.store.command(command,()=>{
@@ -39,7 +55,7 @@ export class WorkspaceRepository{
    const profile=(id:unknown)=>{const value=state.profiles.find(item=>item.id===workspaceIdSchema.parse(id));if(!value)throw missing('profile');return value;};
    const panel=(id:unknown)=>{const value=state.canvases.flatMap(item=>item.panels).find(item=>item.id===workspaceIdSchema.parse(id));if(!value)throw missing('panel');return value;};
    const bindReview=(target:CanvasLayout,threadId:unknown,expected?:unknown)=>{
-    const owner=this.store.get<Thread>('thread',workspaceIdSchema.parse(threadId));
+    const owner=storedWorkspaceThread(this.store,workspaceIdSchema.parse(threadId));
     if(!owner?.projectId||owner.kind==='side'||owner.kind==='delegate'||owner.sideParentId)throw new HarnessError('THREAD_REQUIRED','Choose a main project conversation for Code Review.');
     if(expected!==undefined){
      const claimed=expectedReviewOwner.parse(expected);
@@ -56,7 +72,7 @@ export class WorkspaceRepository{
     const data=z.strictObject({name,preset:workspacePresetSchema,projectIds:z.array(workspaceIdSchema).max(200).optional(),threadId:workspaceIdSchema.optional(),expected:expectedReviewOwner.optional(),baseRevision:revision.optional()}).parse(p);
     if(!isSupportedWorkspacePreset(data.preset))throw new HarnessError('PRESET_RETIRED','This workspace preset is no longer available. Open Workspace or All Agents.');
     if(data.expected!==undefined)throw new HarnessError('INVALID_INPUT','Exact review owner binding is no longer available. Open Workspace or All Agents.');
-    const owner=data.threadId?this.store.get<Thread>('thread',data.threadId):undefined;if(data.threadId&&!owner)throw missing('conversation');const next=createWorkspaceCanvas(data.preset,data.name,undefined,owner?{authority:{kind:'local'},threadId:owner.id,...(owner.projectId?{projectId:owner.projectId}:{})}:undefined);next.projectIds=data.projectIds??next.projectIds;state.canvases.push(next);state.activeCanvasId=next.id;
+    const owner=data.threadId?storedWorkspaceThread(this.store,data.threadId):undefined;if(data.threadId&&!owner)throw missing('conversation');const next=createWorkspaceCanvas(data.preset,data.name,undefined,owner?{authority:{kind:'local'},threadId:owner.id,...(owner.projectId?{projectId:owner.projectId}:{})}:undefined);next.projectIds=data.projectIds??next.projectIds;state.canvases.push(next);state.activeCanvasId=next.id;
    }else if(type==='canvas.select'){
     const target=canvas(p.canvasId);if(p.expected!==undefined&&p.threadId===undefined)throw new HarnessError('INVALID_INPUT','An exact review owner needs a thread.');if(p.threadId!==undefined){if(target.preset!=='code-review')throw new HarnessError('INVALID_INPUT','Thread binding is available only in Code Review.');bindReview(target,p.threadId,p.expected);}state.activeCanvasId=target.id;
    }
@@ -94,9 +110,9 @@ export class WorkspaceRepository{
  }
  /** Attach legacy labels to stable local IDs without guessing filesystem roots. */
  migrateProjects(){
-  const threads=this.store.all<Thread>('thread');if(!threads.some(thread=>!thread.projectId&&thread.projectName))return;
+  const threads=storedWorkspaceThreads(this.store);if(!threads.some(thread=>!thread.projectId&&thread.projectName))return;
   this.store.internal('workspace.projects.migrated',null,()=>{
-   const projects=this.store.all<ProjectSummary>('workspaceProject');
+   const projects=storedWorkspaceProjects(this.store);
    for(const thread of threads){if(thread.projectId||!thread.projectName)continue;let project=projects.find(item=>item.authority.kind==='local'&&item.name===thread.projectName);
     if(!project){project={id:randomUUID(),name:thread.projectName,authority:{kind:'local'},createdAt:now()};projects.push(project);this.store.put('workspaceProject',project.id,null,project);}
     this.store.put('thread',thread.id,thread.id,{...thread,projectId:project.id});

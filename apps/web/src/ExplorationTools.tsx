@@ -2,16 +2,17 @@ import {useContext,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type 
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowDown,CalendarDays,Check,ChevronRight,Filter,Plus,Search,Trash2} from 'lucide-react';
 import {EXPLORATION_SCHEMAS,EXPLORATION_DATA_SCHEMAS,boundedExplorationData,readAnnotationState,type AnnotationState,type ScheduleData} from '../../../packages/ui-catalog/exploration';
+import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {useDocumentEvidence} from './document-evidence';
 import {animateTask} from './task-motion';
 import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
 import {isComposing} from '../../../packages/ui-shell/list-navigation';
+import {clamp} from '../../../packages/ui-shell/format-utils';
 import './exploration-tools.css';
 
 const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
-const clamp=(value:number)=>Math.max(0,Math.min(1,value));
-function Source({text}:{text?:string}){return text?<details className="exploration-source"><summary>Source</summary><p>{text}</p></details>:null;}
+function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="exploration-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function Heading({title,detail}:{title?:string;detail?:string}){const outer=useContext(ArtifactTitle);return title&&title!==outer||detail?<header className="exploration-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}{detail&&<span>{detail}</span>}</header>:null;}
 
 type Activation='pointer'|'keyboard';
@@ -61,9 +62,9 @@ function AnnotationCanvas({p,value,read,change}:{p:AnnotatorProps;value:Annotati
   if(previous!==value.selectedId&&value.selectedId&&cause==='pointer'){accent(stage.current?.querySelector(`[data-pin-id="${value.selectedId}"] .annotation-pin-face`),[{borderColor:'var(--ui-focus-ring,#808080)'},{borderColor:'#fff'}],120);accent(note.current,[{opacity:.85},{opacity:1}],120);}
  },[value]);
  useEntryOrnament(stage,ready,element=>{const mark=document.createElement('span');mark.className='annotation-entry-mark';mark.setAttribute('aria-hidden','true');mark.innerHTML='<i class="i-top"></i><i class="i-side"></i>';element.append(mark);return [animateTask(mark.querySelector('.i-top'),[{transform:'scaleX(0)'},{transform:'scaleX(1)'}],140),animateTask(mark.querySelector('.i-side'),[{transform:'scaleY(0)'},{transform:'scaleY(1)'}],140)].filter((item):item is Animation=>Boolean(item));});
- const add=(x=.5,y=.5,cause:Activation='keyboard')=>{const current=read();if(!ready||current.annotations.length>=32)return;const id='pin_'+crypto.randomUUID();pendingPin.current={id,cause};change({...current,selectedId:id,annotations:[...current.annotations,{id,x:clamp(x),y:clamp(y),text:''}]});requestAnimationFrame(()=>stage.current?.querySelector<HTMLButtonElement>(`[data-pin-id="${id}"]`)?.focus({preventScroll:true}));};
+ const add=(x=.5,y=.5,cause:Activation='keyboard')=>{const current=read();if(!ready||current.annotations.length>=32)return;const id='pin_'+crypto.randomUUID();pendingPin.current={id,cause};change({...current,selectedId:id,annotations:[...current.annotations,{id,x:clamp(x,0,1),y:clamp(y,0,1),text:''}]});requestAnimationFrame(()=>{const pin=stage.current?.querySelector<HTMLButtonElement>(`[data-pin-id="${id}"]`);pin?.scrollIntoView({block:'nearest'});pin?.focus({preventScroll:true});});};
  const patch=(update:Partial<AnnotationState['annotations'][number]>)=>{const current=read();if(current.selectedId)change({...current,annotations:current.annotations.map(pin=>pin.id===current.selectedId?{...pin,...update}:pin)});};
- const move=(event:KeyboardEvent<HTMLButtonElement>)=>{const current=read(),pin=current.annotations.find(item=>item.id===current.selectedId);if(!pin||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();const delta=event.shiftKey ? .05 : .01;patch({x:clamp(pin.x+(event.key==='ArrowRight'?delta:event.key==='ArrowLeft'?-delta:0)),y:clamp(pin.y+(event.key==='ArrowDown'?delta:event.key==='ArrowUp'?-delta:0))});};
+ const move=(event:KeyboardEvent<HTMLButtonElement>)=>{const current=read(),pin=current.annotations.find(item=>item.id===current.selectedId);if(!pin||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();const delta=event.shiftKey ? .05 : .01;patch({x:clamp(pin.x+(event.key==='ArrowRight'?delta:event.key==='ArrowLeft'?-delta:0),0,1),y:clamp(pin.y+(event.key==='ArrowDown'?delta:event.key==='ArrowUp'?-delta:0),0,1)});};
  const choose=(id:string,cause:Activation)=>{selectCause.current=cause;change({...value,selectedId:id});};
  const remove=(id:string)=>{const current=read(),annotations=current.annotations.filter(pin=>pin.id!==id);change({...current,selectedId:annotations[0]?.id??null,annotations});requestAnimationFrame(()=>{const target=annotations[0]?stage.current?.querySelector<HTMLButtonElement>(`[data-pin-id="${annotations[0].id}"]`):stage.current?.closest('.exploration-tools')?.querySelector<HTMLButtonElement>('.annotation-toolbar button');target?.focus({preventScroll:true});});};
  const submit=()=>{const current=read();if(!p.actionId||!current.annotations.length)return;if(current.annotations.some(pin=>!pin.text.trim())){setError('Add feedback to every pin before sending.');return;}setError('');void action.run(p.actionId,{resourceId:p.resourceId,annotations:current.annotations});};
@@ -82,7 +83,7 @@ function AnnotationCanvas({p,value,read,change}:{p:AnnotatorProps;value:Annotati
   {p.actionId&&<footer className="exploration-footer"><button type="button" className="primary" disabled={action.busy||!ready||!count} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Send feedback'}</button></footer>}
  </>;
 }
-export function ImageAnnotator({element:{props}}:ComponentRenderProps){
+function ImageAnnotator({element:{props}}:ComponentRenderProps){
  const p=EXPLORATION_SCHEMAS.ImageAnnotator.parse(props),store=useStateStore(),evidence=useDocumentEvidence();
  const grant=evidence?.resources.find(item=>item.id===p.resourceId&&item.threadId===evidence.threadId&&['file','attachment'].includes(item.kind));
  const identity=grant?JSON.stringify([grant.id,grant.path,grant.identity?.dev??null,grant.identity?.ino??null]):null;
@@ -153,12 +154,12 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
   })}</div>}
   {Boolean(saved.selectedId)&&!selected&&<p role="status" className="schedule-change-notice">The selected window is no longer supplied. Choose another.</p>}
   {selected?.availability==='unavailable'&&<p role="status" className="schedule-change-notice">This window is no longer available. Choose another.</p>}
-  {p.actionId&&<footer className="exploration-footer schedule-proposal"><span className="schedule-proposal-selection">{action.busy?'':selected&&selected.availability!=='unavailable'?`${dateFormat.format(new Date(selected.start))} · ${slotTime(selected,timeFormat,rangeDateFormat)}`:'Select a time above'}</span><button type="button" className="primary" disabled={action.busy||!selected||selected.availability==='unavailable'} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Propose this time'}</button></footer>}{(selectionError||action.error)&&<p role="status" className="error-text">{selectionError||action.error}</p>}<Source text={data.source}/>
+  {p.actionId&&<footer className="exploration-footer schedule-proposal"><span className="schedule-proposal-selection">{action.busy?'':selected&&selected.availability!=='unavailable'?`${dateFormat.format(new Date(selected.start))} · ${slotTime(selected,timeFormat,rangeDateFormat)}`:'Select a time above'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||selected.availability==='unavailable'} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Propose this time'}</button></footer>}{(selectionError||action.error)&&<p role="status" className="error-text">{selectionError||action.error}</p>}<Source text={data.source}/>
  </section>;
 }
 
 const levels=['error','warning','info','debug','unknown'] as const;
-export function LogExplorer({element:{props}}:ComponentRenderProps){
+function LogExplorer({element:{props}}:ComponentRenderProps){
  const inline=useContext(ArtifactInline);
  const p=EXPLORATION_SCHEMAS.LogExplorer.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),scroll=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState(''),anchor=useRef<{id:string;top:number}|null>(null),selectCause=useRef<Activation|null>(null),previousSelected=useRef<string|null|undefined>(undefined);
  const parsed=useMemo(()=>boundedExplorationData('LogExplorer',raw)?EXPLORATION_DATA_SCHEMAS.LogExplorer.safeParse(raw):null,[raw]),data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey)));

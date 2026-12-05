@@ -75,3 +75,34 @@ for(const policy of ['off','reduced'] as const)test(`app ${policy} settles follo
  await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
  expect(await page.evaluate(()=>window.conversationFixture.element.scrollTop)).toBe(120);
 });
+
+test('prompt navigation animates once through intermediate frames and lands without tail attachment',async({page})=>{
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ await mount(page);
+ await page.evaluate(()=>{const f=window.conversationFixture;f.controller.scrollTo(440);});
+ const result=await page.evaluate(()=>new Promise(resolve=>{
+  const f=window.conversationFixture,samples:number[]=[];
+  f.controller.navigateTo(100,()=>resolve({samples,landed:true}));
+  const started=performance.now();
+  const sample=()=>{samples.push(f.element.scrollTop);if(performance.now()-started<550)requestAnimationFrame(sample);};
+  requestAnimationFrame(sample);
+  setTimeout(()=>resolve({samples,landed:false}),1500);
+ }));
+ const {samples,landed}=result as {samples:number[];landed:boolean};
+ expect(landed).toBe(true);
+ expect(samples.some(top=>top<440&&top>100)).toBe(true);
+ expect(await page.evaluate(()=>window.conversationFixture.element.scrollTop)).toBe(100);
+ expect(await page.evaluate(()=>window.conversationFixture.controller.position().tail)).toBe(false);
+});
+
+test('prompt navigation retargets latest intent and wheel input cancels the move',async({page})=>{
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ await mount(page);
+ await page.evaluate(()=>{window.conversationFixture.controller.scrollTo(440);});
+ await page.evaluate(()=>{const f=window.conversationFixture;f.controller.navigateTo(100,()=>{});f.controller.navigateTo(300,()=>{});});
+ await expect.poll(()=>page.evaluate(()=>window.conversationFixture.element.scrollTop),{timeout:3000}).toBe(300);
+ await page.evaluate(()=>{const f=window.conversationFixture;f.controller.scrollTo(440);f.controller.navigateTo(0);});
+ await page.mouse.move(300,200);await page.mouse.wheel(0,150);
+ await page.evaluate(()=>new Promise<void>(resolve=>setTimeout(resolve,400)));
+ expect(await page.evaluate(()=>window.conversationFixture.element.scrollTop)).toBeGreaterThan(0);
+});
