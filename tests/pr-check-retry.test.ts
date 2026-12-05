@@ -130,6 +130,30 @@ it("rejects malformed provider detail shapes instead of persisting provider evid
   expect(store.all("prCheckObservation")).toHaveLength(0);
 }, 60000);
 
+it("processes large provider check rollups without inventing a review-blocking count cap", async () => {
+  const { github, projectId, provider, store } = await fixture();
+  const rollup = Array.from({ length: 1001 }, (_, index) => ({ __typename: "CheckRun", name: "check-" + index, status: "COMPLETED", conclusion: "SUCCESS" }));
+  const files = Array.from({ length: 1001 }, (_, index) => ({ path: "file-" + index + ".txt", additions: 1, deletions: 0 }));
+  provider.mockImplementation(async () => JSON.stringify({ ...detailsItem(headA, rollup), files }));
+  const result = await github.details(projectId, "main", 12);
+  expect(result.item.files).toHaveLength(1001);
+  expect(result.item.statusCheckRollup).toHaveLength(1001);
+  expect(result.checkObservation.checks).toHaveLength(1001);
+  const viewArgs = provider.mock.calls.find(([, args]) => args[0] === "pr" && args[1] === "view")?.[1];
+  expect(viewArgs?.join(" ")).toContain("files,statusCheckRollup");
+  expect(viewArgs?.join(" ")).not.toContain("reviews");
+  expect(store.all<{ checks: unknown[] }>("prCheckObservation")[0]?.checks).toHaveLength(1001);
+}, 60000);
+
+it("keeps renamed-repository URLs outside the exact repository trust boundary", async () => {
+  const { github, projectId, provider } = await fixture();
+  provider.mockImplementation(async () => JSON.stringify({
+    ...detailsItem(headA),
+    url: "https://github.com/example/renamed-fixture/pull/12",
+  }));
+  await expect(github.details(projectId, "main", 12)).rejects.toMatchObject({ code: "GITHUB_CLI_OUTPUT_INVALID" });
+}, 60000);
+
 it("ignores malformed durable observations rather than trusting them as stale evidence", async () => {
   const { github, projectId, provider, store } = await fixture();
   const observationId = createHash("sha256").update("example/fixture#12").digest("hex");

@@ -42,13 +42,13 @@ const pullRequestSchema=z.looseObject(pullRequestShape);
 const pullRequestListSchema=z.array(pullRequestSchema).max(50);
 const pullRequestFileSchema=z.looseObject({path:z.string().min(1).max(4096),additions:z.number().int().nonnegative(),deletions:z.number().int().nonnegative()});
 const pullRequestDetailsSchema=z.looseObject({
- ...pullRequestShape,baseRefOid:githubOid,files:z.array(pullRequestFileSchema).max(1000),reviews:z.array(z.unknown()).max(1000),statusCheckRollup:z.array(z.unknown()).max(1000).nullable(),
+ ...pullRequestShape,baseRefOid:githubOid,files:z.array(pullRequestFileSchema),statusCheckRollup:z.array(z.unknown()).nullable(),
 });
 const gitRefSchema=z.looseObject({object:z.looseObject({sha:githubOid})});
 const comparisonCheckSchema=z.strictObject({name:z.string().min(1).max(1024),status:z.enum(['pending','passed','failed','neutral','unknown'])});
 const isoTime=z.string().datetime();
 const prCheckObservationSchema=z.strictObject({
- version:z.literal(1),repo:repository,number,headOid:githubOid,observedAt:isoTime,state:comparisonCheckSchema.shape.status,checks:z.array(comparisonCheckSchema).max(1000),attempt:z.number().int().nonnegative(),nextEligibleAt:isoTime,item:pullRequestDetailsSchema,
+ version:z.literal(1),repo:repository,number,headOid:githubOid,observedAt:isoTime,state:comparisonCheckSchema.shape.status,checks:z.array(comparisonCheckSchema),attempt:z.number().int().nonnegative(),nextEligibleAt:isoTime,item:pullRequestDetailsSchema,
 }).refine(record=>record.item.number===record.number&&record.item.headRefOid===record.headOid&&pullUrlNumber(record.item.url,record.repo)===record.number);
 function checkedGithubOutput<T>(schema:z.ZodType<T>,value:unknown):T{
  const parsed=schema.safeParse(value);
@@ -244,7 +244,7 @@ export class GitHubTools{
  async details(projectId:string,threadId:string|undefined,pullNumber:number,fresh=false){const{path,repo}=await this.repo(projectId,threadId),status=await this.projects.gitStatus(projectId,threadId),observationId=createHash('sha256').update(`${repo}#${pullNumber}`).digest('hex'),stored=this.projects.store.get<unknown>('prCheckObservation',observationId),storedParsed=stored===undefined?undefined:prCheckObservationSchema.safeParse(stored),current=storedParsed?.success?storedParsed.data:undefined,present=(record:PrCheckObservation,stale:boolean)=>({repo,item:record.item,head:status.head,revision:status.revision,canReview:!stale&&status.gitWrite===true&&record.headOid===status.head,checkObservation:{headOid:record.headOid,observedAt:record.observedAt,state:record.state,checks:record.checks,stale,attempt:record.attempt,nextEligibleAt:record.nextEligibleAt}});
   if(!fresh&&current&&current.nextEligibleAt>new Date().toISOString())return present(current,true);
   let item:z.infer<typeof pullRequestDetailsSchema>;
-  try{item=checkedGithubOutput(pullRequestDetailsSchema,this.parseOutput(await this.run(path,['pr','view',String(number.parse(pullNumber)),'--repo',repo,'--json','number,title,url,state,baseRefOid,headRefOid,headRefName,isDraft,files,reviews,statusCheckRollup'])));pullIdentity(item,repo,pullNumber);}
+  try{item=checkedGithubOutput(pullRequestDetailsSchema,this.parseOutput(await this.run(path,['pr','view',String(number.parse(pullNumber)),'--repo',repo,'--json','number,title,url,state,baseRefOid,headRefOid,headRefName,isDraft,files,statusCheckRollup'])));pullIdentity(item,repo,pullNumber);}
   catch(error){
    if(!fresh&&current){
     const attempt=current.attempt+1,delay=Math.min(GitHubTools.CHECK_BACKOFF_BASE_MS*2**attempt,GitHubTools.CHECK_BACKOFF_MAX_MS);
@@ -290,7 +290,7 @@ export class GitHubTools{
   const item=details.item,headOid=item.headRefOid;
   const owner=JSON.stringify([projectId,threadId??null,path,repo]);
   if(options.refresh!==true){const cached=this.failureReports.fresh(owner,repo,selected,headOid);if(cached)return cached;}
-  const rows=z.array(z.unknown()).max(1000).parse(item.statusCheckRollup??[]),checks=normalizeChecks(rows);
+  const rows=z.array(z.unknown()).parse(item.statusCheckRollup??[]),checks=normalizeChecks(rows);
   const failed=rows.map((row,index)=>({row,check:checks[index]!})).filter(entry=>entry.check.status==='failed');
   const jobs:CiFailedJob[]=[];let attempts=0,systemic=0;
   const redactor=createSecretRedactor([await this.auth.token()]);
