@@ -8,6 +8,7 @@ import { projectContextGrantDigest } from '../packages/core/approved-project-con
 import { discoverCapabilities } from '../packages/core/discovery.ts';
 import { PLAN_RUNTIME_GUIDANCE } from '../packages/core/planning-tools.ts';
 import { hermesSettings } from '../packages/runtime-hermes/settings.ts';
+import { PLAIN_ANSWER_SYSTEM_PROMPT } from '../packages/runtime-pi/tool-definitions.ts';
 import { projectContextSystemPrompt } from '../packages/runtime/project-context.ts';
 import { Store } from '../packages/storage/store.ts';
 
@@ -164,6 +165,38 @@ it('rechecks explicit learning settings after awaiting the installed tool catalo
   const capture = hermesSettings(store, input, optedIn);
   setLearning(false);
   expect((await capture).systemPrompt).not.toContain(authoring);
+});
+
+it('admits only a first-turn self-contained structured answer into the eval everyday lane', async () => {
+  const { store } = host();
+  const plainInput: StartRun = {
+    ...input,
+    prompt: 'For multi-step work, maintain plan_update at real transitions.\nCurrent plan revision: 0\n\nInput input:\nConvert 2.50 bar to kilopascals. Return JSON with numeric key kPa. Produce only the requested JSON object as the answer artifact.',
+    requestContext: { requestId: 'request:fixture' } as never,
+  };
+  const plain = await hermesSettings(store, plainInput, optedIn);
+  expect(plain.plainAnswerLane).toBe(true);
+  expect(plain.plainAnswerPrompt).toBe('Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa. Produce only the requested JSON object as the answer artifact.');
+  expect(plain.systemPrompt).toBe(PLAIN_ANSWER_SYSTEM_PROMPT);
+  expect(plain.hostTools).toEqual([]);
+  expect(plain.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
+  expect((plain.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
+
+  for (const guarded of [
+    { ...plainInput, memory: 'remembered preference' },
+    { ...plainInput, sessionPath: 'existing-session' },
+    { ...plainInput, prompt: 'Help me choose a useful approach.' },
+    { ...plainInput, prompt: 'Read the project file and return JSON with the answer.' },
+  ]) {
+    const result = await hermesSettings(store, guarded, optedIn);
+    expect(result.plainAnswerLane).toBeUndefined();
+    expect(result.hostTools?.length).toBeGreaterThan(0);
+  }
+
+  store.internal('fixture.priorMessage', input.threadId, () => store.put('message', 'prior', input.threadId, {
+    id: 'prior', threadId: input.threadId, role: 'assistant', content: 'earlier answer', createdAt: '2026-01-01T00:00:00Z', runId: 'earlier-run',
+  }));
+  expect((await hermesSettings(store, plainInput, optedIn)).plainAnswerLane).toBeUndefined();
 });
 
 it('keeps untrusted notes before the validated native project instruction block', async () => {

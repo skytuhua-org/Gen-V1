@@ -198,6 +198,7 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
       dataDir: config.dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true,
       promptModules: config.arm === 'candidate',
       progressiveSchemaCandidate: false,
+      retryDisabled: true,
       pluginDir: config.pluginDir,
       capabilityFlags: {
         'context.compilerV1': config.arm === 'candidate',
@@ -766,7 +767,14 @@ export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 // Account scope custody uses a computationally expensive KDF rather than a fast password-style hash.
-const accountScopeDigest = (key: string) => scryptSync(key, 'openai-account-scope-v1', 32, { N: 16384, r: 8, p: 1 }).toString('hex');
+function accountScopeDigest(key: string): string {
+  const access = (JSON.parse(key) as { openai?: { access?: unknown } }).openai?.access;
+  if (typeof access !== 'string') throw new Error('OAuth credential lacks an access token');
+  const payload = JSON.parse(Buffer.from(access.split('.')[1] ?? '', 'base64url').toString('utf8')) as { iss?: unknown; sub?: unknown; aud?: unknown; client_id?: unknown; scope?: unknown };
+  if (typeof payload.sub !== 'string' || !payload.sub) throw new Error('OAuth access token lacks a stable account subject');
+  const scope = { iss: payload.iss, sub: payload.sub, aud: payload.aud, clientId: payload.client_id, scope: payload.scope };
+  return scryptSync(JSON.stringify(scope), 'openai-account-scope-v1', 32, { N: 16384, r: 8, p: 1 }).toString('hex');
+}
 
 function hardwareDigest(): string {
   return sha256(JSON.stringify({ platform: process.platform, arch: process.arch, node: process.version, cpus: cpus().map(cpu => cpu.model).sort(), memory: totalmem() }));
@@ -799,7 +807,7 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
     if (arm.harness !== 'gen-v1-production-host' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'gen-v1-openai-live-smoke-v1' || arm.driver.argvDigest !== argvDigest) throw new Error(`Frozen ${armName} driver identity does not match this invocation`);
     hostArms++;
     const expected = armName === 'candidate';
-    if (!isDeepStrictEqual(arm.flags, { 'context.compilerV1': expected, 'context.promptModulesV1': expected, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true })) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
+    if (!isDeepStrictEqual(arm.flags, { 'context.compilerV1': expected, 'context.promptModulesV1': expected, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': true })) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
     const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
     if (arm.version !== version) throw new Error(`Frozen ${armName} harness version does not match this source`);
   }
@@ -891,6 +899,7 @@ export async function runLiveSmoke(options: {
       if (!side) continue;
       const row = await runSlot(side, manifest, slot, options.modelId, options.timeoutMs, controller.signal, fixtureBase);
       rows.push(row); side.rows.push(row);
+      await new Promise(done => setTimeout(done, 750));
       await writePartial();
       const cost = numericCost(row);
       if (cost === null) stopped = 'COST_PROVENANCE_UNKNOWN';

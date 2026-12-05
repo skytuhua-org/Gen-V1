@@ -68,6 +68,15 @@ def scripted_acp() -> None:
                 content = ""
                 for part in ("Hel", "lo", " streamed"):
                     print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fixture", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": part}}}}), flush=True)
+            elif "PLAIN_LANE_SHAPE_FIXTURE" in prompt:
+                content = json.dumps({
+                    "identity": "Hermes Agent inside Generative Harness" in prompt,
+                    "help": "Hermes configuration or troubleshooting" in prompt,
+                    "profile": "Active isolated Hermes profile" in prompt,
+                    "timestamp": "Conversation started:" in prompt,
+                    "system": "plain lane system" in prompt,
+                    "user": "PLAIN_LANE_SHAPE_FIXTURE" in prompt,
+                })
             elif "PLAIN_REPLY_ONLY" in prompt:
                 content = "A plain source reply."
             elif '"success": true' in prompt or '"success":true' in prompt:
@@ -478,6 +487,17 @@ class WorkerFixture(unittest.TestCase):
         inspected = self.request("skills.inspect", {"name": "verified-source"})
         self.assertEqual(inspected["frontmatter"]["metadata"], {"retained": True})
         self.assertEqual(report["usage"]["verified-source"]["created_by"], "learn")
+
+    def test_plain_answer_lane_removes_irrelevant_upstream_prompt_sections(self):
+        self.hello(config={"agent": {"prompt_compression": True}, "auxiliary": {"background_review": {"enabled": False}}})
+        self.request("agent.start", {"ctx": {"threadId": "plain-shape", "runId": "one"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("plain-shape")})
+        settled = self.until_settled()[-1]["data"]
+        shape = json.loads(settled["result"]["final_response"])
+        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "system": True, "user": True})
+        self.request("agent.start", {"ctx": {"threadId": "full-shape", "runId": "two"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "full lane system", "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("full-shape")})
+        settled = self.until_settled()[-1]["data"]
+        full_shape = json.loads(settled["result"]["final_response"])
+        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "system": False, "user": True})
 
     def test_real_streaming_emits_incremental_public_deltas_before_settlement(self):
         self.hello()

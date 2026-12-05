@@ -146,6 +146,20 @@ function mockWorkers() {
   return { children, commands, spawnWorker, terminate };
 }
 
+it("marks retry-disabled worker commands only when the eval parity option is configured", async () => {
+  const workers = mockWorkers(), runtime = createPiRuntime({ dataDir: await temp(), retryDisabled: true });
+  runtime.configure({ onEvent: () => {}, onTool: async () => ({}) });
+  await runtime.start(input);
+  expect(workers.commands).toContainEqual(expect.objectContaining({ command: "start", retryDisabled: true }));
+  await runtime.dispose();
+
+  const standardWorkers = mockWorkers(), standard = createPiRuntime({ dataDir: await temp() });
+  standard.configure({ onEvent: () => {}, onTool: async () => ({}) });
+  await standard.start({ ...input, threadId: "task-standard", runId: "run-standard" });
+  expect(standardWorkers.commands.filter(command => command.command === "start")[0]).not.toHaveProperty("retryDisabled");
+  await standard.dispose();
+});
+
 it("rediscovers only the invalidated Pi provider when requested by scope", async () => {
   const workers = mockWorkers(), runtime = createPiRuntime({dataDir: await temp()});
   const spawnWorker = workers.spawnWorker.getMockImplementation()!;

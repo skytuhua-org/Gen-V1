@@ -8,7 +8,7 @@ import {spawn} from 'node:child_process';
 import type {ResourceGrant,RuntimeAdapter,RuntimeCallbacks,RuntimeEvent,StartRun,Thread} from '../packages/contracts/index.ts';
 import type {MemoryCheckpointAckV1,MemoryCheckpointRequestV1} from '../packages/contracts/memory-checkpoint.ts';
 import {NATIVE_COMPACTION_CAPABILITY,nativeCompactionPlanSchema,type NativeCompactionOwnerV1,type NativeCompactionPlanV1,type NativeCompactionEnvelopeV1,type NativeCompactionReceiptV1,type NativeCompactionAckV1} from '../packages/contracts/native-compaction.ts';
-import {createHermesRuntime,type HermesEngine,type HermesEngineOptions,type HermesRuntimeOptions,type HermesSourceClient} from '../packages/runtime-hermes/index.ts';
+import {createHermesEngine,createHermesRuntime,type HermesEngine,type HermesEngineOptions,type HermesRuntimeOptions,type HermesSourceClient} from '../packages/runtime-hermes/index.ts';
 import type {HermesClient,HermesEvent} from '../packages/runtime-hermes/client.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {encodeInput} from '../packages/runtime-pi/input-envelope.ts';
@@ -165,6 +165,25 @@ it('boots the shared source for library recovery, captures async settings and ex
  await f.runtime.sourceRequest('skills.list');expect(f.source().calls[0]).toMatchObject({method:'hello',params:{acpCommand:process.execPath,config:{skills:{creation_nudge_interval:7}}}});
  await f.runtime.start(run());expect(f.start()).toMatchObject({prompt:encodeInput(run()),modelId:'openai/model',accountId:null,systemPrompt:'captured system',skillPolicy:{enabled:true,allowWrites:false},hostTools:[{name:'host_task'}]});expect(f.start().jobKey).toMatch(/^[A-Za-z0-9_-]{16,256}$/);expect(f.source().calls[0].params.acpArgs).not.toContain(f.start().jobKey);await f.settle();
  }finally{await f.runtime.dispose();}expect(f.catalog.dispose).toHaveBeenCalledOnce();
+});
+
+it('passes eval retry parity to the owned native transport factory without changing the default',async()=>{
+ const adapter=():RuntimeAdapter=>({configure(){},models:async()=>[],start:async()=>{},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}});
+ for(const retryDisabled of [true,undefined]){
+  const dataDir=await mkdtemp(join(tmpdir(),'hermes-retry-parity-')),seen:unknown[]=[];
+  const runtime=createHermesEngine({dataDir,retryDisabled},{createNativeRuntime:value=>{seen.push(structuredClone(value));return adapter();}});
+  if(retryDisabled===true)expect(seen[0]).toMatchObject({modelOnly:true,retryDisabled:true});else expect(seen[0]).not.toHaveProperty('retryDisabled');
+  await runtime.dispose();
+ }
+});
+
+it('sends the exact plain-answer user projection only inside its guarded eval lane',async()=>{
+ const f=await fixture({settings:()=>({systemPrompt:'plain lane',hostTools:[],skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa.'})});
+ try{
+  await f.runtime.start(run());
+  expect(f.start()).toMatchObject({prompt:'Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa.',plainAnswerLane:true,systemPrompt:'plain lane',hostTools:[],skillPolicy:{enabled:false,allowWrites:false}});
+  expect(f.start().prompt).not.toContain('harness-input');await f.settle();
+ }finally{await f.runtime.dispose();}
 });
 
 it('routes the loopback local provider through its direct native adapter without opening a Hermes worker',async()=>{
