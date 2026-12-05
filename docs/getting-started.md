@@ -286,3 +286,5 @@ For application startup symptoms, see the next section.
 | Connection cleanup is unconfirmed | Keep the blocked state and investigate native shutdown; retrying must not release a live owner. |
 
 For reproducible bugs, follow [CONTRIBUTING.md](../CONTRIBUTING.md). For sensitive findings, follow [SECURITY.md](../SECURITY.md).
+
+<!-- Temporary cancellation probe; this branch is closed unmerged. -->
