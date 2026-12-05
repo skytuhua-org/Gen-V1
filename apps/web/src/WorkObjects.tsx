@@ -162,8 +162,9 @@ function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
  if(!data||!layout)return <p role="status" className="work-object-empty">Architecture data is unavailable from the connected source.</p>;
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');const current=object(store.get(statePath(p.stateKey)));store.set(statePath(p.stateKey),{...current,sourceRevision:patch.selectedId!==undefined?data.revision:current.sourceRevision??data.revision,...patch});};
  const select=(nodeId:string,cause:Cause)=>{
+  const reselect=saved.selectedId===nodeId;
   save({selectedId:nodeId});detailMotion.current=cause!=='keyboard';
-  if(cause==='pointer')selectionHalo(stage.current?.querySelector<HTMLElement>(`[data-architecture-node="${nodeId}"]`)??null,140);
+  if(cause==='pointer'&&!reselect)selectionHalo(stage.current?.querySelector<HTMLElement>(`[data-architecture-node="${nodeId}"]`)??null,140);
  };
  const keyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{
   if(!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?data.nodes.length-1:Math.max(0,Math.min(data.nodes.length-1,index+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)));const node=data.nodes[next];select(node.id,'keyboard');stage.current?.querySelector<HTMLButtonElement>(`[data-architecture-node="${node.id}"]`)?.focus({preventScroll:true});
@@ -238,7 +239,7 @@ function TraceWaterfall({element:{props}}:ComponentRenderProps){
   }
   save({collapsedIds:[...next]});
  };
- const select=(span:Span,cause:Cause='program')=>{save({selectedId:span.id});detailMotion.current=cause!=='keyboard';const target=tree.current?.querySelector<HTMLButtonElement>(`[data-trace-span="${span.id}"]`);if(cause==='pointer'){const bar=target?.querySelector<HTMLElement>('.trace-bar');if(bar)selectionHalo(bar,120);else accent(target?.querySelector('.trace-status'),[{backgroundColor:'var(--ui-focus-ring,#808080)'}],120);}else if(cause==='keyboard'){target?.scrollIntoView({block:'nearest'});target?.focus({preventScroll:true});}anchor.current=target?{id:span.id,top:target.getBoundingClientRect().top}:anchor.current;};
+ const select=(span:Span,cause:Cause='program')=>{const reselect=saved.selectedId===span.id;save({selectedId:span.id});detailMotion.current=cause!=='keyboard';const target=tree.current?.querySelector<HTMLButtonElement>(`[data-trace-span="${span.id}"]`);if(cause==='pointer'&&!reselect){const bar=target?.querySelector<HTMLElement>('.trace-bar');if(bar)selectionHalo(bar,120);else accent(target?.querySelector('.trace-status'),[{backgroundColor:'var(--ui-focus-ring,#808080)'}],120);}else if(cause==='keyboard'){target?.scrollIntoView({block:'nearest'});target?.focus({preventScroll:true});}anchor.current=target?{id:span.id,top:target.getBoundingClientRect().top}:anchor.current;};
  const keyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{
   if(!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();
   const row=layout.rows[index];
