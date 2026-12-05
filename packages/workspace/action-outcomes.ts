@@ -35,7 +35,7 @@ interface Intent {
   status: 'prepared' | 'started' | 'confirmed' | 'not-applied';
   result?: unknown;
   error?: { code: string; message: string; details?: unknown };
-  stashEvidence?: { beforeOids?: string[] };
+  stashEvidence?: { beforeOids?: string[]; beforeConflicts?: string[] };
 }
 /** Codes a tool only raises before it has written anything; they read as
  * not-applied refusals with their own code/message rather than uncertain. */
@@ -223,14 +223,20 @@ export class WorkspaceActionOutcomes {
         if (top && !before.includes(top.oid) && top.message === message) { verdict = 'confirmed'; result = { created: top }; }
         else if (!top || before.includes(top.oid)) verdict = 'not-applied';
       } else if (type === 'stash-drop') {
-        if (!entries.some((entry) => entry.oid === payload.oid)) { verdict = 'confirmed'; result = { dropped: true }; }
+        if (!entries.some((entry) => entry.oid === payload.oid) && list.total <= entries.length) { verdict = 'confirmed'; result = { dropped: true }; }
       } else {
         const status = await this.projects.gitStatus(projectId, input.threadId), conflicts = status.files.filter((file) => unmerged.has(file.index + file.worktree)).map((file) => file.path);
+        // Absence proofs require the complete reflog: beyond the detail cap an
+        // unseen oid is not a dropped oid. Conflict proofs require conflicts
+        // that did not exist before the write: pre-existing unmerged paths
+        // would otherwise bless a pop/apply that never ran.
+        const complete = list.total <= entries.length, before = new Set(intent.stashEvidence?.beforeConflicts ?? []);
+        const fresh = conflicts.filter((path) => !before.has(path));
         const present = entries.some((entry) => entry.oid === payload.oid);
         if (type === 'stash-pop') {
-          if (!present && conflicts.length === 0) { verdict = 'confirmed'; result = { restored: 'clean', conflicts: [], dropped: true }; }
-          else if (present && conflicts.length > 0) { verdict = 'confirmed'; result = { restored: 'conflicts', conflicts, dropped: false }; }
-        } else if (type === 'stash-apply' && conflicts.length > 0) {
+          if (!present && complete && conflicts.length === 0) { verdict = 'confirmed'; result = { restored: 'clean', conflicts: [], dropped: true }; }
+          else if (present && fresh.length > 0) { verdict = 'confirmed'; result = { restored: 'conflicts', conflicts, dropped: false }; }
+        } else if (type === 'stash-apply' && fresh.length > 0) {
           verdict = 'confirmed'; result = { restored: 'conflicts', conflicts, dropped: false };
         }
       }
@@ -312,7 +318,7 @@ export class WorkspaceActionOutcomes {
       return current ? this.result(command, current, fence) : { state: 'uncertain' };
     }
     let started = false;
-    let stashEvidence: { beforeOids?: string[] } | undefined;
+    let stashEvidence: { beforeOids?: string[]; beforeConflicts?: string[] } | undefined;
     try {
       const write = async () => {
         if ((await this.fence(projectId, input)).hash !== fence.hash || !this.current(fence)) throw denied();
@@ -339,6 +345,12 @@ export class WorkspaceActionOutcomes {
         // stash types carry their target oid in the payload already.
         if (input.type === 'stash-push') {
           try { stashEvidence = { beforeOids: (await this.projects.stashList(projectId, input.threadId)).entries.map((entry) => entry.oid) }; } catch { /* Best effort: recovery degrades to uncertain without it. */ }
+        }
+        if (input.type === 'stash-apply' || input.type === 'stash-pop') {
+          try {
+            const pre = await this.projects.gitStatus(projectId, input.threadId), xy = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
+            stashEvidence = { ...(stashEvidence ?? {}), beforeConflicts: pre.files.filter((file) => xy.has(file.index + file.worktree)).map((file) => file.path) };
+          } catch { /* Best effort: conflict confirmation degrades to uncertain without it. */ }
         }
         if (input.type !== 'create-pr' && input.type !== 'undo' && input.type !== 'fetch' && input.type !== 'pull') beginWrite();
         let result: unknown;

@@ -41,7 +41,14 @@ export function StashPanel({ base, query, active, status, runActive, reload, ref
   useEffect(() => { setArm(''); }, [stashes?.stashRevision]);
   useEffect(() => { if (!arm) return; const timer = setTimeout(() => setArm(''), 5000); return () => clearTimeout(timer); }, [arm]);
   // R1: prefill the create name when the popover opens; the user can edit or replace it.
-  useEffect(() => { if (open) setName(current => current || (status?.branch ? 'WIP on ' + status.branch : 'WIP')); }, [open]);
+  useEffect(() => {
+    if (open) {
+      setName(current => current || (status?.branch ? 'WIP on ' + status.branch : 'WIP'));
+      // The prefill is a default, not a commitment: select it so the first
+      // keystroke replaces rather than edits it.
+      requestAnimationFrame(() => input.current?.select());
+    }
+  }, [open]);
   // Keep keyboard focus inside the section while rows appear/disappear.
   useEffect(() => { const document = section.current?.ownerDocument; if (!document) return; return retainFocus(document, () => section.current); }, [stashes]);
 
