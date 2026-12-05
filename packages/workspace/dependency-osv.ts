@@ -38,7 +38,7 @@ export interface OsvScanResult {
   status: 'complete' | 'partial' | 'unavailable';
   /** Per input query index, in input order. */
   outcomes: OsvQueryOutcome[];
-  /** Distinct advisory detail records by id (raw provider JSON, schema-checked by the normalizer). */
+  /** Distinct advisory detail records by id (provider JSON schema-checked before storage). */
   details: Record<string, unknown>;
   coverage: string[];
 }
@@ -151,6 +151,46 @@ async function call(transport: OsvTransport, url: string, init: {method: 'GET' |
     }
   }
   throw lastError;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const optionalString = (value: unknown) => value === undefined || typeof value === 'string';
+const optionalStringArray = (value: unknown) => value === undefined || (Array.isArray(value) && value.every(item => typeof item === 'string'));
+
+/** Validate the provider detail fields this normalizer consumes. Unknown OSV
+ * fields are allowed, but identity and nested range containers must be shaped
+ * exactly enough that malformed advisory JSON cannot masquerade as clean. */
+function validOsvDetail(raw: unknown, expectedId: string): boolean {
+  if (!isRecord(raw) || raw.id !== expectedId || typeof raw.modified !== 'string') return false;
+  if (!optionalStringArray(raw.aliases) || !optionalString(raw.withdrawn)) return false;
+  if (raw.database_specific !== undefined && !isRecord(raw.database_specific)) return false;
+  if (raw.severity !== undefined) {
+    if (!Array.isArray(raw.severity)) return false;
+    for (const entry of raw.severity) if (!isRecord(entry) || !optionalString(entry.type) || !optionalString(entry.score)) return false;
+  }
+  if (raw.affected !== undefined) {
+    if (!Array.isArray(raw.affected)) return false;
+    for (const entry of raw.affected) {
+      if (!isRecord(entry)) return false;
+      if (entry.package !== undefined) {
+        if (!isRecord(entry.package) || !optionalString(entry.package.ecosystem) || !optionalString(entry.package.name)) return false;
+      }
+      if (!optionalStringArray(entry.versions)) return false;
+      if (entry.ranges !== undefined) {
+        if (!Array.isArray(entry.ranges)) return false;
+        for (const range of entry.ranges) {
+          if (!isRecord(range) || !optionalString(range.type)) return false;
+          if (range.events !== undefined) {
+            if (!Array.isArray(range.events)) return false;
+            for (const event of range.events) {
+              if (!isRecord(event) || !optionalString(event.introduced) || !optionalString(event.fixed) || !optionalString(event.last_affected) || !optionalString(event.limit)) return false;
+            }
+          }
+        }
+      }
+    }
+  }
+  return true;
 }
 
 function parseVulnRefs(raw: unknown): {vulns: OsvVulnRef[]; nextPageToken?: string} | null {
@@ -304,6 +344,7 @@ export async function queryOsv(
       if (!takeFollowup()) {truncated = true; coverage.push(`osv-detail-${id}: detail-cap`); return;}
       try {
         const doc = await call(transport, VULN_DETAIL + encodeURIComponent(id), {method: 'GET'}, signal, budget);
+        if (!validOsvDetail(doc, id)) throw new HarnessError('OSV_RESPONSE_INVALID', 'OSV advisory detail did not match the requested advisory schema.');
         details[id] = doc;
       } catch (error) {
         if (!signal.aborted) coverage.push(`osv-detail-${id}: ${error instanceof HarnessError ? error.code : 'failed'}`);

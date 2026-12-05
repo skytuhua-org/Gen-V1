@@ -8,7 +8,7 @@ const occ = (name: string, version: string, over: Partial<DependencyOccurrence> 
 });
 
 const vuln = (id: string, over: Partial<OsvRecord> = {}): OsvRecord => ({
-  id, affected: [{package: {ecosystem: 'npm', name: 'a'}, ranges: [{type: 'SEMVER', events: [{introduced: '0'}, {fixed: '1.0.1'}]}]}],
+  id, modified: '2026-01-01T00:00:00Z', affected: [{package: {ecosystem: 'npm', name: 'a'}, ranges: [{type: 'SEMVER', events: [{introduced: '0'}, {fixed: '1.0.1'}]}]}],
   database_specific: {severity: 'HIGH'}, ...over,
 });
 
@@ -147,6 +147,20 @@ describe('queryOsv pagination and failure handling', () => {
     expect(norm.coverage.join()).toMatch(/detail-missing-OSV-X/);
   });
 
+  it('rejects malformed advisory details instead of treating them as clean', async () => {
+    const malformed: OsvTransport = async (url) => {
+      if (url.includes('/vulns/')) return okJson({});
+      return okJson({results: [{vulns: [{id: 'OSV-BAD', modified: 'm'}]}]});
+    };
+    const scan = await queryOsv([occ('a', '1.0.0')], {transport: malformed});
+    expect(scan.status).toBe('partial');
+    expect(scan.details['OSV-BAD']).toBeUndefined();
+    expect(scan.coverage.join()).toMatch(/osv-detail-OSV-BAD: OSV_RESPONSE_INVALID/);
+    const norm = normalizeFindings([occ('a', '1.0.0')], scan);
+    expect(norm.findings).toEqual([]);
+    expect(norm.coverage.join()).toMatch(/detail-missing-OSV-BAD/);
+  });
+
   it('uses the shared follow-up cap as partial coverage instead of inventing detail evidence', async () => {
     const ids = Array.from({length: OSV_LIMITS.maxFollowups + 1}, (_, i) => 'OSV-CAP-' + i);
     const replies: Record<string, unknown[]> = {'https://api.osv.dev/v1/querybatch': [{results: [{vulns: ids.map(id => ({id, modified: 'm'}))}]}]};
@@ -252,6 +266,39 @@ describe('normalizeFindings', () => {
     expect(n.findings[0].upgradeCandidate).toBe('1.0.5');
   });
 
+  it('does not make an upgrade eligible while detail evidence is incomplete', () => {
+    const scan = {
+      outcomes: [{index: 0, vulns: [{id: 'OSV-1', modified: 'm'}, {id: 'OSV-MISSING', modified: 'm'}], indeterminate: false}],
+      details: {'OSV-1': vuln('OSV-1')},
+    };
+    const n = normalizeFindings([occ('a', '1.0.0')], scan);
+    expect(n.findings).toHaveLength(1);
+    expect(n.findings[0].fixedVersions).toEqual(['1.0.1']);
+    expect(n.findings[0].upgradeCandidate).toBeNull();
+    expect(n.findings[0].candidateEligible).toBe(false);
+    expect(n.coverage.join()).toMatch(/detail-missing-OSV-MISSING/);
+  });
+
+  it('marks direct malformed detail records as invalid coverage', () => {
+    const n = normalizeFindings([occ('a', '1.0.0')], scanFor({'OSV-BAD': {}}, ['OSV-BAD']));
+    expect(n.findings).toEqual([]);
+    expect(n.coverage.join()).toMatch(/detail-invalid-OSV-BAD/);
+  });
+
+  it('does not treat package-unmatched detail evidence as clean', () => {
+    const records = {'OSV-NOMATCH': vuln('OSV-NOMATCH', {affected: []})};
+    const n = normalizeFindings([occ('a', '1.0.0')], scanFor(records));
+    expect(n.findings).toEqual([]);
+    expect(n.coverage.join()).toMatch(/detail-unmatched-OSV-NOMATCH/);
+  });
+
+  it('treats the OSV all-versions sentinel as covering early prereleases', () => {
+    const records = {'OSV-PRE': vuln('OSV-PRE')};
+    const n = normalizeFindings([occ('a', '0.0.0-pre.1')], scanFor(records));
+    expect(n.findings).toHaveLength(1);
+    expect(n.findings[0].advisoryIds).toEqual(['OSV-PRE']);
+  });
+
   it('offers no upgrade when ranges are git-only or unbounded-indeterminate', () => {
     const records = {'OSV-3': vuln('OSV-3', {affected: [{package: {ecosystem: 'npm', name: 'a'}, ranges: [{type: 'GIT', events: [{introduced: 'abc'}]}]}]})};
     const n = normalizeFindings([occ('a', '1.0.0')], scanFor(records));
@@ -328,6 +375,16 @@ describe('matchRemoteAlerts', () => {
   });
   it('requires the installed version inside the vulnerable range', () => {
     const [out] = matchRemoteAlerts([alert()], [occ('a', '9.9.9')], []);
+    expect(out.matchedOccurrence).toBe(false);
+  });
+
+  it('does not match from package path and version without a shared advisory id', () => {
+    const [out] = matchRemoteAlerts([alert()], [occ('a', '1.0.0')], [findingFor('a', '1.0.0', ['OSV-OTHER'])]);
+    expect(out.matchedOccurrence).toBe(false);
+  });
+
+  it('does not invent a manifest association when the alert path is absent', () => {
+    const [out] = matchRemoteAlerts([alert({manifestPath: undefined})], [occ('a', '1.0.0')], [findingFor('a', '1.0.0', ['GHSA-1'])]);
     expect(out.matchedOccurrence).toBe(false);
   });
 });
