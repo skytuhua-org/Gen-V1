@@ -648,6 +648,28 @@ function sanitizeError(error: unknown): string {
   return message.slice(0, 1000);
 }
 
+
+export function hasUnsettledWriteEffects(snapshot: Snapshot, threadId: string): boolean {
+  const thread = snapshot.threads.find(row => row.id === threadId);
+  if (!thread || thread.runId !== null || thread.status === 'working') return true;
+  return snapshot.operations.some(row => row.threadId === threadId && ['prepared', 'running', 'queued'].includes(row.status));
+}
+
+async function settleAsynchronousWrites(side: HostSide, threadId: string, settled: Awaited<ReturnType<typeof awaitSettlement>>, onSnapshot?: (snapshot: Snapshot) => Promise<void>): Promise<typeof settled> {
+  const deadline = Date.now() + 20_000;
+  let quietSince: number | null = null;
+  for (;;) {
+    const snapshot = await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`);
+    if (onSnapshot) await onSnapshot(snapshot).catch(() => undefined);
+    if (!hasUnsettledWriteEffects(snapshot, threadId)) {
+      if (quietSince !== null && Date.now() - quietSince >= 1_000) return { ...settled, snapshot };
+      quietSince ??= Date.now();
+    } else quietSince = null;
+    if (Date.now() > deadline) return { ...settled, snapshot };
+    await new Promise(done => setTimeout(done, 500));
+  }
+}
+
 async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots'][number], modelId: string, timeoutMs: number, signal: AbortSignal, fixtureBase: string): Promise<Row> {
   const task = cases.find(row => row.id === slot.caseId);
   const base = { slotId: slot.id, fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.options.config?.arms[slot.arm].commit ?? manifest.source.commit };
@@ -673,22 +695,11 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
     for (const turn of task.turns) {
       await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: turn }, threadId);
       settled = await awaitSettlement(side, threadId, timeoutMs, signal, onSnapshot);
+      if (settled.status === 'completed') settled = await settleAsynchronousWrites(side, threadId, settled, onSnapshot);
       if (settled.status !== 'completed') break;
       turnsCompleted++;
     }
     if (!settled) throw new Error('case dispatched no turns');
-    // Approved operations execute asynchronously: grading must not run while an
-    // approved edit is still in flight, or the scan records the unchanged fixture.
-    const opDeadline = Date.now() + 20_000;
-    for (;;) {
-      const pending = settled.snapshot.operations.filter(row => {
-        const op = row as { threadId?: string; status?: string; approved?: boolean };
-        return op.threadId === threadId && (op.status === 'running' || op.status === 'queued' || (op.approved === true && op.status === 'prepared'));
-      });
-      if (!pending.length || Date.now() > opDeadline) break;
-      await new Promise(done => setTimeout(done, 500));
-      settled = { ...settled, snapshot: await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`) };
-    }
     const usage = await collectUsage(side, threadId);
     return {
       ...base,
