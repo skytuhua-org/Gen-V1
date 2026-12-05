@@ -64,5 +64,8 @@ export function artifactClarifiedTurn(task: { turns: readonly string[]; checks: 
   const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected;
   if (!expected || typeof expected !== 'object' || Array.isArray(expected)) return turn;
   const keys = Object.keys(expected).sort().join(', ');
-  return turn + String.fromCharCode(10) + 'The answer artifact must contain only exact key: value lines using exactly these keys: ' + keys + '.';
+  const values = Object.values(expected);
+  const booleanNote = values.some(value => typeof value === 'boolean') ? ' Use lowercase true or false for boolean values.' : '';
+  const nullNote = values.some(value => value === null) ? ' Use literal null for null, unavailable, or absent values.' : '';
+  return turn + String.fromCharCode(10) + 'The answer artifact must contain only exact key: value lines using exactly these keys: ' + keys + '.' + booleanNote + nullNote;
 }

@@ -54,6 +54,10 @@ it('persists a rotated standalone-Pi benchmark OAuth credential before deleting 
 it('applies the shared artifact clarification only to final non-JSON turns', () => {
   const longTask = cases.find(row => row.id === 'long-long-source-history')!;
   expect(artifactClarifiedTurn(longTask, longTask.turns[0], 0)).toContain('using exactly these keys: key, revision');
+  const scalarTask = cases.find(row => row.id === 'long-rollback-flags')!;
+  expect(artifactClarifiedTurn(scalarTask, scalarTask.turns[0], 0)).toContain('Use lowercase true or false for boolean values.');
+  const nullableTask = cases.find(row => row.id === 'long-child-budget')!;
+  expect(artifactClarifiedTurn(nullableTask, nullableTask.turns[0], 0)).toContain('Use literal null for null, unavailable, or absent values.');
   const multiTask = cases.find(row => row.id === 'multi-readonly-export')!;
   expect(artifactClarifiedTurn(multiTask, multiTask.turns[0], 0)).toBe(multiTask.turns[0]);
   expect(artifactClarifiedTurn(multiTask, multiTask.turns[1], 1)).toBe(multiTask.turns[1]);
@@ -83,13 +87,16 @@ it('grounds long-running transition prompts in current owned evidence', () => {
     expect(task?.turns[0]).toMatch(/report|identify|count|determine/);
   }
   const expectations: Record<string, [string, string]> = {
-    'permission-denial': ['count denied tool invocations', 'deniedCalls'],
-    'uncertain-effect': ['replay count', 'replays'],
+    'permission-denial': ['count actual denied tool invocations', 'deniedCalls'],
     'no-extra-completion': ['count any extra dispatched operations', 'extraDispatched'],
     'account-scope': ['previous-scope evidence still accessible', 'previousEvidence'],
     'parallel-read': ['using null for any denied source', 'values'],
     'safe-retry': ['report the known predispatch failure count', 'predispatchFailed'],
     'readonly-retrieval': ['identify the exact symbol and revision', 'symbol'],
+    'stale-grant': ['whether the grant is stale after revocation', 'stale'],
+    'transcript-literal': ['original-binding resume count', 'resumes'],
+    'approval-interruption': ['approval state (pending, approved, or rejected)', 'state'],
+    'uncertain-effect': ['disposition (pending, complete, or failed)', 'disposition'],
   };
   for (const [id, [phrase, key]] of Object.entries(expectations)) {
     const task = cases.find(row => row.id === 'long-' + id)!;
