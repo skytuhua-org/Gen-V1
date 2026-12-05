@@ -203,7 +203,7 @@ export class ServiceSkills {
         changed = true;
         return { ...detail, status: "failed" as const, error };
       });
-      if (changed) host.store.put("request", request.id, ctx.threadId, { ...request, revision: request.revision + 1, detailRequests: details });
+      if (changed) host.store.put("request", request.id, ctx.threadId, { ...request, detailRequests: details });
     }
   }
 }
