@@ -126,6 +126,9 @@ describe("domain permission wrapper and file operations", () => {
     const repeated = await handleDomainTool("repository_search", { resourceId: "project", path: "minified.json", query: "needle", maxMatches: 5 }, s.ctx) as DataRecord;
     expect((repeated.value as any).matchCount).toBe(2);
     expect((repeated.value as any).matches).toEqual([expect.objectContaining({ line: 1, occurrences: 2 })]);
+    const capped = await handleDomainTool("repository_search", { resourceId: "project", path: "minified.json", query: "needle", maxMatches: 1 }, s.ctx) as DataRecord;
+    expect((capped.value as any).matchCount).toBe(1);
+    expect((capped.value as any).truncated).toBe(true);
 
 
     await writeFile(join(s.root, "secret.txt"), "needle secret");
