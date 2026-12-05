@@ -1,5 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {installStorage} from './fixtures/workbench-storage.ts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
@@ -17,11 +18,9 @@ const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {vi.unstubAllGlobals(); vi.resetModules(); vi.restoreAllMocks(); for (const close of cleanup.splice(0).reverse()) await close(); try {__setCapabilityFlagForTests('ui.sourceWorkbenchV1', undefined);} catch {/* The flag predates this fixture. */}});
 
 function fixture(options: ServiceOptions = {}, seedAssistant = true) {
-  const root = mkdtempSync(join(tmpdir(), 'm15-v6-')), store = new Store(join(root, 'data'));
   const starts: StartRun[] = [], followUps: StartRun[] = []; let callbacks!: RuntimeCallbacks;
   const runtime: RuntimeAdapter = {configure(value) {callbacks = value;}, models: async () => [{id: 'test/model', provider: 'test', name: 'Test'}], start: async input => {starts.push(input);}, followUp: async input => {followUps.push(input);}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-  const service = new Service(store, runtime, options);
-  cleanup.push(async () => {try {await service.dispose();} catch {/* Already disposed by a restart custody check. */} try {store.close();} catch {/* Already closed by a restart custody check. */} rmSync(root, {recursive: true, force: true});});
+  const {root, store, service} = serviceTestFixture('m15-v6-', {runtime, serviceOptions: options, storePath: root => join(root, 'data'), removeRoot: true, ignoreServiceDisposeError: true, ignoreStoreCloseError: true, cleanup});
   const thread: Thread = {id: 'thread-a', title: 'Task', projectName: null, createdAt: '2026-11-15T10:00:00.000Z', updatedAt: '2026-11-15T10:00:00.000Z', status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: null};
   const assistant: Message = {id: 'message-a', threadId: thread.id, role: 'assistant', content: 'A😀B\nSecond line', runId: null, createdAt: thread.createdAt};
   store.internal('fixture', thread.id, () => {store.put('thread', thread.id, thread.id, thread); if (seedAssistant) store.put('message', assistant.id, thread.id, assistant);});
