@@ -251,6 +251,23 @@ it('opens the area menu from the corner button and marks the focused pane',async
   await tab.waitForFunction(()=>document.activeElement?.classList.contains('split-corner'));
  }finally{await tab.close();}
 });
+it('does not let a cancelled corner drag swallow fresh click or keyboard activation',async()=>{
+ const tab=await page();try{
+  const corner=tab.locator('[data-split-pane="pane-main"]').getByRole('button',{name:'Split or open area menu'});
+  await tab.evaluate(()=>{const w=window as unknown as {cornerPointerId:number|null};w.cornerPointerId=null;document.addEventListener('pointerdown',event=>{if((event.target as HTMLElement).closest('.split-corner'))w.cornerPointerId=event.pointerId;},true);});
+  const cancelDrag=async()=>{
+   const box=await corner.boundingBox();if(!box)throw Error('Missing corner');const x=box.x+box.width/2,y=box.y+box.height/2;
+   await tab.mouse.move(x,y);await tab.mouse.down();await tab.mouse.move(x+80,y,{steps:5});
+   const pointerId=await tab.evaluate(()=>(window as unknown as {cornerPointerId:number|null}).cornerPointerId);if(pointerId===null)throw Error('Missing corner pointer');
+   await corner.dispatchEvent('pointercancel',{pointerId,bubbles:true});await tab.mouse.up();await tab.waitForTimeout(30);
+  };
+  await cancelDrag();expect(await tab.getByRole('menu').count()).toBe(0);
+  await corner.click();await tab.getByRole('menu').waitFor({state:'visible'});
+  await tab.keyboard.press('Escape');await tab.getByRole('menu').waitFor({state:'detached'});
+  await cancelDrag();expect(await tab.getByRole('menu').count()).toBe(0);
+  await corner.press('Enter');await tab.getByRole('menu').waitFor({state:'visible'});
+ }finally{await tab.close();}
+});
 it('retains layout when draft flush fails and restores desktop geometry after narrow mode',async()=>{
  const tab=await page();try{
   await tab.evaluate(()=>(window as unknown as {flushRejected:boolean}).flushRejected=true);
