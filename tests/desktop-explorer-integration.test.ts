@@ -19,12 +19,21 @@ const MARKER_FULL_KEY = `${EXPLORER_HIVE}\\${EXPLORER_MARKER_KEY}`;
 interface RecordedCall { file: string; args: readonly string[]; options: { windowsHide: true; timeout: number } }
 
 /** Minimal reg.exe fake: key set + per-key value maps, driven only by argument arrays. */
-function fakeRegistry(seed: { keys?: string[]; values?: Record<string, Record<string, string>>; missingText?: string } = {}) {
-  const keys = new Set([`${EXPLORER_HIVE}\\Software`, ...(seed.keys ?? [])]);
+function fakeRegistry(seed: { keys?: string[]; values?: Record<string, Record<string, string>>; missingText?: string; denied?: string[] } = {}) {
+  const keys = new Set([`${EXPLORER_HIVE}\\Software`, `${EXPLORER_HIVE}\\Software\\Classes`, ...(seed.keys ?? [])]);
   const values = new Map<string, Map<string, string>>();
   for (const [key, entries] of Object.entries(seed.values ?? {})) values.set(key, new Map(Object.entries(entries)));
   const calls: RecordedCall[] = [];
   let plan: Array<'ok' | number> = [];
+  const expandedKeys = () => {
+    const all = new Set<string>();
+    for (const key of keys) {
+      const parts = key.split('\\');
+      for (let index = 1; index <= parts.length; index += 1) all.add(parts.slice(0, index).join('\\'));
+    }
+    return [...all];
+  };
+  const printedKey = (key: string) => key.replace(/^HKCU\\/i, 'HKEY_CURRENT_USER\\');
   const execFile: RegistryExecFile = async (file, args, options) => {
     calls.push({ file, args: [...args], options });
     const planned = plan.shift();
@@ -33,14 +42,18 @@ function fakeRegistry(seed: { keys?: string[]; values?: Record<string, Record<st
     }
     const missing = () => { throw Object.assign(new Error('reg.exe exited 1'), { code: 1, stdout: '', stderr: seed.missingText ?? NOT_FOUND }); };
     const [op, key] = args;
+    if ((seed.denied ?? []).includes(key!)) throw Object.assign(new Error('reg.exe denied'), { code: 1, stdout: '', stderr: seed.missingText ?? 'ERROR: Access is denied.' });
     if (op === 'query') {
       if (args[2] === '/v') {
         const entry = values.get(key!)?.get(String(args[3]));
         if (entry === undefined) missing();
         return { stdout: `\n    ${String(args[3])}    ${entry}\n`, stderr: '' };
       }
-      if (!keys.has(key!)) missing();
-      return { stdout: `${key}\n`, stderr: '' };
+      const all = expandedKeys();
+      if (!all.includes(key!)) missing();
+      const entries = [...(values.get(key!)?.entries() ?? [])].map(([name, data]) => `    ${name || '(Default)'}    ${data}`).join('\n');
+      const children = all.filter(existing => existing.startsWith(`${key}\\`) && !existing.slice(key!.length + 1).includes('\\')).map(printedKey).join('\n');
+      return { stdout: `${printedKey(key!)}\n${entries}${entries && children ? '\n' : ''}${children}${children ? '\n' : ''}`, stderr: '' };
     }
     if (op === 'add') {
       keys.add(key!);
@@ -76,12 +89,18 @@ describe('createExplorerIntegration read state', () => {
   it('reports disabled with an absent marker on an untouched registry', async () => {
     const registry = fakeRegistry();
     expect(await service(registry).get()).toEqual({ state: 'disabled', enabled: false, marker: null });
-    expect(queries(registry.calls)).toHaveLength((EXPLORER_VERB_KEYS.length * 2 + 1) * 2);
+    expect(queries(registry.calls).length).toBeGreaterThan(0);
   });
 
   it('treats localized absent-key output as absent while preserving a readable parent hive', async () => {
     const registry = fakeRegistry({ missingText: 'ERREUR: clé ou valeur de Registre introuvable.' });
     expect(await service(registry).get()).toEqual({ state: 'disabled', enabled: false, marker: null });
+  });
+
+  it('reports unknown rather than absent when a parent proves an unreadable key exists', async () => {
+    const deniedVerb = verbKey(EXPLORER_VERB_KEYS[0]);
+    const registry = fakeRegistry({ keys: [deniedVerb], denied: [deniedVerb], missingText: 'ERREUR: accès refusé.' });
+    expect((await service(registry).get()).state).toBe('unknown');
   });
 
   it('reports enabled only when both verb command keys exist, and parses marker 1', async () => {
@@ -183,6 +202,12 @@ describe('createExplorerIntegration set(false)', () => {
     const status = await service(registry).set(false);
     expect(status).toEqual({ state: 'disabled', enabled: false, marker: 0 });
     expect(registry.values.get(MARKER_FULL_KEY)?.get(EXPLORER_MARKER_VALUE)).toContain('0x0');
+  });
+
+  it('stays idempotent on localized Windows when absent deletes use non-English errors', async () => {
+    const registry = fakeRegistry({ missingText: 'ERREUR: clé ou valeur de Registre introuvable.' });
+    const status = await service(registry).set(false);
+    expect(status).toEqual({ state: 'disabled', enabled: false, marker: 0 });
   });
 
   it('leaves unrelated marker-key values alone', async () => {

@@ -58,19 +58,45 @@ export function createExplorerIntegration(deps: {
     }
   };
 
+  type RegistryKeyState = { state: 'present' | 'absent' | 'error'; stdout?: string };
+  const canonicalKey = (key: string) => key.replace(/^hkcu\\/i, 'hkey_current_user\\').toLowerCase();
+  /** Structural absence proof: an absent parent proves every descendant absent;
+   * a present parent proves absence only when it does not list the exact child.
+   * This avoids reg.exe's localized absent-key text without hiding access errors. */
+  const keyState = async (key: string, cache = new Map<string, Promise<RegistryKeyState>>()): Promise<RegistryKeyState> => {
+    const existing = cache.get(key);
+    if (existing) return existing;
+    const pending: Promise<RegistryKeyState> = (async (): Promise<RegistryKeyState> => {
+      const result = await run(['query', key]);
+      if (result.code === 0) return { state: 'present' as const, stdout: result.stdout };
+      if (result.code !== 1) return { state: 'error' as const };
+      const parent = key.slice(0, key.lastIndexOf('\\'));
+      if (!parent || parent === key) return { state: 'error' as const };
+      const parentState = await keyState(parent, cache);
+      if (parentState.state === 'absent') return { state: 'absent' as const };
+      if (parentState.state !== 'present') return { state: 'error' as const };
+      const child = canonicalKey(key);
+      const listed = (parentState.stdout ?? '').toLowerCase().split(/\r?\n/).some(line => line.trim() === child);
+      return { state: listed ? 'error' as const : 'absent' as const };
+    })();
+    cache.set(key, pending);
+    return pending;
+  };
+
   /** null = key/value absent; throws on real registry failures (spawn, denied, timeout). */
   const query = async (key: string, value?: string): Promise<string | null> => {
     const args = value === undefined ? ['query', key] : ['query', key, '/v', value];
     const result = await run(args);
     if (result.code === 0) return result.stdout;
-    // reg.exe localizes its absent-key text, so the English message cannot be
-    // the absence signal. For these fixed HKCU paths, a successful parent-hive
-    // probe proves reg.exe and the user hive are readable; exit 1 then means
-    // the fixed key/value is absent. If the probe also fails, preserve the
-    // original failure as unknown rather than guessing disabled/enabled.
     if (result.code === 1) {
-      const probe = await run(['query', `${EXPLORER_HIVE}\\Software`]);
-      if (probe.code === 0) return null;
+      if (value !== undefined) {
+        const wholeKey = await run(['query', key]);
+        if (wholeKey.code === 0) {
+          const row = new RegExp(`^\\s*${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+REG_`, 'im');
+          return row.test(wholeKey.stdout) ? wholeKey.stdout : null;
+        }
+      }
+      if ((await keyState(key)).state === 'absent') return null;
     }
     if (REG_NOT_FOUND.test(result.stderr)) return null;
     throw new Error(`reg.exe query failed (${result.code}): ${result.stderr.trim() || 'unknown error'}`);
@@ -84,9 +110,9 @@ export function createExplorerIntegration(deps: {
   /** Unregister is idempotent — deleting an already-absent verb still counts as success. */
   const remove = async (key: string): Promise<void> => {
     const result = await run(['delete', key, '/f']);
-    if (result.code !== 0 && !REG_NOT_FOUND.test(result.stderr)) {
-      throw new Error(`reg.exe delete failed (${result.code}): ${result.stderr.trim() || 'unknown error'}`);
-    }
+    if (result.code === 0) return;
+    if ((await keyState(key)).state === 'absent' || REG_NOT_FOUND.test(result.stderr)) return;
+    throw new Error(`reg.exe delete failed (${result.code}): ${result.stderr.trim() || 'unknown error'}`);
   };
 
   const readState = async (): Promise<ExplorerIntegrationStatus> => {
@@ -96,7 +122,8 @@ export function createExplorerIntegration(deps: {
     let broken = false;
     for (const key of EXPLORER_VERB_KEYS) {
       const full = `${EXPLORER_HIVE}\\${key}`;
-      const [verb, command] = await Promise.all([query(full), query(`${full}\\command`)]);
+      const verb = await query(full);
+      const command = verb === null ? null : await query(`${full}\\command`);
       if (verb !== null && command !== null) registered++;
       else if (verb !== null || command !== null) broken = true;
     }
