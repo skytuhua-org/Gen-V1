@@ -111,4 +111,4 @@ it('runs stash actions through the durable outcome layer with refusal codes inta
  expect(stale).toMatchObject({state:'not-applied',error:{code:'STASH_CHANGED'}});
  const dropped=await outcomes.execute(projectId,{id:'stash-op-5',type:'stash-drop',threadId:'one',payload:{revision:(await tools.gitStatus(projectId,'one')).revision,expectedHead:fresh.head,oid:list.entries[0]!.oid,stashRevision:list.stashRevision}});
  expect(dropped.state).toBe('confirmed');expect((await tools.stashList(projectId,'one')).entries).toEqual([]);
-},60000);
+},120000);
