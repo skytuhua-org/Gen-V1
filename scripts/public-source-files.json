@@ -4366,6 +4366,7 @@
     "tests/host-fixture-cleanup.test.ts",
     "tests/host-fixture.ts",
     "tests/human-handoff-v3.test.ts",
+    "tests/image-generation-flag.test.ts",
     "tests/impeccable-launcher.test.ts",
     "tests/inbox-focus.test.ts",
     "tests/inbox-presentation.test.ts",
