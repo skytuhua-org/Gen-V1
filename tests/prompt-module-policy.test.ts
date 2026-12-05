@@ -352,7 +352,6 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   expect(lane.systemPrompt).toContain('search excerpts are insufficient because the record establishes provenance');
   expect(lane.systemPrompt).toContain('standalone small event/receipt/revision/transition record');
   expect(lane.systemPrompt).toContain('before relying on secondary evidence or answering');
-  expect(lane.systemPrompt).toContain('pair these small reads with one bounded search in the same round');
   expect(lane.systemPrompt).toContain('even if the requested value is visible elsewhere');
   expect(lane.systemPrompt).toContain('compact control-like or uncertain file under 1 KiB');
   expect(lane.systemPrompt).toContain('read it once for provenance');
@@ -361,8 +360,8 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   expect(lane.systemPrompt).toContain('rare exact target or identifier');
   expect(lane.systemPrompt).toContain('evidence over 8 KiB');
   expect(lane.systemPrompt).toContain('records embedded in larger files');
-  expect(lane.systemPrompt).toContain('first probe requested keys or rare exact nouns');
-  expect(lane.systemPrompt).toContain('never start with generic severity labels or use whitespace fragments');
+  expect(lane.systemPrompt).toContain('first probe a requested key or the rarest single exact identifier token');
+  expect(lane.systemPrompt).toContain('never use generic severity labels, multi-word natural-language phrases or whitespace fragments');
   expect(lane.systemPrompt).toContain('Do not repeat zero-match probes or try synonym chains');
   expect(lane.systemPrompt).toContain('under 8 KiB');
   expect(lane.systemPrompt).toContain('never read larger files whole merely for confirmation');
