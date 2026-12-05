@@ -113,7 +113,17 @@ test('a hidden or inert graph owner cannot leave its hovered details exposed',as
 });
 
 test('graph tooltip motion uses the approved enter and inert exit states',async({page})=>{
- const node=page.getByRole('button',{name:'Map modules',exact:true});await node.focus();const tooltip=page.getByRole('tooltip');await expect(tooltip).toBeVisible();expect(await tooltip.evaluate(element=>{const style=getComputedStyle(element);return {duration:style.animationDuration,name:style.animationName};})).toEqual({duration:'0.08s',name:'ui-popover-fade'});await node.press('Escape');const leaving=page.locator('.task-node-popover');await expect(leaving).toHaveAttribute('data-state','closed');await expect(leaving).toHaveAttribute('aria-hidden','true');await expect(leaving).toHaveAttribute('inert','');await expect(page.getByRole('tooltip')).toHaveCount(0);await expect(leaving).toHaveCount(0);
+ await page.evaluate(()=>{
+  const target=window as unknown as {closedPopoverStates:{state:string|null;ariaHidden:string|null;inert:boolean}[];closedPopoverObserver?:MutationObserver};target.closedPopoverStates=[];
+  target.closedPopoverObserver=new MutationObserver(records=>{
+   const elements=new Set<HTMLElement>();for(const record of records)if(record.target instanceof HTMLElement&&record.target.classList.contains('task-node-popover'))elements.add(record.target);
+   for(const element of elements)if(element.getAttribute('data-state')==='closed')target.closedPopoverStates.push({state:element.getAttribute('data-state'),ariaHidden:element.getAttribute('aria-hidden'),inert:element.hasAttribute('inert')});
+  });
+  target.closedPopoverObserver.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-state','aria-hidden','inert']});
+ });
+ const node=page.getByRole('button',{name:'Map modules',exact:true});await node.focus();const tooltip=page.getByRole('tooltip');await expect(tooltip).toBeVisible();expect(await tooltip.evaluate(element=>{const style=getComputedStyle(element);return {duration:style.animationDuration,name:style.animationName};})).toEqual({duration:'0.08s',name:'ui-popover-fade'});await node.press('Escape');await expect(page.getByRole('tooltip')).toHaveCount(0);await expect(page.locator('.task-node-popover')).toHaveCount(0);
+ const states=await page.evaluate(()=>(window as unknown as {closedPopoverStates:{state:string|null;ariaHidden:string|null;inert:boolean}[]}).closedPopoverStates);expect(states).toContainEqual({state:'closed',ariaHidden:'true',inert:true});
+ await page.evaluate(()=>(window as unknown as {closedPopoverObserver?:MutationObserver}).closedPopoverObserver?.disconnect());
 });
 
 test('a hidden owner cancels a pending graph hover before its dwell can expose details',async({page})=>{

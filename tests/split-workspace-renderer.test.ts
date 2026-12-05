@@ -57,7 +57,7 @@ it('merges single-thread headers, keeps multiple-view tabs, and preserves the ed
   await browserExpect(pane.getByRole('tablist')).toBeHidden();
   await browserExpect(pane.getByRole('button',{name:'Find one',exact:true})).toBeVisible();
   expect((await pane.locator('.split-pane-header').boundingBox())!.height).toBe(40);
-  await pane.getByRole('button',{name:'Split this area',exact:true}).focus();
+  await pane.getByRole('button',{name:'Split or open area menu',exact:true}).focus();
   await tab.keyboard.press('Tab');await browserExpect(pane.getByRole('button',{name:'Area actions',exact:true})).toBeFocused();
   await tab.keyboard.press('Tab');await browserExpect(pane.getByRole('button',{name:'Minimize area',exact:true})).toBeFocused();
   await tab.keyboard.press('Tab');await browserExpect(pane.getByRole('button',{name:'Find one',exact:true})).toBeFocused();
@@ -237,6 +237,18 @@ it('cancels a pending keyboard resize preview on Escape without a command',async
   expect(await divider.getAttribute('aria-valuenow')).toBe('50');
   await tab.waitForTimeout(400);
   expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(before);
+ }finally{await tab.close();}
+});
+it('opens the area menu from the corner button and marks the focused pane',async()=>{
+ const tab=await page();try{
+  const main=tab.locator('[data-split-pane="pane-main"]'),right=tab.locator('[data-split-pane="right"]');
+  expect(await right.getAttribute('class')).toContain('is-focused');
+  const mainShadow=await main.evaluate(el=>getComputedStyle(el).boxShadow),rightShadow=await right.evaluate(el=>getComputedStyle(el).boxShadow);
+  expect(rightShadow).not.toBe(mainShadow);
+  const corner=main.getByRole('button',{name:'Split or open area menu'});await corner.press('Enter');
+  await tab.getByRole('menu').waitFor({state:'visible'});
+  await tab.keyboard.press('Escape');await tab.getByRole('menu').waitFor({state:'detached'});
+  await tab.waitForFunction(()=>document.activeElement?.classList.contains('split-corner'));
  }finally{await tab.close();}
 });
 it('retains layout when draft flush fails and restores desktop geometry after narrow mode',async()=>{

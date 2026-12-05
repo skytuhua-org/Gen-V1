@@ -31,6 +31,8 @@ export interface ActionMenuProps {
   menuClassName?: string;
   triggerClassName?: string;
   title?: string;
+  /** Optional tab index on the trigger button for roving-tabindex lists. */
+  triggerTabIndex?: number;
   menuWidth?: number;
   menuHeight?: number;
   /** External anchor for context menus; use with hideTrigger when there is no visible menu button. */
@@ -39,7 +41,7 @@ export interface ActionMenuProps {
   getAnchorRect?: () => { left: number; right: number; top: number; bottom: number };
 }
 
-export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled, items, menuClassName, triggerClassName, title, menuWidth = 280, menuHeight, anchorRef, hideTrigger = false, getAnchorRect }: ActionMenuProps) {
+export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled, items, menuClassName, triggerClassName, title, triggerTabIndex, menuWidth = 280, menuHeight, anchorRef, hideTrigger = false, getAnchorRect }: ActionMenuProps) {
   const ownAnchor = useRef<HTMLButtonElement>(null), anchor = anchorRef ?? ownAnchor, content = useRef<HTMLDivElement>(null);
   const id = useId(), start = useRef(false);
   const [fieldsetDisabled, setFieldsetDisabled] = useState(false);
@@ -74,7 +76,7 @@ export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled
   };
   const navigation = useListNavigation(items, choose, close, {focusDisabled: true});
   return <>
-    {!hideTrigger&&<button ref={ownAnchor} type="button" className={`ui-action-trigger${triggerClassName ? ' ' + triggerClassName : ''}`} disabled={disabled} aria-label={iconOnly ? label : undefined} title={title}
+    {!hideTrigger&&<button ref={ownAnchor} type="button" className={`ui-action-trigger${triggerClassName ? ' ' + triggerClassName : ''}`} disabled={disabled} tabIndex={triggerTabIndex} aria-label={iconOnly ? label : undefined} title={title}
       aria-haspopup="menu" aria-expanded={open && !effectivelyDisabled} aria-controls={open && !effectivelyDisabled ? id : undefined}
       onClick={() => { start.current = false; navigation.reset(); onOpenChange(!open); }}
       onKeyDown={event => {
