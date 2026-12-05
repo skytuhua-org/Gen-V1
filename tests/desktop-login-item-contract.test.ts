@@ -17,7 +17,7 @@ it('exposes the three login-item channels as harness-desktop channels',()=>{
 });
 
 it('keeps the login-item bridge methods optional on DesktopBridge',()=>{
- const bridge:DesktopBridge={getContext:async()=>({windowId:'w',surface:{kind:'main'},windows:[]}),ready:async()=>({windowId:'w',surface:{kind:'main'},windows:[]}),detach:async()=>({id:'w',surface:{kind:'main'},ready:true,minimized:false}),reattach:async()=>{},minimize:async()=>{},resetBounds:async()=>{},focus:async()=>{},list:async()=>[],browser:async()=>{},signIn:async()=>{},onState:()=>()=>{},onCloseRequested:()=>()=>{}};
+ const bridge:DesktopBridge={getContext:async()=>({windowId:'w',surface:{kind:'main'},windows:[]}),ready:async()=>({windowId:'w',surface:{kind:'main'},windows:[]}),detach:async()=>({id:'w',surface:{kind:'main'},ready:true,minimized:false}),reattach:async()=>{},minimize:async()=>{},resetBounds:async()=>{},focus:async()=>{},list:async()=>[],browser:async()=>{},zoom:async()=>{},setZoomKeyPassthrough:async()=>{},signIn:async()=>{},onState:()=>()=>{},onCloseRequested:()=>()=>{}};
  expect(bridge.loginItem).toBeUndefined();
  expect(bridge.setLoginItem).toBeUndefined();
  expect(bridge.openStartupApps).toBeUndefined();
