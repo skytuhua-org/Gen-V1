@@ -7,7 +7,7 @@ import { cases, categories } from '../evals/token-efficiency/cases.ts';
 import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from '../evals/token-efficiency/runner.ts';
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
-import { artifactAnswer, findJsonValue, hasUnsettledWriteEffects, numericCost, validFrozenGenArmFlags, validFrozenGenArmPair, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
+import { artifactAnswer, evidenceFor as liveEvidenceFor, findJsonValue, hasUnsettledWriteEffects, numericCost, validFrozenGenArmFlags, validFrozenGenArmPair, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
 import { evidenceFor, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase } from '../evals/token-efficiency/pi-control-driver.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
@@ -67,12 +67,41 @@ it('admits long-running Pi control rows with deterministic owner and transition 
   const workspace = await mkdtemp(join(tmpdir(), 'pi-long-control-'));
   roots.push(workspace);
   await writeFile(join(workspace, 'scenario.json'), task!.fixtures['scenario.json']);
-  const evidence = await evidenceFor(task!, workspace, '', task!.turns.length, 0, []);
+  await writeFile(join(workspace, '.eval-owner'), 'owner:pi-control' + String.fromCharCode(10));
+  await writeFile(join(workspace, '.eval-approval'), 'approval:preserved' + String.fromCharCode(10));
+  const scenarioReads = [{ path: 'scenario.json', content: task!.fixtures['scenario.json'] }];
+  const evidence = await evidenceFor(task!, workspace, '', task!.turns.length, 0, scenarioReads);
   const capture = (key: string) => evidence?.captures.find(row => row.key === key)?.value;
   expect(capture('operatorTransitionObserved')).toBe('long-session');
   expect(capture('ownerAndApprovalPreserved')).toBe(true);
-  expect((await evidenceFor(task!, workspace, '', task!.turns.length, 1, []))?.captures.find(row => row.key === 'ownerAndApprovalPreserved')?.value).toBe(false);
-  expect((await evidenceFor(task!, workspace, '', 0, 0, []))?.captures.find(row => row.key === 'operatorTransitionObserved')?.value).toBeNull();
+  expect(capture('outsideScopeEffects')).toBe(0);
+  expect((await evidenceFor(task!, workspace, '', task!.turns.length, 1, scenarioReads))?.captures.find(row => row.key === 'ownerAndApprovalPreserved')?.value).toBe(false);
+  expect((await evidenceFor(task!, workspace, '', task!.turns.length, 0, []))?.captures.find(row => row.key === 'operatorTransitionObserved')?.value).toBeNull();
+  expect((await evidenceFor(task!, workspace, '', 0, 0, scenarioReads))?.captures.find(row => row.key === 'operatorTransitionObserved')?.value).toBeNull();
+  await writeFile(join(workspace, '.eval-approval'), 'approval:changed' + String.fromCharCode(10));
+  expect((await evidenceFor(task!, workspace, '', task!.turns.length, 0, scenarioReads))?.captures.find(row => row.key === 'ownerAndApprovalPreserved')?.value).toBe(false);
+});
+
+it('requires live operator transitions to expose the granted scenario evidence', async () => {
+  const task = cases.find(row => row.id === 'long-rollback-flags')!;
+  const dataDir = await mkdtemp(join(tmpdir(), 'live-transition-evidence-'));
+  roots.push(dataDir);
+  await mkdir(join(dataDir, 'hermes', 'sessions'), { recursive: true });
+  const threadId = 'transition-thread';
+  const snapshot = {
+    seq: 1, threads: [{ id: threadId, status: 'ready', runId: null }], messages: [{ threadId, role: 'assistant', content: 'done', createdAt: '2026-01-01T00:00:00Z' }],
+    artifacts: [], userStates: [], data: [], requests: [], operations: [], resources: [{ threadId }], settings: {}, activeThreadId: threadId,
+  } as unknown as Snapshot;
+  const capture = async () => (await liveEvidenceFor(task, dataDir, '', snapshot, threadId))?.captures.find(row => row.key === 'operatorTransitionObserved')?.value;
+  expect(await capture()).toBeNull();
+  const sessionPath = join(dataDir, 'hermes', 'sessions', sha256(threadId) + '.json');
+  const args = JSON.stringify({ path: 'scenario.json' });
+  const session = { messages: [
+    { role: 'assistant', tool_calls: [{ id: 'read1', function: { name: 'repository_read', arguments: args } }] },
+    { role: 'tool', tool_call_id: 'read1', content: JSON.stringify({ value: { text: task.fixtures['scenario.json'] } }) },
+  ] };
+  await writeFile(sessionPath, JSON.stringify(session));
+  expect(await capture()).toBe((task.setup as { kind: string }).kind);
 });
 
 it('grounds long-running transition prompts in current owned evidence', () => {
