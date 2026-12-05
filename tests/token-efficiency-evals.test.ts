@@ -95,6 +95,15 @@ it('grounds long-running transition prompts in current owned evidence', () => {
   }
 });
 
+it('grounds the memory-conflict exact status in scenario evidence', () => {
+  const task = cases.find(row => row.id === 'long-memory-conflict')!;
+  const scenario = JSON.parse(task.fixtures['scenario.json']) as { events: Record<string, unknown>[] };
+  const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected as { status: string; decision: string };
+  expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'write', revision: 4, status: expected.status, value: expected.decision }));
+  expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'reject_stale', base: 3 }));
+  expect(task.turns[0]).toContain('Using only the current owned evidence, identify');
+});
+
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
   expect(cases).toHaveLength(180);
   expect(new Set(cases.map(row => row.id)).size).toBe(180);
