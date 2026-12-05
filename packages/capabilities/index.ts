@@ -154,7 +154,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
     }
     case "repository_search": {
       const a = parse("repository_search", rawArgs), maxMatches = a.maxMatches ?? 20;
-      const matches: { path: string; line: number; text: string }[] = [];
+      const matches: { path: string; line: number; text: string; occurrences?: number }[] = [];
       const sources: { path: string; bytes: number; sha256: string }[] = [];
       let visited = 0, scannedBytes = 0, scannedFiles = 0, skippedFiles = 0, truncated = false, scanLimited = false;
       const needle = a.caseSensitive ? a.query : a.query.toLowerCase();
@@ -171,7 +171,10 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
             const at = haystack.indexOf(needle, position);
             if (at < 0) break;
             const start = Math.max(0, at - 160), end = Math.min(line.length, at + a.query.length + 220);
-            matches.push({ path, line: index + 1, text: (start ? '…' : '') + line.slice(start, end) + (end < line.length ? '…' : '') });
+            const text = (start ? '…' : '') + line.slice(start, end) + (end < line.length ? '…' : '');
+            const prior = matches.find(match => match.path === path && match.line === index + 1 && match.text === text);
+            if (prior) prior.occurrences = (prior.occurrences ?? 1) + 1;
+            else matches.push({ path, line: index + 1, text });
             position = at + needle.length;
           }
         }
@@ -209,7 +212,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
         await walk();
       }
       const source = sources.length ? sources.map(file => provenance(a.resourceId, file.path, file.sha256)).join('; ') : `resource:${a.resourceId}; no readable matching source`;
-      return publish(ctx, { matches, matchCount: matches.length, truncated, sources, ...(skippedFiles ? { skippedFiles } : {}), ...(matches.length ? {} : { previews }) }, source);
+      return publish(ctx, { matches, matchCount: matches.reduce((count, match) => count + (match.occurrences ?? 1), 0), truncated, sources, ...(skippedFiles ? { skippedFiles } : {}), ...(matches.length ? {} : { previews }) }, source);
     }
     case "repository_read":
     case "text_import": {

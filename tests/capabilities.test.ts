@@ -125,7 +125,7 @@ describe("domain permission wrapper and file operations", () => {
     await writeFile(join(s.root, "minified.json"), '{"first":"needle","second":"needle"}');
     const repeated = await handleDomainTool("repository_search", { resourceId: "project", path: "minified.json", query: "needle", maxMatches: 5 }, s.ctx) as DataRecord;
     expect((repeated.value as any).matchCount).toBe(2);
-    expect((repeated.value as any).matches.map((match: any) => match.line)).toEqual([1, 1]);
+    expect((repeated.value as any).matches).toEqual([expect.objectContaining({ line: 1, occurrences: 2 })]);
 
     await writeFile(join(s.root, "secret.txt"), "needle secret");
     const denied = { ...s.ctx, denyFilePath: (path: string) => path === "secret.txt" };
