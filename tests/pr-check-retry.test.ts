@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { GitHubTools } from "../packages/workspace/github.ts";
 import type { TerminalHost } from "../packages/workspace/terminal.ts";
@@ -45,7 +46,7 @@ async function fixture() {
   vi.spyOn(tools, "gitStatus").mockResolvedValue({ head: headA, revision: 1, gitWrite: true } as never);
   vi.spyOn(tools, "git").mockResolvedValue("https://github.com/example/fixture.git\n" as never);
   const github = new GitHubTools(tools, {} as TerminalHost);
-  const provider = vi.fn(async (_path: string, _args: string[]) => JSON.stringify(detailsItem(headA)));
+  const provider = vi.fn(async (_path: string, args: string[]) => args.includes("POST") ? JSON.stringify({ id: 77 }) : JSON.stringify(detailsItem(headA)));
   (github as unknown as { run: typeof provider }).run = provider;
   return { github, tools, store, projectId, provider };
 }
@@ -120,6 +121,26 @@ it("allows one exact-head review after a fresh provider read while retaining rea
   });
   expect(provider.mock.calls.filter(([, args]) => args[0] === "pr" && args[1] === "view")).toHaveLength(2);
   expect(provider.mock.calls.filter(([, args]) => args.includes("POST"))).toHaveLength(1);
+}, 60000);
+
+it("rejects malformed provider detail shapes instead of persisting provider evidence", async () => {
+  const { github, projectId, provider, store } = await fixture();
+  provider.mockImplementation(async () => JSON.stringify({ ...detailsItem(headA), files: undefined }));
+  await expect(github.details(projectId, "main", 12)).rejects.toMatchObject({ code: "GITHUB_CLI_OUTPUT_INVALID" });
+  expect(store.all("prCheckObservation")).toHaveLength(0);
+}, 60000);
+
+it("ignores malformed durable observations rather than trusting them as stale evidence", async () => {
+  const { github, projectId, provider, store } = await fixture();
+  const observationId = createHash("sha256").update("example/fixture#12").digest("hex");
+  store.internal("fixture.bad-observation", null, () => store.put("prCheckObservation", observationId, null, {
+    version: 1, repo: "example/fixture", number: 12, headOid: headA, observedAt: new Date().toISOString(),
+    state: "passed", checks: [{ name: "unit", status: "green" }], attempt: 0,
+    nextEligibleAt: new Date(Date.now() + 60000).toISOString(), item: detailsItem(headA),
+  }));
+  const result = await github.details(projectId, "main", 12);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(result.checkObservation).toMatchObject({ stale: false, headOid: headA });
 }, 60000);
 
 it("pending, unavailable and billing-blocked provider states are never PASS", async () => {
