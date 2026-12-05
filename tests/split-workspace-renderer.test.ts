@@ -57,7 +57,7 @@ it('merges single-thread headers, keeps multiple-view tabs, and preserves the ed
   await browserExpect(pane.getByRole('tablist')).toBeHidden();
   await browserExpect(pane.getByRole('button',{name:'Find one',exact:true})).toBeVisible();
   expect((await pane.locator('.split-pane-header').boundingBox())!.height).toBe(40);
-  await pane.getByRole('button',{name:'Split this area',exact:true}).focus();
+  await pane.getByRole('button',{name:'Split or open area menu',exact:true}).focus();
   await tab.keyboard.press('Tab');await browserExpect(pane.getByRole('button',{name:'Area actions',exact:true})).toBeFocused();
   await tab.keyboard.press('Tab');await browserExpect(pane.getByRole('button',{name:'Minimize area',exact:true})).toBeFocused();
   await tab.keyboard.press('Tab');await browserExpect(pane.getByRole('button',{name:'Find one',exact:true})).toBeFocused();
