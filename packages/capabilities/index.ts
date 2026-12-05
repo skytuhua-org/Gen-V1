@@ -152,6 +152,72 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       }
       await walk(a.path); return publish(ctx, { entries, truncated }, `resource:${a.resourceId}; file listing`);
     }
+    case "repository_search": {
+      const a = parse("repository_search", rawArgs), maxMatches = a.maxMatches ?? 20;
+      const matches: { path: string; line: number; text: string; occurrences?: number }[] = [];
+      const sources: { path: string; bytes: number; sha256: string }[] = [];
+      let visited = 0, scannedBytes = 0, scannedFiles = 0, skippedFiles = 0, excerptChars = 0, matchTotal = 0, truncated = false, scanLimited = false;
+      const needle = a.caseSensitive ? a.query : a.query.toLowerCase();
+      const previews: { path: string; text: string }[] = [];
+      const scan = (path: string, bytes: Uint8Array) => {
+        const text = utf8(bytes);
+        if (previews.length < 3) previews.push({ path, text: text.slice(0, 240) });
+        const lines = text.split(String.fromCharCode(10)).map(line => line.endsWith(String.fromCharCode(13)) ? line.slice(0, -1) : line);
+        for (const [index, line] of lines.entries()) {
+          const haystack = a.caseSensitive ? line : line.toLowerCase();
+          let position = 0;
+          for (;;) {
+            if (matchTotal >= maxMatches) { truncated = true; scanLimited = true; return; }
+            const at = haystack.indexOf(needle, position);
+            if (at < 0) break;
+            const start = Math.max(0, at - 160), end = Math.min(line.length, at + a.query.length + 220);
+            const text = (start ? '…' : '') + line.slice(start, end) + (end < line.length ? '…' : '');
+            const prior = matches.find(match => match.path === path && match.line === index + 1 && match.text === text);
+            if (prior) { prior.occurrences = (prior.occurrences ?? 1) + 1; matchTotal++; }
+            else {
+              if (excerptChars + text.length > 8192) { truncated = true; scanLimited = true; return; }
+              excerptChars += text.length;
+              matches.push({ path, line: index + 1, text }); matchTotal++;
+            }
+            position = at + needle.length;
+          }
+        }
+      };
+      const scanFile = async (path: string) => {
+        if (ctx.denyFilePath?.(path)) throw new HarnessError("CAPABILITY_DENIED", "The repository search path is denied by agent file policy");
+        if (matchTotal >= maxMatches || scannedBytes >= 16 * 1024 * 1024 || scannedFiles >= 256) { truncated = true; scanLimited = true; return; }
+        try {
+          const source = await readResource(ctx, a.resourceId, path);
+          scannedBytes += source.bytes.byteLength;
+          scannedFiles++;
+          scan(path, source.bytes);
+          if (sources.length < 64) sources.push({ path, bytes: source.bytes.byteLength, sha256: source.sha256 });
+          else { truncated = true; scanLimited = true; }
+        } catch (error) {
+          if (!(error instanceof HarnessError) || !['RESOURCE_LIMIT', 'UNSUPPORTED_ENCODING'].includes(error.code)) throw error;
+          truncated = true;
+          skippedFiles++;
+        }
+      };
+      if (a.path) await scanFile(a.path);
+      else {
+        const walk = async (path?: string): Promise<void> => {
+          const contents = await access(ctx, a.resourceId, path, false, dir => readdir(dir, { withFileTypes: true }));
+          for (const entry of contents) {
+            if ([".git", "node_modules"].includes(entry.name) || entry.isSymbolicLink()) continue;
+            if (++visited > 10_000 || matchTotal >= maxMatches || scannedBytes >= 16 * 1024 * 1024 || scannedFiles >= 256) { truncated = true; scanLimited = true; return; }
+            const child = path ? `${path}/${entry.name}` : entry.name;
+            if (ctx.denyFilePath?.(child)) continue;
+            if (entry.isDirectory()) await walk(child);
+            else if (entry.isFile()) await scanFile(child);
+            if (scanLimited) return;
+          }
+        };
+        await walk();
+      }
+      const source = sources.length ? sources.map(file => provenance(a.resourceId, file.path, file.sha256)).join('; ') : `resource:${a.resourceId}; no readable matching source`;
+      return publish(ctx, { matches, matchCount: matchTotal, truncated, sources, ...(skippedFiles ? { skippedFiles } : {}), ...(matches.length ? {} : { previews }) }, source);
+    }
     case "repository_read":
     case "text_import": {
       const a = name === "repository_read" ? parse("repository_read", rawArgs) : parse("text_import", rawArgs);

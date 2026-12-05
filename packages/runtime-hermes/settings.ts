@@ -52,7 +52,12 @@ const EXTERNAL_CONTEXT = /\b(?:file|files|repo|repository|project|codebase|imple
 const READ_ONLY_CONSTRAINT = /\b(?:do not edit|read[- ]only|without (?:editing|modifying|changing)|no (?:edits|changes|modifications))\b/i;
 const REPOSITORY_EVIDENCE_ACTION = /\b(?:find|identify|cite|locate|inspect|answer|return)\b/i;
 const REPOSITORY_EVIDENCE_TARGET = /\b(?:path|file|files|symbol|line|source|repository|project|code)\b/i;
-const READ_ONLY_REPOSITORY_SYSTEM_PROMPT = 'Answer the read-only repository question directly. Use only repository_files and repository_read with the granted resourceId. Never edit or invent evidence. Return only the requested answer artifact, or state what is missing.';
+const READ_ONLY_REPOSITORY_SYSTEM_PROMPT = 'Answer the read-only repository question directly. Use only repository_files, repository_search and repository_read with the granted resourceId. Prefer repository_search for large files or exact evidence lookup, using fixed substrings such as requested keys, revisions, error identifiers or ordinal positions. For structured or minified evidence, start with repository_search at the granted root using the rarest exact target value, identifier, error code, ordinal position or single distinctive target word; never search generic requested key labels such as version, count or status unless that word is itself the target, and never use whitespace-sensitive fragments. If the exact schema token is not obvious, use repository_files once to identify evidence files, then search a short structural token. Never state evidence is missing before at least one repository_search or repository_files call. When output key names are implicit, infer concise exact keys from the requested result nouns. For an answer artifact grounded in current owned evidence, always use repository_read on the smallest exact event or receipt record before answering; search excerpts alone are insufficient for that record. For large source or history evidence, use bounded repository_search excerpts and never whole-file read large files merely for confirmation. Otherwise, if the excerpt contains the requested values, answer immediately without whole-file confirmation reads or repeated searches. Never edit or invent evidence. Return only the requested answer artifact as exact key: value lines when keys are requested. Use the exact key names requested by the user, not source field names; do not add unrequested keys. If evidence is missing, state what is missing.';
+const EVIDENCE_SYNTHESIS_ACTION = /\b(?:summarize|find|identify|locate|report|select|account for)\b/i;
+const EVIDENCE_SYNTHESIS_TARGET = /\b(?:evidence|source|sources|log|catalog|decision|revision|receipt|record|result|failure|route|key|version|count)\b/i;
+const EVIDENCE_GROUNDING = /\b(?:evidence|source|sources)\b/i;
+const EVIDENCE_MUTATION_OR_EXECUTION = /\b(?:edit|write|modify|change|fix|implement|delete|remove|cancel|apply|merge|run|execute|install|deploy|create)\b/i;
+const EVIDENCE_PRESENTATION = /\b(?:interactive|table|chart|widget|grid|present|visual|ui)\b/i;
 const SCOPED_EDIT_ACTION = /\b(?:fix|implement|correct|update|change|modify)\b/i;
 const SCOPED_EDIT_CONSTRAINT = /\b(?:keep edits within|only edit|edit only|do not edit any other|leave (?:any |all )?(?:verification|test|other)[^\n]*untouched)\b/i;
 const SCOPED_EDIT_TARGET = /\b(?:file|function|source|code|project)\b/i;
@@ -92,8 +97,11 @@ function messageText(content: unknown): string {
 }
 
 function readOnlyRepositoryText(text: string): boolean {
-  return Boolean(text) && text.length <= 1000 && READ_ONLY_CONSTRAINT.test(text)
-    && REPOSITORY_EVIDENCE_ACTION.test(text) && REPOSITORY_EVIDENCE_TARGET.test(text);
+  if (!text || text.length > 1200 || EVIDENCE_PRESENTATION.test(text)) return false;
+  if (text.length <= 1000 && READ_ONLY_CONSTRAINT.test(text)
+    && REPOSITORY_EVIDENCE_ACTION.test(text) && REPOSITORY_EVIDENCE_TARGET.test(text)) return true;
+  return EVIDENCE_SYNTHESIS_ACTION.test(text) && EVIDENCE_SYNTHESIS_TARGET.test(text)
+    && EVIDENCE_GROUNDING.test(text) && !EVIDENCE_MUTATION_OR_EXECUTION.test(text);
 }
 
 function emptyApprovedProjectScan(context: StartRun['approvedProjectContext']): boolean {
@@ -278,7 +286,7 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  const repositoryLane=readOnlyRepositoryLane(store,input,thread,options?.promptModules===true&&!work);
  const codingLane=scopedCodingLane(store,input,thread,options?.promptModules===true&&!work);
  const directLane=plain||repositoryLane||codingLane;
- const repositoryTools=hostTools.filter(tool=>['repository_files','repository_read'].includes(tool.name));
+ const repositoryTools=hostTools.filter(tool=>['repository_files','repository_search','repository_read'].includes(tool.name));
  const codingTools=hostTools.filter(tool=>['repository_read','file_replace_prepare'].includes(tool.name));
  const laneTools=repositoryLane?repositoryTools:codingLane?codingTools:[];
  const toolSearch:Record<string,unknown>={listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']};

@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react';
 import {formatDayFull, formatDayLabel, localDayKey, type TimeFormat} from './time-format';
 import {formatMessageDateTime, formatMessageTime} from './message-meta';
+import './message-day.css';
 
 export type DayBreak = {dayKey: string; beforeIndex: number};
 
@@ -40,5 +41,5 @@ export function MessageTime({createdAt, timeFormat}: {createdAt: string; timeFor
 }
 
 export function ConversationDayDivider({dayKey, now}: {dayKey: string; now: Date}) {
-  return <div className="conversation-day-divider" role="separator" aria-label={formatDayFull(dayKey)} data-day={dayKey}>{formatDayLabel(dayKey, now)}</div>;
+  return <div className="conversation-day-divider" role="separator" aria-label={formatDayFull(dayKey)} data-day={dayKey}><span className="conversation-day-label">{formatDayLabel(dayKey, now)}</span></div>;
 }
