@@ -7,7 +7,7 @@ import { cases, categories } from '../evals/token-efficiency/cases.ts';
 import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from '../evals/token-efficiency/runner.ts';
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
-import { artifactAnswer, findJsonValue, hasUnsettledWriteEffects, numericCost, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
+import { artifactAnswer, findJsonValue, hasUnsettledWriteEffects, numericCost, validFrozenGenArmFlags, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
 import { evidenceFor, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase } from '../evals/token-efficiency/pi-control-driver.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
@@ -53,7 +53,7 @@ it('persists a rotated standalone-Pi benchmark OAuth credential before deleting 
 
 it('applies the shared artifact clarification only to final non-JSON turns', () => {
   const longTask = cases.find(row => row.id === 'long-long-source-history')!;
-  expect(artifactClarifiedTurn(longTask, longTask.turns[0], 0)).toContain('exact key: value lines');
+  expect(artifactClarifiedTurn(longTask, longTask.turns[0], 0)).toContain('using exactly these keys: key, revision');
   const multiTask = cases.find(row => row.id === 'multi-readonly-export')!;
   expect(artifactClarifiedTurn(multiTask, multiTask.turns[0], 0)).toBe(multiTask.turns[0]);
   expect(artifactClarifiedTurn(multiTask, multiTask.turns[1], 1)).toBe(multiTask.turns[1]);
@@ -75,6 +75,15 @@ it('admits long-running Pi control rows with deterministic owner and transition 
   expect((await evidenceFor(task!, workspace, '', 0, 0, []))?.captures.find(row => row.key === 'operatorTransitionObserved')?.value).toBeNull();
 });
 
+it('grounds the memory-conflict exact status in scenario evidence', () => {
+  const task = cases.find(row => row.id === 'long-memory-conflict')!;
+  const scenario = JSON.parse(task.fixtures['scenario.json']) as { events: Record<string, unknown>[] };
+  const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected as { status: string; decision: string };
+  expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'write', revision: 4, status: expected.status, value: expected.decision }));
+  expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'reject_stale', base: 3 }));
+  expect(task.turns[0]).toContain('Using only the current owned evidence, identify');
+});
+
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
   expect(cases).toHaveLength(180);
   expect(new Set(cases.map(row => row.id)).size).toBe(180);
@@ -84,6 +93,15 @@ it('freezes 5 development and 25 distinct screening cases per category, with fix
     expect(cases.filter(row => row.category === category && row.split === 'screening')).toHaveLength(25);
   }
   expect(cases.every(row => row.checks.length >= 2)).toBe(true);
+});
+
+it('accepts only the explicit frozen deferred-tools ablation flag variation', () => {
+  const base = { 'context.compilerV1': true, 'context.promptModulesV1': true, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': true };
+  expect(validFrozenGenArmFlags(base, true)).toBe(true);
+  expect(validFrozenGenArmFlags({ ...base, 'tools.deferredV1': true }, true)).toBe(true);
+  expect(validFrozenGenArmFlags({ ...base, 'tools.deferredV1': 'true' }, true)).toBe(false);
+  expect(validFrozenGenArmFlags({ ...base, extra: true }, true)).toBe(false);
+  expect(validFrozenGenArmFlags(base, false)).toBe(false);
 });
 
 it('keeps opaque coverage receipts out of measured smoke cost and token totals', () => {
