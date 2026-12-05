@@ -7,7 +7,7 @@ import { cases, categories } from '../evals/token-efficiency/cases.ts';
 import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from '../evals/token-efficiency/runner.ts';
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
-import { artifactAnswer, findJsonValue, numericCost, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
+import { artifactAnswer, findJsonValue, hasUnsettledWriteEffects, numericCost, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
 import { evidenceFor, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase } from '../evals/token-efficiency/pi-control-driver.ts';
 import { parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
@@ -87,6 +87,16 @@ it('keeps opaque coverage receipts out of measured smoke cost and token totals',
   expect(numericCost({ usage: [coverage, unpriced] })).toBeNull();
   expect(usageTotals([{ usage: [coverage, measured] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: false });
   expect(usageTotals([{ usage: [coverage, unpriced] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: false });
+});
+
+
+it('keeps write evidence unsettled through approval preparation and receipt continuation', () => {
+  const thread = { id: 'thread', title: '', projectName: null, createdAt: '', updatedAt: '', status: 'ready', epoch: 1, runId: null, modelId: null, sessionPath: null };
+  const operation = { id: 'operation', threadId: 'thread', revision: 1, kind: 'file.replace', description: '', args: {}, resourceIds: [], preconditions: {}, status: 'prepared', approved: false, createdAt: '' };
+  const snapshot = { threads: [thread], operations: [operation] } as unknown as Snapshot;
+  expect(hasUnsettledWriteEffects(snapshot, 'thread')).toBe(true);
+  expect(hasUnsettledWriteEffects({ ...snapshot, operations: [{ ...operation, status: 'succeeded' }] } as unknown as Snapshot, 'thread')).toBe(false);
+  expect(hasUnsettledWriteEffects({ ...snapshot, operations: [{ ...operation, status: 'succeeded' }], threads: [{ ...thread, status: 'working', runId: 'receipt-run' }] } as unknown as Snapshot, 'thread')).toBe(true);
 });
 
 it('extracts only exact structured-artifact JSON answers for live smoke evidence', () => {
