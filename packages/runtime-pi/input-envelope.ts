@@ -1,7 +1,13 @@
 import type { RunContext, StartRun } from "../contracts/index.ts";
+import { z } from "zod";
 import { sameContext } from "./ipc.ts";
 
 const PREFIX = "[harness-input:v1] ";
+const envelopeId = z.string().min(1).max(500);
+const inputMarkerSchema = z.object({
+  inputId: envelopeId, inputIds: z.array(envelopeId).min(1).max(64).optional(),
+  threadId: envelopeId, runId: envelopeId, epoch: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+});
 
 /** The model-visible body of the canonical input envelope. */
 export function encodeSemanticInput(input: StartRun): string {
@@ -25,11 +31,12 @@ export function messageInputIds(message: { role?: unknown; content?: unknown } |
   const newline = text.indexOf("\n");
   if (newline < 0) return [];
   try {
-    const marker = JSON.parse(text.slice(PREFIX.length, newline));
-    if (typeof marker.inputId !== "string" || !marker.inputId || typeof marker.threadId !== "string" || typeof marker.runId !== "string" || !Number.isSafeInteger(marker.epoch)) return [];
+    const parsed = inputMarkerSchema.safeParse(JSON.parse(text.slice(PREFIX.length, newline)));
+    if (!parsed.success) return [];
+    const marker = parsed.data;
     if (ctx && !sameContext(marker, ctx)) return [];
     const inputIds = marker.inputIds ?? [marker.inputId];
-    if (!Array.isArray(inputIds) || inputIds[0] !== marker.inputId || inputIds.some(id => typeof id !== "string" || !id)) return [];
+    if (inputIds[0] !== marker.inputId) return [];
     return [...new Set<string>(inputIds)];
   } catch { return []; }
 }

@@ -243,6 +243,12 @@ it('bounds app-owned Hermes session and input receipt recovery reads',async()=>{
    await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:['first']})+String.fromCharCode(10)+JSON.stringify({threadId:'thread',accountId:null,inputIds:['second']})+String.fromCharCode(10));
   };
   await writeValid();expect(await f.runtime.history(file,null)).toEqual(['first','second']);
+  await writeFile(file,'{');
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
+  await writeValid();await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:[]})+String.fromCharCode(10));
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
+  await writeValid();await writeFile(receipts,'{');
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
   await writeValid();let opened=unstableOpen(file,'growth');
   try{await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'RESOURCE_LIMIT'});}finally{restore(opened);}
   await writeValid();opened=unstableOpen(receipts,'short-read');
