@@ -1,0 +1,68 @@
+##[group]Run pnpm build:plugin-api
+2026-12-02T18:10:45.2592891Z [36;1mpnpm build:plugin-api[0m
+2026-12-02T18:10:45.2593283Z [36;1mif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }[0m
+2026-12-02T18:10:45.2593711Z [36;1mnode --test tests/plugin-api-package.test.mjs[0m
+2026-12-02T18:10:45.2632143Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-02T18:10:45.2632543Z env:
+2026-12-02T18:10:45.2632788Z   GIT_CONFIG_COUNT: 1
+2026-12-02T18:10:45.2633111Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-12-02T18:10:45.2633405Z   GIT_CONFIG_VALUE_0: true
+2026-12-02T18:10:45.2633757Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-12-02T18:10:45.2634105Z   npm_config_package_import_method: copy
+2026-12-02T18:10:45.2634481Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:10:45.2634924Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-12-02T18:10:45.2635398Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:10:45.2635873Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:10:45.2636312Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:10:45.2636823Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-12-02T18:10:45.2637239Z ##[endgroup]
+2026-12-02T18:10:45.8704413Z 
+2026-12-02T18:10:45.8705089Z > gen-v1@0.6.5 build:plugin-api D:\a\Gen-V1\Gen-V1
+2026-12-02T18:10:45.8705583Z > node scripts/build-plugin-api.mjs
+2026-12-02T18:10:45.8705803Z 
+2026-12-02T18:11:01.9057832Z ▶ fresh package compiles and preserves skill metadata
+2026-12-02T18:11:01.9058843Z   ✔ packed package resolves Bundler and NodeNext declarations (8306.3791ms)
+2026-12-02T18:11:02.0782745Z ✔ fresh package compiles and preserves skill metadata (12253.8715ms)
+2026-12-02T18:11:02.0785432Z ℹ command: pnpm pack --pack-destination C:\Users\RUNNER~1\AppData\Local\Temp\gen-plugin-api-TocZiX\archives (cwd C:\Users\RUNNER~1\AppData\Local\Temp\gen-plugin-api-TocZiX\dist\plugin-api)
+2026-12-02T18:11:02.0787469Z ℹ 📦  @gen-v1/plugin-api@1.1.0
+2026-12-02T18:11:02.0788500Z Tarball Contents
+2026-12-02T18:11:02.0788849Z host-utilities.d.ts
+2026-12-02T18:11:02.0789162Z host-utilities.mjs
+2026-12-02T18:11:02.0789402Z index.mjs
+2026-12-02T18:11:02.0789594Z LICENSE
+2026-12-02T18:11:02.0789800Z package.json
+2026-12-02T18:11:02.0790035Z README.md
+2026-12-02T18:11:02.0790368Z types/contracts/hashing.d.ts
+2026-12-02T18:11:02.0790703Z types/contracts/skill-catalog.d.ts
+2026-12-02T18:11:02.0791001Z types/plugins/contracts.d.ts
+2026-12-02T18:11:02.0791237Z Tarball Details
+2026-12-02T18:11:02.0791926Z C:\Users\RUNNER~1\AppData\Local\Temp\gen-plugin-api-TocZiX\archives\gen-v1-plugin-api-1.1.0.tgz
+2026-12-02T18:11:02.0793145Z ℹ archive: gen-v1-plugin-api-1.1.0.tgz sha256:9a76714f13084039ea6185f8cfbd47496373c847f892d8676b137112eff6a6ca
+2026-12-02T18:11:02.0794455Z ℹ command: pnpm install --ignore-scripts --strict-peer-dependencies (cwd C:\Users\RUNNER~1\AppData\Local\Temp\gen-plugin-consumer-eLrHyp)
+2026-12-02T18:11:02.0795402Z ℹ Progress: resolved 1, reused 0, downloaded 0, added 0
+2026-12-02T18:11:02.0795791Z Packages: +2
+2026-12-02T18:11:02.0796029Z ++
+2026-12-02T18:11:02.0796363Z Progress: resolved 2, reused 0, downloaded 1, added 1
+2026-12-02T18:11:02.0796766Z Progress: resolved 2, reused 0, downloaded 2, added 1
+2026-12-02T18:11:02.0797207Z Progress: resolved 2, reused 0, downloaded 2, added 2, done
+2026-12-02T18:11:02.0797605Z 
+2026-12-02T18:11:02.0797753Z dependencies:
+2026-12-02T18:11:02.0798140Z + @gen-v1/plugin-api 1.1.0
+2026-12-02T18:11:02.0798490Z + zod 4.6.6 (4.6.7 is available)
+2026-12-02T18:11:02.0798718Z 
+2026-12-02T18:11:02.0799190Z Done in 3.3s using pnpm v10.30.3
+2026-12-02T18:11:02.0799997Z ℹ command: tsc consumer.ts --noEmit --strict --skipLibCheck false --moduleResolution Bundler --module ESNext --target ES2023 --lib ES2023,DOM
+2026-12-02T18:11:02.0803142Z ℹ command: tsc consumer.ts --noEmit --strict --skipLibCheck false --moduleResolution NodeNext --module NodeNext --target ES2023 --lib ES2023,DOM
+2026-12-02T18:11:05.8491318Z ✔ rebuild excludes stale declaration and sentinel (3770.8085ms)
+2026-12-02T18:11:11.1690159Z ✔ failed build preserves previous complete package (5319.6479ms)
+2026-12-02T18:11:18.5774120Z ✔ missing transitive declaration prevents publication (7408.3778ms)
+2026-12-02T18:11:26.4843835Z ✔ failed replacement restores previous package (7907.2178ms)
+2026-12-02T18:11:26.4983442Z ℹ tests 6
+2026-12-02T18:11:26.4987080Z ℹ suites 0
+2026-12-02T18:11:26.4987494Z ℹ pass 6
+2026-12-02T18:11:26.4987794Z ℹ fail 0
+2026-12-02T18:11:26.4988100Z ℹ cancelled 0
+2026-12-02T18:11:26.4988515Z ℹ skipped 0
+2026-12-02T18:11:26.4988917Z ℹ todo 0
+2026-12-02T18:11:26.4989292Z ℹ duration_ms 36746.6983
+2026-12-02T18:11:26.6068516Z 

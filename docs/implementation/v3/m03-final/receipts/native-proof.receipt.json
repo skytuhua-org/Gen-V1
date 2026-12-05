@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "pnpm",
+    "exec",
+    "tsx",
+    "scripts/prove-windows-appcontainer-backend.ts",
+    "--two-user"
+  ],
+  "cwdIdentity": "C:\\m03-proof-run",
+  "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+  "startedAt": "2026-12-03T10:54:43.129Z",
+  "endedAt": "2026-12-03T11:01:50.817Z",
+  "exitCode": 0,
+  "termination": "NONE",
+  "status": "PASS",
+  "boundedLogRef": "docs/implementation/v3/m03-final/logs/native-proof.log",
+  "logDigest": "d25eef48309a1cfcc3f6e7170f38236ed93769003aec3ac97a33a66226abaa47"
+}

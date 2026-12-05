@@ -1,7 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 
 export type WorkspaceTab = 'artifact' | 'plan' | 'files' | 'diff' | 'notes' | 'output' | 'usage' | 'terminal' | 'pull-request' | 'linked-pull-requests';
-export type DocumentWindowPlacement = 'docked' | 'floating';
+type DocumentWindowPlacement = 'docked' | 'floating';
 export interface OpenDocumentWindow { id:string; placement:DocumentWindowPlacement }
 export interface WorkspaceContextValue {
   activeArtifactId: string | null;
@@ -13,6 +13,8 @@ export interface WorkspaceContextValue {
   openTabs?: WorkspaceTab[];
   openTab?: (tab: WorkspaceTab) => void;
   closeTab?: (tab: WorkspaceTab) => void;
+  pinnedTabs?: WorkspaceTab[];
+  setTabPinned?: (tab: WorkspaceTab, pinned: boolean) => void;
   documentWindow?: OpenDocumentWindow | null;
   requestOpenDocument?: (id:string) => void;
   closeDocument?: (id:string) => void;

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha256 } from '../packages/core/hash.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +11,6 @@ it('measures full result custody versus an authorized bounded range over the sam
   const root = await mkdtemp(join(tmpdir(), 'm01-oversized-output-'));
   const owner = { threadId: 'output-thread', workspaceId: 'output-workspace', accountId: null };
   const source = Buffer.alloc(4 * 1024 * 1024, 'seed-42-output-ABCDEFGHIJKLMNOPQRSTUVWXYZ');
-  const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
   try {
     const initial = createContextResults({
       storage: await openContextResultCustody(root), now: () => 1,
