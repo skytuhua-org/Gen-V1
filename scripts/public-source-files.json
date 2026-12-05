@@ -4418,6 +4418,7 @@
     "tests/learning.test.ts",
     "tests/linux-bound-read-v3.test.ts",
     "tests/linux-path-guard-cleanup.test.ts",
+    "tests/linux-path-guard-release.test.ts",
     "tests/linux-path-guard.test.ts",
     "tests/linux_path_guard_cleanup.py",
     "tests/live-change-status.test.ts",

@@ -104,11 +104,22 @@ function connect(){return broker??=(async()=>{
   else if(value.command!=='release')throw denied();
   const reply=await request(value);
   if(value.command==='acquire'){
-   await kernelBoundary(root,value.paths as DirectoryPath[]);
-   if(!Array.isArray(reply.entries)||reply.entries.length>100000||(!(value.paths as DirectoryPath[]).some(path=>path.tree)&&reply.entries.length))throw denied();
-   for(const entry of reply.entries){
-    if(typeof entry!=='object'||entry===null||typeof entry.path!=='string'||typeof entry.directory!=='boolean'||typeof entry.dev!=='string'||!/^\d+$/.test(entry.dev)||typeof entry.ino!=='string'||!/^\d+$/.test(entry.ino)||typeof entry.size!=='number'||!Number.isSafeInteger(entry.size)||entry.size<0)throw denied();
-    Object.freeze(entry);
+   try{
+    await kernelBoundary(root,value.paths as DirectoryPath[]);
+    if(!Array.isArray(reply.entries)||reply.entries.length>100000||(!(value.paths as DirectoryPath[]).some(path=>path.tree)&&reply.entries.length))throw denied();
+    for(const entry of reply.entries){
+     if(typeof entry!=='object'||entry===null||typeof entry.path!=='string'||typeof entry.directory!=='boolean'||typeof entry.dev!=='string'||!/^\d+$/.test(entry.dev)||typeof entry.ino!=='string'||!/^\d+$/.test(entry.ino)||typeof entry.size!=='number'||!Number.isSafeInteger(entry.size)||entry.size<0)throw denied();
+     Object.freeze(entry);
+    }
+   }catch(error){
+    // The broker has already installed this acquisition when post-reply
+    // evidence validation runs. An invalid or over-cap namespace cannot skip
+    // ownership cleanup merely because the caller never received a manifest.
+    try{
+     const released=await request({command:'release',id:value.id});
+     if(!Array.isArray(released.entries)||released.entries.length)throw denied();
+    }catch{faulted=true;throw new HarnessError('LINUX_GUARD_RELEASE_UNCERTAIN','Linux directory guard ownership did not settle. Retain caller custody.');}
+    throw error;
    }
    return Object.freeze(reply.entries) as readonly GuardEntry[];
   }
