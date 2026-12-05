@@ -40,6 +40,17 @@ COMPACTION = importlib.util.module_from_spec(COMPACTION_SPEC)
 COMPACTION_SPEC.loader.exec_module(COMPACTION)
 MAX_FRAME_BYTES = 32 * 1024 * 1024
 SCOPED_WRITE_HANDOFF = "The replacement is prepared for approval. I will confirm the write receipt before calling it complete."
+def scoped_prepared_replacement(message):
+    if not isinstance(message, dict) or message.get("role") != "tool" or (message.get("tool_name") or message.get("name")) != "file_replace_prepare":
+        return False
+    content = message.get("content")
+    if not isinstance(content, str):
+        return False
+    try:
+        result = json.loads(content)
+    except Exception:
+        return False
+    return isinstance(result, dict) and result.get("kind") == "file.replace" and result.get("status") == "prepared" and isinstance(result.get("id"), str)
 BUNDLED_INTEGRATIONS = frozenset({"humanizer", "emil", "impeccable", "graphify", "promptfoo", "biome", "superpowers", "spec-kit", "context7", "ponytail"})
 class SourceConflictError(RuntimeError):
     code = "STALE_SKILL"
@@ -997,7 +1008,7 @@ class Worker:
                 original_budget_fallback = self.agent._handle_max_iterations
                 def scoped_budget_fallback(messages, api_call_count, _original=original_budget_fallback):
                     last = messages[-1] if messages else None
-                    if isinstance(last, dict) and last.get("role") == "tool" and (last.get("tool_name") or last.get("name")) == "file_replace_prepare":
+                    if scoped_prepared_replacement(last):
                         return SCOPED_WRITE_HANDOFF
                     return _original(messages, api_call_count)
                 self.agent._handle_max_iterations = scoped_budget_fallback
@@ -1021,7 +1032,7 @@ class Worker:
             exit_reason = str(result.get("turn_exit_reason") or "")
             if params.get("answerLane") == "scoped-coding" and (exit_reason == "pending_tool_result" or exit_reason.startswith("max_iterations_reached(")):
                 messages = result.get("messages") or []
-                prepared = any(isinstance(message, dict) and message.get("role") == "tool" and (message.get("tool_name") or message.get("name")) == "file_replace_prepare" for message in messages)
+                prepared = any(scoped_prepared_replacement(message) for message in messages)
                 if prepared:
                     for message in reversed(messages):
                         if isinstance(message, dict) and message.get("role") == "assistant":

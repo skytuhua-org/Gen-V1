@@ -194,6 +194,9 @@ it('passes scoped coding lane controls to the owned source',async()=>{
  try{
   await f.runtime.start(run());
   expect(f.start()).toMatchObject({answerLane:'scoped-coding',maxIterations:2,plainAnswerLane:true,plainAnswerFreshSession:true,prompt:'Fix src/solve.mjs.'});
+  const input=run();
+  await expect(f.runtime.followUp({...input,inputId:'broadened',prompt:'Input input:\nFix src/solve.mjs and run the full verification suite.'})).rejects.toMatchObject({code:'HERMES_STEER_REJECTED'});
+  expect(f.source().calls.some(call=>call.method==='agent.followUp')).toBe(false);
   await f.settle();
  }finally{await f.runtime.dispose();}
 });

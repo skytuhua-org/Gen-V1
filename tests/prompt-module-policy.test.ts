@@ -239,6 +239,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
 
   for (const guarded of [
     { ...codingInput, prompt: 'Input input:\nFix the exported solve function in src/solve.mjs.' },
+    { ...codingInput, prompt: 'Input input:\n' + task + ' Run the tests.' },
     { ...codingInput, memory: 'remembered preference' },
     { ...codingInput, resources: [] },
     { ...codingInput, resources: [{ ...project, writable: false }] },
@@ -252,6 +253,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
 
   store.internal('fixture.codingReceipt', input.threadId, () => {
     store.put('message', 'first-coding-user', input.threadId, { id: 'first-coding-user', threadId: input.threadId, role: 'user', content: task, createdAt: '2026-01-01T00:00:00Z', runId: input.runId });
+    store.put('message', 'scoped-preparation-handoff', input.threadId, { id: 'scoped-preparation-handoff', threadId: input.threadId, role: 'assistant', content: "The replacement is prepared for approval. I will confirm the write receipt before calling it complete.", createdAt: '2026-01-01T00:00:02Z', runId: input.runId });
     store.put('outbox', 'operation-result:operation', input.threadId, { id: 'operation-result:operation', threadId: input.threadId });
     store.put('operation', 'operation', input.threadId, {
       id: 'operation', threadId: input.threadId, revision: 1, kind: 'file.replace', description: 'fixture replacement',
@@ -269,6 +271,14 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(receiptLane.answerLane).toBe('scoped-coding');
   expect(receiptLane.plainAnswerFreshSession).toBe(true);
   expect(receiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
+
+  store.internal('fixture.fullToolReceipt', input.threadId, () => store.put('message', 'scoped-preparation-handoff', input.threadId, {
+    ...store.get<NonNullable<unknown>>('message', 'scoped-preparation-handoff') as object, content: 'The file was replaced.',
+  }));
+  expect((await hermesSettings(store, receiptInput, optedIn)).plainAnswerLane).toBeUndefined();
+  store.internal('fixture.restoreHandoff', input.threadId, () => store.put('message', 'scoped-preparation-handoff', input.threadId, {
+    ...store.get<NonNullable<unknown>>('message', 'scoped-preparation-handoff') as object, content: 'The replacement is prepared for approval. I will confirm the write receipt before calling it complete.',
+  }));
 
   store.internal('fixture.unfinishedOperation', input.threadId, () => store.put('operation', 'operation', input.threadId, {
     ...store.get<NonNullable<unknown>>('operation', 'operation') as object, status: 'prepared',

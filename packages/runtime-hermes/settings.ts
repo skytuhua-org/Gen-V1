@@ -57,6 +57,8 @@ const SCOPED_EDIT_ACTION = /\b(?:fix|implement|correct|update|change|modify)\b/i
 const SCOPED_EDIT_CONSTRAINT = /\b(?:keep edits within|only edit|edit only|do not edit any other|leave (?:any |all )?(?:verification|test|other)[^\n]*untouched)\b/i;
 const SCOPED_EDIT_TARGET = /\b(?:file|function|source|code|project)\b/i;
 const SCOPED_FILE_PATH = /(?:^|\s)(?:\.?\/)?(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+\b/;
+const SCOPED_VERIFICATION_EXECUTION = /\b(?:run|execute|perform|invoke)\s+(?:the\s+)?(?:tests?|test\s+suite|verification|verifier|pytest|npm\s+test)\b|\b(?:test|verify|validate)\s+(?:the\s+|your\s+)?(?:fix|change|implementation|work|solution|it|this)\b|\bmake\s+sure\b[^\n]*\b(?:tests?|verification|validation)\b/i;
+const SCOPED_WRITE_HANDOFF_TEXT = 'The replacement is prepared for approval. I will confirm the write receipt before calling it complete.';
 const SCOPED_CODING_SYSTEM_PROMPT = 'Complete the scoped coding fix directly. Use only repository_read and file_replace_prepare with the granted resourceId. Read before preparing a replacement, keep edits within the user-authorized file, never touch verification files or invent test results. After preparing a replacement, stop without claiming it was written. When a write receipt arrives, confirm the actual outcome and stop.';
 
 function sha256(value: unknown): string {
@@ -103,7 +105,8 @@ function emptyApprovedProjectScan(context: StartRun['approvedProjectContext']): 
 
 function scopedCodingText(text: string): boolean {
   return Boolean(text) && text.length <= 1200 && SCOPED_EDIT_ACTION.test(text)
-    && SCOPED_EDIT_CONSTRAINT.test(text) && SCOPED_EDIT_TARGET.test(text) && SCOPED_FILE_PATH.test(text);
+    && SCOPED_EDIT_CONSTRAINT.test(text) && SCOPED_EDIT_TARGET.test(text) && SCOPED_FILE_PATH.test(text)
+    && !SCOPED_VERIFICATION_EXECUTION.test(text);
 }
 
 function currentInputMessages(store: Store, input: StartRun): Set<string> {
@@ -135,6 +138,8 @@ function codingReceiptContinuation(store: Store, input: StartRun, thread: Thread
   const args = operation.args;
   if (args.resourceId !== grant.id || typeof args.path !== 'string' || typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return false;
   const userTurns = priorMessages.filter(message => message.role === 'user').map(message => messageText(message.content));
+  const lastAssistant = [...priorMessages].reverse().find(message => message.role === 'assistant');
+  if (messageText(lastAssistant?.content) !== SCOPED_WRITE_HANDOFF_TEXT) return false;
   return userTurns.length === 1 && scopedCodingText(userTurns[0] ?? '')
     && plainAnswerText(input.prompt).startsWith('Executor receipt: operation ' + operationId);
 }

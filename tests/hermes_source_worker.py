@@ -396,6 +396,7 @@ class WorkerFixture(unittest.TestCase):
         self.on_compaction_commit = None
         self.transport_usage = None
         self.gate_result = None
+        self.scoped_prepare_failed = False
 
     def tearDown(self):
         self.proc.terminate()
@@ -426,7 +427,7 @@ class WorkerFixture(unittest.TestCase):
                 if call["name"] == "repository_read":
                     result = {"read": "scoped-read-result"}
                 if call["name"] == "file_replace_prepare":
-                    result = {"prepared": "scoped-prepare-result"}
+                    result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "status": "failed" if self.scoped_prepare_failed else "prepared", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
                 if call["name"] == "$context.compaction.commit":
                     if self.on_compaction_commit is not None:
                         self.on_compaction_commit()
@@ -461,7 +462,7 @@ class WorkerFixture(unittest.TestCase):
                 if call["name"] == "repository_read":
                     result = {"read": "scoped-read-result"}
                 if call["name"] == "file_replace_prepare":
-                    result = {"prepared": "scoped-prepare-result"}
+                    result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "status": "failed" if self.scoped_prepare_failed else "prepared", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
                 self.proc.stdin.write(json.dumps({"hostResult": {"id": call["id"], "result": result}}) + "\n")
                 self.proc.stdin.flush()
             else:
@@ -547,6 +548,23 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(len(saved["messages"]), initial_count + 2)
         self.assertEqual(saved["messages"][0]["content"], "SCOPED_WRITE_FIXTURE")
         self.assertEqual(saved["messages"][-2]["content"], "SCOPED_RECEIPT_FIXTURE")
+
+    def test_scoped_coding_lane_does_not_handoff_rejected_preparation(self):
+        self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
+        self.scoped_prepare_failed = True
+        thread = "scoped-write-rejected"
+        tools = [
+            {"name": "repository_read", "description": "Read a repository file", "parameters": {"type": "object", "properties": {}}},
+            {"name": "file_replace_prepare", "description": "Prepare a replacement", "parameters": {"type": "object", "properties": {}}},
+        ]
+        self.request("agent.start", {"ctx": {"threadId": thread, "runId": "one"}, "modelId": "fixture-model", "prompt": "SCOPED_WRITE_FIXTURE", "hostTools": tools,
+                  "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path(thread),
+                  "answerLane": "scoped-coding", "plainAnswerLane": True})
+        result = self.until_settled()[-1]["data"]["result"]
+        self.assertTrue(result["final_response"].startswith("unexpected scoped final"), result["final_response"])
+        self.assertIn("maximum tool-iteration limit", result["final_response"])
+        self.assertNotEqual(result["final_response"], "The replacement is prepared for approval. I will confirm the write receipt before calling it complete.")
+        self.assertNotEqual(result.get("turn_exit_reason"), "prepared_operation_handoff")
 
     def test_real_streaming_emits_incremental_public_deltas_before_settlement(self):
         self.hello()
