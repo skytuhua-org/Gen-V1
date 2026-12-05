@@ -47,7 +47,7 @@ const MANAGED_WORKTREE_TOOLS:NonNullable<HermesSettings['hostTools']>=[
 const invalidHermesSettingsState = (): never => { throw new HarnessError('HERMES_SETTINGS_STORE_INVALID', 'Durable Hermes settings state is invalid.'); };
 const artifactJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
 const STRUCTURED_ANSWER = /(\b(?:return|produce|devuelve)\b[\s\S]*\bjson\b|\bjson\b[\s\S]*\b(?:return|produce|devuelve)\b)/i;
-const PLAIN_STATE_SETUP = /\b(?:keep|preserve|record|maintain|default|allowed|never|always|must|do not|for all|baseline|initial|original|reserve|cite|planned|safety|budget|ticket|review request|priority)\b/i;
+const PLAIN_STATE_SETUP = /\b(?:keep|preserve|record|maintain|default|allowed|never|always|must|do not|for all|baseline|initial|original|reserve|cite|planned|safety|budget|ticket|review request|priority|required|requires|approved|authorized|stored|set|user-facing|acceptance|checklist|revision)\b/i;
 const EXTERNAL_CONTEXT = /\b(?:file|files|repo|repository|project|codebase|implement|fix|bug|test|tests|build|deploy|search|browse|web|database|remember|memory|skill|install|command|shell|git|screenshot|image|document|pdf)\b/i;
 
 function sha256(value: unknown): string {
