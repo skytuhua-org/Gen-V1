@@ -22,8 +22,8 @@ const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding'
 
 export function supportsPiControlCase(task: TaskCase): boolean {
   if (!liveCategories.has(task.category)) return false;
-  // large-ui-history requires browser/remount evidence that this control cannot produce.
-  if (task.category === 'long-running' && (task.setup as { kind?: unknown } | null)?.kind === 'large-ui-history') return false;
+  // large-ui-history requires browser/remount evidence and image rows require image input; this text-only control cannot produce either.
+  if (task.category === 'long-running' && ['large-ui-history', 'image'].includes(String((task.setup as { kind?: unknown } | null)?.kind))) return false;
   return true;
 }
 const mutationTools = new Set(['edit', 'write']);
