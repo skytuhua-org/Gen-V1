@@ -93,7 +93,7 @@ describe("gitPatch", () => {
   });
 
   it("staged scope exports only staged content", async () => {
-    const { source, git, tools, projectId, wt, wtgit } = await fixture();
+    const { tools, projectId, wt, wtgit } = await fixture();
     await writeFile(join(wt, "one.txt"), "base\nstaged\n");
     wtgit("add", "one.txt");
     await writeFile(join(wt, "one.txt"), "base\nstaged\nunstaged\n");
@@ -122,7 +122,7 @@ describe("gitPatch", () => {
   });
 
   it("marks executable and empty untracked files correctly", async () => {
-    const { source, tools, projectId, wt } = await fixture();
+    const { tools, projectId, wt } = await fixture();
     const script = join(wt, "run.sh");
     await writeFile(script, "#!/bin/sh\necho hi\n");
     await chmod(script, 0o755);
@@ -136,7 +136,7 @@ describe("gitPatch", () => {
   });
 
   it("skips binary files with a reason", async () => {
-    const { source, tools, projectId, wt } = await fixture();
+    const { tools, projectId, wt } = await fixture();
     await writeFile(join(wt, "blob.bin"), Buffer.from([0, 1, 2, 3, 255]));
     const status = await tools.gitStatus(projectId, "main");
     const patch = await tools.gitPatch(projectId, { scope: "worktree", purpose: "save", revision: status.revision, threadId: "main" });
@@ -145,7 +145,7 @@ describe("gitPatch", () => {
   });
 
   it("handles rename detection and no trailing newline", async () => {
-    const { source, git, tools, projectId, wt, wtgit } = await fixture();
+    const { tools, projectId, wt, wtgit } = await fixture();
     wtgit("mv", "one.txt", "renamed.txt");
     await writeFile(join(wt, "two.txt"), "second\nno-newline"); // no trailing LF
     const status = await tools.gitStatus(projectId, "main");
@@ -160,7 +160,7 @@ describe("gitPatch", () => {
   });
 
   it("returns only the requested file", async () => {
-    const { source, tools, projectId, wt } = await fixture();
+    const { tools, projectId, wt } = await fixture();
     await writeFile(join(wt, "one.txt"), "base\none\n");
     await writeFile(join(wt, "two.txt"), "second\ntwo\n");
     const status = await tools.gitStatus(projectId, "main");
@@ -172,7 +172,7 @@ describe("gitPatch", () => {
   });
 
   it("rejects stale revision, bad paths and files without changes", async () => {
-    const { source, tools, projectId, wt } = await fixture();
+    const { tools, projectId, wt } = await fixture();
     await writeFile(join(wt, "one.txt"), "base\nchanged\n");
     const status = await tools.gitStatus(projectId, "main");
     await expect(tools.gitPatch(projectId, { scope: "worktree", purpose: "save", revision: "wrong", threadId: "main" })).rejects.toMatchObject({ code: "STALE_REVISION" });
@@ -183,7 +183,7 @@ describe("gitPatch", () => {
   });
 
   it("drops non-UTF-8 blocks for purpose=copy but keeps them for save", async () => {
-    const { source, tools, projectId, wt } = await fixture();
+    const { tools, projectId, wt } = await fixture();
     await writeFile(join(wt, "latin.txt"), Buffer.from([0x61, 0xe9, 0x0a])); // "aé\n" in Latin-1
     const status = await tools.gitStatus(projectId, "main");
     const copy = await tools.gitPatch(projectId, { scope: "worktree", purpose: "copy", revision: status.revision, threadId: "main" });
@@ -194,7 +194,7 @@ describe("gitPatch", () => {
   });
 
   it("returns empty paths for a clean view and leaves the index untouched", async () => {
-    const { git, tools, projectId, wtgit } = await fixture();
+    const { tools, projectId, wtgit } = await fixture();
     const status = await tools.gitStatus(projectId, "main");
     const before = wtgit("status", "--porcelain");
     const patch = await tools.gitPatch(projectId, { scope: "worktree", purpose: "save", revision: status.revision, threadId: "main" });
