@@ -65,6 +65,21 @@ function hasActiveArtifact(store: Store, thread: Thread): boolean {
     AND ${artifactJson('$.lifecycle')}='active' LIMIT 1`).get(thread.id, thread.id));
 }
 
+function plainTextSafe(text: string): boolean {
+  return Boolean(text) && text.length <= 1000 && !EXTERNAL_CONTEXT.test(text);
+}
+
+function initialPlainIntent(text: string): boolean {
+  return STRUCTURED_ANSWER.test(text) || PLAIN_STATE_SETUP.test(text);
+}
+
+function messageText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.map(part => part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string'
+    ? (part as { text: string }).text : '').join('');
+}
+
 /** Conservative eval-only T27 application: only a first-turn, self-contained
  * structured-answer transformation enters the everyday lane. Anything uncertain
  * keeps the full memory/skills/artifact surface. The already admitted foreground
@@ -76,14 +91,19 @@ function plainAnswerEveryday(store: Store, input: StartRun | undefined, thread: 
     || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
     || (thread.accountId ?? null) !== (input.accountId ?? null) || input.memory || input.resources.length
     || input.completedWrites?.length || input.sourceRefs?.length || input.approvedProjectContext
-    || (input.inputIds ?? [input.inputId]).length !== 1 || input.sessionPath !== null || hasActiveArtifact(store, thread)) return false;
+    || (input.inputIds ?? [input.inputId]).length !== 1 || hasActiveArtifact(store, thread)) return false;
   const currentMessages = new Set((input.inputIds ?? [input.inputId])
     .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter(Boolean));
-  if (store.all<Message>('message', thread.id).some(message => !currentMessages.has(message.id)
-    && (message.role === 'user' || message.role === 'assistant'))) return false;
+  const priorMessages = store.all<Message>('message', thread.id).filter(message => !currentMessages.has(message.id)
+    && (message.role === 'user' || message.role === 'assistant'));
   const text = plainAnswerText(input.prompt);
-  if (!text || text.length > 1000 || EXTERNAL_CONTEXT.test(text)
-    || (!STRUCTURED_ANSWER.test(text) && !PLAIN_STATE_SETUP.test(text))) return false;
+  if (!plainTextSafe(text)) return false;
+  if (!priorMessages.length) {
+    if (input.sessionPath !== null || !initialPlainIntent(text)) return false;
+  } else {
+    const userTurns = priorMessages.filter(message => message.role === 'user').map(message => messageText(message.content));
+    if (!userTurns.length || !initialPlainIntent(userTurns[0]) || userTurns.some(turn => !plainTextSafe(turn))) return false;
+  }
   const binding = {
     threadId: thread.id, runId: input.runId, epoch: input.epoch, kind: 'main' as const,
     mode: thread.mode ?? 'build' as const, workspaceId: thread.workspaceId ?? null, projectId: thread.projectId ?? null,
