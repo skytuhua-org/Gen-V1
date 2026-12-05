@@ -6,6 +6,7 @@ using System.ComponentModel;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 public static class HarnessPathGuard {
   [StructLayout(LayoutKind.Sequential)] struct Info {
     public uint Attributes; public System.Runtime.InteropServices.ComTypes.FILETIME Creation, Access, Write;

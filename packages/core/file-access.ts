@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { open, lstat } from "node:fs/promises";
-import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { HarnessError, type ResourceGrant } from "../contracts/index.ts";
@@ -66,7 +66,8 @@ function windowsPathGuardCommand(): WindowsGuardCommand {
     const compiler = [join(root, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"), join(root, "Microsoft.NET", "Framework", "v4.0.30319", "csc.exe")].find(existsSync);
     const source = fileURLToPath(new URL("./windows-path-guard.cs", import.meta.url));
     if (!compiler || !existsSync(source)) return cachedWindowsGuardCommand;
-    const key = createHash("sha256").update(readFileSync(source)).digest("hex");
+    const manifestXml = '<?xml version="1.0" encoding="utf-8"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware></windowsSettings></application></assembly>';
+    const key = createHash("sha256").update(readFileSync(source)).update(manifestXml).digest("hex");
     const cache = join(process.env.LOCALAPPDATA ?? tmpdir(), "Gen", "path-guard");
     mkdirSync(cache, { recursive: true });
     const name = "windows-path-guard-" + key + ".exe";
@@ -74,8 +75,10 @@ function windowsPathGuardCommand(): WindowsGuardCommand {
     if (!existsSync(output)) {
       const directory = mkdtempSync(join(cache, "build-"));
       const draft = join(directory, "windows-path-guard.exe");
+      const manifest = join(directory, "windows-path-guard.exe.manifest");
+      writeFileSync(manifest, manifestXml);
       try {
-        const compiled = spawnSync(compiler, ["/nologo", "/target:exe", "/reference:System.Web.Extensions.dll", "/out:" + draft, source], { stdio: "pipe", windowsHide: true, timeout: 10_000 });
+        const compiled = spawnSync(compiler, ["/nologo", "/target:exe", "/reference:System.Web.Extensions.dll", "/win32manifest:" + manifest, "/out:" + draft, source], { stdio: "pipe", windowsHide: true, timeout: 10_000 });
         if (!compiled.error && compiled.status === 0 && existsSync(draft)) {
           try { renameSync(draft, output); } catch (error) { if (!existsSync(output)) throw error; }
         }
