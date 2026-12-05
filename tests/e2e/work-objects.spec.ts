@@ -153,6 +153,22 @@ test('batched theme and narrow captures preserve distinct geometry and reduced m
 });
 
 
+test('architecture pointer reselection refreshes source authority without replaying decoration',async({page})=>{
+ const {host}=await fixture(page,'ArchitectureCanvas',suppliedGraph);await page.goto('/');const node=page.getByRole('button',{name:'Bounded parser',exact:true}),ask=page.getByRole('button',{name:'Ask about node',exact:true});
+ await node.click();await expect(page.locator('.work-selection-halo')).toHaveCount(1);await expect(page.locator('.work-selection-halo')).toHaveCount(0);
+ host.setInput('data',{...suppliedGraph,revision:'architecture-3'});await host.publish();await expect(ask).toBeDisabled();
+ await node.click();await expect(ask).toBeEnabled();expect(await page.locator('.work-selection-halo').count()).toBe(0);
+ await expect.poll(()=>host.snapshot.userStates[0].values.view).toMatchObject({selectedId:'parser',sourceRevision:'architecture-3'});
+});
+
+test('trace pointer reselection refreshes source authority without replaying decoration',async({page})=>{
+ const {host}=await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');const span=page.getByRole('treeitem',{name:'Parse document',exact:true}),ask=page.getByRole('button',{name:'Ask about span',exact:true});
+ await span.click();await expect(page.locator('.work-selection-halo')).toHaveCount(1);await expect(page.locator('.work-selection-halo')).toHaveCount(0);
+ host.setInput('data',{...suppliedTrace,revision:'trace-5'});await host.publish();await expect(ask).toBeDisabled();
+ await span.click();await expect(ask).toBeEnabled();expect(await page.locator('.work-selection-halo').count()).toBe(0);
+ await expect.poll(()=>host.snapshot.userStates[0].values.view).toMatchObject({selectedId:'parse',sourceRevision:'trace-5'});
+});
+
 test('architecture and trace selections have subtle finite perimeter accents without white edges',async({page})=>{
  await fixture(page,'ArchitectureCanvas',suppliedGraph);await page.goto('/');const queue=page.locator('[data-architecture-node="queue"]');expect(await queue.evaluate(node=>getComputedStyle(node).borderLeftWidth)).toBe('1px');
  await queue.click();await expect(queue.locator('.work-selection-halo')).toBeAttached();await expect(queue.locator('.work-selection-halo')).toHaveCount(0);
