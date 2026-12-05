@@ -1,5 +1,5 @@
 import {contextBridge,ipcRenderer} from 'electron';
-import {DESKTOP_CHANNELS as channels,desktopId,parseDesktopSurface,type DesktopBridge,type DesktopState,type QuickAskOpen,type QuickAskRegistration} from '../../packages/desktop-contract/index.ts';
+import {DESKTOP_CHANNELS as channels,desktopId,parseDesktopProjectPathRequest,parseDesktopSurface,type DesktopBridge,type DesktopState,type QuickAskOpen,type QuickAskRegistration} from '../../packages/desktop-contract/index.ts';
 const quickAskContext=(value:unknown)=>{if(!value||typeof value!=='object'||Array.isArray(value))return false;const c=value as Record<string,unknown>;return Object.keys(c).length===5&&typeof c.currentThreadSendable==='boolean'&&[c.currentThreadId,c.currentThreadTitle,c.currentProjectId,c.currentProjectName].every(field=>field===null||typeof field==='string'&&field.length<=200);};
 if(process.argv.includes('--gen-attention-popup')){
  contextBridge.exposeInMainWorld('harnessAttention',Object.freeze({
@@ -14,6 +14,7 @@ ipcRenderer.on(channels.closeRequest,(_event,requestId:unknown)=>{
 });
 const bridge:DesktopBridge={
  exportProjectMemory:serializedExport=>ipcRenderer.invoke(channels.memoryExport,serializedExport),
+ projectPath:request=>ipcRenderer.invoke(channels.projectPath,parseDesktopProjectPathRequest(request)),
  exportThreadMarkdown:payload=>ipcRenderer.invoke(channels.threadExport,payload),
  openAttention:eventId=>ipcRenderer.invoke(channels.attentionOpen,eventId),
  onAttentionOpen:listener=>{const receive=(_event:Electron.IpcRendererEvent,value:unknown)=>{if(value&&typeof value==='object'&&Object.keys(value).length===1&&typeof(value as {threadId?:unknown}).threadId==='string'&&/^[A-Za-z0-9_.:-]{1,200}$/.test((value as {threadId:string}).threadId))listener((value as {threadId:string}).threadId);};ipcRenderer.on(channels.attentionSelected,receive);return()=>ipcRenderer.removeListener(channels.attentionSelected,receive);},
