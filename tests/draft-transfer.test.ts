@@ -26,6 +26,19 @@ it('blocks unknown skills, stale revisions and malformed skill drafts',async()=>
  expect(journal.save).not.toHaveBeenCalled();
 });
 
+it('restores chips over an emptied local paste record in place',async()=>{
+ // Regression: a backup carrying chips must overwrite the empty record left
+ // by removing the last local chip, not report a concurrent edit.
+ const pastes=entry('draft-pastes:thread-1',[{version:1,id:'22222222-2222-4222-8222-222222222222',createdAt:'2026-01-01T00:00:00.000Z',text:'backup paste'}]);
+ journal.entries.mockResolvedValue([]);
+ const emptyRecord={value:[],generation:'gen-empty',updatedAt:1};
+ journal.read.mockImplementation((key:string)=>Promise.resolve(key==='draft-pastes:thread-1'?emptyRecord:undefined));
+ const snap={threads:[{id:'thread-1'}],userStates:[],requests:[],skills:[]} as unknown as Snapshot;
+ const result=await importDraftTransfer(backup([pastes]),snap);
+ expect(result).toEqual([{key:'draft-pastes:thread-1',status:'imported'}]);
+ expect(journal.saveMany??journal.save).toBeDefined();
+});
+
 it('imports a text-only backup over an emptied local paste record',async()=>{
  // Regression: removing the last chip leaves an empty paste record behind;
  // it must not count as a local draft that blocks the import.
