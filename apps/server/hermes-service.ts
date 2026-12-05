@@ -19,6 +19,8 @@ import {createIntegrationHost} from './integration-host.ts';
 import {ProjectTools} from '../../packages/workspace/tools.ts';
 import {createManagedChildWorkspaceHooks,managedChildExecutionProfile} from '../../packages/workspace/managed-child.ts';
 import {TerminalHost} from '../../packages/workspace/terminal.ts';
+import {GitHubTools} from '../../packages/workspace/github.ts';
+import {DependencyScanService} from '../../packages/workspace/dependency-scan.ts';
 import {registerWorkspaceHost,workspaceHost,githubFor} from './workspace-host.ts';
 import {existsSync} from 'node:fs';
 import {join} from 'node:path';
@@ -36,6 +38,8 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
  let service:Service|undefined;
  const projects=new ProjectTools(store);projects.workspace.migrateProjects();
  const managedChildOptions={store,projects,stagingRoot:join(store.dataDir,'managed-child-execution'),get approvedBackendId(){return effectOptions.approvedBackendId??null;},get backends(){return effectOptions.backends??[];}},managedChild=createManagedChildWorkspaceHooks(managedChildOptions);
+ const terminals=new TerminalHost(projects);
+ const depScan=new DependencyScanService(store,{dependabotAlerts:async(projectId,threadId,expectedOrigin)=>new GitHubTools(projects,terminals).dependabotAlerts(projectId,threadId,expectedOrigin)});
  let integrations:ReturnType<typeof createIntegrationHost>|undefined;
  const accounts=accountResolver(store),runtime=createHermesRuntime({approvedWriteHooks:true,dataDir:store.dataDir,accounts,nativeCatalog:native,progressiveSchemaCandidate:effectOptions.progressiveSchemaCandidate===true,retryDisabled:effectOptions.retryDisabled===true,
   settings:input=>input?.threadId.startsWith('fork-')?hermesSettings(store,input,{promptModules:effectOptions.promptModules===true}):integrations?integrations.settingsFor(input):hermesSettings(store,input,{promptModules:effectOptions.promptModules===true}),onSourceEvent:event=>service?.sourceEvent(event),
@@ -86,8 +90,8 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
         try{if(input.kind==='START')await adapter.start(run);else await adapter.followUp(run);}
         catch(error){service!.releaseAgentWorkInference(run);throw error;}
         return {inputId: input.inputId, owner: input.owner, receiptId: `hermes.${input.kind.toLowerCase()}:${input.inputId}`, entered: true as const};},
-      cancel:async()=>{let ctx:ReturnType<typeof spec.ctx>|null=null;try{ctx=spec.ctx();}catch{/* A start cancelled before RUNNING has no native authority to cancel. */}if(ctx){await adapter.cancel(ctx);service!.releaseAgentWorkInference(ctx);}},dispose:async()=>{let ctx:ReturnType<typeof spec.ctx>|null=null;try{ctx=spec.ctx();}catch{/* Disposal still releases the adapter object for a never-started child. */}await adapter.dispose();if(ctx){if(usage)usage.seal(ctx,attemptIds);service!.releaseAgentWorkInference(ctx);}}};},prepareWorkspace:thread=>projects.prepareWorkspace(thread),additionalTool:(call,ctx,host)=>integrations!.additionalTool(call,ctx,host),hostOperationExecutors:integrations.operationExecutors,sideRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts}),predictionRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'prediction'}),ciFailureReport:async(projectId,threadId,reportId)=>githubFor(workspaceHost(service!)).failedReportForSend(projectId,threadId,reportId)});
- const terminals=new TerminalHost(projects);registerWorkspaceHost(service,{projects,terminals,integrations:integrations.manager,secretReferences:()=>integrations!.secretReferences(),context7Key:async key=>{await integrations!.configurePrivate({context7ApiKey:key});}});
+      cancel:async()=>{let ctx:ReturnType<typeof spec.ctx>|null=null;try{ctx=spec.ctx();}catch{/* A start cancelled before RUNNING has no native authority to cancel. */}if(ctx){await adapter.cancel(ctx);service!.releaseAgentWorkInference(ctx);}},dispose:async()=>{let ctx:ReturnType<typeof spec.ctx>|null=null;try{ctx=spec.ctx();}catch{/* Disposal still releases the adapter object for a never-started child. */}await adapter.dispose();if(ctx){if(usage)usage.seal(ctx,attemptIds);service!.releaseAgentWorkInference(ctx);}}};},prepareWorkspace:thread=>projects.prepareWorkspace(thread),additionalTool:(call,ctx,host)=>integrations!.additionalTool(call,ctx,host),hostOperationExecutors:{...integrations.operationExecutors,'integration.dependency.scan':depScan.execute},sideRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts}),predictionRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'prediction'}),ciFailureReport:async(projectId,threadId,reportId)=>githubFor(workspaceHost(service!)).failedReportForSend(projectId,threadId,reportId)});
+ registerWorkspaceHost(service,{projects,terminals,dependencyScan:depScan,integrations:integrations.manager,secretReferences:()=>integrations!.secretReferences(),context7Key:async key=>{await integrations!.configurePrivate({context7ApiKey:key});}});
  const dispose=service.dispose.bind(service);let closing:Promise<void>|undefined;
  service.dispose=()=>closing??=(async()=>{const results=await Promise.allSettled([dispose(),integrations!.close(),terminals.dispose(),projects.dispose()]);const failures=results.flatMap(result=>result.status==='rejected'?[result.reason]:[]);if(failures.length)throw new AggregateError(failures,'Workspace shutdown could not be confirmed.');})();
  return service;
