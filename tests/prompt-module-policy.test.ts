@@ -236,6 +236,23 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
   expect((await hermesSettings(store, repositoryInput)).plainAnswerLane).toBeUndefined();
 
+  const emptyScan: NonNullable<StartRun['approvedProjectContext']> = {
+    version: 1,
+    owner: { threadId: repositoryInput.threadId, runId: repositoryInput.runId, epoch: repositoryInput.epoch, modelId: repositoryInput.modelId, accountId: null },
+    grantDigest: projectContextGrantDigest(repositoryInput.resources), instructionText: '', instructionDigest: createHash('sha256').update('').digest('hex'),
+    instructions: {
+      entries: [], duplicates: [], overlaps: [],
+      exclusions: [{ filename: 'AGENTS.md', resourceId: project.id, reason: 'UNAVAILABLE_SOURCE' }],
+      omittedRoots: 0, precedence: 'fixture',
+    },
+  };
+  expect((await hermesSettings(store, { ...repositoryInput, approvedProjectContext: emptyScan }, optedIn)).answerLane).toBe('readonly-repository');
+  const instructionScan: NonNullable<StartRun['approvedProjectContext']> = {
+    ...emptyScan, instructionText: 'Use the project instructions.',
+    instructions: { ...emptyScan.instructions, entries: [{ filename: 'AGENTS.md', resourceId: project.id, scope: 'scope', precedence: 0, digest: 'digest', utf8Bytes: 4 }] },
+  };
+  expect((await hermesSettings(store, { ...repositoryInput, approvedProjectContext: instructionScan }, optedIn)).plainAnswerLane).toBeUndefined();
+
   for (const guarded of [
     { ...repositoryInput, prompt: 'Find the symbol and exact line that fixes capacity at 14.' },
     { ...repositoryInput, memory: 'remembered preference' },

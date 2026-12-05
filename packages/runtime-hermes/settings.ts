@@ -89,6 +89,13 @@ function readOnlyRepositoryText(text: string): boolean {
     && REPOSITORY_EVIDENCE_ACTION.test(text) && REPOSITORY_EVIDENCE_TARGET.test(text);
 }
 
+function emptyApprovedProjectScan(context: StartRun['approvedProjectContext']): boolean {
+  if (!context) return true;
+  const instructions = context.instructions;
+  return !context.instructionText && !instructions.entries.length && !instructions.duplicates.length
+    && !instructions.overlaps.length && instructions.omittedRoots === 0;
+}
+
 /** Conservative eval-only read-only repository lane. The explicit no-edit
  * constraint is required because admission narrows the tool surface; every
  * uncertain or multi-turn request keeps the full memory/skills/artifact surface. */
@@ -98,7 +105,7 @@ function readOnlyRepositoryLane(store: Store, input: StartRun | undefined, threa
     || thread.mode === 'plan' || (thread.status !== 'working' && thread.status !== 'awaiting_input')
     || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
     || (thread.accountId ?? null) !== (input.accountId ?? null) || input.memory
-    || input.completedWrites?.length || input.sourceRefs?.length || input.approvedProjectContext
+    || input.completedWrites?.length || input.sourceRefs?.length || !emptyApprovedProjectScan(input.approvedProjectContext)
     || (input.inputIds ?? [input.inputId]).length !== 1 || input.sessionPath !== null
     || hasActiveArtifact(store, thread) || input.resources.length !== 1) return false;
   const [grant] = input.resources;
