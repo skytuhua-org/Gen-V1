@@ -240,7 +240,8 @@ test('Cancel and non-composing Escape keep the draft and restore Add focus', asy
   await content.press('Escape'); await expect(content).toHaveCount(0); await expect(add).toBeFocused();
   await page.getByRole('button', { name: 'Resume unsaved note', exact: true }).click(); await expect(key).toHaveValue('retained');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await expect(add).toBeFocused();
-  await page.evaluate(() => window.memoryFixture.show(false)); await page.evaluate(() => window.memoryFixture.show(true));
+  await page.evaluate(() => window.memoryFixture.show(false)); await expect(page.locator('.task-memory')).toHaveCount(0);
+  await page.evaluate(() => window.memoryFixture.show(true));
   await expect(page.getByRole('textbox', { name: 'New thread note', exact: true })).toHaveValue('Keep on Cancel.'); expect(commands).toEqual([]);
 });
 
