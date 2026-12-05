@@ -21,6 +21,8 @@ import {
 import { Select } from "../../../../packages/ui-shell/Select";
 import { CopyButton } from "../CopyButton";
 import { formatExactBytes, formatFileSize } from "./file-size";
+import { displayFilePath, type FilesEntry } from "./files-entry";
+export { displayFilePath, type FilesEntry } from "./files-entry";
 import { ActionMenu } from "../../../../packages/ui-shell/ActionMenu";
 import {
 	FileContextMenu,
@@ -36,25 +38,6 @@ import {
 } from "./pinned-previews";
 import "./files.css";
 
-// Keep file identity raw for reads; render invisible filename characters explicitly.
-export function displayFilePath(path: string): string {
-	return path.replace(/[\x01-\x1f\x7f]/g, (character) =>
-		character === "\t"
-			? "\\t"
-			: character === "\n"
-				? "\\n"
-				: character === "\r"
-					? "\\r"
-					: `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
-	);
-}
-
-export interface FilesEntry {
-	name: string;
-	path: string;
-	kind: string;
-	bytes?: number;
-}
 export interface ProjectPreviews {
 	slots: PreviewSlots;
 	busy: boolean;

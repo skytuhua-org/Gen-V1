@@ -9,7 +9,7 @@ import { Popover } from "../../../../packages/ui-shell/Popover";
 import type { OverlayAnchor } from "../../../../packages/ui-shell/overlay-position";
 import { useListNavigation } from "../../../../packages/ui-shell/list-navigation";
 import { desktopOpenBlocked } from "../../../../packages/desktop-contract/index.ts";
-import { displayFilePath, type FilesEntry } from "./FilesView";
+import { displayFilePath, type FilesEntry } from "./files-entry";
 
 export type FileMenuAction = "reveal" | "open";
 export const openDisabledTitle =
