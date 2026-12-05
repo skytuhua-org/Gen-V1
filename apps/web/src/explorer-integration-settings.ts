@@ -12,6 +12,10 @@ export const EXPLORER_INTEGRATION_PARTIAL = 'Registration is incomplete — turn
 export const EXPLORER_INTEGRATION_WRITE_FAILED = 'Couldn’t update File Explorer — Windows refused the registry write.';
 export const EXPLORER_INTEGRATION_READ_FAILED = 'Can’t tell whether the Explorer entry is registered.';
 
+/** The main-process IPC contract accepts Explorer integration reads/writes only
+ * from the main desktop window; detached/thread surfaces must not render a dead control. */
+export const explorerIntegrationSurfaceAllowed = (surfaceKind: string | null | undefined) => surfaceKind === 'main';
+
 export interface ExplorerIntegrationRowInput {
   /** Latest read-back status; null while the first read is in flight. */
   status: ExplorerIntegrationStatus | null;

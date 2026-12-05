@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {
   explorerIntegrationRowModel,
+  explorerIntegrationSurfaceAllowed,
   EXPLORER_INTEGRATION_HELPER,
   EXPLORER_INTEGRATION_PARTIAL,
   EXPLORER_INTEGRATION_READ_FAILED,
@@ -90,5 +91,12 @@ describe('Settings registration — Windows-desktop row, hidden elsewhere', () =
     expect(row?.platform).toBe('desktop');
     expect(searchSettings('explorer', rows, 'desktop').some(item => item.id === 'explorer-integration')).toBe(true);
     expect(searchSettings('explorer', rows, 'browser').some(item => item.id === 'explorer-integration')).toBe(false);
+  });
+
+  it('is additionally restricted to the main desktop surface, not detached/thread surfaces', () => {
+    expect(explorerIntegrationSurfaceAllowed('main')).toBe(true);
+    for (const surface of ['thread', 'navigation', 'browser', 'plugin', null, undefined]) {
+      expect(explorerIntegrationSurfaceAllowed(surface)).toBe(false);
+    }
   });
 });
