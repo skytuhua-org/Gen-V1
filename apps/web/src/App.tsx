@@ -122,11 +122,11 @@ import {AgentInbox} from './AgentInbox';
 import {BackgroundWork} from './BackgroundWork';
 import {ConversationFind,useConversationFindControls} from './ConversationFind';
 import {canLoadConversationHistory} from './conversation-find';
-import {createExplorerOpenHandler} from './explorer-open-project';
 import {changeTerminalExcerpts,clearAcceptedExcerpts,editTerminalExcerpt,excerptDraftKey,readTerminalExcerpts,serializeTerminalExcerpts,type TerminalExcerpt} from './terminal-excerpts';
 import type {TerminalExcerptComposer} from './TerminalBody';
 import {WorkspaceSurfaceBody, type ReviewRequest} from './WorkspaceSurfaceBody';
 import {CiMessageChip} from './CiFailurePanel';
+import {createExplorerOpenHandler} from './explorer-open-project';
 import {ProjectContextSurface} from './ProjectContextSurface';
 import {DesktopBrowserSlot,DesktopBrowserToolbar} from './DesktopBrowser';
 import {OperationProjectTrust, OperationProjectTrustStatus, type ProjectTrustReadiness} from './OperationProjectTrust';
@@ -1193,19 +1193,25 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     })().finally(() => { creationPending.current = null; setThreadCreating(false); });
     return creationPending.current;
   };
-  const ensureThread = async (prepare: PrepareThread) => {
-    if (!thread) return createThread(prepare);
-    await prepare(thread.id); return thread.id;
+  const explorerRevealRef = useRef(async (threadId: string) => { select(threadId); });
+  explorerRevealRef.current = async threadId => {
+    // Explorer requests must arrive at the conversation itself, not merely mutate
+    // selection underneath a retained/custom canvas that still owns the workarea.
+    if (canvasActive) {
+      setWorkspaceMode('chat');
+      if (activeCanvas?.preset !== 'workspace' && host?.choosePreset) await host.choosePreset('workspace');
+    }
+    select(threadId);
   };
   const workspaceStateRef = useRef(workspaceState); workspaceStateRef.current = workspaceState;
-  const explorerActionsRef = useRef({ select, createThread }); explorerActionsRef.current = { select, createThread };
+  const explorerActionsRef = useRef({ createThread }); explorerActionsRef.current = { createThread };
   const explorerHandlerRef = useRef<((path: string) => void) | null>(null);
   if (!explorerHandlerRef.current) explorerHandlerRef.current = createExplorerOpenHandler(() => ({
     projects: () => workspaceStateRef.current.envelope?.projects ?? null,
     connect: (name, folder) => workspaceStateRef.current.send('workspace.project.connect', { name, path: folder }),
     pendingThread: () => creationPending.current,
     createThread: projectId => explorerActionsRef.current.createThread(undefined, projectId),
-    select: threadId => explorerActionsRef.current.select(threadId),
+    select: threadId => explorerRevealRef.current(threadId),
     toast,
   }));
   // Only the main desktop window consumes Explorer open requests, and only once
@@ -1216,6 +1222,10 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     if (embeddedThreadId || desktopSurface?.kind !== 'main' || !loaded || !workspaceEnvelope || !dispatch || !desktop?.bridge.onOpenProjectRequest) return;
     return desktop.bridge.onOpenProjectRequest(dispatch);
   }, [desktop?.bridge, desktopSurface?.kind, loaded, workspaceEnvelope != null, embeddedThreadId]);
+  const ensureThread = async (prepare: PrepareThread) => {
+    if (!thread) return createThread(prepare);
+    await prepare(thread.id); return thread.id;
+  };
   const newThreadRef = useRef<() => Promise<void>>(async()=>{}); newThreadRef.current = async()=>{if(composerPending.current||creationPending.current)return;await prepareWorkspace();openProjectSelection();};
   const sidebarRows = useRef<string[]>([]);
   const mruThreads = useRef<string[]>([]);

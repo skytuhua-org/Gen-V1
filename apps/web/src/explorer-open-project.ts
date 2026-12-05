@@ -13,6 +13,7 @@ export interface ExplorerProjectRef {
 }
 export interface ExplorerConnectResult {
   projects: readonly ExplorerProjectRef[];
+  connectedProjectId?: string;
 }
 export interface ExplorerToastOptions {
   tone?: 'info' | 'success' | 'error';
@@ -28,7 +29,7 @@ export interface ExplorerOpenProjectDeps {
   /** App createThread with no draft migration, scoped to the project. */
   createThread(projectId: string): Promise<string>;
   /** Reveal/select the finished conversation. */
-  select(threadId: string): void;
+  select(threadId: string): void | Promise<void>;
   toast(message: string, options?: ExplorerToastOptions): void;
 }
 
@@ -60,12 +61,13 @@ export async function openExplorerProject(path: string, deps: ExplorerOpenProjec
     deps.toast(`Couldn't open ${path}: ${reasonOf(cause)}`, { tone: 'error' });
     return;
   }
-  // Project identity comes from the post-connect envelope: a project absent
-  // from the pre-connect set is new; otherwise match the supplied path
-  // verbatim — Explorer %V arrives absolute, and canonical-alias reuse that
-  // cannot be identified falls through to an honest error rather than guessing.
+  // Project identity comes from the host's connect receipt first: the host has
+  // already canonicalized aliases and tells the renderer exactly which local
+  // project was connected or reused. The envelope fallbacks retain compatibility
+  // with older/test hosts that do not return connectedProjectId.
   const known = new Set(before.map(item => item.id));
-  const project = next.projects.find(item => !known.has(item.id))
+  const project = next.projects.find(item => item.id === next.connectedProjectId && item.authority?.kind === 'local')
+    ?? next.projects.find(item => !known.has(item.id))
     ?? next.projects.find(item => item.authority?.kind === 'local' && item.rootPath === path);
   if (!project) {
     deps.toast(`Couldn't open ${path}: the project connected but could not be located in the workspace.`, { tone: 'error' });
@@ -81,10 +83,15 @@ export async function openExplorerProject(path: string, deps: ExplorerOpenProjec
     deps.toast(`Couldn't open ${path}: the project connected, but the conversation could not start. ${reasonOf(cause)}`, { tone: 'error' });
     return;
   }
-  deps.select(threadId);
+  try {
+    await deps.select(threadId);
+  } catch (cause) {
+    deps.toast(`Couldn't open ${path}: the conversation started, but it could not be revealed. ${reasonOf(cause)}`, { tone: 'error' });
+    return;
+  }
   deps.toast(`✓ Opened ${name} as a project`, {
     tone: 'success',
-    action: { label: 'Reveal', onClick: () => deps.select(threadId) },
+    action: { label: 'Reveal', onClick: () => { void deps.select(threadId); } },
   });
 }
 

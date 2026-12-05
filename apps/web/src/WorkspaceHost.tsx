@@ -6,7 +6,7 @@ import type {PanelBinding, WorkspacePreset} from '../../../packages/contracts/wo
 import {isSupportedWorkspacePreset} from '../../../packages/contracts/workspace';
 import {getPreferences} from '../../../packages/contracts/preferences';
 import {Modal} from '../../../packages/ui-shell/Modal';
-import {Toaster} from '../../../packages/ui-shell/Toast';
+import {toast,Toaster} from '../../../packages/ui-shell/Toast';
 import {notifyThreadArchived} from './archive-notification';
 import {TooltipLayer} from '../../../packages/ui-shell/Tooltip';
 import {ResizeHandle} from './WorkspacePanel';
@@ -26,6 +26,7 @@ import {ariaKeyShortcuts,chordFor,shortcutKeys} from './keyboard-bindings';
 import {useSidebarCollapse} from './sidebar-collapse';
 import {useShellNavigation} from './shell-navigation';
 import {useAppearance} from './useAppearance';
+import {createExplorerOpenHandler} from './explorer-open-project';
 import {useWorkspaceState} from './workspace-api';
 import {WorkspaceControls} from './WorkspaceControls';
 import {usePluginCatalog,usePluginCatalogNotice} from './PluginFrame';
@@ -220,6 +221,38 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
   const latestAttention = useRef(openConversation); latestAttention.current = openConversation;
   const latestFailure = useRef(fail); latestFailure.current = fail;
   useEffect(() => desktop?.bridge.onAttentionOpen?.(id => latestFailure.current(() => latestAttention.current(id))), [desktop?.bridge]);
+  const workspaceRef = useRef(workspace); workspaceRef.current = workspace;
+  const explorerHandlerRef = useRef<((path: string) => void) | null>(null);
+  if (!explorerHandlerRef.current) explorerHandlerRef.current = createExplorerOpenHandler(() => ({
+    projects: () => workspaceRef.current.envelope?.projects ?? null,
+    connect: (name, folder) => workspaceRef.current.send('workspace.project.connect', { name, path: folder }),
+    pendingThread: () => null,
+    createThread: async projectId => {
+      const receipt = await command('thread.create', { projectId });
+      const result = receipt.result as { id?: string; threadId?: string; thread?: { id?: string } } | null;
+      const id = result?.id ?? result?.threadId ?? result?.thread?.id;
+      if (!id) throw new Error('The new thread was not returned by the host.');
+      return id;
+    },
+    select: async threadId => {
+      // Shell navigation is projected after the write; retry briefly rather than
+      // dropping an otherwise valid Explorer arrival while All Agents owns the UI.
+      let failure: unknown;
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        try { await latestAttention.current(threadId); return; } catch (cause) { failure = cause; await new Promise(resolve => setTimeout(resolve, 120)); }
+      }
+      throw failure;
+    },
+    toast,
+  }));
+  // MonitorShell is the main-window owner exactly when ConversationWorkspace is
+  // unmounted (All Agents and monitor-only presets). Registering here keeps the
+  // single-consumer handshake alive without competing with the normal owner.
+  useEffect(() => {
+    const dispatch = explorerHandlerRef.current;
+    if (!workspace.envelope || desktop?.context.surface.kind !== 'main' || !dispatch || !desktop?.bridge.onOpenProjectRequest) return;
+    return desktop.bridge.onOpenProjectRequest(dispatch);
+  }, [desktop?.bridge, desktop?.context.surface.kind, workspace.envelope != null]);
   useModalRegion(sidebar, mobile && open, () => setOpen(false), 'input', scrim);
   useAppearance(preferences);
   useEffect(() => {const query = matchMedia('(max-width: 700px)'), update = () => setMobile(query.matches); query.addEventListener('change', update); return () => query.removeEventListener('change', update);}, []);

@@ -113,6 +113,60 @@ describe('openExplorerProject', () => {
     expect(selectCalls(calls)).toEqual([{ kind: 'select', threadId: 'thread-p-new' }]);
   });
 
+  it('uses the host-returned connectedProjectId when reopening through a canonical alias', async () => {
+    const existing = project('p-old', 'C:\\Canonical\\Docs');
+    const { calls, deps } = harness([existing]);
+    await openExplorerProject('C:\\Alias\\Docs', {
+      ...deps,
+      connect: async (name, path) => {
+        calls.push({ kind: 'connect', name, path });
+        return { projects: [existing], connectedProjectId: 'p-old' };
+      },
+    });
+    expect(threadCalls(calls)).toEqual([{ kind: 'createThread', projectId: 'p-old' }]);
+    expect(selectCalls(calls)).toEqual([{ kind: 'select', threadId: 'thread-p-old' }]);
+  });
+
+  it('does not trust a plugin-owned project even when a malformed receipt names it', async () => {
+    const plugin = project('p-plugin', 'C:\\Users\\me\\Docs', 'plugin');
+    const { calls, deps } = harness([plugin]);
+    await openExplorerProject('C:\\Users\\me\\Docs', {
+      ...deps,
+      connect: async () => ({ projects: [plugin], connectedProjectId: 'p-plugin' }),
+    });
+    expect(threadCalls(calls)).toEqual([]);
+    expect(toastCalls(calls)[0]?.message).toContain('could not be located');
+  });
+
+  it('waits for reveal before reporting success', async () => {
+    const { calls, deps } = harness();
+    let reveal!: () => void;
+    const gate = new Promise<void>(resolve => { reveal = resolve; });
+    const done = openExplorerProject('C:\\Users\\me\\Docs', {
+      ...deps,
+      connect: async (name, path) => { calls.push({ kind: 'connect', name, path }); return { projects: [project('p-new', 'C:\\Users\\me\\Docs')], connectedProjectId: 'p-new' }; },
+      select: async threadId => { calls.push({ kind: 'select', threadId }); await gate; },
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(calls.map(call => call.kind)).toEqual(['connect', 'createThread', 'select']);
+    expect(toastCalls(calls)).toEqual([]);
+    reveal();
+    await done;
+    expect(calls.map(call => call.kind)).toEqual(['connect', 'createThread', 'select', 'toast']);
+  });
+
+  it('reports a reveal failure instead of claiming success', async () => {
+    const { calls, deps } = harness();
+    await openExplorerProject('C:\\Users\\me\\Docs', {
+      ...deps,
+      connect: async () => ({ projects: [project('p-new', 'C:\\Users\\me\\Docs')], connectedProjectId: 'p-new' }),
+      select: async threadId => { calls.push({ kind: 'select', threadId }); throw new Error('workspace transition failed'); },
+    });
+    expect(toastCalls(calls)).toEqual([
+      { kind: 'toast', message: "Couldn't open C:\\Users\\me\\Docs: the conversation started, but it could not be revealed. workspace transition failed", options: { tone: 'error' } },
+    ]);
+  });
+
   it('does not claim a plugin-owned project with a matching root path', async () => {
     const plugin = project('p-plugin', 'C:\\Users\\me\\Docs', 'plugin');
     const { calls, deps } = harness([plugin]);
