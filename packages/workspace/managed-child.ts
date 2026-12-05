@@ -19,9 +19,20 @@ const WORKER_SOURCE = String.raw`
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
 function fail(message){console.error('GEN_ERROR '+JSON.stringify({message}));process.exit(2);}
 function result(value){console.log('GEN_RESULT '+JSON.stringify(value));setTimeout(()=>{},500);}
+function readBoundedFile(file,maxBytes){
+ const fd=fs.openSync(file,'r');
+ try{
+  const info=fs.fstatSync(fd);
+  if(!info.isFile()||info.size>maxBytes)throw new Error('bounded file input exceeds its limit');
+  const bytes=Buffer.alloc(Math.min(info.size+1,maxBytes+1));let length=0;
+  while(length<bytes.length){const count=fs.readSync(fd,bytes,length,bytes.length-length,length);if(!count)break;length+=count;}
+  if(length!==info.size||fs.fstatSync(fd).size!==info.size)throw new Error('bounded file input changed while reading');
+  return bytes.subarray(0,length);
+ }finally{fs.closeSync(fd);}
+}
 const jobFile=process.argv[2];
 if(!jobFile)fail('missing job file');
-let job;try{job=JSON.parse(fs.readFileSync(jobFile,'utf8'));}catch(error){fail('invalid job file');}
+let job;try{job=JSON.parse(readBoundedFile(jobFile,2*1024*1024).toString('utf8'));}catch(error){fail('invalid job file');}
 const root=path.resolve('C:\\m03\\write0');
 if(typeof job.path!=='string'||job.path.length>1024||job.path.includes('\0')||/^[a-zA-Z]:[\\/]|^[\\/]/.test(job.path))fail('invalid path');
 const target=path.resolve(root,job.path);
@@ -31,11 +42,10 @@ try{
   if(typeof job.text!=='string'||Buffer.byteLength(job.text,'utf8')>1024*1024)fail('invalid write payload');
   fs.mkdirSync(path.dirname(target),{recursive:true});
   fs.writeFileSync(target,job.text,'utf8');
-  const bytes=fs.readFileSync(target);
+  const bytes=readBoundedFile(target,1024*1024);
   result({ok:true,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length});
  }else if(job.operation==='read'){
-  const bytes=fs.readFileSync(target);
-  if(bytes.length>1024*1024)fail('read payload too large');
+  const bytes=readBoundedFile(target,1024*1024);
   result({ok:true,text:bytes.toString('utf8'),sha256:crypto.createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length});
  }else fail('unsupported operation');
 }catch(error){fail(error&&error.message?String(error.message):'operation failed');}

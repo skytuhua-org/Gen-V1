@@ -154,6 +154,32 @@ it('repairs a missing local deletion mirror without replaying forgotten memory',
   expect(readdirSync(dataDir).some(name => name.startsWith('project-memory-deletions.jsonl.damaged-'))).toBe(false);
 });
 
+it('streams valid deletion ledger lines across read chunks', async () => {
+  const f = await fixture(), item = f.accept('Ledger entry spanning buffered chunks');
+  f.act({ action: 'forget', itemId: item.id, baseRevision: item.revision });
+  const mirror = join(f.store.dataDir, 'project-memory-deletions.jsonl');
+  const entry = JSON.parse(readFileSync(projectMemoryDeletionLedgerPath(f.store.dataDir), 'utf8').trim().split('\n').at(-1)!);
+  const ref = entry.tombstone.sourceExclusions[0];
+  entry.tombstone.sourceExclusions = Array.from({ length: 180 }, () => ({ ...ref, sourceId: `source-${'x'.repeat(1000)}` }));
+  writeFileSync(mirror, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+  f.store.close(); f.store = new Store(f.store.dataDir);
+  const memory = new ProjectMemory(f.store, { enabled: () => true }), access = await memory.access('project', 'thread');
+  expect(memory.accepted(access)).toEqual([]);
+  expect(memory.read(access).tombstones.map(tombstone => tombstone.itemId)).toContain(item.id);
+});
+
+it('quarantines an overlong deletion mirror line without materializing it as one record', async () => {
+  const f = await fixture(), item = f.accept('Fence survives an overlong mirror line');
+  f.act({ action: 'forget', itemId: item.id, baseRevision: item.revision });
+  const mirror = join(f.store.dataDir, 'project-memory-deletions.jsonl');
+  writeFileSync(mirror, 'x'.repeat(3 * 1024 * 1024), { mode: 0o600 });
+  f.store.close(); f.store = new Store(f.store.dataDir);
+  const memory = new ProjectMemory(f.store, { enabled: () => true }), access = await memory.access('project', 'thread');
+  expect(memory.accepted(access)).toEqual([]);
+  expect(memory.read(access).tombstones.map(tombstone => tombstone.itemId)).toContain(item.id);
+  expect(readdirSync(f.store.dataDir).some(name => name.startsWith('project-memory-deletions.jsonl.damaged-'))).toBe(true);
+});
+
 it('fails closed when the authoritative deletion fence is corrupt even if the profile mirror is valid', async () => {
   const f = await fixture(), item = f.accept('Uncertain deletion history');
   f.act({ action: 'forget', itemId: item.id, baseRevision: item.revision });
