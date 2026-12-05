@@ -23,7 +23,7 @@ export function StashPanel({ base, query, active, status, runActive, reload, ref
 }) {
   const [stashes, setStashes] = useState<StashList | null>(null), [error, setError] = useState(''), generation = useRef(0);
   const [expanded, setExpanded] = useState<boolean | null>(null), [shown, setShown] = useState<string | null>(null), [showAll, setShowAll] = useState<string | null>(null);
-  const [busy, setBusy] = useState(''), [arm, setArm] = useState(''), [conflicts, setConflicts] = useState<string[]>([]), [dropping, setDropping] = useState<StashEntry | null>(null);
+  const [busy, setBusy] = useState(''), [arm, setArm] = useState(''), [conflictState, setConflictState] = useState<{ name: string; paths: string[] }>({ name: '', paths: [] }), [dropping, setDropping] = useState<StashEntry | null>(null);
   const [name, setName] = useState('');
   const section = useRef<HTMLElement>(null), input = useRef<HTMLInputElement>(null), rows = useRef(new Map<string, HTMLButtonElement>()), created = useRef(new Set<string>());
   const threadId = query.get('threadId') ?? undefined;
@@ -79,7 +79,7 @@ export function StashPanel({ base, query, active, status, runActive, reload, ref
     try {
       const outcome = await postAction(type, { revision: status.revision, expectedHead: status.head, oid: entry.oid, stashRevision: stashes.stashRevision });
       const result = outcome.result.result;
-      setConflicts(result.restored === 'conflicts' ? result.conflicts ?? [] : []);
+      setConflictState(result.restored === 'conflicts' ? { name: entry.message, paths: result.conflicts ?? [] } : { name: '', paths: [] });
       if (type !== 'stash-apply') focusAfterRemove(entry.oid);
       await refresh();
     } catch (cause) {
@@ -88,7 +88,7 @@ export function StashPanel({ base, query, active, status, runActive, reload, ref
     } finally { setBusy(''); }
   };
 
-  if (!active || !stashes || (stashes.entries.length === 0 && conflicts.length === 0) || stashes.gitWrite === false) {
+  if (!active || !stashes || (stashes.entries.length === 0 && conflictState.paths.length === 0) || stashes.gitWrite === false) {
     return <>
       {open && status?.gitWrite === true && <StashCreate anchor={trigger} open={open} setOpen={setOpen} input={input} name={name} setName={setName} busy={busy === 'stash-push'} onSubmit={async () => { await create(); }} />}
       {error && <p role="alert" className="error-text">{error}</p>}
@@ -107,11 +107,11 @@ export function StashPanel({ base, query, active, status, runActive, reload, ref
       </button>
     </div>
     {error && <p role="status" className="error-text">{error}</p>}
-    {conflicts.length > 0 && <div className="stash-conflict" role="alert">
-      <p><TriangleAlert size={14} aria-hidden /> <strong>Stash applied with conflicts</strong></p>
-      <p><small>Resolve the marked paths, then stage or drop the stash entry.</small></p>
-      <ul>{conflicts.map(path => <li key={path}><button type="button" onClick={() => setShown(null)}>{path}</button></li>)}</ul>
-      <button type="button" className="stash-dismiss" onClick={() => setConflicts([])}>Dismiss</button>
+    {conflictState.paths.length > 0 && <div className="stash-conflict" role="alert">
+      <p><TriangleAlert size={14} aria-hidden /> <strong>Restored with conflicts</strong></p>
+      <p><small>{conflictState.name} is still in your stashes. Resolve these files, then drop the stash.</small></p>
+      <ul>{conflictState.paths.map(path => <li key={path}><button type="button" onClick={() => setShown(null)}>{path}</button></li>)}</ul>
+      <button type="button" className="stash-dismiss" onClick={() => setConflictState({ name: '', paths: [] })}>Dismiss</button>
     </div>}
     {expanded === true && entries.length > 0 && <ul className="live-change-list stash-list">
       {entries.map(entry => <li key={entry.oid} data-inserted={created.current.has(entry.oid) || undefined}>
