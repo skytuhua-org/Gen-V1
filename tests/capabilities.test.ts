@@ -121,6 +121,21 @@ describe("domain permission wrapper and file operations", () => {
     const caseSensitive = await handleDomainTool("repository_search", { resourceId: "project", path: "large.log", query: "Needle", caseSensitive: true }, s.ctx) as DataRecord;
     expect((caseSensitive.value as any).matchCount).toBe(0);
     await expect(handleDomainTool("repository_search", { resourceId: "project", query: "needle", shell: true }, s.ctx)).rejects.toThrow();
+
+    await writeFile(join(s.root, "minified.json"), '{"first":"needle","second":"needle"}');
+    const repeated = await handleDomainTool("repository_search", { resourceId: "project", path: "minified.json", query: "needle", maxMatches: 5 }, s.ctx) as DataRecord;
+    expect((repeated.value as any).matchCount).toBe(2);
+    expect((repeated.value as any).matches.map((match: any) => match.line)).toEqual([1, 1]);
+
+    await writeFile(join(s.root, "secret.txt"), "needle secret");
+    const denied = { ...s.ctx, denyFilePath: (path: string) => path === "secret.txt" };
+    await expect(handleDomainTool("repository_search", { resourceId: "project", path: "secret.txt", query: "needle" }, denied)).rejects.toMatchObject({ code: "CAPABILITY_DENIED" });
+
+    await writeFile(join(s.root, "a.bin"), new Uint8Array([255, 254, 253]));
+    await writeFile(join(s.root, "z.txt"), "later needle");
+    const continued = await handleDomainTool("repository_search", { resourceId: "project", query: "needle", maxMatches: 10 }, s.ctx) as DataRecord;
+    expect((continued.value as any).matches.some((match: any) => match.path === "z.txt")).toBe(true);
+    expect((continued.value as any)).toMatchObject({ truncated: true, skippedFiles: 1 });
   });
   it("prepares without writing and rejects absent approval and changed source bytes", async () => {
     const s = await sandbox(); await writeFile(join(s.root, "file.txt"), "original");

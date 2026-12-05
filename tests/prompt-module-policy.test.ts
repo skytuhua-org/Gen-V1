@@ -285,6 +285,10 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   const mutation = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + 'Find the source evidence, then edit the project file and report the result.' }, optedIn);
   expect(mutation.plainAnswerLane).toBeUndefined();
   expect(mutation.hostTools?.length).toBeGreaterThan(3);
+
+  const presentation = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + 'Find the source evidence and present an interactive table of the result grounded in the evidence.' }, optedIn);
+  expect(presentation.plainAnswerLane).toBeUndefined();
+  expect(presentation.hostTools?.length).toBeGreaterThan(3);
 });
 it('keeps untrusted notes before the validated native project instruction block', async () => {
   const { store, grant } = host();

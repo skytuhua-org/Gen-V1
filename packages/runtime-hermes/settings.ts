@@ -57,6 +57,7 @@ const EVIDENCE_SYNTHESIS_ACTION = /\b(?:summarize|find|identify|locate|report|se
 const EVIDENCE_SYNTHESIS_TARGET = /\b(?:evidence|source|sources|log|catalog|decision|revision|receipt|record|result|failure|route|key|version|count)\b/i;
 const EVIDENCE_GROUNDING = /\b(?:evidence|source|sources)\b/i;
 const EVIDENCE_MUTATION_OR_EXECUTION = /\b(?:edit|write|modify|change|fix|implement|delete|remove|cancel|apply|merge|run|execute|install|deploy|create)\b/i;
+const EVIDENCE_PRESENTATION = /\b(?:interactive|table|chart|widget|present|visual|ui)\b/i;
 
 function sha256(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -89,7 +90,7 @@ function messageText(content: unknown): string {
 }
 
 function readOnlyRepositoryText(text: string): boolean {
-  if (!text || text.length > 1200) return false;
+  if (!text || text.length > 1200 || EVIDENCE_PRESENTATION.test(text)) return false;
   if (text.length <= 1000 && READ_ONLY_CONSTRAINT.test(text)
     && REPOSITORY_EVIDENCE_ACTION.test(text) && REPOSITORY_EVIDENCE_TARGET.test(text)) return true;
   return EVIDENCE_SYNTHESIS_ACTION.test(text) && EVIDENCE_SYNTHESIS_TARGET.test(text)
