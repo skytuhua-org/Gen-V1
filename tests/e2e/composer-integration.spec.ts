@@ -273,6 +273,9 @@ test('disabled composer controls expose their reasons through aria-describedby',
  const sendDesc=await send.getAttribute('aria-describedby');
  expect(sendDesc).toBeTruthy();
  await expect(page.locator('[id="'+sendDesc+'"]')).toHaveText('Connect an available model in Settings to send.');
+ await page.getByRole('textbox',{name:'Message',exact:true}).fill('Keep this draft visible');
+ await expect(page.locator('.composer-caption')).toContainText('The model used by this conversation is unavailable.');
+ await expect(page.locator('.composer-caption')).not.toContainText('Enhance is unavailable for this model.');
 });
 test('the disabled new-conversation saved-drafts trigger exposes its reason through aria-describedby',async({page})=>{
  const snapshot=taskFixture(spec);snapshot.threads=[];snapshot.activeThreadId=null;snapshot.messages=[];
