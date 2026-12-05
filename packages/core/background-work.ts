@@ -1254,6 +1254,25 @@ export class BackgroundWorkCoordinator {
           this.markUnknown(work.workId, `The service owner can no longer be revalidated (${owner.blockedReason}).`);
           continue;
         }
+        if (!this.executionGate || !work.command) {
+          this.markUnknown(work.workId, "The service execution policy is unavailable after restart.");
+          continue;
+        }
+        const decision = await this.executionGate({ profileId: work.profileId ?? "trusted-host", spec: work.command });
+        const admitted = work.launchAdmission;
+        const sameLaunch = decision.allowed && admitted
+          && decision.backend.backendId === admitted.backendId
+          && (decision.backend.configurationDigest ?? null) === admitted.backendConfigurationDigest
+          && (decision.backend.proof?.platformProofRef ?? null) === admitted.platformProofRef
+          && decision.launch.profileId === admitted.profileId
+          && decision.launch.profileVersion === admitted.profileVersion
+          && decision.launch.executableSha256 === admitted.executableSha256
+          && decision.launch.cwd === admitted.cwd
+          && JSON.stringify(decision.launch.argv) === JSON.stringify(admitted.argv);
+        if (!sameLaunch) {
+          this.markUnknown(work.workId, decision.allowed ? "The service execution proof or approved launch changed while the host was away." : `The service execution policy no longer admits the work (${decision.reason}).`);
+          continue;
+        }
         const processHandle = await this.serviceSupervisor.reconnect(serviceJob);
         if (!processHandle) {
           this.markUnknown(work.workId, "The approved supervisor could not prove the exact service job after restart.");

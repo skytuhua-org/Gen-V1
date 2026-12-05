@@ -654,6 +654,44 @@ describe("M10-S07/G01 fork and service gates", () => {
     }
   });
 
+  it.skipIf(process.platform !== "win32")("does not reconnect service work when backend proof changes", async () => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-proof-drift-"));
+    const state = join(root, "state"), jobs = join(root, "jobs");
+    const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
+    const thread: Thread = { id: "thread-1", title: "Owner", projectName: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), status: "ready", epoch: 0, runId: null, modelId: null, sessionPath: null };
+    const owner = { threadId: thread.id, runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null };
+    let store = new Store(state);
+    let coordinator: BackgroundWorkCoordinator | null = null;
+    let work: BackgroundWorkRecord | null = null;
+    enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
+    try {
+      store.internal("fixture.thread", thread.id, () => store.put("thread", thread.id, thread.id, thread));
+      coordinator = new BackgroundWorkCoordinator({ store, executionGate: allowObserved, serviceSupervisor: supervisor });
+      work = coordinator.admit(command("background.work.admit"), { owner, kind: "COMMAND", title: "proof drift service", lifetime: "APPROVED_SERVICE", deadlineMs: Date.now() + 30_000, command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},5000)"], cwd: root, profileId: "p" } });
+      const started = await coordinator.startCommand(work.workId);
+      const job = started.launchAdmission?.serviceJob;
+      expect(job).toBeTruthy();
+      (coordinator as unknown as { sessions: Map<string, unknown> }).sessions.clear();
+      store.close();
+      store = new Store(state);
+      const driftedGate = async (request: Parameters<typeof allowObserved>[0]) => {
+        const decision = await allowObserved(request);
+        decision.backend.proof = { ...decision.backend.proof!, platformProofRef: "changed-proof" };
+        return decision;
+      };
+      coordinator = new BackgroundWorkCoordinator({ store, executionGate: driftedGate, serviceSupervisor: supervisor });
+      coordinator.recover();
+      await waitFor(() => coordinator!.work(work!.workId).state === "UNKNOWN");
+      expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work.workId)).toBe(false);
+      childProcess.spawnSync("schtasks.exe", ["/End", "/TN", job!.jobName], { windowsHide: true, stdio: "ignore" });
+    } finally {
+      if (work?.launchAdmission?.serviceJob) childProcess.spawnSync("schtasks.exe", ["/Delete", "/TN", work.launchAdmission.serviceJob.jobName, "/F"], { windowsHide: true, stdio: "ignore" });
+      try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
+      try { store.close(); } catch { /* already closed in the simulated crash path */ }
+      rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+    }
+  });
+
   it.skipIf(process.platform !== "win32")("does not stop approved service work during application drain", async () => {
     const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-drain-"));
     const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: join(probe, "jobs") });
