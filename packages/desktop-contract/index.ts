@@ -43,6 +43,9 @@ export interface DesktopBrowserBoundsResult {
   fallback?:'insufficient-space';
 }
 export type DesktopBrowserCommand = {type:'open'}|{type:'close'}|{type:'navigate';url:string}|{type:'back'|'forward'|'reload'|'stop'}|{type:'bounds';bounds:{x:number;y:number;width:number;height:number};widthPreset?:DesktopBrowserWidthPreset};
+export type DesktopProjectPathAction = 'reveal'|'open';
+export interface DesktopProjectPathRequest {projectId:string;threadId?:string;path:string;action:DesktopProjectPathAction}
+export interface DesktopProjectPathResult {action:DesktopProjectPathAction}
 export interface DesktopMemoryExportResult {status:'saved'|'cancelled';admitted:true;filename:string;bytes:number;sha256:string}
 export type DesktopThreadExportResult = DesktopMemoryExportResult;
 export interface DesktopThreadExportRequest {threadId:string;filename:string;content:string}
@@ -50,6 +53,7 @@ export interface DesktopLoginItemState {available:boolean;openAtLogin:boolean;en
 export interface DesktopLoginItemChange {openAtLogin:boolean;startHidden:boolean}
 export interface DesktopBridge {
   exportProjectMemory?(serializedExport:string):Promise<DesktopMemoryExportResult>;
+  projectPath?(request:DesktopProjectPathRequest):Promise<DesktopProjectPathResult>;
   exportThreadMarkdown?(payload:DesktopThreadExportRequest):Promise<DesktopThreadExportResult>;
   onAttentionOpen?(listener:(threadId:string)=>void):()=>void;
   openAttention?(eventId:string):Promise<void>;
@@ -88,7 +92,7 @@ export interface DesktopBridge {
   onQuickAskOpen?(listener:(value:QuickAskOpen)=>void):()=>void;
   onOpenProjectRequest?(listener:(path:string)=>void|Promise<void>):()=>void;
 }
-export const DESKTOP_CHANNELS={memoryExport:'harness-desktop:memory-export',threadExport:'harness-desktop:thread-export',attentionOpen:'harness-desktop:attention-open',attentionSelected:'harness-desktop:attention-selected',attentionPopupCards:'harness-attention:cards',attentionPopupAction:'harness-attention:action',theme:'harness-desktop:theme',update:'harness-desktop:update',context:'harness-desktop:context',ready:'harness-desktop:ready',detach:'harness-desktop:detach',reattach:'harness-desktop:reattach',minimize:'harness-desktop:minimize',signIn:'harness-desktop:sign-in',signInStatus:'harness-desktop:sign-in-status',activeSignIn:'harness-desktop:active-sign-in',cancelSignIn:'harness-desktop:cancel-sign-in',reset:'harness-desktop:reset',focus:'harness-desktop:focus',list:'harness-desktop:list',browser:'harness-desktop:browser',zoom:'harness-desktop:zoom',zoomKeys:'harness-desktop:zoom-keys',state:'harness-desktop:state',closeRequest:'harness-desktop:close-request',closeAnswer:'harness-desktop:close-answer',workspaceChanged:'harness-desktop:workspace-changed',control:'harness-desktop:control',captureLayout:'harness-desktop:capture-layout',applyLayout:'harness-desktop:apply-layout',quickAskConfig:'harness-desktop:quick-ask-config',quickAskContext:'harness-desktop:quick-ask-context',quickAskRegistration:'harness-desktop:quick-ask-registration',quickAskHide:'harness-desktop:quick-ask-hide',quickAskResize:'harness-desktop:quick-ask-resize',quickAskSent:'harness-desktop:quick-ask-sent',quickAskOpen:'harness-desktop:quick-ask-open',openProject:'harness-desktop:open-project',openProjectReady:'harness-desktop:open-project-ready',openProjectNotReady:'harness-desktop:open-project-not-ready',openProjectAck:'harness-desktop:open-project-ack',loginItem:'harness-desktop:login-item',setLoginItem:'harness-desktop:set-login-item',openStartupApps:'harness-desktop:open-startup-apps'} as const;
+export const DESKTOP_CHANNELS={memoryExport:'harness-desktop:memory-export',threadExport:'harness-desktop:thread-export',attentionOpen:'harness-desktop:attention-open',attentionSelected:'harness-desktop:attention-selected',attentionPopupCards:'harness-attention:cards',attentionPopupAction:'harness-attention:action',theme:'harness-desktop:theme',update:'harness-desktop:update',context:'harness-desktop:context',ready:'harness-desktop:ready',detach:'harness-desktop:detach',reattach:'harness-desktop:reattach',minimize:'harness-desktop:minimize',signIn:'harness-desktop:sign-in',signInStatus:'harness-desktop:sign-in-status',activeSignIn:'harness-desktop:active-sign-in',cancelSignIn:'harness-desktop:cancel-sign-in',reset:'harness-desktop:reset',focus:'harness-desktop:focus',list:'harness-desktop:list',browser:'harness-desktop:browser',zoom:'harness-desktop:zoom',zoomKeys:'harness-desktop:zoom-keys',state:'harness-desktop:state',closeRequest:'harness-desktop:close-request',closeAnswer:'harness-desktop:close-answer',workspaceChanged:'harness-desktop:workspace-changed',control:'harness-desktop:control',captureLayout:'harness-desktop:capture-layout',applyLayout:'harness-desktop:apply-layout',quickAskConfig:'harness-desktop:quick-ask-config',quickAskContext:'harness-desktop:quick-ask-context',quickAskRegistration:'harness-desktop:quick-ask-registration',quickAskHide:'harness-desktop:quick-ask-hide',quickAskResize:'harness-desktop:quick-ask-resize',quickAskSent:'harness-desktop:quick-ask-sent',quickAskOpen:'harness-desktop:quick-ask-open',openProject:'harness-desktop:open-project',openProjectReady:'harness-desktop:open-project-ready',openProjectNotReady:'harness-desktop:open-project-not-ready',openProjectAck:'harness-desktop:open-project-ack',loginItem:'harness-desktop:login-item',setLoginItem:'harness-desktop:set-login-item',openStartupApps:'harness-desktop:open-startup-apps',projectPath:'harness-desktop:project-path'} as const;
 const kinds=new Set(['main','navigation','workspace','plan','usage','thread','artifact','agent','browser','plugin','quick-ask']);
 const tabs=new Set(['launcher','files','diff','output','usage','notes','artifact','context','terminal','pull-request','linked-pull-requests']);
 export function desktopId(value:unknown):value is string{return typeof value==='string'&&value.length<=200&&/^[a-zA-Z0-9_.:-]+$/.test(value)&&!['__proto__','prototype','constructor'].includes(value);}
@@ -127,4 +131,17 @@ export function parseDesktopLayout(value:unknown):DesktopLayout {
 }
 export function parseDesktopLoginItemChange(value:unknown):DesktopLoginItemChange {const record=strictRecord(value,['openAtLogin','startHidden']);if(typeof record.openAtLogin!=='boolean'||typeof record.startHidden!=='boolean')throw Error('Invalid sign-in setting');return {openAtLogin:record.openAtLogin,startHidden:record.startHidden};}
 export function parseDesktopWindowControl(value:unknown):DesktopWindowControl {const record=strictRecord(value,['windowId','type','visible','enabled']);if(!desktopId(record.windowId))throw Error('Invalid window identity');if(record.type==='visibility'&&Object.keys(record).length===3&&typeof record.visible==='boolean')return {windowId:record.windowId,type:'visibility',visible:record.visible};if(record.type==='always-on-top'&&Object.keys(record).length===3&&typeof record.enabled==='boolean')return {windowId:record.windowId,type:'always-on-top',enabled:record.enabled};throw Error('Invalid window control');}
+const DESKTOP_OPEN_BLOCKED=new Set(['exe','com','bat','cmd','ps1','psm1','psd1','vbs','vbe','js','jse','wsf','wsh','msi','msp','msix','appx','appxbundle','scr','pif','lnk','url','reg','hta','cpl','jar','application','appref-ms','msc','scf','inf','sys','dll','sh']);
+/** Programs and scripts open through the real shell name's last extension; no extension is allowed. */
+export function desktopOpenBlocked(name:string):boolean {const index=name.lastIndexOf('.');return index>=0&&DESKTOP_OPEN_BLOCKED.has(name.slice(index+1).toLowerCase());}
+export function parseDesktopProjectPathRequest(value:unknown):DesktopProjectPathRequest {
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype)throw Error('Invalid project path request');
+  const record=value as Record<string,unknown>;
+  if(Object.keys(record).some(key=>!['projectId','threadId','path','action'].includes(key)))throw Error('Invalid project path request');
+  if(!desktopId(record.projectId))throw Error('Invalid project identity');
+  if(record.threadId!==undefined&&!desktopId(record.threadId))throw Error('Invalid thread identity');
+  if(typeof record.path!=='string'||record.path.length<1||record.path.length>1024)throw Error('Invalid project path');
+  if(record.action!=='reveal'&&record.action!=='open')throw Error('Invalid project path action');
+  return{projectId:record.projectId,...(record.threadId!==undefined?{threadId:record.threadId}:{}),path:record.path,action:record.action};
+}
 declare global {interface Window {harnessDesktop?:DesktopBridge}}
