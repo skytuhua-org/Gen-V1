@@ -1,5 +1,5 @@
 import {afterEach,describe,expect,it} from 'vitest';
-import {createHash} from 'node:crypto';
+import {sha256Hex as hash} from '../packages/core/hash.ts';
 import {mkdtemp,mkdir,readFile,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -20,7 +20,6 @@ async function installedWorkspace(){
   const directory=await mkdtemp(join(tmpdir(),'gen-workspace-navigation-')),source=join(directory,'source'),root=join(directory,'plugins');
   await mkdir(join(source,'frontend'),{recursive:true});await mkdir(join(source,'host'));
   const files={'plugin.json':JSON.stringify(manifest),'frontend/index.html':'<html><head></head><body>Installed workspace</body></html>','host/main.mjs':'export default {activate(){return {operations:{},close:async()=>{}}}};'};
-  const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
   for(const [path,bytes]of Object.entries(files))await writeFile(join(source,path),bytes);
   const inventory=JSON.stringify({version:1,files:Object.entries(files).map(([path,bytes])=>({path,bytes:Buffer.byteLength(bytes),sha256:hash(bytes)}))});
   await writeFile(join(source,'plugin-files.json'),inventory);await installPluginPackage(source,root,hash(inventory),'0.6.5');

@@ -1,111 +1,192 @@
 {
- "schemaVersion": 3,
- "auditAncestorSha": "4805af4680094d2af48ecf666688e750797e9dda",
- "executionBaseSha": "f20b92c636f9ba749a2a2ac027a9e1f053574198",
- "inspectedPaths": [
-  {
-   "path": "package.json",
-   "blobSha": "98917356c2e24da32ecd93b9e6cd8d92d3a81080"
-  },
-  {
-   "path": "pnpm-lock.yaml",
-   "blobSha": "e6b064fc166611e518f4cf1297d9b00493d9eaaf"
-  },
-  {
-   "path": "docs/architecture.md",
-   "blobSha": "b1317bfadb1c6b3b2e7f3c6324890e55ff2f5b7c"
-  },
-  {
-   "path": "docs/implementation/v6/M15/handoff.md",
-   "blobSha": "4543b2ec282fbe06c31dd48cc1d1225fc8c96389"
-  },
-  {
-   "path": "packages/contracts/implementation-evidence.ts",
-   "blobSha": "559b720ccead1d29c9a1bd4db528af52534105c3"
-  },
-  {
-   "path": "packages/contracts/tool-effects.ts",
-   "blobSha": "41b6fff1364825122c33761c0bfaac66da03bca0"
-  },
-  {
-   "path": "packages/contracts/request-context.ts",
-   "blobSha": "90485ab315299e97f96b7b2dc370f0851f7f620f"
-  },
-  {
-   "path": "packages/contracts/index.ts",
-   "blobSha": "78c6954b62725956a4adbda7b93718966ddb025d"
-  },
-  {
-   "path": "packages/core/capability-flags.ts",
-   "blobSha": "bb13ab52cfb8ff5c4cd6f3d8081087d61ad60460"
-  },
-  {
-   "path": "packages/core/service.ts",
-   "blobSha": "743ad3720f399cb3ee59da61a3f0e62b6d79c558"
-  },
-  {
-   "path": "packages/storage/store.ts",
-   "blobSha": "aa5a1c1b83a8af118b84bf406ed5fdcbed3ce326"
-  },
-  {
-   "path": "apps/server/server.ts",
-   "blobSha": "894473a7fbfc0d9e5879fb6982b7fcf40d902db6"
-  },
-  {
-   "path": "apps/web/src/App.tsx",
-   "blobSha": "20833df2893d03b265498246c42e3771edd93eed"
-  },
-  {
-   "path": "apps/web/src/api.ts",
-   "blobSha": "579e0420d55576d47bc11c722506c573a1bdd0c0"
-  },
-  {
-   "path": "apps/web/src/VerificationPanel.tsx",
-   "blobSha": "118b5e69683001dc347ccc6c18e667b6c9e8c995"
-  },
-  {
-   "path": "vitest.config.ts",
-   "blobSha": "90b2be612db1daf6813887f18bd9da6a8181c323"
-  },
-  {
-   "path": "tsconfig.json",
-   "blobSha": "da1b352fcdf682e051bf0c53e5fe7050584c1515"
-  }
- ],
- "publicContracts": [
-  {
-   "name": "packages/contracts/tool-effects.ts",
-   "version": "41b6fff1364825122c33761c0bfaac66da03bca0",
-   "testIds": [
-    "tests/browser-consent-v3.test.ts",
-    "tests/interactive-control-decisions-v6.test.ts"
-   ]
-  },
-  {
-   "name": "packages/contracts/implementation-evidence.ts",
-   "version": "559b720ccead1d29c9a1bd4db528af52534105c3",
-   "testIds": [
-    "tests/interactive-control-decisions-v6.test.ts"
-   ]
-  },
-  {
-   "name": "packages/storage/store.ts",
-   "version": "aa5a1c1b83a8af118b84bf406ed5fdcbed3ce326",
-   "testIds": [
-    "tests/browser-consent-v3.test.ts",
-    "tests/interactive-control-decisions-v6.test.ts"
-   ]
-  },
-  {
-   "name": "packages/core/capability-flags.ts",
-   "version": "bb13ab52cfb8ff5c4cd6f3d8081087d61ad60460",
-   "testIds": [
-    "tests/interactive-control-decisions-v6.test.ts"
-   ]
-  }
- ],
- "acceptedDependencyCommits": [
-  "f20b92c636f9ba749a2a2ac027a9e1f053574198"
- ],
- "approvedDrift": []
+  "schemaVersion": 3,
+  "auditAncestorSha": "040afe6d404eefa21d862f4e7d62d4d1b59e3fbb",
+  "executionBaseSha": "22da4d77a4e9adc14443a369176774770a6653e6",
+  "inspectedPaths": [
+    {
+      "path": "package.json",
+      "blobSha": "8817cd57409c08e34f3816426ab6f806ad6d9c8b"
+    },
+    {
+      "path": "pnpm-lock.yaml",
+      "blobSha": "5876523185128d0f7370e2f52f5babff06d340b0"
+    },
+    {
+      "path": "docs/architecture.md",
+      "blobSha": "d5a084b694ceeb64ba2500d8904dbf1eeff5d4e6"
+    },
+    {
+      "path": "docs/implementation/v6/M15/handoff.md",
+      "blobSha": "4543b2ec282fbe06c31dd48cc1d1225fc8c96389"
+    },
+    {
+      "path": "packages/contracts/implementation-evidence.ts",
+      "blobSha": "2fd51eaf0147910f74197a9b9edecc837a1a2111"
+    },
+    {
+      "path": "packages/contracts/tool-effects.ts",
+      "blobSha": "8b5fd86a7cd512342650c360f4299b43033b2eac"
+    },
+    {
+      "path": "packages/contracts/request-context.ts",
+      "blobSha": "5d389385b816c92247da98c26e89b067bca413ea"
+    },
+    {
+      "path": "packages/contracts/index.ts",
+      "blobSha": "17b92d73bba787477254c507ebb617512dc29588"
+    },
+    {
+      "path": "packages/core/capability-flags.ts",
+      "blobSha": "9662560799baaa38e9db8f062e9acdd80f1fee24"
+    },
+    {
+      "path": "packages/core/service.ts",
+      "blobSha": "acbcfe4be5728e0c480ee07302e9f80f98870cce"
+    },
+    {
+      "path": "packages/storage/store.ts",
+      "blobSha": "79795e93ffadc45a2f38b4ae5d217029d41f0e85"
+    },
+    {
+      "path": "apps/server/server.ts",
+      "blobSha": "267406a3b8089105057a3bfc7828f170e52386bf"
+    },
+    {
+      "path": "apps/web/src/App.tsx",
+      "blobSha": "d816982a9103166c7ead24235b673c7542412136"
+    },
+    {
+      "path": "apps/web/src/api.ts",
+      "blobSha": "86f269ab5ccbdc336ae8a0dc19bfb8a3a40998c2"
+    },
+    {
+      "path": "apps/web/src/VerificationPanel.tsx",
+      "blobSha": "ea2caa2e79967c4e6f3b127d544fc4563a76dffd"
+    },
+    {
+      "path": "vitest.config.ts",
+      "blobSha": "92af121b081157b996b94d5c927605e6acd2d8be"
+    },
+    {
+      "path": "tsconfig.json",
+      "blobSha": "17f05c8b704133527badd0a12a01de7006ab8cde"
+    },
+    {
+      "path": "packages/contracts/interactive-control.ts",
+      "blobSha": "0f6e5adf0604bf542b8ee451b321caafa0c4f0b5"
+    },
+    {
+      "path": "packages/core/browser-consent.ts",
+      "blobSha": "db69a9a5ea2746aa23741ed3431e3079dd5115fb"
+    },
+    {
+      "path": "packages/core/desktop-control.ts",
+      "blobSha": "a24dd7c79f45a7369d0ee8b1dc5ba8ad88379b17"
+    },
+    {
+      "path": "packages/core/control-runtime.ts",
+      "blobSha": "00bad8ab65a1c6b174d0ecebaab01f0792e15653"
+    },
+    {
+      "path": "packages/core/control-sidecar-driver.ts",
+      "blobSha": "e91d91fe0b5e1c0f61a28552e8b44bc6c617104a"
+    },
+    {
+      "path": "apps/desktop/control-bridge.ts",
+      "blobSha": "a4ff888eb311263a087d1ad7ddefcb3ee38f3c5f"
+    },
+    {
+      "path": "apps/server/host.ts",
+      "blobSha": "12f46d13e61674962d4073013ca117f6b04ffa5f"
+    },
+    {
+      "path": "apps/server/desktop-controls.ts",
+      "blobSha": "ff88422a090b261f11372806ba4a76ad39f875c4"
+    },
+    {
+      "path": "scripts/verify-installed-desktop.ts",
+      "blobSha": "cdbd05fea0d0d8008a65bfec321811add7c0747b"
+    },
+    {
+      "path": "scripts/m16-installed-browser-control.ts",
+      "blobSha": "674bfb1910c57e1afb536dd9d3b4633a21e32e4d"
+    },
+    {
+      "path": "scripts/m16-installed-control-scenario.ts",
+      "blobSha": "e3507008fcbde0a3078ffb4d63444bbb1ce9af27"
+    },
+    {
+      "path": "scripts/m16-windows-control-fixture.ts",
+      "blobSha": "951939ceecb0dbae544144c5f28fdced025a09fe"
+    },
+    {
+      "path": "scripts/build-windows-control-bridge.ts",
+      "blobSha": "e760e9a98797217c725c606a080185786579c9c6"
+    },
+    {
+      "path": "tests/control-bridge-v6.test.ts",
+      "blobSha": "690e805a88de165df01cf5ae53cf291820d24f26"
+    },
+    {
+      "path": "tests/control-runtime-v6.test.ts",
+      "blobSha": "1a2f6eb38752a1bcf468aad55e712cc98c507a5e"
+    },
+    {
+      "path": "tests/installed-desktop-verification.test.ts",
+      "blobSha": "768d683482cf8106b3dff1f14b921cd4e226bf4b"
+    },
+    {
+      "path": "scripts/public-source-files.json",
+      "blobSha": "e9566bc5fbda26f5c8396dbd82b61155ca987d0f"
+    },
+    {
+      "path": "scripts/check_m16_evidence.mts",
+      "blobSha": "f00211f2b2a6ab527fd8141ff3af5be76fdf2871"
+    }
+  ],
+  "publicContracts": [
+    {
+      "name": "packages/contracts/tool-effects.ts",
+      "version": "8b5fd86a7cd512342650c360f4299b43033b2eac",
+      "testIds": [
+        "tests/browser-consent-v3.test.ts",
+        "tests/interactive-control-decisions-v6.test.ts"
+      ]
+    },
+    {
+      "name": "packages/contracts/implementation-evidence.ts",
+      "version": "2fd51eaf0147910f74197a9b9edecc837a1a2111",
+      "testIds": [
+        "tests/interactive-control-decisions-v6.test.ts"
+      ]
+    },
+    {
+      "name": "packages/storage/store.ts",
+      "version": "79795e93ffadc45a2f38b4ae5d217029d41f0e85",
+      "testIds": [
+        "tests/browser-consent-v3.test.ts",
+        "tests/interactive-control-decisions-v6.test.ts"
+      ]
+    },
+    {
+      "name": "packages/core/capability-flags.ts",
+      "version": "9662560799baaa38e9db8f062e9acdd80f1fee24",
+      "testIds": [
+        "tests/interactive-control-decisions-v6.test.ts"
+      ]
+    },
+    {
+      "name": "packages/contracts/interactive-control.ts",
+      "version": "0f6e5adf0604bf542b8ee451b321caafa0c4f0b5",
+      "testIds": [
+        "tests/browser-consent-v3.test.ts",
+        "tests/desktop-control-v3.test.ts",
+        "tests/interactive-control-decisions-v6.test.ts"
+      ]
+    }
+  ],
+  "acceptedDependencyCommits": [
+    "22da4d77a4e9adc14443a369176774770a6653e6"
+  ],
+  "approvedDrift": []
 }

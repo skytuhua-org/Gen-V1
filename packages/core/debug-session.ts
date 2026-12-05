@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { HarnessError } from "../contracts/index.ts";
 import {
   CODE_INTELLIGENCE_LIMITS,
@@ -58,6 +58,7 @@ interface LiveSession {
   sessionId: string;
   owner: string;
   adapter: DebugAdapter;
+  backend: ExecutionBackend;
   recipe: DebugRecipe;
   state: DebugSessionV1["state"];
   processIdentity: string | null;
@@ -68,7 +69,28 @@ interface LiveSession {
  * bounded depth the protocol allows. */
 function clampValue(value: unknown): string {
   const text = typeof value === "string" ? value : JSON.stringify(value);
-  return String(text).slice(0, 4096);
+  // The bound is in UTF-8 bytes, not UTF-16 units. Iterating code points keeps
+  // surrogate pairs atomic so bounded text never becomes invalid Unicode.
+  let out = "", bytes = 0;
+  for (const char of String(text)) {
+    const size = Buffer.byteLength(char, "utf8");
+    if (bytes + size > 4096) break;
+    out += char; bytes += size;
+  }
+  return out;
+}
+
+/** Host-supplied current effect admission. The registry invokes it immediately
+ * before any adapter effect; absence or denial means zero adapter effects. */
+export type DebugEffectAdmission = () => void | Promise<void>;
+
+/** Opaque debug-session owner key. Including runId/epoch fences handles to the
+ * generation that created them; callers without a thread keep project scope. */
+export function debugOwnerKey(input: { projectId: string; threadId?: string | null; runId?: string | null; epoch?: number | null }): string {
+  return createHash("sha256").update(JSON.stringify({
+    kind: "debug-owner", projectId: input.projectId, threadId: input.threadId ?? null,
+    runId: input.runId ?? null, epoch: input.epoch ?? 0,
+  })).digest("hex");
 }
 
 export class DebugRegistry {
@@ -95,6 +117,7 @@ export class DebugRegistry {
     const adapter = this.adapterFor(selection.backend, input.recipe);
     const session: LiveSession = {
       sessionId: randomUUID(), owner: input.owner, adapter,
+      backend: selection.backend,
       recipe: input.recipe, state: "STARTING", processIdentity: null,
     };
     this.sessions.set(session.sessionId, session);
@@ -102,13 +125,13 @@ export class DebugRegistry {
       session.processIdentity = await adapter.launch(input.recipe, input.signal);
       session.state = adapter.state();
     } catch (error) {
-      session.state = "STOPPED";
       // A failed launch can still own a partially started adapter, and an
       // unreachable session id leaves nobody able to terminate it. Release it
       // here; an unconfirmed cleanup keeps the session listed so revoke/dispose
       // can retry instead of pretending it is gone.
       const released = await adapter.terminate(new AbortController().signal).then(() => true, () => false);
       if (released) this.sessions.delete(session.sessionId);
+      else session.state = "UNKNOWN";
       throw error;
     }
     return this.view(session);
@@ -125,7 +148,7 @@ export class DebugRegistry {
   async inspect(sessionId: string, owner: string, command: (typeof DEBUG_INSPECT_COMMANDS)[number], args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
     const session = this.require(sessionId, owner);
     if (!DEBUG_INSPECT_COMMANDS.includes(command)) throw new HarnessError("CAPABILITY_DENIED", "Unknown inspect command.");
-    if (session.adapter.state() !== "PAUSED" && session.adapter.state() !== "STOPPED")
+    if (session.adapter.state() !== "PAUSED")
       throw new HarnessError("PRECONDITION_FAILED", "Inspect commands require a paused debug session.");
     const result = await session.adapter.inspect(command, args, signal);
     return this.bound(command, result);
@@ -133,14 +156,20 @@ export class DebugRegistry {
 
   /** Effectful commands can execute code: launch controls, stepping and
    * evaluation require the session to be live under its approved recipe. */
-  async effect(sessionId: string, owner: string, command: (typeof DEBUG_EFFECT_COMMANDS)[number], args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+  async effect(sessionId: string, owner: string, command: (typeof DEBUG_EFFECT_COMMANDS)[number], args: Record<string, unknown>, signal: AbortSignal, admission?: DebugEffectAdmission): Promise<unknown> {
     const session = this.require(sessionId, owner);
     if (!DEBUG_EFFECT_COMMANDS.includes(command)) throw new HarnessError("CAPABILITY_DENIED", "Unknown debug command.");
+    // Platform proof is re-validated before consuming the caller's admission:
+    // a stale backend must not spend a single-use approval.
+    if (!hasCurrentPlatformProof(session.backend))
+      throw new HarnessError("CAPABILITY_DENIED", "The debug backend no longer holds a proven platform admission.");
     if (command === "evaluate") {
       // Evaluation executes code in the debuggee: bounded and gated by the
       // recipe's confinement admission — it is never treated as a read.
       if (String(args.expression ?? "").length > 4096) throw new HarnessError("RESOURCE_LIMIT", "The expression exceeds the bound.");
     }
+    if (!admission) throw new HarnessError("APPROVAL_REQUIRED", "Effectful debug commands require current admission.");
+    await admission();
     const result = await session.adapter.send(command, args, signal);
     session.state = session.adapter.state();
     return this.bound(command, result);
@@ -148,7 +177,12 @@ export class DebugRegistry {
 
   async terminate(sessionId: string, owner: string, signal: AbortSignal): Promise<void> {
     const session = this.require(sessionId, owner);
-    await session.adapter.terminate(signal);
+    try {
+      await session.adapter.terminate(signal);
+    } catch (error) {
+      session.state = "UNKNOWN";
+      throw error;
+    }
     session.state = "STOPPED";
     this.sessions.delete(sessionId);
   }
@@ -161,7 +195,7 @@ export class DebugRegistry {
     for (const session of [...this.sessions.values()]) {
       if (session.owner !== owner) continue;
       try { await session.adapter.terminate(signal); session.state = "STOPPED"; this.sessions.delete(session.sessionId); terminated++; }
-      catch { failed++; }
+      catch { session.state = "UNKNOWN"; failed++; }
     }
     return { terminated, failed };
   }
@@ -174,6 +208,14 @@ export class DebugRegistry {
     if (command === "variables" && result && typeof result === "object" && "variables" in result) {
       const variables = (result as { variables: DebugVariable[] }).variables;
       return { ...result as object, variables: variables.slice(0, CODE_INTELLIGENCE_LIMITS.debugVariables).map(v => ({ ...v, value: clampValue(v.value) })) };
+    }
+    if (command === "threads" && result && typeof result === "object" && "threads" in result) {
+      const threads = (result as { threads: unknown[] }).threads;
+      return { ...result as object, threads: threads.slice(0, CODE_INTELLIGENCE_LIMITS.debugThreads) };
+    }
+    if (command === "scopes" && result && typeof result === "object" && "scopes" in result) {
+      const scopes = (result as { scopes: unknown[] }).scopes;
+      return { ...result as object, scopes: scopes.slice(0, CODE_INTELLIGENCE_LIMITS.debugScopes) };
     }
     return result;
   }
@@ -198,8 +240,11 @@ export class DebugRegistry {
 
   async dispose(signal: AbortSignal): Promise<void> {
     for (const session of [...this.sessions.values()]) {
-      await session.adapter.terminate(signal).catch(() => {});
-      this.sessions.delete(session.sessionId);
+      // A session whose adapter could not confirm teardown stays listed:
+      // deleting it would lose custody of a possibly still-running process.
+      const released = await session.adapter.terminate(signal).then(() => true, () => false);
+      if (released) this.sessions.delete(session.sessionId);
+      else session.state = "UNKNOWN";
     }
   }
 }

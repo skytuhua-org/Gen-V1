@@ -1,0 +1,117 @@
+argv: ["C:/hostedtoolcache/node/24.22.2/x64/node.exe", "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js", "install", "--frozen-lockfile"]
+cwd: C:/Users/Administrator/repos/Gen-V1-m01-r3
+executable: C:/hostedtoolcache/node/24.22.2/x64/node.exe
+status: PASS
+termination: NONE
+exitCode: 0
+--- stdout ---
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages: +340 -207
++++++++++++++++++++++++++++++++++++++++++++++++++-------------------------------
+Progress: resolved 340, reused 52, downloaded 0, added 0
+Progress: resolved 340, reused 85, downloaded 0, added 0
+Progress: resolved 340, reused 134, downloaded 0, added 0
+Progress: resolved 340, reused 145, downloaded 13, added 2
+Progress: resolved 340, reused 146, downloaded 45, added 2
+Progress: resolved 340, reused 146, downloaded 81, added 2
+Progress: resolved 340, reused 146, downloaded 82, added 2
+Progress: resolved 340, reused 146, downloaded 97, added 2
+Progress: resolved 340, reused 146, downloaded 108, added 2
+Progress: resolved 340, reused 146, downloaded 112, added 2
+Progress: resolved 340, reused 146, downloaded 118, added 2
+Progress: resolved 340, reused 146, downloaded 129, added 2
+Progress: resolved 340, reused 146, downloaded 136, added 2
+Progress: resolved 340, reused 146, downloaded 138, added 3
+Progress: resolved 340, reused 146, downloaded 150, added 3
+Progress: resolved 340, reused 146, downloaded 153, added 4
+Progress: resolved 340, reused 146, downloaded 154, added 5
+Progress: resolved 340, reused 146, downloaded 165, added 5
+Progress: resolved 340, reused 146, downloaded 190, added 5
+Progress: resolved 340, reused 146, downloaded 191, added 24
+Progress: resolved 340, reused 146, downloaded 191, added 25
+Progress: resolved 340, reused 146, downloaded 192, added 40
+Progress: resolved 340, reused 146, downloaded 192, added 41
+Progress: resolved 340, reused 146, downloaded 193, added 78
+Progress: resolved 340, reused 146, downloaded 193, added 79
+Progress: resolved 340, reused 146, downloaded 193, added 103
+Progress: resolved 340, reused 146, downloaded 194, added 122
+Progress: resolved 340, reused 146, downloaded 194, added 141
+Progress: resolved 340, reused 146, downloaded 194, added 143
+Progress: resolved 340, reused 146, downloaded 194, added 146
+Progress: resolved 340, reused 146, downloaded 194, added 154
+Progress: resolved 340, reused 146, downloaded 194, added 155
+Progress: resolved 340, reused 146, downloaded 194, added 193
+Progress: resolved 340, reused 146, downloaded 194, added 195
+Progress: resolved 340, reused 146, downloaded 194, added 204
+Progress: resolved 340, reused 146, downloaded 194, added 207
+Progress: resolved 340, reused 146, downloaded 194, added 208
+Progress: resolved 340, reused 146, downloaded 194, added 210, done
+
+dependencies:
+- @codemirror/commands 6.11.1
++ @codemirror/commands 6.11.2
+- @codemirror/merge 6.12.3
++ @codemirror/merge 6.13.0
+- @codemirror/search 6.7.2
++ @codemirror/search 6.7.3
+- @codemirror/view 6.43.15
++ @codemirror/view 6.44.2
+- @json-render/react 0.21.3
++ @json-render/react 0.23.2
+- @remote-dom/polyfill 1.6.0
++ @remote-dom/polyfill 1.7.0
+- @sinclair/typebox 0.34.41
++ @sinclair/typebox 0.34.52
+- ajv 8.18.0
++ ajv 8.20.0
+- fastify 5.12.7
++ fastify 5.12.8
+- lucide-react 1.78.0
++ lucide-react 1.82.0
+- mysql2 3.15.3
++ mysql2 3.24.6
+- pdfjs-dist 6.4.299
++ pdfjs-dist 6.5.438
+- react 19.2.3
++ react 19.3.1
+- react-dom 19.2.3
++ react-dom 19.3.1
+- semver 7.8.5
++ semver 7.8.6
+- tsx 4.20.6
++ tsx 4.23.15
+- undici 8.12.2
++ undici 8.14.0
+- yaml 2.9.0
++ yaml 2.9.1
+- zod 4.6.6
++ zod 4.6.7
+
+devDependencies:
+- @axe-core/playwright 4.14.0
++ @axe-core/playwright 4.14.1
+- @playwright/test 1.56.1
++ @playwright/test 1.65.1
+- @types/react 19.2.2
++ @types/react 19.3.3
+- @types/react-dom 19.2.2
++ @types/react-dom 19.3.0
++ @vitest/coverage-v8 5.1.2
+- electron 45.2.0
++ electron 45.5.0
+- esbuild 0.25.12
++ esbuild 0.28.2
+- vitest 5.1.1
++ vitest 5.1.2
+
+╭ Warning ─────────────────────────────────────────────────────────────────────╮
+│                                                                              │
+│   Ignored build scripts: @google/genai@2.21.0.                               │
+│   Run "pnpm approve-builds" to pick which dependencies should be allowed     │
+│   to run scripts.                                                            │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+Done in 58.3s using pnpm v10.30.3
+
+--- stderr ---

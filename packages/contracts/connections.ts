@@ -11,7 +11,7 @@ export function isSubscriptionProviderId(value: unknown): value is SubscriptionP
 export function isSubscriptionOAuthProviderId(value: unknown): value is SubscriptionOAuthProviderId {
   return typeof value === 'string' && SUBSCRIPTION_OAUTH_PROVIDER_IDS.some(id => id === value);
 }
-export const OFFICIAL_RUNTIME_PROVIDER_IDS = ['claude-code', 'gemini-cli', 'cursor-sdk'] as const;
+export const OFFICIAL_RUNTIME_PROVIDER_IDS = ['claude-code', 'gemini-cli', 'cursor-sdk', 'local-openai'] as const;
 export type OfficialRuntimeProviderId = typeof OFFICIAL_RUNTIME_PROVIDER_IDS[number];
 export function isOfficialRuntimeProviderId(value: unknown): value is OfficialRuntimeProviderId {
   return typeof value === 'string' && OFFICIAL_RUNTIME_PROVIDER_IDS.some(id => id === value);
@@ -66,6 +66,11 @@ export const SUBSCRIPTION_CONNECTIONS: readonly SubscriptionConnection[] = [
     id: 'cursor-sdk', label: 'Cursor', status: 'available', method: 'official-runtime',
     description: 'Preview connection using the official Cursor SDK and private browser sign-in. Runs use your Cursor plan; paid tier and remaining allowance are not reported. Provider-side usage limits and overage settings still apply.',
     sources: ['https://cursor.com/docs/sdk/typescript'],
+  },
+  {
+    id: 'local-openai', label: 'Local OpenAI-compatible', status: 'available', method: 'official-runtime',
+    description: 'Uses an operator-started loopback OpenAI-compatible server such as llama.cpp or Ollama. No credentials are inherited or sent; local inference reports zero provider monetary cost.',
+    sources: ['https://github.com/ggml-org/llama.cpp/tree/master/tools/server', 'https://ollama.readthedocs.io/en/openai/'],
   },
   {
     id: 'kimi-coding', label: 'Kimi Code', status: 'available', method: 'plan-key',

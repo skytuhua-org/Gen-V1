@@ -1,0 +1,1658 @@
+argv: ["C:/hostedtoolcache/node/24.22.2/x64/node.exe", "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js", "test"]
+cwd: C:/Users/Administrator/repos/Gen-V1-m01-current
+executable: C:/hostedtoolcache/node/24.22.2/x64/node.exe
+status: FAIL
+termination: NONE
+exitCode: 1
+--- stdout ---
+
+> gen-v1@0.6.5 test C:\Users\Administrator\repos\Gen-V1-m01-current
+> pnpm build:credential-lease && pnpm build:widgets && vitest run
+
+
+> gen-v1@0.6.5 build:credential-lease C:\Users\Administrator\repos\Gen-V1-m01-current
+> node --import tsx scripts/build-windows-credential-lease.ts
+
+Windows credential lease built.
+
+> gen-v1@0.6.5 build:widgets C:\Users\Administrator\repos\Gen-V1-m01-current
+> node scripts/build-widgets.mjs
+
+
+ RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m01-current
+
+ ❯ tests/widget-isolation.test.ts (22 tests | 16 skipped) 886ms
+ ❯ tests/source-workbench-hermes-v3.test.ts (2 tests | 2 failed) 9268ms
+   × retains first-file M15 evidence across a real Hermes session [Windows native guard, real Python/ACP, scripted model transport] 5086ms
+   × delivers prepared M05 memory and retained M15 file evidence through one real Hermes history [Windows, scripted model transport] 4180ms
+ ❯ tests/project-search-host.test.ts (52 tests | 1 failed | 1 skipped) 193615ms
+   × stops at 10,000 ordinary files, without visiting the next file 181383ms
+ ❯ tests/ci-draft-policy.test.ts (45 tests | 10 failed) 18071ms
+   × keeps application checks enabled when classification is absent or invalid 1263ms
+   × runs Browser tests for reviewable PRs without a successful skip result ({"result":"skipped"}) 751ms
+   × starts pull-request feedback when a draft becomes ready without another commit 860ms
+   × cancels the same PR run when reviewable work becomes draft and admits no replacement jobs 843ms
+   × runs every job for a push to main when the proof lookup reports false 493ms
+   × skips the repeat suite on main only for a commit the merge queue already passed, and still refreshes the caches 685ms
+   × looks for proof only on pushes to main, read-only, and never lets the lookup hide or replace a job 248ms
+   × runs every job for a merge queue entry before it reaches main 120ms
+   × gives every job skipped on pull requests a literal name so its required check still reports 809ms
+   × replaces obsolete automatic purge qualification revisions only within the same PR 510ms
+ ❯ tests/capabilities.test.ts (24 tests | 1 failed) 176414ms
+   ❯ disposable fixtures and held-out evaluations (5)
+     × creates fixtures only at an exclusive new destination including real git conflict 30066ms
+ ❯ tests/sidebar-filter-a11y.test.ts (6 tests | 6 skipped) 1815ms
+ ❯ tests/runtime-router.test.ts (23 tests | 1 failed) 24342ms
+   × lazily isolates account adapters, pins routing and denies cross-account sessions 3640ms
+ ❯ tests/personal-visuals-ui.test.ts (7 tests | 7 failed) 3713ms
+   × keeps JSON typing focused through autosave and renders source labels as text inside an opaque frame 761ms
+   × oversized formatted import retains every previous state owner 308ms
+   × accepted import survives replacement confirmation autosave handoff reload save and export 406ms
+   × rejected import preserves pending autosave and unconfirmed save identity 214ms
+   × explains the workspace purpose until dismissed and restores it from About Visuals 364ms
+   × persists intro dismissal through the host presentation bridge 858ms
+   × keeps a preexisting compact near-limit durable record and raw draft recoverable 799ms
+ ❯ tests/hermes-service.test.ts (19 tests | 2 failed) 133410ms
+   × bounds hook admission while preserving every successful write and ordinary receipt 63648ms
+   × never supplies completed-write custody for unapproved or failed effects 6682ms
+ ❯ tests/github-workspace.test.ts (47 tests | 1 failed) 352885ms
+   × redacts a synthetic token echoed through the real managed-Git/nativeGit boundary 60095ms
+ ❯ tests/plugin-frame-custody.test.ts (8 tests | 8 skipped) 2902ms
+ ❯ tests/integration-mcp.test.ts (15 tests | 3 failed) 50745ms
+   × builds a real Graphify code graph, queries its stdio server and exports GraphML without a model 21ms
+   × initializes only project-local genuine Spec Kit assets and dispatches its original workflow through the host 10ms
+   × refuses linked Graphify graph input and linked export directories inside the owned fixture 20ms
+ ❯ tests/hermes-original-integration.test.ts (4 tests | 4 failed) 127832ms
+   × persists actual original-worker source generations through the real broker and Service without copying native content 3288ms
+   × runs original Python and ACP through the native broker, persists a skill and finishes through the real Service 3845ms
+   × applies protected original Hermes compaction through authenticated Service HTTP 60476ms
+   × rejects original Hermes compaction when a host decision changes during its summary 60221ms
+ ❯ tests/desktop-host.test.ts (15 tests | 2 failed) 24931ms
+   × launches an actual isolated sidecar, authenticates HTTP and shuts down only for its launch token 10462ms
+   × does not leave its backend running after the owning IPC channel disconnects 8532ms
+ ❯ tests/plugin-tools-dock.test.ts (12 tests | 12 skipped) 1534ms
+ ❯ tests/credential-entry-ime.test.ts (17 tests | 17 skipped) 1622ms
+ ❯ tests/skills-integration.test.ts (11 tests | 9 failed) 89548ms
+   × keeps openai automatic skill review account-pinned through changed defaults, settlement and restart 9200ms
+   × keeps openai-codex automatic skill review account-pinned through changed defaults, settlement and restart 8545ms
+   × keeps github-copilot automatic skill review account-pinned through changed defaults, settlement and restart 8864ms
+   × keeps xai automatic skill review account-pinned through changed defaults, settlement and restart 14945ms
+   × keeps claude-code automatic skill review account-pinned through changed defaults, settlement and restart 9760ms
+   × keeps gemini-cli automatic skill review account-pinned through changed defaults, settlement and restart 8676ms
+   × keeps cursor-sdk automatic skill review account-pinned through changed defaults, settlement and restart 9310ms
+   × keeps kimi-coding automatic skill review account-pinned through changed defaults, settlement and restart 8762ms
+   × keeps opencode-go automatic skill review account-pinned through changed defaults, settlement and restart 9370ms
+ ❯ tests/ime-artifact-dismissal.test.ts (15 tests | 15 skipped) 624ms
+ ❯ tests/review-host.test.ts (10 tests | 1 failed) 53784ms
+   ❯ isolated actual-host recording fixtures (9)
+     × shows actual before/after SQLite rows and valid row-change annotations 12027ms
+ ❯ tests/context7-approved-operation-v3.test.mjs (22 tests | 4 failed) 92519ms
+   ❯ Context7 SecretRef through the real approved Operation lifecycle (22)
+     × drains a real pending child and records uncertainty after native loss 10976ms
+     × drains a real pending child and records uncertainty after key revocation 8044ms
+     × drains a real pending child and records uncertainty after Stop 8186ms
+     × retains known uncertainty when native release rejects after interrupted child work 7644ms
+ ❯ tests/integration-host.test.ts (9 tests | 1 failed) 5162ms
+   × keeps Biome write proposals and Spec Kit initialization unavailable in plan mode 151ms
+ ❯ tests/account-parity.test.ts (11 tests | 11 failed) 120031ms
+   × keeps openai task routing through compaction and history-aware recovery after its default changes 13715ms
+   × keeps openai-codex task routing through compaction and history-aware recovery after its default changes 8405ms
+   × keeps github-copilot task routing through compaction and history-aware recovery after its default changes 12948ms
+   × keeps xai task routing through compaction and history-aware recovery after its default changes 10339ms
+   × keeps claude-code task routing through compaction and history-aware recovery after its default changes 16193ms
+   × keeps gemini-cli task routing through compaction and history-aware recovery after its default changes 10460ms
+   × keeps cursor-sdk task routing through compaction and history-aware recovery after its default changes 11187ms
+   × keeps kimi-coding task routing through compaction and history-aware recovery after its default changes 8722ms
+   × keeps opencode-go task routing through compaction and history-aware recovery after its default changes 8892ms
+   × inherits the parent account for a new side conversation while defaults change before and during startup 9687ms
+   × delegates through Service using the parent account after future defaults change before asynchronous child creation 9482ms
+ ❯ tests/workspace-action-outcome-routes.test.ts (11 tests | 2 failed) 504428ms
+   × admits one create-PR effect when the original command is repeated before acknowledgment 60050ms
+   × routes supported writes through durable identity and keeps inspection read-only 60115ms
+ ❯ tests/loading-state.test.ts (7 tests | 1 failed) 20279ms
+   ❯ project leaf loading states (7)
+     × cancels delayed feedback for a fast load and shows real content immediately 7917ms
+ ❯ tests/dev-plugin-runtime.test.ts (3 tests | 1 failed) 18372ms
+   × prepares widgets and shared runtime before dev children, serves the trusted frame, and closes owned children 15518ms
+ ❯ tests/account-profile.test.ts (10 tests | 1 failed) 39262ms
+   × keeps each writable account directory nonempty with a pinned ordinary marker 3600ms
+ ❯ tests/hermes-host.test.ts (1 test | 1 failed) 4594ms
+   × serves original source CRUD, approval-aware UI saves, archive/restore/history and restart through the default host 4592ms
+ ❯ tests/git-sync.test.ts (9 tests | 1 failed) 269998ms
+   × pull refuses non-behind states and dirty overlap without changing the tree 60033ms
+ ❯ tests/run-progress.test.ts (7 tests | 2 failed) 290ms
+   × suppresses every run progress animation for reduced motion while retaining normal motion 123ms
+   × retains live run clocks across views and releases completed identities from accepted snapshots 152ms
+ ❯ tests/plugin-floating-owner-browser.test.ts (4 tests | 4 skipped) 767ms
+ ❯ tests/composer-attachments-a11y.test.ts (5 tests | 5 skipped) 876ms
+ ❯ tests/integrations.test.ts (5 tests | 1 failed) 1264ms
+   × admits exactly the ten bundled integrations without starting their MCP services 277ms
+ ❯ tests/pull-requests-body.test.ts (3 tests | 3 skipped) 1005ms
+ ❯ tests/task-memory-note-age.test.ts (5 tests | 5 skipped) 788ms
+ ❯ tests/conversation-find-empty.test.ts (4 tests | 4 skipped) 1202ms
+ ❯ tests/action-menu-tab.test.ts (3 tests | 3 skipped) 947ms
+{"evidence":"SYNTHETIC_ONLY","summaryCount":10000,"projects":20,"pageSize":37,"pageBytes":20391,"bootstrapMs":212.5927999999999,"firstPageMs":20.585900000000038,"scopedProgressEvents":100,"scopedProgressMs":246.00610000000006}
+ ❯ tests/hermes-multi-original.test.ts (1 test | 1 failed) 3302ms
+   × runs two real original engines against one canonical library with isolated sessions and bounded scripted native calls 3300ms
+ ❯ tests/plugin-validation-policy.test.ts (2 tests | 1 failed) 8482ms
+   × boots the actual presentation bundle in an opaque browser frame without Node globals or dynamic code 8462ms
+ ❯ tests/update-control-a11y.test.ts (2 tests | 2 skipped) 921ms
+ ❯ tests/rename-dialog-focus.test.ts (2 tests | 2 skipped) 1335ms
+ ❯ tests/workspace-action-outcomes.test.ts (30 tests | 11 failed) 1382249ms
+   × a create preflight refusal is not-applied and permits a fresh reviewed intent 60182ms
+   × retains an uncertain create command across restart without repeating its effect 60148ms
+   × keeps a post-push create failure uncertain without pushing the original intent again 60367ms
+   × retains interrupted remote write as uncertain across restart without submitting it again 60019ms
+   × serializes same-ID attempts across separate Store connections without a double write 61707ms
+   × returns revoked after working copy or account access changes, including confirmed receipts 60075ms
+   × records not-applied only after host rejection before starting and never restarts that ID 60025ms
+   × keeps completed external write uncertain if durable result commit fails 61436ms
+   × recovers a confirmed review when the remote branch name differs from the managed local branch 60368ms
+   × keeps an active prepared reservation uncertain until its owner durably proves no execution began 61756ms
+   × supports local unstage and commit through the original revision and replays a commit without a second write 62634ms
+
+ Test Files  41 failed | 665 passed | 5 skipped (711)
+      Tests  83 failed | 8521 passed | 200 skipped (8804)
+   Start at  08:04:40
+   Duration  1467.31s (tests 97%, import 2%, transform 1%)
+
+    Isolate  711 workers spawned · ~216ms startup each (spawn + environment, per file)
+             at least ~21.73s faster with isolate: false — reuses workers across files instead of one per file
+
+ ELIFECYCLE  Test failed. See above for more details.
+
+--- stderr ---
+fatal: path 'tests/contract.test.ts' does not exist in 'cb2780399555159a1c64e8cb71dc7f824a14e349'
+fatal: path 'tests/contract.test.ts' exists on disk, but not in 'cb2780399555159a1c64e8cb71dc7f824a14e349'
+fatal: path 'tests/contract.test.ts/case.ts' does not exist in 'f8b09b4f60bb40061b8b43f09a196434fb839b1f'
+fatal: path 'tests/no-second-contract.test.ts' does not exist in 'f8b09b4f60bb40061b8b43f09a196434fb839b1f'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: path 'tests/no-such-contract.test.ts' does not exist in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+warning: in the working copy of 'compatibility..snapshot.ts', LF will be replaced by CRLF the next time Git touches it
+(node:6024) TimeoutOverflowWarning: 2147483648 does not fit into a 32-bit signed integer.
+Timeout duration was set to 1.
+(Use `node --trace-warnings ...` to show where the warning was created)
+X [ERROR] Could not resolve "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-manifest-s6auhT\\install\\resources\\host\\packages\\core\\host-flags.ts"
+
+    <stdin>:1:218:
+      1 │ ...bled} from "C:\\Users\\Administrator\\AppData\\Local\\Temp\\rc-m...
+        ╵               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:31:62:
+      31 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:31:62:
+      31 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":499,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":12,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":16,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+Cloning into 'C:\Users\Administrator\AppData\Local\Temp\gen-history-direct-1kNN7b\shallow'...
+fatal: git cat-file: could not get object info
+fatal: git cat-file: could not get object info
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: Needed a single revision
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'two.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:31:62:
+      31 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'renamed.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'new.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: no upstream configured for branch 'master'
+fatal: no upstream configured for branch 'master'
+fatal: no upstream configured for branch 'master'
+fatal: no upstream configured for branch 'master'
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: Unable to create 'C:/Users/Administrator/AppData/Local/Temp/harness-staged-v3-MiiH7L/worktree/.git/index.lock': File exists.
+
+Another git process seems to be running in this repository, e.g.
+an editor opened by 'git commit'. Please make sure all processes
+are terminated then try again. If it still fails, a git process
+may have crashed in this repository earlier:
+remove the file manually to continue.
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+Gen V1 could not remove the failed terminal registration.
+Gen V1 could not remove the failed terminal registration.
+Gen V1 could not remove the failed terminal registration.
+Gen V1 could not persist terminal exit state.
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'added.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'staged.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'unstaged.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'side.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'r.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'remote.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+Preparing worktree (new branch 'gen/stale-0000')
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'other.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'shared.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'sub', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'elsewhere.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'remote.txt', LF will be replaced by CRLF the next time Git touches it
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:31:62:
+      31 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+Gen V1 retained 1 Git snapshot temporary entry because cleanup could not be confirmed.
+warning: in the working copy of 'shared.txt', LF will be replaced by CRLF the next time Git touches it
+C:\Users\Administrator\repos\Gen-V1-m01-current\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+var consoleProcessList = getConsoleProcessList(shellPid);
+                         ^
+
+Error: AttachConsole failed
+    at Object.<anonymous> (C:\Users\Administrator\repos\Gen-V1-m01-current\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Object..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47
+
+Node.js v24.22.2
+C:\Users\Administrator\repos\Gen-V1-m01-current\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+var consoleProcessList = getConsoleProcessList(shellPid);
+                         ^
+
+Error: AttachConsole failed
+    at Object.<anonymous> (C:\Users\Administrator\repos\Gen-V1-m01-current\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Object..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47
+
+Node.js v24.22.2
+fatal: Not a valid commit name 0000000000000000000000000000000000000000
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'source.txt' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: Not a valid commit name 7f8a7d14915562155a754c7d629031e3a8ac25ce
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:31:62:
+      31 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+fatal: path 'tracked.txt' does not exist in '746ddb00b799686bcc8d38e4dd767ccab1f812df'
+Gen V1 could not persist terminal exit state.
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'packages/contracts/hashing.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'packages/contracts/implementation-evidence.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'scripts/verify-m05-evidence.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'packages/contracts/hashing.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'packages/contracts/implementation-evidence.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'scripts/verify-m05-evidence.ts', LF will be replaced by CRLF the next time Git touches it
+C:\Users\Administrator\repos\Gen-V1-m01-current\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+var consoleProcessList = getConsoleProcessList(shellPid);
+                         ^
+
+Error: AttachConsole failed
+    at Object.<anonymous> (C:\Users\Administrator\repos\Gen-V1-m01-current\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Object..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47
+
+Node.js v24.22.2
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 14 ⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/action-menu-tab.test.ts [ tests/action-menu-tab.test.ts ]
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/action-menu-tab.test.ts:32:28
+     30|   javascript = bundle.outputFiles.find(file => file.path.endsWith('.js…
+     31|   css = bundle.outputFiles.find(file => file.path.endsWith('.css'))?.t…
+     32|   browser = await chromium.launch({ headless: true, ...(process.env.GE…
+       |                            ^
+     33| }, 30_000);
+     34| afterAll(async () => { await browser?.close(); });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/73]⎯
+
+ FAIL  tests/composer-attachments-a11y.test.ts [ tests/composer-attachments-a11y.test.ts ]
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/composer-attachments-a11y.test.ts:24:28
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/73]⎯
+
+ FAIL  tests/conversation-find-empty.test.ts [ tests/conversation-find-empty.test.ts ]
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/conversation-find-empty.test.ts:33:28
+     31|   javascript = bundle.outputFiles.find(file => file.path.endsWith('.js…
+     32|   css = bundle.outputFiles.find(file => file.path.endsWith('.css'))?.t…
+     33|   browser = await chromium.launch({ headless: true, ...(process.env.GE…
+       |                            ^
+     34| }, 30_000);
+     35| afterAll(async () => { await browser?.close(); });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/73]⎯
+
+ FAIL  tests/credential-entry-ime.test.ts [ tests/credential-entry-ime.test.ts ]
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/credential-entry-ime.test.ts:56:26
+     54|   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve…
+     55|   origin=`http://127.0.0.1:${(server.address() as {port:number}).port}…
+     56|   browser=await chromium.launch({headless:true});
+       |                          ^
+     57| });
+     58| afterAll(async()=>{try{await browser?.close();}finally{if(server?.list…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/73]⎯
+
+ FAIL  tests/ime-artifact-dismissal.test.ts [ tests/ime-artifact-dismissal.test.ts ]
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/ime-artifact-dismissal.test.ts:29:25
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/73]⎯
+
+ FAIL  tests/plugin-floating-owner-browser.test.ts [ tests/plugin-floating-owner-browser.test.ts ]
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/plugin-floating-owner-browser.test.ts:26:164
+     24|  }}]});
+     25|  server=createServer((_request,response)=>{response.setHeader('Content…
+     26|  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve)…
+       |                                                                                                                                                                    ^
+     27| },30000);
+     28| afterAll(async()=>{await browser?.close();if(server)await new Promise<…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/73]⎯
+
+ FAIL  tests/plugin-frame-custody.test.ts [ tests/plugin-frame-custody.test.ts ]
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/plugin-frame-custody.test.ts:58:25
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/73]⎯
+
+ FAIL  tests/plugin-tools-dock.test.ts [ tests/plugin-tools-dock.test.ts ]
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/plugin-tools-dock.test.ts:23:25
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/73]⎯
+
+ FAIL  tests/pull-requests-body.test.ts [ tests/pull-requests-body.test.ts ]
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/pull-requests-body.test.ts:28:28
+     26|   await new Promise<void>(accept => server.listen(0, '127.0.0.1', acce…
+     27|   port = (server.address() as { port: number }).port;
+     28|   browser = await chromium.launch({ headless: true, ...(process.env.GE…
+       |                            ^
+     29| }, 60_000);
+     30| afterAll(async () => { await browser?.close(); server?.close(); });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/73]⎯
+
+ FAIL  tests/rename-dialog-focus.test.ts [ tests/rename-dialog-focus.test.ts ]
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/rename-dialog-focus.test.ts:27:25
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/73]⎯
+
+ FAIL  tests/sidebar-filter-a11y.test.ts [ tests/sidebar-filter-a11y.test.ts ]
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/sidebar-filter-a11y.test.ts:30:25
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/73]⎯
+
+ FAIL  tests/task-memory-note-age.test.ts [ tests/task-memory-note-age.test.ts ]
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/task-memory-note-age.test.ts:52:28
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/73]⎯
+
+ FAIL  tests/update-control-a11y.test.ts [ tests/update-control-a11y.test.ts ]
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/update-control-a11y.test.ts:22:25
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/73]⎯
+
+ FAIL  tests/widget-isolation.test.ts > real browser worker isolation
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/widget-isolation.test.ts:83:30
+     81|     await new Promise<void>(resolve => server.listen(0, resolve));
+     82|     port = (server.address() as { port: number }).port; origin = `http…
+     83|     browser = await chromium.launch({ headless: true });
+       |                              ^
+     84|   });
+     85|   it('starts the trusted receiver generated by the production node --i…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/73]⎯
+
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 83 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/account-parity.test.ts > keeps openai task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps openai-codex task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps github-copilot task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps xai task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps claude-code task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps gemini-cli task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps cursor-sdk task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps kimi-coding task routing through compaction and history-aware recovery after its default changes
+ FAIL  tests/account-parity.test.ts > keeps opencode-go task routing through compaction and history-aware recovery after its default changes
+AssertionError: expected "vi.fn()" to be called once, but got 0 times
+ ❯ tests/account-parity.test.ts:69:55
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/73]⎯
+
+ FAIL  tests/account-parity.test.ts > inherits the parent account for a new side conversation while defaults change before and during startup
+AssertionError: expected "vi.fn()" to be called once, but got 0 times
+ ❯ tests/account-parity.test.ts:103:55
+    101|  const x=await fixture(),a=await x.account('openai','Parent account'),…
+    102|  await x.select('openai',a.id);await x.send('message.send',{content:'I…
+    103|  await waitFor(()=>expect(x.native(a)?.adapter.start).toHaveBeenCalled…
+       |                                                       ^
+    104|  const main=x.native(a)!,mainRun=vi.mocked(main.adapter.start).mock.ca…
+    105|  await x.select('openai',b.id);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/73]⎯
+
+ FAIL  tests/account-parity.test.ts > delegates through Service using the parent account after future defaults change before asynchronous child creation
+AssertionError: expected "vi.fn()" to be called once, but got 0 times
+ ❯ tests/account-parity.test.ts:125:55
+    123|  const x=await fixture(),a=await x.account('gemini-cli','Parent accoun…
+    124|  await x.select('gemini-cli',a.id);await x.send('message.send',{conten…
+    125|  await waitFor(()=>expect(x.native(a)?.adapter.start).toHaveBeenCalled…
+       |                                                       ^
+    126|  const main=x.native(a)!,mainRun=vi.mocked(main.adapter.start).mock.ca…
+    127|  await x.select('gemini-cli',b.id);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/73]⎯
+
+ FAIL  tests/account-profile.test.ts > keeps each writable account directory nonempty with a pinned ordinary marker
+ FAIL  tests/runtime-router.test.ts > lazily isolates account adapters, pins routing and denies cross-account sessions
+HarnessError: File access check failed — the folder could not be opened safely for this action
+ ❯ nativeGuardFailure packages/core/file-access.ts:18:10
+
+ ❯ ChildProcess.failed packages/core/file-access.ts:86:23
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/73]⎯
+
+ FAIL  tests/capabilities.test.ts > disposable fixtures and held-out evaluations > creates fixtures only at an exclusive new destination including real git conflict
+TestTimeoutError: Test timed out in 30000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/capabilities.test.ts:241:3
+    239|
+    240| describe("disposable fixtures and held-out evaluations", () => {
+    241|   it("creates fixtures only at an exclusive new destination including …
+       |   ^
+    242|     const s = await sandbox(); const destination = join(s.root, "fixtu…
+    243|     const manifest = await createFixtures(destination);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/73]⎯
+
+ FAIL  tests/ci-draft-policy.test.ts > keeps application checks enabled when classification is absent or invalid
+Error: Script execution timed out after 100ms
+ ❯ evaluate tests/ci-draft-policy.test.ts:31:10
+
+ ❯ tests/ci-draft-policy.test.ts:42:27
+ ❯ scheduledJobs tests/ci-draft-policy.test.ts:42:15
+ ❯ tests/ci-draft-policy.test.ts:55:56
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[20/73]⎯
+
+ FAIL  tests/ci-draft-policy.test.ts > runs Browser tests for reviewable PRs without a successful skip result ({"result":"skipped"})
+Error: Script execution timed out after 100ms
+ ❯ evaluate tests/ci-draft-policy.test.ts:31:10
+
+ ❯ tests/ci-draft-policy.test.ts:42:27
+ ❯ scheduledJobs tests/ci-draft-policy.test.ts:42:15
+ ❯ tests/ci-draft-policy.test.ts:81:10
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[21/73]⎯
+
+ FAIL  tests/ci-draft-policy.test.ts > starts pull-request feedback when a draft becomes ready without another commit
+Error: Script execution timed out after 100ms
+ ❯ evaluate tests/ci-draft-policy.test.ts:31:10
+
+ ❯ tests/ci-draft-policy.test.ts:42:27
+ ❯ scheduledJobs tests/ci-draft-policy.test.ts:42:15
+ ❯ tests/ci-draft-policy.test.ts:85:10
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/73]⎯
+
+ FAIL  tests/ci-draft-policy.test.ts > cancels the same PR run when reviewable work becomes draft and admits no replacement jobs
+Error: Script execution timed out after 100ms
+ ❯ evaluate tests/ci-draft-policy.test.ts:31:10
+
+ ❯ tests/ci-draft-policy.test.ts:42:27
+ ❯ scheduledJobs tests/ci-draft-policy.test.ts:42:15
+ ❯ tests/ci-draft-policy.test.ts:91:10
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[23/73]⎯
+
+ FAIL  tests/ci-draft-policy.test.ts > runs every job for a push to main when the proof lookup reports false
+Error: Script execution timed out after 100ms
+ ❯ evaluate tests/ci-draft-policy.test.ts:31:10
+
+ ❯ tests/ci-draft-policy.test.ts:42:27
+ ❯ scheduledJobs tests/ci-draft-policy.test.ts:42:15
+ ❯ tests/ci-draft-policy.test.ts:106:10
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[24/73]⎯
+
+ FAIL  tests/ci-draft-policy.test.ts > skips the repeat suite on main only for a commit the merge queue already passed, and still refreshes the caches
+Error: Script execution timed out after 100ms
+ ❯ evaluate tests/ci-draft-policy.test.ts:31:10
+
+ ❯ tests/ci-draft-policy.test.ts:42:27
+ ❯ scheduledJobs tests/ci-draft-policy.test.ts:42:15
+ ❯ tests/ci-draft-policy.test.ts:109:10
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[25/73]⎯
+
+ FAIL  tests/ci-draft-policy.test.ts > looks for proof only on pushes to main, read-only, and never lets the lookup hide or replace a job
+Error: Script execution timed out after 100ms
+ ❯ evaluate tests/ci-draft-policy.test.ts:31:10
+
+ ❯ tests/ci-draft-policy.test.ts:42:27
+ ❯ scheduledJobs tests/ci-draft-policy.test.ts:42:15
+ ❯ tests/ci-draft-policy.test.ts:127:12
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[26/73]⎯
+
+ FAIL  tests/ci-draft-policy.test.ts > runs every job for a merge queue entry before it reaches main
+Error: Script execution timed out after 100ms
+ ❯ evaluate tests/ci-draft-policy.test.ts:31:10
+
+ ❯ tests/ci-draft-policy.test.ts:42:27
+ ❯ scheduledJobs tests/ci-draft-policy.test.ts:42:15
+ ❯ tests/ci-draft-policy.test.ts:137:10
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[27/73]⎯
+
+ FAIL  tests/ci-draft-policy.test.ts > gives every job skipped on pull requests a literal name so its required check still reports
+Error: Script execution timed out after 100ms
+ ❯ evaluate tests/ci-draft-policy.test.ts:31:10
+
+ ❯ tests/ci-draft-policy.test.ts:246:35
+ ❯ tests/ci-draft-policy.test.ts:246:22
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[28/73]⎯
+
+ FAIL  tests/ci-draft-policy.test.ts > replaces obsolete automatic purge qualification revisions only within the same PR
+Error: Script execution timed out after 100ms
+ ❯ purgeEvaluate tests/ci-draft-policy.test.ts:262:10
+
+ ❯ tests/ci-draft-policy.test.ts:266:84
+ ❯ purgeGroup tests/ci-draft-policy.test.ts:266:16
+ ❯ tests/ci-draft-policy.test.ts:282:88
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[29/73]⎯
+
+ FAIL  tests/context7-approved-operation-v3.test.mjs > Context7 SecretRef through the real approved Operation lifecycle > drains a real pending child and records uncertainty after native loss
+ FAIL  tests/context7-approved-operation-v3.test.mjs > Context7 SecretRef through the real approved Operation lifecycle > drains a real pending child and records uncertainty after key revocation
+ FAIL  tests/context7-approved-operation-v3.test.mjs > Context7 SecretRef through the real approved Operation lifecycle > drains a real pending child and records uncertainty after Stop
+AssertionError: expected [] to have a length of 1 but got +0
+
+- Expected
++ Received
+
+- 1
++ 0
+
+ ❯ tests/context7-approved-operation-v3.test.mjs:151:51
+    149|   it.each(['native loss', 'key revocation', 'Stop'])('drains a real pe…
+    150|     const x = await fixture({ holdCall: true }), operation = await x.p…
+    151|     await expect.poll(x.calls, { timeout: 5000 }).toHaveLength(1);
+       |                                                   ^
+    152|     const pid = (await x.calls())[0].pid;
+    153|     if (cause === 'native loss') seam.loss();
+
+Caused by: Error: Matcher did not succeed in time.
+ ❯ tests/context7-approved-operation-v3.test.mjs:151:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[30/73]⎯
+
+ FAIL  tests/context7-approved-operation-v3.test.mjs > Context7 SecretRef through the real approved Operation lifecycle > retains known uncertainty when native release rejects after interrupted child work
+AssertionError: expected [] to have a length of 1 but got +0
+
+- Expected
++ Received
+
+- 1
++ 0
+
+ ❯ tests/context7-approved-operation-v3.test.mjs:176:51
+    174|     const x = await fixture({ holdCall: true }), operation = await x.p…
+    175|     const pending = x.execute(operation);
+    176|     await expect.poll(x.calls, { timeout: 5000 }).toHaveLength(1);
+       |                                                   ^
+    177|     const pid = (await x.calls())[0].pid;
+    178|     await x.host.configurePrivate({ context7ApiKey: '' });
+
+Caused by: Error: Matcher did not succeed in time.
+ ❯ tests/context7-approved-operation-v3.test.mjs:176:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[31/73]⎯
+
+ FAIL  tests/desktop-host.test.ts > launches an actual isolated sidecar, authenticates HTTP and shuts down only for its launch token
+ FAIL  tests/desktop-host.test.ts > does not leave its backend running after the owning IPC channel disconnects
+Error: Desktop host reported a startup error before harness.ready
+ ❯ ChildProcess.message tests/desktop-host-ipc.ts:13:12
+     11|     clear();
+     12|     // Report the lifecycle failure without printing raw IPC, paths, o…
+     13|     reject(new Error('Desktop host reported a startup error before '+t…
+       |            ^
+     14|    }
+     15|   };
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[32/73]⎯
+
+ FAIL  tests/dev-plugin-runtime.test.ts > prepares widgets and shared runtime before dev children, serves the trusted frame, and closes owned children
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/dev-plugin-runtime.test.ts:118:32
+    116|   const response=await fetch(`${origin}/plugins/sample-plugin/frame?se…
+    117|   expect(response.status).toBe(200);expect(await response.text()).toCo…
+    118|   const browser=await chromium.launch({headless:true,...(process.env.G…
+       |                                ^
+    119|   try{
+    120|     const page=await browser.newPage(),errors:string[]=[];page.on('pag…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[33/73]⎯
+
+ FAIL  tests/git-sync.test.ts > pull refuses non-behind states and dirty overlap without changing the tree
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/git-sync.test.ts:123:1
+    121|  remote.restore();
+    122| },60000);
+    123| it('pull refuses non-behind states and dirty overlap without changing …
+       | ^
+    124|  const f=await fixture(),{GitHubTools}=await import('../packages/works…
+    125|  const bare=join(f.root,'remote.git');execFileSync('git',['init','--ba…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[34/73]⎯
+
+ FAIL  tests/github-workspace.test.ts > redacts a synthetic token echoed through the real managed-Git/nativeGit boundary
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/github-workspace.test.ts:115:1
+    113| });
+    114|
+    115| it('redacts a synthetic token echoed through the real managed-Git/nati…
+       | ^
+    116|  const root=await mkdtemp(join(tmpdir(),'gen-gh-real-push-')),source=j…
+    117|  await mkdir(source);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[35/73]⎯
+
+ FAIL  tests/hermes-host.test.ts > serves original source CRUD, approval-aware UI saves, archive/restore/history and restart through the default host
+ FAIL  tests/hermes-multi-original.test.ts > runs two real original engines against one canonical library with isolated sessions and bounded scripted native calls
+ FAIL  tests/hermes-original-integration.test.ts > persists actual original-worker source generations through the real broker and Service without copying native content
+ FAIL  tests/hermes-original-integration.test.ts > runs original Python and ACP through the native broker, persists a skill and finishes through the real Service
+ FAIL  tests/source-workbench-hermes-v3.test.ts > retains first-file M15 evidence across a real Hermes session [Windows native guard, real Python/ACP, scripted model transport]
+ FAIL  tests/source-workbench-hermes-v3.test.ts > delivers prepared M05 memory and retained M15 file evidence through one real Hermes history [Windows, scripted model transport]
+HarnessError: The Hermes source worker stopped before completing its request.
+ ❯ HermesClient.fail packages/runtime-hermes/client.ts:103:37
+    101|  }
+    102|  private fail(code:string):void {
+    103|   if(this.closed)return;const error=new HarnessError(code,'The Hermes …
+       |                                     ^
+    104|   this.closed=true;for(const pending of this.pending.values()){clearTi…
+    105|   try{this.options.onFailure?.(error);}catch{/* An observer cannot pre…
+ ❯ ChildProcess.<anonymous> packages/runtime-hermes/client.ts:58:48
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[36/73]⎯
+
+ FAIL  tests/hermes-original-integration.test.ts > applies protected original Hermes compaction through authenticated Service HTTP
+ FAIL  tests/hermes-original-integration.test.ts > rejects original Hermes compaction when a host decision changes during its summary
+AssertionError: {"outboxStatus":"processing","enteredRuntime":false,"threadStatus":"interrupted","foregroundCalls":0,"summaryCalls":0}: expected 'processing' to be 'handled' // Object.is equality
+
+Expected: "handled"
+Received: "processing"
+
+ ❯ vi.waitFor.timeout tests/hermes-original-integration.test.ts:118:277
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[37/73]⎯
+
+ FAIL  tests/hermes-service.test.ts > bounds hook admission while preserving every successful write and ordinary receipt
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/hermes-service.test.ts:171:1
+    169|  expect(x.store.get('data',op.id)).toMatchObject({value:{postEditHook:…
+    170| });
+    171| it('bounds hook admission while preserving every successful write and …
+       | ^
+    172|  const x=await preparedWrite(),operations=[x.op],resourceId=x.store.ge…
+    173|  for(let index=0;index<33;index++){
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[38/73]⎯
+
+ FAIL  tests/hermes-service.test.ts > never supplies completed-write custody for unapproved or failed effects
+AssertionError: expected { …(11) } to match object { status: 'failed' }
+(14 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "status": "failed",
++   "status": "running",
+  }
+
+ ❯ tests/hermes-service.test.ts:201:197
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[39/73]⎯
+
+ FAIL  tests/integration-host.test.ts > keeps Biome write proposals and Spec Kit initialization unavailable in plan mode
+AssertionError: expected [Function] to throw error matching /plan mode/i but got 'Bundled integration is unavailable: E…'
+
+- Expected:
+/plan mode/i
+
++ Received:
+"Bundled integration is unavailable: ENOENT: no such file or directory, lstat 'C:\\Users\\Administrator\\repos\\Gen-V1-m01-current\\.harness-integrations-python-deps\\specify_cli'"
+
+ ❯ tests/integration-host.test.ts:67:63
+     65|  const scope={authority:{kind:'local'} as const,threadId:thread.id};
+     66|  await expect(host.manager.command('biome','format',{paths:['.'],write…
+     67|  await expect(host.manager.command('spec-kit','init',{},scope)).reject…
+       |                                                               ^
+     68| });
+     69|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[40/73]⎯
+
+ FAIL  tests/integration-mcp.test.ts > builds a real Graphify code graph, queries its stdio server and exports GraphML without a model
+Error: Bundled integration is unavailable: ENOENT: no such file or directory, lstat 'C:\Users\Administrator\repos\Gen-V1-m01-current\.harness-integrations-python-deps\graphify'
+ ❯ IntegrationManager.admitted packages/integrations/index.ts:79:354
+
+ ❯ IntegrationManager.command packages/integrations/index.ts:358:23
+ ❯ tests/integration-mcp.test.ts:92:2
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[41/73]⎯
+
+ FAIL  tests/integration-mcp.test.ts > initializes only project-local genuine Spec Kit assets and dispatches its original workflow through the host
+Error: Bundled integration is unavailable: ENOENT: no such file or directory, lstat 'C:\Users\Administrator\repos\Gen-V1-m01-current\.harness-integrations-python-deps\specify_cli'
+ ❯ IntegrationManager.admitted packages/integrations/index.ts:79:354
+
+ ❯ IntegrationManager.command packages/integrations/index.ts:358:23
+ ❯ tests/integration-mcp.test.ts:108:53
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[42/73]⎯
+
+ FAIL  tests/integration-mcp.test.ts > refuses linked Graphify graph input and linked export directories inside the owned fixture
+AssertionError: expected [Function] to throw error matching /link|guard|resource|access/i but got 'Bundled integration is unavailable: E…'
+
+- Expected:
+/link|guard|resource|access/i
+
++ Received:
+"Bundled integration is unavailable: ENOENT: no such file or directory, lstat 'C:\\Users\\Administrator\\repos\\Gen-V1-m01-current\\.harness-integrations-python-deps\\graphify'"
+
+ ❯ tests/integration-mcp.test.ts:145:66
+    143|  // Both ends of each junction belong to this disposable fixture.
+    144|  await symlink(other,join(dataRoot,'graphify-out'),'junction');
+    145|  await expect(manager.callTool('graphify','graph_stats',{},scope)).rej…
+       |                                                                  ^
+    146|  await rm(join(dataRoot,'graphify-out'));await mkdir(join(dataRoot,'gr…
+    147|  await writeFile(join(dataRoot,'graphify-out/graph.json'),'{}');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[43/73]⎯
+
+ FAIL  tests/integrations.test.ts > admits exactly the ten bundled integrations without starting their MCP services
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ tests/integrations.test.ts:24:84
+     22|  const {manager}=await setup();try{
+     23|   const statuses=await manager.inventory(local);expect(statuses).toHav…
+     24|   expect(statuses.every(item=>item.installed&&item.enabled&&item.state…
+       |                                                                                    ^
+     25|   expect(statuses.find(item=>item.id==='humanizer')?.capabilities.mcp)…
+     26|   expect(statuses.find(item=>item.id==='context7')?.capabilities.mcp).…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[44/73]⎯
+
+ FAIL  tests/loading-state.test.ts > project leaf loading states > cancels delayed feedback for a fast load and shows real content immediately
+Error: clock.pauseAt: Error: Cannot fast-forward to the past
+    at ClockController._innerFastForwardTo (eval at evaluate (:290:30), <anonymous>:168:13)
+    at ClockController.pauseAt (eval at evaluate (:290:30), <anonymous>:122:16)
+    at eval (eval at evaluate (:290:30), <anonymous>:1:33)
+    at eval (<anonymous>)
+    at UtilityScript.evaluate (<anonymous>:290:30)
+    at UtilityScript.<anonymous> (<anonymous>:1:44)
+ ❯ open tests/loading-state.test.ts:44:22
+     42|     const time=new Date('2026-11-05T12:00:00Z');
+     43|     await page.clock.install({time});
+     44|     await page.clock.pauseAt(new Date(time.getTime()+1000));
+       |                      ^
+     45|     await page.setContent('<html><body style="margin:0;--surface:#0f0f…
+     46|     await page.addStyleTag({content:css}); await page.addScriptTag({co…
+ ❯ tests/loading-state.test.ts:70:16
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[45/73]⎯
+
+ FAIL  tests/personal-visuals-ui.test.ts > keeps JSON typing focused through autosave and renders source labels as text inside an opaque frame
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ visualFixture tests/personal-visuals-ui.test.ts:65:33
+     63|  const channel =
+     64|   process.env.GEN_TEST_BROWSER_CHANNEL === "chrome" ? "chrome" : undef…
+     65|  const browser = await chromium.launch({
+       |                                 ^
+     66|    headless: true,
+     67|    ...(channel ? { channel } : {}),
+ ❯ tests/personal-visuals-ui.test.ts:123:47
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[46/73]⎯
+
+ FAIL  tests/personal-visuals-ui.test.ts > oversized formatted import retains every previous state owner
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ visualFixture tests/personal-visuals-ui.test.ts:65:33
+     63|  const channel =
+     64|   process.env.GEN_TEST_BROWSER_CHANNEL === "chrome" ? "chrome" : undef…
+     65|  const browser = await chromium.launch({
+       |                                 ^
+     66|    headless: true,
+     67|    ...(channel ? { channel } : {}),
+ ❯ tests/personal-visuals-ui.test.ts:296:18
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[47/73]⎯
+
+ FAIL  tests/personal-visuals-ui.test.ts > accepted import survives replacement confirmation autosave handoff reload save and export
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ visualFixture tests/personal-visuals-ui.test.ts:65:33
+     63|  const channel =
+     64|   process.env.GEN_TEST_BROWSER_CHANNEL === "chrome" ? "chrome" : undef…
+     65|  const browser = await chromium.launch({
+       |                                 ^
+     66|    headless: true,
+     67|    ...(channel ? { channel } : {}),
+ ❯ tests/personal-visuals-ui.test.ts:325:18
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[48/73]⎯
+
+ FAIL  tests/personal-visuals-ui.test.ts > rejected import preserves pending autosave and unconfirmed save identity
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ visualFixture tests/personal-visuals-ui.test.ts:65:33
+     63|  const channel =
+     64|   process.env.GEN_TEST_BROWSER_CHANNEL === "chrome" ? "chrome" : undef…
+     65|  const browser = await chromium.launch({
+       |                                 ^
+     66|    headless: true,
+     67|    ...(channel ? { channel } : {}),
+ ❯ tests/personal-visuals-ui.test.ts:407:18
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[49/73]⎯
+
+ FAIL  tests/personal-visuals-ui.test.ts > explains the workspace purpose until dismissed and restores it from About Visuals
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ visualFixture tests/personal-visuals-ui.test.ts:65:33
+     63|  const channel =
+     64|   process.env.GEN_TEST_BROWSER_CHANNEL === "chrome" ? "chrome" : undef…
+     65|  const browser = await chromium.launch({
+       |                                 ^
+     66|    headless: true,
+     67|    ...(channel ? { channel } : {}),
+ ❯ tests/personal-visuals-ui.test.ts:495:47
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[50/73]⎯
+
+ FAIL  tests/personal-visuals-ui.test.ts > persists intro dismissal through the host presentation bridge
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ visualFixture tests/personal-visuals-ui.test.ts:65:33
+     63|  const channel =
+     64|   process.env.GEN_TEST_BROWSER_CHANNEL === "chrome" ? "chrome" : undef…
+     65|  const browser = await chromium.launch({
+       |                                 ^
+     66|    headless: true,
+     67|    ...(channel ? { channel } : {}),
+ ❯ tests/personal-visuals-ui.test.ts:516:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[51/73]⎯
+
+ FAIL  tests/personal-visuals-ui.test.ts > keeps a preexisting compact near-limit durable record and raw draft recoverable
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ visualFixture tests/personal-visuals-ui.test.ts:65:33
+     63|  const channel =
+     64|   process.env.GEN_TEST_BROWSER_CHANNEL === "chrome" ? "chrome" : undef…
+     65|  const browser = await chromium.launch({
+       |                                 ^
+     66|    headless: true,
+     67|    ...(channel ? { channel } : {}),
+ ❯ tests/personal-visuals-ui.test.ts:547:18
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[52/73]⎯
+
+ FAIL  tests/plugin-validation-policy.test.ts > boots the actual presentation bundle in an opaque browser frame without Node globals or dynamic code
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/plugin-validation-policy.test.ts:39:28
+     37|   let browser:Awaited<ReturnType<typeof chromium.launch>>|undefined;
+     38|   try{
+     39|     browser=await chromium.launch({headless:true});const page=await br…
+       |                            ^
+     40|     await page.goto(`http://127.0.0.1:${address.port}`);
+     41|     expect(errors).toEqual([]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[53/73]⎯
+
+ FAIL  tests/project-search-host.test.ts > stops at 10,000 ordinary files, without visiting the next file
+TestTimeoutError: Test timed out in 180000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/project-search-host.test.ts:190:1
+    188|
+    189| // 10k file creations plus a full scan is structurally slow on contend…
+    190| it('stops at 10,000 ordinary files, without visiting the next file', a…
+       | ^
+    191|   const f = await fixture({ now: () => 0, monotonic: () => 0 });
+    192|   for (let batch = 0; batch < 101; batch++) await Promise.all(Array.fr…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[54/73]⎯
+
+ FAIL  tests/review-host.test.ts > isolated actual-host recording fixtures > shows actual before/after SQLite rows and valid row-change annotations
+AssertionError: expected 'working' to match /^(ready|completed|failed|interrupted)$/
+
+- Expected:
+/^(ready|completed|failed|interrupted)$/
+
++ Received:
+"working"
+
+ ❯ settled tests/review-host.test.ts:40:113
+     38|   const command = (scenario: Scenario, type: string, payload: Record<s…
+     39|   async function settled(scenario: Scenario) {
+     40|     await expect.poll(() => host.service.thread(thread(scenario).id).s…
+       |                                                                                                                 ^
+     41|     const current = host.service.thread(thread(scenario).id);
+     42|     expect(current.error ?? null).toBeNull();
+ ❯ send tests/review-host.test.ts:45:182
+ ❯ tests/review-host.test.ts:121:5
+
+Caused by: Error: Matcher did not succeed in time.
+ ❯ settled tests/review-host.test.ts:40:5
+ ❯ send tests/review-host.test.ts:45:176
+ ❯ tests/review-host.test.ts:121:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[55/73]⎯
+
+ FAIL  tests/run-progress.test.ts > suppresses every run progress animation for reduced motion while retaining normal motion
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/run-progress.test.ts:57:34
+     55| it('suppresses every run progress animation for reduced motion while r…
+     56|   const css = await readFile('packages/ui-shell/tokens.css', 'utf8') +…
+     57|   const browser = await chromium.launch({headless:true});
+       |                                  ^
+     58|   try {
+     59|     const page = await browser.newPage({reducedMotion:'no-preference'}…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[56/73]⎯
+
+ FAIL  tests/run-progress.test.ts > retains live run clocks across views and releases completed identities from accepted snapshots
+Error: browserType.launch: Executable doesn't exist at C:\Users\Administrator\AppData\Local\ms-playwright\chromium_headless_shell-1194\chrome-win\headless_shell.exe
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/run-progress.test.ts:93:34
+     91|     `}));}}],
+     92|   });
+     93|   const browser = await chromium.launch({headless:true});
+       |                                  ^
+     94|   try {
+     95|     const page = await browser.newPage();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[57/73]⎯
+
+ FAIL  tests/skills-integration.test.ts > keeps openai automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps openai-codex automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps github-copilot automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps xai automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps claude-code automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps gemini-cli automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps cursor-sdk automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps kimi-coding automatic skill review account-pinned through changed defaults, settlement and restart
+ FAIL  tests/skills-integration.test.ts > keeps opencode-go automatic skill review account-pinned through changed defaults, settlement and restart
+AssertionError: Target cannot be null or undefined.
+ ❯ tests/skills-integration.test.ts:53:70
+     51|  const x=await fixture(),a=await x.account(providerId,'Current task'),…
+     52|  await x.send('account.select',{providerId,accountId:a.id});await x.se…
+     53|  await waitFor(()=>expect(x.started('primary',a,providerId)?.starts).t…
+       |                                                                      ^
+     54|  expect(input).toMatchObject({threadId:thread.id,modelId,accountId:a.i…
+     55|  expect(await primary.tool(input,'skill_manage',{operations:[createOpe…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[58/73]⎯
+
+ FAIL  tests/workspace-action-outcome-routes.test.ts > admits one create-PR effect when the original command is repeated before acknowledgment
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcome-routes.test.ts:56:1
+     54| import {registerWorkspaceHost} from '../apps/server/workspace-host.ts';
+     55| import type {Service} from '../packages/core/service.ts';
+     56| it('admits one create-PR effect when the original command is repeated …
+       | ^
+     57|  const f=await fixture(),status=await f.projects.gitStatus(f.projectId…
+     58|  registerWorkspaceHost(service,{projects:f.projects,github:f.github,te…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[59/73]⎯
+
+ FAIL  tests/workspace-action-outcome-routes.test.ts > routes supported writes through durable identity and keeps inspection read-only
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcome-routes.test.ts:67:1
+     65|  finally{release();await Promise.allSettled(second?[first,second]:[fir…
+     66| });
+     67| it('routes supported writes through durable identity and keeps inspect…
+       | ^
+     68|  const f=await fixture(),{input,operation}=await f.operation('review-p…
+     69|  remote(f,async()=>{writes++;return{id:77,body:'private remote respons…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[60/73]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > a create preflight refusal is not-applied and permits a fresh reviewed intent
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:162:1
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[61/73]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > retains an uncertain create command across restart without repeating its effect
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:169:1
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[62/73]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > keeps a post-push create failure uncertain without pushing the original intent again
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:175:1
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[63/73]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > retains interrupted remote write as uncertain across restart without submitting it again
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:241:1
+    239| }, 60000);
+    240|
+    241| it('retains interrupted remote write as uncertain across restart witho…
+       | ^
+    242|   const f = await fixture(),
+    243|     { input, operation } = await f.operation('review-pr');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[64/73]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > serializes same-ID attempts across separate Store connections without a double write
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:265:1
+    263| }, 60000);
+    264|
+    265| it('serializes same-ID attempts across separate Store connections with…
+       | ^
+    266|   const f = await fixture(),
+    267|     { input, operation } = await f.operation('review-pr');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[65/73]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > serializes same-ID attempts across separate Store connections without a double write
+Error: EBUSY: resource busy or locked, rmdir 'C:\Users\Administrator\AppData\Local\Temp\gen-action-outcome-7MOoWo'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[66/73]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > returns revoked after working copy or account access changes, including confirmed receipts
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:344:1
+    342| }, 60000);
+    343|
+    344| it('returns revoked after working copy or account access changes, incl…
+       | ^
+    345|   const f = await fixture(),
+    346|     { input, operation } = await f.operation('review-pr');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[67/73]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > records not-applied only after host rejection before starting and never restarts that ID
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:399:1
+    397| }, 60000);
+    398|
+    399| it('records not-applied only after host rejection before starting and …
+       | ^
+    400|   const f = await fixture(),
+    401|     { input, operation } = await f.operation('review-pr');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[68/73]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > keeps completed external write uncertain if durable result commit fails
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:427:1
+    425| }, 60000);
+    426|
+    427| it('keeps completed external write uncertain if durable result commit …
+       | ^
+    428|   const f = await fixture(),
+    429|     { input, operation } = await f.operation('review-pr');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[69/73]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > recovers a confirmed review when the remote branch name differs from the managed local branch
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:443:1
+    441| }, 60000);
+    442|
+    443| it('recovers a confirmed review when the remote branch name differs fr…
+       | ^
+    444|   const f = await fixture(),
+    445|     { input, operation } = await f.operation('review-pr');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[70/73]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > keeps an active prepared reservation uncertain until its owner durably proves no execution began
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:454:1
+    452| }, 60000);
+    453|
+    454| it('keeps an active prepared reservation uncertain until its owner dur…
+       | ^
+    455|   const f = await fixture(),
+    456|     { input, operation } = await f.operation('review-pr');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[71/73]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > keeps an active prepared reservation uncertain until its owner durably proves no execution began
+Error: EBUSY: resource busy or locked, rmdir 'C:\Users\Administrator\AppData\Local\Temp\gen-action-outcome-rBIhbI'
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[72/73]⎯
+
+ FAIL  tests/workspace-action-outcomes.test.ts > supports local unstage and commit through the original revision and replays a commit without a second write
+TestTimeoutError: Test timed out in 60000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/workspace-action-outcomes.test.ts:520:1
+    518| }, 60000);
+    519|
+    520| it('supports local unstage and commit through the original revision an…
+       | ^
+    521|   const f = await fixture();
+    522|   await writeFile(join(f.binding.path, 'one.txt'), 'private local chan…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[73/73]⎯
+

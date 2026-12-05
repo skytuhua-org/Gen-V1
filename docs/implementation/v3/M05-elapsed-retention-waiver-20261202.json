@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-12-02T19:53:47.930755Z",
+  "status": "USER_WAIVED_ELAPSED_WAIT_NOT_CONTRACT_EVIDENCE",
+  "userDirection": "can you not do seven days. It is just wasting time",
+  "effect": "Devin will not wait for or execute the real seven-day elapsed retention proof in this session.",
+  "originalRequirementStatus": "NOT_RUN; the M05 contract required real elapsed installed retention evidence and explicitly rejected accelerated fixtures or synthetic clocks.",
+  "notClaimed": [
+    "installed-seven-day-elapsed-retention",
+    "M05 100% contract completion",
+    "purge completion after the real eligibility instant",
+    "post-eligibility backup replay no-resurrection"
+  ],
+  "preservedPreparation": "docs/implementation/v3/M05-elapsed-retention-prep-20261202.json and scripts/verify-m05-elapsed-retention.ts remain available if the real proof is ever required.",
+  "backupScope": "The captured backup is post-Forget/pre-purge, not pre-Forget; no final purge or replay evidence is asserted."
+}

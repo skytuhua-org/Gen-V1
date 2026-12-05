@@ -48,7 +48,7 @@ describe('recorded review fixture coverage', () => {
   });
   it('offers a contextual custom notice address instead of a permanent duplicate field', () => {
     const spec = signingSpec('pdf-resource');
-    expect(spec.elements.emails.props.custom).toEqual({ label: 'Something else', placeholder: 'An email address' });
+    expect(spec.elements.emails.props.custom).toEqual({ label: 'Something else', placeholder: 'An email address', inputType: 'email' });
     expect(spec.elements.email).toBeUndefined();
   });
   it('keeps protected task forms for notes and signing without an automatic question footer', () => {

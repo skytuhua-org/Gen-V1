@@ -1,16 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, writeFile, lstat, rm } from 'node:fs/promises';
+import { mkdir, writeFile, lstat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { request as httpRequest } from 'node:http';
-import { HarnessError, type RuntimeAdapter, type Thread } from '../packages/contracts/index.ts';
+import { HarnessError, type Thread } from '../packages/contracts/index.ts';
 import { searchResponseSchema } from '../packages/contracts/project-search.ts';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
 import { withPathGuard } from '../packages/core/file-access.ts';
-import { buildServer } from '../apps/server/server.ts';
 import { workspaceHost } from '../apps/server/workspace-host.ts';
 import { registerProjectSearchRoutes } from '../apps/server/project-search-routes.ts';
+import { serverTestApp } from './fixtures/server-test-app.ts';
 
 // The real authenticated Fastify server, host binding and filesystem reads are used.
 // The native guard edge is simulated here; platform behavior is tested in the host suite.
@@ -21,21 +18,17 @@ vi.mock('../packages/core/file-access.ts', async original => ({
 // Search never opens a terminal. Do not require a platform PTY binary just to import
 // the existing server; fail immediately if this unrelated edge is ever exercised.
 vi.mock('node-pty', () => ({ spawn: () => { throw new Error('Search must not spawn a terminal.'); } }));
-const cleanup: (() => Promise<void>)[] = [];
 beforeEach(() => { vi.mocked(withPathGuard).mockImplementation(async (_paths, signal, action) => { signal.throwIfAborted(); return action([]); }); });
-afterEach(async () => { vi.useRealTimers(); vi.restoreAllMocks(); vi.mocked(withPathGuard).mockClear(); for (const close of cleanup.splice(0).reverse()) await close(); });
+afterEach(async () => { vi.useRealTimers(); vi.restoreAllMocks(); vi.mocked(withPathGuard).mockClear(); });
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'gen-search-http-')), path = join(root, 'repo'); await mkdir(path);
-  const store = new Store(join(root, 'data'));
-  const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime), app = await buildServer(service, { port: 4317, dev: false });
+  const { root, store, service, app, host } = await serverTestApp('gen-search-http-', { authenticate: false, storePath: root => join(root, 'data'), removeRoot: true });
+  const path = join(root, 'repo'); await mkdir(path);
   registerProjectSearchRoutes(app, service);
   const projects = workspaceHost(service).projects, receipt = await projects.connect({ id: 'connect', type: 'workspace.project.connect', payload: { name: 'Search', path } });
   const projectId = (receipt.result as { projects: { id: string }[] }).projects[0]!.id;
-  cleanup.push(async () => { await app.close(); await service.dispose(); store.close(); await rm(root, { recursive: true, force: true }); });
-  const bootstrap = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4317' } });
-  const headers = { host: '127.0.0.1:4317', cookie: String(bootstrap.headers['set-cookie']).split(';')[0]! };
+  const bootstrap = await app.inject({ url: '/api/bootstrap', headers: host });
+  const headers = { ...host, cookie: String(bootstrap.headers['set-cookie']).split(';')[0]! };
   const url = `/api/projects/${projectId}/search`;
   await writeFile(join(path, 'needle.txt'), '😀 Needle twice needle\nsecond needle\n');
   return { root, path, store, service, projects, projectId, app, headers, url };

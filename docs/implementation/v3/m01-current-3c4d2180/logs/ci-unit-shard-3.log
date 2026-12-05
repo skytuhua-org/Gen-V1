@@ -1,0 +1,766 @@
+##[group]Run pnpm test --maxWorkers=1 --shard=3/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-3.json
+2026-11-30T18:20:56.3757424Z [36;1mpnpm test --maxWorkers=1 --shard=3/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-3.json[0m
+2026-11-30T18:20:56.3799500Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-11-30T18:20:56.3799872Z env:
+2026-11-30T18:20:56.3800065Z   GIT_CONFIG_COUNT: 1
+2026-11-30T18:20:56.3800298Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-11-30T18:20:56.3800600Z   GIT_CONFIG_VALUE_0: true
+2026-11-30T18:20:56.3800922Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-11-30T18:20:56.3801376Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:20:56.3801862Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-11-30T18:20:56.3802346Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:20:56.3802970Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:20:56.3803395Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-11-30T18:20:56.3803878Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-11-30T18:20:56.3804294Z ##[endgroup]
+2026-11-30T18:20:57.0081017Z 
+2026-11-30T18:20:57.0081532Z > gen-v1@0.6.5 test D:\a\Gen-V1\Gen-V1
+2026-11-30T18:20:57.0082606Z > pnpm build:credential-lease && pnpm build:widgets && vitest run "--maxWorkers=1" "--shard=3/4" "--reporter=default" "--reporter=json" "--outputFile=test-results/durations/shard-3.json"
+2026-11-30T18:20:57.0083312Z 
+2026-11-30T18:20:57.3452540Z 
+2026-11-30T18:20:57.3453584Z > gen-v1@0.6.5 build:credential-lease D:\a\Gen-V1\Gen-V1
+2026-11-30T18:20:57.3454343Z > node --import tsx scripts/build-windows-credential-lease.ts
+2026-11-30T18:20:57.3454745Z 
+2026-11-30T18:21:01.3178946Z windows-credential-lease.cc
+2026-11-30T18:21:10.0394070Z    Creating library windows-credential-lease.lib and object windows-credential-lease.exp
+2026-11-30T18:21:10.1637626Z Windows credential lease built.
+2026-11-30T18:21:10.5319630Z 
+2026-11-30T18:21:10.5320387Z > gen-v1@0.6.5 build:widgets D:\a\Gen-V1\Gen-V1
+2026-11-30T18:21:10.5320901Z > node scripts/build-widgets.mjs
+2026-11-30T18:21:10.5321129Z 
+2026-11-30T18:21:11.1269490Z 
+2026-11-30T18:21:11.1271495Z [1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mD:/a/Gen-V1/Gen-V1[39m
+2026-11-30T18:21:11.1272289Z 
+2026-11-30T18:21:35.9266913Z  [32m✓[39m tests/background-work-v3.test.ts [2m([22m[2m79 tests[22m[2m)[22m[33m 22154[2mms[22m[39m
+2026-11-30T18:21:35.9269019Z    [32m✓[39m M10 review regressions [2m(14)[22m
+2026-11-30T18:21:35.9270442Z      [33m[2m✓[22m[39m recovery never executes a held firing while the feature is disabled[33m 478[2mms[22m[39m
+2026-11-30T18:21:35.9271440Z      [33m[2m✓[22m[39m an auto-resumed schedule keeps an operator pause[33m 528[2mms[22m[39m
+2026-11-30T18:21:35.9272104Z    [32m✓[39m M10 v6 completeness regressions [2m(20)[22m
+2026-11-30T18:21:35.9272881Z      [33m[2m✓[22m[39m S01: one tick inspects at most 50 due records across wakeups and expired claims[33m 1025[2mms[22m[39m
+2026-11-30T18:21:35.9273829Z      [33m[2m✓[22m[39m does not spend the recovery batch on expired claims whose schedules are paused[33m 664[2mms[22m[39m
+2026-11-30T18:21:35.9274841Z      [33m[2m✓[22m[39m accounts for all skipped slots after a 100002 interval jump with bounded projection writes[33m 5186[2mms[22m[39m
+2026-11-30T18:21:35.9275853Z      [33m[2m✓[22m[39m accounts for all skipped slots after a 100005 interval jump with bounded projection writes[33m 4899[2mms[22m[39m
+2026-11-30T18:21:35.9276659Z    [32m✓[39m M10-T01 canonical output custody reproduction (#2014) [2m(8)[22m
+2026-11-30T18:21:35.9279736Z      [33m[2m✓[22m[39m preserves multi-byte scalars split across chunk boundaries with interleaved stderr[33m 599[2mms[22m[39m
+2026-11-30T18:21:35.9280923Z      [33m[2m✓[22m[39m mints the published digest over the final close-tail bytes[33m 349[2mms[22m[39m
+2026-11-30T18:21:51.5632756Z  [32m✓[39m tests/source-workbench-host-v3.test.ts [2m([22m[2m62 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 14899[2mms[22m[39m
+2026-11-30T18:21:51.5634765Z    [33m[2m✓[22m[39m reauthorizes retained file bytes after grant revocation and never grants source context [Windows required][33m 2879[2mms[22m[39m
+2026-11-30T18:21:51.5636089Z    [33m[2m✓[22m[39m reads an uploaded attachment through its own conversation grant and never through a profile grant [Windows required][33m 515[2mms[22m[39m
+2026-11-30T18:21:51.5637302Z    [33m[2m✓[22m[39m admits the first captured file under its selected account [Windows native guard, runtime fixture][33m 2052[2mms[22m[39m
+2026-11-30T18:21:51.5638734Z    [33m[2m✓[22m[39m reads complete authorized activity beyond the mounted window and rejects stale or foreign rows[33m 301[2mms[22m[39m
+2026-11-30T18:21:51.5641138Z    [33m[2m✓[22m[39m uses the existing authenticated host and CSRF boundaries for captures and source reads[33m 1329[2mms[22m[39m
+2026-11-30T18:21:51.5643084Z    [33m[2m✓[22m[39m blocks workbench verification from 65 current unresolved effects instead of a saved empty list[33m 358[2mms[22m[39m
+2026-11-30T18:22:05.5513556Z  [32m✓[39m tests/context-request-observation.test.ts [2m([22m[2m81 tests[22m[2m)[22m[33m 13273[2mms[22m[39m
+2026-11-30T18:22:05.5515507Z    [33m[2m✓[22m[39m retains owned compaction model observations after an applied result and bounded M11 eviction[33m 783[2mms[22m[39m
+2026-11-30T18:22:05.5517371Z    [33m[2m✓[22m[39m retains owned compaction model observations after an refused result and bounded M11 eviction[33m 719[2mms[22m[39m
+2026-11-30T18:22:05.5518688Z    [33m[2m✓[22m[39m counts every recorded admitted compaction candidate beyond eight and across host restart[33m 487[2mms[22m[39m
+2026-11-30T18:22:05.5520379Z    [33m[2m✓[22m[39m returns the same admitted compaction through authenticated HTTP and exposes its measured result[33m 528[2mms[22m[39m
+2026-11-30T18:22:09.4898311Z fatal: path 'tests/contract.test.ts' does not exist in '12ee459da00b76413e693fad6139627b069420a7'
+2026-11-30T18:22:09.6596506Z fatal: path 'tests/contract.test.ts' exists on disk, but not in '12ee459da00b76413e693fad6139627b069420a7'
+2026-11-30T18:22:10.9643265Z fatal: path 'tests/contract.test.ts/case.ts' does not exist in 'e6e30ebff5d4fd16cba2947a7fcb13b1fe3602b7'
+2026-11-30T18:22:11.0078379Z fatal: path 'tests/no-second-contract.test.ts' does not exist in 'e6e30ebff5d4fd16cba2947a7fcb13b1fe3602b7'
+2026-11-30T18:22:12.0482934Z fatal: Not a valid commit name a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54
+2026-11-30T18:22:12.0903266Z fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+2026-11-30T18:22:12.1323140Z fatal: Not a valid commit name a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54
+2026-11-30T18:22:12.1750650Z fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+2026-11-30T18:22:12.2174579Z fatal: path 'tests/no-such-contract.test.ts' does not exist in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+2026-11-30T18:22:12.3296254Z warning: in the working copy of 'compatibility..snapshot.ts', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:22:12.6078971Z  [32m✓[39m tests/research-baseline.test.ts [2m([22m[2m40 tests[22m[2m | [22m[33m3 skipped[39m[2m)[22m[33m 6696[2mms[22m[39m
+2026-11-30T18:22:12.6080326Z    [32m✓[39m recorded command runner [2m(12)[22m
+2026-11-30T18:22:12.6081536Z      [33m[2m✓[22m[39m lets only one baseline claim a new evidence directory[33m 320[2mms[22m[39m
+2026-11-30T18:22:12.6083331Z      [33m[2m✓[22m[39m times out a hung child and kills its process tree[33m 1623[2mms[22m[39m
+2026-11-30T18:22:12.6085597Z    [32m✓[39m crash/race fixtures [2m(1)[22m
+2026-11-30T18:22:12.6087049Z      [33m[2m✓[22m[39m reproduce identical control actions and effect counts per fixed seed[33m 443[2mms[22m[39m
+2026-11-30T18:22:12.6088027Z    [32m✓[39m dependency-contract checker [2m(5)[22m
+2026-11-30T18:22:12.6088860Z      [33m[2m✓[22m[39m requires source-locked committed test bytes instead of trusting mutable checkout files[33m 2074[2mms[22m[39m
+2026-11-30T18:22:12.6090895Z      [33m[2m✓[22m[39m ignores mutable local Git attributes when validating executable contract-test bytes[33m 859[2mms[22m[39m
+2026-11-30T18:22:12.6092838Z    [33m[2m✓[22m[39m validates an exact locked blob whose ordinary filename contains consecutive dots[33m 360[2mms[22m[39m
+2026-11-30T18:22:13.1758699Z  [32m✓[39m tests/source-handoff-v3.test.ts [2m([22m[2m28 tests[22m[2m)[22m[33m 377[2mms[22m[39m
+2026-11-30T18:22:14.1478218Z (node:7764) TimeoutOverflowWarning: 2147483648 does not fit into a 32-bit signed integer.
+2026-11-30T18:22:14.1479623Z Timeout duration was set to 1.
+2026-11-30T18:22:14.1480450Z (Use `node --trace-warnings ...` to show where the warning was created)
+2026-11-30T18:22:16.6197460Z X [ERROR] Could not resolve "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\rc-manifest-ow5LkL\\install\\resources\\host\\packages\\core\\host-flags.ts"
+2026-11-30T18:22:16.6198179Z 
+2026-11-30T18:22:16.6198292Z     <stdin>:1:216:
+2026-11-30T18:22:16.6198991Z       1 │ ...bled} from "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\rc-man...
+2026-11-30T18:22:16.6199626Z         ╵               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+2026-11-30T18:22:16.6200079Z 
+2026-11-30T18:22:30.1020587Z  [32m✓[39m tests/rc-review.test.ts [2m([22m[2m46 tests[22m[2m)[22m[33m 16019[2mms[22m[39m
+2026-11-30T18:22:30.1021634Z    [33m[2m✓[22m[39m removes a previous phase success before a failed retry can reuse it[33m 371[2mms[22m[39m
+2026-11-30T18:22:30.1022775Z    [33m[2m✓[22m[39m checks installed registry custody, rejects ambient activation and registry drift, and fails missing registries[33m 1046[2mms[22m[39m
+2026-11-30T18:22:30.1023900Z    [33m[2m✓[22m[39m rejects installed flags-off registry byte drift even when the keys and defaults still match[33m 338[2mms[22m[39m
+2026-11-30T18:22:30.1024931Z    [33m[2m✓[22m[39m runs Windows corepack without shell interpolation and handles stdin/empty/error exits[33m 8082[2mms[22m[39m
+2026-11-30T18:22:30.1025946Z    [33m[2m✓[22m[39m hashes a sparse file above the 2 GiB whole-read limit without an allocation error[33m 4268[2mms[22m[39m
+2026-11-30T18:22:31.7897039Z  [32m✓[39m tests/cursor-worker.test.ts [2m([22m[2m24 tests[22m[2m)[22m[33m 1241[2mms[22m[39m
+2026-11-30T18:23:15.7785480Z  [32m✓[39m tests/checkpoint-restore-v3.test.ts [2m([22m[2m26 tests[22m[2m)[22m[33m 43656[2mms[22m[39m
+2026-11-30T18:23:15.7786607Z    [33m[2m✓[22m[39m captures approved files and keeps excluded files visible as outside coverage[33m 932[2mms[22m[39m
+2026-11-30T18:23:15.7787535Z    [33m[2m✓[22m[39m reviews a checkpoint with bounded side-by-side diffs[33m 1558[2mms[22m[39m
+2026-11-30T18:23:15.7788388Z    [33m[2m✓[22m[39m restores selected paths exactly with a recorded pre-restore checkpoint[33m 3129[2mms[22m[39m
+2026-11-30T18:23:15.7789248Z    [33m[2m✓[22m[39m rolls written files back on a conflict and reports CONFLICT[33m 5016[2mms[22m[39m
+2026-11-30T18:23:15.7789974Z    [33m[2m✓[22m[39m recreates a file the working copy deleted[33m 2704[2mms[22m[39m
+2026-11-30T18:23:15.7790778Z    [33m[2m✓[22m[39m conflicts rather than overwrite content the recovery checkpoint cannot hold[33m 4935[2mms[22m[39m
+2026-11-30T18:23:15.7791589Z    [33m[2m✓[22m[39m requires the exact approval for a restore plan[33m 839[2mms[22m[39m
+2026-11-30T18:23:15.7793135Z    [33m[2m✓[22m[39m refuses restore of a checkpoint whose blobs expired and reports MISSING blobs[33m 465[2mms[22m[39m
+2026-11-30T18:23:15.7794671Z    [33m[2m✓[22m[39m collects unreferenced blobs only[33m 473[2mms[22m[39m
+2026-11-30T18:23:15.7795985Z    [33m[2m✓[22m[39m provisions only manifest-pinned non-secret files[33m 825[2mms[22m[39m
+2026-11-30T18:23:15.7797607Z    [33m[2m✓[22m[39m stops on cancellation after the first write and reports PARTIAL_RECOVERY_REQUIRED[33m 3181[2mms[22m[39m
+2026-11-30T18:23:15.7799614Z    [33m[2m✓[22m[39m preserves both versions and reports PARTIAL_RECOVERY_REQUIRED when a write is edited during rollback[33m 4694[2mms[22m[39m
+2026-11-30T18:23:15.7801391Z    [33m[2m✓[22m[39m refuses to re-apply a plan left APPLYING by a killed process[33m 841[2mms[22m[39m
+2026-11-30T18:23:15.7803065Z    [33m[2m✓[22m[39m preserves a destination created between preview and apply instead of clobbering it[33m 2014[2mms[22m[39m
+2026-11-30T18:23:15.7804879Z    [33m[2m✓[22m[39m reports a conflict when a selected path disappears between preview and apply[33m 1991[2mms[22m[39m
+2026-11-30T18:23:15.7806897Z    [33m[2m✓[22m[39m lets at most one of two outstanding restores write the same paths[33m 5001[2mms[22m[39m
+2026-11-30T18:23:15.7808312Z    [33m[2m✓[22m[39m refuses a restore plan under a different scope[33m 847[2mms[22m[39m
+2026-11-30T18:23:15.7809680Z    [33m[2m✓[22m[39m keeps recorded file identities durable across a store reopen[33m 841[2mms[22m[39m
+2026-11-30T18:23:15.7811156Z    [33m[2m✓[22m[39m reuses a natively pinned blob and atomically repairs corrupt prior-format bytes[33m 1999[2mms[22m[39m
+2026-11-30T18:23:15.7812705Z    [33m[2m✓[22m[39m demotes a blob rejected by native hardlink custody before its read callback[33m 1295[2mms[22m[39m
+2026-11-30T18:23:32.4769599Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:23:57.0452197Z  [32m✓[39m tests/github-workspace.test.ts [2m([22m[2m47 tests[22m[2m)[22m[33m 40829[2mms[22m[39m
+2026-11-30T18:23:57.0453850Z    [33m[2m✓[22m[39m reads legacy GitHub credentials and migrates when storage is success[33m 1132[2mms[22m[39m
+2026-11-30T18:23:57.0455982Z    [33m[2m✓[22m[39m reads legacy GitHub credentials and migrates when storage is unavailable[33m 367[2mms[22m[39m
+2026-11-30T18:23:57.0457085Z    [33m[2m✓[22m[39m rejects tampered GitHub ciphertext[33m 368[2mms[22m[39m
+2026-11-30T18:23:57.0457736Z    [33m[2m✓[22m[39m rejects empty GitHub ciphertext[33m 361[2mms[22m[39m
+2026-11-30T18:23:57.0458533Z    [33m[2m✓[22m[39m does not undo clear while a legacy GitHub migration temp write is in flight[33m 738[2mms[22m[39m
+2026-11-30T18:23:57.0459483Z    [33m[2m✓[22m[39m does not undo sign-in while a legacy GitHub migration temp write is in flight[33m 1487[2mms[22m[39m
+2026-11-30T18:23:57.0460491Z    [33m[2m✓[22m[39m keeps device authorization tokens private and requires a Gen V1 credential before CLI use[33m 743[2mms[22m[39m
+2026-11-30T18:23:57.0461585Z    [33m[2m✓[22m[39m refuses to create a PR when the GitHub branch differs from the reviewed local commit[33m 1195[2mms[22m[39m
+2026-11-30T18:23:57.0463238Z    [33m[2m✓[22m[39m returns a created PR only after its actual head matches the reviewed commit[33m 1188[2mms[22m[39m
+2026-11-30T18:23:57.0464224Z    [33m[2m✓[22m[39m retains the created PR URL when its actual head differs from the reviewed commit[33m 1233[2mms[22m[39m
+2026-11-30T18:23:57.0465181Z    [33m[2m✓[22m[39m retains the already-created PR URL after failed read without creating it again[33m 1193[2mms[22m[39m
+2026-11-30T18:23:57.0466181Z    [33m[2m✓[22m[39m retains the already-created PR URL after malformed JSON without creating it again[33m 1205[2mms[22m[39m
+2026-11-30T18:23:57.0467165Z    [33m[2m✓[22m[39m retains the already-created PR URL after missing head without creating it again[33m 1167[2mms[22m[39m
+2026-11-30T18:23:57.0468301Z    [33m[2m✓[22m[39m denies an untrackable short token before credential-bearing push[33m 1189[2mms[22m[39m
+2026-11-30T18:23:57.0469207Z    [33m[2m✓[22m[39m denies an untrackable 1234567 token before credential-bearing push[33m 1177[2mms[22m[39m
+2026-11-30T18:23:57.0470095Z    [33m[2m✓[22m[39m redacts supported-token variants from a failed credential-bearing push[33m 1201[2mms[22m[39m
+2026-11-30T18:23:57.0471022Z    [33m[2m✓[22m[39m redacts a synthetic token echoed through the real managed-Git/nativeGit boundary[33m 8797[2mms[22m[39m
+2026-11-30T18:23:57.0471950Z    [33m[2m✓[22m[39m rechecks writable authority after remote validation before draft creation[33m 1185[2mms[22m[39m
+2026-11-30T18:23:57.0472810Z    [33m[2m✓[22m[39m submits a writable exact-head review against its reviewed commit[33m 1214[2mms[22m[39m
+2026-11-30T18:23:57.0473746Z    [33m[2m✓[22m[39m writes long Unicode PR text exactly to a private file before push and removes it after success[33m 1199[2mms[22m[39m
+2026-11-30T18:23:57.0474908Z    [33m[2m✓[22m[39m uses file-backed review JSON without changing newlines, Unicode or literal backslashes[33m 1219[2mms[22m[39m
+2026-11-30T18:23:57.0475830Z    [33m[2m✓[22m[39m rejects changed capability while preparing a private review input[33m 1240[2mms[22m[39m
+2026-11-30T18:23:57.0476646Z    [33m[2m✓[22m[39m rejects changed head while preparing a private review input[33m 1219[2mms[22m[39m
+2026-11-30T18:23:57.0477445Z    [33m[2m✓[22m[39m rejects changed revision while preparing a private review input[33m 1194[2mms[22m[39m
+2026-11-30T18:23:57.0478252Z    [33m[2m✓[22m[39m cleans private create input while preserving a remote failure[33m 1202[2mms[22m[39m
+2026-11-30T18:23:57.0479063Z    [33m[2m✓[22m[39m cleans private review input while preserving a remote failure[33m 1189[2mms[22m[39m
+2026-11-30T18:23:57.0479983Z    [33m[2m✓[22m[39m retains publication state after success even when exact directory cleanup is refused[33m 1194[2mms[22m[39m
+2026-11-30T18:23:57.0492610Z    [33m[2m✓[22m[39m retains publication state after verification failure even when exact directory cleanup is refused[33m 1198[2mms[22m[39m
+2026-11-30T18:23:57.0494614Z    [33m[2m✓[22m[39m fences cancel during private credential writing before rename and preserves the prior token[33m 373[2mms[22m[39m
+2026-11-30T18:23:57.0496950Z    [33m[2m✓[22m[39m fences replace during private credential writing before rename and preserves the prior token[33m 375[2mms[22m[39m
+2026-11-30T18:23:57.0499214Z    [33m[2m✓[22m[39m fences expire during private credential writing before rename and preserves the prior token[33m 370[2mms[22m[39m
+2026-11-30T18:23:57.0500292Z    [33m[2m✓[22m[39m serializes polling per flow and treats cancellation of an older flow as harmless[33m 371[2mms[22m[39m
+2026-11-30T18:23:57.0501254Z    [33m[2m✓[22m[39m reports a completed sign-in when credential commit wins the cancellation race[33m 741[2mms[22m[39m
+2026-11-30T18:24:17.7833911Z  [32m✓[39m tests/path-access.test.ts [2m([22m[2m32 tests[22m[2m)[22m[33m 19668[2mms[22m[39m
+2026-11-30T18:24:17.7835711Z    [33m[2m✓[22m[39m serves approved ordinary bytes and holds every directory ancestor through final access[33m 873[2mms[22m[39m
+2026-11-30T18:24:17.7837596Z    [33m[2m✓[22m[39m allows ordinary child replacement while its parent directory is guarded[33m 494[2mms[22m[39m
+2026-11-30T18:24:17.7839384Z    [33m[2m✓[22m[39m rejects a substituted replacement source and preserves a nonowned cleanup inode[33m 913[2mms[22m[39m
+2026-11-30T18:24:17.7841331Z    [33m[2m✓[22m[39m denies an approved replacement after the resolved parent is swapped to protected storage[33m 891[2mms[22m[39m
+2026-11-30T18:24:17.7842420Z    [33m[2m✓[22m[39m domain text reads do not follow a parent swap after the host resolver returns[33m 527[2mms[22m[39m
+2026-11-30T18:24:17.7845085Z    [33m[2m✓[22m[39m keeps the original database parent and journal inode pinned through actual COMMIT[33m 1084[2mms[22m[39m
+2026-11-30T18:24:17.7847144Z    [33m[2m✓[22m[39m denies preexisting SQLite journal aliases without changing their temporary sentinel[33m 529[2mms[22m[39m
+2026-11-30T18:24:17.7849058Z    [33m[2m✓[22m[39m performs approved ordinary replacement and PDF export under native guards[33m 3154[2mms[22m[39m
+2026-11-30T18:24:17.7850564Z    [33m[2m✓[22m[39m retains a user save made after the final capability read but before replacement[33m 912[2mms[22m[39m
+2026-11-30T18:24:17.7851564Z    [33m[2m✓[22m[39m does not bypass another read-only destination lease during conditional replacement[33m 505[2mms[22m[39m
+2026-11-30T18:24:17.7852485Z    [33m[2m✓[22m[39m rejects Git metadata redirect git-junction before launching Git[33m 590[2mms[22m[39m
+2026-11-30T18:24:17.7853361Z    [33m[2m✓[22m[39m rejects Git metadata redirect metadata-junction before launching Git[33m 612[2mms[22m[39m
+2026-11-30T18:24:17.7854474Z    [33m[2m✓[22m[39m rejects Git metadata redirect metadata-hardlink before launching Git[33m 572[2mms[22m[39m
+2026-11-30T18:24:17.7855337Z    [33m[2m✓[22m[39m rejects Git metadata redirect commondir before launching Git[33m 589[2mms[22m[39m
+2026-11-30T18:24:17.7856150Z    [33m[2m✓[22m[39m rejects Git metadata redirect alternates before launching Git[33m 571[2mms[22m[39m
+2026-11-30T18:24:17.7856935Z    [33m[2m✓[22m[39m rejects Git metadata redirect include before launching Git[33m 577[2mms[22m[39m
+2026-11-30T18:24:17.7857714Z    [33m[2m✓[22m[39m rejects Git metadata redirect includeIf before launching Git[33m 570[2mms[22m[39m
+2026-11-30T18:24:17.7858472Z    [33m[2m✓[22m[39m rejects Git metadata redirect filter before launching Git[33m 565[2mms[22m[39m
+2026-11-30T18:24:17.7859364Z    [33m[2m✓[22m[39m does not consume a protected temporary ignore file configured by a selected repository[33m 717[2mms[22m[39m
+2026-11-30T18:24:17.7860495Z    [33m[2m✓[22m[39m does not expose a protected sentinel through a tracked working-directory junction in a whole-repository diff[33m 718[2mms[22m[39m
+2026-11-30T18:24:17.7861629Z    [33m[2m✓[22m[39m diffs the acquired deletion when a protected junction is inserted immediately before real Git launch[33m 925[2mms[22m[39m
+2026-11-30T18:24:17.7862653Z    [33m[2m✓[22m[39m ignores metadata paths inserted after acquisition immediately before real Git status[33m 732[2mms[22m[39m
+2026-11-30T18:24:17.7863644Z    [33m[2m✓[22m[39m does not let repository config redirect snapshot Git to a post-acquisition metadata file[33m 920[2mms[22m[39m
+2026-11-30T18:24:20.9029244Z  [32m✓[39m tests/official-runtime-claude.test.ts [2m([22m[2m25 tests[22m[2m)[22m[33m 2437[2mms[22m[39m
+2026-11-30T18:24:20.9030032Z    [32m✓[39m official Claude SDK runtime [2m(25)[22m
+2026-11-30T18:24:20.9030794Z      [33m[2m✓[22m[39m settles a completed turn when optional context usage never arrives[33m 1059[2mms[22m[39m
+2026-11-30T18:24:23.2635297Z  [32m✓[39m tests/background-contract-decisions-v6.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 2028[2mms[22m[39m
+2026-11-30T18:25:02.8261233Z  [32m✓[39m tests/hermes-service.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 38517[2mms[22m[39m
+2026-11-30T18:25:02.8263157Z    [33m[2m✓[22m[39m carries an actual approved replacement privately to the next idle source turn, never prepare or steering[33m 1084[2mms[22m[39m
+2026-11-30T18:25:02.8265081Z    [33m[2m✓[22m[39m bounds hook admission while preserving every successful write and ordinary receipt[33m 28235[2mms[22m[39m
+2026-11-30T18:25:02.8266592Z    [33m[2m✓[22m[39m does not reauthorize an approved write hook after stop[33m 970[2mms[22m[39m
+2026-11-30T18:25:02.8267918Z    [33m[2m✓[22m[39m does not reauthorize an approved write hook after rebind[33m 996[2mms[22m[39m
+2026-11-30T18:25:02.8269538Z    [33m[2m✓[22m[39m does not reauthorize an approved write hook after revision[33m 949[2mms[22m[39m
+2026-11-30T18:25:02.8270495Z    [33m[2m✓[22m[39m does not reauthorize an approved write hook after recovery[33m 946[2mms[22m[39m
+2026-11-30T18:25:02.8271513Z    [33m[2m✓[22m[39m never supplies completed-write custody for unapproved or failed effects[33m 917[2mms[22m[39m
+2026-11-30T18:25:02.8272527Z    [33m[2m✓[22m[39m retains an unknown callback claim across stop/resume without replaying its write[33m 971[2mms[22m[39m
+2026-11-30T18:25:02.8273504Z    [33m[2m✓[22m[39m does not infer missing legacy write authority from current selection[33m 962[2mms[22m[39m
+2026-11-30T18:25:02.8274434Z    [33m[2m✓[22m[39m does not infer missing no_project write authority from current selection[33m 964[2mms[22m[39m
+2026-11-30T18:25:04.8081298Z  [32m✓[39m tests/read-sync-v3.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 1590[2mms[22m[39m
+2026-11-30T18:25:08.0321874Z  [32m✓[39m tests/shell-read-models.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 2261[2mms[22m[39m
+2026-11-30T18:25:11.5346981Z  [32m✓[39m tests/plan-extension-v3.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 3119[2mms[22m[39m
+2026-11-30T18:25:11.5352387Z    [32m✓[39m progress and report watermark [2m(7)[22m
+2026-11-30T18:25:11.5353335Z      [33m[2m✓[22m[39m reaches task events beyond a page of unrelated events[33m 1864[2mms[22m[39m
+2026-11-30T18:25:12.0570266Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.0574828Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.0585774Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.0602579Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.0614530Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.0622471Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.0627481Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T18:25:12.0629116Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.0652747Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.0668533Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":252,"error":null}
+2026-11-30T18:25:12.8985438Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.8994197Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.8995078Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.9003631Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.9005729Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.9011220Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.9014831Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T18:25:12.9017700Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.9021124Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.9025068Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.9202789Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.9204797Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.9205859Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.9214211Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.9216167Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.9217120Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.9219771Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T18:25:12.9222078Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.9223706Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T18:25:12.9226125Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":16,"error":null}
+2026-11-30T18:25:13.6047004Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:13.6048190Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:13.6050133Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:13.6057560Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T18:25:13.6060271Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:13.6061732Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T18:25:13.6065688Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T18:25:13.6070082Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T18:25:13.6071317Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T18:25:13.6073704Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":16,"error":null}
+2026-11-30T18:25:14.0927134Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.0928605Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.0929530Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.0938230Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.0940822Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.0941552Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.0944355Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T18:25:14.0945931Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.0948163Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.0960916Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1180418Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1181539Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1183993Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1191816Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1193094Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1194303Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1198322Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T18:25:14.1201312Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1202562Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1203661Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1369769Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1371905Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1373032Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1381739Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1383052Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1383895Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1386302Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T18:25:14.1387822Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1390100Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1390963Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1590961Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1665909Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1667710Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1668746Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1670740Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1671462Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1678104Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T18:25:14.1679616Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1680206Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1682094Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1853012Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1856988Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1857724Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1864675Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1867128Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1868084Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1870095Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T18:25:14.1872747Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1873428Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.1875407Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.2022734Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.2025065Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.2026041Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.2033632Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.2034787Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.2035689Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.2037868Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T18:25:14.2039666Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.2040739Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.2043921Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+2026-11-30T18:25:14.2115619Z  [32m✓[39m tests/desktop-restart-quit.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 2400[2mms[22m[39m
+2026-11-30T18:25:14.2116555Z    [33m[2m✓[22m[39m resumes host layout persistence after a transient save failure[33m 1095[2mms[22m[39m
+2026-11-30T18:25:14.2117420Z    [33m[2m✓[22m[39m keeps newer geometry behind an older in-flight host save[33m 684[2mms[22m[39m
+2026-11-30T18:25:14.2118239Z    [33m[2m✓[22m[39m does not overwrite invalid saved host layout silently[33m 485[2mms[22m[39m
+2026-11-30T18:25:14.7830837Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:14.7831753Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:22.5873352Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:22.5874773Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:36.4845391Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:36.4846787Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:39.2571582Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:39.2572787Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:40.8239834Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:40.8241206Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:42.3209288Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:42.3211246Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:44.1882530Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:44.1883629Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:45.6902241Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:45.6903599Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:46.8353364Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:46.8354737Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:47.9782148Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:47.9783837Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:49.0872350Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:49.0873709Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:50.2207758Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:50.2209171Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:52.3094069Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:52.3094965Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:53.4536752Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:53.4538171Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:55.2851454Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:55.2852787Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:59.7326264Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:25:59.7327274Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:00.0948647Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:00.0949999Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:00.4549829Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:00.4551182Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:04.6411637Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:04.6412501Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:07.2361130Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:07.2362530Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:07.6234806Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:07.6236171Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:10.8453325Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:11.9480747Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:14.5659220Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:14.5660529Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:14.5661799Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:14.9365749Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:14.9366694Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:15.3165605Z warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:15.3167257Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:26:15.4171183Z  [32m✓[39m tests/private-git-family.test.ts [2m([22m[2m24 tests[22m[2m)[22m[33m 60911[2mms[22m[39m
+2026-11-30T18:26:15.4173999Z    [33m[2m✓[22m[39m imports once into protected private bare storage and creates three independent native worktrees[33m 7807[2mms[22m[39m
+2026-11-30T18:26:15.4176067Z    [33m[2m✓[22m[39m does not consume original metadata after private import and ignores dependency bulk for managed status[33m 13918[2mms[22m[39m
+2026-11-30T18:26:15.4178453Z    [33m[2m✓[22m[39m keeps original bindings in place, reports tracked-only coverage and rejects legacy mutations[33m 4341[2mms[22m[39m
+2026-11-30T18:26:15.4179834Z    [33m[2m✓[22m[39m refuses stored identity substitution before managed Git starts[33m 1489[2mms[22m[39m
+2026-11-30T18:26:15.4180802Z    [33m[2m✓[22m[39m refuses stored gitDirectoryIdentity substitution before managed Git starts[33m 1857[2mms[22m[39m
+2026-11-30T18:26:15.4182274Z    [33m[2m✓[22m[39m refuses stored commonDirectoryIdentity substitution before managed Git starts[33m 1510[2mms[22m[39m
+2026-11-30T18:26:15.4183265Z    [33m[2m✓[22m[39m refuses untrusted metadata include during import without publishing a usable family[33m 1137[2mms[22m[39m
+2026-11-30T18:26:15.4184270Z    [33m[2m✓[22m[39m refuses untrusted metadata alternates during import without publishing a usable family[33m 1158[2mms[22m[39m
+2026-11-30T18:26:15.4185278Z    [33m[2m✓[22m[39m refuses untrusted metadata hardlink during import without publishing a usable family[33m 1111[2mms[22m[39m
+2026-11-30T18:26:15.4186268Z    [33m[2m✓[22m[39m streams metadata beyond the unchanged ordinary snapshot budget with a bounded buffer[33m 1129[2mms[22m[39m
+2026-11-30T18:26:15.4187251Z    [33m[2m✓[22m[39m imports safe author and GitHub origin scalars and drops arbitrary source configuration[33m 2091[2mms[22m[39m
+2026-11-30T18:26:15.4188231Z    [33m[2m✓[22m[39m keeps a failed import unavailable and supports ordinary non-Git project sessions[33m 1139[2mms[22m[39m
+2026-11-30T18:26:15.4189080Z    [33m[2m✓[22m[39m refuses a legacy scratch view inside a broad source grant[33m 1831[2mms[22m[39m
+2026-11-30T18:26:15.4189902Z    [33m[2m✓[22m[39m keeps incremental legacy objects out of the authoritative managed family[33m 4446[2mms[22m[39m
+2026-11-30T18:26:15.4190754Z    [33m[2m✓[22m[39m rejects side conversations at the canonical project-tool binding[33m 367[2mms[22m[39m
+2026-11-30T18:26:15.4191588Z    [33m[2m✓[22m[39m rejects legacy-side conversations at the canonical project-tool binding[33m 368[2mms[22m[39m
+2026-11-30T18:26:15.4192548Z    [33m[2m✓[22m[39m reports each admitted managed copy rather than the original repository root in hover context[33m 4174[2mms[22m[39m
+2026-11-30T18:26:15.4193734Z    [33m[2m✓[22m[39m rejects a context read when the admitted model changes during its Git read[33m 2587[2mms[22m[39m
+2026-11-30T18:26:15.4194684Z    [33m[2m✓[22m[39m does not turn a rejected side context into project facts after catching Git denial[33m 392[2mms[22m[39m
+2026-11-30T18:26:15.4195600Z    [33m[2m✓[22m[39m returns a stable opaque bindingId on folder and file reads per admitted copy[33m 4336[2mms[22m[39m
+2026-11-30T18:26:15.4196554Z    [33m[2m✓[22m[39m retries a recorded interrupted import without requiring or consuming its partial bytes[33m 2600[2mms[22m[39m
+2026-11-30T18:26:15.4197426Z    [33m[2m✓[22m[39m holds an ambiguous legacy import intact without publishing it[33m 378[2mms[22m[39m
+2026-11-30T18:26:15.4198284Z    [33m[2m✓[22m[39m bounds retained retries and holds an import whose recorded directory has changed[33m 391[2mms[22m[39m
+2026-11-30T18:26:15.4199248Z    [33m[2m✓[22m[39m declines a noncanonical local project identifier before creating private import state[33m 351[2mms[22m[39m
+2026-11-30T18:26:15.9265581Z  [32m✓[39m tests/saved-drafts.test.ts [2m([22m[2m45 tests[22m[2m)[22m[32m 173[2mms[22m[39m
+2026-11-30T18:26:18.7944641Z  [32m✓[39m tests/skills.test.ts [2m([22m[2m35 tests[22m[2m)[22m[33m 2610[2mms[22m[39m
+2026-11-30T18:26:21.5574159Z  [32m✓[39m tests/lsp-revisions-v3.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 2502[2mms[22m[39m
+2026-11-30T18:26:21.5575244Z    [33m[2m✓[22m[39m a failed observation retires its server instead of reusing a wedged adapter[33m 323[2mms[22m[39m
+2026-11-30T18:26:25.8122538Z  [32m✓[39m tests/conversation-read-models.test.ts [2m([22m[2m30 tests[22m[2m)[22m[33m 3973[2mms[22m[39m
+2026-11-30T18:26:25.8127435Z    [33m[2m✓[22m[39m requires resync after an unobserved external commit or an expired update checkpoint[33m 1802[2mms[22m[39m
+2026-11-30T18:26:27.6727557Z ▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+2026-11-30T18:26:27.6728450Z 
+2026-11-30T18:26:27.6728695Z     apps/web/src/pdf-draft.ts:31:62:
+2026-11-30T18:26:27.6729626Z       31 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+2026-11-30T18:26:27.6730579Z          ╵                              ~~~~~~~~~~~
+2026-11-30T18:26:27.6730865Z 
+2026-11-30T18:26:27.6731161Z   You need to set the output format to "esm" for "import.meta" to work correctly.
+2026-11-30T18:26:27.6731620Z 
+2026-11-30T18:26:34.7696804Z  [32m✓[39m tests/plugin-frame-custody.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 7749[2mms[22m[39m
+2026-11-30T18:26:34.7697978Z    [33m[2m✓[22m[39m restricts parent frames to installed plug-in documents and the explicit widget destination[33m 1604[2mms[22m[39m
+2026-11-30T18:26:34.7699141Z    [33m[2m✓[22m[39m never gives a replacement document the bridge, pending results or a successful flush, even with the old session[33m 846[2mms[22m[39m
+2026-11-30T18:26:34.7700294Z    [33m[2m✓[22m[39m revokes an unexpected same-URL reload and recovers only through a fresh parent remount[33m 1057[2mms[22m[39m
+2026-11-30T18:26:34.7701369Z    [33m[2m✓[22m[39m keeps ready callbacks and visibility with the committed render during a suspended transition[33m 686[2mms[22m[39m
+2026-11-30T18:26:34.7702350Z    [33m[2m✓[22m[39m keeps the same document bridge usable after urgent Suspense hide and reveal[33m 986[2mms[22m[39m
+2026-11-30T18:26:34.7703262Z    [33m[2m✓[22m[39m closes the document port when an already-hidden Suspense tree is unmounted[33m 745[2mms[22m[39m
+2026-11-30T18:26:37.5674702Z  [32m✓[39m tests/plan-timeline.test.ts [2m([22m[2m34 tests[22m[2m)[22m[33m 2361[2mms[22m[39m
+2026-11-30T18:26:37.8551252Z  [32m✓[39m tests/capture-ui/helpers.test.ts [2m([22m[2m45 tests[22m[2m | [22m[33m6 skipped[39m[2m)[22m[32m 50[2mms[22m[39m
+2026-11-30T18:26:38.3274572Z  [32m✓[39m tests/baseline-evidence-redaction-v3.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 212[2mms[22m[39m
+2026-11-30T18:26:40.9736887Z  [32m✓[39m tests/store-backed-helpers.test.ts [2m([22m[2m36 tests[22m[2m)[22m[33m 2385[2mms[22m[39m
+2026-11-30T18:26:44.9944799Z  [32m✓[39m tests/learning-service.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 3373[2mms[22m[39m
+2026-11-30T18:26:44.9945890Z    [33m[2m✓[22m[39m captures the intended account before awaiting learning cleanup and rejects a changed default[33m 304[2mms[22m[39m
+2026-11-30T18:27:21.3544505Z  [32m✓[39m tests/selective-commit-v3.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 36028[2mms[22m[39m
+2026-11-30T18:27:21.3546112Z    [33m[2m✓[22m[39m commits only the selected hunks and leaves the rest uncommitted[33m 4019[2mms[22m[39m
+2026-11-30T18:27:21.3547544Z    [33m[2m✓[22m[39m commits one hunk of a file and leaves the sibling hunk behind[33m 3524[2mms[22m[39m
+2026-11-30T18:27:21.3548392Z    [33m[2m✓[22m[39m refuses a stale expected head and records nothing[33m 2729[2mms[22m[39m
+2026-11-30T18:27:21.3550141Z    [33m[2m✓[22m[39m commits a brand-new untracked file as a single proven hunk[33m 3318[2mms[22m[39m
+2026-11-30T18:27:21.3551176Z    [33m[2m✓[22m[39m labels hunk attribution from the provenance journal and requires explicit selection for unproven edits[33m 2185[2mms[22m[39m
+2026-11-30T18:27:21.3552232Z    [33m[2m✓[22m[39m keeps a path unattributed when its live bytes no longer match the proven receipt[33m 2055[2mms[22m[39m
+2026-11-30T18:27:21.3553588Z    [33m[2m✓[22m[39m never offers an untracked non-UTF-8 file as a commit candidate[33m 1971[2mms[22m[39m
+2026-11-30T18:27:21.3555207Z    [33m[2m✓[22m[39m commits an untracked UTF-8 file without dropping its BOM[33m 3220[2mms[22m[39m
+2026-11-30T18:27:21.3556806Z    [33m[2m✓[22m[39m rejects a hunk whose digest no longer matches the live postimage[33m 2699[2mms[22m[39m
+2026-11-30T18:27:21.3558564Z    [33m[2m✓[22m[39m never uses blanket staging: an unselected file is absent from the commit[33m 3487[2mms[22m[39m
+2026-11-30T18:27:21.3560019Z    [33m[2m✓[22m[39m requires a managed working copy[33m 1402[2mms[22m[39m
+2026-11-30T18:27:21.3561475Z    [33m[2m✓[22m[39m records the commit and observed head when the branch update is uncertain[33m 3642[2mms[22m[39m
+2026-11-30T18:27:21.3562453Z    [33m[2m✓[22m[39m retains a dirty managed worktree when its operation is cancelled[33m 1774[2mms[22m[39m
+2026-11-30T18:27:24.6575216Z  [32m✓[39m tests/tool-effect-rollback-v3.test.mjs [2m([22m[2m15 tests[22m[2m)[22m[33m 2658[2mms[22m[39m
+2026-11-30T18:27:27.8021379Z  [32m✓[39m tests/repository-map-host.test.ts [2m([22m[2m20 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 2492[2mms[22m[39m
+2026-11-30T18:27:27.8023779Z    [33m[2m✓[22m[39m returns verified import edges and export lines through the actual Service tool with held custody[33m 413[2mms[22m[39m
+2026-11-30T18:27:28.6169441Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:27:30.5477861Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:27:34.9175293Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:27:37.9301763Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:27:39.4053989Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:27:41.6208662Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:27:44.9701735Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:27:46.4463840Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:27:48.7710532Z  [32m✓[39m tests/manual-edit-host.test.ts [2m([22m[2m15 tests[22m[2m)[22m[33m 20417[2mms[22m[39m
+2026-11-30T18:27:48.7712431Z    [33m[2m✓[22m[39m flag off: file() response has no edit key and the baseline shape is unchanged[33m 1933[2mms[22m[39m
+2026-11-30T18:27:48.7714119Z    [33m[2m✓[22m[39m flag on: file() reports editable state, BOM and line separators[33m 4382[2mms[22m[39m
+2026-11-30T18:27:48.7715793Z    [33m[2m✓[22m[39m saveFile round trip keeps CRLF and BOM bytes and returns the new SHA[33m 3011[2mms[22m[39m
+2026-11-30T18:27:48.7716640Z    [33m[2m✓[22m[39m saveFile keeps the file mode on POSIX[33m 1465[2mms[22m[39m
+2026-11-30T18:27:48.7718258Z    [33m[2m✓[22m[39m saveFile with a stale SHA fails PRECONDITION_FAILED with the disk SHA and writes nothing[33m 2226[2mms[22m[39m
+2026-11-30T18:27:48.7720462Z    [33m[2m✓[22m[39m saveFile denies traversal, .git, absolute, NUL, symlink, hard-linked, directory and secret paths; leaves no temp[33m 3334[2mms[22m[39m
+2026-11-30T18:27:48.7722692Z    [33m[2m✓[22m[39m saveFile rejects NUL text and text over the 1 MiB cap[33m 1481[2mms[22m[39m
+2026-11-30T18:27:48.7723958Z    [33m[2m✓[22m[39m saveFile on a side thread is denied[33m 1517[2mms[22m[39m
+2026-11-30T18:27:48.7724780Z    [33m[2m✓[22m[39m save route: checkpoint capture records the manual-edit preimage[33m 486[2mms[22m[39m
+2026-11-30T18:27:50.5773800Z  [32m✓[39m tests/operation-evidence.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 1145[2mms[22m[39m
+2026-11-30T18:27:59.2846168Z fatal: Unable to create 'C:/Users/runneradmin/AppData/Local/Temp/harness-staged-v3-3HbcFN/worktree/.git/index.lock': File exists.
+2026-11-30T18:27:59.2847154Z 
+2026-11-30T18:27:59.2847721Z Another git process seems to be running in this repository, or the lock file may be stale
+2026-11-30T18:28:05.4645256Z  [32m✓[39m tests/selective-commit-staged-v3.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 14614[2mms[22m[39m
+2026-11-30T18:28:05.4646390Z    [33m[2m✓[22m[39m preserves unrelated staged entries across a selective commit[33m 1807[2mms[22m[39m
+2026-11-30T18:28:05.4647315Z    [33m[2m✓[22m[39m refuses a commit when the branch moved since the preview, even at equal HEAD[33m 605[2mms[22m[39m
+2026-11-30T18:28:05.4648195Z    [33m[2m✓[22m[39m preserves an unrelated staged hunk inside a partly selected file[33m 1596[2mms[22m[39m
+2026-11-30T18:28:05.4649379Z    [33m[2m✓[22m[39m refuses a commit when only the caller index changed after preview[33m 636[2mms[22m[39m
+2026-11-30T18:28:05.4651154Z    [33m[2m✓[22m[39m still commits cleanly for the unambiguous single-branch flow (control)[33m 1266[2mms[22m[39m
+2026-11-30T18:28:05.4652276Z    [33m[2m✓[22m[39m rejects a caller index edit during Git preparation before moving the branch[33m 1323[2mms[22m[39m
+2026-11-30T18:28:05.4653942Z    [33m[2m✓[22m[39m blocks a standard Git writer while publishing the protected caller index[33m 1408[2mms[22m[39m
+2026-11-30T18:28:05.4655347Z    [33m[2m✓[22m[39m preserves unrelated caller index flags[33m 1366[2mms[22m[39m
+2026-11-30T18:28:05.4657005Z    [33m[2m✓[22m[39m keeps a same-size unselected edit visible when it races the caller index and updates the private index[33m 2260[2mms[22m[39m
+2026-11-30T18:28:05.4659060Z    [33m[2m✓[22m[39m keeps a same-size unselected edit visible when it races the caller index and reuses the prepared index bytes[33m 2344[2mms[22m[39m
+2026-11-30T18:28:05.9775840Z  [32m✓[39m tests/source-draft-transfer-v3.test.ts [2m([22m[2m21 tests[22m[2m)[22m[33m 327[2mms[22m[39m
+2026-11-30T18:28:07.7772079Z  [32m✓[39m tests/human-handoff-v3.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 1123[2mms[22m[39m
+2026-11-30T18:28:08.7447911Z  [32m✓[39m tests/workspace-layout.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 682[2mms[22m[39m
+2026-11-30T18:28:10.1684933Z  [32m✓[39m tests/hermes-broker.test.ts [2m([22m[2m15 tests[22m[2m)[22m[33m 1140[2mms[22m[39m
+2026-11-30T18:28:20.9176696Z  [32m✓[39m tests/task-memory.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 9667[2mms[22m[39m
+2026-11-30T18:28:20.9178071Z    [32m✓[39m MemoryNote age ticking [2m(2)[22m
+2026-11-30T18:28:20.9179583Z      [33m[2m✓[22m[39m flips the visible age from "just now" to "1m ago" at the minute boundary without any other render[33m 4728[2mms[22m[39m
+2026-11-30T18:28:20.9181003Z      [33m[2m✓[22m[39m clears the per-note minute interval when the note unmounts[33m 446[2mms[22m[39m
+2026-11-30T18:28:20.9181843Z    [32m✓[39m TaskMemory structural announcements [2m(3)[22m
+2026-11-30T18:28:20.9182719Z      [33m[2m✓[22m[39m announces "added" through a persistent live region after a fresh note saves[33m 1162[2mms[22m[39m
+2026-11-30T18:28:20.9184149Z      [33m[2m✓[22m[39m announces "forgotten" through the same region after a saved note is deleted[33m 514[2mms[22m[39m
+2026-11-30T18:28:20.9185129Z      [33m[2m✓[22m[39m clears the announcement when a subsequent add starts[33m 575[2mms[22m[39m
+2026-11-30T18:28:24.2918487Z  [32m✓[39m tests/composer-prediction-service.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 2441[2mms[22m[39m
+2026-11-30T18:28:24.2919587Z    [33m[2m✓[22m[39m rejects unanswered decisions, unknown operations and queued input[33m 396[2mms[22m[39m
+2026-11-30T18:28:24.2920715Z    [33m[2m✓[22m[39m requires auth and CSRF, rejects extra transcript/account fields and does not cancel a completed POST body[33m 307[2mms[22m[39m
+2026-11-30T18:28:24.4984198Z  [32m✓[39m tests/conversation-scroll.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+2026-11-30T18:28:25.7132369Z  [32m✓[39m tests/learning.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 1038[2mms[22m[39m
+2026-11-30T18:28:30.6179123Z  [32m✓[39m tests/doc-links.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 4739[2mms[22m[39m
+2026-11-30T18:28:30.6179951Z    [32m✓[39m documentation link check [2m(13)[22m
+2026-11-30T18:28:30.6180660Z      [33m[2m✓[22m[39m leaves the repository itself clean[33m 630[2mms[22m[39m
+2026-11-30T18:28:31.0079191Z  [32m✓[39m tests/desktop-updater.test.ts [2m([22m[2m27 tests[22m[2m)[22m[32m 198[2mms[22m[39m
+2026-11-30T18:28:31.8912985Z  [32m✓[39m tests/read-sync-decisions-v6.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 532[2mms[22m[39m
+2026-11-30T18:28:32.2177383Z  [32m✓[39m tests/ui-catalog-documents.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 36[2mms[22m[39m
+2026-11-30T18:28:34.4164793Z  [32m✓[39m tests/agent-input-v3.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 1941[2mms[22m[39m
+2026-11-30T18:28:34.4165638Z    [32m✓[39m AgentMessageV1 board [2m(4)[22m
+2026-11-30T18:28:34.4166470Z      [33m[2m✓[22m[39m rejects spoofed senders, unknown recipients, oversized text and cap overflow[33m 459[2mms[22m[39m
+2026-11-30T18:28:34.4167431Z      [33m[2m✓[22m[39m releases the active-message cap once earlier messages expire[33m 490[2mms[22m[39m
+2026-11-30T18:28:36.1550690Z  [32m✓[39m tests/plugin-journal.test.ts [2m([22m[2m12 tests[22m[2m)[22m[33m 1573[2mms[22m[39m
+2026-11-30T18:28:36.7001673Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:28:38.8894666Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:28:41.1277362Z warning: in the working copy of 'remote.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:28:43.3655860Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:28:44.7044053Z warning: in the working copy of 'other.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:28:46.3202050Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:28:47.6701661Z warning: in the working copy of 'shared.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:28:49.8780691Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:28:51.2184104Z warning: in the working copy of 'sub', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:28:52.6454367Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:28:53.9714705Z warning: in the working copy of 'elsewhere.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:28:55.3836909Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:28:58.4139466Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:29:00.6019655Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:29:02.2132636Z warning: in the working copy of 'remote.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:29:06.8478862Z warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:29:11.6691812Z warning: in the working copy of 'shared.txt', LF will be replaced by CRLF the next time Git touches it
+2026-11-30T18:29:22.9532120Z  [32m✓[39m tests/git-sync.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 46505[2mms[22m[39m
+2026-11-30T18:29:22.9533777Z    [33m[2m✓[22m[39m reports no-upstream before the thread branch exists on origin[33m 2196[2mms[22m[39m
+2026-11-30T18:29:22.9536022Z    [33m[2m✓[22m[39m counts ahead and behind against the upstream ref[33m 4459[2mms[22m[39m
+2026-11-30T18:29:22.9537765Z    [33m[2m✓[22m[39m prefers the configured branch upstream over the same-name ref (R2)[33m 2974[2mms[22m[39m
+2026-11-30T18:29:22.9539951Z    [33m[2m✓[22m[39m flags DIRTY_OVERLAP only when an uncommitted path changes in the pull range[33m 3551[2mms[22m[39m
+2026-11-30T18:29:22.9541376Z    [33m[2m✓[22m[39m flags DIRTY_OVERLAP when upstream replaces a directory that holds only ignored files[33m 2758[2mms[22m[39m
+2026-11-30T18:29:22.9543253Z    [33m[2m✓[22m[39m does not flag DIRTY_OVERLAP for ignored files outside the pull range[33m 2748[2mms[22m[39m
+2026-11-30T18:29:22.9545173Z    [33m[2m✓[22m[39m blocks Pull while the thread has an active run and reports detached/no-remote states[33m 5210[2mms[22m[39m
+2026-11-30T18:29:22.9547293Z    [33m[2m✓[22m[39m fetch moves only refs/remotes/origin/* and pull fast-forwards a clean behind branch[33m 6256[2mms[22m[39m
+2026-11-30T18:29:22.9549316Z    [33m[2m✓[22m[39m pull refuses non-behind states and dirty overlap without changing the tree[33m 16351[2mms[22m[39m
+2026-11-30T18:29:24.8570375Z  [32m✓[39m tests/export-research-evidence.test.ts [2m([22m[2m51 tests[22m[2m)[22m[33m 1640[2mms[22m[39m
+2026-11-30T18:29:25.0617269Z  [32m✓[39m tests/capture-ui/helpers-edges.test.ts [2m([22m[2m31 tests[22m[2m)[22m[32m 27[2mms[22m[39m
+2026-11-30T18:29:26.5401938Z  [32m✓[39m tests/operation-queue.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 841[2mms[22m[39m
+2026-11-30T18:29:30.3924141Z  [32m✓[39m tests/integration-host.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 3082[2mms[22m[39m
+2026-11-30T18:29:30.3925249Z    [33m[2m✓[22m[39m captures profile defaults for an active run and explicit disable revokes those grants[33m 364[2mms[22m[39m
+2026-11-30T18:29:30.3926258Z    [33m[2m✓[22m[39m drains an ended run child and releases its captured preferences[33m 940[2mms[22m[39m
+2026-11-30T18:29:30.3927346Z    [33m[2m✓[22m[39m drains the previous private Context7 child before committing a changed key and starts replacement lazily[33m 1289[2mms[22m[39m
+2026-11-30T18:29:30.7099513Z  [32m✓[39m tests/split-workspace-layout.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 56[2mms[22m[39m
+2026-11-30T18:29:31.9855763Z  [32m✓[39m tests/integration-context7-unit.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 875[2mms[22m[39m
+2026-11-30T18:29:31.9856756Z    [32m✓[39m context7 execution binding [2m(3)[22m
+2026-11-30T18:29:31.9857500Z      [33m[2m✓[22m[39m dispatches inside the unchanged approved binding[33m 393[2mms[22m[39m
+2026-11-30T18:29:31.9858423Z      [33m[2m✓[22m[39m fails closed when a file changed after approval and honours cancellation[33m 394[2mms[22m[39m
+2026-11-30T18:29:36.6784077Z  [32m✓[39m tests/compaction-model-requests.test.ts [2m([22m[2m28 tests[22m[2m)[22m[33m 3768[2mms[22m[39m
+2026-11-30T18:29:36.6800719Z    [33m[2m✓[22m[39m returns actual failed, cancelled, unknown and zero measurements after restart without manufacturing a total[33m 330[2mms[22m[39m
+2026-11-30T18:29:36.6802598Z    [33m[2m✓[22m[39m pages older retained observations after bounded ordinary M11 records have gone[33m 436[2mms[22m[39m
+2026-11-30T18:29:38.1344672Z  [32m✓[39m tests/attention.test.ts [2m([22m[2m12 tests[22m[2m)[22m[33m 1186[2mms[22m[39m
+2026-11-30T18:29:43.0469097Z  [32m✓[39m tests/pr-check-retry.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 4518[2mms[22m[39m
+2026-11-30T18:29:43.0470082Z    [33m[2m✓[22m[39m bounds provider calls with a persisted check observation and backoff[33m 516[2mms[22m[39m
+2026-11-30T18:29:43.0471061Z    [33m[2m✓[22m[39m check observations name their exact tested head and go stale on head change[33m 472[2mms[22m[39m
+2026-11-30T18:29:43.0471983Z    [33m[2m✓[22m[39m revalidates the provider head before a review inside the read backoff window[33m 463[2mms[22m[39m
+2026-11-30T18:29:43.0472908Z    [33m[2m✓[22m[39m never authorizes a review from stored checks when a fresh read is unavailable[33m 470[2mms[22m[39m
+2026-11-30T18:29:43.0473812Z    [33m[2m✓[22m[39m never authorizes a review from stored checks when a fresh read is malformed[33m 445[2mms[22m[39m
+2026-11-30T18:29:43.0475307Z    [33m[2m✓[22m[39m allows one exact-head review after a fresh provider read while retaining read backoff[33m 1226[2mms[22m[39m
+2026-11-30T18:29:43.0477272Z    [33m[2m✓[22m[39m pending, unavailable and billing-blocked provider states are never PASS[33m 455[2mms[22m[39m
+2026-11-30T18:29:43.0479198Z    [33m[2m✓[22m[39m returns the persisted retry attempt immediately while preserving stale evidence[33m 469[2mms[22m[39m
+2026-11-30T18:29:46.5296409Z  [32m✓[39m tests/widget-checkpoint-revision.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 2884[2mms[22m[39m
+2026-11-30T18:29:46.5297232Z    [32m✓[39m widget checkpoint revision binding (#1980) [2m(5)[22m
+2026-11-30T18:29:46.5297950Z      [33m[2m✓[22m[39m accepts an ordinary checkpoint and releases the lease[33m 490[2mms[22m[39m
+2026-11-30T18:29:46.5299614Z      [33m[2m✓[22m[39m keeps the draft bound to the observed revision when a delayed lease resolves[33m 383[2mms[22m[39m
+2026-11-30T18:29:46.5300585Z      [33m[2m✓[22m[39m does not regress mounted canonical state on a stale accepted receipt[33m 376[2mms[22m[39m
+2026-11-30T18:29:46.5301460Z      [33m[2m✓[22m[39m does not publish prop updates whose saved state fails the schema[33m 378[2mms[22m[39m
+2026-11-30T18:29:46.5302338Z      [33m[2m✓[22m[39m releases the lease on request and remounts on a new artifact revision[33m 413[2mms[22m[39m
+2026-11-30T18:29:48.6700221Z  [32m✓[39m tests/update-readiness.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 1488[2mms[22m[39m
+2026-11-30T18:29:48.9461919Z  [32m✓[39m tests/shared-schema-boundaries.test.ts [2m([22m[2m21 tests[22m[2m)[22m[32m 22[2mms[22m[39m
+2026-11-30T18:29:50.8275934Z  [32m✓[39m tests/host-operation-hooks-v3.test.mjs [2m([22m[2m10 tests[22m[2m)[22m[33m 1240[2mms[22m[39m
+2026-11-30T18:29:51.5639137Z  [32m✓[39m tests/project-trust-v3.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 469[2mms[22m[39m
+2026-11-30T18:29:51.5640465Z    [33m[2m✓[22m[39m reading an ordinary granted text file still works while execution approval stays distinct[33m 383[2mms[22m[39m
+2026-11-30T18:29:52.1121499Z  [32m✓[39m tests/plugin-protocol-decisions-v6.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 235[2mms[22m[39m
+2026-11-30T18:29:52.5480651Z  [32m✓[39m tests/ci-failures-workspace.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 65[2mms[22m[39m
+2026-11-30T18:29:54.2333820Z  [32m✓[39m tests/project-memory-v3.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 1360[2mms[22m[39m
+2026-11-30T18:29:56.5953748Z  [32m✓[39m tests/memory-source-reuse-v3.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 2045[2mms[22m[39m
+2026-11-30T18:29:57.0362640Z  [32m✓[39m tests/context-discovery-v3.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 260[2mms[22m[39m
+2026-11-30T18:29:57.4606626Z  [32m✓[39m tests/skill-catalog-paging-v3.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 101[2mms[22m[39m
+2026-11-30T18:29:58.6227876Z  [32m✓[39m tests/core-units-1014.test.ts [2m([22m[2m28 tests[22m[2m)[22m[33m 743[2mms[22m[39m
+2026-11-30T18:29:59.0030069Z  [32m✓[39m tests/memory-storage-boundary-v3.test.ts [2m([22m[2m11 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m[32m 112[2mms[22m[39m
+2026-11-30T18:29:59.8842333Z  [32m✓[39m tests/store-transactions.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 623[2mms[22m[39m
+2026-11-30T18:30:00.2587719Z  [32m✓[39m tests/event-stream-projection-v3.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 201[2mms[22m[39m
+2026-11-30T18:30:00.6255716Z  [32m✓[39m tests/shared-ui-lifecycle-v3.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+2026-11-30T18:30:02.2418278Z  [32m✓[39m tests/skills-http.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 685[2mms[22m[39m
+2026-11-30T18:30:02.2420349Z    [33m[2m✓[22m[39m authenticates private skill/proposal reads, validates selectors and excludes bodies from snapshots[33m 338[2mms[22m[39m
+2026-11-30T18:30:06.0906498Z  [32m✓[39m tests/project-instructions-custody.test.ts [2m([22m[2m4 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 3192[2mms[22m[39m
+2026-11-30T18:30:06.0907642Z    [33m[2m✓[22m[39m holds the actual native file guard until instruction admission finishes[33m 486[2mms[22m[39m
+2026-11-30T18:30:06.0908634Z    [33m[2m✓[22m[39m rejects revoked source custody before dispatch under actual native file protection[33m 480[2mms[22m[39m
+2026-11-30T18:30:06.0909675Z    [33m[2m✓[22m[39m retains actual read-only selected-file custody before and after the private Service commit[33m 2225[2mms[22m[39m
+2026-11-30T18:30:06.3027430Z  [32m✓[39m tests/task-table-controls.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+2026-11-30T18:30:06.7877659Z  [32m✓[39m tests/ci-queue-verified.test.ts [2m([22m[2m27 tests[22m[2m)[22m[32m 275[2mms[22m[39m
+2026-11-30T18:30:07.5089867Z  [32m✓[39m tests/hermes-desktop-assets.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 478[2mms[22m[39m
+2026-11-30T18:30:09.0541729Z  [32m✓[39m tests/verification-evidence-owner-v3.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 890[2mms[22m[39m
+2026-11-30T18:30:10.6141515Z  [32m✓[39m tests/cursor-git-boundary.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 1055[2mms[22m[39m
+2026-11-30T18:30:10.6142526Z    [33m[2m✓[22m[39m reestablishes the actual worker cwd boundary before importing the SDK[33m 819[2mms[22m[39m
+2026-11-30T18:30:11.1473300Z Gen V1 retained 1 Git snapshot temporary entry because cleanup could not be confirmed.
+2026-11-30T18:30:14.5115290Z  [32m✓[39m tests/git-snapshot-cleanup.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 3634[2mms[22m[39m
+2026-11-30T18:30:14.5117175Z    [33m[2m✓[22m[39m attempts every owned cleanup after a removal failure and preserves an action error[33m 308[2mms[22m[39m
+2026-11-30T18:30:14.5119708Z    [33m[2m✓[22m[39m removes the workspace cost benchmark fixture even when Git startup fails[33m 490[2mms[22m[39m
+2026-11-30T18:30:14.5121417Z    [33m[2m✓[22m[39m still measures a successful workspace fixture and removes it[33m 1534[2mms[22m[39m
+2026-11-30T18:30:15.0959680Z  [32m✓[39m tests/task-interface.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 29[2mms[22m[39m
+2026-11-30T18:30:15.2858191Z  [32m✓[39m tests/use-polling.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+2026-11-30T18:30:15.7084976Z  [32m✓[39m tests/pi-plan-keys.test.ts [2m([22m[2m29 tests[22m[2m)[22m[32m 37[2mms[22m[39m
+2026-11-30T18:30:17.0101084Z  [32m✓[39m tests/official-runtime-service.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 476[2mms[22m[39m
+2026-11-30T18:30:17.0102289Z    [33m[2m✓[22m[39m continues a durable host decision in the same official session through real Service callbacks and authenticated MCP[33m 475[2mms[22m[39m
+2026-11-30T18:30:17.2721383Z  [32m✓[39m tests/workspace-native-transaction.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+2026-11-30T18:30:18.9856248Z  [32m✓[39m tests/memory-extraction-native-v3.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 1096[2mms[22m[39m
+2026-11-30T18:30:18.9857782Z    [33m[2m✓[22m[39m keeps the actual native extraction transcript in memory with no session artifact[33m 1067[2mms[22m[39m
+2026-11-30T18:30:20.6398582Z  [32m✓[39m tests/cursor-sdk-mcp-metadata.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 1495[2mms[22m[39m
+2026-11-30T18:30:20.6399664Z    [33m[2m✓[22m[39m self-tests child transport denial and parent broker rejection without importing the SDK[33m 534[2mms[22m[39m
+2026-11-30T18:30:20.6400823Z    [33m[2m✓[22m[39m observes actual SDK send metadata through production gate and HostMcp with no tool execution or auth transport[33m 928[2mms[22m[39m
+2026-11-30T18:30:21.3994719Z  [32m✓[39m tests/network-proxy-inventory.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 577[2mms[22m[39m
+2026-11-30T18:30:26.9646682Z  [32m✓[39m tests/hermes-client.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 5297[2mms[22m[39m
+2026-11-30T18:30:26.9647790Z    [33m[2m✓[22m[39m preserves Unicode through chunked replies and resolves concurrent request IDs independently[33m 537[2mms[22m[39m
+2026-11-30T18:30:26.9648820Z    [33m[2m✓[22m[39m uses an isolated home and does not pass provider credentials to Python[33m 530[2mms[22m[39m
+2026-11-30T18:30:26.9649764Z    [33m[2m✓[22m[39m awaits owned host callbacks and returns their results over the private channel[33m 506[2mms[22m[39m
+2026-11-30T18:30:26.9650671Z    [33m[2m✓[22m[39m forwards source events without inventing entry or settlement events[33m 523[2mms[22m[39m
+2026-11-30T18:30:26.9651491Z    [33m[2m✓[22m[39m fails pending requests safely on malformed worker output[33m 516[2mms[22m[39m
+2026-11-30T18:30:26.9652283Z    [33m[2m✓[22m[39m closes its worker and revokes unanswered requests when disposed[33m 389[2mms[22m[39m
+2026-11-30T18:30:26.9653767Z    [33m[2m✓[22m[39m rejects redirected or multiply linked source storage: home[33m 371[2mms[22m[39m
+2026-11-30T18:30:26.9655417Z    [33m[2m✓[22m[39m rejects redirected or multiply linked source storage: nested[33m 364[2mms[22m[39m
+2026-11-30T18:30:26.9657067Z    [33m[2m✓[22m[39m rejects redirected or multiply linked source storage: hardlink[33m 375[2mms[22m[39m
+2026-11-30T18:30:26.9658727Z    [33m[2m✓[22m[39m drains owned host callbacks even when process cancellation fails[33m 571[2mms[22m[39m
+2026-11-30T18:30:26.9659971Z    [33m[2m✓[22m[39m treats a denied host callback as an ordinary tool result during teardown[33m 492[2mms[22m[39m
+2026-11-30T18:30:27.1921560Z  [32m✓[39m tests/event-stream-fairness.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 67[2mms[22m[39m
+2026-11-30T18:30:29.2815877Z  [32m✓[39m tests/operation-reconciliation-race-v3.test.mjs [2m([22m[2m13 tests[22m[2m)[22m[33m 1424[2mms[22m[39m
+2026-11-30T18:30:34.2680724Z  [32m✓[39m tests/content-motion.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 4354[2mms[22m[39m
+2026-11-30T18:30:34.2681705Z    [32m✓[39m content motion [2m(6)[22m
+2026-11-30T18:30:34.2682431Z      [33m[2m✓[22m[39m animates attachment chips out before unmounting[33m 1209[2mms[22m[39m
+2026-11-30T18:30:34.2683421Z      [33m[2m✓[22m[39m does not resurrect an attachment removed while motion was reduced[33m 410[2mms[22m[39m
+2026-11-30T18:30:34.2686870Z      [33m[2m✓[22m[39m animates native details disclosure via ::details-content[33m 518[2mms[22m[39m
+2026-11-30T18:30:34.2688406Z      [33m[2m✓[22m[39m gives tab panels and arriving messages an entrance[33m 400[2mms[22m[39m
+2026-11-30T18:30:34.2689894Z      [33m[2m✓[22m[39m animates the welcome empty state once and stays still under reduced motion[33m 404[2mms[22m[39m
+2026-11-30T18:30:34.2691316Z      [33m[2m✓[22m[39m plays the workspace panel exit before unmount[33m 549[2mms[22m[39m
+2026-11-30T18:30:35.4861990Z  [32m✓[39m tests/account-auth.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 680[2mms[22m[39m
+2026-11-30T18:30:35.7457239Z  [32m✓[39m tests/docked-browser-open.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+2026-11-30T18:30:40.4416246Z  [32m✓[39m tests/overlay-motion.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 4106[2mms[22m[39m
+2026-11-30T18:30:40.4416933Z    [32m✓[39m overlay entry motion [2m(17)[22m
+2026-11-30T18:30:40.4417491Z      [33m[2m✓[22m[39m reduced backdrop animation at 768px[33m 483[2mms[22m[39m
+2026-11-30T18:30:42.2311558Z  [32m✓[39m tests/hermes-acp-server.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 1502[2mms[22m[39m
+2026-11-30T18:30:42.2312652Z    [33m[2m✓[22m[39m rejects native MCP/client filesystem surfaces and refuses a substituted model[33m 364[2mms[22m[39m
+2026-11-30T18:30:42.2313757Z    [33m[2m✓[22m[39m rejects a broker response whose ACP wrapper would exceed the wire bound without truncating content[33m 376[2mms[22m[39m
+2026-11-30T18:30:43.2274624Z  [32m✓[39m tests/tool-effect-admission-owner-race-v3.test.mjs [2m([22m[2m2 tests[22m[2m)[22m[33m 361[2mms[22m[39m
+2026-11-30T18:30:51.3774285Z  [32m✓[39m tests/context-measurement.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 7990[2mms[22m[39m
+2026-11-30T18:30:51.3775336Z    [33m[2m✓[22m[39m measures the HTML-referenced entry rather than a retained older bundle[33m 1284[2mms[22m[39m
+2026-11-30T18:30:51.3776218Z    [33m[2m✓[22m[39m removes only owned measurement scratch on Store open failure[33m 1182[2mms[22m[39m
+2026-11-30T18:30:51.3777059Z    [33m[2m✓[22m[39m removes only owned measurement scratch on Store close failure[33m 1330[2mms[22m[39m
+2026-11-30T18:30:51.3777966Z    [33m[2m✓[22m[39m writes a new requested receipt without replacing historical or existing output[33m 2213[2mms[22m[39m
+2026-11-30T18:30:51.3779143Z    [33m[2m✓[22m[39m rejects an empty HTML-selected entry in dist/desktop-release-0.2.0/win-unpacked/resources/host/dist/web without a receipt[33m 992[2mms[22m[39m
+2026-11-30T18:30:51.3780202Z    [33m[2m✓[22m[39m rejects an empty HTML-selected entry in dist/web without a receipt[33m 987[2mms[22m[39m
+2026-11-30T18:30:52.7813847Z  [32m✓[39m tests/tool-effect-replay-authority-v3.test.ts [2m([22m[2m12 tests[22m[2m)[22m[33m 997[2mms[22m[39m
+2026-11-30T18:30:58.9083259Z  [32m✓[39m tests/toast-composer-clearance.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 5521[2mms[22m[39m
+2026-11-30T18:30:58.9084757Z    [33m[2m✓[22m[39m keeps the toast above the composer at 1440px width[33m 646[2mms[22m[39m
+2026-11-30T18:30:58.9086679Z    [33m[2m✓[22m[39m keeps the toast above the composer at 768px width[33m 578[2mms[22m[39m
+2026-11-30T18:30:58.9088001Z    [33m[2m✓[22m[39m keeps the toast above the composer at 560px width[33m 595[2mms[22m[39m
+2026-11-30T18:30:58.9089526Z    [33m[2m✓[22m[39m keeps the toast above the composer at 360px width[33m 578[2mms[22m[39m
+2026-11-30T18:30:58.9091896Z    [33m[2m✓[22m[39m tracks the clearance as the composer grows[33m 618[2mms[22m[39m
+2026-11-30T18:30:58.9093349Z    [33m[2m✓[22m[39m tracks the clearance when the composer moves with its layout[33m 618[2mms[22m[39m
+2026-11-30T18:30:58.9096980Z    [33m[2m✓[22m[39m falls back to the bottom edge when the composer unmounts[33m 887[2mms[22m[39m
+2026-11-30T18:30:58.9098203Z    [33m[2m✓[22m[39m treats a hidden composer as absent[33m 576[2mms[22m[39m
+2026-11-30T18:31:02.1602228Z  [32m✓[39m tests/account-auth-http.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 2180[2mms[22m[39m
+2026-11-30T18:31:02.1604094Z    [33m[2m✓[22m[39m awaits prediction teardown before exclusive local signout and never accepts credentials[33m 1431[2mms[22m[39m
+2026-11-30T18:31:06.0900978Z  [32m✓[39m tests/composer-commands-keys.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 3251[2mms[22m[39m
+2026-11-30T18:31:06.0902163Z    [32m✓[39m slash-command palette list navigation keys [2m(3)[22m
+2026-11-30T18:31:06.0903715Z      [33m[2m✓[22m[39m End loads the next page before moving selection, and Home selects the first option[33m 856[2mms[22m[39m
+2026-11-30T18:31:06.0906854Z      [33m[2m✓[22m[39m PageDown and PageUp move by the rendered page size without wrapping[33m 696[2mms[22m[39m
+2026-11-30T18:31:06.0908352Z      [33m[2m✓[22m[39m Shift+End is left to the textarea and does not move the palette selection[33m 746[2mms[22m[39m
+2026-11-30T18:31:08.7788192Z  [32m✓[39m tests/workspace-tabstrip.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 2072[2mms[22m[39m
+2026-11-30T18:31:11.5183533Z  [32m✓[39m tests/widget-committed-owner.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 2120[2mms[22m[39m
+2026-11-30T18:31:11.5184422Z    [32m✓[39m widget committed render ownership [2m(3)[22m
+2026-11-30T18:31:11.5185210Z      [33m[2m✓[22m[39m uses new inputs and callbacks after the replacement commits[33m 451[2mms[22m[39m
+2026-11-30T18:31:11.5186271Z      [33m[2m✓[22m[39m dispatches an action to the committed callback while a replacement render suspends[33m 384[2mms[22m[39m
+2026-11-30T18:31:11.5187310Z      [33m[2m✓[22m[39m sends the committed inputs to the receiver while a replacement render suspends[33m 376[2mms[22m[39m
+2026-11-30T18:31:11.7965274Z  [32m✓[39m tests/database-contracts.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+2026-11-30T18:31:12.1210718Z  [32m✓[39m tests/command-outcome.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 148[2mms[22m[39m
+2026-11-30T18:31:12.4607919Z  [32m✓[39m tests/task-interface-fixture.test.ts [2m([22m[2m19 tests[22m[2m)[22m[32m 48[2mms[22m[39m
+2026-11-30T18:31:12.8277711Z  [32m✓[39m tests/frontend-schema-validator.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 162[2mms[22m[39m
+2026-11-30T18:31:13.2241854Z  [32m✓[39m tests/memory-export-client-v3.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 226[2mms[22m[39m
+2026-11-30T18:31:13.8874392Z  [32m✓[39m tests/repository-map-packaging.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 484[2mms[22m[39m
+2026-11-30T18:31:13.8875634Z    [33m[2m✓[22m[39m executes the repository map after relocating only the pinned parser closure without ambient module resolution[33m 397[2mms[22m[39m
+2026-11-30T18:31:14.1473863Z  [32m✓[39m tests/desktop-display-layout.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+2026-11-30T18:31:14.3405295Z  [32m✓[39m tests/thread-messages-owner.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 17[2mms[22m[39m
+2026-11-30T18:31:14.9370252Z  [32m✓[39m tests/preferences-presentation.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 41[2mms[22m[39m
+2026-11-30T18:31:15.7952692Z ▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+2026-11-30T18:31:15.7954040Z 
+2026-11-30T18:31:15.7955032Z     apps/web/src/pdf-draft.ts:31:62:
+2026-11-30T18:31:15.7962972Z       31 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+2026-11-30T18:31:15.7964932Z          ╵                              ~~~~~~~~~~~
+2026-11-30T18:31:15.7965631Z 
+2026-11-30T18:31:15.7966338Z   You need to set the output format to "esm" for "import.meta" to work correctly.
+2026-11-30T18:31:15.7967215Z 
+2026-11-30T18:31:19.7562977Z  [32m✓[39m tests/pull-requests-body.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 4212[2mms[22m[39m
+2026-11-30T18:31:19.7564041Z    [33m[2m✓[22m[39m states each surface's own purpose above the toolbar notices[33m 1295[2mms[22m[39m
+2026-11-30T18:31:19.7565152Z    [33m[2m✓[22m[39m shows distinct empty-state copy instead of an empty list[33m 1270[2mms[22m[39m
+2026-11-30T18:31:19.7566059Z    [33m[2m✓[22m[39m still renders the list when pull requests exist[33m 619[2mms[22m[39m
+2026-11-30T18:31:20.4471818Z  [32m✓[39m tests/code-review-reader.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 421[2mms[22m[39m
+2026-11-30T18:31:20.4472941Z    [33m[2m✓[22m[39m bounds complete local hashing before reading an oversized sparse file[33m 402[2mms[22m[39m
+2026-11-30T18:31:20.7270004Z  [32m✓[39m tests/split-layout-profile-actions.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+2026-11-30T18:31:21.8110503Z  [32m✓[39m tests/official-history-ownership.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 432[2mms[22m[39m
+2026-11-30T18:31:21.8111684Z    [33m[2m✓[22m[39m routes the real Claude history helper through the owned spawn and waits for its completion[33m 325[2mms[22m[39m
+2026-11-30T18:31:22.0737982Z  [32m✓[39m tests/work-objects.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+2026-11-30T18:31:22.3440555Z  [32m✓[39m tests/interactions-catalog.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+2026-11-30T18:31:23.7976840Z  [32m✓[39m tests/server-operation-project-trust.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 512[2mms[22m[39m
+2026-11-30T18:31:23.9769732Z  [32m✓[39m tests/native-browser-bounds.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+2026-11-30T18:31:24.8160181Z  [32m✓[39m tests/settings-supported.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 51[2mms[22m[39m
+2026-11-30T18:31:25.8917393Z  [32m✓[39m tests/plan-timeline-review-regressions.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 629[2mms[22m[39m
+2026-11-30T18:31:26.5012241Z  [32m✓[39m tests/project-trust-persistence-v3.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 349[2mms[22m[39m
+2026-11-30T18:31:26.7624506Z  [32m✓[39m tests/workspace-native-panels.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+2026-11-30T18:31:27.0847547Z  [32m✓[39m tests/environment-settings.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 73[2mms[22m[39m
+2026-11-30T18:31:27.2865155Z  [32m✓[39m tests/conversation-find.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+2026-11-30T18:31:28.7195333Z  [32m✓[39m tests/server-project-memory.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 535[2mms[22m[39m
+2026-11-30T18:31:29.1567988Z  [32m✓[39m tests/plugin-visuals-retirement.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 128[2mms[22m[39m
+2026-11-30T18:31:31.4572550Z  [32m✓[39m tests/source-selection-dom-v3.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 1677[2mms[22m[39m
+2026-11-30T18:31:31.4573456Z    [32m✓[39m source selection keyboard affordances [2m(1)[22m
+2026-11-30T18:31:31.4574357Z      [33m[2m✓[22m[39m exposes the keyboard contract, hint, active-range marker and live announcements[33m 415[2mms[22m[39m
+2026-11-30T18:31:31.7728748Z  [32m✓[39m tests/agents-workspace-transport.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 143[2mms[22m[39m
+2026-11-30T18:31:33.0024642Z  [32m✓[39m tests/plan-service-lifecycle-integration.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 572[2mms[22m[39m
+2026-11-30T18:31:33.6306621Z  [32m✓[39m tests/capture-ui/recording-cursor.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+2026-11-30T18:31:37.0714817Z  [32m✓[39m tests/event-growth-measurement.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 3279[2mms[22m[39m
+2026-11-30T18:31:37.0715977Z    [33m[2m✓[22m[39m closes the owned SQLite store before cleaning up a failed measurement[33m 497[2mms[22m[39m
+2026-11-30T18:31:37.0717041Z    [33m[2m✓[22m[39m measures the compacted event database after vacuumed pages are checkpointed[33m 1074[2mms[22m[39m
+2026-11-30T18:31:37.0718136Z    [33m[2m✓[22m[39m rejects invalid benchmark arguments ["7","typo"] before emitting any evidence[33m 374[2mms[22m[39m
+2026-11-30T18:31:37.0719216Z    [33m[2m✓[22m[39m rejects invalid benchmark arguments ["7","--swep=2"] before emitting any evidence[33m 372[2mms[22m[39m
+2026-11-30T18:31:37.0720380Z    [33m[2m✓[22m[39m rejects invalid benchmark arguments ["7","--sweep=2","--sweep=3"] before emitting any evidence[33m 371[2mms[22m[39m
+2026-11-30T18:31:37.0721447Z    [33m[2m✓[22m[39m preserves the order of multiple valid sizes and one sweep option[33m 587[2mms[22m[39m
+2026-11-30T18:31:37.6434341Z  [32m✓[39m tests/attention-boundaries.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 188[2mms[22m[39m
+2026-11-30T18:31:38.8749710Z  [32m✓[39m tests/context7-launch-errors.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 835[2mms[22m[39m
+2026-11-30T18:31:38.8750658Z    [32m✓[39m context7 launch error contract [2m(3)[22m
+2026-11-30T18:31:38.8751517Z      [33m[2m✓[22m[39m reports PRECONDITION_FAILED when an approved file changes before dispatch[33m 805[2mms[22m[39m
+2026-11-30T18:31:39.1407063Z  [32m✓[39m tests/native-persistence.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+2026-11-30T18:31:39.3407670Z  [32m✓[39m tests/context-draft-sources.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+2026-11-30T18:31:39.5843410Z  [32m✓[39m tests/workspace-native-layout.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+2026-11-30T18:31:43.6589504Z  [32m✓[39m tests/project-action-owner.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 3485[2mms[22m[39m
+2026-11-30T18:31:43.6590502Z    [32m✓[39m project action owner [2m(4)[22m
+2026-11-30T18:31:43.6591283Z      [33m[2m✓[22m[39m does not apply an old project action success after A-B[33m 730[2mms[22m[39m
+2026-11-30T18:31:43.6592244Z      [33m[2m✓[22m[39m does not apply an old project action success after A-B-A[33m 649[2mms[22m[39m
+2026-11-30T18:31:43.6593167Z      [33m[2m✓[22m[39m does not apply an old project action error after A-B[33m 646[2mms[22m[39m
+2026-11-30T18:31:43.6594603Z      [33m[2m✓[22m[39m does not apply an old project action error after A-B-A[33m 632[2mms[22m[39m
+2026-11-30T18:31:44.0337851Z  [32m✓[39m tests/audit-1081-pi.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+2026-11-30T18:31:44.2992698Z  [32m✓[39m tests/secret-resolution-races-v3.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+2026-11-30T18:31:45.6818508Z  [32m✓[39m tests/shell-settings-bootstrap.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 480[2mms[22m[39m
+2026-11-30T18:31:45.6819700Z    [33m[2m✓[22m[39m loads safe shell presentation without reading a global snapshot or transcript[33m 308[2mms[22m[39m
+2026-11-30T18:31:46.0156102Z  [32m✓[39m tests/ui-shell-toast.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 38[2mms[22m[39m
+2026-11-30T18:31:46.3183685Z  [32m✓[39m tests/skill-catalog-api.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 42[2mms[22m[39m
+2026-11-30T18:31:46.8000042Z  [32m✓[39m tests/composer-polish.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 25[2mms[22m[39m
+2026-11-30T18:31:47.3909803Z  [32m✓[39m tests/capture-ui/browser-cleanup.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+2026-11-30T18:31:47.6640366Z  [32m✓[39m tests/exploration-catalog.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 33[2mms[22m[39m
+2026-11-30T18:31:49.0173328Z  [32m✓[39m tests/bootstrap-launch-token.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 442[2mms[22m[39m
+2026-11-30T18:31:49.3557995Z  [32m✓[39m tests/lsp-stdio-lifecycle.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 82[2mms[22m[39m
+2026-11-30T18:31:49.8044266Z  [32m✓[39m tests/session-branch-menu.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+2026-11-30T18:31:52.2842343Z  [32m✓[39m tests/error-action.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 1899[2mms[22m[39m
+2026-11-30T18:31:52.2843276Z    [32m✓[39m error-action link [2m(3)[22m
+2026-11-30T18:31:52.2844214Z      [33m[2m✓[22m[39m keeps link semantics and hides its icon from assistive tech[33m 487[2mms[22m[39m
+2026-11-30T18:31:52.2845293Z      [33m[2m✓[22m[39m shows a focus ring and no underline on hover[33m 304[2mms[22m[39m
+2026-11-30T18:31:52.6072171Z  [32m✓[39m tests/workspace-host-agents.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 64[2mms[22m[39m
+2026-11-30T18:31:54.9467327Z  [32m✓[39m tests/table-overflow.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 1748[2mms[22m[39m
+2026-11-30T18:31:54.9468529Z    [32m✓[39m useTableOverflow [2m(1)[22m
+2026-11-30T18:31:54.9469767Z      [33m[2m✓[22m[39m detects overflow when a wide table mounts after the container[33m 397[2mms[22m[39m
+2026-11-30T18:31:55.2054027Z  [32m✓[39m tests/manual-edit-contracts.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+2026-11-30T18:31:56.0133096Z  [32m✓[39m tests/capture-ui/recording-failure.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 647[2mms[22m[39m
+2026-11-30T18:31:56.0134126Z    [33m[2m✓[22m[39m returns a missing encoder error to the recording caller even if it stops later[33m 645[2mms[22m[39m
+2026-11-30T18:31:56.1978151Z  [32m✓[39m tests/motion-policy.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+2026-11-30T18:31:56.3673075Z  [32m✓[39m tests/floating-layout.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+2026-11-30T18:31:56.5533760Z  [32m✓[39m tests/time-format.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 24[2mms[22m[39m
+2026-11-30T18:31:57.1066214Z  [32m✓[39m tests/activity-output-v3.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 267[2mms[22m[39m
+2026-11-30T18:31:57.3545975Z  [32m✓[39m tests/plugin-workspaces.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+2026-11-30T18:31:57.5205367Z  [32m✓[39m tests/floating-order.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+2026-11-30T18:31:57.6808145Z  [32m✓[39m tests/motion-spring.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+2026-11-30T18:31:59.0775863Z  [32m✓[39m tests/desktop-plugin-catalog.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+2026-11-30T18:31:59.3231021Z  [32m✓[39m tests/appearance-draft.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+2026-11-30T18:31:59.7397015Z  [32m✓[39m tests/repository-test-binding-check.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 15[2mms[22m[39m
+2026-11-30T18:32:00.1563209Z  [32m✓[39m tests/browser-action.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 17[2mms[22m[39m
+2026-11-30T18:32:00.5782349Z  [32m✓[39m tests/m01-m02-compatibility.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+2026-11-30T18:32:00.7487593Z  [32m✓[39m tests/agents-project-catalog.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+2026-11-30T18:32:01.0151864Z  [32m✓[39m tests/official-manifest-save.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 19[2mms[22m[39m
+2026-11-30T18:32:01.1798426Z  [32m✓[39m tests/motion-timing.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+2026-11-30T18:32:01.3591153Z  [32m✓[39m tests/portable-verification.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 20[2mms[22m[39m
+2026-11-30T18:32:01.6921060Z  [32m✓[39m tests/reply-sections.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+2026-11-30T18:32:01.9543440Z  [32m✓[39m tests/skill-catalog-display-metadata.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+2026-11-30T18:32:02.1261627Z  [32m✓[39m tests/shell-shortcut-roundtrip.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+2026-11-30T18:32:02.5225370Z  [32m✓[39m tests/notes-save-feedback.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+2026-11-30T18:32:02.9989860Z  [32m✓[39m tests/ui-numeric-children.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+2026-11-30T18:32:03.1670204Z  [32m✓[39m tests/composer-evidence.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 4[2mms[22m[39m
+2026-11-30T18:32:03.4641942Z  [32m✓[39m tests/api-response-cap.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 133[2mms[22m[39m
+2026-11-30T18:32:03.4732329Z 
+2026-11-30T18:32:03.4741141Z [2m Test Files [22m [1m[32m181 passed[39m[22m[90m (181)[39m
+2026-11-30T18:32:03.4758512Z [2m      Tests [22m [1m[32m2174 passed[39m[22m[2m | [22m[33m14 skipped[39m[90m (2188)[39m
+2026-11-30T18:32:03.4759127Z [2m   Start at [22m 18:21:11
+2026-11-30T18:32:03.4766170Z [2m   Duration [22m 652.31s[2m (tests 92%, import 7%, transform 1%)[22m
+2026-11-30T18:32:03.4785395Z 
+2026-11-30T18:32:03.4786785Z [2m    Isolate [22m [33m181 workers spawned[39m[2m · ~130ms startup each (spawn + environment, per file)[22m
+2026-11-30T18:32:03.4788739Z [2m            [22m [2mat least ~23.48s faster with [22m[33misolate: false[39m[2m — reuses workers across files instead of one per file[22m
+2026-11-30T18:32:03.4789619Z 
+2026-11-30T18:32:03.5097961Z JSON report written to D:/a/Gen-V1/Gen-V1/test-results/durations/shard-3.json
+2026-11-30T18:32:03.6815210Z 

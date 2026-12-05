@@ -255,6 +255,15 @@ async function ownedCompactionFixture(requestContextEnabled = false) {
   return {get service(){return service;}, get store(){return store;}, runtime, threadId, command, callbacks: () => callbacks, confirm,
     async restart(){await service.dispose();store.close();store=new Store(directory);service=new Service(store,runtime,{requestContextEnabled});}};
 }
+it.each(['malformed-json', 'invalid-segment', 'cross-custody'] as const)('fails closed with controlled workbench errors for invalid latest compaction receipt state: %s', async change => {
+  const f = await ownedCompactionFixture();
+  if (change === 'malformed-json') f.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='requestContextReceipt' AND id=?").run('receipt-' + f.threadId);
+  else if (change === 'invalid-segment') f.store.internal('fixture.invalid-receipt-segment', f.threadId, () => f.store.put('requestContextReceipt', 'receipt-' + f.threadId, f.threadId, {receipt: {...compactionReceipt(f.threadId).receipt, segments: [{category: 'REFERENCE', sourceId: 'source', sourceRevision: 'wrong'}]}}));
+  else f.store.internal('fixture.cross-custody-receipt', f.threadId, () => f.store.put('requestContextReceipt', 'receipt-' + f.threadId, f.threadId, {receipt: {...compactionReceipt(f.threadId).receipt, owner: {threadId: 'foreign', workspaceId: 'thread:' + f.threadId}}}));
+  await expect(f.service.command(f.command)).rejects.toThrowError(expect.objectContaining({ code: 'SOURCE_WORKBENCH_STORE_INVALID' }));
+  expect(f.runtime.nativeHistoryDigest).not.toHaveBeenCalled();
+});
+
 type CompactionFixture = Awaited<ReturnType<typeof ownedCompactionFixture>>;
 const compactionModelObservation = (ctx: RunContext, sequence: number, cost: number | null = 0.02): ModelRequestObservationV1 => ({
   version: 1, requestId: `model-${sequence}-${ctx.runId}`,
