@@ -24,13 +24,15 @@ function fixture(t, wrongTree = false, badPinnedHarness = false) {
   put(join(root, '.gitattributes'), '* -text\n');
   put(join(root, 'package.json'), '{"type":"module","packageManager":"pnpm@10.30.3"}');
   put(join(root, 'scripts/browser-suites.ts'), 'export const rootBrowserSpecs = ["a.spec.ts"];');
+  put(join(root, 'fixture-corepack/package.json'), '{"name":"pnpm","version":"10.30.3","bin":{"pnpm":"bin/pnpm.cjs"}}');
+  put(join(root, 'fixture-corepack/bin/pnpm.cjs'), '// fixture pnpm entry\n');
   const baselineWorking = `
     import { mkdirSync, writeFileSync } from 'node:fs';
     import { join, resolve } from 'node:path';
     import { pinnedHarnessMarker } from '../packages/pinned-harness.ts';
     if (pinnedHarnessMarker !== 'validation-pin') throw new Error('integrated package snapshot imported');
-    export const resolvePackageManager = () => ({file:process.execPath,prefix:['fixture-pnpm']});
-    export async function runRecordedCommand(file, [pnpm, task], { cwd }) {
+    export const resolvePackageManager = () => ({file:process.execPath,prefix:[__PNPM_ENTRY__],declaredVersion:'10.30.3'});
+    export async function runRecordedCommand(file, [pnpm, task], { cwd, environment }) {
       const fault = process.env.FIXTURE_FAULT;
       let exitCode = 0;
       if (task === 'exec') {
@@ -44,6 +46,10 @@ function fixture(t, wrongTree = false, badPinnedHarness = false) {
         if (fault === 'unit-exit') exitCode = 7;
       }
       if (task === 'test:browser') {
+        writeFileSync(join(process.env.RUNNER_TEMP, 'browser-command-environment.json'), JSON.stringify({
+          PLAYWRIGHT_BROWSERS_PATH: environment.PLAYWRIGHT_BROWSERS_PATH ?? null,
+          LOCALAPPDATA: environment.LOCALAPPDATA ?? null,
+        }));
         const dir = join(cwd, 'test-results/browser/new/root');
         mkdirSync(dir,{recursive:true});
         const secretBrowser = fault === 'browser-secret';
@@ -65,7 +71,8 @@ function fixture(t, wrongTree = false, badPinnedHarness = false) {
   const baseSha = commit('base');
   put(join(root, 'tests/a.test.ts'), 'export {};\n');
   const repair = commit('repair'), tree = git('rev-parse', 'HEAD^{tree}');
-  put(join(root, 'scripts/research-baseline.ts'), badPinnedHarness ? 'throw new Error(\'pinned import fixture diagnostic must stay private\');' : baselineWorking);
+  const pnpmEntry = JSON.stringify(join(root, 'fixture-corepack', 'bin', 'pnpm.cjs'));
+  put(join(root, 'scripts/research-baseline.ts'), badPinnedHarness ? 'throw new Error(\'pinned import fixture diagnostic must stay private\');' : baselineWorking.replaceAll('__PNPM_ENTRY__', pnpmEntry));
   put(join(root, 'packages/pinned-harness.ts'), 'export const pinnedHarnessMarker = "validation-pin";\n');
   put(join(root, 'package.json'), '{"type":"module","packageManager":"pnpm@10.30.3","scripts":{"later-control-input":"changed"}}');
   put(join(root, 'pnpm-workspace.yaml'), 'packages: []\n');
@@ -78,7 +85,8 @@ function fixture(t, wrongTree = false, badPinnedHarness = false) {
   const evidence = join(temp, 'm01-m03-1-1'), output = join(temp, 'outputs');
   const env = { ...process.env, GITHUB_ACTIONS: 'true', RUNNER_OS: 'Windows', GITHUB_REPOSITORY: repository,
     VALIDATION_SHA: validationSha, RUNNER_TEMP: temp, GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1',
-    GITHUB_OUTPUT: output };
+    LOCALAPPDATA: join(temp, 'outer-localappdata'), GITHUB_OUTPUT: output };
+  delete env.PLAYWRIGHT_BROWSERS_PATH;
   const invoke = (args, extra) => {
     const result = spawnSync(process.execPath, args, { cwd: root, env: { ...env, ...extra }, encoding: 'utf8' });
     assert.ifError(result.error);
@@ -88,7 +96,7 @@ function fixture(t, wrongTree = false, badPinnedHarness = false) {
   const validate = fault => invoke([join(evidence, 'validate-m01-m03-integration.mjs'), 'validate'],
     { INTEGRATED_HEAD: readFileSync(output, 'utf8').trim().split('=')[1], FIXTURE_FAULT: fault });
   const receipt = name => JSON.parse(readFileSync(join(evidence, name + '.json')));
-  return { assemble, validate, git, receipt, tree, validationSha, root, evidence };
+  return { assemble, validate, git, receipt, tree, validationSha, root, evidence, temp };
 }
 
 test('a later control checkout cannot add merged main inputs to the original snapshot', t => {
@@ -102,6 +110,10 @@ test('a later control checkout cannot add merged main inputs to the original sna
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.equal(f.receipt('validation').status, 'PASS');
   assert.equal(f.receipt('validation').releaseApproved, false);
+  const browserEnvironment = JSON.parse(readFileSync(join(f.temp, 'browser-command-environment.json'), 'utf8'));
+  assert.equal(browserEnvironment.PLAYWRIGHT_BROWSERS_PATH, join(f.temp, 'outer-localappdata', 'ms-playwright'));
+  assert.notEqual(browserEnvironment.LOCALAPPDATA, join(f.temp, 'outer-localappdata'));
+  assert.match(browserEnvironment.LOCALAPPDATA, /m01-corepack-/);
 });
 
 test('a pinned harness import failure is typed, closed, and free of raw diagnostics', t => {
