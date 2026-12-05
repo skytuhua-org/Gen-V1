@@ -75,5 +75,4 @@ export function artifactClarifiedTurn(task: { turns: readonly string[]; checks: 
   const booleanNote = values.some(value => typeof value === 'boolean') ? ' Use lowercase true or false for boolean values.' : '';
   const nullNote = values.some(value => value === null) ? ' Use literal null for null, unavailable, or absent values.' : '';
   return turn + String.fromCharCode(10) + 'The answer artifact must contain only exact key: value lines using exactly these keys: ' + keys + '.' + arrayNote + booleanNote + nullNote;
-
 }
