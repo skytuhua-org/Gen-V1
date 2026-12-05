@@ -15,6 +15,7 @@ import { TaskAttemptEvidenceLog } from '../../packages/runtime/request-metrics.t
 import { cases, type TaskCase } from './cases.ts';
 import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
+import { parseStructuredAnswer } from './answer-artifact.ts';
 
 const terminal = new Set(['completed', 'failed', 'awaiting_input', 'interrupted', 'stopped']);
 type Arm = 'baseline' | 'candidate';
@@ -127,15 +128,6 @@ export function artifactAnswer(snapshot: Snapshot, threadId: string, expected: u
     }
   }
   return undefined;
-}
-
-function parseJsonAnswer(text: string): unknown {
-  const trimmed = text.trim();
-  try { return JSON.parse(trimmed) as unknown; } catch { /* Fall through to a bounded object slice. */ }
-  const first = trimmed.indexOf('{');
-  const last = trimmed.lastIndexOf('}');
-  if (first < 0 || last <= first) return undefined;
-  try { return JSON.parse(trimmed.slice(first, last + 1)) as unknown; } catch { return undefined; }
 }
 
 function validateOAuthCredentialText(text: string): string {
@@ -396,7 +388,7 @@ async function runCodingVerifier(fixtureRoot: string, caseId: string): Promise<{
 async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
   const captures: NonNullable<Row['evidence']>['captures'] = [];
   const assistantText = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'assistant').at(-1)?.content;
-  const textAnswer = typeof assistantText === 'string' ? parseJsonAnswer(assistantText) : undefined;
+  const textAnswer = typeof assistantText === 'string' ? parseStructuredAnswer(assistantText, task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected) : undefined;
   for (const check of task.checks) {
     if (check.channel === 'artifact' && check.key === 'answer') {
       const answer = artifactAnswer(snapshot, threadId, check.expected) ?? textAnswer;
