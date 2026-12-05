@@ -376,6 +376,7 @@ it('completes the roving thread-list keyboard contract on the selected row',asyn
   await expect.poll(focusedRow).toBe('t1');
   await page.keyboard.press('ArrowUp');
   await expect.poll(focusedRow).toBe('t2');
+  await expect.poll(()=>pinnedArchive.getAttribute('tabindex')).toBe('0');
   await page.keyboard.press('Tab');
   await expect.poll(focusedLabel).toBe('Archive Ready item');
   await page.keyboard.press('Tab');
