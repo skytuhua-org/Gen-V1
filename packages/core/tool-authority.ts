@@ -71,6 +71,7 @@ const CLASSIFICATION: Row[] = [
   ["integration_prepare", "HOST_EXECUTE", "NONREPLAYABLE", RUN, "domain-prepare", "operation"],
   ["repository_map", "READ", "READ_RETRYABLE", RUN, "read", "none"],
   ["repository_files", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],
+  ["repository_search", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],
   ["repository_read", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],
   ["repository_status", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],
   ["repository_diff", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],

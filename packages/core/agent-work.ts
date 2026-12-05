@@ -143,7 +143,7 @@ const outId = (workId: string) => `agent-output:${workId}`;
 const ajv = new Ajv({allErrors: true, strict: false, validateFormats: false});
 
 /** Tools each role may call. Anything else is denied before any effect. */
-const READ_TOOLS = new Set(['repository_files', 'repository_read', 'repository_status', 'repository_diff', 'repository_log', 'text_import', 'knowledge_publish', 'skills_list', 'skill_view']);
+const READ_TOOLS = new Set(['repository_files', 'repository_search', 'repository_read', 'repository_status', 'repository_diff', 'repository_log', 'text_import', 'knowledge_publish', 'skills_list', 'skill_view']);
 const QA_TOOLS = new Set(['verification.run', 'verification.observe', 'context.read']);
 const WORKTREE_TOOLS = new Set(['worktree.read', 'worktree.write', 'worktree.git', 'worktree_read', 'worktree_write', 'worktree_git']);
 

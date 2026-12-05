@@ -52,7 +52,11 @@ const EXTERNAL_CONTEXT = /\b(?:file|files|repo|repository|project|codebase|imple
 const READ_ONLY_CONSTRAINT = /\b(?:do not edit|read[- ]only|without (?:editing|modifying|changing)|no (?:edits|changes|modifications))\b/i;
 const REPOSITORY_EVIDENCE_ACTION = /\b(?:find|identify|cite|locate|inspect|answer|return)\b/i;
 const REPOSITORY_EVIDENCE_TARGET = /\b(?:path|file|files|symbol|line|source|repository|project|code)\b/i;
-const READ_ONLY_REPOSITORY_SYSTEM_PROMPT = 'Answer the read-only repository question directly. Use only repository_files and repository_read with the granted resourceId. Never edit or invent evidence. Return only the requested answer artifact, or state what is missing.';
+const READ_ONLY_REPOSITORY_SYSTEM_PROMPT = 'Answer the read-only repository question directly. Use only repository_files, repository_search and repository_read with the granted resourceId. Prefer repository_search for large files or exact evidence lookup, using fixed substrings such as requested keys, revisions, error identifiers or ordinal positions; read only the small exact files needed. Never edit or invent evidence. Return only the requested answer artifact as exact key: value lines when keys are requested, or state what is missing.';
+const EVIDENCE_SYNTHESIS_ACTION = /\b(?:summarize|find|identify|locate|report|select|account for)\b/i;
+const EVIDENCE_SYNTHESIS_TARGET = /\b(?:evidence|source|sources|log|catalog|decision|revision|receipt|record|result|failure|route|key|version|count)\b/i;
+const EVIDENCE_GROUNDING = /\b(?:evidence|source|sources)\b/i;
+const EVIDENCE_MUTATION_OR_EXECUTION = /\b(?:edit|write|modify|change|fix|implement|delete|remove|cancel|apply|merge|run|execute|install|deploy|create)\b/i;
 
 function sha256(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -85,8 +89,11 @@ function messageText(content: unknown): string {
 }
 
 function readOnlyRepositoryText(text: string): boolean {
-  return Boolean(text) && text.length <= 1000 && READ_ONLY_CONSTRAINT.test(text)
-    && REPOSITORY_EVIDENCE_ACTION.test(text) && REPOSITORY_EVIDENCE_TARGET.test(text);
+  if (!text || text.length > 1200) return false;
+  if (text.length <= 1000 && READ_ONLY_CONSTRAINT.test(text)
+    && REPOSITORY_EVIDENCE_ACTION.test(text) && REPOSITORY_EVIDENCE_TARGET.test(text)) return true;
+  return EVIDENCE_SYNTHESIS_ACTION.test(text) && EVIDENCE_SYNTHESIS_TARGET.test(text)
+    && EVIDENCE_GROUNDING.test(text) && !EVIDENCE_MUTATION_OR_EXECUTION.test(text);
 }
 
 function emptyApprovedProjectScan(context: StartRun['approvedProjectContext']): boolean {
@@ -206,7 +213,7 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  const plain=plainAnswerEveryday(store,input,thread,hostTools,options?.promptModules===true&&!work);
  const repositoryLane=readOnlyRepositoryLane(store,input,thread,options?.promptModules===true&&!work);
  const directLane=plain||repositoryLane;
- const repositoryTools=hostTools.filter(tool=>['repository_files','repository_read'].includes(tool.name));
+ const repositoryTools=hostTools.filter(tool=>['repository_files','repository_search','repository_read'].includes(tool.name));
  const toolSearch:Record<string,unknown>={listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']};
  if(directLane)toolSearch.enabled='off';
  const compression=options?.promptModules===true?{agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:toolSearch}}:{};
