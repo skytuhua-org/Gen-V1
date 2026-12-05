@@ -25,6 +25,16 @@ it('blocks unknown skills, stale revisions and malformed skill drafts',async()=>
  for(const row of cases){const [result]=await importDraftTransfer(backup([row]),snapshot);expect(result.status).toBe('blocked');}
  expect(journal.save).not.toHaveBeenCalled();
 });
+
+it('imports a text-only backup over an emptied local paste record',async()=>{
+ // Regression: removing the last chip leaves an empty paste record behind;
+ // it must not count as a local draft that blocks the import.
+ const text=entry('draft:thread-1','incoming text');
+ journal.entries.mockResolvedValue([]);
+ journal.read.mockImplementation((key:string)=>Promise.resolve(key==='draft-pastes:thread-1'?{value:[],generation:'browser-draft',updatedAt:1}:undefined));
+ const snap={threads:[{id:'thread-1'}],userStates:[],requests:[],skills:[]} as unknown as Snapshot;
+ expect(await importDraftTransfer(backup([text]),snap)).toEqual([{key:'draft:thread-1',status:'imported'}]);
+});
 it('retains local skill drafts and edits arriving during import',async()=>{
  journal.read.mockResolvedValueOnce({value:{...draft,content:'New local edit.'},generation:'new',updatedAt:2});
  expect((await importDraftTransfer(backup([entry()]),snapshot))[0].status).toBe('retained');expect(journal.save).not.toHaveBeenCalled();

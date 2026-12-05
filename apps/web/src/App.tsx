@@ -523,15 +523,15 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
       <div className="composer-entry-row">
       <div className="composer-input">
         <textarea ref={input} aria-label="Message" aria-keyshortcuts={ariaKeyShortcuts(['prompt-history-previous', 'prompt-history-next', 'prompt-history-search'])} placeholder={prediction.candidate ? '' : dragging ? 'Drop files to attach' : 'Ask anything…'} value={promptHistory.browsing ? promptHistory.shown : draft} disabled={!ready} onChange={event => { promptHistory.onDraftChange(); updateDraft(event.target.value); }} onPaste={event => {
-          prediction.dismiss(); enhance.invalidate();
+          prediction.dismiss();
           const images = pastedImageFiles(event.clipboardData, new Date());
           if (images.length) { event.preventDefault(); if (busy || retry) return; void upload(images); return; }
-          if (inlineOverride.current !== undefined && performance.now() - inlineOverride.current < 500) { inlineOverride.current = undefined; return; }
+          if (inlineOverride.current !== undefined && performance.now() - inlineOverride.current < 500) { inlineOverride.current = undefined; enhance.invalidate(); return; }
           const raw = event.clipboardData?.getData('text/plain');
           if (!raw?.trim()) return;
           const text = normalizePaste(raw), bytes = new TextEncoder().encode(text).length;
           if (bytes > PASTED_TEXT_MAX_BYTES) { event.preventDefault(); setError(`This paste is ${Math.ceil(bytes / 1024)} KB. Gen sends at most 64 KB per message. Attach it as a file instead.`); return; }
-          if (busy || retry || !shouldCollapse(text, preferences.pasteCollapse) || pastes.length >= PASTED_TEXT_MAX_COUNT) return;
+          if (busy || retry || !shouldCollapse(text, preferences.pasteCollapse) || pastes.length >= PASTED_TEXT_MAX_COUNT) { enhance.invalidate(); return; }
           event.preventDefault();
           const area = event.currentTarget;
           if (area.selectionStart !== area.selectionEnd) document.execCommand('delete');

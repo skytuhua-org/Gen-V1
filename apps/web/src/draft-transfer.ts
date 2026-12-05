@@ -128,7 +128,15 @@ export async function importDraftTransfer(text:string,input:ReferenceInput,signa
   // into a local paste-only draft: read the local paste companion too.
   const pasteCompanions=group.filter(member=>member.key.startsWith('draft:')).map(member=>journalReadRecord('draft-pastes:'+member.key.slice('draft:'.length)));
   const existing=await Promise.all([...group.map(member=>journalReadRecord(member.key)),...chipCompanions,...pasteCompanions]);signal?.throwIfAborted();
-  if(existing.some(Boolean)){finish(group,'retained','A local entry already exists; it was not replaced');continue;}
+  // An emptied paste record (its last chip was removed) is not a draft: only
+  // paste records that still hold chips count as existing local content.
+  const pasteKeys=[...group.map(member=>member.key.startsWith('draft-pastes:')),...chipCompanions.map(()=>false),...pasteCompanions.map(()=>true)];
+  const occupied=existing.some((record,index)=>{
+   if(!record)return false;
+   if(!pasteKeys[index])return true;
+   try{return readPastedTexts((record as{value?:unknown}).value??record).length>0;}catch{return true;}
+  });
+  if(occupied){finish(group,'retained','A local entry already exists; it was not replaced');continue;}
   const saved=group.length===1?await journalCompareAndSwap(group[0].key,undefined,group[0].record.value):await journalCompareAndSwapMany(group.map(member=>({key:member.key,generation:undefined,value:member.record.value})),[]);
   finish(group,saved?'imported':'retained',saved?undefined:'A local edit arrived during import');
  }
