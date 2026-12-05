@@ -175,6 +175,7 @@ type SideProcessConfig = {
   pluginDir: string;
   modelId: string;
   authFile: string;
+  deferredTools: boolean;
 };
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -194,7 +195,7 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
       pluginDir: config.pluginDir,
       capabilityFlags: {
         'context.compilerV1': config.arm === 'candidate',
-        'tools.deferredV1': false,
+        'tools.deferredV1': config.deferredTools,
         'models.requestMetricsV1': true,
       },
     });
@@ -242,11 +243,11 @@ async function closeSideProcess(child: ChildProcess): Promise<void> {
   }
 }
 
-async function startSide(arm: Arm, root: string, modelId: string, signal: AbortSignal, authFile: string): Promise<HostSide> {
+async function startSide(arm: Arm, root: string, modelId: string, signal: AbortSignal, authFile: string, deferredTools: boolean): Promise<HostSide> {
   const hostStartRequestedAt = new Date().toISOString();
   const dataDir = join(root, arm);
   const authPath = join(dataDir, 'pi', 'auth.json');
-  const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile };
+  const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile, deferredTools };
   const child = spawn(process.execPath, ['--import', 'tsx', driverPath, '--internal-host-side', JSON.stringify(config)], {
     cwd: repositoryRoot, env: process.env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
   });
@@ -789,6 +790,11 @@ function terraPricingVersion(): string {
   return 'pi-openai-cost-' + sha256(JSON.stringify({ inputRate, outputRate, cacheReadRate, cacheWriteRate })).slice(0, 16);
 }
 
+export function validFrozenGenArmFlags(flags: Record<string, unknown>, candidate: boolean): boolean {
+  const expectedFlags = { 'context.compilerV1': candidate, 'context.promptModulesV1': candidate, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': true };
+  return typeof flags['tools.deferredV1'] === 'boolean' && isDeepStrictEqual({ ...flags, 'tools.deferredV1': false }, expectedFlags);
+}
+
 function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCap: number, timeoutMs: number, credential: string): void {
   const config = manifest.options.config;
   if (!config) throw new Error('Refusing billable dispatch without a frozen paired live configuration');
@@ -811,7 +817,7 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
     if (arm.harness !== 'gen-v1-production-host' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'gen-v1-openai-live-smoke-v1' || arm.driver.argvDigest !== argvDigest) throw new Error(`Frozen ${armName} driver identity does not match this invocation`);
     hostArms++;
     const expected = armName === 'candidate';
-    if (!isDeepStrictEqual(arm.flags, { 'context.compilerV1': expected, 'context.promptModulesV1': expected, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': true })) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
+    if (!validFrozenGenArmFlags(arm.flags, expected)) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
     const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
     if (arm.version !== version) throw new Error(`Frozen ${armName} harness version does not match this source`);
   }
@@ -886,7 +892,7 @@ export async function runLiveSmoke(options: {
   try {
     for (const arm of ['baseline', 'candidate'] as const) {
       if (manifest.options.config!.arms[arm].harness === 'gen-v1-production-host') {
-        sides.set(arm, await startSide(arm, root, options.modelId, controller.signal, resolve(options.authFile)));
+        sides.set(arm, await startSide(arm, root, options.modelId, controller.signal, resolve(options.authFile), manifest.options.config!.arms[arm].flags['tools.deferredV1'] === true));
       }
     }
     const rows: Row[] = [];
