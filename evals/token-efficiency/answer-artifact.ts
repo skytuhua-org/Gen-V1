@@ -9,6 +9,12 @@ function jsonAnswer(text: string): unknown {
 
 function scalarValue(raw: string, expected: unknown): unknown {
   let value = raw.trim();
+  if (Array.isArray(expected)) {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      return Array.isArray(parsed) ? parsed : undefined;
+    } catch { return undefined; }
+  }
   if (!value || /^[{[]/.test(value)) return undefined;
   if (value.length >= 2 && value.startsWith('`') && value.endsWith('`')) value = value.slice(1, -1);
   if (typeof expected === 'number') {
@@ -63,5 +69,6 @@ export function artifactClarifiedTurn(task: { turns: readonly string[]; checks: 
   if (turnIndex !== task.turns.length - 1 || /\bjson\b/i.test(turn)) return turn;
   const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected;
   if (!expected || typeof expected !== 'object' || Array.isArray(expected)) return turn;
-  return turn + String.fromCharCode(10) + 'The answer artifact must contain only exact key: value lines using the requested key names.';
+  const arrayNote = Object.values(expected).some(Array.isArray) ? ' Use compact JSON arrays for array values.' : '';
+  return turn + String.fromCharCode(10) + 'The answer artifact must contain only exact key: value lines using the requested key names.' + arrayNote;
 }
