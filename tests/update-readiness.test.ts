@@ -1,11 +1,8 @@
 import {deferred} from './fixtures/deferred.ts';
 import {afterEach,expect,it,vi} from 'vitest';
-import {mkdtempSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {Store} from '../packages/storage/store.ts';
-import {Service,type ServiceOptions} from '../packages/core/service.ts';
+import {type ServiceOptions} from '../packages/core/service.ts';
 import type {Operation,RuntimeAdapter,RuntimeCallbacks,StartRun,Thread} from '../packages/contracts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanup.splice(0))await close();});
 const turn=()=>new Promise<void>(resolve=>setImmediate(resolve));
@@ -15,8 +12,7 @@ function adapter(){
  return{runtime,starts,get callbacks(){return callbacks;}};
 }
 function setup(options:ServiceOptions={}){
- const dir=mkdtempSync(join(tmpdir(),'gen-update-idle-')),store=new Store(dir),primary=adapter(),service=new Service(store,primary.runtime,options);
- cleanup.push(async()=>{try{await service.dispose();}finally{store.close();rmSync(dir,{recursive:true,force:true});}});
+ const primary=adapter(),{store,service}=serviceTestFixture('gen-update-idle-',{runtime:primary.runtime,serviceOptions:options,removeRoot:true,cleanup});
  const command=(type:string,payload:Record<string,unknown>={},threadId?:string)=>service.command({id:crypto.randomUUID(),type,payload,threadId});
  const start=async(threadId?:string)=>{threadId??=((await command('thread.create')).result as Thread).id;await command('message.send',{content:'Check the authored fixture.',modelId:'openai/test'},threadId);await vi.waitFor(()=>expect(primary.starts.at(-1)?.threadId).toBe(threadId));return primary.starts.at(-1)!;};
  const answer=(run:StartRun)=>{const replyId=crypto.randomUUID();primary.callbacks.onEvent({...run,type:'input.processing',inputIds:run.inputIds});primary.callbacks.onEvent({...run,type:'assistant.message',messageId:replyId,content:'Checked.',inputIds:run.inputIds});return{threadId:run.threadId,replyId,modelId:run.modelId};};
