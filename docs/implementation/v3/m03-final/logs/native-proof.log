@@ -1,0 +1,27 @@
+{"argv":["pnpm","exec","tsx","scripts/prove-windows-appcontainer-backend.ts","--two-user"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-03T10:54:43.129Z","endedAt":"2026-12-03T11:01:50.817Z","gitHead":"71182dcd65d33795d9587a41d1b36859dda9cf80","worktreeClean":true}
+
+--- stdout ---
+{
+  "seclogonBefore": "RUNNING",
+  "pairRun1": {
+    "exitCodes": "0,0",
+    "stderr": ""
+  },
+  "pairRun2": {
+    "exitCodes": "0,0",
+    "stderr": ""
+  },
+  "matrixRun": {
+    "exitCodes": "0",
+    "stderr": ""
+  },
+  "artifact": "C:\\m03-final-evidence\\m03-windows-appcontainer-native-proof.json",
+  "cleanup": {
+    "accountsLeft": 0,
+    "profilesLeft": 0,
+    "runDirRemoved": true,
+    "seclogonRestoredTo": "RUNNING"
+  }
+}
+
+--- stderr ---

@@ -5,10 +5,10 @@ import {applySplitWorkspaceCommand,sameSplitWorkspaceView,splitPaneIds} from '..
 import {clampChatRect,type ChatRect,type ChatViewport} from '../../../packages/ui-shell/chat-layout.ts';
 
 /** Renderer-local placement metadata. It never stores messages, drafts, credentials or account inference. */
-export type MainSelection={kind:'empty'}|{kind:'new'}|{kind:'thread';threadId:string};
-export interface FloatingPlacementEntry{view:SurfaceRef;rect:ChatRect}
+type MainSelection={kind:'empty'}|{kind:'new'}|{kind:'thread';threadId:string};
+interface FloatingPlacementEntry{view:SurfaceRef;rect:ChatRect}
 export interface MainBasis{paneId:string;activeViewId:string|null;viewIds:string[];revision:number}
-export type PlacementIntentKind='detach'|'return'|'dock'|'select'|'join';
+type PlacementIntentKind='detach'|'return'|'dock'|'select'|'join';
 /** Projected durable membership for the affected views only; computed through the canonical split reducer. */
 export interface PlacementExpectation{mainPaneId:string;mainActiveViewId:string|null;locations:Record<string,string|'parked'>;active:string[]}
 export interface PendingPlacementIntent{
@@ -93,6 +93,15 @@ function validateFloats(entries:Record<string,FloatingPlacementEntry>,layout:Spl
 function basisFromLayout(layout:SplitWorkspaceLayout,paneId:string):MainBasis{
  const pane=layout.panes[paneId];
  return {paneId,activeViewId:pane?.activeViewId??null,viewIds:[...(pane?.viewIds??[])],revision:layout.revision};
+}
+/** Placement equals the default split only when no floating views and the resolved main pane are overridden. */
+export function isDefaultPlacement(placement:ConversationPlacementRecord|null,layout:SplitWorkspaceLayout|null):boolean{
+ return !placement||!layout||(!Object.keys(placement.floating).length&&placement.mainPaneId===resolveMainPaneId(layout));
+}
+/** The pristine placement record a layout reset writes: default main pane, no floating views, kept main selection. */
+export function defaultPlacementRecord(layout:SplitWorkspaceLayout,stored?:ConversationPlacementRecord|null):ConversationPlacementRecord{
+ const mainPaneId=resolveMainPaneId(layout);
+ return {version:1,workspaceId:layout.id,mainPaneId,mainSelection:stored?.mainSelection??{kind:'empty'},floating:{},mainBasis:basisFromLayout(layout,mainPaneId)};
 }
 /** Membership agreement ignores revision so ratio-only/unrelated-pane updates keep intentional empty/new. */
 function mainMembershipAgrees(layout:SplitWorkspaceLayout,paneId:string,basis:MainBasis):boolean{

@@ -1,67 +1,67 @@
 {
   "schemaVersion": 3,
   "auditAncestorSha": "a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54",
-  "executionBaseSha": "50da8ae6791ee3c1a17387e558cf4bde4f6c98af",
+  "executionBaseSha": "5c0ecfc4276be915d9fce907a27b12e0562226b7",
   "inspectedPaths": [
     {
       "path": "apps/server/server.ts",
-      "blobSha": "a2a05c77acdd391e37073808f5c1681ee434a449"
+      "blobSha": "267406a3b8089105057a3bfc7828f170e52386bf"
     },
     {
       "path": "apps/server/session-branch-routes.ts",
-      "blobSha": "7208fe4bba2a0f5cc65e280bbbe3085f1c96cfaa"
+      "blobSha": "51f5da19205ff112e45042b5870f898c98ea40f8"
     },
     {
       "path": "apps/web/src/App.tsx",
-      "blobSha": "8282e6d576f489dbc92624c151853cf045445115"
+      "blobSha": "d816982a9103166c7ead24235b673c7542412136"
     },
     {
       "path": "apps/web/src/SessionBranchMenu.tsx",
-      "blobSha": "aef69a7e37a25c3ec39d72389e2ba6493caeab51"
+      "blobSha": "8ccb098d60ff63e4def5fddcafb0ebae42b79a84"
     },
     {
       "path": "apps/web/src/session-branch-api.ts",
-      "blobSha": "3c05cf53c6a3a162882d2562c06bac123ae801bc"
+      "blobSha": "5c2c277ce2cf36918147cd7b9d10f6594b8ac1e7"
     },
     {
       "path": "apps/web/src/session-branch.css",
-      "blobSha": "9e2918904761366aa523b8ff58f6604179a45240"
+      "blobSha": "ad981eb336c62022feafb1fa23caf78c82c3ca87"
     },
     {
       "path": "packages/contracts/implementation-evidence.ts",
-      "blobSha": "6851e571feeaf0fdade155011a4604f499383564"
+      "blobSha": "2fd51eaf0147910f74197a9b9edecc837a1a2111"
     },
     {
       "path": "packages/contracts/index.ts",
-      "blobSha": "a9d196f949239a8de432e0faf2e0ecba7d772ce4"
+      "blobSha": "17b92d73bba787477254c507ebb617512dc29588"
     },
     {
       "path": "packages/contracts/project-memory.ts",
-      "blobSha": "760aaecd420b260b7d8c948f89ef0d32718b17e7"
+      "blobSha": "0af278fb7e95960f27989efe0defc4ce0598497d"
     },
     {
       "path": "packages/contracts/request-context.ts",
-      "blobSha": "0efc0f5312a34743df9fdfd70cc74226b135d204"
+      "blobSha": "5d389385b816c92247da98c26e89b067bca413ea"
     },
     {
       "path": "packages/contracts/session-branch.ts",
-      "blobSha": "2c6a9d02babc5b86151d720f4fa81d32a0febfc5"
+      "blobSha": "d1db7036c945c1028c16e96cfde16a0be33ee415"
     },
     {
       "path": "packages/contracts/tool-effects.ts",
-      "blobSha": "1fef4b7309033ba0c637b3f60f587dc2658dfbe0"
+      "blobSha": "8b5fd86a7cd512342650c360f4299b43033b2eac"
     },
     {
       "path": "packages/core/capability-flags.ts",
-      "blobSha": "1299f7b5d238e93a56760238331e8fefccf08633"
+      "blobSha": "9662560799baaa38e9db8f062e9acdd80f1fee24"
     },
     {
       "path": "packages/core/conversation-read-models.ts",
-      "blobSha": "93d6f9a26685c936444e272fc6dd26f25211ea75"
+      "blobSha": "47229de3a3985f296c42efc2546fe709ae961c30"
     },
     {
       "path": "packages/core/history-import.ts",
-      "blobSha": "8d3a978481800d2ff4503a491c4dddbda0916dcf"
+      "blobSha": "148b83f1082975e6553431575028f5bb8904c230"
     },
     {
       "path": "packages/core/project-memory-host.ts",
@@ -69,39 +69,39 @@
     },
     {
       "path": "packages/core/project-memory.ts",
-      "blobSha": "97212622236425238928b0ebbfcb68d5a776a729"
+      "blobSha": "9097acc6f49325cb9023d04950a75e1e2f8e3b51"
     },
     {
       "path": "packages/core/request-custody.ts",
-      "blobSha": "25c3775dd9263080ba9da27991d1d2aebca1ba96"
+      "blobSha": "fa1696e5e023621b87704eeb5bc60b866980a879"
     },
     {
       "path": "packages/core/service.ts",
-      "blobSha": "c6a9abe6297c978afbe757561b88f0e1e8b1683f"
+      "blobSha": "71d5504889db075aacc5ccfa0735d959ff6accab"
     },
     {
       "path": "packages/core/session-branches.ts",
-      "blobSha": "7ad4017c59986ee8387dc6aefcde5b05a8d7c7e5"
+      "blobSha": "86a99ad608606fded48d613733cf683c226b6905"
     },
     {
       "path": "packages/runtime-hermes/worker.py",
-      "blobSha": "f216c7a1542cbca0980686f844a81b116a1e3457"
+      "blobSha": "144d02842e3acacf64331d12ee92790fe9504c75"
     },
     {
       "path": "packages/runtime-official/history.ts",
-      "blobSha": "fc36a267358ebdd4bffa378b9755b8684b73a4b6"
+      "blobSha": "44c71ba7ce0c9c50bf1b67facba74d18617ca621"
     },
     {
       "path": "packages/runtime-pi/session.ts",
-      "blobSha": "045c142cbaad8d58499e21492ac901b5ee191f99"
+      "blobSha": "309c57500f54d81021877667db96b796cdb54114"
     },
     {
       "path": "packages/storage/store.ts",
-      "blobSha": "4a078eb988ebe9c25b00f203c25aeae7679e8bde"
+      "blobSha": "79795e93ffadc45a2f38b4ae5d217029d41f0e85"
     },
     {
       "path": "scripts/public-source-files.json",
-      "blobSha": "b38d28b25132fc48f2c30ab69dc48022cac27bbd"
+      "blobSha": "fbfadaaaa8c26962a7d79a5dc482261467588914"
     },
     {
       "path": "tests/history-import-decisions-v6.test.ts",
@@ -109,17 +109,17 @@
     },
     {
       "path": "tests/history-import-v3.test.ts",
-      "blobSha": "02eb5f0d917a3b3af4a18f5d9f1d5a9498870389"
+      "blobSha": "a2fb0617e9daeb1920b47295672e493ea1e2f24f"
     },
     {
       "path": "tests/session-branch-v3.test.ts",
-      "blobSha": "293bd3fcd512fc46a907f382cd85ced08cee793f"
+      "blobSha": "54ead271c5e52778aed7b1b47d7baf3b04a0bc66"
     }
   ],
   "publicContracts": [
     {
       "name": "runtime-adapter",
-      "version": "a9d196f949239a8de432e0faf2e0ecba7d772ce4",
+      "version": "cf857755f035077b1664cef2fe1f0e03b3bf2cc1",
       "testIds": [
         "tests/runtime-pi.test.ts",
         "tests/hermes-runtime.test.ts",
@@ -128,15 +128,26 @@
     },
     {
       "name": "store-command",
-      "version": "4a078eb988ebe9c25b00f203c25aeae7679e8bde",
+      "version": "79795e93ffadc45a2f38b4ae5d217029d41f0e85",
       "testIds": [
         "tests/store.test.ts",
         "tests/conversation-read-models.test.ts"
       ]
     }
   ],
-  "acceptedDependencyCommits": [
-    "ea48854bee188aac71edd0b8c0483d050fff2297"
-  ],
-  "approvedDrift": []
+  "acceptedDependencyCommits": [],
+  "approvedDrift": [
+    {
+      "path": "packages/contracts/index.ts",
+      "fromBlob": "cf857755f035077b1664cef2fe1f0e03b3bf2cc1",
+      "toBlob": "17b92d73bba787477254c507ebb617512dc29588",
+      "note": "M14 additive session-branch contract exports; compatibility suites pass without changing the consumed runtime-adapter contract surface."
+    },
+    {
+      "path": "packages/core/capability-flags.ts",
+      "fromBlob": "bd5ccc93e5ced710e6abeb4d91aafd4cd985d840",
+      "toBlob": "9662560799baaa38e9db8f062e9acdd80f1fee24",
+      "note": "M14 additive host-owned sessions.branchV1 and sessions.inertImportV1 flags, both default false; existing flag behavior is covered by current tests."
+    }
+  ]
 }

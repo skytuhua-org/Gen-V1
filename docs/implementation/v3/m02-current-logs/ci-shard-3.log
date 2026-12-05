@@ -1,0 +1,41 @@
+GitHub Actions job receipt
+job=Tests (shard 3/4)
+jobId=141763602874
+runId=46394104305
+url=https://github.com/skytuhua-org/Gen-V1/actions/runs/46394104305/job/141763602874
+status=completed
+conclusion=success
+startedAt=2026-11-30T09:49:04Z
+completedAt=2026-11-30T10:03:44Z
+--- bounded redacted log excerpts ---
+﻿2026-11-30T09:49:04.8229748Z Current runner version: '2.338.2'
+2026-11-30T09:49:04.8263698Z ##[group]Runner Image Provisioner
+2026-11-30T09:49:04.8278529Z ##[group]Runner Image
+2026-11-30T09:49:19.7419748Z ##[group]Run pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+2026-11-30T09:49:20.4122559Z (node:7248) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:49:55.7815002Z ##[group]Run pnpm install --frozen-lockfile
+2026-11-30T09:50:30.0893686Z (node:7588) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:50:35.0974507Z (node:2312) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:50:38.6597679Z ##[group]Run pnpm build
+2026-11-30T09:50:55.4837434Z ##[group]Run pnpm test --maxWorkers=1 --shard=3/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-3.json
+2026-11-30T09:50:55.4838477Z pnpm test --maxWorkers=1 --shard=3/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-3.json
+2026-11-30T09:52:59.6746286Z    ✓ removes a previous phase success before a failed retry can reuse it 387ms
+2026-11-30T09:52:59.6751281Z    ✓ runs Windows corepack without shell interpolation and handles stdin/empty/error exits 11839ms
+2026-11-30T09:52:59.6752556Z    ✓ hashes a sparse file above the 2 GiB whole-read limit without an allocation error 4098ms
+2026-11-30T09:54:30.4915737Z    ✓ retains the already-created PR URL after failed read without creating it again 1247ms
+2026-11-30T09:54:30.4922802Z    ✓ redacts supported-token variants from a failed credential-bearing push 1272ms
+2026-11-30T09:55:42.3692304Z    ✓ never supplies completed-write custody for unapproved or failed effects 1001ms
+2026-11-30T09:57:08.4711968Z    ✓ keeps a failed import unavailable and supports ordinary non-Git project sessions 1246ms
+2026-11-30T09:57:18.9357588Z    ✓ a failed observation retires its server instead of reusing a wedged adapter 328ms
+2026-11-30T09:57:35.8105632Z    ✓ lets the workspace close a plug-in view that failed before connecting 326ms
+2026-11-30T10:01:00.8037007Z    ✓ returns actual failed, cancelled, unknown and zero measurements after restart without manufacturing a total 420ms
+2026-11-30T10:03:11.2496500Z    ✓ closes the owned SQLite store before cleaning up a failed measurement 539ms
+2026-11-30T10:03:13.0741044Z  ✓ tests/context7-launch-errors.test.ts (3 tests) 828ms
+2026-11-30T10:03:13.0742232Z    ✓ context7 launch error contract (3)
+2026-11-30T10:03:18.0890305Z      ✓ does not apply an old project action error after A-B 678ms
+2026-11-30T10:03:18.0891139Z      ✓ does not apply an old project action error after A-B-A 650ms
+2026-11-30T10:03:27.4273195Z  ✓ tests/error-action.test.ts (3 tests) 2351ms
+2026-11-30T10:03:27.4274267Z    ✓ error-action link (3)
+2026-11-30T10:03:31.2194420Z    ✓ returns a missing encoder error to the recording caller even if it stops later 631ms
+2026-11-30T10:03:38.9128563Z  Test Files  179 passed (179)
+2026-11-30T10:03:38.9143525Z       Tests  2146 passed | 14 skipped (2160)
