@@ -58,9 +58,14 @@ async function enumerate(root: string, limits: InventoryLimits): Promise<{candid
     catch { continue; }
     listing.sort((a, b) => a.name < b.name ? -1 : 1);
     for (const entry of listing) {
-      if (++entries > limits.maxDirectoryEntries) { truncated = true; break; }
+      if (++entries > limits.maxDirectoryEntries) {
+       truncated = true;
+       coverage.push({relativePath: '.', format: 'unknown', status: 'excluded', reason: 'directory-entry-cap'});
+       break;
+      }
       const rel = dir === '.' ? entry.name : `${dir}/${entry.name}`;
-      if (entry.isSymbolicLink()) { coverage.push({relativePath: rel, format: 'unknown', status: 'excluded', reason: 'symlink'}); continue; }
+      const candidateFormat = CANDIDATES[entry.name];
+      if (entry.isSymbolicLink()) { coverage.push({relativePath: rel, format: candidateFormat && entry.name !== 'package.json' ? candidateFormat : 'unknown', status: 'excluded', reason: 'symlink'}); continue; }
       if (entry.isDirectory()) {
         if (PRUNE.has(entry.name)) { coverage.push({relativePath: rel, format: 'unknown', status: 'excluded', reason: 'pruned-dir'}); continue; }
         queue.push(rel); continue;
@@ -301,7 +306,16 @@ export async function inventoryDependencies(root: string, options: DependencyInv
   const sink: OccurrenceSink = {occurrences: [], overflow: false};
   const inputParts: string[] = [];
 
-  const isPublicRegistry = publicRegistry(await readRegistryConfig(root));
+  const registryConfig = await readRegistryConfig(root);
+  // Registry configuration decides whether pins may leave the machine, so it is
+  // part of the approval basis even though it is not a lockfile input.
+  inputParts.push(`.registry-config:${sha256Hex(JSON.stringify({
+    npmrc: registryConfig.npmrc ?? null,
+    pnpmWorkspace: registryConfig.pnpmWorkspace ?? null,
+    npmrcUnknown: registryConfig.npmrcUnknown === true,
+    pnpmWorkspaceUnknown: registryConfig.pnpmWorkspaceUnknown === true,
+  }))}`);
+  const isPublicRegistry = publicRegistry(registryConfig);
 
   for (const c of candidates) {
     const file = await readCandidate(c, budget, limits, coverage);

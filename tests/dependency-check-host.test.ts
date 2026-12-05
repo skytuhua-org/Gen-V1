@@ -11,6 +11,7 @@ import {workspaceOwnerScope} from '../packages/workspace/edit-journal.ts';
 import type {Operation} from '../packages/contracts/index.ts';
 import type {DependencyScanResult} from '../packages/contracts/dependency-check.ts';
 import type {OsvTransport} from '../packages/workspace/dependency-osv.ts';
+import {buildToolRegistry} from '../packages/core/tool-authority.ts';
 
 let root: string, stateDir: string, store: Store;
 const projectId = 'proj-1', threadId = 'thread-1';
@@ -171,7 +172,7 @@ describe('accepted result semantics', () => {
     expect(out.findings[0].advisoryIds).toEqual(['GHSA-aaaa-0001']);
     expect(out.findings[0].fixedVersions).toContain('1.4.0');
     expect(JSON.stringify(out)).not.toMatch(/secretlib|integrity|resolved\":\"https/);
-    const page = scan.read(ownerScope(), {scanId: op.id});
+    const page = await scan.read(ownerScope(), {scanId: op.id});
     expect(page.findings).toHaveLength(1);
   });
   it('partial transport failure marks status partial', async () => {
@@ -200,7 +201,7 @@ describe('accepted result semantics', () => {
     const op = await approvedOp();
     await scan.execute(op, ctxFor());
     const scope = ownerScope();
-    expect(() => scan.read(scope, {scanId: 'not-this-scan'})).toThrowError(/new check/i);
+    await expect(scan.read(scope, {scanId: 'not-this-scan'})).rejects.toThrowError(/new check/i);
     scan.markStale(scope, 'f'.repeat(64));
     const stale = store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, dependencyScopeKey(scope))!;
     expect(stale.status).toBe('stale');
@@ -224,8 +225,54 @@ describe('accepted result semantics', () => {
     await put('package.json', '{}'); await put('package-lock.json', publicLock());
     const op = await approvedOp();
     await scan.execute(op, ctxFor());
-    expect(() => scan.read(ownerScope(projectId, 'thread-2'))).toThrowError(/new check/i);
-    expect(() => scan.read(ownerScope('proj-2', threadId))).toThrowError(/new check/i);
+    await expect(scan.read(ownerScope(projectId, 'thread-2'))).rejects.toThrowError(/new check/i);
+    await expect(scan.read(ownerScope('proj-2', threadId))).rejects.toThrowError(/new check/i);
+  });
+  it('ordinary pruned repository metadata does not make a fully scanned check partial', async () => {
+    await mkdir(join(root, '.git'), {recursive: true});
+    await put('package.json', '{}'); await put('package-lock.json', publicLock());
+    const op = await approvedOp();
+    const out = await scan.execute(op, ctxFor()) as DependencyScanResult;
+    expect(out.status).toBe('complete');
+    expect(out.coverage.some(item => item.relativePath === '.git' && item.status === 'excluded')).toBe(true);
+  });
+  it('registry config changes after approval abort before any provider send', async () => {
+    await put('package.json', '{}'); await put('package-lock.json', publicLock());
+    const op = await approvedOp();
+    await put('.npmrc', 'registry=https://registry.internal.example/');
+    await expect(scan.execute(op, ctxFor())).rejects.toThrowError(/changed/i);
+    expect(sent).toHaveLength(0);
+  });
+  it('unsupported local lockfile coverage makes a zero-query check partial', async () => {
+    await put('package.json', '{}'); await put('yarn.lock', '# yarn lockfile v1');
+    const op = await approvedOp();
+    const out = await scan.execute(op, ctxFor()) as DependencyScanResult;
+    expect(out.status).toBe('partial');
+    expect(out.queriedCount).toBe(0);
+    expect(out.coverage.some(item => item.format === 'yarn-lock-v1' && item.status === 'unsupported')).toBe(true);
+  });
+  it('editing a lockfile after acceptance marks the stored result stale on read', async () => {
+    await put('package.json', '{}'); await put('package-lock.json', publicLock());
+    const op = await approvedOp();
+    await scan.execute(op, ctxFor());
+    await put('package-lock.json', npmLock({'node_modules/leftpad': {version: '1.3.1', resolved: 'https://registry.npmjs.org/leftpad/-/leftpad-1.3.1.tgz'}}));
+    const page = await scan.read(ownerScope(), {scanId: op.id});
+    expect(page.status).toBe('stale');
+    expect(page.fresh).toBe(false);
+  });
+  it('passes the approved GitHub origin to the Dependabot evidence source', async () => {
+    await put('package.json', '{}'); await put('package-lock.json', publicLock());
+    let observed: unknown;
+    const scan2 = makeScan({dependabotAlerts: async (_projectId, _threadId, expectedOrigin) => { observed = expectedOrigin; return []; }});
+    const op = await scan2.prepare({projectId, threadId, binding: {root, owner: ownerScope()}, sources: {github: true}, githubOrigin: {owner: 'acme', repo: 'demo'}});
+    op.approved = true; op.status = 'running';
+    putOp(op);
+    await scan2.execute(op, ctxFor());
+    expect(observed).toEqual({owner: 'acme', repo: 'demo'});
+  });
+  it('registers dependency_check_read as a read-only authority domain tool', () => {
+    const entry = buildToolRegistry().find(tool => tool.id === 'dependency_check_read');
+    expect(entry).toMatchObject({risk: 'READ', replayClass: 'READ_RETRYABLE', executorBinding: 'read', approval: 'none'});
   });
   it('github source enrichs matching alerts opt-in only', async () => {
     await put('package.json', '{}'); await put('package-lock.json', publicLock());

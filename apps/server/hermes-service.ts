@@ -39,7 +39,7 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
  const projects=new ProjectTools(store);projects.workspace.migrateProjects();
  const managedChildOptions={store,projects,stagingRoot:join(store.dataDir,'managed-child-execution'),get approvedBackendId(){return effectOptions.approvedBackendId??null;},get backends(){return effectOptions.backends??[];}},managedChild=createManagedChildWorkspaceHooks(managedChildOptions);
  const terminals=new TerminalHost(projects);
- const depScan=new DependencyScanService(store,{dependabotAlerts:async(projectId,threadId)=>new GitHubTools(projects,terminals).dependabotAlerts(projectId,threadId)});
+ const depScan=new DependencyScanService(store,{dependabotAlerts:async(projectId,threadId,expectedOrigin)=>new GitHubTools(projects,terminals).dependabotAlerts(projectId,threadId,expectedOrigin)});
  let integrations:ReturnType<typeof createIntegrationHost>|undefined;
  const accounts=accountResolver(store),runtime=createHermesRuntime({approvedWriteHooks:true,dataDir:store.dataDir,accounts,nativeCatalog:native,progressiveSchemaCandidate:effectOptions.progressiveSchemaCandidate===true,retryDisabled:effectOptions.retryDisabled===true,
   settings:input=>input?.threadId.startsWith('fork-')?hermesSettings(store,input,{promptModules:effectOptions.promptModules===true}):integrations?integrations.settingsFor(input):hermesSettings(store,input,{promptModules:effectOptions.promptModules===true}),onSourceEvent:event=>service?.sourceEvent(event),

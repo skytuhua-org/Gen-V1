@@ -77,6 +77,7 @@ const CLASSIFICATION: Row[] = [
   ["repository_diff", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],
   ["repository_log", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],
   ["database_inspect", "READ", "READ_RETRYABLE", RUN, "read", "none"],
+  ["dependency_check_read", "READ", "READ_RETRYABLE", RUN, "read", "none"],
   ["pdf_inspect", "READ", "READ_RETRYABLE", RUN, "read", "none"],
   ["text_import", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],
   ["knowledge_publish", "WORKSPACE_WRITE", "PROVIDER_IDEMPOTENT", ["run", "planning_child"], "store", "none"],

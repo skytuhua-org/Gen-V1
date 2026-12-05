@@ -140,8 +140,9 @@ export class GitHubTools{
  async repo(projectId:string,threadId?:string){const{path}=await this.projects.binding(projectId,threadId),url=(await this.projects.git(path,['remote','get-url','origin'])).trim(),match=/^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(url);if(!match)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an origin remote hosted on github.com.');return{path,repo:repository.parse(match[1])};}
  async list(projectId:string,threadId?:string){const{path,repo}=await this.repo(projectId,threadId),items=this.parseOutput(await this.run(path,['pr','list','--repo',repo,'--state','all','--limit','50','--json','number,title,url,state,headRefOid,headRefName,isDraft'])) as PullRequest[];return{repo,items};}
  /** Bounded read of open Dependabot alerts for the bound GitHub origin (plan r1 T03). */
- async dependabotAlerts(projectId:string,threadId?:string):Promise<RemoteAlertEvidence[]>{
+ async dependabotAlerts(projectId:string,threadId?:string,expectedOrigin?:{owner:string;repo:string}):Promise<RemoteAlertEvidence[]>{
   const{path,repo}=await this.repo(projectId,threadId),alerts:RemoteAlertEvidence[]=[],severityMap:Record<string,'low'|'medium'|'high'|'critical'>={low:'low',medium:'medium',moderate:'medium',high:'high',critical:'critical'};
+  if(expectedOrigin&&repo.toLowerCase()!==`${expectedOrigin.owner}/${expectedOrigin.repo}`.toLowerCase())throw new HarnessError('GITHUB_REPOSITORY_CHANGED','The repository origin changed after this dependency check was approved. Run a new check.');
   for(let page=1;page<=5;page++){
    let rows:z.infer<typeof dependabotAlertRow>[];
    try{rows=z.array(dependabotAlertRow).parse(this.parseOutput(await this.run(path,['api',`repos/${repo}/dependabot/alerts?state=open&per_page=100&page=${page}`])));}

@@ -1599,7 +1599,7 @@ export class Service {
       },
       denyFilePath: (relativePath: string) => this.agentFilePolicy(threadId).denies(relativePath),
       publishData: (value: unknown, provenance: string) => { assertAuthority(); return this.publishData(threadId, value, provenance); },
-      readDependencyScan: (scanId?: string, cursor?: string) => {
+      readDependencyScan: async (scanId?: string, cursor?: string) => {
         assertAuthority();
         if (!capabilityEnabled('workspace.dependencyCheckV1')) throw new HarnessError('CAPABILITY_DENIED', 'Dependency check is disabled');
         const thread = this.thread(threadId);
@@ -1607,8 +1607,20 @@ export class Service {
         const binding = thread.workspaceId ? this.store.get<import("../workspace/tools.ts").WorkspaceBinding>('workspaceBinding', thread.workspaceId) ?? undefined : undefined;
         const owner = workspaceOwnerScope(thread.projectId, thread.id, binding);
         const key = createHash('sha256').update(JSON.stringify(owner)).digest('hex');
-        const result = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
+        let result = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
         if (!result || (scanId !== undefined && result.scanId !== scanId)) throw new HarnessError('STALE_REVISION', 'No current dependency check result; run a new check');
+        if (result.fresh) {
+          const operation = this.store.get<Operation>('operation', result.scanId);
+          const root = (operation?.args as {root?: unknown} | undefined)?.root;
+          if (typeof root === 'string') {
+            const {inventoryDependencies} = await import('../workspace/dependency-inventory.ts');
+            const snapshot = await inventoryDependencies(root, {scopeKey: key});
+            if (snapshot.inputDigest !== result.inputDigest) {
+              result = {...result, fresh: false, status: 'stale'};
+              this.store.internal('dependencyScan.stale', thread.id, () => this.store.put('dependencyScan', key, thread.id, result!));
+            }
+          }
+        }
         const start = cursor === undefined ? 0 : Number.parseInt(cursor, 10);
         if (!Number.isInteger(start) || start < 0) throw new HarnessError('INVALID_INPUT', 'Invalid result cursor');
         const findings = result.findings.slice(start, start + 100);

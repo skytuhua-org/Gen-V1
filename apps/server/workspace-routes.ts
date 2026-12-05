@@ -90,8 +90,9 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   const{projectId}=z.object({projectId:identifier}).parse(request.params),input=z.strictObject({threadId:identifier,operationId:identifier}).parse(request.body);
   if(!depEnabled())throw new HarnessError('CAPABILITY_DENIED','Dependency check is disabled.');
   const op=service.store.get<Operation>('operation',input.operationId);
-  if(!op||op.threadId!==input.threadId||op.kind!=='integration.dependency.scan'||!op.approved||op.status!=='prepared')throw new HarnessError('APPROVAL_REQUIRED','Approve this prepared check first');
+  if(!op||op.threadId!==input.threadId||op.kind!=='integration.dependency.scan'||!op.approved||!['prepared','running','succeeded','failed','cancelled','unknown'].includes(op.status))throw new HarnessError('APPROVAL_REQUIRED','Approve this prepared check first');
   if((op.args as{owner?:{projectId?:string}}).owner?.projectId!==projectId)throw new HarnessError('CAPABILITY_DENIED','The check belongs to another project.');
+  if(op.status!=='prepared')return op;
   return service.dispatchOperation(op.id);
  });
  app.get('/api/projects/:projectId/dependency-check/result',async request=>{

@@ -30,7 +30,7 @@ export interface DependencyScanDeps {
  inventory?: typeof inventoryDependencies;
  transport?: OsvTransport;
  /** Optional GitHub source; absent or throwing records unavailable, never fails the local check. */
- dependabotAlerts?: (projectId: string, threadId?: string) => Promise<RemoteAlertEvidence[]>;
+ dependabotAlerts?: (projectId: string, threadId?: string, expectedOrigin?: {owner: string; repo: string}) => Promise<RemoteAlertEvidence[]>;
  now?: () => string;
 }
 
@@ -67,7 +67,7 @@ export class DependencyScanService {
    inputDigest: snapshot.inputDigest,
    coverage: snapshot.coverage.slice(0, 256),
    eligibleTupleCount: snapshot.occurrences.length,
-   truncated: snapshot.coverage.some(item => item.status === 'excluded'),
+   truncated: snapshot.coverage.some(item => item.status === 'excluded' && ['candidate-cap', 'occurrence-cap', 'directory-entry-cap'].includes(item.reason ?? '')),
    ...(input.sources.github && input.githubOrigin ? {githubOrigin: input.githubOrigin} : {}),
   };
   const args: ScanArgs = {
@@ -139,7 +139,7 @@ export class DependencyScanService {
   if (args.sources.github && this.deps.dependabotAlerts) {
    remoteAlertState = 'unavailable';
    try {
-    const alerts = await this.deps.dependabotAlerts(args.owner.projectId, args.owner.threadId ?? undefined);
+    const alerts = await this.deps.dependabotAlerts(args.owner.projectId, args.owner.threadId ?? undefined, args.basis.githubOrigin);
     remoteAlerts = matchRemoteAlerts(alerts, args.occurrences, normalized.findings);
     remoteAlertState = 'available';
    } catch { /* optional source failure is visible but never invalidates the local check */ }
@@ -152,7 +152,11 @@ export class DependencyScanService {
    || a.occurrence.installedVersion.localeCompare(b.occurrence.installedVersion)
    || a.occurrence.lockPath.localeCompare(b.occurrence.lockPath)
    || (a.advisoryIds[0] ?? '').localeCompare(b.advisoryIds[0] ?? '')).slice(0, 500);
-  const status = scan.status === 'complete' ? 'complete' : scan.status === 'partial' ? 'partial' : scan.status;
+  const incompleteLocalEvidence = args.basis.truncated || args.basis.coverage.some(item =>
+   (item.format !== 'unknown' && item.status !== 'scanned')
+   || (item.status === 'excluded' && ['candidate-cap', 'occurrence-cap', 'directory-entry-cap'].includes(item.reason ?? '')));
+  const incompleteProviderEvidence = (scan.coverage?.length ?? 0) > 0 || normalized.coverage.length > 0;
+  const status = scan.status === 'unavailable' ? 'unavailable' : scan.status === 'complete' && !incompleteLocalEvidence && !incompleteProviderEvidence ? 'complete' : 'partial';
   return finish({
    scanId: operation.id, status, checkedAt: this.deps.now?.() ?? new Date().toISOString(),
    scopeKey: args.scopeKey, inputDigest: operation.preconditions.inputDigest!, fresh: true,
@@ -162,11 +166,23 @@ export class DependencyScanService {
  };
 
  /** Same-scope bounded read for the route and the dependency_check_read tool. */
- read(scope: {projectId: string; threadId: string | null; workingCopyId: string | null; binding: unknown}, input: {scanId?: string; cursor?: string} = {}): DependencyScanResult {
+ async read(scope: {projectId: string; threadId: string | null; workingCopyId: string | null; binding: unknown}, input: {scanId?: string; cursor?: string} = {}): Promise<DependencyScanResult> {
   const key = dependencyScopeKey(scope);
-  const result = this.store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, key);
+  let result = this.store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, key);
   if (!result || (input.scanId !== undefined && result.scanId !== input.scanId))
    throw new HarnessError('STALE_REVISION', 'No current dependency check result for this scope; run a new check');
+  if (result.fresh) {
+   const op = this.store.get<Operation>('operation', result.scanId);
+   const root = (op?.args as {root?: unknown} | undefined)?.root;
+   if (typeof root === 'string') {
+    const inventory = this.deps.inventory ?? inventoryDependencies;
+    const snapshot = await inventory(root, {scopeKey: key});
+    if (snapshot.inputDigest !== result.inputDigest) {
+     result = {...result, fresh: false, status: 'stale'};
+     this.store.internal('dependencyScan.stale', scope.threadId, () => this.store.put(DEPENDENCY_SCAN_RESULT, key, scope.threadId, result!));
+    }
+   }
+  }
   const start = input.cursor === undefined ? 0 : Number.parseInt(input.cursor, 10);
   if (!Number.isInteger(start) || start < 0) throw new HarnessError('INVALID_INPUT', 'Invalid result cursor');
   const page = result.findings.slice(start, start + RESULT_PAGE);
