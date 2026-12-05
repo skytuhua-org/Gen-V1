@@ -31,6 +31,17 @@ it('retains local skill drafts and edits arriving during import',async()=>{
  journal.save.mockResolvedValueOnce(false);expect((await importDraftTransfer(backup([entry()]),snapshot))[0]).toMatchObject({status:'retained',reason:'A local edit arrived during import'});
 });
 
+it('does not mix incoming text into a local paste-only draft when the backup omits the paste record',async()=>{
+ // Regression: an omitted paste companion must not let imported text join a
+ // local paste-only draft; both sides are retained instead.
+ const text=entry('draft:thread-1','incoming text');
+ journal.entries.mockResolvedValue([]);
+ journal.read.mockImplementation((key:string)=>Promise.resolve(key==='draft-pastes:thread-1'?{value:[{version:1,id:'11111111-1111-4111-8111-111111111111',createdAt:'2026-01-01T00:00:00.000Z',text:'local paste'}],generation:'browser-draft',updatedAt:1}:undefined));
+ const snap={threads:[{id:'thread-1'}],userStates:[],requests:[],skills:[]} as unknown as Snapshot;
+ expect(await importDraftTransfer(backup([text]),snap)).toEqual([{key:'draft:thread-1',status:'retained',reason:'A local entry already exists; it was not replaced'}]);
+ expect(journal.save).not.toHaveBeenCalled();expect(journal.saveMany).not.toHaveBeenCalled();
+});
+
 it('exports and imports pasted-text drafts beside their conversation draft',async()=>{
  const pastes=[{version:1,id:'11111111-1111-4111-8111-111111111111',createdAt:'2026-01-01T00:00:00.000Z',text:'long pasted body'}];
  const rows=[entry('draft:thread-1','draft text'),entry('draft-pastes:thread-1',pastes)];journal.entries.mockResolvedValue(rows);

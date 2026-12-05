@@ -124,7 +124,10 @@ export async function importDraftTransfer(text:string,input:ReferenceInput,signa
   if(error){finish(group,'blocked',error);continue;}
   if(group.some(member=>member.key.startsWith('draft:')&&localSources.some(source=>sourceThread(source.key)===member.key.slice(6)))){finish(group,'retained','Local source context already exists; its prompt was not replaced');continue;}
   const chipCompanions=group.filter(member=>member.key.startsWith('draft-pastes:')).map(member=>journalReadRecord('draft:'+member.key.slice('draft-pastes:'.length)));
-  const existing=await Promise.all([...group.map(member=>journalReadRecord(member.key)),...chipCompanions]);signal?.throwIfAborted();
+  // Symmetrically, an omitted paste record must not let incoming text merge
+  // into a local paste-only draft: read the local paste companion too.
+  const pasteCompanions=group.filter(member=>member.key.startsWith('draft:')).map(member=>journalReadRecord('draft-pastes:'+member.key.slice('draft:'.length)));
+  const existing=await Promise.all([...group.map(member=>journalReadRecord(member.key)),...chipCompanions,...pasteCompanions]);signal?.throwIfAborted();
   if(existing.some(Boolean)){finish(group,'retained','A local entry already exists; it was not replaced');continue;}
   const saved=group.length===1?await journalCompareAndSwap(group[0].key,undefined,group[0].record.value):await journalCompareAndSwapMany(group.map(member=>({key:member.key,generation:undefined,value:member.record.value})),[]);
   finish(group,saved?'imported':'retained',saved?undefined:'A local edit arrived during import');
