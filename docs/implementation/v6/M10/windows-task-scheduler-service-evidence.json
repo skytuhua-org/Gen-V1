@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-05T21:14:00.283Z",
+  "platform": {
+    "platform": "win32",
+    "release": "10.0.20348",
+    "version": "Windows Server 2022 Standard"
+  },
+  "supervisor": {
+    "adapterId": "windows-task-scheduler-v1",
+    "product": "Microsoft Windows Task Scheduler",
+    "service": "Schedule",
+    "schtasksPath": "<system32>/schtasks.exe",
+    "schtasksSha256": "1698c6135f494b35c3b5286dec0603e6f90523eccdd91039a7b6eb028e2ee2d2"
+  },
+  "node": {
+    "path": "<nodeExecutable>",
+    "sha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
+    "version": "v24.22.2"
+  },
+  "scenarios": [
+    {
+      "name": "reconnect-stop-teardown",
+      "workId": "49ebc56a-d6d7-4a8e-8d9d-1549aab16564",
+      "job": {
+        "adapterId": "windows-task-scheduler-v1",
+        "jobName": "GenV1-M10-8c638d69613bf2ed22bb2df88e8dad0a",
+        "specDigest": "74abe6040375ae6fc32c8c8b2c331c3f5bcf680d8b182a2a32c36d98ac3b1f95",
+        "registeredAt": "2026-12-05T21:14:00.397Z"
+      },
+      "identityToken": "windows-task-scheduler:GenV1-M10-8c638d69613bf2ed22bb2df88e8dad0a:74abe6040375ae6fc32c8c8b2c331c3f5bcf680d8b182a2a32c36d98ac3b1f95:4196:2026-12-05T21:14:00.530Z",
+      "reconnectedSameIdentity": true,
+      "terminal": {
+        "exitCode": 1,
+        "termination": "CANCELLED"
+      },
+      "receipt": {
+        "specDigest": "74abe6040375ae6fc32c8c8b2c331c3f5bcf680d8b182a2a32c36d98ac3b1f95",
+        "workerPid": "<pid>",
+        "childPid": "<pid>",
+        "exitCode": 1,
+        "signal": null,
+        "termination": "CANCELLED",
+        "observedAt": "2026-12-05T21:14:00.701Z",
+        "stopAcknowledged": true
+      },
+      "status": {
+        "state": "exited",
+        "specDigest": "74abe6040375ae6fc32c8c8b2c331c3f5bcf680d8b182a2a32c36d98ac3b1f95",
+        "workerPid": "<pid>",
+        "childPid": "<pid>",
+        "startedAt": "2026-12-05T21:14:00.530Z",
+        "updatedAt": "2026-12-05T21:14:00.701Z",
+        "stopAcknowledged": true,
+        "exitCode": 1,
+        "termination": "CANCELLED"
+      },
+      "stdoutSha256": "189ff1ba60c91a5af861cef7023fd4a5e9c9c5566a583370fbf98b4d0d6d985c",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdoutBytes": 25,
+      "stderrBytes": 0,
+      "stdoutText": "service-evidence-started\n",
+      "unregistered": true,
+      "registrationAbsentAfterTeardown": true
+    }
+  ]
+}
