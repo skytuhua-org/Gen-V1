@@ -10,19 +10,23 @@ const diffs = [
   { id: 'unified', title: 'Repository diff', unified: '@@ -1 +1 @@\n-alpha\n+beta', provenance: 'executor; git diff; synthetic' },
 ];
 const render = (patch: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(RecordedDiffs, { diffs, preferences: { ...DEFAULT_PREFERENCES, ...patch } }));
+// Intraline marks wrap changed runs in noninteractive spans, so copy fidelity is
+// verified on the rendered text rather than HTML serialization contiguity.
+const textOf = (html: string) => html.replace(/<[^>]+>/g, '');
 
 describe('recorded comparison display scope', () => {
   it('keeps recorded provenance and unified source verbatim', () => {
     const html = render();
     expect(html).toContain('Synthetic recorded comparison');
-    expect(html).toContain('@@ -1 +1 @@\n-alpha\n+beta');
+    expect(textOf(html)).toContain('@@ -1 +1 @@\n-alpha\n+beta');
   });
   it('hideWhitespace removes whitespace-only and unchanged lines from the pair, never from unified patches', () => {
     const kept = render();
-    expect(kept).toContain('alpha\n \nbeta');
+    expect(textOf(kept)).toContain('alpha\n \nbeta');
     const hidden = render({ hideWhitespace: true });
-    expect(hidden).toContain('<pre tabindex="0">beta</pre>');
-    expect(hidden).toContain('<pre tabindex="0">beta changed</pre>');
+    expect(hidden).toContain('<pre tabindex="0"><span>beta</span></pre>');
+    // The after side keeps the changed row with the inserted run marked; unchanged and whitespace-only rows stay hidden.
+    expect(hidden).toContain('<pre tabindex="0"><span>beta <span class="intraline-mark intraline-mark-added">changed</span></span></pre>');
     expect(hidden).toContain('@@ -1 +1 @@');
     expect(hidden).toContain('-alpha');
   });
