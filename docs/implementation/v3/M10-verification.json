@@ -1465,7 +1465,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-full-1cb7540c-attempt1.log",
-          "logDigest": "9a2c0a60789d23809a03f060ac29bcfdba44a58dbd7e216e7ba1225ec5b48e5d"
+          "logDigest": "814125ed9d2e623ec0772e9d2ed7337b83bc97859eac73fdde3d2fc22f48b1a8"
         },
         {
           "argv": [
@@ -1480,7 +1480,7 @@
           "termination": "NONE",
           "status": "FAIL",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-full-1cb7540c-attempt2.log",
-          "logDigest": "8464af7f6182291044fcaace0c241f0761d2fd19f10bfb3e95513c39a3112342"
+          "logDigest": "090642d1c62e3fcae30bd97e89961fdf91fa28211bc6e5a99b1c46df7117d47f"
         },
         {
           "argv": [
@@ -1495,7 +1495,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-test-full-1cb7540c-pass.log",
-          "logDigest": "f94d7cdf8df49f540f4fa70717a7cf370de4ab2008a0f13930dd3ad0379d74c9"
+          "logDigest": "dc76d99aa77d98dceaf24f3f1c192ed02e9c892798e9902405e71ee15ca4a071"
         },
         {
           "argv": [
@@ -3628,7 +3628,7 @@
           "termination": "NONE",
           "status": "PASS",
           "boundedLogRef": "docs/implementation/v6/M10/logs/m10-human-handoff-production-composition-62f67605.log",
-          "logDigest": "522d1fd0acd37b3d30b0426c4a0fffe425a2851ae1bf1ab395505fcd646d7225"
+          "logDigest": "0804d3054663532d37ed5e0b2e6dbbd839d18e47e39f433fb8a0d461c1d4f7a1"
         }
       ],
       "artifactRefs": [

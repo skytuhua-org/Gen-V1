@@ -12,7 +12,7 @@ Windows credential lease built.
 > node scripts/build-widgets.mjs
 
 
- RUN  v5.1.2 C:/g62
+ RUN  v5.1.2 <checkout>
 
 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
@@ -184,7 +184,7 @@ warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next 
 
   You need to set the output format to "esm" for "import.meta" to work correctly.
 
-fatal: Unable to create 'C:/Users/Administrator/AppData/Local/Temp/harness-staged-v3-dUUkSG/worktree/.git/index.lock': File exists.
+fatal: Unable to create '<user-home>/AppData/Local/Temp/harness-staged-v3-dUUkSG/worktree/.git/index.lock': File exists.
 
 Another git process seems to be running in this repository, e.g.
 an editor opened by 'git commit'. Please make sure all processes
