@@ -34,20 +34,20 @@ async function compactRepositoryInventory(root:string):Promise<string|undefined>
  if(!rootInfo?.isDirectory())return undefined;
  async function walk(relative?:string):Promise<void>{
   const absolute=relative?join(root,...relative.split('/')):root;
-  const contents=await readdir(absolute,{withFileTypes:true}).catch(()=>[]);
+  const contents=await readdir(absolute,{withFileTypes:true});
   for(const entry of contents){
    if(entry.name==='.git'||entry.name==='node_modules'||entry.isSymbolicLink())continue;
    if(++visited>10_000||entries.length>=128){truncated=true;return;}
    const child=relative?`${relative}/${entry.name}`:entry.name;
    if(entry.isDirectory())await walk(child);
    else if(entry.isFile()){
-    const info=await lstat(join(root,...child.split('/'))).catch(()=>undefined);
+    const info=await lstat(join(root,...child.split('/')));
     if(info?.isFile())entries.push({path:child,bytes:info.size});
    }
    if(truncated)return;
   }
  }
- await walk();
+ try{await walk();}catch{return undefined;}
  const serialized=JSON.stringify({entries,truncated});
  if(truncated||serialized.length>4096)return undefined;
  return `\n\nInitial repository inventory JSON (host-generated metadata only, not file contents): ${serialized}`;
