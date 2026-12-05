@@ -683,9 +683,10 @@ for (const theme of ['dark','light'] as const) test(`keyboard focus keeps sectio
   expect(await button.evaluate(node=>getComputedStyle(node).outlineColor)).toBe(search.neutral);
   await page.keyboard.press('Escape');await expect(host.dialog).toHaveCount(0);await host.composer.focus();
   const readComposer=()=>host.composer.evaluate(node=>{const style=getComputedStyle(node.closest('.composer')!);return{border:style.borderColor,shadow:style.boxShadow};});
-  await expect.poll(readComposer,{timeout:1000}).toMatchObject({border:theme==='dark'?'rgba(145, 167, 255, 0.48)':'rgba(59, 91, 219, 0.42)'});
+  const expectedBorder=theme==='dark'?'rgba(145, 167, 255, 0.48)':'rgba(59, 91, 219, 0.42)',expectedShadow=theme==='dark'?'24px 58px -16px':'18px 46px -16px';
+  await expect.poll(async()=>{const composer=await readComposer();return composer.border===expectedBorder&&composer.shadow.includes(expectedShadow);},{timeout:1000}).toBe(true);
   const composer=await readComposer();
-  expect(composer.shadow).toContain(theme==='dark'?'24px 58px -16px':'18px 46px -16px');
+  expect(composer.shadow).toContain(expectedShadow);
   expect(composer.border).not.toBe('rgb(192, 38, 211)');expect(composer.shadow).not.toContain('192, 38, 211');await expect(host.composer).toHaveValue('Retain this conversation draft');
   await host.composer.blur();const box=page.locator('form.composer:visible');await box.dispatchEvent('dragover');await expect(box).toHaveClass(/dragging/);
   const readDrag=()=>box.evaluate(node=>{const probe=document.createElement('span');probe.style.borderColor='var(--composer-focus-border)';node.append(probe);const neutral=getComputedStyle(probe).borderColor;probe.remove();return{neutral,paint:getComputedStyle(node).borderColor};});

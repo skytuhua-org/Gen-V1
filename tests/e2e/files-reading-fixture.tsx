@@ -31,7 +31,6 @@ function Fixture() {
 		<>
 			<Toaster />
 			<p>Synthetic production Files renderer · no live resources</p>
-			<Toaster />
 			<div className="fixture-controls">
 				<button
 					onClick={() =>
