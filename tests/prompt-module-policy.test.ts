@@ -282,7 +282,8 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
   expect(lane.systemPrompt).toContain('search excerpts alone are insufficient');
-  expect(lane.systemPrompt).toContain('smallest exact evidence file');
+  expect(lane.systemPrompt).toContain('smallest exact event or receipt record');
+  expect(lane.systemPrompt).toContain('never whole-file read large files merely for confirmation');
 
   const mutation = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + 'Find the source evidence, then edit the project file and report the result.' }, optedIn);
   expect(mutation.plainAnswerLane).toBeUndefined();
