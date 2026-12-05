@@ -34,10 +34,10 @@ function host(mode: 'build' | 'plan' = 'build') {
     id: input.threadId, runId: input.runId, epoch: input.epoch, modelId: input.modelId, accountId: null,
     kind: 'main', status: 'working', mode,
   }));
-  const grant = (kind: 'project' | 'database') => {
+  const grant = (kind: 'project' | 'database', writable = false) => {
     const value: ResourceGrant = {
       id: kind, kind, threadId: input.threadId, path: join(directory, kind), label: kind,
-      writable: false, createdAt: '2026-01-01T00:00:00Z',
+      writable, createdAt: '2026-01-01T00:00:00Z',
     };
     store.internal('fixture.grant', input.threadId, () => store.put('resource', value.id, input.threadId, value));
     return value;
@@ -216,6 +216,62 @@ it('admits an exact self-contained lane continuation without reopening host capa
   expect(continuation.plainAnswerPrompt).toBe('Use EUR and return currency only.');
   expect(continuation.hostTools).toEqual([]);
   expect((await hermesSettings(store, { ...continuationInput, memory: 'remembered preference' }, optedIn)).plainAnswerLane).toBeUndefined();
+});
+
+it('admits only an explicit scoped coding fix and its exact authenticated write receipt', async () => {
+  const { store, grant } = host();
+  const project = grant('project', true);
+  const task = 'Fix the exported solve function in src/solve.mjs. Sum price multiplied by quantity. Preserve the signature, keep edits within that file, and leave any verification files untouched.';
+  const codingInput: StartRun = {
+    ...input,
+    prompt: 'Input input:\n' + task,
+    resources: [project],
+  };
+  const lane = await hermesSettings(store, codingInput, optedIn);
+  expect(lane.plainAnswerLane).toBe(true);
+  expect(lane.answerLane).toBe('scoped-coding');
+  expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted writable project resourceId "project".');
+  expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
+  expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
+  expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
+  expect((await hermesSettings(store, codingInput)).plainAnswerLane).toBeUndefined();
+
+  for (const guarded of [
+    { ...codingInput, prompt: 'Input input:\nFix the exported solve function in src/solve.mjs.' },
+    { ...codingInput, memory: 'remembered preference' },
+    { ...codingInput, resources: [] },
+    { ...codingInput, resources: [{ ...project, writable: false }] },
+    { ...codingInput, sessionPath: 'existing-session' },
+    { ...codingInput, completedWrites: [{} as never] },
+  ]) {
+    const result = await hermesSettings(store, guarded, optedIn);
+    expect(result.plainAnswerLane).toBeUndefined();
+    expect(result.hostTools?.length).toBeGreaterThan(3);
+  }
+
+  store.internal('fixture.codingReceipt', input.threadId, () => {
+    store.put('message', 'first-coding-user', input.threadId, { id: 'first-coding-user', threadId: input.threadId, role: 'user', content: task, createdAt: '2026-01-01T00:00:00Z', runId: input.runId });
+    store.put('outbox', 'operation-result:operation', input.threadId, { id: 'operation-result:operation', threadId: input.threadId });
+    store.put('operation', 'operation', input.threadId, {
+      id: 'operation', threadId: input.threadId, revision: 1, kind: 'file.replace', description: 'fixture replacement',
+      args: { resourceId: project.id, path: 'src/solve.mjs', content: 'fixed', expectedSha256: 'before' },
+      resourceIds: [project.id], preconditions: { sha256: 'before' }, status: 'succeeded', approved: true, createdAt: '2026-01-01T00:00:01Z',
+    });
+  });
+  const receiptInput: StartRun = {
+    ...codingInput,
+    inputId: 'operation-result:operation', inputIds: ['operation-result:operation'], sessionPath: 'settled-session',
+    prompt: 'Executor receipt: operation operation (file.replace) is succeeded. Inspect evidence data data@1 and the operation ledger before continuing. Do not repeat a completed effect.',
+  };
+  const receiptLane = await hermesSettings(store, receiptInput, optedIn);
+  expect(receiptLane.plainAnswerLane).toBe(true);
+  expect(receiptLane.answerLane).toBe('scoped-coding');
+  expect(receiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
+
+  store.internal('fixture.unfinishedOperation', input.threadId, () => store.put('operation', 'operation', input.threadId, {
+    ...store.get<NonNullable<unknown>>('operation', 'operation') as object, status: 'prepared',
+  }));
+  expect((await hermesSettings(store, receiptInput, optedIn)).plainAnswerLane).toBeUndefined();
 });
 
 it('admits only an explicit first-turn read-only repository evidence request into the minimal repository lane', async () => {
