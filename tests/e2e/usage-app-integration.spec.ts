@@ -22,9 +22,10 @@ async function expectLiveUsagePressed(scope:Page|Locator,page:Page,label:'Show l
  await page.keyboard.press('Escape');
 }
 async function clickLiveUsage(scope:Page|Locator,page:Page,label:'Show live usage'|'Hide live usage'){
- const direct=scope.getByRole('button',{name:label,exact:true});
+ const direct=scope.getByRole('button',{name:label,exact:true}),overflow=scope.getByRole('button',{name:'More composer actions',exact:true});
+ await expect.poll(async()=>await direct.isVisible()||await overflow.isVisible()).toBe(true);
  if(await direct.isVisible()){await direct.click();return;}
- await scope.getByRole('button',{name:'More composer actions',exact:true}).click();
+ await overflow.click();
  const item=page.getByRole('menuitem',{name:label,exact:true});
  await expect(item).toBeVisible();await item.click();
 }
