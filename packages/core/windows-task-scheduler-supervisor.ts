@@ -138,7 +138,11 @@ export class WindowsTaskSchedulerSupervisor {
     const registeredAt = iso();
     const provisional: ServiceJobMetadataV1 = { adapterId: this.adapterId, jobName, specDigest: "", registeredAt };
     const paths = this.paths(provisional);
-    mkdirSync(paths.directory, { recursive: true });
+    mkdirSync(this.jobsRoot, { recursive: true });
+    try { mkdirSync(paths.directory); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new HarnessError("DUPLICATE_COMMAND", "A service job directory already owns this deterministic job identity.");
+      throw error;
+    }
     const spec = {
       schemaVersion: 1,
       executable: input.spec.executable,
@@ -154,10 +158,15 @@ export class WindowsTaskSchedulerSupervisor {
     };
     const specDigest = sha256(stableJson(spec));
     const fullSpec = { ...spec, specDigest };
-    writeJsonFile(paths.specPath, fullSpec);
-    const job: ServiceJobMetadataV1 = { ...provisional, specDigest };
     const existing = this.runSchtasks(["/Query", "/TN", jobName], 5_000);
-    if (existing.ok) throw new HarnessError("DUPLICATE_COMMAND", "A Task Scheduler job already owns this deterministic job identity.");
+    if (existing.ok) {
+      // This process created the still-empty directory above, so removing that
+      // empty directory is safe; a pre-existing task is never overwritten.
+      rmSync(paths.directory, { recursive: true, force: true });
+      throw new HarnessError("DUPLICATE_COMMAND", "A Task Scheduler job already owns this deterministic job identity.");
+    }
+    writeJsonFile(paths.specPath, fullSpec);
+    const job: ServiceJobMetadataV1 = { ...provisional, specDigest, registeredAt: iso() };
     const action = `${quoteArg(this.nodeExecutable)} ${quoteArg(this.workerScript)} ${quoteArg(paths.specPath)}`;
     const createArgs = ["/Create", "/TN", jobName, "/TR", action, "/SC", "ONCE", "/ST", "00:00"];
     if (this.userIdentity) createArgs.push("/RU", this.userIdentity, "/IT");

@@ -574,6 +574,19 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect(new WindowsTaskSchedulerSupervisor({ jobsRoot: join(probe, "jobs"), expectedSchtasksSha256: "0".repeat(64) }).proven).toBe(false);
     } finally { rmSync(probe, { recursive: true, force: true }); }
   });
+  it.skipIf(process.platform !== "win32")("refuses a pre-existing service job directory without overwriting it", async () => {
+    const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-duplicate-"));
+    const workId = randomUUID();
+    const jobName = `GenV1-M10-${createHash("sha256").update(workId).digest("hex").slice(0, 32)}`;
+    try {
+      const occupied = join(probe, "jobs", jobName);
+      mkdirSync(occupied, { recursive: true });
+      writeFileSync(join(occupied, "foreign-marker"), "keep");
+      const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: join(probe, "jobs") });
+      await expect(supervisor.launch({ workId, spec: { executable: process.execPath, argv: ["-e", "0"], cwd: probe }, deadlineMs: Date.now() + 10_000 })).rejects.toThrowError(expect.objectContaining({ code: "DUPLICATE_COMMAND" }));
+      expect(existsSync(join(occupied, "foreign-marker"))).toBe(true);
+    } finally { rmSync(probe, { recursive: true, force: true }); }
+  });
   it.skipIf(process.platform !== "win32")("runs APPROVED_SERVICE through the real Task Scheduler supervisor", async () => {
     const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-supervisor-"));
     const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: join(probe, "jobs") });
