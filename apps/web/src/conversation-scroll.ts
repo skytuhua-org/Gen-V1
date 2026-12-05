@@ -99,7 +99,9 @@ export function createConversationScroll(element:HTMLElement){
    else follow();
   },
   remember():ConversationPosition|null{
-   if(disposed||ownedTop!==undefined&&Math.abs(element.scrollTop-ownedTop)<1)return null;
+   // Native input handlers cancel navigation before scroll delivery; events
+   // observed while a controller move is still active are stale, not new intent.
+   if(disposed||navFrame!==0||navSettle!==null||ownedTop!==undefined&&Math.abs(element.scrollTop-ownedTop)<1)return null;
    interrupt();following=nearTail();ownedTop=element.scrollTop;return {top:element.scrollTop,tail:following};
   },
   position():ConversationPosition{

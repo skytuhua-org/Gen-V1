@@ -11,6 +11,7 @@ type ForkingRuntime = RuntimeAdapter & {
 
 export const IDLE_REVIEW_TOOL_LIST = Object.freeze([
   'repository_files',
+  'repository_search',
   'repository_read',
   'repository_status',
   'repository_diff',

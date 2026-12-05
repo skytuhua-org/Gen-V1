@@ -232,6 +232,13 @@ it('retargets prompt navigation from the live position and only the latest inten
  expect(f.element.scrollTop).toBe(400);expect(first).not.toHaveBeenCalled();expect(second).toHaveBeenCalledTimes(1);f.scroll.dispose();
 });
 
+it('ignores stale native scroll delivery while prompt navigation is active',()=>{
+ const f=fixture();f.scroll.update('one',{top:0,tail:true});
+ f.scroll.scrollTo(600);const landed=vi.fn();f.scroll.navigateTo(100,landed);
+ expect(f.scroll.remember()).toBeNull();f.tick(14);
+ expect(f.element.scrollTop).toBe(100);expect(landed).toHaveBeenCalledTimes(1);f.scroll.dispose();
+});
+
 it('settles prompt navigation immediately for reduced motion, hidden documents and negligible moves',()=>{
  const f=fixture();f.scroll.update('one',{top:0,tail:true});
  const landed=vi.fn();f.preference.matches=true;f.scroll.navigateTo(300,landed);

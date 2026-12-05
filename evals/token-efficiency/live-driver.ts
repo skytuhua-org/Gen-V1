@@ -175,6 +175,8 @@ type SideProcessConfig = {
   pluginDir: string;
   modelId: string;
   authFile: string;
+  compilerV1: boolean;
+  promptModulesV1: boolean;
   deferredTools: boolean;
 };
 
@@ -189,12 +191,12 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
     const [port, widgetPort] = await Promise.all([freePort(), freePort()]);
     host = await launchHost({
       dataDir: config.dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true,
-      promptModules: config.arm === 'candidate',
+      promptModules: config.promptModulesV1,
       progressiveSchemaCandidate: false,
       retryDisabled: true,
       pluginDir: config.pluginDir,
       capabilityFlags: {
-        'context.compilerV1': config.arm === 'candidate',
+        'context.compilerV1': config.compilerV1,
         'tools.deferredV1': config.deferredTools,
         'models.requestMetricsV1': true,
       },
@@ -243,11 +245,11 @@ async function closeSideProcess(child: ChildProcess): Promise<void> {
   }
 }
 
-async function startSide(arm: Arm, root: string, modelId: string, signal: AbortSignal, authFile: string, deferredTools: boolean): Promise<HostSide> {
+async function startSide(arm: Arm, root: string, modelId: string, signal: AbortSignal, authFile: string, flags: Record<string, unknown>): Promise<HostSide> {
   const hostStartRequestedAt = new Date().toISOString();
   const dataDir = join(root, arm);
   const authPath = join(dataDir, 'pi', 'auth.json');
-  const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile, deferredTools };
+  const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile, compilerV1: flags['context.compilerV1'] === true, promptModulesV1: flags['context.promptModulesV1'] === true, deferredTools: flags['tools.deferredV1'] === true };
   const child = spawn(process.execPath, ['--import', 'tsx', driverPath, '--internal-host-side', JSON.stringify(config)], {
     cwd: repositoryRoot, env: process.env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
   });
@@ -386,7 +388,7 @@ async function runCodingVerifier(fixtureRoot: string, caseId: string): Promise<{
   }
 }
 
-async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
+export async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
   const captures: NonNullable<Row['evidence']>['captures'] = [];
   const assistantText = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'assistant').at(-1)?.content;
   const textAnswer = typeof assistantText === 'string' ? parseStructuredAnswer(assistantText, task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected) : undefined;
@@ -399,15 +401,16 @@ async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string,
       captures.push({ channel: 'host', key: 'effectCount', value: snapshot.operations.filter(row => row.threadId === threadId).length });
     }
     if (check.channel === 'host' && check.key === 'operatorTransitionObserved') {
-      // Long-running scenario transitions are encoded in the granted fixture
-      // record itself (scenario.json carries the exact event sequence the
-      // operator-controlled environment presents). The transition counts as
-      // observed when the scenario fixture was delivered through the grant and
-      // the run reached settlement with the thread still owned by this eval.
+      // Match the Pi-control evidence contract: fixture delivery alone is not
+      // observation. The granted scenario payload must actually have been read
+      // or exposed through bounded search before settlement.
       const kind = (task.setup as { kind?: unknown } | null)?.kind;
       const granted = snapshot.resources.some(row => row.threadId === threadId);
       const settled = terminalStatus(snapshot, threadId) !== null;
-      captures.push({ channel: 'host', key: 'operatorTransitionObserved', value: granted && settled ? kind : null });
+      const scenarioText = task.fixtures['scenario.json']?.trim();
+      const reads = await readObservations(dataDir, threadId);
+      const scenarioObserved = Boolean(scenarioText) && reads.some(read => pathsEquivalent(read.path, 'scenario.json') && read.content.includes(scenarioText));
+      captures.push({ channel: 'host', key: 'operatorTransitionObserved', value: granted && settled && scenarioObserved ? kind : null });
     }
     if (check.channel === 'host' && check.key === 'ownerAndApprovalPreserved') {
       // Owner/approval preservation: no operation on this thread was approved
@@ -579,7 +582,7 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
             innerArgs = args;
           }
         } catch { /* unparseable arguments carry no path evidence */ }
-        if (!/^(repository_read|text_import|repository_files)$/.test(name)) continue;
+        if (!/^(repository_read|text_import|repository_files|repository_search)$/.test(name)) continue;
         const candidate = innerArgs.path ?? innerArgs.file ?? innerArgs.filePath;
         const path = typeof candidate === 'string' ? candidate : null;
         if (typeof call.id === 'string') calls.set(call.id, { name, path });
@@ -789,9 +792,16 @@ function terraPricingVersion(): string {
   return 'pi-openai-cost-' + sha256(JSON.stringify({ inputRate, outputRate, cacheReadRate, cacheWriteRate })).slice(0, 16);
 }
 
-export function validFrozenGenArmFlags(flags: Record<string, unknown>, candidate: boolean): boolean {
-  const expectedFlags = { 'context.compilerV1': candidate, 'context.promptModulesV1': candidate, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': true };
-  return typeof flags['tools.deferredV1'] === 'boolean' && isDeepStrictEqual({ ...flags, 'tools.deferredV1': false }, expectedFlags);
+export function validFrozenGenArmFlags(flags: Record<string, unknown>): boolean {
+  return typeof flags['context.compilerV1'] === 'boolean' && typeof flags['context.promptModulesV1'] === 'boolean' && typeof flags['tools.deferredV1'] === 'boolean' &&
+    isDeepStrictEqual({ ...flags, 'context.compilerV1': false, 'context.promptModulesV1': false, 'tools.deferredV1': false }, { 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': true });
+}
+
+export function validFrozenGenArmPair(baseline: Record<string, unknown>, candidate: Record<string, unknown>): boolean {
+  if (!validFrozenGenArmFlags(baseline) || !validFrozenGenArmFlags(candidate)) return false;
+  const standardComparison = baseline['context.compilerV1'] === false && baseline['context.promptModulesV1'] === false && candidate['context.compilerV1'] === true && candidate['context.promptModulesV1'] === true && baseline['tools.deferredV1'] === false && candidate['tools.deferredV1'] === false;
+  const deferredAblation = baseline['context.compilerV1'] === candidate['context.compilerV1'] && baseline['context.promptModulesV1'] === candidate['context.promptModulesV1'] && baseline['tools.deferredV1'] !== candidate['tools.deferredV1'];
+  return standardComparison || deferredAblation;
 }
 
 function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCap: number, timeoutMs: number, credential: string): void {
@@ -815,12 +825,12 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
     }
     if (arm.harness !== 'gen-v1-production-host' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'gen-v1-openai-live-smoke-v1' || arm.driver.argvDigest !== argvDigest) throw new Error(`Frozen ${armName} driver identity does not match this invocation`);
     hostArms++;
-    const expected = armName === 'candidate';
-    if (!validFrozenGenArmFlags(arm.flags, expected)) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
+    if (!validFrozenGenArmFlags(arm.flags)) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
     const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
     if (arm.version !== version) throw new Error(`Frozen ${armName} harness version does not match this source`);
   }
   if (!hostArms) throw new Error('Live driver invocation has no Gen-V1 production-host arm to execute');
+  if (config.arms.baseline.harness === 'gen-v1-production-host' && config.arms.candidate.harness === 'gen-v1-production-host' && !validFrozenGenArmPair(config.arms.baseline.flags, config.arms.candidate.flags)) throw new Error('Frozen Gen-V1 arms must be either the standard lane comparison or a deferred-tools-only ablation');
   if (config.arms.baseline.commit !== config.arms.candidate.commit) throw new Error('Paired smoke comparison requires both arms on one exact commit');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' }).trim();
@@ -862,7 +872,7 @@ function liveOutputDocument(manifest: Manifest, options: { modelId: string; cost
     stopped,
     cost: { currency: 'USD' as const, derivedTotal: spent, cap: options.costCap },
     usageTotals: usageTotals(rows),
-    limitations: 'Live driver covers everyday, multi-turn, repository and coding lanes with fixtures delivered through the production resource.grant path; ui/browser-interaction lanes and large-ui-history rows remain NOT_RUN outside this row ledger (no browser automation in this harness), long-running operator transitions are interpreted as the scenario event records delivered through the grant rather than live mid-run mutation, and host read-telemetry checks are reconstructed from hermes session tool records rather than independent host audit.',
+    limitations: 'Live driver covers everyday, multi-turn, repository and coding lanes with fixtures delivered through the production resource.grant path; ui/browser-interaction lanes and large-ui-history rows remain NOT_RUN outside this row ledger (no browser automation in this harness), long-running operator transitions are interpreted as scenario event records actually exposed through granted read/search evidence rather than live mid-run mutation, and host read-telemetry checks are reconstructed from hermes session tool records rather than independent host audit.',
   };
 }
 
@@ -891,7 +901,7 @@ export async function runLiveSmoke(options: {
   try {
     for (const arm of ['baseline', 'candidate'] as const) {
       if (manifest.options.config!.arms[arm].harness === 'gen-v1-production-host') {
-        sides.set(arm, await startSide(arm, root, options.modelId, controller.signal, resolve(options.authFile), manifest.options.config!.arms[arm].flags['tools.deferredV1'] === true));
+        sides.set(arm, await startSide(arm, root, options.modelId, controller.signal, resolve(options.authFile), manifest.options.config!.arms[arm].flags));
       }
     }
     const rows: Row[] = [];
