@@ -12,22 +12,35 @@ const readFixtureAsset = vi.hoisted(() => vi.fn<(path: string) => void>());
 
 vi.mock('node:fs/promises', async (load) => {
   const fs = await load<typeof import('node:fs/promises')>();
-  return { ...fs, readFile: async (path: Parameters<typeof fs.readFile>[0], options?: Parameters<typeof fs.readFile>[1]) => {
-    const key = String(path).replaceAll('\\', '/');
-    if (key.endsWith('/dist/web/index.html')) {
-      readFixtureAsset('static');
-      return Buffer.from('<!doctype html><title>fixture</title>');
-    }
-    if (key.endsWith('/dist/plugin-runtime/runtime.js')) {
-      readFixtureAsset('plugin');
-      return Buffer.from('/* plug-in fixture */');
-    }
-    if (key.endsWith('/dist/widget-runtime/worker.js')) {
-      readFixtureAsset('widget');
-      return Buffer.from('/* worker fixture */');
-    }
-    return fs.readFile(path, options ?? null);
-  } };
+  const openedAsset = (bytes: Buffer) => ({
+    stat: async () => ({ size: bytes.length, nlink: 1, isFile: () => true }),
+    read: async (buffer: Buffer, offset: number, length: number, position: number) => {
+      if (position >= bytes.length) return { bytesRead: 0, buffer };
+      const count = Math.min(length, bytes.length - position);
+      bytes.copy(buffer, offset, position, position + count);
+      return { bytesRead: count, buffer };
+    },
+    close: async () => {},
+  });
+  const fixtureAsset = (path: unknown) => {
+    const key = String(path).replaceAll(String.fromCharCode(92), '/');
+    if (key.endsWith('/dist/web/index.html')) return { group: 'static', bytes: Buffer.from('<!doctype html><title>fixture</title>') };
+    if (key.endsWith('/dist/plugin-runtime/runtime.js')) return { group: 'plugin', bytes: Buffer.from('/* plug-in fixture */') };
+    if (key.endsWith('/dist/widget-runtime/worker.js')) return { group: 'widget', bytes: Buffer.from('/* worker fixture */') };
+    return undefined;
+  };
+  return { ...fs,
+    open: (async (path: unknown, flags?: unknown) => {
+      const asset = fixtureAsset(path);
+      if (asset) { readFixtureAsset(asset.group); return openedAsset(asset.bytes); }
+      return (fs.open as (...args: unknown[]) => Promise<unknown>)(path, flags);
+    }) as typeof fs.open,
+    readFile: async (path: Parameters<typeof fs.readFile>[0], options?: Parameters<typeof fs.readFile>[1]) => {
+      const asset = fixtureAsset(path);
+      if (asset) { readFixtureAsset(asset.group); return asset.bytes; }
+      return fs.readFile(path, options ?? null);
+    },
+  };
 });
 
 afterEach(async()=>{vi.restoreAllMocks();vi.unstubAllEnvs();readFixtureAsset.mockClear();});

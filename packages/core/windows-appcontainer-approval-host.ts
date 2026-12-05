@@ -293,6 +293,7 @@ export function createWindowsApprovalLedger(dir: string = defaultApprovalLedgerD
       if (!stat.isFile() || stat.nlink !== 1) return unavailable('The ledger entry is not a single-link regular file.');
       const entryProblem = ledgerEntryProblem(describe([entry])[0]!);
       if (entryProblem) return unavailable(`Ledger entry rejected as tampered: ${entryProblem}`);
+      if (stat.size !== Buffer.byteLength(content, 'utf8')) return {status: 'REPLAY'};
       return readFileSync(entry, 'utf8') === content ? {status: 'ACCEPTED'} : {status: 'REPLAY'};
     } catch (cause) { return unavailable(`Ledger failed: ${(cause as Error).message}`); }
   };

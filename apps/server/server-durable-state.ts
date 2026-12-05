@@ -6,7 +6,7 @@ import type { Store } from '../../packages/storage/store.ts';
  * Validate the fields a route interprets plus exact row identity/custody before
  * making that decision. These projections are intentionally narrow: canonical
  * rows may carry additional metadata owned by other modules. */
-export function invalidServerState(): never {
+function invalidServerState(): never {
   throw new HarnessError('SERVER_STORE_INVALID', 'Durable server read state is invalid.');
 }
 function checked<T>(schema: z.ZodType<T>, value: unknown): T {

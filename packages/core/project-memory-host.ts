@@ -36,6 +36,7 @@ export interface ProjectMemoryHostOptions {
 }
 function denied(message: string, code = 'MEMORY_REQUEST_CHANGED'): never { throw new HarnessError(code, message); }
 const sameScope = (a: MemoryAccess, b: MemoryAccess) => a.profileId === b.profileId && a.projectId === b.projectId && a.projectIdentity === b.projectIdentity && a.threadId === b.threadId && a.accountId === b.accountId;
+const sqlJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
 const boundedQuery = (prompt: string) => {
   let result = Buffer.from(prompt, 'utf8').subarray(0, 4096).toString('utf8');
   while (Buffer.byteLength(result) > 4096) result = result.slice(0, -1);
@@ -152,7 +153,7 @@ export class ProjectMemoryHost {
     const thread = this.thread(event.threadId); if (!this.eligible(thread)) return;
     const access = this.memory.currentAccess(thread.projectId!, thread.id);
     assertMemoryAuxiliaryJsonRows(this.store, 'projectMemoryPreparedReceipt', event.threadId);
-    const rows = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='projectMemoryPreparedReceipt' AND thread_id=? AND json_valid(body) AND json_extract(body,'$.runId')=? AND json_extract(body,'$.epoch')=? AND json_extract(body,'$.accepted')=0").all(event.threadId, event.runId, event.epoch) as {id: string; threadId: string | null; body: string}[];
+    const rows = this.store.db.prepare(`SELECT id, thread_id AS threadId, body FROM entities WHERE kind='projectMemoryPreparedReceipt' AND thread_id=? AND json_valid(body) AND ${sqlJson('$.runId')}=? AND ${sqlJson('$.epoch')}=? AND ${sqlJson('$.accepted')}=0`).all(event.threadId, event.runId, event.epoch) as {id: string; threadId: string | null; body: string}[];
     for (const row of rows) {
       const record = parseMemoryPreparedReceipt(row.body, row.id, row.threadId);
       if (!event.inputIds.includes(record.inputId) || record.profileId !== access.profileId || record.projectIdentity !== access.projectIdentity || record.accountId !== access.accountId) continue;
@@ -163,7 +164,7 @@ export class ProjectMemoryHost {
   async latest(projectId: string, threadId: string): Promise<MemoryPreparedRequest | null> {
     const access = await this.memory.access(projectId, threadId);
     assertMemoryAuxiliaryJsonRows(this.store, 'projectMemoryPreparedReceipt', threadId);
-    const row = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='projectMemoryPreparedReceipt' AND thread_id=? AND json_valid(body) AND json_extract(body,'$.accepted')=1 ORDER BY rowid DESC LIMIT 1").get(threadId) as {id: string; threadId: string | null; body: string} | undefined;
+    const row = this.store.db.prepare(`SELECT id, thread_id AS threadId, body FROM entities WHERE kind='projectMemoryPreparedReceipt' AND thread_id=? AND json_valid(body) AND ${sqlJson('$.accepted')}=1 ORDER BY rowid DESC LIMIT 1`).get(threadId) as {id: string; threadId: string | null; body: string} | undefined;
     if (!row) return null;
     const record = parseMemoryPreparedReceipt(row.body, row.id, row.threadId);
     if (record.profileId !== access.profileId || record.projectId !== projectId || record.projectIdentity !== access.projectIdentity || record.accountId !== access.accountId) return null;

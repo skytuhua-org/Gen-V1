@@ -1,9 +1,10 @@
-import { mkdir, readFile, rename, writeFile, lstat, unlink } from 'node:fs/promises';
+import { mkdir, rename, writeFile, lstat, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { HarnessError } from '../contracts/index.ts';
 import { windowsSecretCodec, type SecretCodec } from '../storage/secret-codec.ts';
+import { readBoundFile } from './file-access.ts';
 import type { NetworkProxyPublicState } from '../contracts/network-proxy.ts';
 
 /**
@@ -125,7 +126,7 @@ export class NetworkProxySettings {
     try {
       const info = await lstat(this.file);
       if (!info.isFile() || info.isSymbolicLink() || info.size > 1024 * 1024) throw Error('Invalid proxy policy storage');
-      return document.parse(JSON.parse(await readFile(this.file, 'utf8')));
+      return document.parse(JSON.parse((await readBoundFile(this.file, 1024 * 1024)).toString('utf8')));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return empty();
       throw new HarnessError('NETWORK_PROXY_UNAVAILABLE', 'The saved proxy policy could not be read. Remove or replace it in Settings.');

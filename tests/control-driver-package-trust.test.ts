@@ -1,5 +1,5 @@
 import { sha256Hex as digest } from '../packages/core/hash.ts';
-import { mkdir, mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -73,6 +73,14 @@ it('pins both paths, both digests, and the backend identity to the package', asy
     await expect(verifyPackagedControlDriver(host, '0.6.5', { ...manifest, ...overrides }))
       .rejects.toMatchObject({ code: 'DRIVER_ARTIFACT_MISMATCH' });
   }
+});
+
+it('rejects a hard-linked trust resource through the opened-file boundary', async () => {
+  await writeControlDriverPackageTrust(resources, digest(nativeBytes));
+  const trustPath = join(host, 'control-driver-trust.json');
+  await link(trustPath, join(host, 'control-driver-trust-alias.json'));
+
+  await expect(verifyPackagedControlDriver(host, '0.6.5', manifest)).rejects.toMatchObject({ code: 'DRIVER_UNAVAILABLE' });
 });
 
 it('requires current package bytes for both sources', async () => {

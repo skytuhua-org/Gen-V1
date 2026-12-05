@@ -79,6 +79,7 @@ function parseSchedulerJson(body: string): unknown {
   try { return JSON.parse(body); }
   catch { invalidSchedulerState(); }
 }
+const sqlJson = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_extract(${column},'${path}') END`;
 function checkedOccurrence(value: unknown): BackgroundOccurrenceV1 {
   const occurrence = parseSchedulerState(backgroundOccurrenceV1Schema, value);
   const canonicalKey = occurrence.hostEventId !== null && occurrence.scheduledDueAtMs === null
@@ -137,6 +138,10 @@ export class DurableWakeupScheduler {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private draining = false;
   private readonly inFlight = new Map<string, { wakeupId: string; promise: Promise<void> }>();
+  private assertValidSchedulerJson(kind: string): void {
+    const row = this.store.db.prepare("SELECT 1 AS found FROM entities WHERE kind=? AND CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1").get(kind);
+    if (row) invalidSchedulerState();
+  }
   private entityRow(kind: string, id: string): { value: unknown } | null {
     const row = this.store.db.prepare("SELECT body FROM entities WHERE kind=? AND id=?").get(kind, id) as { body: string } | undefined;
     return row ? { value: parseSchedulerJson(row.body) } : null;
@@ -386,15 +391,17 @@ export class DurableWakeupScheduler {
   /** The skipped ledger can be large. Limit lease reads before decoding rows. */
   private expiredOccurrences(stamp: number, limit: number): BackgroundOccurrenceV1[] {
     if (limit <= 0) return [];
+    this.assertValidSchedulerJson('backgroundOccurrence');
+    this.assertValidSchedulerJson('backgroundWakeup');
     const rows = this.store.db.prepare(`
       SELECT occurrence.id, occurrence.body FROM entities AS occurrence INDEXED BY wakeup_expired_claims
       JOIN entities AS wakeup ON wakeup.kind = 'backgroundWakeup'
-        AND wakeup.id = json_extract(occurrence.body, '$.wakeupId')
+        AND wakeup.id = ${sqlJson('occurrence.body', '$.wakeupId')}
       WHERE occurrence.kind = 'backgroundOccurrence'
-        AND json_extract(occurrence.body, '$.state') = 'CLAIMED'
-        AND json_extract(occurrence.body, '$.leaseExpiresAtMs') <= ?
-        AND COALESCE(json_extract(wakeup.body, '$.paused'), 0) = 0
-        AND json_extract(wakeup.body, '$.state') NOT IN ('CANCELLED', 'DELIVERED', 'BLOCKED')
+        AND ${sqlJson('occurrence.body', '$.state')} = 'CLAIMED'
+        AND ${sqlJson('occurrence.body', '$.leaseExpiresAtMs')} <= ?
+        AND COALESCE(${sqlJson('wakeup.body', '$.paused')}, 0) = 0
+        AND ${sqlJson('wakeup.body', '$.state')} NOT IN ('CANCELLED', 'DELIVERED', 'BLOCKED')
       ORDER BY occurrence.rowid LIMIT ?
     `).all(stamp, limit) as { id: string; body: string }[];
     return rows.map(row => {
@@ -406,9 +413,10 @@ export class DurableWakeupScheduler {
 
   /** Materialize one bounded slice. The cursor and its rows share the transaction. */
   private materializeSkippedRange(): void {
+    this.assertValidSchedulerJson(SKIPPED_RANGE_KIND);
     const next = this.store.db.prepare(`
       SELECT id FROM entities INDEXED BY wakeup_backfill_turn WHERE kind = 'backgroundOccurrenceBackfill'
-      ORDER BY json_extract(body, '$.turn'), rowid LIMIT 1
+      ORDER BY ${sqlJson('body', '$.turn')}, rowid LIMIT 1
     `).get() as { id: string } | undefined;
     if (!next) return;
     this.store.internal("background.occurrence.backfill", null, () => {

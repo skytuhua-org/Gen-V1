@@ -1,5 +1,5 @@
 import {spawn,type ChildProcess} from 'node:child_process';
-import {copyFile,lstat,mkdir,readdir,readFile,rm,stat,writeFile} from 'node:fs/promises';
+import {copyFile,lstat,mkdir,readdir,rm,stat,writeFile} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {basename,join,resolve,win32} from 'node:path';
 import {HarnessError} from '../contracts/index.ts';
@@ -208,7 +208,7 @@ async function assertSingleLinkMounts(mounts:readonly MountSpec[]):Promise<void>
 export async function probeWindowsDockerBackend(options:Pick<WindowsContainerBackendOptions,'dockerPath'|'dockerHost'|'imageReference'|'runner'>):Promise<{installed:boolean;serverVersion:string|null;osType:string|null;imageId:string|null;daemonId:string|null;dockerCliSha256:string}>{
   const runner=options.runner??runBackendCommand;
   const dockerHost=dockerPipeHost(options.dockerHost);assertImageReference(options.imageReference);
-  const dockerCliSha256=digestBytes(await readFile(options.dockerPath));
+  const dockerCliSha256=await fileSha256(options.dockerPath);
   const version=await runner(options.dockerPath,['-H',dockerHost,'version','--format','{{json .Server}}'],{limitBytes:MAX_COMMAND_BYTES});
   if(version.exitCode!==0||version.truncated||version.terminationConfirmed!==true)return{installed:false,serverVersion:null,osType:null,imageId:null,daemonId:null,dockerCliSha256};
   let serverVersion:string|null=null,osType:string|null=null;

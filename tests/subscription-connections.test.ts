@@ -17,6 +17,17 @@ vi.mock('node:fs/promises', async original => ({
   mkdir: vi.fn(async () => undefined),
   chmod: vi.fn(async () => undefined),
   readFile: vi.fn(async () => 'e6596859-48bb-491d-b5c4-271cc8042721'),
+  open: vi.fn(async () => {
+    const bytes = Buffer.from('e6596859-48bb-491d-b5c4-271cc8042721');
+    return {
+      read: async (buffer: Buffer, offset: number, length: number, position: number) => {
+        const part = bytes.subarray(position, position + length);
+        part.copy(buffer, offset);
+        return { bytesRead: part.length, buffer };
+      },
+      close: async () => undefined,
+    };
+  }),
 }));
 
 const enabled = ['openai', 'openai-codex', 'github-copilot', 'xai'];

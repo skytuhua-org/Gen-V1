@@ -17,7 +17,6 @@ import { bounded, type DriverContext, type HistoryReceipt, type OfficialDriver }
 import {assertModelOnlyInput,PREDICTION_MAX_OUTPUT_BYTES,type ModelPurpose} from '../runtime/model-only.ts';
 
 export { officialRuntimeHome } from './environment.ts';
-export type { OfficialProvider } from './environment.ts';
 export interface OfficialRuntimeDependencies {
   claudeSdk?: ClaudeSdk;
   claudeHistory?: (dataDir: string, manifest: ManifestState, spawnProcess?: typeof spawn) => Promise<HistoryReceipt[]>;

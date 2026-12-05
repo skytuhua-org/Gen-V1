@@ -124,7 +124,12 @@ it('a reviewed rename prepares one ordinary operation approval and approval appl
  expect(await readFile(path,'utf8')).toBe(before);
  await f.service.command({id:randomUUID(),type:'operation.approve',threadId:'thread-a',payload:{operationId:operation.id,revision:operation.revision}});
  let current:Operation|null|undefined;
- for(let i=0;i<400;i++){current=f.service.store.get<Operation>('operation',operation.id);if(current&&['succeeded','failed','unknown'].includes(current.status))break;await wait(25)}
+ // Execution latency is environment-dependent: under the coverage-instrumented
+ // single-worker shard, module loading and event-loop starvation can stretch
+ // real time well beyond the nominal poll interval, so wait on a generous
+ // wall-clock deadline instead of a fixed iteration count.
+ const settleDeadline=Date.now()+30000;
+ for(;;){current=f.service.store.get<Operation>('operation',operation.id);if(current&&['succeeded','failed','unknown'].includes(current.status))break;if(Date.now()>=settleDeadline)break;await wait(25)}
  expect(current?.status,current?.error ?? '').toBe('succeeded');
  expect((current?.result as {state?:string}|undefined)?.state).toBe('APPLIED');
  expect(await readFile(path,'utf8')).toBe('const beta = 1;\n');
@@ -165,6 +170,16 @@ it('a reviewed rename prepares one ordinary operation approval and approval appl
  await writeFile(journalPath,'{"planId":');
  const malformedJson=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
  expect(malformedJson.json().error.code).toBe('RENAME_JOURNAL_INVALID');
+ journal.entries[0].postimage=null;
+ await writeFile(journalPath,JSON.stringify(journal)+' '.repeat(4*1024*1024));
+ const oversized=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
+ expect(oversized.json().error.code).toBe('RENAME_JOURNAL_INVALID');
+ await rm(journalPath);
+ const outsideJournal=join(f.dir,'outside-journal.json');
+ await writeFile(outsideJournal,JSON.stringify(journal));
+ await symlink(outsideJournal,journalPath);
+ const symlinked=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
+ expect(symlinked.json().error.code).toBe('RENAME_JOURNAL_INVALID');
  const controlled=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',language:'typescript',path:'a.ts',position:{line:0,character:6},newName:'gamma',command:'plan'}});
  expect(controlled.statusCode).not.toBe(200);
 });

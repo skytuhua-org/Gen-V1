@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Sha256Hex } from './hashing.ts';
-import { toolOwnerSchema, type ToolOwner } from './tool-effects.ts';
+import { toolOwnerSchema } from './tool-effects.ts';
 
 export const DEFAULT_PROGRAM_LIMITS = Object.freeze({
   deadlineMs: 30_000, maxCalls: 64, maxConcurrentCalls: 4,
@@ -105,14 +105,4 @@ export interface ProgramExecutor {
   readonly proof: ProgramBackendProof;
   execute(request: ProgramExecutionRequest): Promise<unknown>;
   stop(): Promise<void>;
-}
-export interface ProgramView {
-  program: ToolProgramV1;
-  calls: NestedCallV1[];
-  sourceRefs: string[];
-  aggregate?: unknown;
-}
-export interface ProgramOwnerContext {
-  owner: ToolOwner;
-  signal: AbortSignal;
 }

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../packages/storage/store.ts";
@@ -78,6 +78,14 @@ it("leaves a prepared marker as recovery evidence when no write completed", asyn
   const pending = journal.pendingPrepared(owner);
   expect(pending).toHaveLength(1);
   expect(pending[0]).toMatchObject({ invocationId: "inv-crash", path: "src/crashed.ts" });
+});
+
+it("bounds stored journal blob reads by their evidence byte cap", async () => {
+  const { store, journal } = await fixture();
+  const oversizedRef = sha256hex("oversized-journal-blob");
+  await mkdir(join(store.dataDir, "journal-blobs"), { recursive: true });
+  await writeFile(join(store.dataDir, "journal-blobs", oversizedRef), Buffer.alloc(8 * 1024 * 1024 + 1, 1));
+  expect(journal.readBlob(oversizedRef)).toBeNull();
 });
 
 it("rejects receipts that miss their scope or write journal state outside a transaction", async () => {

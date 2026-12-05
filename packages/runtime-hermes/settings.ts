@@ -44,6 +44,8 @@ const MANAGED_WORKTREE_TOOLS:NonNullable<HermesSettings['hostTools']>=[
  {name:'worktree_git',description:'Confined Git execution is currently unavailable; calling it returns an explicit unsupported error rather than falling back to host Git.',parameters:{type:'object',properties:{grantId:{type:'string'}},required:['grantId'],additionalProperties:false}},
 ];
 
+const invalidHermesSettingsState = (): never => { throw new HarnessError('HERMES_SETTINGS_STORE_INVALID', 'Durable Hermes settings state is invalid.'); };
+const artifactJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
 const STRUCTURED_ANSWER = /(\b(?:return|produce|devuelve)\b[\s\S]*\bjson\b|\bjson\b[\s\S]*\b(?:return|produce|devuelve)\b)/i;
 const EXTERNAL_CONTEXT = /\b(?:file|files|repo|repository|project|codebase|implement|fix|bug|test|tests|build|deploy|search|browse|web|database|remember|memory|skill|install|command|shell|git|screenshot|image|document|pdf)\b/i;
 
@@ -58,8 +60,8 @@ function plainAnswerText(prompt: string): string {
 
 function hasActiveArtifact(store: Store, thread: Thread): boolean {
   return Boolean(store.db.prepare(`SELECT 1 FROM entities WHERE kind='artifact' AND thread_id=?
-    AND json_extract(body,'$.threadId')=? AND json_extract(body,'$.kind') IN ('structured','widget')
-    AND json_extract(body,'$.lifecycle')='active' LIMIT 1`).get(thread.id, thread.id));
+    AND ${artifactJson('$.threadId')}=? AND ${artifactJson('$.kind')} IN ('structured','widget')
+    AND ${artifactJson('$.lifecycle')}='active' LIMIT 1`).get(thread.id, thread.id));
 }
 
 /** Conservative eval-only T27 application: only a first-turn, self-contained
@@ -109,9 +111,10 @@ function currentPromptModules(store: Store, input: StartRun | undefined,
   const hasTool = (name: string) => tools.some(tool => tool.name === name);
   const currentGrant = (kind: ResourceGrant['kind']) => input.resources.some(grant => grant.kind === kind
     && grant.threadId === thread.id && isDeepStrictEqual(grant, store.get<ResourceGrant>('resource', grant.id)));
+  if (store.db.prepare("SELECT 1 FROM entities WHERE kind='artifact' AND thread_id=? AND json_valid(body)<>1 LIMIT 1").get(thread.id)) invalidHermesSettingsState();
   const activeArtifact = store.db.prepare(`SELECT 1 FROM entities WHERE kind='artifact' AND thread_id=?
-    AND json_extract(body,'$.threadId')=? AND json_extract(body,'$.kind') IN ('structured','widget')
-    AND json_extract(body,'$.lifecycle')='active' LIMIT 1`).get(thread.id, thread.id);
+    AND ${artifactJson('$.threadId')}=? AND ${artifactJson('$.kind')} IN ('structured','widget')
+    AND ${artifactJson('$.lifecycle')}='active' LIMIT 1`).get(thread.id, thread.id);
   const build = thread.mode !== 'plan';
   const explicitLearning = store.get<Snapshot['settings']>('settings', 'global')?.preferences?.learningEnabled === true;
   return {

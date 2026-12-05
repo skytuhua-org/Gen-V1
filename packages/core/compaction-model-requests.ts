@@ -12,6 +12,7 @@ const storedObservation = z.strictObject({id: identity.max(240), candidateId: id
 const unavailable = () => new HarnessError('COMPACTION_USAGE_UNAVAILABLE', 'The retained compaction measurements could not be verified.');
 const missing = () => new HarnessError('NOT_FOUND', 'Compaction history unavailable for the selected thread.');
 type Row = {row: number; id: string; body: string};
+const sqlJson = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_extract(${column},'${path}') END`;
 
 /** A read of retained observations, never a complete bill or proof of provider dispatch. */
 export function readCompactionModelRequests(store: Store, threadId: string, candidateId: string, beforeRequestId?: string): ModelRequestObservationV1[] {
@@ -35,8 +36,8 @@ export function readCompactionModelRequests(store: Store, threadId: string, cand
 
     // The run.compact transaction already retained the host-minted context.
     // Generation is a source revision and must never stand in for its epoch.
-    const witnesses = store.db.prepare(`SELECT e.seq,e.payload,r.id,r.body FROM events e JOIN receipts r ON json_extract(r.body,'$.eventSeq')=e.seq
-      WHERE e.type='run.compact' AND e.thread_id=? AND json_valid(e.payload) AND json_valid(r.body) AND json_extract(e.payload,'$.result.runId')=? ORDER BY e.seq LIMIT 2`)
+    const witnesses = store.db.prepare(`SELECT e.seq,e.payload,r.id,r.body FROM events e JOIN receipts r ON ${sqlJson('r.body','$.eventSeq')}=e.seq
+      WHERE e.type='run.compact' AND e.thread_id=? AND json_valid(e.payload) AND json_valid(r.body) AND ${sqlJson('e.payload','$.result.runId')}=? ORDER BY e.seq LIMIT 2`)
       .all(threadId, 'compaction:' + candidateId) as {seq: number; payload: string; id: string; body: string}[];
     if (witnesses.length !== 1) throw unavailable();
     const witness = witnesses[0], event = parseExecutionJson(witness.payload) as {result?: unknown}, receipt = parseExecutionJson(witness.body) as {result?: unknown; commandId?: unknown; eventSeq?: unknown}, admitted = admission.safeParse(event?.result), receipted = admission.safeParse(receipt?.result);
@@ -53,7 +54,7 @@ export function readCompactionModelRequests(store: Store, threadId: string, cand
         value.binding.modelId !== binding.modelId || value.binding.accountId !== binding.accountId || value.binding.providerId !== binding.modelId.split('/')[0]) throw unavailable();
       return value;
     };
-    const where = "kind='compactionModelRequest' AND thread_id=? AND json_valid(body) AND json_extract(body,'$.candidateId')=? AND json_extract(body,'$.ownerKey')=?";
+    const where = `kind='compactionModelRequest' AND thread_id=? AND json_valid(body) AND ${sqlJson('body','$.candidateId')}=? AND ${sqlJson('body','$.ownerKey')}=?`;
     if (store.db.prepare("SELECT 1 FROM entities WHERE kind='compactionModelRequest' AND thread_id=? AND NOT json_valid(body) LIMIT 1").get(threadId)) throw unavailable();
     let before = Number.MAX_SAFE_INTEGER;
     if (beforeRequestId !== undefined) {

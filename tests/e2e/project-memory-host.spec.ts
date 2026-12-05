@@ -1208,7 +1208,7 @@ test('R10-M05 a late owner response cannot populate a foreign owner review', asy
   memoryHost.store.internal('memory-r10.foreign-owner', null, () => {
     memoryHost.store.put('workspaceProject', project.id, null, project);
     memoryHost.store.put('workspaceProjectRoot', project.id, null, root);
-    memoryHost.store.put('thread', foreignThread.id, null, foreignThread);
+    memoryHost.store.put('thread', foreignThread.id, foreignThread.id, foreignThread);
     return {};
   });
   await expect.poll(() => memoryHost.store.snapshot().threads.length).toBe(2);
@@ -1255,7 +1255,7 @@ test('R10-M05 a late owner export cannot complete in a foreign owner review', as
   memoryHost.store.internal('memory-r10.foreign-export-owner', null, () => {
     memoryHost.store.put('workspaceProject', project.id, null, project);
     memoryHost.store.put('workspaceProjectRoot', project.id, null, root);
-    memoryHost.store.put('thread', foreignThread.id, null, foreignThread);
+    memoryHost.store.put('thread', foreignThread.id, foreignThread.id, foreignThread);
     return {};
   });
   await expect.poll(() => memoryHost.store.snapshot().threads.length).toBe(2);

@@ -109,6 +109,12 @@ it('retains component composition guidance for an active task artifact with no i
   expect((await hermesSettings(store, input, optedIn)).systemPrompt).not.toContain(visual);
 });
 
+it('fails closed with controlled errors when prompt artifact state is malformed', async () => {
+  const { store } = host();
+  store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('artifact', 'corrupt-view', input.threadId, '{malformed');
+  await expect(hermesSettings(store, input, optedIn)).rejects.toMatchObject({ code: 'HERMES_SETTINGS_STORE_INVALID' });
+});
+
 it('uses the explicit learning preference while keeping provenance and approval in every selected prompt', async () => {
   const { store } = host();
   const pending = await hermesSettings(store, input, optedIn);

@@ -1,10 +1,10 @@
 import {deferred} from './fixtures/deferred.ts';
 import { afterEach, expect, it, vi } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, symlinkSync } from "node:fs";
+import { mkdirSync, writeFileSync, renameSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { Store } from "../packages/storage/store.ts";
 import { Service } from "../packages/core/service.ts";
+import { serviceTestFixture } from "./fixtures/server-test-app.ts";
 import type { RuntimeAdapter, RuntimeCallbacks, StartRun, Thread, ArtifactRecord } from "../packages/contracts/index.ts";
 import { widgetDefinition } from "../packages/core/widgets.ts";
 import {Value} from '@sinclair/typebox/value';
@@ -14,12 +14,10 @@ import {UI_TOOLS} from '../packages/runtime-pi/tool-definitions.ts';
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { vi.restoreAllMocks(); for (const fn of cleanup.splice(0).reverse()) await fn(); });
 async function setup() {
-  const dir = mkdtempSync(join(tmpdir(), "harness-review-")), store = new Store(join(dir, "state"));
   let callbacks!: RuntimeCallbacks;
   const starts: StartRun[] = [], follows: StartRun[] = [];
   const runtime: RuntimeAdapter = { configure: c => { callbacks = c; }, models: async () => [{ id: "test/model", name: "Test", provider: "test" }], start: async i => { starts.push(i); }, followUp: async i => { follows.push(i); }, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime); await service.recover();
-  cleanup.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true }); });
+  const { root: dir, store, service } = serviceTestFixture("harness-review-", { runtime, storePath: path => join(path, "state"), removeRoot: true, cleanup }); await service.recover();
   const send = (type: string, payload: Record<string, unknown> = {}, threadId = thread.id, id = crypto.randomUUID()) => service.command({ id, type, payload, threadId });
   const thread = (await service.command({ id: crypto.randomUUID(), type: "thread.create", payload: {} })).result as Thread;
   const run = async () => { await send("message.send", { content: "Inspect", modelId: "test/model" }); return starts[0]; };

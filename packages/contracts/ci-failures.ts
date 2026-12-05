@@ -48,9 +48,7 @@ export function ciFailureEvidenceBlock(record: { repo: string; number: number; h
     })).join('\n');
 }
 
-export type CiLogState = z.infer<typeof CiLogStateV1>;
 export type CiFailedJob = z.infer<typeof CiFailedJobV1>;
 export type CiFailureReport = z.infer<typeof CiFailureReportV1>;
-export type CiFailureSend = z.infer<typeof CiFailureSendV1>;
 export type CiStoredJob = z.infer<typeof CiStoredJobV1>;
 export type CiStoredFailure = z.infer<typeof CiStoredFailureV1>;

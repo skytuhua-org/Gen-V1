@@ -1,6 +1,7 @@
 import {createHermesTaskPool} from '../packages/runtime-hermes/task-pool.ts';
 import {expect,it,vi} from 'vitest';
-import {mkdir,mkdtemp,readdir,writeFile} from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
+import fs,{mkdir,mkdtemp,readdir,truncate,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawn} from 'node:child_process';
@@ -202,6 +203,42 @@ it('closes actual source and catalog owners when a graceful dispose acknowledgem
  source.request=async<T>(method:string,params?:Record<string,unknown>)=>{if(method==='agent.dispose')throw Error('Synthetic worker already exited');return request<T>(method,params);};
  await expect(f.runtime.dispose()).resolves.toBeUndefined();expect(source.dispose).toHaveBeenCalledOnce();expect(f.catalog.dispose).toHaveBeenCalledOnce();
 });
+it('bounds app-owned Hermes session and input receipt recovery reads',async()=>{
+ const f=await fixture(),originalOpen=fs.open;
+ const unstableOpen=(target:string,mode:'growth'|'short-read')=>{
+  const opened=vi.spyOn(fs,'open').mockImplementation((async(path:string)=>{
+   const handle=await originalOpen(path,'r');
+   if(String(path)!==target)return handle;
+   const stat=handle.stat.bind(handle),read=handle.read.bind(handle),close=handle.close.bind(handle);
+   return {stat,close,read:async(buffer:Buffer,offset:number,length:number,position:number)=>{
+    const part=await read(buffer,offset,length,position),info=await stat();
+    if(mode==='growth'&&position===0&&part.bytesRead===info.size&&length>info.size)return{bytesRead:part.bytesRead+1,buffer};
+    if(mode==='short-read'&&position===0)return{bytesRead:0,buffer};
+    return part;
+   }} as never;
+  }) as never);
+  syncBuiltinESMExports();return opened;
+ };
+ const restore=(opened:ReturnType<typeof vi.spyOn>)=>{opened.mockRestore();syncBuiltinESMExports();};
+ try{
+  const sessions=join(f.dataDir,'hermes','sessions');await mkdir(sessions,{recursive:true});
+  const file=join(sessions,createHash('sha256').update('thread').digest('hex')+'.json'),receipts=file+'.inputs.jsonl';
+  const writeValid=async()=>{
+   await writeFile(file,JSON.stringify({format:'hermes-source-session-v1',sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',sessionId:'thread',ownership:{threadId:'thread',accountId:null,sessionPath:file,sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7'},messages:[]}));
+   await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:['first']})+String.fromCharCode(10)+JSON.stringify({threadId:'thread',accountId:null,inputIds:['second']})+String.fromCharCode(10));
+  };
+  await writeValid();expect(await f.runtime.history(file,null)).toEqual(['first','second']);
+  await writeValid();let opened=unstableOpen(file,'growth');
+  try{await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'RESOURCE_LIMIT'});}finally{restore(opened);}
+  await writeValid();opened=unstableOpen(receipts,'short-read');
+  try{await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});}finally{restore(opened);}
+  await writeValid();await truncate(file,32*1024*1024+1);
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_LIMIT'});
+  await writeValid();await truncate(receipts,32*1024*1024+1);
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_LIMIT'});
+ }finally{await f.runtime.dispose();}
+},30_000);
+
 it('maps only actual native receipts and returns actual usage to the original source client',async()=>{
  const f=await fixture();try{await f.runtime.start(run());f.event('model_request',{sequence:1,inputIds:['input']});expect(f.events.some(event=>event.type==='input.processing')).toBe(false);
  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'Original Hermes transcript <tool_call>'})});await vi.waitFor(()=>expect(f.natives).toHaveLength(1));const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});n.callbacks.onEvent({...n.input,type:'assistant.message',content:'native text'});n.callbacks.onEvent({...n.input,type:'usage',usage:{inputTokens:11,outputTokens:3,cost:null}});n.callbacks.onEvent({...n.input,type:'agent_end'});expect(f.events.some(event=>event.type==='settled')).toBe(false);n.callbacks.onEvent({...n.input,type:'settled'});expect((await response).status).toBe(200);

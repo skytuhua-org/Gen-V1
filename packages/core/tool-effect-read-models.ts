@@ -69,6 +69,8 @@ const storedToolEffectSchema = z.looseObject({
   outcome: z.looseObject({ value: z.unknown().optional(), error: z.string().optional() }).optional(),
 });
 const storedApprovalSchema = z.looseObject(approvalSchema.shape);
+const sqlJson = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_extract(${column},'${path}') END`;
+const sqlJsonType = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_type(${column},'${path}') END`;
 
 function storedEffect(store: Store, invocationId: string): ToolEffectRecord | null {
   const row = storedAuthorityValue(store, "toolEffect", invocationId);
@@ -138,30 +140,30 @@ export class ToolEffectReadModels {
       WHERE e.kind='toolEffect' AND e.thread_id=? AND CASE WHEN json_valid(e.body)<>1 THEN 1 WHEN json_type(e.body)<>'object' THEN 1 ELSE 0 END = 1
       AND EXISTS (
         SELECT 1 FROM events WHERE seq <= ? AND thread_id = ? AND type LIKE 'toolEffect.%'
-          AND json_valid(payload) AND json_type(payload,'$.result.invocationId') = 'text'
-          AND COALESCE(json_extract(payload,'$.result.reused'),0) = 0
-          AND json_extract(payload,'$.result.state') IN ('DISPATCHED','PREPARED','DENIED')
-          AND json_extract(payload,'$.result.invocationId') = e.id
+          AND json_valid(payload) AND ${sqlJsonType('payload','$.result.invocationId')} = 'text'
+          AND COALESCE(${sqlJson('payload','$.result.reused')},0) = 0
+          AND ${sqlJson('payload','$.result.state')} IN ('DISPATCHED','PREPARED','DENIED')
+          AND ${sqlJson('payload','$.result.invocationId')} = e.id
       ) LIMIT 1`).get(found.threadId, found.sequence, found.threadId);
     if (malformedEvent || malformedEffect) invalidToolAuthorityState();
     const rows = this.store.db.prepare(`
       WITH origins AS (
-        SELECT json_extract(payload,'$.result.invocationId') AS id, MIN(seq) AS first_seq
+        SELECT ${sqlJson('payload','$.result.invocationId')} AS id, MIN(seq) AS first_seq
         FROM events WHERE seq <= ? AND thread_id = ? AND type LIKE 'toolEffect.%'
-          AND json_valid(payload) AND json_type(payload,'$.result.invocationId') = 'text'
-          AND COALESCE(json_extract(payload,'$.result.reused'),0) = 0
-          AND json_extract(payload,'$.result.state') IN ('DISPATCHED','PREPARED','DENIED')
-        GROUP BY json_extract(payload,'$.result.invocationId')
+          AND json_valid(payload) AND ${sqlJsonType('payload','$.result.invocationId')} = 'text'
+          AND COALESCE(${sqlJson('payload','$.result.reused')},0) = 0
+          AND ${sqlJson('payload','$.result.state')} IN ('DISPATCHED','PREPARED','DENIED')
+        GROUP BY ${sqlJson('payload','$.result.invocationId')}
       ), captured AS (
         SELECT e.id, origins.first_seq, e.body, a.body AS approval, a.thread_id AS approvalThreadId,
           length(CAST(e.body AS BLOB)) + COALESCE(length(CAST(a.body AS BLOB)),0) AS bytes
         FROM origins JOIN entities e ON e.kind='toolEffect' AND e.id=origins.id
-        LEFT JOIN entities a ON a.kind='approval' AND a.id=json_extract(e.body,'$.approvalId')
-        WHERE e.thread_id = ? AND json_valid(e.body) AND json_extract(e.body,'$.threadId') = ?
-          AND json_extract(e.body,'$.owner.threadId') = ?
-          AND json_extract(e.body,'$.owner.accountBinding') IS ?
-          AND json_extract(e.body,'$.owner.projectId') IS ?
-          AND json_extract(e.body,'$.owner.workspaceId') IS ?
+        LEFT JOIN entities a ON a.kind='approval' AND a.id=${sqlJson('e.body','$.approvalId')}
+        WHERE e.thread_id = ? AND json_valid(e.body) AND ${sqlJson('e.body','$.threadId')} = ?
+          AND ${sqlJson('e.body','$.owner.threadId')} = ?
+          AND ${sqlJson('e.body','$.owner.accountBinding')} IS ?
+          AND ${sqlJson('e.body','$.owner.projectId')} IS ?
+          AND ${sqlJson('e.body','$.owner.workspaceId')} IS ?
       )
       SELECT id, first_seq, bytes, approvalThreadId,
         CASE WHEN bytes <= ? THEN body END AS body,
