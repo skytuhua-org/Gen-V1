@@ -1,0 +1,6 @@
+{"argv":["pnpm","exec","tsx","scripts/prove-windows-appcontainer-packaged.ts","drive","--resources","C:\\Users\\Administrator\\m03-final-package-r5\\desktop-release-0.6.5\\win-unpacked\\resources","--installer","C:\\m03-installer\\Gen-V1-Setup-0.6.5-win-x64.exe","--run","C:\\m03-packaged-final-run","--out","C:\\m03-final-evidence\\m03-windows-appcontainer-packaged-proof.json","--bind","C:\\m03-final-evidence\\packaged-bind-final.json","--native-proof","C:\\m03-final-evidence\\m03-windows-appcontainer-native-proof.json","--trusted-layout","1","--lifecycle","1","--firewall-runs","1"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-03T11:01:50.965Z","endedAt":"2026-12-03T11:47:02.989Z","gitHead":"71182dcd65d33795d9587a41d1b36859dda9cf80","worktreeClean":true}
+
+--- stdout ---
+{"status":"PASS","statusCounts":{"PASS":84},"cleanup":{"accountsLeft":0,"profilesLeft":0,"runDirRemoved":true,"seclogonRestoredTo":"RUNNING"}}
+
+--- stderr ---

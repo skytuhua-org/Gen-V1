@@ -74,13 +74,17 @@ test('failed and stale responses surface errors without completing work', async 
   await fixture(page);
   await page.evaluate(() => { window.backgroundWork.respondMode = 'stale'; });
   const human = card(page, 'w-human').locator('.background-human');
+  const respond = human.getByRole('button', { name: 'Respond' });
   await human.getByLabel('Answer').fill('late answer');
-  await human.getByRole('button', { name: 'Respond' }).click();
+  await respond.focus();
+  await page.keyboard.press('Enter');
   await expect(human.locator('.error-text')).toContainText('no longer pending');
   await expect(card(page, 'w-human').locator('.background-state').first()).toHaveText('Waiting for you');
+  await expect(respond).toBeFocused();
   await page.evaluate(() => { window.backgroundWork.respondMode = 'reject'; });
-  await human.getByRole('button', { name: 'Respond' }).click();
+  await page.keyboard.press('Enter');
   await expect(human.locator('.error-text')).toContainText('could not be delivered');
+  await expect(respond).toBeFocused();
   expect(await calls(page)).not.toContainEqual(expect.objectContaining({ type: 'decline' }));
 });
 
@@ -124,7 +128,7 @@ test('external inbox separates proposed from approved and gates approval on a mo
   const proposed = inbox.locator('.background-intake-row[data-intake-id="i-proposed"]');
   await expect(proposed).toContainText('Repair the export path');
   await expect(proposed.getByRole('button', { name: 'Approve' })).toBeDisabled();
-  await proposed.getByRole('combobox', { name: 'Approval model' }).click();
+  await proposed.getByRole('combobox', { name: 'Model for approved task: Repair the export path', exact: true }).click();
   await page.getByRole('option', { name: 'Test model' }).click();
   await expect(proposed.getByRole('button', { name: 'Approve' })).toBeEnabled();
   await proposed.getByRole('button', { name: 'Approve' }).click();
@@ -147,19 +151,64 @@ test('close warning never promises sleep execution and quarantine stays visible'
 
 test('loading, empty, offline and retry states stay distinct from success', async ({ page }) => {
   const { requests, errors } = await fixture(page);
+  const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
   await page.evaluate(() => { window.backgroundWork.refreshMode = 'loading'; });
-  await page.getByRole('button', { name: 'Refresh' }).click();
-  await expect(page.getByRole('status')).toContainText('Loading background work');
+  await refresh.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status').and(page.locator('.background-work .background-muted'))).toContainText('Loading background work');
+  await expect(refresh).toBeFocused();
   await page.evaluate(() => { window.backgroundWork.refreshMode = 'empty'; });
-  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.keyboard.press('Enter');
   await expect(page.locator('.background-empty')).toContainText('No background work yet');
+  await expect(refresh).toBeFocused();
   await page.evaluate(() => { window.backgroundWork.refreshMode = 'error'; });
-  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.keyboard.press('Enter');
+  const retry = page.getByRole('alert').getByRole('button', { name: 'Retry' });
   await expect(page.getByRole('alert')).toContainText('reconnecting');
   await page.evaluate(() => { window.backgroundWork.refreshMode = 'success'; });
-  await page.getByRole('alert').getByRole('button', { name: 'Retry' }).click();
+  await retry.focus();
+  await page.keyboard.press('Enter');
   await expect(page.locator('.background-card')).toHaveCount(9);
+  await expect(refresh).toBeFocused();
   expect(requests).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('announces an identical successful refresh again without removing the work cards', async ({ page }) => {
+  const { requests, errors } = await fixture(page);
+  const summary = page.locator('.background-work [aria-live="polite"]');
+  const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+  await expect(summary).toContainText('Background work updated:');
+  const original = await summary.textContent();
+
+  await page.evaluate(() => {
+    window.backgroundWork.holdRefresh = new Promise(resolve => window.addEventListener('finish-fixture-refresh', () => resolve(), { once: true }));
+  });
+  await refresh.focus();
+  await page.keyboard.press('Enter');
+  await expect(summary).toBeEmpty();
+  await expect(card(page, 'w-running')).toBeVisible();
+  await expect(page.locator('.background-card')).toHaveCount(9);
+  await page.evaluate(() => {
+    window.backgroundWork.holdRefresh = undefined;
+    window.dispatchEvent(new Event('finish-fixture-refresh'));
+  });
+  await expect(summary).toHaveText(original!);
+  await expect(refresh).toBeFocused();
+
+  await page.evaluate(() => { window.backgroundWork.refreshMode = 'error'; });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('reconnecting');
+  await expect(summary).toBeEmpty();
+  await expect(card(page, 'w-running')).toBeVisible();
+
+  await page.evaluate(() => { window.backgroundWork.refreshMode = 'success'; });
+  const retry = page.getByRole('alert').getByRole('button', { name: 'Retry' });
+  await retry.focus();
+  await page.keyboard.press('Enter');
+  await expect(summary).toHaveText(original!);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(requests).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test('cancel is offered only for live work and records the owned stop', async ({ page }) => {
@@ -200,7 +249,7 @@ test('keyboard actions keep focus in the acted-on unit and the output disclosure
   await expect.poll(() => actedOn(page)).toBe('s-interval');
 
   const proposed = page.locator('[data-intake-id="i-proposed"]');
-  await proposed.getByRole('combobox', { name: 'Approval model' }).focus();
+  await proposed.getByRole('combobox', { name: 'Model for approved task: Repair the export path', exact: true }).focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
@@ -209,7 +258,7 @@ test('keyboard actions keep focus in the acted-on unit and the output disclosure
   await expect(page.locator('[data-intake-list="approved"]')).toContainText('Repair the export path');
   await expect.poll(() => actedOn(page)).toBe('External task inbox');
 
-  const queued = card(page, 'w-queued'), toggle = queued.getByRole('button', { name: 'Output', exact: true });
+  const queued = card(page, 'w-queued'), toggle = queued.getByRole('button', { name: 'Output for Nightly verification', exact: true });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await toggle.focus();
   await page.keyboard.press('Enter');
@@ -218,4 +267,49 @@ test('keyboard actions keep focus in the acted-on unit and the output disclosure
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   expect(await region.getAttribute('id')).toBe(await toggle.getAttribute('aria-controls'));
   expect(requests).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('R10-M10-05 composition keys never submit before composition end', async ({ page }) => {
+  await fixture(page);
+  const human = card(page, 'w-human').locator('.background-human');
+  const answer = human.getByLabel('Answer');
+  await answer.fill('committed ');
+  await answer.focus();
+  await answer.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionstart', { data: '', bubbles: true })));
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  expect((await calls(page)).filter(call => call.type === 'respond')).toEqual([]);
+  await expect(answer).toHaveValue('committed ');
+  await answer.evaluate(element => element.dispatchEvent(new CompositionEvent('compositionend', { data: 'committed ', bubbles: true })));
+  await page.keyboard.press('Enter');
+  await expect.poll(() => calls(page)).toContainEqual({ type: 'respond', id: 'req-1', revision: 2, response: { answer: 'committed ' } });
+  expect((await calls(page)).filter(call => call.type === 'respond')).toHaveLength(1);
+});
+
+test('R10-M10-04/06 same-owner refresh retains drafts but revision or owner change clears them', async ({ page }) => {
+  await fixture(page);
+  const human = card(page, 'w-human').locator('.background-human');
+  const answer = human.getByLabel('Answer');
+  await answer.fill('keep this same-owner draft');
+  await answer.focus();
+  await page.evaluate(() => window.backgroundWork.setData?.(current => current && ({ ...current, works: [...current.works].reverse() })));
+  await expect(answer).toBeFocused();
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(card(page, 'w-human').locator('.background-human').getByLabel('Answer')).toHaveValue('keep this same-owner draft');
+  expect((await calls(page)).filter(call => call.type === 'respond')).toEqual([]);
+
+  await page.evaluate(() => window.backgroundWork.setData?.(current => current && ({
+    ...current,
+    humanSteps: current.humanSteps.map(step => step.requestId === 'req-1' ? { ...step, questionRevision: 3 } : step),
+  })));
+  await expect(card(page, 'w-human').locator('.background-human')).toContainText('revision 3');
+  await expect(card(page, 'w-human').locator('.background-human').getByLabel('Answer')).toHaveValue('');
+
+  await card(page, 'w-human').locator('.background-human').getByLabel('Answer').fill('owner-specific draft');
+  await page.evaluate(() => window.backgroundWork.setData?.(current => current && ({
+    ...current,
+    humanSteps: current.humanSteps.map(step => step.requestId === 'req-1' ? { ...step, owner: { ...step.owner, epoch: 9 } } : step),
+  })));
+  await expect(card(page, 'w-human').locator('.background-human').getByLabel('Answer')).toHaveValue('');
+  expect((await calls(page)).filter(call => call.type === 'respond')).toEqual([]);
 });

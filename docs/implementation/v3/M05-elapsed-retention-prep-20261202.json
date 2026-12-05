@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "createdAt": "2026-12-02T01:53:31.464256Z",
+  "status": "PREPARED_HOLD_ELAPSED_INSTALLED_RETENTION",
+  "purpose": "Prepare, but do not execute or compress, the real elapsed installed retention proof for M05 T04.",
+  "startRecord": "docs/implementation/v3/M05-elapsed-retention-start-20261201.json",
+  "itemId": "10743c17-b27b-4ca7-ae1b-5730aaa2f649",
+  "eligibleAfter": "2026-12-08T09:54:35.648Z",
+  "proofScript": "scripts/verify-m05-elapsed-retention.ts",
+  "backupCustody": {
+    "path": "C:/m05-elapsed-retention-fixture/pre-purge-harness.sqlite",
+    "sha256": "51246511479b6b7c82b5b58050bbc9c202a7d2d6c946858a1a181267e466af93",
+    "bytes": 245760,
+    "scope": "post-Forget but pre-purge SQLite bytes; this is an old backup relative to purge, not a pre-Forget backup",
+    "custodyRecord": "C:/m05-elapsed-retention-fixture/pre-purge-backup-custody.json"
+  },
+  "preparedProof": [
+    "refuses before eligibleAfter and creates no proof output",
+    "verifies installer and backup byte identity before changing anything",
+    "uses the original installed evidence profile because ProjectMemory profile identity is path/device/inode bound",
+    "restarts the installed build long enough for the production once-per-minute purge scheduler",
+    "holds a read-only SQLite reader across an installed restart and requires purge to remain PENDING until that reader releases old pages",
+    "requires tombstone COMPLETE, no memory item/revision/source/derived rows, preserved native source message, and exactly one raw sensitive-text occurrence",
+    "restores the captured pre-purge SQLite bytes only while the installed app is closed, then repeats the installed restart/purge/no-resurrection checks",
+    "uninstalls the proof-owned installation after the replay checks"
+  ],
+  "gateValidation": {
+    "command": "corepack pnpm exec tsx scripts/verify-m05-elapsed-retention.ts",
+    "result": "expected HOLD_ELAPSED_INSTALLED_RETENTION before 2026-12-08T09:54:35.648Z; no output directory created",
+    "log": "docs/implementation/v3/m05-logs/m05-elapsed-proof-gate-20261202.log"
+  },
+  "limitations": [
+    "The final proof cannot run before the real wall-clock eligibility instant.",
+    "The backup is post-Forget/pre-purge; it tests replay of retained pre-purge memory copies under the external deletion fence, not resurrection from bytes captured before Forget."
+  ]
+}

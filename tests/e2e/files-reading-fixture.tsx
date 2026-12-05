@@ -29,6 +29,7 @@ function Fixture() {
 	const snapshot = { ...source, activeThreadId: threadId };
 	return (
 		<>
+			<Toaster />
 			<p>Synthetic production Files renderer · no live resources</p>
 			<Toaster />
 			<div className="fixture-controls">

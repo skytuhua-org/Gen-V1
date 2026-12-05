@@ -1,0 +1,3 @@
+pnpm exec vitest run tests/selective-commit-v3.test.ts --maxWorkers=1
+Result observed on Windows worktree at 2026-12-01T06:04:48Z: Test Files 1 passed (1); Tests 18 passed (18); exit 0; duration 196.47s.
+Covers exact approval branch/head/index/message binding, transcoded UTF-8 patches, failed transcoding exclusion, inherited foreign GIT_INDEX_FILE exclusion, staged-content preservation helpers, stale digest rejection and uncertain publication accounting.

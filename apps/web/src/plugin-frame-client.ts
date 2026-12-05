@@ -26,6 +26,8 @@ let lastSurfaceFocus='';
 export function onPluginSurfaceFocus(listener:(surface:PluginSurface)=>void){surfaceListeners.add(listener);return()=>{surfaceListeners.delete(listener);};}
 const session=new URLSearchParams(location.search).get('session')??'';
 const pluginId=document.querySelector<HTMLMetaElement>('meta[name="gen-plugin-id"]')?.content??'';
+const bootstrapMeta=document.querySelector<HTMLMetaElement>('meta[name="gen-plugin-bootstrap"]'),bootstrap=bootstrapMeta?.content??'';
+bootstrapMeta?.remove();
 const theme=new URLSearchParams(location.search).get('theme');
 if(theme==='light'||theme==='dark')document.documentElement.dataset.theme=theme;
 let bridge:MessagePort|null=null,connected=false,closed=false;
@@ -41,7 +43,7 @@ function disconnect(){
 }
 // Transfer a port from this document's earliest host bootstrap. The parent never
 // sends a capability to a WindowProxy that could now represent another document.
-if(window.parent!==window&&session&&pluginId){const channel=new MessageChannel();bridge=channel.port1;bridge.onmessage=receive;bridge.onmessageerror=disconnect;bridge.start();parent.postMessage({type:'gen.plugin.connect',pluginId,session},'*',[channel.port2]);}
+if(window.parent!==window&&session&&pluginId){const channel=new MessageChannel();bridge=channel.port1;bridge.onmessage=receive;bridge.onmessageerror=disconnect;bridge.start();parent.postMessage({type:'gen.plugin.connect',pluginId,session,bootstrap},'*',[channel.port2]);}
 else disconnect();
 addEventListener('pagehide',disconnect,{once:true});
 

@@ -10,6 +10,9 @@ import { approvedContext7 as fixture, context7FixtureKey as key, context7Fixture
 // admission, file hashes, SDK stdio and owned Node child remain in this test.
 // These cases establish host composition, not Windows native acceptance.
 const seam = vi.hoisted(() => ({ before: undefined, deny: false, paths: [], loss: undefined, failAfter: false }));
+// Exact executable custody intentionally hashes the bound Node binary again
+// before launch; Windows test hosts can take several seconds to reach the call.
+const childStartObservationTimeoutMs = 30_000;
 vi.mock('../packages/core/file-access.ts', async original => {
   const actual = await original();
   return { ...actual, withPathGuard: async (paths, signal, action, onLoss) => {
@@ -148,7 +151,7 @@ describe('Context7 SecretRef through the real approved Operation lifecycle', () 
 
   it.each(['native loss', 'key revocation', 'Stop'])('drains a real pending child and records uncertainty after %s', async cause => {
     const x = await fixture({ holdCall: true }), operation = await x.prepare(), pending = x.execute(operation);
-    await expect.poll(x.calls, { timeout: 5000 }).toHaveLength(1);
+    await expect.poll(x.calls, { timeout: childStartObservationTimeoutMs }).toHaveLength(1);
     const pid = (await x.calls())[0].pid;
     if (cause === 'native loss') seam.loss();
     else if (cause === 'key revocation') await x.host.configurePrivate({ context7ApiKey: '' });
@@ -173,7 +176,7 @@ describe('Context7 SecretRef through the real approved Operation lifecycle', () 
   it('retains known uncertainty when native release rejects after interrupted child work', async () => {
     const x = await fixture({ holdCall: true }), operation = await x.prepare(); seam.failAfter = true;
     const pending = x.execute(operation);
-    await expect.poll(x.calls, { timeout: 5000 }).toHaveLength(1);
+    await expect.poll(x.calls, { timeout: childStartObservationTimeoutMs }).toHaveLength(1);
     const pid = (await x.calls())[0].pid;
     await x.host.configurePrivate({ context7ApiKey: '' });
     const result = await pending;
