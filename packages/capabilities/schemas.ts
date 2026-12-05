@@ -9,6 +9,7 @@ const point = z.strictObject({ x: z.number().min(0).max(1), y: z.number().min(0)
 const placement = { page: z.number().int().min(1), x: z.number().min(0), y: z.number().min(0), width: z.number().positive().max(2000), height: z.number().positive().max(2000) };
 export const toolSchemas = {
   repository_files: z.strictObject({ ...resource, limit: z.number().int().min(1).max(1000).optional() }),
+  repository_search: z.strictObject({ ...resource, query: z.string().min(1).max(200), caseSensitive: z.boolean().optional(), maxMatches: z.number().int().min(1).max(100).optional() }),
   repository_read: z.strictObject(resource),
   repository_status: z.strictObject({ resourceId: id }),
   repository_diff: z.strictObject({ resourceId: id, path: relativePath.optional(), staged: z.boolean().optional() }),
@@ -27,6 +28,7 @@ export type DatabaseArgs = z.infer<typeof toolSchemas.database_prepare>;
 export type PdfArgs = z.infer<typeof toolSchemas.pdf_prepare>;
 export const descriptions: Record<ToolName, string> = {
   repository_files: "List granted project files (bounded, excludes .git/node_modules, never follows symlinks).",
+  repository_search: "Search granted UTF-8 project files for a fixed string with bounded line excerpts, file hashes and provenance; no shell, regex, edits or symlink following.",
   repository_read: "Read one granted UTF-8 source file with SHA-256 and provenance.",
   repository_status: "Read actual git status of the granted repository; no staging or commits.",
   repository_diff: "Read actual git diff, with external diff, textconv and fsmonitor disabled.",
