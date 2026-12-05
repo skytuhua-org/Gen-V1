@@ -12,8 +12,9 @@ import { toast } from '../../../packages/ui-shell/Toast';
 import { command, getModels, getShellSettings } from './api';
 import type { SettingsInventoryRow } from './settings-inventory';
 import { buildSupportedSettings, searchSettings, settingVisible, GROUPS, type SupportedSettingRow } from './settings-registry';
+import { EXPLORER_INTEGRATION_TITLE, explorerIntegrationRowModel, explorerIntegrationSurfaceAllowed } from './explorer-integration-settings';
+import type { DesktopBridge, ExplorerIntegrationStatus, QuickAskRegistration } from '../../../packages/desktop-contract/index';
 import { PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, chordFor, chordNeedsModifier, findChordConflict, shortcutKeys, isReservedChord } from './keyboard-bindings';
-import type { QuickAskRegistration } from '../../../packages/desktop-contract/index';
 import { matchesShortcut } from './shell-layout';
 import { KeyboardReference } from './KeyboardReference';
 import { DEPENDENCY_NOTICES } from './dependency-notices';
@@ -68,7 +69,7 @@ const row = (id: string, title: string, section: string, terms = ''): SettingsIn
 const nestedRow = (id: string, title: string, section: string, terms: string, targetId: string, focusLabel = title): SettingsInventoryRow => ({ id, title, section, terms, targetId, searchOnly: true, focusLabel });
 export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('start-at-sign-in', 'Start at sign-in', 'general', 'windows startup tray login boot launch automatic hidden signin'),
-  row('time-format', 'Time format', 'general'), row('archive-confirmation', 'Archive confirmation', 'general'), row('unpin-confirmation', 'Unpin confirmation', 'general'),
+  row('time-format', 'Time format', 'general'), row('archive-confirmation', 'Archive confirmation', 'general'), row('unpin-confirmation', 'Unpin confirmation', 'general'), row('explorer-integration', EXPLORER_INTEGRATION_TITLE, 'general', 'windows file explorer right click context menu folder open project shell verb registry'),
   row('harness-personalization', 'Appearance', 'appearance', 'theme dark light system accent custom contrast density compact comfortable touch fonts interface prompt code size radius motion speed reduced preview reset'),
   row('chat-width', 'Chat width', 'appearance', '680 760 full comfortable wide message composer'), row('word-wrap', 'Code line wrap', 'appearance'), row('harness-project-colors', 'Project colors', 'appearance', 'palette custom hex'),
   row('send-shortcut', 'Send shortcut', 'chat'), row('composer-context', 'Composer context', 'chat'), row('harness-composer-predictions', 'Suggest my next message', 'chat'), row('image-generation', 'Image generation', 'chat', 'pictures media create'), row('thread-details-items', 'Thread details', 'chat'), row('project-grouping', 'Group threads by project', 'chat'), row('project-order', 'Project order', 'chat'), row('working-shelf', 'Working section', 'chat'),
@@ -175,6 +176,25 @@ function PreferenceControl({ item, preferences, update, busy, disabled }: { item
   if (definition.options) return <Select aria-label={item.title} disabled={off} value={String(value)} onValueChange={next => void update({ [definition.key]: next })} options={definition.options.map((option, index) => ({ value: option, label: definition.labels?.[index] ?? option }))}/>;
   // Keep keyboard focus on the switch during a write so a repeat press can't activate the dialog's Close button.
   return <button type="button" role="switch" aria-label={item.title} aria-checked={Boolean(value)} aria-disabled={busy || undefined} disabled={disabled} className="settings-switch" onClick={() => { if (!off) void update({ [definition.key]: !value }); }}><span/></button>;
+}
+function ExplorerIntegrationRow({ api }: { api: NonNullable<DesktopBridge['explorerIntegration']> }) {
+  const [status, setStatus] = useState<ExplorerIntegrationStatus | null>(null), [applying, setApplying] = useState(false), [failure, setFailure] = useState<'read' | 'write' | null>(null);
+  const read = useCallback(async () => { try { setStatus(await api.get()); setFailure(null); } catch { setFailure('read'); } }, [api]);
+  useEffect(() => { void read(); }, [read]);
+  const toggle = async () => {
+    if (applying) return;
+    setApplying(true); setFailure(null);
+    try { setStatus(await api.set(status?.enabled !== true)); }
+    catch {
+      try { setStatus(await api.get()); setFailure('write'); }
+      catch { setFailure('read'); }
+    } finally { setApplying(false); }
+  };
+  const model = explorerIntegrationRowModel({ status, applying, failure });
+  return <section className="settings-row" data-setting-id="explorer-integration">
+    <div className="settings-row-copy"><h2>{EXPLORER_INTEGRATION_TITLE}</h2><p id="explorer-integration-helper" role={applying || failure ? 'status' : undefined} className={model.danger ? 'error-text' : undefined}>{model.helper}{model.retry && <> <button type="button" onClick={() => void (model.retry === 'read' ? read() : toggle())}>Retry</button></>}</p></div>
+    <div className="settings-row-control"><button type="button" role="switch" aria-label={EXPLORER_INTEGRATION_TITLE} aria-checked={model.checked} aria-describedby="explorer-integration-helper" disabled={model.disabled} className="settings-switch" style={applying ? { opacity: .55 } : undefined} onClick={() => void toggle()}><span/></button></div>
+  </section>;
 }
 function ShortcutInput({ action, label, value, bindings, save, busy }: { action: keyof UiPreferences['keybindings']; label: string; value: string; bindings: UiPreferences['keybindings']; save: (key: string, value: string) => void; busy: boolean }) {
   const desktop = useDesktop();
@@ -448,12 +468,13 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const platform = desktop ? 'desktop' : 'browser';
   const [flags, setFlags] = useState<Record<string, boolean>>({});
   useEffect(() => { let live = true; void getShellSettings().then(value => { if (live) setFlags(value.flags ?? {}); }).catch(() => {}); return () => { live = false; }; }, []);
-  const rows = (searching ? searchSettings(query, SUPPORTED_SETTINGS, platform) : SUPPORTED_SETTINGS.filter(item => !item.searchOnly && item.section === section && (item.platform === 'all' || item.platform === platform))).filter(item => settingVisible(item, flags));
+  const explorerSurface = explorerIntegrationSurfaceAllowed(desktop?.context.surface.kind);
+  const rows = (searching ? searchSettings(query, SUPPORTED_SETTINGS, platform) : SUPPORTED_SETTINGS.filter(item => !item.searchOnly && item.section === section && (item.platform === 'all' || item.platform === platform))).filter(item => settingVisible(item, flags) && (item.id !== 'explorer-integration' || explorerSurface));
   const matches = (id: string) => rows.some(item => item.id === id);
   const heading = searching ? `Search results (${rows.length})` : visibleSections.find(([id]) => id === section)?.[1];
   const HeadingIcon = searching ? Search : SECTION_ICONS[section] ?? Settings2;
   const quickAskStatusText = quickAskStatus === 'ready' ? `Ready. Press ${shortcutKeys(preferences.keybindings.quickAsk)} in any app.` : quickAskStatus === 'in-use' ? `${shortcutKeys(preferences.keybindings.quickAsk)} is used by another app. Choose another shortcut, for example Ctrl+Alt+Space.` : quickAskStatus === 'invalid' ? 'Use a shortcut with Ctrl, Alt or Win, for example Alt+Space.' : '';
-  const customRows = new Set(['quick-ask-enabled', 'quick-ask-shortcut', 'harness-personalization', 'chat-width', 'word-wrap', 'harness-project-colors', 'harness-notification-controls', 'harness-accounts', 'harness-skills', 'harness-integrations', 'harness-keyboard-reference', 'harness-paired-devices', 'browser-start-page', 'app-version', 'start-at-sign-in', 'agent-file-protection', 'network-proxy', ...APPEARANCE_FIELDS.map(field => field.id), ...SUBSCRIPTION_CONNECTIONS.map(connection => `provider-${connection.id}`)]);
+  const customRows = new Set(['quick-ask-enabled', 'quick-ask-shortcut', 'harness-personalization', 'chat-width', 'word-wrap', 'harness-project-colors', 'harness-notification-controls', 'harness-accounts', 'harness-skills', 'harness-integrations', 'harness-keyboard-reference', 'harness-paired-devices', 'browser-start-page', 'app-version', 'start-at-sign-in', 'explorer-integration', 'agent-file-protection', 'network-proxy', ...APPEARANCE_FIELDS.map(field => field.id), ...SUBSCRIPTION_CONNECTIONS.map(connection => `provider-${connection.id}`)]);
   const chooseSection = (id: string, after?: () => void) => { if (id === section) { if(id==='providers')setConnectionsOpened(true);setQuery(''); after?.(); return; } requestLeave(() => { if(id==='providers')setConnectionsOpened(true);setQuery(''); setSection(id); after?.(); }); };
   const revealTarget = (item: SupportedSettingRow) => { chooseSection(item.section, () => { if(item.targetId.startsWith('provider-'))setConnectionProvider(item.targetId.slice('provider-'.length)); setPendingTarget({targetId: item.targetId, focusLabel: item.focusLabel, focusId: item.id}); }); };
   const details = (item: SettingsInventoryRow): { description: string; control: ReactNode } => {
@@ -508,6 +529,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
       {desktop && matches('quick-ask-enabled') && <section className="settings-row" data-setting-id="quick-ask-enabled"><div className="settings-row-copy"><h2>Quick ask</h2><p>Press the shortcut in any app to ask Gen V1 without switching windows.</p></div><div className="settings-row-control"><button type="button" role="switch" aria-label="Quick ask" aria-checked={preferences.quickAskEnabled} disabled={busy} className="settings-switch" onClick={() => void update({ quickAskEnabled: !preferences.quickAskEnabled })}><span/></button></div></section>}
       {desktop && matches('quick-ask-shortcut') && <section className="settings-row" data-setting-id="quick-ask-shortcut"><div className="settings-row-copy"><h2>Quick ask shortcut</h2>{quickAskStatusText && <p>{quickAskStatusText}</p>}</div><div className="settings-row-control"><ShortcutInput action="quickAsk" label="Quick ask" value={preferences.keybindings.quickAsk} bindings={preferences.keybindings} busy={busy || !preferences.quickAskEnabled} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/></div></section>}
       {rows.filter(item => !customRows.has(item.id)).map(item => { const { description, control } = details(item); const row = <section key={item.id} className="settings-row" data-setting-id={item.id==='harness-runtime'?'harness-runtime-summary':item.id} tabIndex={item.id.startsWith('harness-keybinding-')?-1:undefined}><div className="settings-row-copy"><h2>{item.title}</h2>{description&&<p>{description}</p>}</div><div className="settings-row-control">{control}</div></section>; return item.id === 'archive' || item.id === 'project-overview' || item.id === 'project-model-defaults' ? <div key={item.id} className="settings-row-group">{row}{item.id === 'archive' ? archiveRecords : item.id === 'project-overview' ? grantRecords : projectDefaultRecords}</div> : row; })}
+      {matches('explorer-integration') && explorerIntegrationSurfaceAllowed(desktop?.context.surface.kind) && desktop?.bridge.explorerIntegration && <ExplorerIntegrationRow api={desktop.bridge.explorerIntegration}/>}
       {matches('harness-keyboard-reference') && <div data-setting-id="harness-keyboard-reference"><KeyboardReference keybindings={preferences.keybindings} desktop={Boolean(desktop)} quickAskEnabled={preferences.quickAskEnabled}/></div>}
       {matches('harness-notification-controls') && <div data-setting-id="harness-notification-controls"><NotificationSettings preferences={preferences} busy={busy} update={update} desktop={Boolean(desktop)}/></div>}
       {matches('harness-runtime') && <details className="settings-runtime-details" data-setting-id="harness-runtime"><summary>Environment variables and advanced runtime settings</summary>{environmentSettings ?? <p className="settings-card-intro">Environment controls are unavailable in this view.</p>}</details>}
