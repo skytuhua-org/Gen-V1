@@ -121,6 +121,9 @@ describe("domain permission wrapper and file operations", () => {
     const caseSensitive = await handleDomainTool("repository_search", { resourceId: "project", path: "large.log", query: "Needle", caseSensitive: true }, s.ctx) as DataRecord;
     expect((caseSensitive.value as any).matchCount).toBe(0);
     await expect(handleDomainTool("repository_search", { resourceId: "project", query: "needle", shell: true }, s.ctx)).rejects.toThrow();
+    await writeFile(join(s.root, "secret.txt"), "needle secret");
+    const denied = { ...s.ctx, denyFilePath: (path: string) => path === "secret.txt" };
+    await expect(handleDomainTool("repository_search", { resourceId: "project", path: "secret.txt", query: "needle" }, denied)).rejects.toMatchObject({ code: "CAPABILITY_DENIED" });
   });
   it("prepares without writing and rejects absent approval and changed source bytes", async () => {
     const s = await sandbox(); await writeFile(join(s.root, "file.txt"), "original");

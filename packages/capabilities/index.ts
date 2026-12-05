@@ -172,6 +172,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
         }
       };
       const scanFile = async (path: string) => {
+        if (ctx.denyFilePath?.(path)) throw new HarnessError("CAPABILITY_DENIED", "The repository search path is denied by agent file policy");
         if (matches.length >= maxMatches || scannedBytes >= 16 * 1024 * 1024 || scannedFiles >= 256) { truncated = true; return; }
         try {
           const source = await readResource(ctx, a.resourceId, path);
