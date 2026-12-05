@@ -124,6 +124,15 @@ function fixture(options: { idleExecutor?: ConstructorParameters<typeof Backgrou
 
 const command = (type: string, payload: Record<string, unknown> = {}, threadId?: string) => ({ id: randomUUID(), type, payload, ...(threadId ? { threadId } : {}) });
 
+async function deleteServiceTask(jobName: string): Promise<void> {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    childProcess.spawnSync("schtasks.exe", ["/End", "/TN", jobName], { windowsHide: true, stdio: "ignore" });
+    childProcess.spawnSync("schtasks.exe", ["/Delete", "/TN", jobName, "/F"], { windowsHide: true, stdio: "ignore" });
+    if (childProcess.spawnSync("schtasks.exe", ["/Query", "/TN", jobName], { windowsHide: true, stdio: "ignore" }).status !== 0) return;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+}
+
 async function waitFor(assertion: () => boolean, timeoutMs = 8_000): Promise<void> {
   const deadline = performance.now() + timeoutMs;
   while (!assertion()) {
@@ -611,7 +620,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect(childProcess.spawnSync("schtasks.exe", ["/Query", "/TN", settled.launchAdmission!.serviceJob!.jobName], { windowsHide: true, stdio: "ignore" }).status).not.toBe(0);
       expect(await supervisor.unregister(settled.launchAdmission!.serviceJob!)).toBe(true);
     } finally {
-      if (work?.launchAdmission?.serviceJob) childProcess.spawnSync("schtasks.exe", ["/Delete", "/TN", work.launchAdmission.serviceJob.jobName, "/F"], { windowsHide: true, stdio: "ignore" });
+      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName);
       rmSync(probe, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
@@ -654,7 +663,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect(coordinator.work(work.workId).outcome).toBe("CANCELLED");
       expect(await supervisor.unregister(job!)).toBe(true);
     } finally {
-      if (work?.launchAdmission?.serviceJob) childProcess.spawnSync("schtasks.exe", ["/Delete", "/TN", work.launchAdmission.serviceJob.jobName, "/F"], { windowsHide: true, stdio: "ignore" });
+      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName);
       try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
       try { store.close(); } catch { /* already closed in the simulated crash path */ }
       rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
@@ -692,7 +701,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work.workId)).toBe(false);
       childProcess.spawnSync("schtasks.exe", ["/End", "/TN", job!.jobName], { windowsHide: true, stdio: "ignore" });
     } finally {
-      if (work?.launchAdmission?.serviceJob) childProcess.spawnSync("schtasks.exe", ["/Delete", "/TN", work.launchAdmission.serviceJob.jobName, "/F"], { windowsHide: true, stdio: "ignore" });
+      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName);
       try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
       try { store.close(); } catch { /* already closed in the simulated crash path */ }
       rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
@@ -727,7 +736,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work.workId)).toBe(false);
       childProcess.spawnSync("schtasks.exe", ["/End", "/TN", job!.jobName], { windowsHide: true, stdio: "ignore" });
     } finally {
-      if (work?.launchAdmission?.serviceJob) childProcess.spawnSync("schtasks.exe", ["/Delete", "/TN", work.launchAdmission.serviceJob.jobName, "/F"], { windowsHide: true, stdio: "ignore" });
+      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName);
       try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
       try { store.close(); } catch { /* already closed in the simulated crash path */ }
       rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
@@ -762,7 +771,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work.workId)).toBe(false);
       childProcess.spawnSync("schtasks.exe", ["/End", "/TN", job!.jobName], { windowsHide: true, stdio: "ignore" });
     } finally {
-      if (work?.launchAdmission?.serviceJob) childProcess.spawnSync("schtasks.exe", ["/Delete", "/TN", work.launchAdmission.serviceJob.jobName, "/F"], { windowsHide: true, stdio: "ignore" });
+      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName);
       try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
       try { store.close(); } catch { /* already closed in the simulated crash path */ }
       rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
@@ -785,7 +794,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect(stopped.stopped).toBe(true);
       expect(f.coordinator.work(work.workId).outcome).toBe("CANCELLED");
     } finally {
-      if (work?.launchAdmission?.serviceJob) childProcess.spawnSync("schtasks.exe", ["/Delete", "/TN", work.launchAdmission.serviceJob.jobName, "/F"], { windowsHide: true, stdio: "ignore" });
+      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName);
       rmSync(probe, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
