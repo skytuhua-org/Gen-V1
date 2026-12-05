@@ -5,7 +5,6 @@ import {Modal} from '../../../packages/ui-shell/Modal';
 import {workareaBoundary} from './popover-boundary';
 import {deleteSavedDraft,disabledReferenceValidation,loadSavedDrafts,planDraftRestore,restoreSavedDraftText,saveNamedDraft,savedDraftOwnerKey,subscribeSavedDrafts,type DraftRestorePlan,type SavedDraft,type SavedDraftLibrary,type SavedDraftOwner,type SavedResourceRef} from './saved-drafts';
 import {SAVED_DRAFT_IDLE_DAYS} from './draft-limits';
-import {readPastedTexts} from './pasted-text';
 import './saved-drafts.css';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
 type Dialog={kind:'save'}|{kind:'delete';draft:SavedDraft;generation:string|undefined}|{kind:'restore';plan:DraftRestorePlan};
@@ -30,7 +29,7 @@ function SavedDraftsOwner({owner,input,disabled=false,resourceRefs=[]}:SavedDraf
  const rememberCaret=()=>{caret.current=input.current?.selectionStart??0;};
  const close=(restoreCaret?:number)=>{setDialog(null);setError('');setFocusRequest({caret:restoreCaret});};
  async function run(action:()=>Promise<void>){if(!current())return;setBusy(true);setError('');try{await action();}catch(cause){if(alive.current){setError(cause instanceof Error?cause.message:'Saved draft could not be changed. Retry.');if(!dialog)setOpen(true);}}finally{if(alive.current)setBusy(false);}}
- async function review(draft:SavedDraft){await run(async()=>{const plan=await planDraftRestore(owner,draft.id);if(!current())return;if(!draft.text||plan.active?.value||readPastedTexts(plan.pastes?.value).length||draft.resourceRefs.length||draft.skills.length||draft.excerpts.length||draft.sourceContext){setOpen(false);setDialog({kind:'restore',plan});}else{const position=await restoreSavedDraftText(owner,plan,'replace',caret.current);if(current()){setOpen(false);close(position);}}});}
+ async function review(draft:SavedDraft){await run(async()=>{const plan=await planDraftRestore(owner,draft.id);if(!current())return;if(!draft.text||plan.active?.value||Array.isArray(plan.pastes?.value)&&plan.pastes.value.length||draft.resourceRefs.length||draft.skills.length||draft.excerpts.length||draft.sourceContext){setOpen(false);setDialog({kind:'restore',plan});}else{const position=await restoreSavedDraftText(owner,plan,'replace',caret.current);if(current()){setOpen(false);close(position);}}});}
  const rich=dialog?.kind==='restore'?dialog.plan.draft:null;
  return <><button ref={anchor} type="button" className="quiet saved-drafts-trigger" aria-haspopup="dialog" aria-expanded={open} disabled={disabled||ime} title={disabled?'Saved drafts are unavailable right now':library.records.length?'Open your saved drafts':'No saved drafts yet. Save one from here'} onFocus={rememberCaret} onPointerDown={rememberCaret} onClick={()=>{rememberCaret();setOpen(value=>!value);}}>Saved drafts</button>
   <Popover anchor={composerAnchor} contentRef={popup} getBoundary={()=>workareaBoundary(composerAnchor.current)} onReady={measure} initialFocus={busy||loading?undefined:error?retry:first} open={open} width={360} height={popupHeight} preferredSide="above" align="start" className="saved-drafts-popover" role="dialog" aria-label="Saved drafts" onKeyDown={event=>{if(event.key==='Escape'&&!event.nativeEvent.isComposing&&event.keyCode!==229){event.preventDefault();event.stopPropagation();setOpen(false);anchor.current?.focus();}}} onDismiss={()=>setOpen(false)}>
