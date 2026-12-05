@@ -34,10 +34,10 @@ vi.mock("node:worker_threads", async importOriginal => {
   } };
 });
 
-it('bounds only the cold source guard acquire without extending ordinary or release RPCs',()=>{
+it('bounds cold acquires and native release teardown without extending ordinary RPCs',()=>{
   expect(pathGuardRpcDeadline('acquire',false,false)).toBe(15_000);
   expect(pathGuardRpcDeadline('acquire',false,true)).toBe(45_000);
-  expect(pathGuardRpcDeadline('release',false,true)).toBe(15_000);
+  expect(pathGuardRpcDeadline('release',false,true)).toBe(45_000);
   expect(pathGuardRpcDeadline('removeOwned',false,true)).toBe(15_000);
   expect(pathGuardRpcDeadline('acquire',true,true)).toBe(120_000);
   expect(pathGuardRpcDeadline('acquire',true,false)).toBe(120_000);

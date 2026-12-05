@@ -44,9 +44,12 @@ const guardRpcFailures = new WeakSet<HarnessError>();
 // fail its pending RPC promptly enough for bounded teardown to run.
 const exitDiagnosticsGraceMs = 250;
 // A cold, app-owned Hermes guard may need PowerShell startup and C# initialization.
-// Extend only its first acquire, not unrelated reads, writes, or lease releases.
+// Releasing its pins uses the same native process and can exceed the ordinary-RPC
+// budget under serialized Windows load; keep reads/writes strict without letting
+// slow teardown invalidate an otherwise valid operation.
 export function pathGuardRpcDeadline(command: unknown, metadataImport: boolean, startupAcquisition: boolean): number {
-  return metadataImport ? 120_000 : command === 'acquire' && startupAcquisition ? 45_000 : 15_000;
+  if (metadataImport) return 120_000;
+  return command === 'release' || (command === 'acquire' && startupAcquisition) ? 45_000 : 15_000;
 }
 function active(signal: AbortSignal) { if (signal.aborted) throw new HarnessError("CANCELLED", "Filesystem operation cancelled"); }
 
