@@ -635,6 +635,11 @@ describe("M10-S07/G01 fork and service gates", () => {
       await waitFor(() => coordinator!.readOutput(work!.workId, thread.id, 0).output.includes("restart-service-started"));
       const job = started.launchAdmission?.serviceJob;
       expect(job).toBeTruthy();
+      const registration = childProcess.spawnSync("schtasks.exe", ["/Query", "/TN", job!.jobName, "/XML"], { windowsHide: true, encoding: "utf8" });
+      expect(registration.status).toBe(0);
+      expect(registration.stdout).toContain("<LogonType>S4U</LogonType>");
+      expect(registration.stdout).toContain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>");
+      expect(registration.stdout).toContain("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>");
       // Simulate loss of the host process memory without cancelling the external
       // worker, then reopen the durable Store as the next host incarnation.
       (coordinator as unknown as { sessions: Map<string, unknown> }).sessions.clear();
