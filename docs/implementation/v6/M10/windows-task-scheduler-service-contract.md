@@ -11,7 +11,7 @@ Revision 1, 2026-12-05. This contract implements issue #575 for the declared Win
 | Control binary | exact `schtasks.exe` path selected by host composition; the initial evidence host measured `C:\Windows\System32\schtasks.exe` SHA-256 `1698c6135f494b35c3b5286dec0603e6f90523eccdd91039a7b6eb028e2ee2d2` |
 | Binary binding | host activation requires `HARNESS_WINDOWS_TASK_SCHEDULER_SHA256`; a missing/mismatched digest leaves the supervisor unproven or invalid |
 | Platform | Windows only (`win32`); the initial evidence target is Windows Server 2022 `10.0.20348` |
-| Account boundary | the same local OS account that owns the admitting Gen server process; no SYSTEM, cross-account, or elevated identity is inferred |
+| Account boundary | the exact same local OS account that owns the admitting Gen server process, registered as Task Scheduler S4U/non-interactive least-privilege custody; no SYSTEM, cross-account, password, interactive-desktop dependency, or elevated identity is inferred |
 | Authentication channel | local OS-authenticated Task Scheduler RPC through the approved `schtasks.exe` binary, plus exact per-job files under the host-owned service job root |
 | Job identity | deterministic `GenV1-M10-<sha256(workId)[:32]>` task name and SHA-256 digest of the exact immutable worker spec |
 | Activation | `jobs.serviceLifetimeV1` remains independently default-off; host composition also requires `HARNESS_SERVICE_SUPERVISOR=windows-task-scheduler-v1` |
@@ -20,7 +20,7 @@ Revision 1, 2026-12-05. This contract implements issue #575 for the declared Win
 
 1. `APPROVED_SERVICE` admission remains `HOLD_SUPERVISOR` unless the capability flag is enabled and the host-composed adapter reports the approved binary identity as proven.
 2. Command admission still passes the ordinary M03 execution-policy gate first. The durable launch admission records the backend id, backend configuration digest, platform proof reference, profile id/version, executable digest, argv, cwd and admission time before publication.
-3. Only after that approval does the supervisor register the task. The task action is exact `node windows-service-worker.mjs spec.json`; it is not a shell command and no user input is concatenated into a shell.
+3. Only after that approval does the supervisor register the task. The registration is explicit Task Scheduler XML with `LogonType=S4U`, `RunLevel=LeastPrivilege`, `MultipleInstancesPolicy=IgnoreNew`, battery/idle/network/wake execution disabled, and no execution time limit beyond the worker deadline. The task action is exact `node windows-service-worker.mjs spec.json`; it is not a shell command and no user input is concatenated into a shell.
 4. The immutable spec binds executable, argv, cwd, environment, deadline, output paths, status path, stop path and receipt path. Its SHA-256 is persisted in `launchAdmission.serviceJob` before the work is published as running.
 5. Reconnect requires the same adapter id, deterministic job name, unchanged spec digest, exact worker instance identity and matching worker status. A missing, foreign, mutated, or replaced job instance is UNKNOWN evidence, never permission to create or control a replacement.
 6. Output is appended by the owned worker as separate stdout/stderr byte streams. The coordinator reads bounded byte tails and preserves stream positions; a partial UTF-8 scalar at an evicted boundary is dropped as lost bytes rather than replaced by invented content.
