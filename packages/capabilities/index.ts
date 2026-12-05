@@ -164,7 +164,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
           if (matches.length >= maxMatches) { truncated = true; return; }
           const haystack = a.caseSensitive ? line : line.toLowerCase(), at = haystack.indexOf(needle);
           if (at < 0) continue;
-          const start = Math.max(0, at - 80), end = Math.min(line.length, at + a.query.length + 120);
+          const start = Math.max(0, at - 160), end = Math.min(line.length, at + a.query.length + 220);
           matches.push({ path, line: index + 1, text: (start ? '…' : '') + line.slice(start, end) + (end < line.length ? '…' : '') });
         }
       };
