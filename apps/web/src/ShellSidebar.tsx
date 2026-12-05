@@ -714,7 +714,7 @@ export function ShellSidebar({
           <button type="button" className="icon-button" aria-label="Clear thread filter" title="Show all threads" onClick={() => setFilter('all')}><X size={12} /></button>
         </div>
       )}
-      <nav id="threads-nav" className="thread-list" aria-label="Threads" tabIndex={visibleMatching.length === 0 ? 0 : undefined} ref={navRef}>
+      <nav id="threads-nav" className="thread-list" aria-label="Threads" tabIndex={navigableThreads.length === 0 ? 0 : undefined} ref={navRef}>
         {group('pinned', 'Pinned', pinned, {
           list: 'pinned',
           keepVisible: !locked,

@@ -19,8 +19,9 @@ beforeAll(async()=>{
    {id:'t2',title:'Ready item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z',presentation:{pinned:true}},
   ];
   function Fixture(){
-   const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false);
-   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+   const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false),[folded,setFoldedState]=useState({});
+   window.setThreadFolded=setFoldedState;
+   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded};
    return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={threads} selectedId="t1" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
   }
   createRoot(document.getElementById('root')).render(<Fixture/>);
@@ -383,5 +384,12 @@ it('completes the roving thread-list keyboard contract on the selected row',asyn
   await page.getByRole('button',{name:'Filter threads',exact:true}).click();
   await page.getByRole('menuitemradio',{name:'Waiting for input',exact:true}).click();
   await expect.poll(()=>nav.getAttribute('tabindex')).toBe('0');
+  await page.getByRole('button',{name:'Filter threads',exact:true}).click();
+  await page.getByRole('menuitemradio',{name:'All threads',exact:true}).click();
+  await expect.poll(()=>nav.getAttribute('tabindex')).toBeNull();
+  await page.evaluate(()=>window.setThreadFolded({pinned:true,working:true,settled:true}));
+  await expect.poll(()=>nav.getAttribute('tabindex')).toBe('0');
+  await page.evaluate(()=>window.setThreadFolded({}));
+  await expect.poll(()=>nav.getAttribute('tabindex')).toBeNull();
  }finally{await page.close();}
 });
