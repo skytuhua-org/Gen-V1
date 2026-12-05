@@ -48,6 +48,12 @@ Revision 1, 2026-12-05. This contract implements issue #575 for the declared Win
 
 Rollback is accomplished by disabling `jobs.serviceLifetimeV1` and/or removing `HARNESS_SERVICE_SUPERVISOR`; new admissions then hold without touching RUN work. Existing settled evidence remains historical. Existing RUNNING/UNKNOWN service rows are never auto-replayed or migrated to a different supervisor. Operators inspect them and reconcile only with exact native receipts. A future supervisor or upgraded Task Scheduler binary requires a new explicit approval/proof record and a new adapter configuration digest.
 
+## Acceptance status on the initial evidence host
+
+Proven with real Task Scheduler on Windows Server 2022: exact registration, non-interactive launch, stdout capture, durable spec/status/receipt digests, same-job reconnect after simulated host memory loss, exact stop acknowledgment, cancellation receipt, task-registration teardown, proof-drift rejection, missing-acknowledgment rejection, owner-revocation rejection and no application-drain stop. The redacted direct-supervisor receipt is `windows-task-scheduler-service-evidence.json`; coordinator acceptance is in `tests/background-work-v3.test.ts`.
+
+Not yet proven: an actual Task Scheduler service restart, an actual OS restart, production AppContainer composition, or cross-account/elevated custody. Those gaps remain BLOCKED/UNKNOWN evidence boundaries rather than survival claims.
+
 ## Known boundary
 
 Task Scheduler supervises the worker lifecycle; it is not itself the M03 AppContainer sandbox. The current integration still requires the normal approved-launch decision and records that decision, but the worker executes the approved command directly under the same local-user service boundary. Production activation must therefore be reviewed together with the final M03 backend proof before service lifetime is claimed as fully activated. Until that acceptance is complete, deterministic tests and this contract are implementation evidence, not broad production authorization.
