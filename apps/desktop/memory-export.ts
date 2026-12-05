@@ -1,10 +1,11 @@
 import {createHash, randomBytes} from 'node:crypto';
 import type {DownloadItem, Session, WebContents, WebFrameMain} from 'electron';
-import {readFile, stat, writeFile} from 'node:fs/promises';
+import {stat, writeFile} from 'node:fs/promises';
 import type {DesktopMemoryExportResult, DesktopSurface} from '../../packages/desktop-contract/index.ts';
 import {memoryExportSchema, type MemoryExport} from '../../packages/contracts/project-memory.ts';
 import {memoryContainsSecret} from '../../packages/core/memory-publication.ts';
 import {addExportDownloadPending,hasExportDownloadPending} from './export-download-pending.ts';
+import {readBoundFile} from '../../packages/core/file-access.ts';
 
 // JSON escaping can expand each of the 500 permitted 2 KiB texts sixfold.
 const MAX_BYTES = 8 * 1024 * 1024, MAX_PENDING = 4, ADMISSION_MS = 10_000, SAVE_MS = 300_000;
@@ -130,7 +131,7 @@ export function createMemoryExportDownloads() {
                 if (recoverInterrupted) await writeFile(savePath, prepared.content, 'utf8');
                 const info = await stat(savePath);
                 if (!info.isFile() || info.size !== prepared.bytes) throw error('native save completion could not be verified.');
-                const bytes = await readFile(savePath);
+                const bytes = await readBoundFile(savePath, MAX_BYTES);
                 if (bytes.length !== prepared.bytes || bytes.toString('utf8') !== prepared.content) throw error('native save completion could not be verified.');
               }
               entry.finish(undefined, 'saved');

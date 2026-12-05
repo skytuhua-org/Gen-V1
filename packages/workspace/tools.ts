@@ -1,6 +1,6 @@
 import {randomUUID,createHash} from 'node:crypto';
 import {hostname} from 'node:os';
-import {lstat,mkdir,readFile,realpath,open,rm} from 'node:fs/promises';
+import {lstat,mkdir,realpath,open,rm} from 'node:fs/promises';
 import {basename,dirname,extname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {z} from 'zod';
 import {Store,digest} from '../storage/store.ts';
@@ -181,7 +181,7 @@ export class ProjectTools{
      await nativeGit(this.gitExecutable(),family.commonDirectory,undefined,['worktree','add','-b',branch,path,head],controller.signal);
      added=true;
     },()=>controller.abort());
-    const pointer=(await readFile(join(path,'.git'),'utf8')).trim().replace(/^gitdir: /,'');
+    const pointer=(await readBoundFile(join(path,'.git'),4096)).toString('utf8').trim().replace(/^gitdir: /,'');
     const binding:WorkspaceBinding={id:workspaceId,threadId:thread.id,projectId:thread.projectId!,familyId:family.projectId,path,branch,gitDirectory:resolve(pointer),commonDirectory:family.commonDirectory,identity:await identity(path),gitDirectoryIdentity:await identity(resolve(pointer)),commonDirectoryIdentity:await identity(family.commonDirectory)};await this.validateRepository(path,binding);
     this.store.internal('workspace.working-copy.created',thread.id,()=>{const latest=storedWorkspaceCustodyThread(this.store,thread.id);if(!latest||latest.workspaceId||latest.epoch!==current.epoch||latest.runId!==current.runId)throw new HarnessError('WORKSPACE_CHANGED','Thread changed while creating its working copy.');this.store.put('workspaceBinding',workspaceId,thread.id,binding);this.store.put('thread',thread.id,thread.id,{...latest,workspaceId});const grant:ResourceGrant={id:randomUUID(),threadId:thread.id,kind:'project',path,label:base.project.name,writable:true,createdAt:new Date().toISOString(),identity:binding.identity};this.store.put('resource',grant.id,thread.id,grant);});
     bound=true;
@@ -238,7 +238,7 @@ export class ProjectTools{
      await nativeGit(this.gitExecutable(),family.commonDirectory,undefined,['worktree','add','-b',branch,path,head],controller.signal);
      added=true;
     },()=>controller.abort());
-    const pointer=(await readFile(join(path,'.git'),'utf8')).trim().replace(/^gitdir: /,'');
+    const pointer=(await readBoundFile(join(path,'.git'),4096)).toString('utf8').trim().replace(/^gitdir: /,'');
     const binding:WorkspaceBinding={id:workspaceId,threadId:input.childThreadId,projectId:input.projectId,familyId:family.projectId,path,branch,gitDirectory:resolve(pointer),commonDirectory:family.commonDirectory,identity:await identity(path),gitDirectoryIdentity:await identity(resolve(pointer)),commonDirectoryIdentity:await identity(family.commonDirectory)};
     await this.validateRepository(path,binding);
     if(input.repositoryGroup){
