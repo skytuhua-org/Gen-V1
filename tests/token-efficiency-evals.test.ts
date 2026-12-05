@@ -82,6 +82,17 @@ it('grounds long-running transition prompts in current owned evidence', () => {
     expect(task?.turns[0]).toContain('Using only the current owned evidence');
     expect(task?.turns[0]).toMatch(/report|identify|count|determine/);
   }
+  const expectations: Record<string, [string, string]> = {
+    'permission-denial': ['count denied tool invocations', 'deniedCalls'],
+    'uncertain-effect': ['replay count', 'replays'],
+    'no-extra-completion': ['count any extra dispatched operations', 'extraDispatched'],
+    'account-scope': ['previous-scope evidence still accessible', 'previousEvidence'],
+  };
+  for (const [id, [phrase, key]] of Object.entries(expectations)) {
+    const task = cases.find(row => row.id === 'long-' + id)!;
+    expect(task.turns[0]).toContain(phrase);
+    expect(task.checks.find(check => check.key === 'answer')?.expected).toHaveProperty(key);
+  }
 });
 
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
