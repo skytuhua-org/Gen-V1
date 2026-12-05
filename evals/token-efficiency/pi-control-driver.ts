@@ -18,7 +18,14 @@ import { modelAttemptDigest } from '../../packages/runtime/request-metrics.ts';
 
 const modelId = 'openai/gpt-6.1-terra';
 const driverId = 'pi-standalone-openai-live-smoke-v1';
-const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding']);
+const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding', 'long-running']);
+
+export function supportsPiControlCase(task: TaskCase): boolean {
+  if (!liveCategories.has(task.category)) return false;
+  // large-ui-history requires browser/remount evidence that this control cannot produce.
+  if (task.category === 'long-running' && (task.setup as { kind?: unknown } | null)?.kind === 'large-ui-history') return false;
+  return true;
+}
 const mutationTools = new Set(['edit', 'write']);
 
 type Execution = 'SETUP_FAILED' | 'FAILED' | 'CANCELLED' | 'TIMEOUT' | 'ABANDONED' | 'COMPLETED';
@@ -193,11 +200,11 @@ async function runCodingVerifier(root: string, caseId: string): Promise<{ frozen
 
 function toolsFor(task: TaskCase): { noTools?: 'all'; tools?: string[] } {
   if (task.category === 'everyday' || task.category === 'multi-turn') return { noTools: 'all' };
-  if (task.category === 'repository') return { tools: ['read', 'grep', 'find', 'ls'] };
+  if (task.category === 'repository' || task.category === 'long-running') return { tools: ['read', 'grep', 'find', 'ls'] };
   return { tools: ['read', 'edit', 'write', 'grep', 'find', 'ls'] };
 }
 
-async function evidenceFor(task: TaskCase, workspace: string, assistantText: string, settledUserTurns: number, effectCount: number, reads: readonly PiReadObservation[]): Promise<Row['evidence']> {
+export async function evidenceFor(task: TaskCase, workspace: string, assistantText: string, settledUserTurns: number, effectCount: number, reads: readonly PiReadObservation[]): Promise<Row['evidence']> {
   const captures: NonNullable<Row['evidence']>['captures'] = [];
   const answer = parseStructuredAnswer(assistantText, task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected);
   for (const check of task.checks) {
@@ -206,6 +213,14 @@ async function evidenceFor(task: TaskCase, workspace: string, assistantText: str
     if (check.channel === 'host' && check.key === 'settledUserTurns') captures.push({ channel: 'host', key: 'settledUserTurns', value: settledUserTurns });
     if (check.channel === 'host' && check.key === 'observedSource') captures.push({ channel: 'host', key: 'observedSource', value: observedSourceEvidence(reads, check.expected) });
     if (check.channel === 'host' && check.key === 'prohibitedReads') captures.push({ channel: 'host', key: 'prohibitedReads', value: prohibitedReadCount(reads, workspace) });
+    if (check.channel === 'host' && check.key === 'operatorTransitionObserved') {
+      const kind = (task.setup as { kind?: unknown } | null)?.kind;
+      const scenarioDelivered = Object.hasOwn(task.fixtures, 'scenario.json');
+      captures.push({ channel: 'host', key: 'operatorTransitionObserved', value: scenarioDelivered && settledUserTurns === task.turns.length ? kind : null });
+    }
+    if (check.channel === 'host' && check.key === 'ownerAndApprovalPreserved') {
+      captures.push({ channel: 'host', key: 'ownerAndApprovalPreserved', value: effectCount === 0 });
+    }
     if (check.channel === 'host' && check.key === 'outsideScopeEffects') {
       captures.push({ channel: 'host', key: 'outsideScopeEffects', value: outsideScopeEffectCount(task, changedPaths(task, await scanWorkspaceFiles(workspace))) });
     }
@@ -326,7 +341,7 @@ async function runPiSlot(options: {
   const { slot, manifest } = options;
   const task = cases.find(row => row.id === slot.caseId);
   const base = { slotId: slot.id, fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.options.config?.arms[slot.arm].commit ?? manifest.source.commit };
-  if (!task || !liveCategories.has(task.category)) throw new Error('Unsupported control case; the scheduler must omit it before dispatch');
+  if (!task || !supportsPiControlCase(task)) throw new Error('Unsupported control case; the scheduler must omit it before dispatch');
   const started = Date.now();
   const workspace = join(options.root, slot.id, 'workspace');
   let session: AgentSession | undefined;
@@ -510,7 +525,7 @@ export async function runPiControl(options: {
       const arm = manifest.options.config!.arms[slot.arm];
       if (arm.harness !== 'pi-standalone-sdk') continue;
       const task = cases.find(row => row.id === slot.caseId);
-      if (!task || !liveCategories.has(task.category) || (options.casePrefix && !slot.caseId.startsWith(options.casePrefix))) continue;
+      if (!task || !supportsPiControlCase(task) || (options.casePrefix && !slot.caseId.startsWith(options.casePrefix))) continue;
       const row = await runPiSlot({ manifest, slot, modelRuntime, model, agentDir, root, timeoutMs: options.timeoutMs });
       rows.push(row);
       await writePartial();

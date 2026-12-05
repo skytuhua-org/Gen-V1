@@ -8,7 +8,7 @@ import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
 import { artifactAnswer, findJsonValue, hasUnsettledWriteEffects, numericCost, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
-import { outsideScopeEffectCount, persistRotatedPiOAuthCredential } from '../evals/token-efficiency/pi-control-driver.ts';
+import { evidenceFor, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase } from '../evals/token-efficiency/pi-control-driver.ts';
 import { parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
 import type { Snapshot } from '../packages/contracts/index.ts';
@@ -49,6 +49,22 @@ it('persists a rotated standalone-Pi benchmark OAuth credential before deleting 
     expect(await readFile(source, 'utf8')).toBe(rotated);
     expect((await readdir(directory)).filter(name => name.includes('.rotated-'))).toEqual([]);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('admits long-running Pi control rows with deterministic owner and transition evidence', async () => {
+  const task = cases.find(row => row.id === 'long-long-source-history');
+  expect(task).toBeDefined();
+  expect(supportsPiControlCase(task!)).toBe(true);
+  expect(supportsPiControlCase(cases.find(row => row.id === 'long-history-with-ui')!)).toBe(false);
+  const workspace = await mkdtemp(join(tmpdir(), 'pi-long-control-'));
+  roots.push(workspace);
+  await writeFile(join(workspace, 'scenario.json'), task!.fixtures['scenario.json']);
+  const evidence = await evidenceFor(task!, workspace, '', task!.turns.length, 0, []);
+  const capture = (key: string) => evidence?.captures.find(row => row.key === key)?.value;
+  expect(capture('operatorTransitionObserved')).toBe('long-session');
+  expect(capture('ownerAndApprovalPreserved')).toBe(true);
+  expect((await evidenceFor(task!, workspace, '', task!.turns.length, 1, []))?.captures.find(row => row.key === 'ownerAndApprovalPreserved')?.value).toBe(false);
+  expect((await evidenceFor(task!, workspace, '', 0, 0, []))?.captures.find(row => row.key === 'operatorTransitionObserved')?.value).toBeNull();
 });
 
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
