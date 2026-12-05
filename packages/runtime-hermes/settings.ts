@@ -64,7 +64,7 @@ function sha256(value: unknown): string {
 }
 
 export function plainAnswerText(prompt: string): string {
-  const marker = /^Input [^:\n]+:\n/m.exec(prompt);
+  const marker = /^Input [^\n]+:\n/m.exec(prompt);
   return (marker ? prompt.slice(marker.index + marker[0].length) : prompt).trim();
 }
 

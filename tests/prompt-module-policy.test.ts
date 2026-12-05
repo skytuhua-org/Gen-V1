@@ -261,7 +261,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   const receiptInput: StartRun = {
     ...codingInput,
     inputId: 'operation-result:operation', inputIds: ['operation-result:operation'], sessionPath: 'settled-session',
-    prompt: 'Executor receipt: operation operation (file.replace) is succeeded. Inspect evidence data data@1 and the operation ledger before continuing. Do not repeat a completed effect.',
+    prompt: 'For multi-step work, maintain plan_update at real transitions.\nCurrent plan revision: 0\n\nInput operation-result:operation:\nExecutor receipt: operation operation (file.replace) is succeeded. Inspect evidence data data@1 and the operation ledger before continuing. Do not repeat a completed effect.',
   };
   const receiptLane = await hermesSettings(store, receiptInput, optedIn);
   expect(receiptLane.plainAnswerLane).toBe(true);
