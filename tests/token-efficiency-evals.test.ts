@@ -7,7 +7,7 @@ import { cases, categories } from '../evals/token-efficiency/cases.ts';
 import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from '../evals/token-efficiency/runner.ts';
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
-import { artifactAnswer, findJsonValue, hasUnsettledWriteEffects, numericCost, validFrozenGenArmFlags, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
+import { artifactAnswer, evidenceFor as liveEvidenceFor, findJsonValue, hasUnsettledWriteEffects, numericCost, validFrozenGenArmFlags, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
 import { evidenceFor, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase } from '../evals/token-efficiency/pi-control-driver.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
@@ -98,6 +98,29 @@ it('grounds long-running transition prompts in current owned evidence', () => {
     expect(task?.turns[0]).toContain('Using only the current owned evidence');
     expect(task?.turns[0]).toMatch(/report|identify|count|determine/);
   }
+});
+
+it('requires live operator transitions to expose the granted scenario evidence', async () => {
+  const task = cases.find(row => row.id === 'long-rollback-flags')!;
+  const dataDir = await mkdtemp(join(tmpdir(), 'live-transition-evidence-'));
+  roots.push(dataDir);
+  await mkdir(join(dataDir, 'hermes', 'sessions'), { recursive: true });
+  const threadId = 'transition-thread';
+  const snapshot = {
+    seq: 1, threads: [{ id: threadId, status: 'ready', runId: null }], messages: [{ threadId, role: 'assistant', content: 'done', createdAt: '2026-01-01T00:00:00Z' }],
+    artifacts: [], userStates: [], data: [], requests: [], operations: [], resources: [{ threadId }], settings: {}, activeThreadId: threadId,
+  } as unknown as Snapshot;
+  const capture = async () => (await liveEvidenceFor(task, dataDir, '', snapshot, threadId))?.captures.find(row => row.key === 'operatorTransitionObserved')?.value;
+  expect(await capture()).toBeNull();
+  const sessionPath = join(dataDir, 'hermes', 'sessions', sha256(threadId) + '.json');
+  const args = JSON.stringify({ path: 'scenario.json' });
+  const session = { messages: [
+    { role: 'assistant', tool_calls: [{ id: 'read1', function: { name: 'repository_read', arguments: args } }] },
+    { role: 'tool', tool_call_id: 'read1', content: JSON.stringify({ value: { text: task.fixtures['scenario.json'] } }) },
+  ] };
+  await writeFile(sessionPath, JSON.stringify(session));
+  expect(await capture()).toBe((task.setup as { kind: string }).kind);
+});
 });
 
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
