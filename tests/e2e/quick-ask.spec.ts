@@ -137,20 +137,20 @@ test('settings show the quick-ask group only with the desktop bridge and reflect
  // Browser build: no bridge, no group, no search hit.
  await serveTaskFixture(page,snapshot);
  await page.goto('/');
- await page.getByRole('button',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  await expect(page.locator('[data-setting-id="quick-ask-enabled"]')).toHaveCount(0);
  await page.getByRole('searchbox',{name:'Search all settings',exact:true}).fill('hotkey');
  await expect(page.locator('.settings-result',{hasText:'Quick ask'})).toHaveCount(0);
  // Desktop build: the group renders, search finds it, and each state gets its copy.
  await mainBridge(page,'ready');
  await page.reload();
- await page.getByRole('button',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  await expect(page.locator('[data-setting-id="quick-ask-enabled"]')).toBeVisible({timeout:15000});
  await expect(page.locator('[data-setting-id="quick-ask-shortcut"]')).toBeVisible();
  await expect(page.locator('[data-setting-id="quick-ask-shortcut"]')).toContainText('Ready. Press Alt+Space in any app.');
  await page.getByRole('searchbox',{name:'Search all settings',exact:true}).fill('hotkey');
  await expect(page.getByRole('button',{name:/Quick ask/,exact:false}).first()).toBeVisible();
- await page.getByRole('button',{name:'General',exact:true}).click();
+ await page.getByRole('tab',{name:'General',exact:true}).click();
  await page.evaluate(()=>(window as any).__quickAskRegistration('in-use'));
  await expect(page.locator('[data-setting-id="quick-ask-shortcut"]')).toContainText('is used by another app');
  await page.evaluate(()=>(window as any).__quickAskRegistration('invalid'));
