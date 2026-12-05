@@ -10,8 +10,8 @@ test.beforeAll(async({browser,baseURL})=>{await warmApp(browser,baseURL);});
 
 async function fixture(page:Page,started=false,empty=false,modelsState:'ready'|'empty'|'error'='ready',model?:string){
  const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Fixture content'}}}});
- snapshot.artifacts=[];snapshot.userStates=[];snapshot.settings.theme='dark';if(model)snapshot.settings.modelId=model;snapshot.settings.modelId=model;
- snapshot.threads[0]={...snapshot.threads[0],title:'Original chat',projectId:'first',projectName:'First project',mode:'build',modelId:model,sessionPath:started?'fixture-session':null};
+ snapshot.artifacts=[];snapshot.userStates=[];snapshot.settings.theme='dark';if(model)snapshot.settings.modelId=model;
+ snapshot.threads[0]={...snapshot.threads[0],title:'Original chat',projectId:'first',projectName:'First project',mode:'build',modelId:model??null,sessionPath:started?'fixture-session':null};
  snapshot.messages=Array.from({length:55},(_,index)=>({id:'message-'+index,threadId:'task-thread',role:'assistant' as const,content:'Original conversation message '+index,runId:null,createdAt:'2026-11-04'}));
  if(empty)snapshot.messages=[];
  const host=await serveTaskFixture(page,snapshot),commands:HostCommand[]=[],workspaceCommands:HostCommand[]=[];
