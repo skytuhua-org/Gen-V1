@@ -1,6 +1,6 @@
 import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
-import {HarnessError,type Message,type ResourceGrant,type StartRun,type Thread,type Snapshot} from '../contracts/index.ts';
+import {HarnessError,type Message,type Operation,type ResourceGrant,type StartRun,type Thread,type Snapshot} from '../contracts/index.ts';
 import type {Store} from '../storage/store.ts';
 import type {SkillSummary} from '../contracts/skills.ts';
 import {getPreferences} from '../contracts/preferences.ts';
@@ -57,14 +57,21 @@ const EVIDENCE_SYNTHESIS_ACTION = /\b(?:summarize|find|identify|locate|report|se
 const EVIDENCE_SYNTHESIS_TARGET = /\b(?:evidence|source|sources|log|catalog|decision|revision|receipt|record|result|failure|route|key|version|count)\b/i;
 const EVIDENCE_GROUNDING = /\b(?:evidence|source|sources)\b/i;
 const EVIDENCE_MUTATION_OR_EXECUTION = /\b(?:edit|write|modify|change|fix|implement|delete|remove|cancel|apply|merge|run|execute|install|deploy|create)\b/i;
-const EVIDENCE_PRESENTATION = /\b(?:interactive|table|chart|widget|grid|present|visual|ui)\b/i;
+const EVIDENCE_PRESENTATION = /\b(?:interactive|table|chart|widget|grid|present|visual|ui)\b/i;const READ_ONLY_REPOSITORY_SYSTEM_PROMPT = 'Answer the read-only repository question directly. Use only repository_files and repository_read with the granted resourceId. Never edit or invent evidence. Return only the requested answer artifact, or state what is missing.';
+const SCOPED_EDIT_ACTION = /\b(?:fix|implement|correct|update|change|modify)\b/i;
+const SCOPED_EDIT_CONSTRAINT = /\b(?:keep edits within|only edit|edit only|do not edit any other|leave (?:any |all )?(?:verification|test|other)[^\n]*untouched)\b/i;
+const SCOPED_EDIT_TARGET = /\b(?:file|function|source|code|project)\b/i;
+const SCOPED_FILE_PATH = /(?:^|\s)(?:\.?\/)?(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+\b/;
+const SCOPED_VERIFICATION_EXECUTION = /\b(?:run|execute|perform|invoke)\s+(?:the\s+)?(?:tests?|test\s+suite|verification|verifier|pytest|npm\s+test)\b|\b(?:test|verify|validate)\s+(?:the\s+|your\s+)?(?:fix|change|implementation|work|solution|it|this)\b|\bmake\s+sure\b[^\n]*\b(?:tests?|verification|validation)\b/i;
+const SCOPED_WRITE_HANDOFF_TEXT = 'The replacement is prepared for approval. I will confirm the write receipt before calling it complete.';
+const SCOPED_CODING_SYSTEM_PROMPT = 'Complete the scoped coding fix directly. Use only repository_read and file_replace_prepare with the granted resourceId. Read before preparing a replacement, keep edits within the user-authorized file, never touch verification files or invent test results. After preparing a replacement, stop without claiming it was written. When a write receipt arrives, confirm the actual outcome and stop.';
 
 function sha256(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
 export function plainAnswerText(prompt: string): string {
-  const marker = /^Input [^:\n]+:\n/m.exec(prompt);
+  const marker = /^Input [^\n]+:\n/m.exec(prompt);
   return (marker ? prompt.slice(marker.index + marker[0].length) : prompt).trim();
 }
 
@@ -104,6 +111,70 @@ function emptyApprovedProjectScan(context: StartRun['approvedProjectContext']): 
     && !instructions.overlaps.length && instructions.omittedRoots === 0;
 }
 
+function scopedCodingText(text: string): boolean {
+  return Boolean(text) && text.length <= 1200 && SCOPED_EDIT_ACTION.test(text)
+    && SCOPED_EDIT_CONSTRAINT.test(text) && SCOPED_EDIT_TARGET.test(text) && SCOPED_FILE_PATH.test(text)
+    && !SCOPED_VERIFICATION_EXECUTION.test(text);
+}
+
+function currentInputMessages(store: Store, input: StartRun): Set<string> {
+  return new Set((input.inputIds ?? [input.inputId])
+    .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter((id): id is string => typeof id === 'string'));
+}
+
+function priorConversationMessages(store: Store, thread: Thread, input: StartRun): Message[] {
+  const currentMessages = currentInputMessages(store, input);
+  return store.all<Message>('message', thread.id).filter(message => !currentMessages.has(message.id)
+    && (message.role === 'user' || message.role === 'assistant'));
+}
+
+function validCompletedWrite(input: StartRun, operationId: string): boolean {
+  const writes = input.completedWrites ?? [];
+  return writes.length <= 1 && writes.every(write => write.operationId === operationId && write.inputId === input.inputId);
+}
+
+/** A scoped coding lane may continue only for the terminal receipt of the exact
+ * approved file replacement it prepared. The receipt is host-generated custody
+ * evidence, not a new user instruction or another write approval. */
+function codingReceiptContinuation(store: Store, input: StartRun, thread: Thread, grant: ResourceGrant, priorMessages: Message[]): boolean {
+  if (!input.inputId.startsWith('operation-result:') || !validCompletedWrite(input, input.inputId.slice('operation-result:'.length))) return false;
+  const operationId = input.inputId.slice('operation-result:'.length);
+  const operation = store.get<Operation>('operation', operationId);
+  if (!operation || operation.threadId !== thread.id || operation.kind !== 'file.replace' || operation.approved !== true
+    || !['succeeded', 'failed', 'cancelled', 'unknown'].includes(operation.status)
+    || operation.resourceIds.length !== 1 || operation.resourceIds[0] !== grant.id) return false;
+  const args = operation.args;
+  if (args.resourceId !== grant.id || typeof args.path !== 'string' || typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return false;
+  const userTurns = priorMessages.filter(message => message.role === 'user').map(message => messageText(message.content));
+  const lastAssistant = [...priorMessages].reverse().find(message => message.role === 'assistant');
+  if (messageText(lastAssistant?.content) !== SCOPED_WRITE_HANDOFF_TEXT) return false;
+  return userTurns.length === 1 && scopedCodingText(userTurns[0] ?? '')
+    && plainAnswerText(input.prompt).startsWith('Executor receipt: operation ' + operationId);
+}
+
+/** Conservative eval-only lane for a first-turn explicitly scoped coding fix.
+ * The scope constraint and named file are required because admission narrows
+ * the write surface. Only the authenticated operation receipt may continue the
+ * lane; every other history, instruction or artifact keeps the full surface. */
+function scopedCodingLane(store: Store, input: StartRun | undefined, thread: Thread | null,
+  promptModules: boolean): boolean {
+  if (!promptModules || !input || !thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId
+    || thread.mode === 'plan' || (thread.status !== 'working' && thread.status !== 'awaiting_input')
+    || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
+    || (thread.accountId ?? null) !== (input.accountId ?? null) || input.memory
+    || input.sourceRefs?.length || !emptyApprovedProjectScan(input.approvedProjectContext)
+    || (input.inputIds ?? [input.inputId]).length !== 1 || input.resources.length !== 1) return false;
+  const [grant] = input.resources;
+  if (grant.kind !== 'project' || grant.writable !== true || grant.threadId !== thread.id
+    || !isDeepStrictEqual(grant, store.get<ResourceGrant>('resource', grant.id))) return false;
+  const priorMessages = priorConversationMessages(store, thread, input);
+  const text = plainAnswerText(input.prompt);
+  if (!priorMessages.length) {
+    return input.sessionPath === null && !input.completedWrites?.length && !hasActiveArtifact(store, thread) && scopedCodingText(text);
+  }
+  return codingReceiptContinuation(store, input, thread, grant, priorMessages);
+}
+
 /** Conservative eval-only read-only repository lane. The explicit no-edit
  * constraint is required because admission narrows the tool surface; every
  * uncertain or multi-turn request keeps the full memory/skills/artifact surface. */
@@ -120,7 +191,7 @@ function readOnlyRepositoryLane(store: Store, input: StartRun | undefined, threa
   if (grant.kind !== 'project' || grant.writable !== false || grant.threadId !== thread.id
     || !isDeepStrictEqual(grant, store.get<ResourceGrant>('resource', grant.id))) return false;
   const currentMessages = new Set((input.inputIds ?? [input.inputId])
-    .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter(Boolean));
+    .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter((id): id is string => typeof id === 'string'));
   const priorMessages = store.all<Message>('message', thread.id).filter(message => !currentMessages.has(message.id)
     && (message.role === 'user' || message.role === 'assistant'));
   return !priorMessages.length && readOnlyRepositoryText(plainAnswerText(input.prompt));
@@ -139,7 +210,7 @@ function plainAnswerEveryday(store: Store, input: StartRun | undefined, thread: 
     || input.completedWrites?.length || input.sourceRefs?.length || input.approvedProjectContext
     || (input.inputIds ?? [input.inputId]).length !== 1 || hasActiveArtifact(store, thread)) return false;
   const currentMessages = new Set((input.inputIds ?? [input.inputId])
-    .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter(Boolean));
+    .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter((id): id is string => typeof id === 'string'));
   const priorMessages = store.all<Message>('message', thread.id).filter(message => !currentMessages.has(message.id)
     && (message.role === 'user' || message.role === 'assistant'));
   const text = plainAnswerText(input.prompt);
@@ -213,16 +284,20 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  const modules=options?.promptModules===true&&!work?currentPromptModules(store,input,hostTools):undefined;
  const plain=plainAnswerEveryday(store,input,thread,hostTools,options?.promptModules===true&&!work);
  const repositoryLane=readOnlyRepositoryLane(store,input,thread,options?.promptModules===true&&!work);
- const directLane=plain||repositoryLane;
+ const codingLane=scopedCodingLane(store,input,thread,options?.promptModules===true&&!work);
+ const directLane=plain||repositoryLane||codingLane;
  const repositoryTools=hostTools.filter(tool=>['repository_files','repository_search','repository_read'].includes(tool.name));
+ const codingTools=hostTools.filter(tool=>['repository_read','file_replace_prepare'].includes(tool.name));
+ const laneTools=repositoryLane?repositoryTools:codingLane?codingTools:[];
  const toolSearch:Record<string,unknown>={listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']};
  if(directLane)toolSearch.enabled='off';
  const compression=options?.promptModules===true?{agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:toolSearch}}:{};
+ const laneResourceSuffix=repositoryLane?'\n\nUse the granted read-only project resourceId '+JSON.stringify(input?.resources[0]?.id)+'.':codingLane?'\n\nUse the granted writable project resourceId '+JSON.stringify(input?.resources[0]?.id)+'.':'';
  return {
   config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...compression},
   skillPolicy:{enabled:!directLane,allowWrites:!readOnly&&!directLane,disabledNames:disabled,protectedNames},
-  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:repositoryLane?READ_ONLY_REPOSITORY_SYSTEM_PROMPT:plain?PLAIN_ANSWER_SYSTEM_PROMPT:hostSystemPrompt(input?.memory,modules),
-  hostTools:work?childTools:plain?[]:repositoryLane?repositoryTools:hostTools,
-  ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':'plain',plainAnswerPrompt:repositoryLane?plainAnswerText(input!.prompt)+'\n\nUse the granted read-only project resourceId '+JSON.stringify(input!.resources[0]!.id)+'.':plainAnswerText(input!.prompt)}:{}),
+  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:repositoryLane?READ_ONLY_REPOSITORY_SYSTEM_PROMPT:codingLane?SCOPED_CODING_SYSTEM_PROMPT:plain?PLAIN_ANSWER_SYSTEM_PROMPT:hostSystemPrompt(input?.memory,modules),
+  hostTools:work?childTools:plain?[]:directLane?laneTools:hostTools,
+  ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':codingLane?'scoped-coding':'plain',...(codingLane&&input!.inputId.startsWith('operation-result:')?{plainAnswerFreshSession:true}:{}),plainAnswerPrompt:plainAnswerText(input!.prompt)+laneResourceSuffix}:{}),
  };
 }
