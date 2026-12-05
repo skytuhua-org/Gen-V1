@@ -1,7 +1,7 @@
 import {spawn,type ChildProcess} from 'node:child_process';
 import type {Readable,Writable} from 'node:stream';
-import {copyFile,lstat,mkdir,readdir,readFile,rm,writeFile} from 'node:fs/promises';
-import {createReadStream,existsSync} from 'node:fs';
+import {copyFile,lstat,mkdir,readdir,rm,writeFile} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
 import {createHash,randomBytes} from 'node:crypto';
 import {release} from 'node:os';
 import {basename,join,resolve} from 'node:path';
@@ -9,7 +9,8 @@ import {HarnessError} from '../contracts/index.ts';
 import type {ExecutionBackend,PlatformProof} from './execution-policy.ts';
 import type {ObservedVerificationBackend} from './verification-executor-binding.ts';
 import type {LaunchedProcess} from './project-verification.ts';
-import {canonical,inside} from './security.ts';
+import {canonical,fileSha256,inside,stableJson} from './security.ts';
+import {readBoundFile} from './file-access.ts';
 
 /** Native Windows AppContainer execution backend candidate. The launcher
  * (`windows-appcontainer-launcher.cs`) creates a fresh zero-capability
@@ -53,16 +54,6 @@ const MAX_SCAN_FILES=200_000,MAX_SCAN_DIRECTORIES=30_000;
 const ENV_NAME=/^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
 function backendError(code:string,message:string,details?:Record<string,unknown>):never{throw new HarnessError(code,message,details);}
-function stableJson(value:unknown):string{
-  if(Array.isArray(value))return `[${value.map(stableJson).join(',')}]`;
-  if(value&&typeof value==='object')return `{${Object.keys(value as Record<string,unknown>).sort().map(key=>`${JSON.stringify(key)}:${stableJson((value as Record<string,unknown>)[key])}`).join(',')}}`;
-  return JSON.stringify(value);
-}
-async function fileSha256(path:string):Promise<string>{
-  const hash=createHash('sha256');
-  for await(const chunk of createReadStream(path))hash.update(chunk as Buffer);
-  return hash.digest('hex');
-}
 export function windowsAppContainerConfigurationSha256(configuration:WindowsAppContainerApprovedBackendConfiguration):string{
   return createHash('sha256').update(stableJson(configuration),'utf8').digest('hex');
 }
@@ -142,7 +133,7 @@ function processAlive(pid:number):boolean{
 type LauncherStatus={state:'RUNNING'|'EXITED';pid:number;launcherPid?:number;exitCode?:number;timedOut?:boolean;jobProcessesActive?:number;appContainerSid:string};
 async function readStatus(path:string):Promise<LauncherStatus|null>{
   try{
-    const value=JSON.parse(await readFile(path,'utf8')) as LauncherStatus;
+    const value=JSON.parse((await readBoundFile(path,64*1024)).toString('utf8')) as LauncherStatus;
     if(!['RUNNING','EXITED'].includes(value.state)||!Number.isSafeInteger(value.pid)||value.pid<=0||!/^S-1-15-2(?:-\d+){7}$/.test(value.appContainerSid))return null;
     return value;
   }catch{return null;}

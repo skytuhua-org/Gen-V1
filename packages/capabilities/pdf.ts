@@ -4,7 +4,6 @@ import {fileURLToPath} from 'node:url';
 import {HarnessError} from '../contracts/index.ts';
 import type {PdfArgs} from './schemas.ts';
 import {PDF_LIMITS,type PdfInspection,type PdfJob} from './pdf-protocol.ts';
-export {PDF_LIMITATIONS} from './pdf-protocol.ts';
 export type {PdfInspection} from './pdf-protocol.ts';
 
 const require=createRequire(import.meta.url),loader=require.resolve('tsx/cjs/api'),entry=fileURLToPath(new URL('./pdf-worker.ts',import.meta.url));

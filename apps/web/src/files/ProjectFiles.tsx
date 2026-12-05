@@ -1,5 +1,4 @@
 import {
-	Fragment,
 	useCallback,
 	useEffect,
 	useRef,
@@ -8,12 +7,17 @@ import {
 } from "react";
 import { Check, Pencil } from "lucide-react";
 import { authenticated, read } from "../api";
+import { toast } from "../../../../packages/ui-shell/Toast";
 import { Modal } from "../../../../packages/ui-shell/Modal";
 import { Spinner } from "../../../../packages/ui-shell/Feedback";
 import { ActionMenu } from "../../../../packages/ui-shell/ActionMenu";
 import { matchesShortcut } from "../shell-layout";
 import { chordFor } from "../keyboard-bindings";
 import { FilesView, displayFilePath, type FilesEntry } from "./FilesView";
+import type { FileMenuAction } from "./FileContextMenu";
+import { FilesMarkdownPreview } from "./MarkdownPreview";
+import { isMarkdownFileName } from "./markdown-references";
+import { parseSourceLines, ProjectTextPreview } from "./ProjectTextPreview";
 import {
 	FilesModeToggle,
 	imageModeOptions,
@@ -26,6 +30,10 @@ import {
 	type ProjectImage,
 } from "./project-image";
 import { ProjectSearch } from "./ProjectSearch";
+import {
+	DEFAULT_PREFERENCES,
+	type UiPreferences,
+} from "../../../../packages/contracts/preferences";
 import {
 	unavailableProjectSearch,
 	type ProjectSearchAdapter,
@@ -65,12 +73,15 @@ interface ProjectFolder {
 	entries: FilesEntry[];
 	bindingId?: string;
 }
+// Bound on rendered Markdown; larger documents stay in source view.
+const MARKDOWN_RENDER_LIMIT = 256 * 1024;
 interface ProjectFilesProps {
 	base: string;
 	query: string;
 	active: boolean;
 	fallback: ReactNode;
 	searchAdapter?: ProjectSearchAdapter;
+	preferences?: UiPreferences;
 }
 // Copy uses the raw path; only ordinary single-line relative paths are eligible.
 const copyablePath = (path: string) =>
@@ -90,6 +101,7 @@ function ProjectFilesReader({
 	active,
 	fallback,
 	searchAdapter = unavailableProjectSearch,
+	preferences = DEFAULT_PREFERENCES,
 }: ProjectFilesProps) {
 	const [path, setPath] = useState(""),
 		[slots, setSlots] = useState<PreviewSlots>(emptySlots),
@@ -97,6 +109,8 @@ function ProjectFilesReader({
 		[selectedMatch, setSelectedMatch] = useState<ProjectSearchMatch | null>(
 			null,
 		),
+		[wrapOverride, setWrapOverride] = useState<boolean | null>(null),
+		[matchSeq, setMatchSeq] = useState(0),
 		[imageMode, setImageMode] = useState<FilesMode>("fit"),
 		[capReason, setCapReason] = useState(false),
 		[slotStatus, setSlotStatus] = useState(""),
@@ -109,7 +123,16 @@ function ProjectFilesReader({
 		[confirm, setConfirm] = useState<{
 			name: string;
 			action: () => void;
-		} | null>(null);
+		} | null>(null),
+		[modeOverride, setModeOverride] = useState<"preview" | "source" | null>(
+			null,
+		),
+		[pendingFragment, setPendingFragment] = useState<{
+			path: string;
+			fragment: string;
+		} | null>(null),
+		[previewFocusNonce, setPreviewFocusNonce] = useState(0);
+	const wrap = wrapOverride ?? preferences.wordWrap;
 	const activeEntry =
 		slots.transient?.path === slots.activePath
 			? slots.transient
@@ -141,12 +164,47 @@ function ProjectFilesReader({
 		},
 			[],
 	);
-	const matchLine = useRef<HTMLElement>(null);
 	const editorApi = useRef<EditorApi | undefined>(undefined);
 	const owner = {
 		projectId: decodeURIComponent(base.split("/").at(-1) ?? ""),
 		threadId: new URLSearchParams(query).get("threadId") ?? null,
 	};
+	const inFlight = useRef(false);
+	const bridge =
+		typeof window !== "undefined" ? window.harnessDesktop : undefined;
+	const fileActions = bridge?.projectPath
+		? {
+				run: async (entry: FilesEntry, action: FileMenuAction) => {
+					if (inFlight.current) return;
+					inFlight.current = true;
+					try {
+						await Promise.race([
+							bridge.projectPath!({
+								projectId: owner.projectId,
+								...(owner.threadId
+									? { threadId: owner.threadId }
+									: {}),
+								path: entry.path,
+								action,
+							}),
+							new Promise<never>((_resolve, reject) =>
+								setTimeout(() => reject(Error("timeout")), 15000),
+							),
+						]);
+					} catch (cause) {
+						const message =
+							cause instanceof Error && cause.message === "timeout"
+								? "Gen could not reach the local host. Try again."
+								: cause instanceof Error && cause.message
+									? cause.message
+									: "Gen could not reach the local host. Try again.";
+						toast(message, { tone: "error" });
+					} finally {
+						inFlight.current = false;
+					}
+				},
+			}
+		: undefined;
 	const readFolder = useCallback(
 		(signal: AbortSignal) => {
 			const params = new URLSearchParams(query);
@@ -245,13 +303,6 @@ function ProjectFilesReader({
 		file &&
 		file.sha256.toLowerCase() !== selectedMatch.sha256.toLowerCase()
 	);
-	useEffect(() => {
-		if (!stale && !preview.pending)
-			matchLine.current?.scrollIntoView({
-				block: "center",
-				behavior: "instant",
-			});
-	}, [file, selectedMatch, stale, preview.pending]);
 	// Leaving edit mode clears the header toolbar copy for the next open.
 	useEffect(() => {
 		if (!editing) setEditorUi(null);
@@ -271,12 +322,68 @@ function ProjectFilesReader({
 		const timer = setTimeout(() => setSlowSave(true), 200);
 		return () => clearTimeout(timer);
 	}, [editorUi?.saving]);
+	// A new file resets the default view mode; a pending heading target survives
+	// only while it still names the selected document.
+	useEffect(() => {
+		setModeOverride(null);
+		setPendingFragment((current) =>
+			current && current.path !== selected?.path ? null : current,
+		);
+	}, [selected?.path]);
+	const markdown = !!selected && isMarkdownFileName(selected.name),
+		effectiveMode: "preview" | "source" =
+			selectedMatch?.kind === "text"
+				? "source"
+				: (modeOverride ?? (markdown ? "preview" : "source"));
+	const changeMode = (next: "preview" | "source") => {
+		if (next === "preview") setSelectedMatch(null);
+		setModeOverride(next);
+	};
+	// Markdown links navigate through the same Files selection path; the target
+	// keeps the existing read authority, and a fragment resolves after render.
+	const navigateMarkdown = useCallback(
+		(target: string, fragment: string | null) => {
+			setSelectedMatch(null);
+			setPendingFragment(fragment ? { path: target, fragment } : null);
+			if (target !== selected?.path) {
+				const open = () => {
+					// The clicked reference unmounts with this document; without a
+					// heading target, request the host focus handoff so keyboard
+					// users land in the preview instead of losing their place.
+					if (!fragment) setPreviewFocusNonce((nonce) => nonce + 1);
+					apply({
+						kind: "open",
+						entry: {
+							name: target.split("/").at(-1)!,
+							path: target,
+							kind: "file",
+						},
+					});
+				};
+				if (editing && editorApi.current?.isDirty())
+					setConfirm({ name: selected?.name ?? "file", action: open });
+				else open();
+			}
+		},
+		[selected?.path, apply, editing],
+	);
 	if (folder.errorCode === "PROJECT_NOT_CONNECTED") return fallback;
 	const line =
 		selectedMatch?.kind === "text" && !stale ? selectedMatch.line : undefined;
-	const lines =
-		line && file?.text ? file.text.split(/(\r\n|\r|\n)/) : undefined;
-	const lineIndex = line ? (line - 1) * 2 : -1;
+	const logical = file?.text !== null && file?.text !== undefined ? parseSourceLines(file.text).length : 0;
+	const missing = !!line && line > logical;
+	const contentCopy =
+		active &&
+		selected &&
+		file &&
+		!editing &&
+		!stale &&
+		!preview.pending &&
+		!preview.error &&
+		!file.binary &&
+		!!file.text
+			? { text: file.text, label: "Copy file contents" }
+			: undefined;
 	const copyTarget =
 		active &&
 		selected &&
@@ -290,27 +397,13 @@ function ProjectFilesReader({
 				!file.binary &&
 				!!file.text &&
 				line &&
-				lines &&
-				lineIndex >= 0 &&
-				lineIndex < lines.length
+				!missing
 				? {
 						text: `${selected.path}:${line}`,
 						label: "Copy file reference",
 					}
 				: { text: selected.path, label: "Copy relative path" }
 			: undefined;
-	// DOM carriage returns need an explicit visual break; retain the source text.
-	const renderParts = (parts: string[]) =>
-		parts.map((part, index) =>
-			part === "\r" ? (
-				<Fragment key={index}>
-					{part}
-					<br aria-hidden="true" />
-				</Fragment>
-			) : (
-				part
-			),
-		);
 	/** R13: run an action now when clean, or after the unsaved-changes dialog. */
 	const guarded = (action: () => void) => {
 		if (editing && editorApi.current?.isDirty())
@@ -432,7 +525,7 @@ function ProjectFilesReader({
 				onForceExit={exitEdit}
 			/>
 		) : (
-			<>
+			<div key={effectiveMode} className="files-mode-enter">
 				{imageKind === "svg" && imageMode === "source" && (
 					<div className="files-image-bar">
 						<FilesModeToggle
@@ -448,40 +541,84 @@ function ProjectFilesReader({
 						refresh search results before using the matching line.
 					</p>
 				)}
-				{line !== undefined && lines && lineIndex >= lines.length && (
+				{missing && (
 					<p className="files-message" role="status">
 						The matching line is no longer available. Refresh the search.
 					</p>
 				)}
-				{line !== undefined && lines && lineIndex < lines.length && (
+				{line !== undefined && !missing && (
 					<p className="files-message files-limit">Matching line {line}</p>
 				)}
-				{file.binary ? (
+				{file.binary || file.text === null ? (
 					<p className="files-message">Binary file; no text preview.</p>
-				) : file.text === "" ? (
-					<p className="files-message">Empty text file</p>
+				) : effectiveMode === "preview" && markdown ? (
+					new Blob([file.text]).size > MARKDOWN_RENDER_LIMIT ? (
+						<>
+							<p className="files-message" role="status">
+								Too large to render. Showing source.
+							</p>
+							<ProjectTextPreview
+								text={file.text ?? ""}
+								wrap={wrap}
+								pending={preview.pending}
+								onToggleWrap={() =>
+									setWrapOverride((value) =>
+										value === null ? !wrap : !value,
+									)
+								}
+								preferences={preferences}
+								targetLine={missing ? undefined : line ?? undefined}
+								targetSeq={matchSeq}
+							/>
+						</>
+					) : (
+						<FilesMarkdownPreview
+							key={selected!.path}
+							text={file.text}
+							path={selected!.path}
+							base={base}
+							query={query}
+							revision={file}
+							pendingFragment={
+								pendingFragment?.path === selected!.path
+									? pendingFragment.fragment
+									: null
+							}
+							onFragmentHandled={(found) => {
+								if (found) setPendingFragment(null);
+							}}
+							onNavigate={navigateMarkdown}
+						/>
+					)
 				) : (
-					<pre>
-						{lines && line !== undefined && lineIndex < lines.length ? (
-							<>
-								{renderParts(lines.slice(0, lineIndex))}
-								<mark className="files-matching-line" ref={matchLine}>
-									{lines[lineIndex]}
-								</mark>
-								{renderParts(lines.slice(lineIndex + 1))}
-							</>
-						) : (
-							file.text
+					<>
+						{file.text === "" && (
+							<p className="files-message">Empty text file</p>
 						)}
-					</pre>
+						<ProjectTextPreview
+							text={file.text ?? ""}
+							wrap={wrap}
+							pending={preview.pending}
+							onToggleWrap={() =>
+								setWrapOverride((value) =>
+									value === null ? !wrap : !value,
+								)
+							}
+							preferences={preferences}
+							targetLine={missing ? undefined : line ?? undefined}
+							targetSeq={matchSeq}
+						/>
+					</>
 				)}
 				<small className="files-checksum">SHA-256 {file.sha256}</small>
-			</>
+			</div>
 		)
 	) : null;
 	const openEntry = (entry: FilesEntry, match: ProjectSearchMatch | null = null) => {
 		const open = () => {
 			setSelectedMatch(match);
+			if (match) setPendingFragment(null);
+			if (match) setMatchSeq((value) => value + 1);
 			setImageMode(
 				match?.kind === "text" && imageKindFor(entry.name) === "svg"
 					? "source"
@@ -515,6 +652,7 @@ function ProjectFilesReader({
 		<>
 			<FilesView
 				source="project"
+				previewFocusNonce={previewFocusNonce}
 				rootLabel="Project files"
 				path={path}
 				folder={folder}
@@ -547,10 +685,35 @@ function ProjectFilesReader({
 				}}
 				preview={{
 					...preview,
+					controls:
+						markdown && file && !file.binary && file.text !== null && !editing ? (
+							<span
+								className="files-mode"
+								role="group"
+								aria-label="Preview mode"
+							>
+								<button
+									type="button"
+									aria-pressed={effectiveMode === "preview"}
+									onClick={() => changeMode("preview")}
+								>
+									Preview
+								</button>
+								<button
+									type="button"
+									aria-pressed={effectiveMode === "source"}
+									onClick={() => changeMode("source")}
+								>
+									Source
+								</button>
+							</span>
+						) : undefined,
 					body: previewBody,
 				}}
 				copyTarget={copyTarget}
-				limitNote={
+				contentCopy={contentCopy}
+				fileActions={fileActions}
+			limitNote={
 					(folder.value?.entries.length ?? 0) >= 500
 						? "Showing up to 500 entries; more files may exist."
 						: undefined

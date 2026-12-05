@@ -1,22 +1,18 @@
-import { afterEach, expect, it } from "vitest";
+import { expect, it } from "vitest";
 import { execFile, execFileSync } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { Store } from "../packages/storage/store.ts";
+import { registerStoreCleanup } from "./fixtures/store-cleanup.ts";
 import { SelectiveCommitService } from "../packages/workspace/selective-commit.ts";
 import { checkpointScope, EditJournal } from "../packages/workspace/edit-journal.ts";
 import type { ProjectTools, WorkspaceBinding } from "../packages/workspace/tools.ts";
 
 // Use real Git in a disposable repository while controlling the boundary
 // between the selective commit service and the Git subprocess.
-const roots: string[] = [];
-const stores: Store[] = [];
-afterEach(async () => {
-  for (const store of stores.splice(0)) store.close();
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 5 });
-});
+const { roots, stores } = registerStoreCleanup();
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "core.hooksPath=NUL", "-c", "core.fsmonitor=false", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args], {

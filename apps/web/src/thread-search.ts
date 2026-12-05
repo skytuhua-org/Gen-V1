@@ -8,10 +8,6 @@ export type ThreadTitlePart = {text: string; marked: boolean};
 const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const tokens = (search: string) => fold(search).split(/\s+/).filter(Boolean);
 
-export function threadSearchTokens(search: string): string[] {
-  return tokens(search);
-}
-
 const foldedWithMap = (value: string) => {
   let folded = '';
   const map: {start: number; end: number}[] = [];

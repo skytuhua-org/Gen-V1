@@ -71,6 +71,17 @@ async function fixture(page:Page,panels:PanelPlacement[],beforeCommand?:(type:st
  return {...host,envelope};
 }
 
+test('workspace controls live in the brand menu instead of a footer',async({page})=>{
+ await fixture(page,[],undefined,'workspace');
+ await expect(page.locator('.sidebar-footer')).toHaveCount(0);
+ const controls=page.locator('.brand-row').getByRole('button',{name:'App controls',exact:true});
+ await controls.click();await expect(page.getByRole('menuitem',{name:'Settings',exact:true})).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:'Pull requests',exact:true})).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:'Usage',exact:true})).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:'Check for updates',exact:true})).toBeDisabled();
+ await page.keyboard.press('Escape');await expect(controls).toBeFocused();
+});
+
 test('primary Workspace keeps tools fixed and preserves its anchored draft through close reopen and reload',async({page})=>{
  const host=await fixture(page,[],undefined,'workspace',snapshot=>{snapshot.threads[0].projectId='project';snapshot.threads[0].projectName='Fixture project';});const draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the primary draft');
  await page.getByRole('button',{name:'Open workspace panel',exact:true}).click();
@@ -91,7 +102,7 @@ test('primary Workspace keeps tools fixed and preserves its anchored draft throu
 
 test('retained navigation directs tools to the main workspace without creating detached owners',async({page})=>{
  await page.addInitScript(()=>sessionStorage.setItem('workspace-test-surface',JSON.stringify({kind:'navigation'})));await nativeBridge(page);await fixture(page,[],undefined,'workspace');
- for(const label of ['Pull requests','Usage']){await page.getByRole('button',{name:label,exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Open this tool in the main workspace.'})).toBeVisible();}
+ for(const label of ['Pull requests','Usage']){await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:label,exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Open this tool in the main workspace.'})).toBeVisible();}
  expect(await page.evaluate(()=>(window as any).__workspaceNativeCalls.filter((value:any)=>value[0]==='detach'))).toEqual([]);
 });
 
@@ -392,7 +403,7 @@ test('closing Settings cancels its pending catalog read and leaves the current w
  await expect.poll(async()=>(await reads()).filter(read=>read.url.includes('threadId=task-thread')).length).toBe(1);
  await expect.poll(async()=>(await reads()).filter(read=>read.url==='/api/models').length).toBe(1);
  const retainedCatalog=(await reads()).find(read=>read.url==='/api/models')!.id;
- await page.getByRole('button',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  await expect(page.getByRole('dialog',{name:'Settings',exact:true})).toBeVisible();
  await expect.poll(async()=>(await reads()).filter(read=>read.url==='/api/models?refresh=1').length).toBe(1);
  const settingsCatalog=(await reads()).find(read=>read.url==='/api/models?refresh=1'&&read.id!==retainedCatalog)!.id;
@@ -478,20 +489,23 @@ test('workspace surface tabs close by button, middle-click and Delete with a sta
   await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('closing the only restored surface selects Artifact and keeps focus in the tab strip', async ({ page }) => {
+test('closing the only restored surface closes the panel, restores focus, and retains the Artifact fallback', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('harness:shell-layout:v1', JSON.stringify({
     rightPanelOpen: true, openTabs: ['diff'], activeTab: 'diff'
   })));
   await fixture(page, [], undefined, 'workspace');
   const panel = page.getByRole('region', { name: 'Workspace panel', exact: true });
+  const opener = page.getByRole('button', { name: 'Open workspace panel', exact: true });
+  const artifact = panel.getByRole('tab', { name: 'Artifact', exact: true });
   const diff = panel.getByRole('tab', { name: 'Diff', exact: true });
   await expect(panel.getByRole('tab')).toHaveCount(1);
   await diff.focus();
   await page.keyboard.press('Delete');
-  const artifact = panel.getByRole('tab', { name: 'Artifact', exact: true });
+  await expect(opener).toBeFocused();
+  await expect(panel).toHaveCount(0);
+  await opener.press('Enter');
   await expect(panel.getByRole('tab')).toHaveCount(1);
   await expect(artifact).toHaveAttribute('aria-selected', 'true');
-  await expect(artifact).toBeFocused();
 
   for (const name of ['Files', 'Plan', 'Memory']) {
     await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
@@ -503,9 +517,11 @@ test('closing the only restored surface selects Artifact and keeps focus in the 
   await expect(plan).toBeFocused();
   await panel.getByRole('button', { name: 'Close Files tab', exact: true }).click();
   await expect(plan).toHaveAttribute('aria-selected', 'true');
+  await expect(plan).toBeFocused();
   await panel.getByRole('button', { name: 'Close Plan tab', exact: true }).click();
   await expect(artifact).toHaveAttribute('aria-selected', 'true');
   await expect(artifact).toBeFocused();
+  await expect(panel.getByRole('tab')).toHaveCount(1);
 });
 
 test('Git history changed-file rows expose a rotating disclosure affordance (#2771)',async({page})=>{

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { Sha256Hex } from './hashing.ts';
-import { toolOwnerSchema, type ToolOwner } from './tool-effects.ts';
+import { toolOwnerSchema } from './tool-effects.ts';
 
 export const DEFAULT_PROGRAM_LIMITS = Object.freeze({
   deadlineMs: 30_000, maxCalls: 64, maxConcurrentCalls: 4,
@@ -25,9 +25,9 @@ export const programLimitsSchema = z.strictObject({
   memoryBytes: integer(DEFAULT_PROGRAM_LIMITS.memoryBytes),
 }).refine(limits => limits.maxConcurrentCalls <= limits.maxCalls, 'Concurrency cannot exceed the call budget');
 export type ProgramLimits = z.infer<typeof programLimitsSchema>;
-export const programErrorSchema = z.strictObject({ code: id, message: z.string().max(2048), originalResultRef: id.nullable() });
+const programErrorSchema = z.strictObject({ code: id, message: z.string().max(2048), originalResultRef: id.nullable() });
 export type ProgramError = z.infer<typeof programErrorSchema>;
-export const programStateSchema = z.enum(['PREPARED', 'RUNNING', 'WAITING_TOOL', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'UNKNOWN']);
+const programStateSchema = z.enum(['PREPARED', 'RUNNING', 'WAITING_TOOL', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'UNKNOWN']);
 export const toolProgramV1Schema = z.strictObject({
   version: z.literal(1), programId: id, owner: toolOwnerSchema,
   language: z.enum(['JAVASCRIPT', 'PYTHON']), sourceDigest: digest,
@@ -105,14 +105,4 @@ export interface ProgramExecutor {
   readonly proof: ProgramBackendProof;
   execute(request: ProgramExecutionRequest): Promise<unknown>;
   stop(): Promise<void>;
-}
-export interface ProgramView {
-  program: ToolProgramV1;
-  calls: NestedCallV1[];
-  sourceRefs: string[];
-  aggregate?: unknown;
-}
-export interface ProgramOwnerContext {
-  owner: ToolOwner;
-  signal: AbortSignal;
 }

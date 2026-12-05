@@ -18,7 +18,7 @@ import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
 
 const hooks = vi.hoisted(() => ({
   afterPut: undefined as (() => void) | undefined, afterGet: undefined as (() => void) | undefined,
-  beforeRead: undefined as (() => Promise<void>) | undefined,
+  beforeRead: undefined as ((signal?: AbortSignal) => Promise<void>) | undefined,
   databaseResult: undefined as import('../packages/capabilities/database.ts').DatabaseResult | undefined,
 }));
 // Portable host orchestration proof. Only the native guard is substituted;
@@ -27,7 +27,7 @@ vi.mock('../packages/core/file-access.ts', async original => {
   const module = await original<typeof import('../packages/core/file-access.ts')>();
   return { ...module, withResourceGrant: async <T>(grant: ResourceGrant, dataDir: string, path: string | undefined, write: boolean, signal: AbortSignal, action: (path: string) => Promise<T>) => {
     if (signal.aborted) throw Error('Cancelled');
-    await hooks.beforeRead?.();
+    await hooks.beforeRead?.(signal);
     const { resolveGrant } = await import('../packages/core/security.ts');
     return action(await resolveGrant(grant, path, write, dataDir));
   } };
@@ -419,6 +419,62 @@ it('releases a context-read admission after a guarded read fails', async () => {
   }
   hooks.beforeRead = undefined;
   await expect(f.read('Next read remains available.')).resolves.toBeDefined();
+});
+
+it('releases a context-read admission after successful physical settlement', async () => {
+  const f = fixture({deferred: false});
+  writeFileSync(join(f.project, 'settled.txt'), 'Source');
+  for (let index = 0; index < 5; index++) {
+    await expect(f.service.tool({name: 'repository_read', args: {resourceId: f.grant.id, path: 'settled.txt'}}, f.ctx)).resolves.toBeDefined();
+  }
+});
+
+it('holds a cancelled context-read admission until physical work settles', async () => {
+  const f = fixture({deferred: false}), controller = new AbortController();
+  (f.service as unknown as {aborts: Map<string, AbortController>}).aborts.set(f.ctx.threadId, controller);
+  writeFileSync(join(f.project, 'cancelled.txt'), 'Source');
+  let entered = 0, release!: () => void, abortObserved = false;
+  const held = new Promise<void>(resolve => {release = resolve;});
+  hooks.beforeRead = async signal => {
+    entered++;
+    signal?.addEventListener('abort', () => {abortObserved = true;}, {once: true});
+    await held;
+    if (abortObserved || signal?.aborted) throw Error('Cancelled');
+  };
+  const invoke = () => f.service.tool({name: 'repository_read', args: {resourceId: f.grant.id, path: 'cancelled.txt'}}, f.ctx);
+  const pending = Array.from({length: 4}, () => invoke());
+  try {
+    await vi.waitFor(() => expect(entered).toBe(4));
+    await expect(invoke()).rejects.toMatchObject({code: 'CONTEXT_READ_LIMIT'});
+    controller.abort();
+    await expect(invoke()).rejects.toMatchObject({code: 'CONTEXT_READ_LIMIT'});
+    release();
+    for (const result of await Promise.allSettled(pending)) expect(result.status).toBe('rejected');
+    (f.service as unknown as {aborts: Map<string, AbortController>}).aborts.delete(f.ctx.threadId);
+    hooks.beforeRead = undefined;
+    await expect(invoke()).resolves.toBeDefined();
+  } finally {release(); await Promise.allSettled(pending); hooks.beforeRead = undefined; (f.service as unknown as {aborts: Map<string, AbortController>}).aborts.delete(f.ctx.threadId);}
+});
+
+it('revokes an owner during an awaited context read without late bytes and releases after settlement', async () => {
+  const f = fixture({deferred: false});
+  writeFileSync(join(f.project, 'revoked.txt'), 'Source');
+  let entered = 0, release!: () => void;
+  const held = new Promise<void>(resolve => {release = resolve;});
+  hooks.beforeRead = async () => {entered++; await held;};
+  const invoke = () => f.service.tool({name: 'repository_read', args: {resourceId: f.grant.id, path: 'revoked.txt'}}, f.ctx);
+  const pending = Array.from({length: 4}, () => invoke());
+  try {
+    await vi.waitFor(() => expect(entered).toBe(4));
+    await expect(invoke()).rejects.toMatchObject({code: 'CONTEXT_READ_LIMIT'});
+    f.owner({runId: 'replacement-run'});
+    await expect(invoke()).rejects.toMatchObject({code: 'CANCELLED_RUN'});
+    release();
+    for (const result of await Promise.allSettled(pending)) expect(result.status).toBe('rejected');
+    f.owner({runId: f.ctx.runId});
+    hooks.beforeRead = undefined;
+    await expect(invoke()).resolves.toBeDefined();
+  } finally {release(); await Promise.allSettled(pending); hooks.beforeRead = undefined;}
 });
 
 it('keeps the legacy read behavior when the context compiler is disabled', async () => {

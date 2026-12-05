@@ -1,20 +1,17 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { TSchema } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ArtifactRecord, RuntimeAdapter, RuntimeCallbacks, ToolCall } from '../packages/contracts/index.ts';
 import type { AttemptUsageInputV1 } from '../packages/contracts/token-efficiency.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
-import { Service } from '../packages/core/service.ts';
 import {
   createTokenEfficiencyLoop, type LoopScope, type LoopState, type ToolLoopFact,
 } from '../packages/core/token-efficiency-loop.ts';
 import { routeToolCall } from '../packages/runtime-pi/ipc.ts';
 import { UI_TOOLS } from '../packages/runtime-pi/tool-definitions.ts';
-import { Store, digest } from '../packages/storage/store.ts';
+import { digest } from '../packages/storage/store.ts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
 
 const hash = (digit: string) => digit.repeat(64);
 const scope: LoopScope = {
@@ -194,8 +191,6 @@ describe('private stale-revision observation at the owned Service tool boundary'
   async function fixture(options: { audited?: boolean; observe?: false | ((fact: ToolLoopFact) => void) } = {}) {
     __setCapabilityFlagForTests('context.compilerV1', true);
     __setCapabilityFlagForTests('tools.deferredV1', true);
-    const directory = mkdtempSync(join(tmpdir(), 'token-loop-'));
-    const store = new Store(directory);
     const observer = vi.fn<(fact: ToolLoopFact) => void>();
     let callbacks!: RuntimeCallbacks;
     const runtime: RuntimeAdapter = {
@@ -204,14 +199,11 @@ describe('private stale-revision observation at the owned Service tool boundary'
       compact: async () => {}, history: async () => [], dispose: async () => {},
     };
     const audited = options.audited !== false;
-    const service = new Service(store, runtime, {
+    const { store, service } = serviceTestFixture('token-loop-', { runtime, serviceOptions: {
       toolEffectFlags: { 'audit.effectsV1': audited, 'security.authorityV1': audited },
       toolEffectAuthenticator: testEffectAuthenticator(),
       ...(options.observe !== false && { onToolLoopFact: options.observe ?? observer }),
-    });
-    cleanups.push(async () => {
-      try { await service.dispose(); } finally { store.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 5 }); }
-    });
+    }, removeRoot: true, removeRootRetries: 5, cleanup: cleanups });
     const ctx = { threadId: 'fixture-thread', runId: 'fixture-run', epoch: 1 };
     store.internal('fixture.loop-owner', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
       id: ctx.threadId, title: 'Fixture', status: 'working', modelId: 'openai/model', accountId: 'fixture-account', ...ctx,

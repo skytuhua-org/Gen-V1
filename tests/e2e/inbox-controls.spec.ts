@@ -112,6 +112,26 @@ test('an Inbox action failure reserves space below the list and reader',async({p
   expect(await last.evaluate(node=>{const {x,y,width,height}=node.getBoundingClientRect();return node.contains(document.elementFromPoint(x+width/2,y+height/2));})).toBe(true);
 });
 
+test('failure strip Retry reuses the refresh owner, disables in flight, and restores focus after recovery',async({page})=>{
+  await fixture(page);
+  await page.evaluate(()=>{window.inboxControls.refreshMode='reject';});
+  await page.getByRole('button',{name:'Refresh inbox',exact:true}).click();
+  const strip=page.locator('.agent-inbox-error');
+  await expect(strip).toContainText('Refresh failed.');
+  const retry=strip.getByRole('button',{name:'Retry',exact:true});
+  await expect(retry).toBeVisible();
+  await page.evaluate(()=>{window.inboxControls.refreshMode='success';window.inboxControls.holdRefresh=new Promise(resolve=>window.addEventListener('release-refresh',()=>resolve(),{once:true}));});
+  await retry.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(()=>calls(page)).toEqual([{type:'refresh'},{type:'refresh'}]);
+  await expect(retry).toBeDisabled();
+  await page.keyboard.press('Enter');
+  await page.evaluate(()=>window.dispatchEvent(new Event('release-refresh')));
+  await expect(strip).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Refresh inbox',exact:true})).toBeFocused();
+  expect(await calls(page)).toEqual([{type:'refresh'},{type:'refresh'}]);
+});
+
 test('Inbox reconnect is polite and clears when the real client resynchronizes',async({page})=>{
   await page.addInitScript(()=>{
     window.EventSource=class extends EventTarget{
@@ -133,6 +153,7 @@ test('Inbox reconnect is polite and clears when the real client resynchronizes',
   try{
     await expect(status).toHaveAttribute('data-tone','info');
     await expect(status).toHaveAttribute('aria-atomic','true');
+    await expect(page.locator('.agent-inbox-error').getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
     await expect.poll(()=>snapshots).toBe(2);
   }finally{release();}
   await expect(status).toHaveCount(0);
@@ -369,10 +390,10 @@ for(const outcome of ['success','reject'] as const){
     await expect.poll(()=>calls(page)).toEqual([{type:'unread',id:'review'}]);
     await page.evaluate(()=>{window.inboxControls.readMode='reject';});
     await rows(page).filter({hasText:'Failed task'}).click();
-    await expect(page.locator('.agent-inbox-error')).toHaveText('Read state could not save.');
+    await expect(page.locator('.agent-inbox-error > span')).toHaveText('Read state could not save.');
     await page.evaluate(()=>window.dispatchEvent(new Event('release-unread')));
     await page.evaluate(async()=>{await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);});
-    await expect(page.locator('.agent-inbox-error')).toHaveText('Read state could not save.');
+    await expect(page.locator('.agent-inbox-error > span')).toHaveText('Read state could not save.');
   });
   test(`repeated activations during a refresh issue exactly one fetch (${outcome})`,async({page})=>{
     await fixture(page);
@@ -397,10 +418,10 @@ test('a deferred automatic read cannot clear a newer navigation failure',async({
   await rows(page).filter({hasText:'Question'}).first().click();
   await page.evaluate(()=>{window.inboxControls.openMode='reject';});
   await page.getByRole('button',{name:'Open conversation',exact:true}).click();
-  await expect(page.locator('.agent-inbox-error')).toHaveText('Navigation failed.');
+  await expect(page.locator('.agent-inbox-error > span')).toHaveText('Navigation failed.');
   await page.clock.runFor(600);
   await expect.poll(()=>calls(page)).toEqual([{type:'open',id:'thread-question'},{type:'read',id:'question'}]);
-  await expect(page.locator('.agent-inbox-error')).toHaveText('Navigation failed.');
+  await expect(page.locator('.agent-inbox-error > span')).toHaveText('Navigation failed.');
 });
 
 test('reselecting an item observes its held read failure without another write',async({page})=>{
@@ -411,7 +432,7 @@ test('reselecting an item observes its held read failure without another write',
   await question.click();await page.clock.runFor(600);
   expect(await calls(page)).toEqual([{type:'read',id:'question'}]);
   await page.evaluate(()=>window.dispatchEvent(new Event('release-read')));
-  await expect(page.locator('.agent-inbox-error')).toHaveText('Read state could not save.');
+  await expect(page.locator('.agent-inbox-error > span')).toHaveText('Read state could not save.');
   expect(await calls(page)).toEqual([{type:'read',id:'question'}]);
 });
 

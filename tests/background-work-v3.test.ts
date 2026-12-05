@@ -17,6 +17,7 @@ import { contextResultReadArgs } from "../packages/core/context-result-tool.ts";
 import type { ApprovedLaunch } from "../packages/core/execution-policy.ts";
 import { openContextResultCustody } from "../packages/core/context-result-custody.ts";
 import { runProcess, type ForegroundProcessTimeoutOffer } from "../packages/capabilities/process.ts";
+import { serviceTestFixture } from "./fixtures/server-test-app.ts";
 
 vi.mock("node:child_process", { spy: true });
 
@@ -179,6 +180,30 @@ describe("M10-G02 host-owned flags", () => {
 });
 
 describe("M10-S01/T01 scheduler claims and restart", () => {
+  it("restart recovery skips malformed terminal scheduler rows", () => {
+    const f = fixture();
+    f.coordinator.scheduler.register(command("background.wakeup.register"), { taskId: "pending-owner", trigger: { kind: "AT_UTC", dueAtMs: f.now() + 60_000 } });
+    f.store.internal("fixture.corrupt-terminal-wakeup", null, () => {
+      f.store.put("backgroundWakeup", "cancelled-corrupt", null, { wakeupId: "cancelled-corrupt", state: "CANCELLED" });
+      f.store.put("backgroundOccurrence", "delivered-corrupt", null, { occurrenceKey: "delivered-corrupt", state: "DELIVERED" });
+    });
+    expect(() => f.coordinator.scheduler.recover()).not.toThrow();
+  });
+
+  it("a malformed admission does not strand an unrelated healthy claim", async () => {
+    const f = fixture();
+    const delivered: string[] = [];
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async delivery => { delivered.push(delivery.wakeup.wakeupId); return { status: "DELIVERED" as const }; } });
+    cleanups.push(() => scheduler.stop());
+    const corrupt = scheduler.register(command("background.wakeup.register"), { wakeupId: "corrupt-admission", taskId: "task-corrupt", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    const healthy = scheduler.register(command("background.wakeup.register"), { wakeupId: "healthy-claim", taskId: "task-healthy", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    const corruptKey = occurrenceKeyForTime(corrupt.wakeupId, corrupt.scheduleRevision, f.now());
+    f.store.internal("fixture.corrupt-admission", null, () => f.store.put("backgroundAdmission", corruptKey, null, { occurrenceKey: corruptKey, admissionId: "bad", wakeupId: corrupt.wakeupId, admittedAt: 1 }));
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    await waitFor(() => delivered.includes(healthy.wakeupId));
+    expect(delivered).toEqual([healthy.wakeupId]);
+  });
+
   it("two racing schedulers create exactly one admission for one occurrence", async () => {
     const f = fixture();
     enable("jobs.backgroundV1");
@@ -259,6 +284,156 @@ describe("M10-S01/T01 scheduler claims and restart", () => {
     expect(f.store.all("backgroundAdmission")).toHaveLength(1);
     void release;
   });
+  it("fails closed when a durable wakeup row is malformed", async () => {
+    const f = fixture();
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async () => ({ status: "DELIVERED" as const }) });
+    cleanups.push(() => scheduler.stop());
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    f.store.internal("fixture.corrupt-wakeup", null, () => f.store.put("backgroundWakeup", wakeup.wakeupId, null, { ...wakeup, paused: "yes" }));
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(f.store.all("backgroundOccurrence")).toEqual([]);
+  });
+
+  it("fails closed when durable wakeup JSON is malformed", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    f.store.db.prepare("INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)").run("backgroundWakeup", "corrupt-json", null, "{malformed");
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when expired occurrence JSON is malformed", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    const dueAtMs = f.now() + 60_000;
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs } });
+    const key = occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, dueAtMs);
+    f.store.db.prepare("INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)").run("backgroundOccurrence", key, null, "{malformed");
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(deliver).not.toHaveBeenCalled();
+    expect(f.store.all("backgroundAdmission")).toEqual([]);
+  });
+
+  it("fails closed when an expired occurrence row is malformed", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    const dueAtMs = f.now() + 60_000;
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs } });
+    const key = occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, dueAtMs);
+    const stamp = new Date(f.now()).toISOString();
+    f.store.internal("fixture.corrupt-occurrence", null, () => f.store.put("backgroundOccurrence", key, null, {
+      occurrenceKey: key, wakeupId: wakeup.wakeupId, scheduleRevision: wakeup.scheduleRevision + 1,
+      scheduledDueAtMs: dueAtMs, hostEventId: null, state: "CLAIMED", dispatch: "NOT_DISPATCHED", claimGeneration: 1,
+      admissionId: null, leaseExpiresAtMs: f.now() - 1, createdAt: stamp, updatedAt: stamp,
+    }));
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(deliver).not.toHaveBeenCalled();
+    expect(f.store.all("backgroundAdmission")).toEqual([]);
+  });
+
+  it("fails closed before claiming when an admission row is malformed", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    const dueAtMs = f.now();
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs } });
+    const key = occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, dueAtMs);
+    f.store.internal("fixture.corrupt-admission", null, () => f.store.put("backgroundAdmission", key, null, {
+      occurrenceKey: key, admissionId: "", wakeupId: wakeup.wakeupId, admittedAt: new Date(f.now()).toISOString(),
+    }));
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(deliver).not.toHaveBeenCalled();
+    expect(f.store.all("backgroundOccurrence")).toEqual([]);
+  });
+
+  it("isolates an unconfirmed occurrence owned by a malformed terminal wakeup", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    const dueAtMs = f.now() + 60_000;
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs } });
+    const key = occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, dueAtMs), stamp = new Date(f.now()).toISOString();
+    f.store.internal("fixture.terminal-owner", null, () => {
+      f.store.put("backgroundWakeup", wakeup.wakeupId, null, { wakeupId: wakeup.wakeupId, state: "CANCELLED" });
+      f.store.put("backgroundOccurrence", key, null, {
+        occurrenceKey: key, wakeupId: wakeup.wakeupId, scheduleRevision: wakeup.scheduleRevision,
+        scheduledDueAtMs: dueAtMs, hostEventId: null, state: "CLAIMED", dispatch: "DISPATCHED_UNCONFIRMED", claimGeneration: 1,
+        admissionId: "admission-1", leaseExpiresAtMs: null, createdAt: stamp, updatedAt: stamp,
+      });
+    });
+    expect(() => scheduler.recover()).not.toThrow();
+    expect(f.store.get<{ state: string }>("backgroundOccurrence", key)?.state).toBe("UNKNOWN");
+  });
+
+  it("surfaces a corrupt held admission after unrelated healthy recovery", async () => {
+    const f = fixture();
+    const delivered: string[] = [];
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async delivery => { delivered.push(delivery.wakeup.wakeupId); return { status: "DELIVERED" as const }; } });
+    cleanups.push(() => scheduler.stop());
+    const dueAtMs = f.now() + 60_000;
+    const corrupt = scheduler.register(command("background.wakeup.register"), { wakeupId: "corrupt-held", taskId: "task-corrupt", trigger: { kind: "AT_UTC", dueAtMs } });
+    const healthy = scheduler.register(command("background.wakeup.register"), { wakeupId: "healthy-held", taskId: "task-healthy", trigger: { kind: "AT_UTC", dueAtMs } });
+    const corruptKey = occurrenceKeyForTime(corrupt.wakeupId, corrupt.scheduleRevision, dueAtMs), healthyKey = occurrenceKeyForTime(healthy.wakeupId, healthy.scheduleRevision, dueAtMs), stamp = new Date(f.now()).toISOString();
+    f.store.internal("fixture.held-recovery", null, () => {
+      for (const wakeup of [corrupt, healthy]) f.store.put("backgroundWakeup", wakeup.wakeupId, null, { ...wakeup, state: "PENDING", occurrenceKey: null, nextDueAtMs: null, leaseExpiresAtMs: null });
+      f.store.put("backgroundOccurrence", corruptKey, null, {
+        occurrenceKey: corruptKey, wakeupId: corrupt.wakeupId, scheduleRevision: corrupt.scheduleRevision,
+        scheduledDueAtMs: dueAtMs, hostEventId: null, state: "PENDING", dispatch: "NOT_DISPATCHED", claimGeneration: 1,
+        admissionId: "admission-correct", leaseExpiresAtMs: null, createdAt: stamp, updatedAt: stamp,
+      });
+      f.store.put("backgroundAdmission", corruptKey, null, { occurrenceKey: corruptKey, admissionId: "admission-wrong", wakeupId: corrupt.wakeupId, admittedAt: stamp });
+      f.store.put("backgroundOccurrence", healthyKey, null, {
+        occurrenceKey: healthyKey, wakeupId: healthy.wakeupId, scheduleRevision: healthy.scheduleRevision,
+        scheduledDueAtMs: dueAtMs, hostEventId: null, state: "PENDING", dispatch: "NOT_DISPATCHED", claimGeneration: 1,
+        admissionId: null, leaseExpiresAtMs: null, createdAt: stamp, updatedAt: stamp,
+      });
+    });
+    expect(() => scheduler.recover()).toThrow(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
+    await waitFor(() => delivered.includes(healthy.wakeupId));
+    expect(delivered).toEqual([healthy.wakeupId]);
+  });
+
+  it("fails closed when an occurrence storage key disagrees with its canonical identity", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    const dueAtMs = f.now() + 60_000;
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs } });
+    const key = occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, dueAtMs), stamp = new Date(f.now()).toISOString();
+    const occurrence = {
+      occurrenceKey: key, wakeupId: wakeup.wakeupId, scheduleRevision: wakeup.scheduleRevision,
+      scheduledDueAtMs: dueAtMs, hostEventId: null, state: "CLAIMED", dispatch: "NOT_DISPATCHED", claimGeneration: 1,
+      admissionId: null, leaseExpiresAtMs: f.now() - 1, createdAt: stamp, updatedAt: stamp,
+    };
+    f.store.internal("fixture.misplaced-occurrence", null, () => f.store.put("backgroundOccurrence", `${key}:wrong`, null, occurrence));
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(deliver).not.toHaveBeenCalled();
+    expect(f.store.all("backgroundAdmission")).toEqual([]);
+  });
+
+  it("fails closed when a skipped occurrence backfill row is malformed", async () => {
+    const f = fixture();
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async () => ({ status: "DELIVERED" as const }) });
+    cleanups.push(() => scheduler.stop());
+    const firstDueAtMs = f.now() + 60_000, id = occurrenceKeyForTime("wakeup-range", 1, firstDueAtMs), stamp = new Date(f.now()).toISOString();
+    f.store.internal("fixture.corrupt-backfill", null, () => f.store.put("backgroundOccurrenceBackfill", id, null, {
+      wakeupId: "wakeup-range", scheduleRevision: 1, firstDueAtMs, lastDueAtMs: firstDueAtMs + 60_000,
+      intervalMs: 0, nextDueAtMs: firstDueAtMs, createdAt: stamp, turn: 1,
+    }));
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(f.store.all("backgroundOccurrence")).toEqual([]);
+  });
+
   it("rejects unsupported schedule kinds with SCHEDULE_KIND_UNSUPPORTED", () => {
     const f = fixture();
     const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async () => ({ status: "DELIVERED" as const }) });
@@ -879,15 +1054,12 @@ describe("M10-G03 rollback", () => {
 
 describe("M10 host command binding", () => {
   function serviceFixture(background?: NonNullable<ConstructorParameters<typeof Service>[2]>["background"]) {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-"));
-    const store = new Store(join(root, "state"));
     const runtime = {
       configure: () => {}, models: async () => [{ id: "test/model", provider: "test", name: "Test" }],
       start: vi.fn(async (_input: StartRun) => {}), followUp: vi.fn(async (_input: StartRun) => {}), cancel: async () => {}, compact: async () => {},
       history: async () => [], dispose: async () => {},
     } satisfies RuntimeAdapter;
-    const service = new Service(store, runtime, { background });
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true }); });
+    const { root, store, service } = serviceTestFixture("m10-service-", { runtime: runtime, serviceOptions: { background }, storePath: root => join(root, "state"), removeRoot: true, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     return { store, service, root, runtime };
   }
   it("reconciles an uncertain COMMAND through Service without replacing its work or effect", async () => {
@@ -1019,8 +1191,12 @@ describe("M10 host command binding", () => {
     const effectId = "fixture-external-effect";
     const cut = mode === "persistence cut";
     store.internal("fixture.approved-intake", null, () => {
+      const intakeStamp = new Date(stamp).toISOString();
       store.put("intakeRecord", "fixture-approval", null, {
-        disposition: "APPROVED", proposedTask: { title: "Fixture task", sourceUrl: "https://example.invalid/issues/1" },
+        intakeId: "fixture-approval", sourceInstallation: "fixture-installation", repositoryId: 1, eventId: "fixture-issue", deliveryId: "fixture-delivery",
+        payloadDigest: "a".repeat(64), receivedAt: intakeStamp,
+        proposedTask: { title: "Fixture task", sourceUrl: "https://example.invalid/issues/1", issueNumber: 1 }, disposition: "APPROVED",
+        issueUpdatedAt: intakeStamp, updatedAt: intakeStamp, rejectionReason: null, decision: null,
       });
       if (!cut) store.put("thread", thread.id, thread.id, { ...thread, modelId: "test/model" });
     });
@@ -1751,10 +1927,7 @@ describe("M10-T04 composed verification (#2014)", () => {
     history: async () => [], dispose: async () => {},
   };
   function serviceFixture() {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-t04-"));
-    const store = new Store(join(root, "state"));
-    const service = new Service(store, runtimeStub, { background: { executionGate: allowObserved } });
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+    const { root, store, service } = serviceTestFixture("m10-t04-", { runtime: runtimeStub, serviceOptions: { background: { executionGate: allowObserved } }, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 8, removeRootRetryDelay: 150, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     return { store, service, root };
   }
   const spec = (root: string, argv: string[]) => ({ executable: process.execPath, argv, cwd: root, profileId: "p" });
@@ -1981,11 +2154,8 @@ describe("foreground process transfer runner foundation", () => {
 
   it("admits the original process through Service and records a durable continue choice", async () => {
     enable("jobs.backgroundV1");
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-transfer-service-"));
-    const store = new Store(join(root, "state"));
     const runtime = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
-    const service = new Service(store, runtime, {});
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
+    const { root, store, service } = serviceTestFixture("m10-transfer-service-", { runtime: runtime, serviceOptions: {}, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 5, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     const thread = (await service.command(command("thread.create", { title: "transfer" }))).result as Thread;
     const runningThread: Thread = { ...thread, runId: "run-transfer-owner", epoch: 3, status: "working" };
     store.internal("fixture.thread.running", thread.id, () => store.put("thread", thread.id, thread.id, runningThread));
@@ -2016,15 +2186,12 @@ describe("foreground process transfer runner foundation", () => {
 
   it("continues the same child through the real approved repository.test service path", async () => {
     enable("jobs.backgroundV1");
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-real-transfer-"));
+    const starts: StartRun[] = [];
+    const runtime = { configure: () => {}, models: async () => [{ id: "test/model", provider: "test", name: "transfer fixture" }], start: async (input: StartRun) => { starts.push(input); }, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
+    const { root, store, service } = serviceTestFixture("m10-real-transfer-", { runtime, serviceOptions: {}, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 8, removeRootRetryDelay: 150, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     const project = join(root, "project");
     mkdirSync(project);
     writeFileSync(join(project, "slow.test.cjs"), "require('node:test')('slow owned test', async () => { const fs = require('node:fs'); await new Promise(resolve => { const interval = setInterval(() => { if (fs.existsSync('release-transfer')) { clearInterval(interval); fs.writeFileSync('real-transfer-done.txt', 'yes'); resolve(undefined); } }, 25); }); });")
-    const store = new Store(join(root, "state"));
-    const starts: StartRun[] = [];
-    const runtime = { configure: () => {}, models: async () => [{ id: "test/model", provider: "test", name: "transfer fixture" }], start: async (input: StartRun) => { starts.push(input); }, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
-    const service = new Service(store, runtime, {});
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
     const thread = (await service.command(command("thread.create", { title: "real transfer" }))).result as Thread;
     const grant = (await service.command(command("resource.grant", { path: project, kind: "project", writable: true }, thread.id))).result as { id: string };
     await service.command(command("message.send", { content: "prepare the repository test", modelId: "test/model" }, thread.id));
@@ -2077,11 +2244,8 @@ describe("foreground process transfer runner foundation", () => {
 
   it("legacy bindings without the approved hard runtime never transfer and preserve timeout termination", async () => {
     enable("jobs.backgroundV1");
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-transfer-legacy-"));
-    const store = new Store(join(root, "state"));
     const runtime = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
-    const service = new Service(store, runtime, {});
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
+    const { root, store, service } = serviceTestFixture("m10-transfer-legacy-", { runtime: runtime, serviceOptions: {}, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 5, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     const thread = (await service.command(command("thread.create", { title: "legacy transfer denial" }))).result as Thread;
     const argv = ["-e", "setTimeout(()=>process.stdout.write('must-not-transfer'),200)"];
     const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-legacy", threadId: thread.id, revision: 1, kind: "repository.test", description: "legacy transfer fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
@@ -2096,11 +2260,8 @@ describe("foreground process transfer runner foundation", () => {
 
   it("a process exit during the pending choice supersedes the button and refuses a late click", async () => {
     enable("jobs.backgroundV1");
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-transfer-race-"));
-    const store = new Store(join(root, "state"));
     const runtime = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
-    const service = new Service(store, runtime, {});
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
+    const { root, store, service } = serviceTestFixture("m10-transfer-race-", { runtime: runtime, serviceOptions: {}, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 5, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     const thread = (await service.command(command("thread.create", { title: "transfer race" }))).result as Thread;
     const argv = ["-e", "setTimeout(()=>process.stdout.write('race-done'),75)"];
     const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-race", threadId: thread.id, revision: 1, kind: "repository.test", description: "transfer race fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root }, runtime: { foregroundWaitMs: 120_000, hardRuntimeMs: 600_000 } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
@@ -2118,11 +2279,8 @@ describe("foreground process transfer runner foundation", () => {
 
   it("decline stops the exact transferred child and stale/foreign choices cannot resume it", async () => {
     enable("jobs.backgroundV1");
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-transfer-decline-"));
-    const store = new Store(join(root, "state"));
     const runtime = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} } as unknown as RuntimeAdapter;
-    const service = new Service(store, runtime, {});
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 5 }); });
+    const { root, store, service } = serviceTestFixture("m10-transfer-decline-", { runtime: runtime, serviceOptions: {}, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 5, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     const thread = (await service.command(command("thread.create", { title: "transfer decline" }))).result as Thread;
     const argv = ["-e", "setTimeout(()=>process.stdout.write('must-not-complete'),5000)"];
     const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-decline", threadId: thread.id, revision: 1, kind: "repository.test", description: "transfer decline fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root }, runtime: { foregroundWaitMs: 120_000, hardRuntimeMs: 600_000 } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
@@ -2150,5 +2308,37 @@ describe("foreground process transfer runner foundation", () => {
     expect(foreground.timedOut).toBe(true);
     expect(foreground.exitCode).not.toBe(0);
     expect(offered?.settled()).toBe(true);
+  });
+});
+
+describe("M10 durable stored-state validation", () => {
+  it("fails closed on malformed or custody-inconsistent work rows", () => {
+    const f = fixture();
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "durable" });
+    const valid = f.store.get<BackgroundWorkRecord>("backgroundWork", work.workId)!;
+    f.store.internal("fixture.corrupt.work", f.thread.id, () => f.store.put("backgroundWork", work.workId, f.thread.id, { ...valid, owner: { ...valid.owner, threadId: "foreign-thread" } }));
+    expect(() => f.coordinator.work(work.workId)).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
+  });
+
+  it("fails closed on malformed retained output custody before output reads", () => {
+    const f = fixture();
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "output" });
+    const settled = f.coordinator.settle(work.workId, "SUCCEEDED");
+    const stamp = new Date(f.now()).toISOString();
+    f.store.internal("fixture.output", null, () => f.store.put("backgroundOutput", work.workId, null, { workId: work.workId, output: "evidence", start: 0, updatedAt: stamp }));
+    expect(f.coordinator.readOutput(settled.workId, f.thread.id).output).toBe("evidence");
+    f.store.internal("fixture.corrupt.output", f.thread.id, () => f.store.put("backgroundOutput", work.workId, f.thread.id, { workId: work.workId, output: "evidence", start: 0, updatedAt: stamp }));
+    expect(() => f.coordinator.readOutput(settled.workId, f.thread.id)).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
+  });
+
+  it("fails closed on key-inconsistent idle opt-in rows", () => {
+    const f = fixture();
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    f.coordinator.configureIdle(command("background.idle.configure"), { projectId: "project-1", profileId: "verify", enabled: true, intervalMs: 60_000 });
+    const key = JSON.stringify(["project-1", "verify"]), valid = f.store.get<Record<string, unknown>>("backgroundIdleOptIn", key)!;
+    f.store.internal("fixture.corrupt.idle", null, () => f.store.put("backgroundIdleOptIn", key, null, { ...valid, projectId: "other-project" }));
+    expect(() => f.coordinator.idleOptIns()).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
   });
 });

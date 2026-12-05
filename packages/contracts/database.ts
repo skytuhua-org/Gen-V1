@@ -32,11 +32,8 @@ export const databaseSchemaV1Schema = z.strictObject({ version: z.literal(1), en
     indexes: z.array(z.strictObject({ name: z.string(), columns: z.array(z.string()), unique: z.boolean() })) })) })),
   truncated: z.boolean(), digest: z.string() });
 
-export type DatabaseEngine = z.infer<typeof databaseEngineSchema>;
 export type DatabaseTls = z.infer<typeof databaseTlsSchema>;
 export type DatabaseConnectionV1 = z.infer<typeof databaseConnectionV1Schema>;
-export type DatabaseAttachmentV1 = z.infer<typeof databaseAttachmentV1Schema>;
-export type DatabaseTarget = z.infer<typeof databaseTargetSchema>;
 export type DatabaseColumn = z.infer<typeof databaseColumnSchema>;
 export type DatabaseCell = z.infer<typeof databaseCellSchema>;
 export type DatabaseQueryResultV1 = z.infer<typeof databaseQueryResultV1Schema>;

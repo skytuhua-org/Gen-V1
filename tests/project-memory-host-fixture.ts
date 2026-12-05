@@ -177,13 +177,42 @@ export class MemoryHostFixture {
   readonly compactionCostResponses: ({httpRequestId: string; url: string; status: number} & HttpJsonCapture)[] = [];
   compactionCostResponseCaptureError: string | null = null;
   holdCompaction: Promise<void> | null = null;
+  dropNextMemoryActionResponse = false;
+  droppedMemoryActionResponses = 0;
+  private memoryReadHold?: { promise: Promise<void>; release: () => void };
+  private memoryResponseHold?: { promise: Promise<void>; release: () => void; threadId?: string };
+  private memoryExportHold?: { promise: Promise<void>; release: () => void };
+  memoryResponseHoldEntered = 0;
+  memoryReadHoldEntered = 0;
+  memoryExportHoldEntered = 0;
+  holdMemoryReads() {
+    if (this.memoryReadHold) throw new Error('Memory reads are already held.');
+    let release!: () => void;
+    const promise = new Promise<void>(resolve => { release = resolve; });
+    this.memoryReadHold = { promise, release };
+    return () => { this.memoryReadHold = undefined; release(); };
+  }
+  holdMemoryResponses(threadId?: string) {
+    if (this.memoryResponseHold) throw new Error('Memory responses are already held.');
+    let release!: () => void;
+    const promise = new Promise<void>(resolve => { release = resolve; });
+    this.memoryResponseHold = { promise, release, threadId };
+    return () => { this.memoryResponseHold = undefined; release(); };
+  }
+  holdMemoryExports() {
+    if (this.memoryExportHold) throw new Error('Memory export responses are already held.');
+    let release!: () => void;
+    const promise = new Promise<void>(resolve => { release = resolve; });
+    this.memoryExportHold = { promise, release };
+    return () => { this.memoryExportHold = undefined; release(); };
+  }
   readonly projectPath: string;
   constructor(readonly folder: string, readonly protectedCompaction = false, readonly compilerObservation = false,
-    readonly compactionModelCosts = false) { this.projectPath = join(folder, 'project'); }
+    readonly compactionModelCosts = false, readonly memoryCapability = true, readonly sourceWorkbench = false) { this.projectPath = join(folder, 'project'); }
   async start() {
     this.closing = undefined;
     this.host = await launchHost({ dataDir: join(this.folder, 'profile'), port: 5549, widgetPort: 5550, dev: false,
-      pluginDir: join(this.folder, 'plugins'), capabilityFlags: { 'memory.projectV1': true,
+      pluginDir: join(this.folder, 'plugins'), capabilityFlags: { 'memory.projectV1': this.memoryCapability, 'ui.sourceWorkbenchV1': this.sourceWorkbench,
         ...(this.protectedCompaction ? {'context.compilerV1': this.compilerObservation, 'context.lossAwareCompactionV1': true} : {}),
         ...(this.compactionModelCosts ? {'models.requestMetricsV1': true} : {}) } }, {
       createRuntime: () => { this.runtime = new MemoryRuntime(this.folder, this.protectedCompaction, this.compactionModelCosts, this); this.generations.push(this.runtime); return this.runtime; },
@@ -198,7 +227,23 @@ export class MemoryHostFixture {
         // Observe the actual serialized HTTP payload before it leaves Fastify.
         // Returning that same payload preserves the production response; CDP may
         // evict its own response-body cache before a later test assertion reads it.
+        app.addHook('onRequest', async request => {
+          if (request.method === 'GET' && /^\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url) && this.memoryReadHold) { this.memoryReadHoldEntered++; await this.memoryReadHold.promise; }
+        });
         app.addHook('onSend', async (request, reply, payload) => {
+          if (request.method === 'GET' && /^\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url) && this.memoryResponseHold && (!this.memoryResponseHold.threadId || new URL(request.url, 'http://fixture').searchParams.get('threadId') === this.memoryResponseHold.threadId)) {
+            this.memoryResponseHoldEntered++;
+            await this.memoryResponseHold.promise;
+          }
+          if (request.method === 'POST' && request.url.endsWith('/memory/export') && this.memoryExportHold) {
+            this.memoryExportHoldEntered++;
+            await this.memoryExportHold.promise;
+          }
+          if (request.method === 'POST' && request.url.endsWith('/memory/actions') && this.dropNextMemoryActionResponse) {
+            this.dropNextMemoryActionResponse = false; this.droppedMemoryActionResponses++;
+            reply.raw.socket?.destroy();
+            return payload;
+          }
           if (request.method === 'POST' && request.url.endsWith('/memory/requests/prepare')) {
             if (this.preparedResponses.length >= 32) this.preparedResponseCaptureError = 'Prepared-response observation count exceeded 32.';
             else {
@@ -233,12 +278,14 @@ export class MemoryHostFixture {
   }
 }
 
-export const test = base.extend<{ memoryHost: MemoryHostFixture; memoryCompaction: boolean; memoryCompilerObservation: boolean; memoryCompactionModelCosts: boolean }>({
+export const test = base.extend<{ memoryHost: MemoryHostFixture; memoryCompaction: boolean; memoryCompilerObservation: boolean; memoryCompactionModelCosts: boolean; memoryCapability: boolean; memorySourceWorkbench: boolean }>({
   memoryCompaction: [false, {option: true}],
   memoryCompilerObservation: [false, {option: true}],
   memoryCompactionModelCosts: [false, {option: true}],
-  memoryHost: async ({memoryCompaction, memoryCompilerObservation, memoryCompactionModelCosts}, use, info) => {
-    const folder = await mkdtemp(join(tmpdir(), 'gen-memory-host-')), host = new MemoryHostFixture(folder, memoryCompaction, memoryCompilerObservation, memoryCompactionModelCosts);
+  memoryCapability: [true, {option: true}],
+  memorySourceWorkbench: [false, {option: true}],
+  memoryHost: async ({memoryCompaction, memoryCompilerObservation, memoryCompactionModelCosts, memoryCapability, memorySourceWorkbench}, use, info) => {
+    const folder = await mkdtemp(join(tmpdir(), 'gen-memory-host-')), host = new MemoryHostFixture(folder, memoryCompaction, memoryCompilerObservation, memoryCompactionModelCosts, memoryCapability, memorySourceWorkbench);
     await mkdir(host.projectPath); await mkdir(info.outputDir, { recursive: true });
     try {
       await host.start(); await use(host);

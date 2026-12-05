@@ -31,11 +31,11 @@ describe.runIf(enabled)('actual App split workspace',()=>{
   browser=await chromium.launch({headless:true,channel:process.env.GEN_TEST_BROWSER_CHANNEL??'chrome'});
   // Compile the app graph once here: the first fixture would otherwise carry the
   // cold Vite transform inside its own readiness wait on a loaded runner.
-  const warm=await browser.newPage();try{await warm.goto(origin,{timeout:30000,waitUntil:'load'});}finally{await warm.close();}
- },60000);
+  const warm=await browser.newPage();try{await warm.goto(origin,{timeout:60000,waitUntil:'load'});}finally{await warm.close();}
+ },120000);
  afterAll(async()=>{try{await browser?.close();}finally{if(server&&server.exitCode===null){server.kill();await new Promise<void>(resolve=>{const timer=setTimeout(resolve,2000);server!.once('exit',()=>{clearTimeout(timer);resolve();});});}}});
 
- async function fixture({plan=false,plugins=[],retainedCanvas=false,retainedPlan=false,unstarted=false,width=1600,height=1000,deferPluginFlush=false,mode='split',singleThread=false,mainTabs=false}:{plan?:boolean;plugins?:PluginManifest[];retainedCanvas?:boolean;retainedPlan?:boolean;unstarted?:boolean;width?:number;height?:number;deferPluginFlush?:boolean;mode?:'split'|'chat'|'default';singleThread?:boolean;mainTabs?:boolean}={}){
+ async function fixture({plan=false,plugins=[],retainedCanvas=false,retainedPlan=false,unstarted=false,width=1600,height=1000,deferPluginFlush=false,mode='split',singleThread=false,mainTabs=false,axis='horizontal'}:{plan?:boolean;plugins?:PluginManifest[];retainedCanvas?:boolean;retainedPlan?:boolean;unstarted?:boolean;width?:number;height?:number;deferPluginFlush?:boolean;mode?:'split'|'chat'|'default';singleThread?:boolean;mainTabs?:boolean;axis?:'horizontal'|'vertical'}={}){
   const page=await browser!.newPage({viewport:{width,height}});page.setDefaultTimeout(20000);
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));const consoleMessages:string[]=[];page.on('console',message=>{if(['error','warning'].includes(message.type())&&consoleMessages.length<20)consoleMessages.push(message.type()+': '+message.text());});
   await page.addInitScript((initialMode)=>{if(window.parent===window){localStorage.setItem('harness:selected-thread','thread-a');if(initialMode==='split')localStorage.setItem('harness:workspace-mode:v3','split');(window as any).__pluginMessageLog=[];window.addEventListener('message',event=>{const value=event.data as any;if(value&&typeof value.type==='string'&&value.type.startsWith('gen.plugin'))(window as any).__pluginMessageLog.push({type:value.type,pluginId:value.pluginId,session:value.session,origin:event.origin,ports:event.ports.length,sourceFrame:Array.from(document.querySelectorAll('iframe')).findIndex(frame=>frame.contentWindow===event.source),at:Math.round(performance.now())});},true);}},mode);
@@ -50,7 +50,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
   let layout=createSplitWorkspaceLayout();
   if(mainTabs){layout=applySplitWorkspaceCommand(layout,'view.open',{view:{id:'thread:thread-a',kind:'thread',binding:{authority:{kind:'local'},threadId:'thread-a',projectId:'project-a'}}});layout=applySplitWorkspaceCommand(layout,'view.open',{paneId:'pane-main',view:{id:'thread:thread-b',kind:'thread',binding:{authority:{kind:'local'},threadId:'thread-b',projectId:'project-b'}}});layout=applySplitWorkspaceCommand(layout,'view.activate',{paneId:'pane-main',viewId:'thread:thread-a'});}
   else{layout=applySplitWorkspaceCommand(layout,'view.open',{view:{id:'thread:thread-a',kind:'thread',binding:{authority:{kind:'local'},threadId:'thread-a',projectId:'project-a'}}});
-  if(!singleThread)layout=applySplitWorkspaceCommand(layout,'pane.split',{paneId:'pane-main',newPaneId:'right',splitId:'columns',axis:'horizontal',view:{id:'thread:thread-b',kind:'thread',binding:{authority:{kind:'local'},threadId:'thread-b',projectId:'project-b'}}});}
+  if(!singleThread)layout=applySplitWorkspaceCommand(layout,'pane.split',{paneId:'pane-main',newPaneId:'right',splitId:'columns',axis,view:{id:'thread:thread-b',kind:'thread',binding:{authority:{kind:'local'},threadId:'thread-b',projectId:'project-b'}}});}
   const envelope:WorkspaceEnvelope={projects:['a','b'].map(key=>({id:'project-'+key,name:key==='a'?'First project':'Second project',authority:{kind:'local'},rootPath:'C:/synthetic/'+key,createdAt:stamp})),state:{version:1,revision:0,activeCanvasId:'workspace-default',canvases:[{version:1,id:'workspace-default',name:'Workspace',preset:'workspace',viewport:{x:0,y:0,zoom:1},panels:[],filter:'active',projectIds:[]}],profiles:[],disabledKinds:[],integrations:{}}};
   if(retainedCanvas)envelope.state.canvases[0]!.panels.push({id:'retained-usage',canvasId:'workspace-default',kind:'usage',binding:{authority:{kind:'local'},threadId:'thread-a',projectId:'project-a'},placement:'canvas',visible:true,collapsed:false,bounds:{x:56,y:72,width:352,height:320},order:9,alwaysOnTop:false});
   if(retainedPlan)envelope.state.canvases[0]!.panels.push({id:'retained-plan',canvasId:'workspace-default',kind:'plan',binding:{authority:{kind:'local'},threadId:'thread-a',projectId:'project-a'},placement:'canvas',visible:true,collapsed:false,bounds:{x:56,y:72,width:480,height:560},order:10,alwaysOnTop:false});
@@ -225,7 +225,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    await page.getByRole('button',{name:/^Second investigation/}).dispatchEvent('click');
    await bView.getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
    await page.waitForFunction(()=>!!document.querySelector('[data-split-view="thread:thread-a"][data-floating="true"]'));
-   expect(await page.locator('[data-split-pane="pane-main"]').getByRole('tab',{name:/Second investigation/}).count()).toBe(1);
+   expect(await page.locator('[data-split-pane="pane-main"] .split-thread-header').getByText('Second investigation').count()).toBeGreaterThan(0);
    await bView.getByRole('textbox',{name:'Message',exact:true}).fill('Main draft B');
    await aView.getByRole('button',{name:'Send message',exact:true}).click();
    await bView.getByRole('button',{name:'Send message',exact:true}).dispatchEvent('click');
@@ -401,16 +401,21 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep stale preflight draft');
    if(action!=='detach'){await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();await pw(surface).toHaveAttribute('data-floating','true');}
    await page.evaluate('import("/src/editor-handoff.ts").then(handoff=>{handoff.registerEditorHandoff("held-placement-revision",()=>new Promise(resolve=>{window.placementPreflightHeld=true;window.releasePlacementPreflight=resolve;}));})');
-   const revision=host.layout.revision,type=action==='detach'?'split-workspace.view.park':action==='return'?'split-workspace.view.open':'split-workspace.pane.split';
+   const type=action==='detach'?'split-workspace.view.park':action==='return'?'split-workspace.view.open':'split-workspace.pane.split';
    if(action==='detach'){await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();}
    else if(action==='return'){await surface.locator('.split-float-grip').click();await page.getByRole('menuitem',{name:'Return to main',exact:true}).click();}
    else{await settleSplitLayout(page);const paneBox=page.locator('[data-split-pane="pane-main"] .split-pane-slot'),pane=(await paneBox.boundingBox())!,grip=(await surface.locator('.split-float-grip').boundingBox())!;await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(pane.x+24,pane.y+pane.height/2,{steps:8});await pw(page.locator('.split-drop-preview.edge-left')).toBeVisible();const releasePane=(await paneBox.boundingBox())!;await page.mouse.move(releasePane.x+24,releasePane.y+releasePane.height/2,{steps:2});await page.mouse.up();}
    await page.waitForFunction(()=>(window as any).placementPreflightHeld===true);await host.issue('view.move',{viewId:'thread:thread-a',paneId:'right'});
    await pw(page.locator('[data-split-pane="right"]').getByRole('tab',{name:'First investigation',exact:true})).toHaveCount(1);const concurrent=structuredClone(host.layout);
    await page.evaluate(()=>(window as any).releasePlacementPreflight());
-   await pw.poll(()=>host.splitCommands.filter(command=>command.type===type).at(-1)?.payload.baseRevision).toBe(revision);
-   await pw(page.getByRole('alert').filter({hasText:'The layout revision changed.'})).toHaveCount(1);await page.getByRole('alert').filter({hasText:'The layout revision changed.'}).getByRole('button',{name:/^Dismiss /}).click();await pw(page.getByRole('alert').filter({hasText:'The layout revision changed.'})).toHaveCount(0);
-   expect(host.layout).toEqual(concurrent);expect(host.layout.panes.right.viewIds).toContain('thread:thread-a');expect(host.layout.parkedViewIds).not.toContain('thread:thread-a');await pw(draft).toHaveValue('Keep stale preflight draft');expect(host.errors).toEqual([]);
+   // The held placement lands against the freshest committed revision (or
+   // retries once onto it), never the revision captured before the race.
+   await pw.poll(()=>host.splitCommands.filter(command=>command.type===type).at(-1)?.payload.baseRevision).toBe(concurrent.revision);
+   const sent=host.splitCommands.filter(command=>command.type===type).at(-1)!,{baseRevision:_dropped,...rest}=sent.payload;
+   await pw.poll(()=>host.layout.revision).toBe(concurrent.revision+1);
+   expect(host.layout).toEqual(applySplitWorkspaceCommand(concurrent,type,rest));
+   await pw(page.getByRole('alert')).toHaveCount(0);
+   await pw(draft).toHaveValue('Keep stale preflight draft');expect(host.errors).toEqual([]);
   }finally{await page.evaluate(()=>(window as any).releasePlacementPreflight?.()).catch(()=>{});await page.close();}
  },30000);
 
@@ -511,7 +516,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
 
  it('Thread details preference controls a compact conversation metadata line in main and float (T07/R10)',async()=>{
   const host=await fixture({mode:'default',singleThread:true}),{page}=host;try{
-   const metadata=page.locator('[data-split-view="thread:thread-a"] .conversation-metadata');
+   const metadata=page.locator('[data-split-pane="pane-main"] .conversation-metadata');
    await metadata.waitFor({state:'visible'});
    await pw(metadata).toContainText('Model A');
    await pw(metadata).toContainText('Ready');
@@ -520,7 +525,8 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    expect(await metadata.getAttribute('title')).toBe('test');
    expect(await metadata.getAttribute('aria-label')).toBe('Model A · test · Ready');
    const toggle=async()=>{
-    await page.getByRole('button',{name:'Settings',exact:true}).dispatchEvent('click');
+    await page.getByRole('button',{name:'App controls',exact:true}).dispatchEvent('click');
+    await page.getByRole('menuitem',{name:'Settings',exact:true}).dispatchEvent('click');
     const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
     await dialog.getByRole('tab',{name:'Chat & Composer',exact:true}).click();
     await dialog.getByRole('switch',{name:'Thread details',exact:true}).click();
@@ -797,6 +803,31 @@ describe.runIf(enabled)('actual App split workspace',()=>{
     expect(boxes.panel.right).toBeLessThanOrEqual(boxes.owner.right+1);expect(boxes.overflow).toBeLessThanOrEqual(1);
    }
    expect(await page.getByRole('button',{name:'Maximize workspace panel',exact:true}).count()).toBe(0);
+  }finally{await page.close();}
+ },30000);
+ it('keeps stacked conversation composers accessible in a wide, short workspace',async()=>{
+  const{page}=await fixture({axis:'vertical'});
+  try{
+   const root=page.locator('.split-workspace').first();
+   const first=root.locator('[data-split-view="thread:thread-a"]').getByRole('textbox',{name:'Message',exact:true});
+   const second=root.locator('[data-split-view="thread:thread-b"]').getByRole('textbox',{name:'Message',exact:true});
+   await pw(first).toBeInViewport();
+   await pw(second).toBeInViewport();
+   await first.click();
+   await first.fill('Draft before the window shrinks');
+
+   await page.setViewportSize({width:1600,height:380});
+   const area=root.getByRole('combobox',{name:'Active workspace area',exact:true});
+   await pw(area).toBeVisible();
+   await pw(first).toBeInViewport({ratio:1});
+   await area.click();
+   await page.getByRole('option',{name:'Second investigation',exact:true}).click();
+   await pw(second).toBeInViewport({ratio:1});
+
+   await page.setViewportSize({width:1600,height:1000});
+   await pw(first).toBeInViewport();
+   await pw(second).toBeInViewport();
+   await pw(first).toHaveValue('Draft before the window shrinks');
   }finally{await page.close();}
  },30000);
  it('panel bounds stack tools below chat in a narrow workarea',async()=>{

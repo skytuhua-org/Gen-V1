@@ -6,7 +6,7 @@ import type { RunContext, RuntimeEvent, StartRun } from "../packages/contracts/i
 import { encodeInput, extractInputIds } from "../packages/runtime-pi/input-envelope.ts";
 import { openTaskSession, taskPaths, validateSessionPath } from "../packages/runtime-pi/session.ts";
 import { EventNormalizer } from "../packages/runtime-pi/events.ts";
-import { ToolBridge, routeToolCall } from "../packages/runtime-pi/ipc.ts";
+import { ToolBridge, parseWorkerHostMessage, routeToolCall } from "../packages/runtime-pi/ipc.ts";
 import { createHostTools, createHostResourceLoader } from "../packages/runtime-pi/tool-definitions.ts";
 import { dispatchInput } from "../packages/runtime-pi/delivery.ts";
 import { createPiRuntime } from "../packages/runtime-pi/index.ts";
@@ -70,6 +70,28 @@ it("removes the exit listener when worker cancellation cannot be confirmed", asy
 
 const ctx: RunContext = { threadId: "task-a", runId: "run-a", epoch: 3 };
 const input: StartRun = { ...ctx, prompt: "Please inspect the granted file.", modelId: "openai/gpt-5.4", sessionPath: null, inputId: "input-001", resources: [] };
+
+describe("worker host IPC narrowing", () => {
+  const event: RuntimeEvent = { ...ctx, type: "session", sessionPath: "session.jsonl" };
+  const checkpoint = { apiVersion: 2 as const, requestId: "checkpoint-1", adapterId: "pi" as const, ctx, sessionPath: "session.jsonl", modelId: "openai/model", accountId: null, reason: "manual" as const };
+  it("accepts the six valid worker message kinds", () => {
+    expect(parseWorkerHostMessage({ type: "response", requestId: "response-1", value: null })).toEqual({ type: "response", requestId: "response-1", value: null });
+    expect(parseWorkerHostMessage({ type: "ready", ctx, tools: ["resource_read"] })).toEqual({ type: "ready", ctx, tools: ["resource_read"] });
+    expect(parseWorkerHostMessage({ type: "event", ctx, event })).toEqual({ type: "event", ctx, event });
+    expect(parseWorkerHostMessage({ type: "usage.attempt", ctx, attemptUsage: { inputTokens: 1 } })).toEqual({ type: "usage.attempt", ctx, attemptUsage: { inputTokens: 1 } });
+    expect(parseWorkerHostMessage({ type: "memory.checkpoint", request: checkpoint })).toEqual({ type: "memory.checkpoint", request: checkpoint });
+    expect(parseWorkerHostMessage({ type: "tool.call", requestId: "tool-1", ctx, toolCallId: "call-1", name: "resource_read", args: {} })).toMatchObject({ type: "tool.call", requestId: "tool-1" });
+  });
+  it("rejects malformed process-boundary shapes", () => {
+    expect(parseWorkerHostMessage(null)).toBeNull();
+    expect(parseWorkerHostMessage({ type: "response", requestId: 1 })).toBeNull();
+    expect(parseWorkerHostMessage({ type: "ready", ctx, tools: ["resource_read", 1] })).toBeNull();
+    expect(parseWorkerHostMessage({ type: "event", ctx, event: { ...event, epoch: 1.5 } })).toBeNull();
+    expect(parseWorkerHostMessage({ type: "memory.checkpoint", request: { ...checkpoint, reason: "forged" } })).toBeNull();
+    expect(parseWorkerHostMessage({ type: "tool.call", requestId: "tool-1", ctx, toolCallId: "call-1", name: "resource_read", args: [] })).toBeNull();
+  });
+});
+
 const temporary: string[] = [];
 async function temp() { const dir = await mkdtemp(join(tmpdir(), "harness-pi-test-")); temporary.push(dir); return dir; }
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(temporary.splice(0).map(dir => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }))); });
@@ -123,6 +145,20 @@ function mockWorkers() {
   });
   return { children, commands, spawnWorker, terminate };
 }
+
+it("marks retry-disabled worker commands only when the eval parity option is configured", async () => {
+  const workers = mockWorkers(), runtime = createPiRuntime({ dataDir: await temp(), retryDisabled: true });
+  runtime.configure({ onEvent: () => {}, onTool: async () => ({}) });
+  await runtime.start(input);
+  expect(workers.commands).toContainEqual(expect.objectContaining({ command: "start", retryDisabled: true }));
+  await runtime.dispose();
+
+  const standardWorkers = mockWorkers(), standard = createPiRuntime({ dataDir: await temp() });
+  standard.configure({ onEvent: () => {}, onTool: async () => ({}) });
+  await standard.start({ ...input, threadId: "task-standard", runId: "run-standard" });
+  expect(standardWorkers.commands.filter(command => command.command === "start")[0]).not.toHaveProperty("retryDisabled");
+  await standard.dispose();
+});
 
 it("rediscovers only the invalidated Pi provider when requested by scope", async () => {
   const workers = mockWorkers(), runtime = createPiRuntime({dataDir: await temp()});
@@ -839,6 +875,13 @@ describe("subscription login storage", () => {
     const id = await getOrCreateDeviceId(root);
     expect(await native.readFile(join(agent, "device-id"), "utf8")).toBe(id);
     expect(await native.readdir(agent)).toEqual(["device-id"]);
+  });
+
+  it("rejects an oversized installation ID before accepting it", async () => {
+    const dir = await temp();
+    await mkdir(join(dir, "pi"), { recursive: true });
+    await writeFile(join(dir, "pi", "device-id"), "0".repeat(1024 * 1024));
+    await expect(getOrCreateDeviceId(dir)).rejects.toThrow(/device ID is invalid/);
   });
 
   it("uses one stable app installation ID across logins, including concurrent first use", async () => {

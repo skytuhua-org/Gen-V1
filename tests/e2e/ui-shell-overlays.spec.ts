@@ -175,7 +175,7 @@ test('a disabled control drops focus to body but the modal pulls it back inside'
   await disable.click();
   await expect(disable).toBeDisabled();
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY');
-  expect(await page.evaluate(() => document.querySelector('dialog[open]')?.contains(document.activeElement))).toBe(true);
+  await expect.poll(() => dialog.evaluate(node => node.contains(node.ownerDocument.activeElement))).toBe(true);
 });
 
 test('a popover keeps focus inside when its focused action disables', async ({ page }) => {

@@ -70,6 +70,7 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  app.post('/api/workspace/commands',{bodyLimit:1024*1024},async request=>{const input=envelope.parse(request.body);return input.type==='workspace.project.connect'?projects.connect(input):projects.workspace.command(input);});
  app.get('/api/projects/:projectId/context',async request=>{const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=querySchema.parse(request.query);return projects.context(projectId,threadId);});
  app.get('/api/projects/:projectId/git',async request=>{const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=querySchema.parse(request.query);return projects.gitStatus(projectId,threadId);});
+ app.get('/api/projects/:projectId/script-suggestions',async(request,reply)=>{reply.header('Cache-Control','no-store');const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=querySchema.parse(request.query);return projects.scriptSuggestions(projectId,threadId);});
  // Local-only remote sync read (plan #1626 R1/R7): never fetches; always recompute.
  app.get('/api/projects/:projectId/git/sync',async(request,reply)=>{
   reply.header('Cache-Control','no-store');
@@ -174,6 +175,17 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   catch{return{available:false,restore:capabilityEnabled('workspace.restoreV1'),selective:capabilityEnabled('workspace.provenanceV1')};}
  });
  const checkpoints=new CheckpointService(service.store);
+ // Discards snapshot the file under workspace.checkpointsV1 so the edit can be
+ // recovered from History; a checkpoint failure aborts the discard untouched.
+ if(projects.options)projects.options.beforeDiscard=async input=>{
+  if(!capabilityEnabled('workspace.checkpointsV1'))return;
+  const{owner,root}=await checkpointOwner(input.projectId,input.threadId);
+  const snapshot=await checkpoints.create({owner,root,paths:input.paths,label:'Before discard',provenance:{kind:'discard_backup',operationId:input.operationId}});
+  // A path the checkpoint skipped (binary, oversized, secret-named) has no
+  // History backup, so discarding it would lose the edit the dialog promised to keep.
+  const excluded=snapshot.exclusions.filter(entry=>input.paths.includes(entry.path));
+  if(excluded.length)throw new HarnessError('UNSUPPORTED_PATH',`No History backup can be kept for ${excluded.map(entry=>entry.path).join(', ')} (${excluded[0]!.reason}), so the discard was cancelled.`);
+ };
  app.post('/api/projects/:projectId/checkpoints/save',{bodyLimit:64*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
   if(!capabilityEnabled('workspace.checkpointsV1'))throw new HarnessError('CAPABILITY_DENIED','File checkpoints are disabled.');

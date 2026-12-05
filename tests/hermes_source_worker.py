@@ -60,6 +60,15 @@ def scripted_acp() -> None:
                 first = "M04_INSTRUCTION_ONE_SENTINEL" in prompt
                 second = "M04_INSTRUCTION_TWO_SENTINEL" in prompt
                 content = "Project instructions: first=" + str(int(first)) + ", second=" + str(int(second))
+            elif "SCOPED_RECEIPT_FIXTURE" in prompt:
+                content = "receipt sees original=" + str(int("SCOPED_WRITE_FIXTURE" in prompt))
+            elif "SCOPED_WRITE_FIXTURE" in prompt:
+                if "scoped-prepare-result" in prompt:
+                    content = "unexpected scoped final"
+                elif "scoped-read-result" in prompt:
+                    content = '<tool_call>' + json.dumps({"id": "scoped-prepare", "type": "function", "function": {"name": "file_replace_prepare", "arguments": json.dumps({"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"})}}) + '</tool_call>'
+                else:
+                    content = '<tool_call>' + json.dumps({"id": "scoped-read", "type": "function", "function": {"name": "repository_read", "arguments": json.dumps({"resourceId": "project", "path": "src/solve.mjs"})}}) + '</tool_call>'
             elif "STREAM_REASONING_FIXTURE" in prompt:
                 content = ""
                 for part in ("<thi", "nk>private reasoning</think>", "public answer"):
@@ -68,6 +77,15 @@ def scripted_acp() -> None:
                 content = ""
                 for part in ("Hel", "lo", " streamed"):
                     print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fixture", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": part}}}}), flush=True)
+            elif "PLAIN_LANE_SHAPE_FIXTURE" in prompt:
+                content = json.dumps({
+                    "identity": "Hermes Agent inside Generative Harness" in prompt,
+                    "help": "Hermes configuration or troubleshooting" in prompt,
+                    "profile": "Active isolated Hermes profile" in prompt,
+                    "timestamp": "Conversation started:" in prompt,
+                    "system": "plain lane system" in prompt,
+                    "user": "PLAIN_LANE_SHAPE_FIXTURE" in prompt,
+                })
             elif "PLAIN_REPLY_ONLY" in prompt:
                 content = "A plain source reply."
             elif '"success": true' in prompt or '"success":true' in prompt:
@@ -378,6 +396,7 @@ class WorkerFixture(unittest.TestCase):
         self.on_compaction_commit = None
         self.transport_usage = None
         self.gate_result = None
+        self.scoped_prepare_failed = False
 
     def tearDown(self):
         self.proc.terminate()
@@ -405,6 +424,12 @@ class WorkerFixture(unittest.TestCase):
                     result = self.transport_usage
                 if call["name"] == "host_gate" and self.gate_result is not None:
                     result = self.gate_result
+                if call["name"] == "repository_read":
+                    result = {"read": "scoped-read-result"}
+                if call["name"] == "file_replace_prepare":
+                    result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
+                    if self.scoped_prepare_failed:
+                        result["status"] = "failed"
                 if call["name"] == "$context.compaction.commit":
                     if self.on_compaction_commit is not None:
                         self.on_compaction_commit()
@@ -436,6 +461,12 @@ class WorkerFixture(unittest.TestCase):
                     result = self.transport_usage
                 if call["name"] == "host_gate" and self.gate_result is not None:
                     result = self.gate_result
+                if call["name"] == "repository_read":
+                    result = {"read": "scoped-read-result"}
+                if call["name"] == "file_replace_prepare":
+                    result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
+                    if self.scoped_prepare_failed:
+                        result["status"] = "failed"
                 self.proc.stdin.write(json.dumps({"hostResult": {"id": call["id"], "result": result}}) + "\n")
                 self.proc.stdin.flush()
             else:
@@ -478,6 +509,66 @@ class WorkerFixture(unittest.TestCase):
         inspected = self.request("skills.inspect", {"name": "verified-source"})
         self.assertEqual(inspected["frontmatter"]["metadata"], {"retained": True})
         self.assertEqual(report["usage"]["verified-source"]["created_by"], "learn")
+
+    def test_plain_answer_lane_removes_irrelevant_upstream_prompt_sections(self):
+        self.hello(config={"agent": {"prompt_compression": True}, "auxiliary": {"background_review": {"enabled": False}}})
+        self.request("agent.start", {"ctx": {"threadId": "plain-shape", "runId": "one"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("plain-shape")})
+        settled = self.until_settled()[-1]["data"]
+        shape = json.loads(settled["result"]["final_response"])
+        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "system": True, "user": True})
+        self.request("agent.start", {"ctx": {"threadId": "full-shape", "runId": "two"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "full lane system", "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("full-shape")})
+        settled = self.until_settled()[-1]["data"]
+        full_shape = json.loads(settled["result"]["final_response"])
+        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "system": False, "user": True})
+
+    def test_scoped_coding_lane_caps_preparation_and_uses_fresh_receipt_inference(self):
+        self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
+        thread = "scoped-write"
+        tools = [
+            {"name": "repository_read", "description": "Read a repository file", "parameters": {"type": "object", "properties": {}}},
+            {"name": "file_replace_prepare", "description": "Prepare a replacement", "parameters": {"type": "object", "properties": {}}},
+        ]
+        params = {"ctx": {"threadId": thread, "runId": "one"}, "modelId": "fixture-model", "prompt": "SCOPED_WRITE_FIXTURE", "hostTools": tools,
+                  "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path(thread),
+                  "answerLane": "scoped-coding", "plainAnswerLane": True}
+        self.request("agent.start", params)
+        first = self.until_settled()[-1]["data"]
+        self.assertEqual(first["result"]["final_response"], "The replacement is prepared for approval. I will confirm the write receipt before calling it complete.", json.dumps({"calls": self.host_calls, "messages": first["result"].get("messages"), "result": {key: first["result"].get(key) for key in ("turn_exit_reason", "failed", "completed")}}, default=str)[:4000])
+        self.assertTrue(first["result"]["completed"])
+        self.assertEqual(first["result"]["turn_exit_reason"], "prepared_operation_handoff")
+        self.assertLess(self.host_calls.index("repository_read"), self.host_calls.index("file_replace_prepare"))
+        saved = json.loads(Path(params["sessionPath"]).read_text(encoding="utf8"))
+        initial_count = len(saved["messages"])
+        self.assertEqual(saved["messages"][-1]["content"], first["result"]["final_response"])
+
+        receipt = dict(params)
+        receipt["ctx"] = {"threadId": thread, "runId": "two"}
+        receipt["prompt"] = "SCOPED_RECEIPT_FIXTURE"
+        receipt["plainAnswerFreshSession"] = True
+        self.request("agent.start", receipt)
+        second = self.until_settled()[-1]["data"]
+        self.assertEqual(second["result"]["final_response"], "receipt sees original=0")
+        saved = json.loads(Path(params["sessionPath"]).read_text(encoding="utf8"))
+        self.assertEqual(len(saved["messages"]), initial_count + 2)
+        self.assertEqual(saved["messages"][0]["content"], "SCOPED_WRITE_FIXTURE")
+        self.assertEqual(saved["messages"][-2]["content"], "SCOPED_RECEIPT_FIXTURE")
+
+    def test_scoped_coding_lane_does_not_handoff_rejected_preparation(self):
+        self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
+        self.scoped_prepare_failed = True
+        thread = "scoped-write-rejected"
+        tools = [
+            {"name": "repository_read", "description": "Read a repository file", "parameters": {"type": "object", "properties": {}}},
+            {"name": "file_replace_prepare", "description": "Prepare a replacement", "parameters": {"type": "object", "properties": {}}},
+        ]
+        self.request("agent.start", {"ctx": {"threadId": thread, "runId": "one"}, "modelId": "fixture-model", "prompt": "SCOPED_WRITE_FIXTURE", "hostTools": tools,
+                  "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path(thread),
+                  "answerLane": "scoped-coding", "plainAnswerLane": True})
+        result = self.until_settled()[-1]["data"]["result"]
+        self.assertTrue(result["final_response"].startswith("unexpected scoped final"), result["final_response"])
+        self.assertIn("maximum tool-iteration limit", result["final_response"])
+        self.assertNotEqual(result["final_response"], "The replacement is prepared for approval. I will confirm the write receipt before calling it complete.")
+        self.assertNotEqual(result.get("turn_exit_reason"), "prepared_operation_handoff")
 
     def test_real_streaming_emits_incremental_public_deltas_before_settlement(self):
         self.hello()

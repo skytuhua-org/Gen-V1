@@ -1,6 +1,8 @@
 import {randomUUID} from 'node:crypto';
 import Ajv from 'ajv';
+import {z} from 'zod';
 import {Store, digest} from '../storage/store.ts';
+import {Sha256Hex} from '../contracts/hashing.ts';
 import {HarnessError, type DataRecord, type ResourceGrant, type RunContext, type RuntimeEvent, type Thread, type ToolCall} from '../contracts/index.ts';
 import {attemptUsageInputV1Schema, type AttemptUsageInputV1} from '../contracts/token-efficiency.ts';
 import {TaskAttemptEvidenceLog, modelAttemptDigest} from '../runtime/request-metrics.ts';
@@ -53,16 +55,18 @@ export interface AgentWorkChildUsageSink {
 }
 
 interface CodeWorktreeProof { worktreeId: string; path: string; profileDigest: string; allocationId?: string; backendProofRef?: string }
-interface QaProof { verifierId: string }
+export interface QaProof { verifierId: string }
 
 export interface AgentWorkHooks {
   store: Store;
   assertRun: (ctx: RunContext) => void;
   isEnabled: (key: CapabilityFlagKey) => boolean;
+  qaEnabled?: () => boolean;
+  observedUsage?: (work: AgentWorkV1) => {tokens: number | null; ms: number | null} | null;
   /** Registered host capabilities proving a role may run. Absent => ROLE_UNAVAILABLE. */
   roleProofs?: {
     codeWorktree?: (ctx: RunContext, target: {workId: string; childThreadId: string; approvalId?: string; allocationOperationId?: string; provisionManifest?: ProvisionManifestV1; repositoryGroup?: RepositoryGroupV1}) => Promise<CodeWorktreeProof | null> | CodeWorktreeProof | null;
-    qa?: (ctx: RunContext) => Promise<QaProof> | QaProof;
+    qa?: (ctx: RunContext, admission: AgentWorkAdmissionV1) => Promise<QaProof> | QaProof;
   };
   /** Effect entry points scoped to each gated role. Read roles never reach these. */
   roleHandlers?: {
@@ -151,6 +155,132 @@ export function agentWorkToolNames(role: AgentWorkRole): readonly string[] {
 
 const EMPTY_LEDGER: BudgetLedger = {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0};
 
+/* Durable agent-work rows are authority for child custody, exactly-once
+ * admission/resume, resource delegation, output evidence and budget accounting.
+ * Validate interpreted fields plus exact storage key/custody before use. */
+function invalidAgentWorkState(): never {
+  throw new HarnessError('AGENT_WORK_STORE_INVALID', 'Durable agent work state is invalid.');
+}
+function checkedAgentWorkState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidAgentWorkState();
+  return parsed.data;
+}
+function agentWorkJson(body: string): unknown {
+  try { return JSON.parse(body); } catch { invalidAgentWorkState(); }
+}
+function agentWorkRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
+  return row === undefined ? null : {threadId: row.threadId, value: agentWorkJson(row.body)};
+}
+function agentWorkRows(store: Store, kind: string, threadId?: string): {id: string; threadId: string | null; value: unknown}[] {
+  const rows = (threadId === undefined
+    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
+    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId)) as {id: string; threadId: string | null; body: string}[];
+  return rows.map(row => ({id: row.id, threadId: row.threadId, value: agentWorkJson(row.body)}));
+}
+const agentRowId = z.string().min(1).max(500);
+const safeCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const agentThreadSchema = z.looseObject({
+  id: z.string().min(1), epoch: z.number().int().nonnegative(), runId: z.string().nullable(), modelId: z.string().nullable(), sessionPath: z.string().nullable(),
+  accountId: z.string().nullable().optional(), projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(),
+  kind: z.enum(['main', 'side', 'delegate']).optional(), parentThreadId: z.string().optional(), jobId: z.string().optional(), projectName: z.string().nullable(),
+});
+const agentResourceSchema = z.looseObject({
+  id: agentRowId, threadId: z.string().min(1), kind: z.enum(['project', 'file', 'database', 'export', 'attachment']),
+  path: z.string().min(1), label: z.string(), writable: z.boolean(), createdAt: z.string().min(1),
+});
+const agentDataSchema = z.looseObject({
+  id: agentRowId, threadId: z.string().min(1), revision: z.number().int().positive(), value: z.unknown(), provenance: z.string().min(1), createdAt: z.string().min(1),
+});
+const agentBudgetLedgerSchema = z.strictObject({
+  reservedTokens: safeCount, reservedMs: safeCount, spentTokens: safeCount, spentMs: safeCount,
+  admitted: safeCount, completed: safeCount, failed: safeCount, cancelled: safeCount, interrupted: safeCount,
+});
+const agentParentOwnerSchema = z.strictObject({threadId: z.string().min(1), runId: z.string().min(1), epoch: z.number().int().nonnegative()});
+const agentChildOwnerSchema = z.strictObject({threadId: z.string().min(1), runId: z.string().nullable(), epoch: z.number().int().nonnegative()});
+const childUsageEpochSchema = z.strictObject({
+  parentOwner: agentParentOwnerSchema, childOwner: agentChildOwnerSchema, modelId: z.string().nullable(), accountId: z.string().nullable(),
+  requestedTokens: z.number().int().positive().nullable(), chargedTokens: safeCount, knownTokens: safeCount.nullable(), actualTokens: safeCount.nullable(),
+  budgetFloor: safeCount, settlement: z.enum(['COMPLETED_REPORTED', 'FAILED', 'CANCELLED', 'INTERRUPTED']).nullable(), teardownConfirmed: z.boolean(),
+  attemptDigests: z.array(z.string()).max(CHILD_ATTEMPT_LIMIT), census: z.array(z.string()).max(CHILD_ATTEMPT_LIMIT).nullable(), overflow: z.boolean(),
+});
+const admissionRecordSchema = z.strictObject({
+  workId: agentRowId, commandId: z.string().min(1), admission: AgentWorkAdmissionV1Schema, bindingDigest: Sha256Hex,
+  grants: z.array(agentResourceSchema).max(AGENT_WORK_LIMITS.grants), proofMeta: z.record(z.string(), z.unknown()), createdAt: z.string().min(1),
+});
+const workArtifactSchema = z.strictObject({
+  id: agentRowId, workId: agentRowId, kind: z.enum(['raw-output', 'late-output']),
+  value: z.string().refine(value => Buffer.byteLength(value, 'utf8') <= AGENT_WORK_LIMITS.rawOutputBytes), createdAt: z.string().min(1),
+});
+function storedAgentThread(store: Store, threadId: string): Thread | null {
+  const row = agentWorkRow(store, 'thread', threadId);
+  if (!row) return null;
+  const thread = checkedAgentWorkState(agentThreadSchema, row.value) as unknown as Thread;
+  if (thread.id !== threadId || row.threadId !== threadId) invalidAgentWorkState();
+  return thread;
+}
+function checkedAgentWork(value: unknown, rowId: string, rowThreadId: string | null): AgentWorkV1 {
+  const work = checkedAgentWorkState(AgentWorkV1Schema, value);
+  if (work.workId !== rowId || rowThreadId !== work.parentOwner.threadId) invalidAgentWorkState();
+  return work;
+}
+function storedAgentWorkRecord(store: Store, workId: string): AgentWorkV1 | null {
+  const row = agentWorkRow(store, WORK_KIND, workId);
+  return row ? checkedAgentWork(row.value, workId, row.threadId) : null;
+}
+function storedAgentWorkRecords(store: Store): AgentWorkV1[] {
+  return agentWorkRows(store, WORK_KIND).map(row => checkedAgentWork(row.value, row.id, row.threadId));
+}
+function storedAgentBudgetLedger(store: Store): BudgetLedger {
+  const row = agentWorkRow(store, BUDGET_KIND, BUDGET_ID);
+  if (!row) return {...EMPTY_LEDGER};
+  if (row.threadId !== null) invalidAgentWorkState();
+  return checkedAgentWorkState(agentBudgetLedgerSchema, row.value);
+}
+function storedChildUsageEpoch(store: Store, workId: string, epoch: number): ChildUsageEpoch | null {
+  const key = childUsageId(workId, epoch), row = agentWorkRow(store, CHILD_USAGE_KIND, key);
+  if (!row) return null;
+  const usage = checkedAgentWorkState(childUsageEpochSchema, row.value);
+  if (row.threadId !== usage.parentOwner.threadId || childUsageId(workId, usage.childOwner.epoch) !== key) invalidAgentWorkState();
+  return usage;
+}
+function storedAgentAdmission(store: Store, workId: string, parentThreadId?: string): AdmissionRecord | null {
+  const row = agentWorkRow(store, ADMISSION_KIND, workId);
+  if (!row) return null;
+  const admission = checkedAgentWorkState(admissionRecordSchema, row.value) as unknown as AdmissionRecord;
+  if (admission.workId !== workId || admission.admission.workId !== workId || row.threadId === null || (parentThreadId !== undefined && row.threadId !== parentThreadId)) invalidAgentWorkState();
+  return admission;
+}
+function storedAgentData(store: Store, dataId: string): DataRecord | null {
+  const row = agentWorkRow(store, 'data', dataId);
+  if (!row) return null;
+  const data = checkedAgentWorkState(agentDataSchema, row.value) as unknown as DataRecord;
+  if (data.id !== dataId || row.threadId !== data.threadId) invalidAgentWorkState();
+  return data;
+}
+function storedAgentResource(store: Store, resourceId: string): ResourceGrant | null {
+  const row = agentWorkRow(store, 'resource', resourceId);
+  if (!row) return null;
+  const grant = checkedAgentWorkState(agentResourceSchema, row.value) as unknown as ResourceGrant;
+  if (grant.id !== resourceId || row.threadId !== grant.threadId) invalidAgentWorkState();
+  return grant;
+}
+function storedAgentResources(store: Store, threadId: string): ResourceGrant[] {
+  return agentWorkRows(store, 'resource', threadId).map(row => {
+    const grant = checkedAgentWorkState(agentResourceSchema, row.value) as unknown as ResourceGrant;
+    if (grant.id !== row.id || row.threadId !== grant.threadId) invalidAgentWorkState();
+    return grant;
+  });
+}
+function storedWorkArtifacts(store: Store): WorkArtifact[] {
+  return agentWorkRows(store, ARTIFACT_KIND).map(row => {
+    const artifact = checkedAgentWorkState(workArtifactSchema, row.value);
+    if (artifact.id !== row.id || row.threadId !== null) invalidAgentWorkState();
+    return artifact;
+  });
+}
+
 /** M09 typed multi-agent work coordinator. The host stays the sole SQLite
  * writer; children receive a strict authority subset computed as
  * parent grants ∩ role policy ∩ project/worktree binding, revalidated on
@@ -170,11 +300,11 @@ export class AgentWorkCoordinator {
     this.attemptEvidence = new TaskAttemptEvidenceLog(hooks.store);
   }
 
-  private enabled(): boolean { return this.hooks.isEnabled('agents.workV1'); }
+  private enabled(role?: AgentWorkRole): boolean { return this.hooks.isEnabled('agents.workV1') || role === 'QA' && this.hooks.qaEnabled?.() === true; }
   private assertOpen(): void { if (this.closed) throw new HarnessError('RUNTIME_DISPOSED', 'The agent work coordinator has closed.'); }
 
   private parent(ctx: RunContext): Thread {
-    const thread = this.hooks.store.get<Thread>('thread', ctx.threadId);
+    const thread = storedAgentThread(this.hooks.store, ctx.threadId);
     if (!thread) throw new HarnessError('CAPABILITY_DENIED', `Unknown parent thread ${ctx.threadId}`);
     // No recursion: a delegate child can never admit further work.
     if (thread.kind === 'delegate') throw new HarnessError('CAPABILITY_DENIED', 'Delegate threads cannot admit child work');
@@ -182,7 +312,7 @@ export class AgentWorkCoordinator {
   }
 
   roleAvailability(_ctx: RunContext, role: AgentWorkRole): {available: boolean; reason?: string} {
-    if (!this.enabled()) return {available: false, reason: 'agents.workV1 disabled'};
+    if (!this.enabled(role)) return {available: false, reason: 'agents.workV1 disabled'};
     switch (role) {
       case 'PLAN_READ':
       case 'RESEARCH_READ': return {available: true};
@@ -196,11 +326,11 @@ export class AgentWorkCoordinator {
     }
   }
 
-  private ledger(): BudgetLedger { return this.hooks.store.get<BudgetLedger>(BUDGET_KIND, BUDGET_ID) ?? {...EMPTY_LEDGER}; }
-  private stored(workId: string): AgentWorkV1 | null { return this.hooks.store.get<AgentWorkV1>(WORK_KIND, workId); }
+  private ledger(): BudgetLedger { return storedAgentBudgetLedger(this.hooks.store); }
+  private stored(workId: string): AgentWorkV1 | null { return storedAgentWorkRecord(this.hooks.store, workId); }
 
   private usageEpoch(workId: string, epoch: number): ChildUsageEpoch | null {
-    return this.hooks.store.get<ChildUsageEpoch>(CHILD_USAGE_KIND, childUsageId(workId, epoch));
+    return storedChildUsageEpoch(this.hooks.store, workId, epoch);
   }
 
   private putUsageEpoch(workId: string, usage: ChildUsageEpoch): void {
@@ -265,8 +395,10 @@ export class AgentWorkCoordinator {
     ledger.spentMs += work.budget.ms ?? 0;
     const usage = this.usageEpoch(work.workId, work.childOwner.epoch);
     if (!usage) {
-      // Records created before this sidecar retain their original conservative charge.
-      ledger.spentTokens += work.budget.tokens ?? 0;
+      // Records created before this sidecar retain their original conservative
+      // charge; a host-observed QA/native total can only raise that floor.
+      const observed = this.hooks.observedUsage?.(work);
+      ledger.spentTokens += Math.max(work.budget.tokens ?? 0, observed?.tokens ?? 0);
       return;
     }
     usage.settlement = settlement;
@@ -326,7 +458,7 @@ export class AgentWorkCoordinator {
   }
 
   private worksLive(threadId: string): AgentWorkV1[] {
-    return this.hooks.store.all<AgentWorkV1>(WORK_KIND).filter(work => work.parentOwner.threadId === threadId &&
+    return storedAgentWorkRecords(this.hooks.store).filter(work => work.parentOwner.threadId === threadId &&
       (!AGENT_WORK_TERMINAL_STATES.has(work.state) || this.starting.has(work.workId) || this.closing.has(work.workId)));
   }
 
@@ -335,7 +467,7 @@ export class AgentWorkCoordinator {
    * worktree's path bound. Recomputed at every dispatch so revoked or
    * re-scoped parent rights never leak into a child. */
   private async admittedAuthority(ctx: RunContext, spec: {role: AgentWorkRole; grantSubset: string[]; workId: string; childThreadId: string; approvalId?: string; allocationOperationId?: string; provisionManifest?: ProvisionManifestV1; repositoryGroup?: RepositoryGroupV1}, denyCode: string): Promise<{grants: ResourceGrant[]; proofMeta: Record<string, unknown>; worktreeProof: CodeWorktreeProof | null}> {
-    const parentGrants = this.hooks.store.all<ResourceGrant>('resource', ctx.threadId);
+    const parentGrants = storedAgentResources(this.hooks.store, ctx.threadId);
     const selected = spec.grantSubset.map(id => {
       const grant = parentGrants.find(item => item.id === id);
       if (!grant) throw new HarnessError(denyCode, `Grant ${id} is not a parent-thread resource`);
@@ -348,7 +480,7 @@ export class AgentWorkCoordinator {
     if (spec.role === 'CODE_WORKTREE' && worktreeProof === null) throw new HarnessError('ROLE_UNAVAILABLE', 'Role CODE_WORKTREE is unavailable: no managed-worktree profile proof');
     if (worktreeProof) proofMeta.worktree = worktreeProof;
     if (spec.role === 'QA') {
-      const qaProof = await this.hooks.roleProofs?.qa?.(ctx) ?? null;
+      const qaProof = await this.hooks.roleProofs?.qa?.(ctx, spec as AgentWorkAdmissionV1) ?? null;
       if (qaProof === null) throw new HarnessError('ROLE_UNAVAILABLE', 'Role QA is unavailable: no verification capability proof');
       proofMeta.qa = qaProof;
     }
@@ -359,19 +491,19 @@ export class AgentWorkCoordinator {
 
   async admit(ctx: RunContext, raw: unknown, signal: AbortSignal): Promise<AgentWorkV1> {
     this.assertOpen();
-    if (!this.enabled()) throw new HarnessError('CAPABILITY_DENIED', 'agents.workV1 is disabled');
     this.hooks.assertRun(ctx);
     const parent = this.parent(ctx);
     const spec = AgentWorkAdmissionV1Schema.parse(raw);
+    if (!this.enabled(spec.role)) throw new HarnessError('CAPABILITY_DENIED', 'agents.workV1 is disabled');
     const availability = this.roleAvailability(ctx, spec.role);
     if (!availability.available) throw new HarnessError('ROLE_UNAVAILABLE', `Role ${spec.role} is unavailable: ${availability.reason}`);
-    const priorAdmission = this.hooks.store.get<AdmissionRecord>(ADMISSION_KIND, spec.workId);
+    const priorAdmission = storedAgentAdmission(this.hooks.store, spec.workId, ctx.threadId);
     if (priorAdmission?.commandId !== spec.commandId) {
       if (this.stored(spec.workId)) throw new HarnessError('INVALID_AGENT_WORK', `Work ${spec.workId} already exists`);
-      if (this.hooks.store.get<Thread>('thread', spec.childThreadId)) throw new HarnessError('INVALID_AGENT_WORK', `Child thread ${spec.childThreadId} already exists`);
+      if (storedAgentThread(this.hooks.store, spec.childThreadId)) throw new HarnessError('INVALID_AGENT_WORK', `Child thread ${spec.childThreadId} already exists`);
     }
     if (this.worksLive(ctx.threadId).length >= AGENT_WORK_LIMITS.concurrent) throw new HarnessError('AGENT_LIMIT', `At most ${AGENT_WORK_LIMITS.concurrent} active work items run in parallel`);
-    const allWorks = this.hooks.store.all<AgentWorkV1>(WORK_KIND).filter(work => work.parentOwner.threadId === ctx.threadId);
+    const allWorks = storedAgentWorkRecords(this.hooks.store).filter(work => work.parentOwner.threadId === ctx.threadId);
     if (allWorks.length >= AGENT_WORK_LIMITS.worksPerTask) throw new HarnessError('AGENT_LIMIT', `Task ${ctx.threadId} has reached ${AGENT_WORK_LIMITS.worksPerTask} work items`);
     if (signal.aborted) throw new HarnessError('CANCELLED_RUN', 'Admission was cancelled');
 
@@ -380,6 +512,7 @@ export class AgentWorkCoordinator {
     // never reach the child. Role proofs are bound into the admission.
     const {grants: effectiveGrants, proofMeta, worktreeProof: admittedWorktreeProof} = await this.admittedAuthority(ctx, spec, 'CAPABILITY_DENIED');
     this.assertOpen();
+    if (signal.aborted) throw new HarnessError('CANCELLED_RUN', 'Admission was cancelled');
     this.hooks.assertRun(ctx);
 
     // Global budget reservation; completed, failed and cancelled work all
@@ -430,7 +563,7 @@ export class AgentWorkCoordinator {
       // a racing admit could have committed in between; the durable decision
       // has to re-verify both caps inside this transaction.
       if (this.worksLive(ctx.threadId).length >= AGENT_WORK_LIMITS.concurrent) throw new HarnessError('AGENT_LIMIT', `At most ${AGENT_WORK_LIMITS.concurrent} active work items run in parallel`);
-      if (this.hooks.store.all<AgentWorkV1>(WORK_KIND).filter(item => item.parentOwner.threadId === ctx.threadId).length >= AGENT_WORK_LIMITS.worksPerTask) throw new HarnessError('AGENT_LIMIT', `Task ${ctx.threadId} has reached ${AGENT_WORK_LIMITS.worksPerTask} work items`);
+      if (storedAgentWorkRecords(this.hooks.store).filter(item => item.parentOwner.threadId === ctx.threadId).length >= AGENT_WORK_LIMITS.worksPerTask) throw new HarnessError('AGENT_LIMIT', `Task ${ctx.threadId} has reached ${AGENT_WORK_LIMITS.worksPerTask} work items`);
       this.hooks.store.put(WORK_KIND, work.workId, ctx.threadId, work);
       this.hooks.store.put('thread', childThread.id, childThread.id, childThread);
       this.reserveChildUsage(work, ctx, childThread);
@@ -494,7 +627,7 @@ export class AgentWorkCoordinator {
       const running: AgentWorkV1 = {...current, state: 'RUNNING', childOwner: {...current.childOwner, runId}, updatedAt: new Date().toISOString(), revision: current.revision + 1};
       this.hooks.store.internal('agentWork.running', current.parentOwner.threadId, () => {
         this.hooks.store.put(WORK_KIND, work.workId, current.parentOwner.threadId, running);
-        const thread = this.hooks.store.get<Thread>('thread', current.childOwner.threadId);
+        const thread = storedAgentThread(this.hooks.store, current.childOwner.threadId);
         if (thread) this.hooks.store.put('thread', thread.id, thread.id, {...thread, runId, status: 'working'});
         const usage = this.hooks.captureAttemptUsage ? this.usageEpoch(workId, current.childOwner.epoch) : null;
         if (usage) this.putUsageEpoch(workId, {...usage, childOwner: running.childOwner});
@@ -531,7 +664,7 @@ export class AgentWorkCoordinator {
       this.settleChildReservation(work, ledger, state);
       if (state === 'FAILED') ledger.failed += 1; else if (state === 'CANCELLED') ledger.cancelled += 1; else ledger.interrupted += 1;
       this.hooks.store.put(BUDGET_KIND, BUDGET_ID, null, ledger);
-      const thread = this.hooks.store.get<Thread>('thread', work.childOwner.threadId);
+      const thread = storedAgentThread(this.hooks.store, work.childOwner.threadId);
       if (thread) this.hooks.store.put('thread', thread.id, thread.id, {...thread, runId: null, status: state === 'CANCELLED' ? 'stopped' : 'interrupted'});
     });
   }
@@ -612,7 +745,7 @@ export class AgentWorkCoordinator {
       this.settleChildReservation(work, ledger, 'COMPLETED_REPORTED');
       ledger.completed += 1;
       this.hooks.store.put(BUDGET_KIND, BUDGET_ID, null, ledger);
-      const thread = this.hooks.store.get<Thread>('thread', work.childOwner.threadId);
+      const thread = storedAgentThread(this.hooks.store, work.childOwner.threadId);
       if (thread) this.hooks.store.put('thread', thread.id, thread.id, {...thread, status: 'completed'});
     });
     return this.stored(workId)!;
@@ -625,7 +758,7 @@ export class AgentWorkCoordinator {
     if (!work || work.parentOwner.threadId !== ctx.threadId) throw new HarnessError('INVALID_AGENT_WORK', `Unknown work ${workId}`);
     if (work.state === 'VERIFIED') return work;
     if (work.state !== 'COMPLETED_REPORTED') throw new HarnessError('INVALID_AGENT_WORK', `Work ${workId} is ${work.state}, not COMPLETED_REPORTED`);
-    const record = this.hooks.store.get<DataRecord>('data', work.outputRef!.id);
+    const record = storedAgentData(this.hooks.store, work.outputRef!.id);
     if (!record || record.revision !== work.outputRef!.revision || record.provenance !== OUTPUT_PROVENANCE)
       throw new HarnessError('INVALID_AGENT_EVIDENCE', 'Reported output record is missing or changed');
     const parsed = agentResultSchemaFor(work.role).safeParse(record.value);
@@ -637,7 +770,7 @@ export class AgentWorkCoordinator {
       throw new HarnessError('INVALID_AGENT_EVIDENCE', 'Reported output carries no evidence to verify');
     const requirementIds = output.requirementIds ?? [];
     for (const ref of output.evidenceRefs) {
-      const evidence = this.hooks.store.get<DataRecord>('data', ref.id);
+      const evidence = storedAgentData(this.hooks.store, ref.id);
       if (!evidence || evidence.threadId !== work.parentOwner.threadId || evidence.revision !== ref.revision)
         throw new HarnessError('INVALID_AGENT_EVIDENCE', `Evidence ${ref.id}@${ref.revision} does not resolve inside the parent task`);
       const verdict = await this.evidenceVerdict(work, requirementIds, evidence, ref);
@@ -688,7 +821,7 @@ export class AgentWorkCoordinator {
     if (event.type === 'session' && typeof event.sessionPath === 'string') {
       const sessionPath = event.sessionPath;
       this.hooks.store.internal('agentWork.session', work.childOwner.threadId, () => {
-        const thread = this.hooks.store.get<Thread>('thread', work.childOwner.threadId);
+        const thread = storedAgentThread(this.hooks.store, work.childOwner.threadId);
         if (thread) this.hooks.store.put('thread', thread.id, thread.id, {...thread, sessionPath});
       });
       return;
@@ -733,7 +866,7 @@ export class AgentWorkCoordinator {
       || supplied.threadId !== work.childOwner.threadId || supplied.runId !== live.runId || supplied.epoch !== work.childOwner.epoch)
       throw new HarnessError('CANCELLED_RUN', 'Tool call does not match the live child run');
     if (call.name === 'agent_progress') return {acknowledged: true};
-    const admission = this.hooks.store.get<AdmissionRecord>(ADMISSION_KIND, workId)!;
+    const admission = storedAgentAdmission(this.hooks.store, workId, work.parentOwner.threadId)!;
     const readOnly = work.role === 'PLAN_READ' || work.role === 'RESEARCH_READ';
     if (readOnly) {
       if (!READ_TOOLS.has(call.name)) throw new HarnessError('AGENT_TOOL_DENIED', `Tool ${call.name} is outside the ${work.role} allowlist`);
@@ -741,7 +874,7 @@ export class AgentWorkCoordinator {
       const grantId = call.args.resourceId ?? call.args.grantId;
       const grant = admission.grants.find(item => item.id === grantId);
       if (!grant) throw new HarnessError('AGENT_TOOL_DENIED', `Grant ${String(grantId)} is outside the child's authority subset`);
-      const current = this.hooks.store.get<ResourceGrant>('resource', grant.id);
+      const current = storedAgentResource(this.hooks.store, grant.id);
       if (!current || current.threadId !== work.parentOwner.threadId)
         throw new HarnessError('PERMISSION_REVOKED', `Grant ${grant.id} is no longer held by the parent`);
       if (!this.hooks.resourceResolver) throw new HarnessError('AGENT_TOOL_DENIED', 'No read resolver is bound for this host');
@@ -757,7 +890,7 @@ export class AgentWorkCoordinator {
       const grantId = call.args.resourceId ?? call.args.grantId;
       const grant = admission.grants.find(item => item.id === grantId && item.writable);
       if (!grant) throw new HarnessError('AGENT_TOOL_DENIED', 'Write call names a grant outside the worktree authority');
-      const current = this.hooks.store.get<ResourceGrant>('resource', grant.id);
+      const current = storedAgentResource(this.hooks.store, grant.id);
       if (!current || current.threadId !== work.parentOwner.threadId || !current.writable)
         throw new HarnessError('PERMISSION_REVOKED', `Grant ${grant.id} is no longer writable by the parent`);
     }
@@ -865,7 +998,7 @@ export class AgentWorkCoordinator {
   /** Parent stop/archive: revoke dispatch first, then cancel the child and
    * confirm teardown. Late results become historical artifacts only. */
   async revokeForParent(parentThreadId: string): Promise<void> {
-    const works = this.hooks.store.all<AgentWorkV1>(WORK_KIND).filter(item => item.parentOwner.threadId === parentThreadId);
+    const works = storedAgentWorkRecords(this.hooks.store).filter(item => item.parentOwner.threadId === parentThreadId);
     for (const work of works) {
       if (AGENT_WORK_TERMINAL_STATES.has(work.state)) continue;
       this.releaseLive(work.workId, true);
@@ -896,9 +1029,9 @@ export class AgentWorkCoordinator {
    * all re-verify against the current parent. */
   async resume(ctx: RunContext, workId: string): Promise<AgentWorkV1> {
     this.assertOpen();
-    if (!this.enabled()) throw new HarnessError('CAPABILITY_DENIED', 'agents.workV1 is disabled');
-    this.hooks.assertRun(ctx);
     const work = this.stored(workId);
+    if (!this.enabled(work?.role)) throw new HarnessError('CAPABILITY_DENIED', 'agents.workV1 is disabled');
+    this.hooks.assertRun(ctx);
     if (!work || work.parentOwner.threadId !== ctx.threadId) throw new HarnessError('INVALID_AGENT_WORK', `Unknown work ${workId}`);
     if (work.state === 'COMPLETED_REPORTED' || work.state === 'VERIFIED') throw new HarnessError('INVALID_AGENT_WORK', `Work ${workId} already reported`);
     if (!AGENT_WORK_TERMINAL_STATES.has(work.state)) throw new HarnessError('INVALID_AGENT_WORK', `Work ${workId} is still ${work.state}`);
@@ -906,7 +1039,7 @@ export class AgentWorkCoordinator {
     await this.closing.get(workId)?.result;
     this.assertOpen();
     const parent = this.parent(ctx);
-    const admission = this.hooks.store.get<AdmissionRecord>(ADMISSION_KIND, workId);
+    const admission = storedAgentAdmission(this.hooks.store, workId, work.parentOwner.threadId);
     if (!admission) throw new HarnessError('STALE_AGENT_AUTHORITY', `No durable admission for ${workId}`);
     const binding = digest({modelId: parent.modelId, accountId: parent.accountId ?? null, projectId: parent.projectId, workspaceId: parent.workspaceId});
     if (binding !== admission.bindingDigest) throw new HarnessError('STALE_AGENT_AUTHORITY', 'Parent account, project or workspace binding changed since admission');
@@ -953,7 +1086,7 @@ export class AgentWorkCoordinator {
       if (work.budget.ms !== null && this.hooks.globalBudget?.ms != null && next.reservedMs + next.spentMs + work.budget.ms > this.hooks.globalBudget.ms) throw new HarnessError('AGENT_BUDGET_EXHAUSTED', 'Resumed work exceeds the remaining agent wall-time budget');
       next.reservedTokens += work.budget.tokens ?? 0; next.reservedMs += work.budget.ms ?? 0;
       this.hooks.store.put(BUDGET_KIND, BUDGET_ID, null, next);
-      const thread = this.hooks.store.get<Thread>('thread', work.childOwner.threadId);
+      const thread = storedAgentThread(this.hooks.store, work.childOwner.threadId);
       this.reserveChildUsage(resumed, ctx, thread);
       if (thread) this.hooks.store.put('thread', thread.id, thread.id, {...thread, epoch, runId: null, status: 'working'});
     });
@@ -963,7 +1096,7 @@ export class AgentWorkCoordinator {
   /** Restart: every non-terminal work becomes INTERRUPTED with its durable
    * facts intact; the visible graph is rebuilt from records only. */
   recover(): void {
-    for (const work of this.hooks.store.all<AgentWorkV1>(WORK_KIND)) {
+    for (const work of storedAgentWorkRecords(this.hooks.store)) {
       if (AGENT_WORK_TERMINAL_STATES.has(work.state)) continue;
       this.finish(work.workId, 'INTERRUPTED', {failureReason: 'UNKNOWN'});
     }
@@ -971,12 +1104,12 @@ export class AgentWorkCoordinator {
   }
 
   reconstruct(parentThreadId: string): {workId: string; role: AgentWorkRole; state: AgentWorkV1['state']; childThreadId: string; childKnown: boolean; outputRef: AgentWorkV1['outputRef']}[] {
-    return this.hooks.store.all<AgentWorkV1>(WORK_KIND)
+    return storedAgentWorkRecords(this.hooks.store)
       .filter(work => work.parentOwner.threadId === parentThreadId)
       .map(work => ({
         workId: work.workId, role: work.role, state: work.state,
         childThreadId: work.childOwner.threadId,
-        childKnown: this.hooks.store.get<Thread>('thread', work.childOwner.threadId) !== null,
+        childKnown: storedAgentThread(this.hooks.store, work.childOwner.threadId) !== null,
         outputRef: work.outputRef,
       }));
   }
@@ -988,12 +1121,12 @@ export class AgentWorkCoordinator {
   }
 
   inspect(workId: string): AgentWorkV1 | null { return this.stored(workId) ?? null; }
-  listForParent(threadId: string): AgentWorkV1[] { return this.hooks.store.all<AgentWorkV1>(WORK_KIND).filter(work => work.parentOwner.threadId === threadId); }
-  dispatchedGrants(workId: string): ResourceGrant[] | null { return this.hooks.store.get<AdmissionRecord>(ADMISSION_KIND, workId)?.grants ?? null; }
+  listForParent(threadId: string): AgentWorkV1[] { return storedAgentWorkRecords(this.hooks.store).filter(work => work.parentOwner.threadId === threadId); }
+  dispatchedGrants(workId: string): ResourceGrant[] | null { return storedAgentAdmission(this.hooks.store, workId, this.stored(workId)?.parentOwner.threadId)?.grants ?? null; }
   rawOutputArtifact(workId: string): WorkArtifact | null {
-    return this.hooks.store.all<WorkArtifact>(ARTIFACT_KIND).filter(item => item.workId === workId && item.kind === 'raw-output').at(-1) ?? null;
+    return storedWorkArtifacts(this.hooks.store).filter(item => item.workId === workId && item.kind === 'raw-output').at(-1) ?? null;
   }
-  lateArtifacts(workId: string): WorkArtifact[] { return this.hooks.store.all<WorkArtifact>(ARTIFACT_KIND).filter(item => item.workId === workId && item.kind === 'late-output'); }
+  lateArtifacts(workId: string): WorkArtifact[] { return storedWorkArtifacts(this.hooks.store).filter(item => item.workId === workId && item.kind === 'late-output'); }
   /** Private verification projection. `actualTokens` requires an independent
    * census and confirmed teardown. `knownTokens` can be a partial subtotal.
    * Settlement retires the active reservation and retains its conservative debit. */

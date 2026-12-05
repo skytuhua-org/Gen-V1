@@ -1,12 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { HarnessError } from '../contracts/index.ts';
 import { isOfficialRuntimeProviderId } from '../contracts/connections.ts';
 import type { OfficialProvider } from './environment.ts';
+import { readBoundFile } from '../core/file-access.ts';
 
 interface InputReceipt { inputIds: string[]; runId: string; epoch: number; observed: boolean }
-export interface Manifest { version: 1; provider: OfficialProvider; threadId: string; sessionId: string | null; inputs: Record<string, InputReceipt> }
+interface Manifest { version: 1; provider: OfficialProvider; threadId: string; sessionId: string | null; inputs: Record<string, InputReceipt> }
 export interface ManifestState { path: string; value: Manifest; dataDir: string; write?: Promise<void> }
 const mismatch = () => new HarnessError('OFFICIAL_SESSION_MISMATCH', 'Official session does not belong to this provider and task storage.');
 const writes = new Map<string, Promise<void>>();
@@ -31,7 +32,7 @@ export async function secureDirectory(dataDir: string, target: string): Promise<
 
 /** A malformed byte must not silently change IDs in durable input receipts. */
 async function readManifestFile(path: string): Promise<Manifest> {
-  const bytes = await readFile(path);
+  const bytes = await readBoundFile(path, 4 * 1024 * 1024);
   try { return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)) as Manifest; }
   catch { throw mismatch(); }
 }

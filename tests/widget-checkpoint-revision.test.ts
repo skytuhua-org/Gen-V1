@@ -1,6 +1,6 @@
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium,type Browser} from '@playwright/test';
+import {type Browser} from '@playwright/test';
+import {createBundledBrowser,openBundledPage} from './fixtures/bundled-browser.ts';
 // Issue #1980: widget checkpoint writes must stay bound to the state revision the
 // editor observed when it emitted the draft. A delayed edit lease must not let an
 // older draft relabel itself with the newer revision, an accepted receipt older
@@ -27,10 +27,7 @@ if(payload.baseStateRevision!==(window.canonicalRev??1))throw new Error('Checkpo
 const revision=++window.canonicalRev;return {result:{id:'state-a',threadId:'thread-a',schemaVersion:1,revision,values:payload.values}};}
 return {result:{}};};`,controller:`export function createWidgetRuntime(options){window.runtimeReady=true;window.runtimeIdentity=options?.identity;return {post:message=>(window.posts??=[]).push(message),dispose:()=>{}};}`};
 const initPage=async(browser:Browser,script:string)=>{
-  const page=await browser.newPage();
-  await page.setContent('<div id="root"></div>');
-  await page.evaluate(()=>{if(!crypto.randomUUID)Object.defineProperty(crypto,'randomUUID',{value:()=>'synthetic-id'});window.canonicalRev=1;});
-  await page.addScriptTag({content:script});
+  const page=await openBundledPage(browser,script,{beforeScript:page=>page.evaluate(()=>{if(!crypto.randomUUID)Object.defineProperty(crypto,'randomUUID',{value:()=>'synthetic-id'});window.canonicalRev=1;})});
   await expect.poll(()=>page.evaluate(()=>Boolean(window.runtimeReady))).toBe(true);
   await page.evaluate(()=>{window.sendWidget=(type:string,payload:Record<string,unknown>)=>{const source=document.querySelector('iframe')!.contentWindow!;window.dispatchEvent(new MessageEvent('message',{source,data:{channel:'harness-widget',token:'token',mountId:'mount-1',artifactId:'widget-a',type,payload}}));};});
   await page.evaluate(()=>window.sendWidget('ready'));
@@ -39,7 +36,7 @@ const initPage=async(browser:Browser,script:string)=>{
 };
 describe('widget checkpoint revision binding (#1980)',()=>{
  let browser:Browser,script:string;
- beforeAll(async()=>{script=(await build({stdin:{contents:fixture,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',loader:{'.css':'empty'},define:{'process.env.NODE_ENV':'"production"'},plugins:[{name:'widget-fixture',setup(b){b.onResolve({filter:/^(\.\/api|\.\.\/\.\.\/\.\.\/packages\/widgets\/controller)$/},args=>({path:args.path==='./api'?'api':'controller',namespace:'stub'}));b.onLoad({filter:/.*/,namespace:'stub'},args=>({contents:stubs[args.path],loader:'js',resolveDir:process.cwd()}));}}]})).outputFiles[0]!.text;browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})});});
+ beforeAll(async()=>{({browser,script}=await createBundledBrowser(fixture,{plugins:[{name:'widget-fixture',setup(b){b.onResolve({filter:/^(\.\/api|\.\.\/\.\.\/\.\.\/packages\/widgets\/controller)$/},args=>({path:args.path==='./api'?'api':'controller',namespace:'stub'}));b.onLoad({filter:/.*/,namespace:'stub'},args=>({contents:stubs[args.path],loader:'js',resolveDir:process.cwd()}));}}]}));});
  afterAll(async()=>{await browser?.close();});
  it('accepts an ordinary checkpoint and releases the lease',async()=>{const page=await initPage(browser,script);try{
    await page.evaluate(()=>window.sendWidget('checkpoint',{requestId:'r1',stateSchemaVersion:1,values:{count:7}}));

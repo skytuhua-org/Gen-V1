@@ -81,17 +81,17 @@ test('directory navigation rejects a file response from the previous selection',
  await expect(panel.locator('.live-files .panel-toolbar')).toContainText('next');await expect(panel.getByRole('region',{name:'File content'})).not.toContainText('Content from the previous directory');
 });
 
-async function pullRequestFixture(page:Page,options:{gitWrite?:boolean;missingWrite?:boolean;kind?:string;dirty?:boolean;loseAcknowledgment?:boolean;gitAccessDenied?:boolean}={}){
+async function pullRequestFixture(page:Page,options:{gitWrite?:boolean;missingWrite?:boolean;kind?:string;dirty?:boolean;loseAcknowledgment?:boolean;gitAccessDenied?:boolean;files?:Record<string,unknown>[];runActive?:boolean}={}){
  const state={head:'a'.repeat(40),revision:'c'.repeat(64),gitWrite:options.gitWrite??true,remoteHead:'a'.repeat(40)},actions:Record<string,any>[]=[],lists:string[]=[];
  let pendingCreate:Route|undefined,pendingReview:Route|undefined,holdCreate=false,holdReview=false;
  const receipts=new Map<string,{command:Record<string,any>;receipt:unknown}>();
  const receiptFor=(command:Record<string,any>)=>({commandId:command.id,seq:1,result:command.type==='create-pr'?{url:'https://github.com/fixture/project/pull/14',repo:'fixture/project',head:command.payload.head,revision:command.payload.revision}:command.type==='review-pr'?{operationId:command.id,operation:'review-pr',state:'confirmed'}:{url:'https://github.com/fixture/project/pull/14'}});
  await page.route('**/api/bootstrap',route=>route.fulfill({json:{csrfToken:'fixture'}}));
- await page.route('**/api/projects/project-one/git?*',route=>options.gitAccessDenied?route.fulfill({status:400,json:{error:{code:'CAPABILITY_DENIED',message:'File access check failed — the folder could not be opened safely for this action'}}}):route.fulfill({json:{head:state.head,revision:state.revision,branch:'gen/review',mode:'managed',...(options.missingWrite?{}:{gitWrite:state.gitWrite}),files:options.dirty?[{path:'source.ts',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0}]:[],diff:'',stagedDiff:'',truncated:false}}));
+ await page.route('**/api/projects/project-one/git?*',route=>options.gitAccessDenied?route.fulfill({status:400,json:{error:{code:'CAPABILITY_DENIED',message:'File access check failed — the folder could not be opened safely for this action'}}}):route.fulfill({json:{head:state.head,revision:state.revision,branch:'gen/review',mode:'managed',...(options.missingWrite?{}:{gitWrite:state.gitWrite}),files:options.dirty?(options.files??[{path:'source.ts',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0}]):[],diff:'',stagedDiff:'',truncated:false}}));
  await page.route('**/api/projects/project-one/pull-requests?*',route=>{lists.push(route.request().url());return route.fulfill({json:{repo:'fixture/project',items:[12,13].map(number=>({number,title:'PR '+number,url:'https://github.com/fixture/project/pull/'+number,state:'OPEN'}))}});});
  await page.route('**/api/projects/project-one/pull-requests/*?*',route=>{const number=Number(new URL(route.request().url()).pathname.split('/').at(-1));return route.fulfill({json:{item:{number,title:'PR '+number,headRefOid:state.remoteHead,state:'OPEN',files:[],statusCheckRollup:[]},head:state.head,revision:state.revision,canReview:true}});});
  await page.route('**/api/projects/project-one/actions',async route=>{const command=route.request().postDataJSON();actions.push(command);if(command.type==='create-pr'&&holdCreate){pendingCreate=route;return;}if(command.type==='review-pr'&&holdReview){pendingReview=route;return;}if(options.loseAcknowledgment){if(!receipts.has(command.id)){receipts.set(command.id,{command,receipt:receiptFor(command)});if(receipts.size===1)return route.fulfill({status:200,contentType:'application/json',body:'{"commandId":'});}const stored=receipts.get(command.id)!;expect(command).toEqual(stored.command);return route.fulfill({json:stored.receipt});}await route.fulfill({json:receiptFor(command)});});
- await page.goto('/shared-panels-check?project=1&pr-panels='+(options.kind??'pull-request'));
+ await page.goto('/shared-panels-check?project=1&pr-panels='+(options.kind??'pull-request')+(options.runActive?'&run-active=1':''));
  const panel=page.getByRole('region',{name:'first PR panel',exact:true});if(options.kind==='diff'&&!options.gitAccessDenied)await expect(panel.getByRole('button',{name:'Stage',exact:true})).toBeVisible();else if(options.kind!=='diff')await expect(panel.getByRole('button',{name:'#12 PR 12',exact:true})).toBeVisible();
  return{panel,state,actions,lists,get effects(){return receipts.size;},holdCreate:()=>{holdCreate=true;},holdReview:()=>{holdReview=true;},releaseCreate:async()=>{await expect.poll(()=>Boolean(pendingCreate)).toBe(true);await pendingCreate!.fulfill({json:receiptFor(pendingCreate!.request().postDataJSON())});},releaseReview:async()=>{await expect.poll(()=>Boolean(pendingReview)).toBe(true);await pendingReview!.fulfill({json:receiptFor(pendingReview!.request().postDataJSON())});}};
 }
@@ -338,6 +338,10 @@ test('Add surface distinguishes open tabs from the Usage dialog action', async (
  const menu=page.getByRole('menu');
  await expect(menu.getByRole('menuitemcheckbox')).toHaveCount(9);
  await expect(menu.getByRole('menuitem',{name:'Usage (dialog)',exact:true})).toHaveAttribute('title','Opens the Usage dialog');
+ const device=menu.getByRole('menuitem',{name:'Device',exact:true});
+ await expect(device).toHaveAttribute('aria-disabled','true');
+ await expect(device).toHaveAttribute('title','Phone and device automation is not connected.');
+ await expect(device).toContainText('Phone and device automation is not connected.');
  const terminal=menu.getByRole('menuitemcheckbox',{name:'Terminal',exact:true});
  await expect(terminal).toHaveAttribute('aria-checked','false');
  await terminal.click();
@@ -349,11 +353,12 @@ test('Add surface distinguishes open tabs from the Usage dialog action', async (
  await expect(panel.getByRole('button',{name:'Close Terminal tab',exact:true})).toHaveAttribute('title','Close Terminal tab');
  await panel.getByRole('tab',{name:'Artifact',exact:true}).click();
  await panel.getByRole('button',{name:'Add surface',exact:true}).click();
- const addTerminal=menu.locator('[role="menuitemcheckbox"][title="Already open. Switches to its tab"]').filter({hasText:'Terminal'});
- await expect(addTerminal).toHaveAttribute('aria-checked','true');
- await expect(addTerminal).toHaveAttribute('title','Already open. Switches to its tab');
- await addTerminal.focus();
- await addTerminal.press('Enter');
+ await expect(menu.locator('[role="menuitemcheckbox"][title="Already open. Switches to its tab"]')).toHaveCount(0);
+ const openTerminal=menu.locator('[role="menuitemcheckbox"][title="Switch to this view"]').filter({hasText:'Terminal'});
+ await expect(openTerminal).toHaveAttribute('aria-checked','false');
+ await expect(menu.locator('[role="menuitemcheckbox"]').filter({hasText:'Terminal'})).toHaveCount(1);
+ await openTerminal.focus();
+ await openTerminal.press('Enter');
  const tab=panel.getByRole('tab',{name:'Terminal',exact:true});
  await expect(tab).toHaveCount(1);
  await expect(tab).toHaveAttribute('aria-selected','true');
@@ -402,6 +407,8 @@ test('workspace view overflow exposes scroll controls, wheel conversion and enum
  const names=await menu.getByRole('menuitemcheckbox').allTextContents();
  expect(names.slice(0,9)).toEqual(['Artifact','Terminal','Plan','Diff','Files','Pull request','Linked pull requests','Memory','Executor output']);
  await expect(menu.locator('[role="menuitemcheckbox"][title="Current view"]')).toHaveCount(1);
+ await expect(menu.getByRole('menuitem',{name:'All surfaces open',exact:true})).toHaveAttribute('aria-disabled','true');
+ expect(names.filter(name=>name==='Files')).toHaveLength(1);
  await menu.locator('[role="menuitemcheckbox"][title="Switch to this view"]').filter({hasText:'Files'}).click();
  await expect(panel.getByRole('tab',{name:'Files',exact:true})).toHaveAttribute('aria-selected','true');
 });
@@ -419,4 +426,61 @@ test('the selected Workspace tab owns the only rendered tabpanel', async ({page}
     await expect(panel.getByRole('tabpanel')).toHaveAttribute('id', 'workspace-view-' + id);
     await expect(panel.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'workspace-tab-' + id);
   }
+});
+
+test('a tracked-file discard asks once and posts the exact path',async({page})=>{
+ const{panel,actions}=await pullRequestFixture(page,{kind:'diff',dirty:true});
+ const row=panel.locator('.live-change-list li',{hasText:'source.ts'});
+ const discard=row.getByRole('button',{name:'Discard changes to source.ts'});
+ await expect(discard).toBeEnabled();await discard.click();
+ const dialog=page.getByRole('dialog',{name:'Discard changes'});
+ await expect(dialog).toBeVisible();
+ await expect(dialog).toContainText("Restore this file to the last commit (aaaaaaa). Your edits to it can't be undone.");
+ await expect(dialog.getByRole('button',{name:'Cancel',exact:true})).toBeFocused();
+ await dialog.getByRole('button',{name:'Discard changes',exact:true}).click();
+ await expect.poll(()=>actions.filter(action=>action.type==='discard').length).toBe(1);
+ expect(actions.at(-1)!.payload).toMatchObject({paths:['source.ts'],expectedHead:'a'.repeat(40),revision:'c'.repeat(64)});
+});
+test('a failed discard keeps the dialog open with the server message',async({page})=>{
+ const{panel,actions}=await pullRequestFixture(page,{kind:'diff',dirty:true});
+ await page.route('**/api/projects/project-one/actions',async route=>{actions.push(route.request().postDataJSON());await route.fulfill({status:409,json:{state:'uncertain',error:{code:'ACTION_UNCERTAIN',message:'The outcome is uncertain. Inspect the original action before retrying.'}}});});
+ const row=panel.locator('.live-change-list li',{hasText:'source.ts'});
+ await row.getByRole('button',{name:'Discard changes to source.ts'}).click();
+ const dialog=page.getByRole('dialog',{name:'Discard changes'});
+ await dialog.getByRole('button',{name:'Discard changes',exact:true}).click();
+ await expect(dialog.getByRole('alert')).toContainText('uncertain');
+ await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'Discard changes'})).toHaveCount(0);
+});
+test('a new file discard offers the Recycle Bin copy',async({page})=>{
+ const{panel,actions}=await pullRequestFixture(page,{kind:'diff',dirty:true,files:[{path:'notes.txt',index:'?',worktree:'?',staged:false,untracked:true,binary:false,added:0,removed:0}]});
+ const row=panel.locator('.live-change-list li',{hasText:'notes.txt'});
+ await row.getByRole('button',{name:'Discard changes to notes.txt'}).click();
+ const dialog=page.getByRole('dialog',{name:'Discard changes'});
+ await expect(dialog).toContainText('Move this new file to the Recycle Bin.');
+ await dialog.getByRole('button',{name:'Move to Recycle Bin',exact:true}).click();
+ await expect.poll(()=>actions.filter(action=>action.type==='discard').length).toBe(1);
+ expect(actions.at(-1)!.payload.paths).toEqual(['notes.txt']);
+});
+test('a rename discard explains the restore plus bin',async({page})=>{
+ const{panel}=await pullRequestFixture(page,{kind:'diff',dirty:true,files:[{path:'renamed.ts',oldPath:'one.ts',index:' ',worktree:'R',staged:false,untracked:false,binary:false,added:0,removed:0}]});
+ const row=panel.locator('.live-change-list li',{hasText:'renamed.ts'});
+ await row.getByRole('button',{name:'Discard changes to renamed.ts'}).click();
+ const dialog=page.getByRole('dialog',{name:'Discard changes'});
+ await expect(dialog).toContainText('Undo the rename: restore one.ts and move renamed.ts to the Recycle Bin.');
+});
+test('an active run disables discard with the stop-first hint',async({page})=>{
+ const{panel,actions}=await pullRequestFixture(page,{kind:'diff',dirty:true,runActive:true});
+ const discard=panel.getByRole('button',{name:'Discard changes to source.ts'});
+ await expect(discard).toBeDisabled();
+ await expect(discard).toHaveAttribute('title','Stop the run to discard files.');
+ expect(actions).toHaveLength(0);
+});
+test('the checkpoint-enabled dialog promises a saved checkpoint first',async({page})=>{
+ await page.route('**/api/projects/project-one/checkpoints/capability?*',route=>route.fulfill({json:{available:true,restore:false,owner:{projectId:'project-one',threadId:'task-thread',workingCopyId:'copy',binding:'b'.repeat(64)}}}));
+ const{panel}=await pullRequestFixture(page,{kind:'diff',dirty:true});
+ const row=panel.locator('.live-change-list li',{hasText:'source.ts'});
+ await row.getByRole('button',{name:'Discard changes to source.ts'}).click();
+ const dialog=page.getByRole('dialog',{name:'Discard changes'});
+ await expect(dialog).toContainText('checkpoint of the current file is saved first');
 });

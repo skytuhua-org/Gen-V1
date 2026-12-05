@@ -1,12 +1,14 @@
-export type TaskStatus = "ready" | "working" | "awaiting_input" | "stopped" | "interrupted" | "completed" | "failed";
+type TaskStatus = "ready" | "working" | "awaiting_input" | "stopped" | "interrupted" | "completed" | "failed";
 export interface ModelInfo { id: string; provider: string; name: string; thinkingLevels?: string[] }
 export const normalizeThreadTitle = (title: string): string => title.replace(/\s+/g, ' ').trim();
-export interface Thread { id: string; title: string; projectName: string | null; createdAt: string; updatedAt: string; status: TaskStatus; epoch: number; runId: string | null; modelId: string | null; sessionPath: string | null; accountId?: string | null; mode?: 'plan' | 'build'; kind?:'main'|'side'|'delegate'; parentThreadId?:string;jobId?:string;projectId?:string;workspaceId?:string;sideParentId?:string; thinkingLevel?:string|null; error?: string | null; presentation?: { pinned?: boolean; unread?: boolean; settled?: boolean; order?: number } }
+export interface Thread { id: string; title: string; projectName: string | null; createdAt: string; updatedAt: string; status: TaskStatus; epoch: number; runId: string | null; modelId: string | null; sessionPath: string | null; accountId?: string | null; mode?: 'plan' | 'build'; kind?:'main'|'side'|'delegate'; parentThreadId?:string;jobId?:string;projectId?:string;workspaceId?:string;sideParentId?:string; thinkingLevel?:string|null; error?: string | null; presentation?: { pinned?: boolean; unread?: boolean; settled?: boolean; order?: number; completionAlertsMuted?: boolean } }
 export interface Message { id: string; threadId: string; role: "user" | "assistant" | "activity"; content: string; createdAt: string; runId: string | null; sourceRefs?: import('./source-selection.ts').SourceRefV1[]; sendMode?: import('./source-selection.ts').SendModeV1; ciFailure?: import('./ci-failures.ts').CiStoredFailure }
+/** A run is admitted when the owner thread holds a runId or is in its working startup window. */
+export const isRunActive = (thread: Pick<Thread, 'runId' | 'status'> | null | undefined): boolean => Boolean(thread && (thread.runId !== null || thread.status === 'working'));
 export interface TaskMemory { id: string; threadId: string; key: string; content: string; revision: number; author: 'user' | 'agent'; updatedAt: string }
 export interface ElementSpec { type: string; props: Record<string, unknown>; children?: string[] }
 export interface SurfaceSpec { root: string; elements: Record<string, ElementSpec> }
-export interface DataRef { id: string; revision: number; pointer?: string }
+interface DataRef { id: string; revision: number; pointer?: string }
 export type DataBinding = { mode: "snapshot"; ref: DataRef } | { mode: "live"; id: string; pointer?: string };
 export interface DataRecord { id: string; threadId: string; revision: number; value: unknown; provenance: string; createdAt: string }
 export interface ActionDefinition { kind: "agent" | "operation" | "request"; label?: string; prompt?: string; operationId?: string; requestId?: string; requestRevision?: number; schema?: Record<string, unknown> }
@@ -15,10 +17,10 @@ export interface ArtifactPresentation { width: "compact" | "standard" | "wide"; 
 export interface ArtifactRecord { id: string; threadId: string; messageId: string; title: string; purpose: string; kind: "structured" | "widget"; revision: number; spec: SurfaceSpec | null; widget: WidgetDefinition | null; bindings: Record<string, DataBinding>; actions: Record<string, ActionDefinition>; stateId: string; lifecycle: "active" | "archived"; placement: "inline" | "expanded"; pinned: boolean; presentation?: ArtifactPresentation; catalogVersion: string; createdAt: string; updatedAt: string }
 export interface UserStateRecord { id: string; threadId: string; revision: number; schemaVersion: number; values: Record<string, unknown> }
 export interface InputRequest { id: string; threadId: string; artifactId: string | null; revision: number; title: string; prompt: string; responseSchema: Record<string, unknown>; basis: DataRef[]; status: "pending" | "accepted" | "withdrawn" | "superseded"; response?: unknown; presentation?: import('./planning-question.ts').PlanningQuestionDefinition; detailRequests?: {id:string;kind:'explain'|'examples'|'more-options';optionId?:string;status:'pending'|'resolved'|'failed';error?:string}[] }
-export interface Operation { id: string; threadId: string; revision: number; kind: string; description: string; args: Record<string, unknown>; resourceIds: string[]; preconditions: Record<string, string>; status: "prepared" | "running" | "succeeded" | "failed" | "cancelled" | "unknown"; approved: boolean; result?: unknown; error?: string; createdAt: string; foregroundTransfer?: { workId: string; state: "PENDING" | "CONTINUED" | "TERMINATED" | "SUPERSEDED" | "EXPIRED"; revision: number; offeredAt: string; decidedAt?: string; deadlineMs: number; command: { executable: string; argv: string[]; cwd: string } } }
+export interface Operation { id: string; threadId: string; revision: number; kind: string; description: string; args: Record<string, unknown>; resourceIds: string[]; preconditions: Record<string, string>; status: "prepared" | "running" | "succeeded" | "failed" | "cancelled" | "unknown"; approved: boolean; result?: unknown; error?: string; errorCode?: string; createdAt: string; foregroundTransfer?: { workId: string; state: "PENDING" | "CONTINUED" | "TERMINATED" | "SUPERSEDED" | "EXPIRED"; revision: number; offeredAt: string; decidedAt?: string; deadlineMs: number; command: { executable: string; argv: string[]; cwd: string } } }
 export interface ResourceGrant { id: string; threadId: string; kind: "project" | "file" | "database" | "export" | "attachment"; path: string; label: string; writable: boolean; createdAt: string; identity?: {dev:string;ino:string} }
 export interface RuntimeUsage { contextTokens: number | null; contextWindow: number | null; inputTokens: number | null; outputTokens: number | null; cacheReadTokens?: number | null; cacheWriteTokens?: number | null; cost: number | null; activity: "idle" | "running" | "compacting" | "retrying" | "queued" | "starting" | "generating" | "tool" | "cleanup"; sessionPercent: number | null; weeklyPercent: number | null; contextBreakdown?: { label: string; tokens: number }[]; lastRequest?: import("./request-context.ts").ContextRequestObservationV1; inferenceBudget?: import("./request-context.ts").ContextInferenceBudgetObservationV1; hostProjection?: import("./request-context.ts").HostRequestProjectionV1; compaction?: import("./request-context.ts").CompactionProjectionV1 }
-export interface LearningReviewSummary {sourceThreadId:string;sourceRunId:string;modelId:string;accountId:string|null;status:'reviewing'|'completed'|'settled'|'cancelled'|'failed'|'limit'|'timeout';startedAt:string;finishedAt?:string;toolCalls:number;inputBytes:number;appliedChanges:number;usage?:Partial<RuntimeUsage>;error?:string;cleanupConfirmed?:boolean;engine?:'hermes-source';summary?:string}
+interface LearningReviewSummary {sourceThreadId:string;sourceRunId:string;modelId:string;accountId:string|null;status:'reviewing'|'completed'|'settled'|'cancelled'|'failed'|'limit'|'timeout';startedAt:string;finishedAt?:string;toolCalls:number;inputBytes:number;appliedChanges:number;usage?:Partial<RuntimeUsage>;error?:string;cleanupConfirmed?:boolean;engine?:'hermes-source';summary?:string}
 export interface LearningStatus {supported:boolean;status:'idle'|'reviewing'|'blocked';lastReview:LearningReviewSummary|null;lastCuratedAt?:string}
 export type TurnOutcome = 'completed' | 'stopped' | 'interrupted' | 'failed';
 export interface TurnTimingV1 { runId: string; threadId: string; startedAt: string; endedAt?: string; outcome?: TurnOutcome }
@@ -33,8 +35,9 @@ export interface HostCommand { id: string; type: string; threadId?: string; payl
 export interface CommandReceipt { commandId: string; eventSeq: number; result: unknown; /** Set by the retention sweep when the stored result was expired; the command still dedupes by id+hash. */ expired?: boolean }
 export interface ToolCall { name: string; args: Record<string, unknown> }
 export interface RuntimeEvent { type: string; threadId: string; runId: string; epoch: number; [key: string]: unknown }
-export type NativeAttemptUsageV1 = Pick<import('./token-efficiency.ts').AttemptUsageInputV1,
-  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'measurementRef'>;
+type NativeAttemptUsageBase = Pick<import('./token-efficiency.ts').AttemptUsageInputV1,
+  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'pricing' | 'measurementRef'>;
+export type NativeAttemptUsageV1 = Omit<NativeAttemptUsageBase, 'pricing'> & { pricing?: NativeAttemptUsageBase['pricing'] };
 export interface RuntimeCallbacks {
   onEvent: (event: RuntimeEvent) => void;
   onTool: (call: ToolCall, ctx: RunContext) => Promise<unknown>;
@@ -64,6 +67,7 @@ export interface RuntimeAdapter {
 }
 export interface Capability { name: string; category: string; description: string; props: Record<string, unknown>; example?: unknown }
 export const EMPTY_USAGE: RuntimeUsage = { contextTokens: null, contextWindow: null, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null, activity: "idle", sessionPercent: null, weeklyPercent: null };
+export const CONTEXT_AUXILIARY_MAX_PROMPT_BYTES = 80 * 1024;
 export class HarnessError extends Error { constructor(public code: string, message: string, public details?: unknown) { super(message); this.name = "HarnessError"; } }
 export * from "./tool-effects.ts";
 export type * from "./request-context.ts";

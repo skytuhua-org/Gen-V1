@@ -19,9 +19,10 @@ beforeAll(async()=>{
    {id:'t2',title:'Ready item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z',presentation:{pinned:true}},
   ];
   function Fixture(){
-   const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false);
-   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,rightPanelMaximized:false,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
-   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={threads} selectedId="t1" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
+   const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false),[folded,setFoldedState]=useState({});
+   window.setThreadFolded=setFoldedState;
+   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded};
+   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open hoverBlocked layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={threads} selectedId="t1" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
   }
   createRoot(document.getElementById('root')).render(<Fixture/>);
  `},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
@@ -94,7 +95,7 @@ it('clears the search with Escape or the clear button and announces match counts
   ];
   function Fixture(){
    const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false),[search,setSearch]=useState('');
-   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,rightPanelMaximized:false,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
    const matching=threads.filter(t=>t.title.toLowerCase().includes(search.trim().toLowerCase()));
    return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={matching} selectedId="t1" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
   }
@@ -149,7 +150,7 @@ it('keeps invisible row actions out of hit-testing while revealed actions stay c
   window.selected=undefined;window.archived=undefined;
   function Fixture(){
    const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false);
-   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,rightPanelMaximized:false,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
    return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={threads} selectedId="t1" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={id=>{window.selected=id;}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={id=>{window.archived=id;}}/></div></WorkspaceProvider></DesktopProvider>;
   }
   createRoot(document.getElementById('root')).render(<Fixture/>);
@@ -269,7 +270,7 @@ it('keeps pinned settled rows in Settled and restores focus after menu migration
   function Fixture(){
    const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false),[items,setItems]=useState(initial),[foldState,setFoldState]=useState({settled:false});
    window.setSettledFolded=value=>setFoldState({settled:value});
-   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,rightPanelMaximized:false,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:foldState};
+   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:foldState};
    const presentation=async(item,patch)=>{if(item.id==='fail')return false;setItems(rows=>rows.map(row=>row.id===item.id?{...row,presentation:{...row.presentation,...patch}}:row));return true;};
    return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={items} selectedId="" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={(key,value)=>setFoldState(state=>({...state,[key]:value}))} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={presentation} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
   }
@@ -330,7 +331,7 @@ it('highlights folded multi-token title matches and clears them with the query',
   const threads=[{id:'cafe-thread',title:'Find a quiet café',projectId:'p',projectName:'UR UI review recordings',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'}];
   function Fixture(){
    const elementRef=useRef(null),searchRef=useRef(null),[search,setSearch]=useState('café quiet');
-   const layout={sidebarCollapsed:false,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,rightPanelMaximized:false,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+   const layout={sidebarCollapsed:false,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
    return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={threads} selectedId="" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>{}} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
   }
   createRoot(document.getElementById('root')).render(<Fixture/>);
@@ -346,3 +347,50 @@ it('highlights folded multi-token title matches and clears them with the query',
   await expect.poll(()=>marks.count()).toBe(0);
  }finally{await page.close();}
 },60000);
+
+it('completes the roving thread-list keyboard contract on the selected row',async()=>{
+ const page=await browser.newPage();try{
+  await page.goto(`${origin}/`);
+  const nav=page.locator('nav#threads-nav');
+  const pinnedRow=page.locator('[data-thread-id="t2"] .thread-item');
+  const workingRow=page.locator('[data-thread-id="t1"] .thread-item');
+  const pinnedArchive=page.locator('[data-thread-id="t2"] button[aria-label="Archive Ready item"]');
+  const pinnedOptions=page.locator('[data-thread-id="t2"] button[aria-label="Options for Ready item"]');
+  const focusedRow=()=>page.evaluate(()=>document.activeElement?.closest('[data-thread-id]')?.getAttribute('data-thread-id')??null);
+  const focusedLabel=()=>page.evaluate(()=>document.activeElement?.getAttribute('aria-label')??null);
+  await expect.poll(()=>workingRow.getAttribute('tabindex')).toBe('0');
+  expect(await pinnedRow.getAttribute('tabindex')).toBe('-1');
+  expect(await nav.getAttribute('tabindex')).toBeNull();
+  expect(await pinnedArchive.getAttribute('tabindex')).toBe('-1');
+  expect(await pinnedOptions.getAttribute('tabindex')).toBe('-1');
+  await pinnedRow.focus();
+  await expect.poll(()=>pinnedArchive.getAttribute('tabindex')).toBe('0');
+  expect(await pinnedOptions.getAttribute('tabindex')).toBe('0');
+  await page.keyboard.press('End');
+  await expect.poll(focusedRow).toBe('t1');
+  await page.keyboard.press('End');
+  await expect.poll(focusedRow).toBe('t1');
+  await page.keyboard.press('Home');
+  await expect.poll(focusedRow).toBe('t2');
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(focusedRow).toBe('t1');
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(focusedRow).toBe('t2');
+  await expect.poll(()=>pinnedArchive.getAttribute('tabindex')).toBe('0');
+  await page.keyboard.press('Tab');
+  await expect.poll(focusedLabel).toBe('Archive Ready item');
+  await page.keyboard.press('Tab');
+  await expect.poll(focusedLabel).toBe('Options for Ready item');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Filter threads',exact:true}).click();
+  await page.getByRole('menuitemradio',{name:'Waiting for input',exact:true}).click();
+  await expect.poll(()=>nav.getAttribute('tabindex')).toBe('0');
+  await page.getByRole('button',{name:'Filter threads',exact:true}).click();
+  await page.getByRole('menuitemradio',{name:'All threads',exact:true}).click();
+  await expect.poll(()=>nav.getAttribute('tabindex')).toBeNull();
+  await page.evaluate(()=>(window as unknown as {setThreadFolded:(value:Record<string,boolean>)=>void}).setThreadFolded({pinned:true,working:true,settled:true}));
+  await expect.poll(()=>nav.getAttribute('tabindex')).toBe('0');
+  await page.evaluate(()=>(window as unknown as {setThreadFolded:(value:Record<string,boolean>)=>void}).setThreadFolded({}));
+  await expect.poll(()=>nav.getAttribute('tabindex')).toBeNull();
+ }finally{await page.close();}
+});

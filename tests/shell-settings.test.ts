@@ -19,12 +19,14 @@ describe('recoverable browser shell layout', () => {
     const value = readShellLayout();
     expect(value.activeTab).toBe('diff'); expect(value.openTabs).toContain('diff');
   });
-  it('clamps a persisted sidebar width below the resizable floor up to 196', () => {
+  it('clamps a persisted sidebar width below the resizable floor up to 232', () => {
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ sidebarWidth: 160 }) });
-    expect(readShellLayout().sidebarWidth).toBe(196);
+    expect(readShellLayout().sidebarWidth).toBe(232);
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ sidebarWidth: 248 }) });
+    expect(readShellLayout().sidebarWidth).toBe(248);
   });
   it('uses a usable layout when browser storage is corrupt or unavailable', () => {
-    vi.stubGlobal('localStorage', { getItem: () => '{broken' }); expect(readShellLayout().sidebarWidth).toBe(218);
+    vi.stubGlobal('localStorage', { getItem: () => '{broken' }); expect(readShellLayout().sidebarWidth).toBe(232);
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('Unavailable'); } }); expect(readShellLayout().rightPanelOpen).toBe(false);
   });
   it('restores pinned workspace tabs before unpinned tabs from persisted layout', () => {
@@ -32,7 +34,7 @@ describe('recoverable browser shell layout', () => {
     expect(readShellLayout().openTabs).toEqual(['artifact', 'files', 'plan']);
   });
   it('moves newly pinned tabs to the pinned group and unpinned tabs to the front of unpinned tabs', () => {
-    const layout: ShellLayout = { sidebarCollapsed: false, sidebarWidth: 218, rightPanelOpen: true, rightPanelWidth: 500, rightPanelMaximized: false, activeTab: 'artifact', openTabs: ['artifact', 'plan', 'files', 'diff'], pinnedTabs: ['artifact'], activeArtifactId: null, folded: {} };
+    const layout: ShellLayout = { sidebarCollapsed: false, sidebarWidth: 218, rightPanelOpen: true, rightPanelWidth: 500, activeTab: 'artifact', openTabs: ['artifact', 'plan', 'files', 'diff'], pinnedTabs: ['artifact'], activeArtifactId: null, folded: {} };
     const pinned = pinWorkspaceTab(layout, 'files', true);
     expect(pinned.pinnedTabs).toEqual(['artifact', 'files']); expect(pinned.openTabs).toEqual(['artifact', 'files', 'plan', 'diff']);
     const unpinned = pinWorkspaceTab({ ...pinned, pinnedTabs: ['artifact', 'files', 'plan'], openTabs: ['artifact', 'files', 'plan', 'diff'] }, 'files', false);

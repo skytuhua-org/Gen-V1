@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {lstat,mkdir,open,readFile,readdir,rename,rm,unlink,writeFile} from 'node:fs/promises';
+import {lstat,mkdir,open,readdir,rename,rm,unlink,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import {dirname,isAbsolute,join,parse,relative,resolve,sep} from 'node:path';
@@ -52,7 +52,16 @@ export async function safeDirectory(path:string,create=false):Promise<string>{
 async function boundedFileSize(path:string,limit:number):Promise<number>{
  const info=await lstat(path);if(info.isSymbolicLink())throw Error('Plug-in package links are forbidden.');if(!info.isFile()||info.size>limit)throw denied();return info.size;
 }
-async function boundedFile(path:string,limit:number):Promise<Buffer>{const size=await boundedFileSize(path,limit);const bytes=await readFile(path);if(bytes.length!==size||bytes.length>limit)throw denied();return bytes;}
+async function boundedFile(path:string,limit:number):Promise<Buffer>{
+ const size=await boundedFileSize(path,limit),handle=await open(path,'r');
+ try{
+  const info=await handle.stat();if(!info.isFile()||info.size!==size||info.size>limit)throw denied();
+  const bytes=Buffer.alloc(Math.min(info.size+1,limit+1));let length=0;
+  while(length<bytes.length){const part=await handle.read(bytes,length,bytes.length-length,length);if(!part.bytesRead)break;length+=part.bytesRead;}
+  if(length!==info.size||(await handle.stat()).size!==info.size)throw denied();
+  return bytes.subarray(0,length);
+ }finally{await handle.close();}
+}
 
 /** Verify one declared payload file's type, exact size, hash and EOF stability. */
 async function verifyPayloadFile(path:string,file:{bytes:number;sha256:string},buffer:Buffer):Promise<void>{
@@ -145,7 +154,7 @@ const pidAlive=(pid:number)=>{try{process.kill(pid,0);return true;}catch(error){
 async function reclaimableLock(path:string):Promise<boolean>{
  try{
   const info=await lstat(path),age=Date.now()-info.mtimeMs;if(age>LOCK_STALE_MS)return true;
-  let claim:{pid?:unknown}|undefined;try{claim=JSON.parse(await readFile(path,'utf8')) as {pid?:unknown};}catch{claim=undefined;}
+  let claim:{pid?:unknown}|undefined;try{claim=JSON.parse((await boundedFile(path,4096)).toString('utf8')) as {pid?:unknown};}catch{claim=undefined;}
   if(typeof claim?.pid!=='number'||!Number.isInteger(claim.pid)||claim.pid<=0)return age>LOCK_UNVERIFIED_MS;
   return !pidAlive(claim.pid);
  }catch(error){return missing(error);}

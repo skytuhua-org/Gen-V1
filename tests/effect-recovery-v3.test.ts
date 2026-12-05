@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { Store } from '../packages/storage/store.ts';
 import { buildToolRegistry, ToolAuthority } from '../packages/core/tool-authority.ts';
 import { __setEffectFaultHookForTests, ToolEffectLedger, createToolEffectFlags } from '../packages/core/tool-effects.ts';
-import { disableEffects, observationFreshness, reconcileEffect, recoverEffects, retryDecision } from '../packages/core/effect-recovery.ts';
+import { disableEffects, effectReadFreshness, reconcileEffect, recoverEffects, retryDecision } from '../packages/core/effect-recovery.ts';
 import { ToolEffectReadModels } from '../packages/core/tool-effect-read-models.ts';
 import type { Operation, Thread, ToolCall } from '../packages/contracts/index.ts';
 
@@ -126,10 +126,10 @@ it('marks outstanding effects uncertain on rollback and preserves approvals', as
 it('reports observation freshness independent of outcome', async () => {
   const { store } = await fixture();
   const fence = store.sequence;
-  expect(observationFreshness(store, fence)).toBe('CURRENT');
+  expect(effectReadFreshness(store, fence)).toBe('CURRENT');
   store.internal('fixture.tick', 'thread-1', () => ({ n: 1 }));
-  expect(observationFreshness(store, fence)).toBe('STALE');
-  expect(observationFreshness(store, null)).toBe('INDETERMINATE');
+  expect(effectReadFreshness(store, fence)).toBe('STALE');
+  expect(effectReadFreshness(store, null)).toBe('INDETERMINATE');
 });
 
 it('does not repeat an effect across an invocation page boundary', async () => {
@@ -308,4 +308,29 @@ it('fails closed for an unclassified replay value', async () => {
   expect(retryDecision({ ...ledger.get('retry-unknown')!, state: 'FAILED' },
     { ...definition, replayClass: 'FUTURE' as typeof definition.replayClass }, true))
     .toEqual({ retry: false, reason: 'unclassified_replay' });
+});
+
+
+it('fails closed when a live stored effect key does not match its durable identity', async () => {
+  const { store, ledger } = await fixture();
+  await expect(ledger.invoke(
+    { call: { name: 'task_delegate', args: { commandId: 'identity-corrupt', tasks: [] } }, ctx, thread: thread(), role: 'run' },
+    async () => undefined)).rejects.toMatchObject({ code: 'APPROVAL_REQUIRED' });
+  const effect = store.get<Record<string, unknown>>('toolEffect', 'identity-corrupt')!;
+  store.internal('fixture.mismatched-effect', 'thread-1', () => store.put('toolEffect', 'identity-corrupt', 'thread-1', { ...effect, invocationId: 'different-invocation' }));
+  expect(() => recoverEffects(store)).toThrowError(expect.objectContaining({ code: 'EFFECT_STORE_INVALID' }));
+  expect(() => reconcileEffect(store, 'identity-corrupt')).toThrowError(expect.objectContaining({ code: 'EFFECT_STORE_INVALID' }));
+});
+
+it('does not let a malformed terminal receipt block recovery of live effects', async () => {
+  const { store, ledger } = await fixture();
+  await ledger.invoke({ call: call('terminal-corrupt'), ctx, thread: thread(), role: 'run' }, async () => 1);
+  await expect(ledger.invoke(
+    { call: { name: 'task_delegate', args: { commandId: 'live-recovery', tasks: [] } }, ctx, thread: thread(), role: 'run' },
+    async () => undefined)).rejects.toMatchObject({ code: 'APPROVAL_REQUIRED' });
+  const terminal = store.get<Record<string, unknown>>('toolEffect', 'terminal-corrupt')!;
+  store.internal('fixture.corrupt-terminal', 'thread-1', () => store.put('toolEffect', 'terminal-corrupt', 'thread-1', { ...terminal, invocationId: 'different-terminal' }));
+  expect(recoverEffects(store).interrupted).toEqual(['live-recovery']);
+  expect(ledger.get('live-recovery')?.state).toBe('FAILED');
+  expect(() => reconcileEffect(store, 'terminal-corrupt')).toThrowError(expect.objectContaining({ code: 'EFFECT_STORE_INVALID' }));
 });

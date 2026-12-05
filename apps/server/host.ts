@@ -11,11 +11,14 @@ import {ReadSyncHost} from '../../packages/core/read-sync.ts';
 import {acquireProfileLease,type ProfileLease} from './profile-lease.ts';
 import {createProtectedHermesService,type EffectServiceOptions} from './effect-service.ts';
 import {WorkspaceRepository} from '../../packages/core/workspace-layout.ts';
+import {workspaceHost} from './workspace-host.ts';
 import {AttentionRepository} from '../../packages/core/attention.ts';
 import type {AttentionDelivery} from '../../packages/contracts/attention.ts';
-import {parseDesktopLayout,type DesktopLayout} from '../../packages/desktop-contract/index.ts';
+import {parseDesktopLayout,type DesktopLayout,type DesktopProjectPathRequest} from '../../packages/desktop-contract/index.ts';
 import {createHash,randomUUID} from 'node:crypto';
-import {lstat,readFile} from 'node:fs/promises';
+import {createReadStream} from 'node:fs';
+import {lstat} from 'node:fs/promises';
+import {readBoundFile} from '../../packages/core/file-access.ts';
 import {loadInstalledPlugins,type PluginRegistry} from '../../packages/plugins/host.ts';
 import {checkInstalledCompatibility} from '../../packages/plugins/installation.ts';
 import {IsolatedExtensionHost,createBackendWorkerLauncher,createSpawnWorkerLauncher,type WorkerLauncher} from '../../packages/plugins/isolated-host.ts';
@@ -33,8 +36,8 @@ import {controlDriverManifestV1Schema,type ControlDriverRegistrationV1} from '..
 import {HarnessError} from '../../packages/contracts/index.ts';
 import {z} from 'zod';
 
-export interface HostOptions {dataDir:string;port:number;widgetPort:number;dev:boolean;pluginDir?:string;launchToken?:string;capabilityFlags?:Readonly<Partial<Record<CapabilityFlagKey,boolean>>>;toolEffectFlags?:EffectServiceOptions['toolEffectFlags'];approvedBackendId?:string;isolationBackends?:readonly ExecutionBackend[];appContainerComposition?:WindowsAppContainerHostComposition;controlChannel?:ControlSidecarChannel;remoteTransport?:unknown}
-export interface RunningHost {attentionRead?():Promise<AttentionDelivery>;attentionAction?(type:'open'|'dismiss',eventId:string):Promise<{threadId?:string;dismissed?:boolean}>;origin:string;widgetOrigin:string;pid:number;close():Promise<void>;nativeLayout?:DesktopLayout;stopAll():Promise<{stopped:number;errors?:string[]}>;saveNativeLayout(layout:unknown):Promise<void>;validatePluginSurface?(surface:unknown):Promise<boolean>;pluginCompatibility?(version:string):Promise<{allowed:boolean}>;updateReadiness?():Promise<{idle:boolean}>;prepareUpdateClose?():Promise<{idle:boolean}>;controlAttach?(manifest:unknown):Promise<{registered:boolean}>}
+export interface HostOptions {dataDir:string;port:number;widgetPort:number;dev:boolean;pluginDir?:string;launchToken?:string;capabilityFlags?:Readonly<Partial<Record<CapabilityFlagKey,boolean>>>;toolEffectFlags?:EffectServiceOptions['toolEffectFlags'];approvedBackendId?:string;isolationBackends?:readonly ExecutionBackend[];appContainerComposition?:WindowsAppContainerHostComposition;controlChannel?:ControlSidecarChannel;remoteTransport?:unknown;captureModelAttemptUsage?:boolean;promptModules?:boolean;progressiveSchemaCandidate?:boolean;retryDisabled?:boolean;verificationExecutor?:EffectServiceOptions['verificationExecutor'];verificationQaRuntimeFactory?:EffectServiceOptions['verificationQaRuntimeFactory']}
+export interface RunningHost {attentionRead?():Promise<AttentionDelivery>;attentionAction?(type:'open'|'dismiss',eventId:string):Promise<{threadId?:string;dismissed?:boolean}>;origin:string;widgetOrigin:string;pid:number;close():Promise<void>;nativeLayout?:DesktopLayout;stopAll():Promise<{stopped:number;errors?:string[]}>;saveNativeLayout(layout:unknown):Promise<void>;validatePluginSurface?(surface:unknown):Promise<boolean>;pluginCompatibility?(version:string):Promise<{allowed:boolean}>;updateReadiness?():Promise<{idle:boolean}>;prepareUpdateClose?():Promise<{idle:boolean}>;controlAttach?(manifest:unknown):Promise<{registered:boolean}>;projectPath?(request:DesktopProjectPathRequest):Promise<{path:string;kind:'file'|'directory';openable:boolean}>}
 export interface HostFactories {
  acquireProfile:typeof acquireProfileLease;
  createStore(dataDir:string):Store;
@@ -72,16 +75,24 @@ export function readHostOptions(env:NodeJS.ProcessEnv=process.env):HostOptions {
  return {dataDir:resolve(env.HARNESS_DATA_DIR??join(env.LOCALAPPDATA??homedir(),'GenerativeHarness')),port:port(env.HARNESS_PORT??4317,'HARNESS_PORT'),widgetPort:port(env.HARNESS_WIDGET_PORT??4318,'HARNESS_WIDGET_PORT'),dev:env.HARNESS_DEV==='1',launchToken:env.HARNESS_DESKTOP_LAUNCH_TOKEN,...(Object.keys(capabilityFlags).length?{capabilityFlags}:{}),...(Object.keys(toolEffectFlags).length?{toolEffectFlags}:{}),...remoteTransportOptions(env),...appContainerHostOptions(env)};
 }
 
+const PACKAGE_METADATA_MAX_BYTES=64*1024;
 const controlDriverPackageTrustSchema=z.strictObject({
  version:z.literal(1),
  artifactSha256:controlDriverManifestV1Schema.shape.artifactSha256,
  adapterModuleSha256:controlDriverManifestV1Schema.shape.artifactSha256,
 });
 
-async function readPackagedFile(path:string,maxBytes=Infinity){
+async function readPackagedFile(path:string,maxBytes:number){
  const info=await lstat(path);
- if(!info.isFile()||info.size>maxBytes)throw new Error('Invalid packaged control driver resource.');
- return readFile(path);
+ if(!info.isFile()||info.isSymbolicLink()||info.size>maxBytes)throw new Error('Invalid packaged control driver resource.');
+ return readBoundFile(path,maxBytes);
+}
+async function hashPackagedFile(path:string){
+ const info=await lstat(path);
+ if(!info.isFile()||info.isSymbolicLink())throw new Error('Invalid packaged control driver resource.');
+ const digest=createHash('sha256');
+ for await(const chunk of createReadStream(path))digest.update(chunk as Buffer);
+ return digest.digest('hex');
 }
 
 /** The packager pins the native output and physical ASAR independently of IPC. */
@@ -108,9 +119,7 @@ export async function verifyPackagedControlDriver(hostRoot:string,version:string
   throw new HarnessError('DRIVER_ARTIFACT_MISMATCH','The control driver claim does not match the packaged identity.');
  }
 
- const [artifactDigest,adapterDigest]=await Promise.all([artifact,adapterModule].map(async path=>
-  createHash('sha256').update(await readPackagedFile(path)).digest('hex'),
- )).catch(()=>{throw new HarnessError('DRIVER_ARTIFACT_MISMATCH','The packaged control driver files are missing or unreadable.');});
+ const [artifactDigest,adapterDigest]=await Promise.all([artifact,adapterModule].map(path=>hashPackagedFile(path))).catch(()=>{throw new HarnessError('DRIVER_ARTIFACT_MISMATCH','The packaged control driver files are missing or unreadable.');});
  if(artifactDigest!==trust.artifactSha256||adapterDigest!==trust.adapterModuleSha256){
   throw new HarnessError('DRIVER_ARTIFACT_MISMATCH','The packaged control driver files do not match the build digests.');
  }
@@ -151,9 +160,9 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   // accepted only when its backend/proof source blobs and live daemon/image/CLI
   // custody still match exactly; otherwise no backend is synthesized.
   const {configuredBackends,approvedBackendId}=await selectIsolationBackends(options,()=>capabilityEnabled('plugins.isolatedV1')?loadProvenWindowsContainerBackend({}):Promise.resolve(null));
-  service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,approvedBackendId:options.approvedBackendId??null,backends:options.isolationBackends??[]});
+  service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),approvedBackendId:options.approvedBackendId??null,backends:options.isolationBackends??[],...(options.verificationExecutor?{verificationExecutor:options.verificationExecutor}:{}),...(options.verificationQaRuntimeFactory?{verificationQaRuntimeFactory:options.verificationQaRuntimeFactory}:{}),...(options.promptModules===true?{promptModules:true}:{}),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}),...(options.retryDisabled===true?{retryDisabled:true}:{})});
   const pluginRoot=resolve(options.pluginDir??process.env.HARNESS_PLUGIN_DIR??join(process.env.LOCALAPPDATA??homedir(),'GenV1','plugins'));
-  const version=JSON.parse(await readFile(fileURLToPath(new URL('../../package.json',import.meta.url)),'utf8')).version as string;
+  const version=JSON.parse((await readBoundFile(fileURLToPath(new URL('../../package.json',import.meta.url)),PACKAGE_METADATA_MAX_BYTES)).toString('utf8')).version as string;
   try{plugins=await make.loadPlugins(pluginRoot,version);}catch{pluginLoadFailed=true;}
   const pluginFailures=plugins?.failures?.()??[];if(pluginFailures.length)pluginLoadFailed=true;
   const pluginError=pluginLoadFailed?(pluginFailures.length?pluginFailures.map(failure=>failure.message).join(' '):'An installed plug-in could not load. Its saved data is retained.'):undefined;
@@ -223,6 +232,7 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
     // plug-in may have changed since download or application startup.
     return {allowed:(await checkInstalledCompatibility(pluginRoot,version)).compatible};
    },
+   async projectPath(request){if(!accepting)throw Error('The host is not accepting project path requests.');return workspaceHost(service!).projects.desktopPath(request.projectId,request.threadId,request.path);},
    async updateReadiness(){return {idle:accepting&&!pluginLoadFailed&&!await plugins?.isBusy()&&service!.isUpdateIdle()};},
    async prepareUpdateClose(){accepting=false;const idle=service!.freezeForUpdate();return {idle:idle&&!pluginLoadFailed&&!await plugins?.isBusy()};},
    // Resolve trust from this server's own installed location (D02).

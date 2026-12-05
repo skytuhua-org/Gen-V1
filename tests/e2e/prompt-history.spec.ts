@@ -81,6 +81,8 @@ test('a truncated current thread pages older prompts at the boundary and never r
   await host.draft.evaluate(input => (input as HTMLTextAreaElement).setSelectionRange(0, 0));
   await host.draft.press('ArrowUp'); // multi-line last current entry: caret on first line
   await expect.poll(() => host.pages.length).toBe(1);
+  // The request alone does not prove React integrated the page; the chip total does.
+  await expect(page.locator('.prompt-history-count')).toHaveText('History 2 of 4');
   await host.draft.evaluate(input => (input as HTMLTextAreaElement).setSelectionRange(0, 0));
   await host.draft.press('ArrowUp'); await expect(host.draft).toHaveValue('paged older prompt');
   await host.draft.press('ArrowUp'); await expect(host.draft).toHaveValue('other thread prompt');

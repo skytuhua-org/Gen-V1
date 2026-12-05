@@ -98,7 +98,8 @@ test('pointer exit dismisses after transfer grace and outside focus dismisses im
   await page.clock.runFor(350); await expect(card(page)).toBeVisible();
   await page.mouse.move(900, 650); await page.clock.runFor(119); await expect(card(page)).toBeVisible();
   await page.clock.runFor(1); await expect(card(page)).toHaveCount(0);
-  await trigger(page).focus(); await expect(card(page)).toBeVisible();
+  await page.keyboard.press('Tab'); await page.clock.runFor(16);
+  await expect(trigger(page)).toBeFocused(); await expect(card(page)).toBeVisible();
   await page.getByRole('button', {name: 'Next control'}).focus(); await expect(card(page)).toHaveCount(0);
 });
 
@@ -168,7 +169,7 @@ for (const [theme, width, height, zoom, edge] of [
     await open(page);
     const geometry = await card(page).evaluate(node => {const r = node.getBoundingClientRect(), style = getComputedStyle(node), title = getComputedStyle(node.querySelector('h2')!), facts = getComputedStyle(node.querySelector('dl')!); return {left:r.left, top:r.top, right:r.right, bottom:r.bottom, width:r.width, height:r.height, padding:style.padding, title:title.fontSize, facts:facts.fontSize, gap:getComputedStyle(node.querySelector('.thread-hover-body')!).gap, animation:style.animationName, overflow:node.scrollWidth > node.clientWidth + 1};});
     expect(geometry.left).toBeGreaterThanOrEqual(7); expect(geometry.top).toBeGreaterThanOrEqual(49); expect(geometry.right).toBeLessThanOrEqual(width - 7); expect(geometry.bottom).toBeLessThanOrEqual(height - 7); expect(geometry.overflow).toBe(false);
-    expect(geometry.padding).toBe('12px 14px'); expect(geometry.title).toBe('14px'); expect(geometry.facts).toBe('12px'); expect(geometry.gap).toBe('8px'); expect(geometry.animation).toBe('none');
+    expect(geometry.padding).toBe('12px 14px'); expect(geometry.title).toBe('14px'); expect(geometry.facts).toBe('12px'); expect(geometry.gap).toBe('8px'); expect(geometry.animation).toBe('ui-popover-fade');
     if (width === 1120) {
       expect(geometry.width).toBe(320);
       expect(await card(page).evaluate(node => node.scrollHeight <= node.clientHeight + 1)).toBe(true);

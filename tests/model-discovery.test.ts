@@ -6,12 +6,8 @@ import type { ModelInfo } from "../packages/contracts/index.ts";
 import type { Service } from "../packages/core/service.ts";
 import { createPiRuntime } from "../packages/runtime-pi/index.ts";
 import * as processTree from "../packages/runtime-pi/process-tree.ts";
-import { buildServer } from "../apps/server/server.ts";
+import { serverTestApp } from "./fixtures/server-test-app.ts";
 import { getModels } from "../apps/web/src/api.ts";
-import {Store} from '../packages/storage/store';
-import {mkdtempSync,rmSync} from 'node:fs';
-import {join} from 'node:path';
-import {tmpdir} from 'node:os';
 
 vi.mock("node:child_process", async original => ({ ...await original<typeof import("node:child_process")>() }));
 vi.mock("node:fs/promises", async original => ({ ...await original<typeof import("node:fs/promises")>() }));
@@ -197,12 +193,10 @@ describe("Pi model discovery cache", () => {
 
 async function modelServer() {
   const models = vi.fn(async (_options?: { refresh?: boolean; threadId?: string }) => catalog);
-  const path=mkdtempSync(join(tmpdir(),'model-server-')),store=new Store(path);
-  cleanups.push(async()=>{store.close();rmSync(path,{recursive:true,force:true});});
-  const app = await buildServer({ models,store } as unknown as Service, { port: 4317, dev: true });
-  cleanups.push(() => app.close());
-  const boot = await app.inject({ url: "/api/bootstrap", headers: { host: "127.0.0.1:4317" } });
-  const headers = { host: "127.0.0.1:4317", cookie: String(boot.headers["set-cookie"]).split(";")[0] };
+  const { app, headers } = await serverTestApp('model-server-', {
+    service: ({ store }) => ({ models, store }) as unknown as Service,
+    disposeService: false, serverOptions: { dev: true }, csrf: false, removeRoot: true,
+  });
   return { app, models, headers };
 }
 

@@ -9,7 +9,7 @@ test.use({ toolEffectFlags: { 'audit.effectsV1': true, 'security.authorityV1': t
 test('approved file replacement exposes its durable ledger receipt through the actual host', async ({ page, host }, info) => {
   test.setTimeout(60_000);
   await openHost(page);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   await page.getByRole('dialog', { name: 'Settings', exact: true })
     .getByRole('tab', { name: 'Projects & Working Copies', exact: true }).click();
   await grantFixtureFile(page, host);

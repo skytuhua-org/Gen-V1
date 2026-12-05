@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {existsSync, readFileSync} from 'node:fs';
+import {closeSync,existsSync,fstatSync,openSync,readSync} from 'node:fs';
 import {release} from 'node:os';
 import {win32} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -77,7 +77,7 @@ export const windowsAppContainerHostConfigSchema = z.strictObject({
 });
 export type WindowsAppContainerHostConfig = z.infer<typeof windowsAppContainerHostConfigSchema>;
 
-export type WindowsAppContainerHostHold =
+type WindowsAppContainerHostHold =
   | 'NOT_CONFIGURED' | 'APPROVED_ID_MISMATCH' | 'CONFIG_UNREADABLE' | 'CONFIG_INVALID'
   | 'UNSUPPORTED_PLATFORM' | 'LAUNCHER_MISSING' | 'LAUNCHER_DIGEST_MISMATCH' | 'OS_RELEASE_MISMATCH'
   | 'PROOF_BINDING_MISMATCH' | 'SOURCE_UNVERIFIABLE' | 'SOURCE_MISMATCH' | 'EVIDENCE_UNREADABLE' | 'EVIDENCE_MISMATCH'
@@ -88,8 +88,37 @@ export type WindowsAppContainerHostComposition =
   | {status: 'HELD'; hold: WindowsAppContainerHostHold; reason: string};
 
 const held = (hold: WindowsAppContainerHostHold, reason: string): WindowsAppContainerHostComposition => ({status: 'HELD', hold, reason});
-const fileSha256 = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+function readFileSyncBounded(path: string, maxBytes: number): Buffer {
+  const fd = openSync(path, 'r');
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile() || info.size > maxBytes) throw new Error('Bounded input exceeds its byte limit.');
+    const bytes = Buffer.alloc(Math.min(info.size + 1, maxBytes + 1));
+    let length = 0;
+    while (length < bytes.length) {
+      const count = readSync(fd, bytes, length, bytes.length - length, length);
+      if (!count) break;
+      length += count;
+    }
+    if (length !== info.size || fstatSync(fd).size !== info.size) throw new Error('Bounded input changed while reading.');
+    return bytes.subarray(0, length);
+  } finally { closeSync(fd); }
+}
+function fileSha256(path: string): string {
+  const fd = openSync(path, 'r'), digest = createHash('sha256'), buffer = Buffer.allocUnsafe(1024 * 1024);
+  try {
+    for (;;) {
+      const count = readSync(fd, buffer, 0, buffer.length, null);
+      if (!count) break;
+      digest.update(buffer.subarray(0, count));
+    }
+    return digest.digest('hex');
+  } finally { closeSync(fd); }
+}
 const bytesSha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+const OPERATOR_CONFIG_MAX_BYTES = 64 * 1024;
+const NATIVE_PROOF_ARTIFACT_MAX_BYTES = 256 * 1024;
+const RUNNING_SOURCE_MAX_BYTES = 1024 * 1024;
 /** Git blob object id of exact bytes (.gitattributes keeps `* -text`). */
 export const gitBlobSha = (bytes: Buffer) => createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 
@@ -100,19 +129,24 @@ export const WINDOWS_APPCONTAINER_SOURCE_FILES = {
   proofScriptBlobSha: fileURLToPath(new URL('../../scripts/prove-windows-appcontainer-backend.ts', import.meta.url)),
 } as const;
 
+/** Native proof artifact schema. Version 3 carries the hardened rows (network controls, mid-run junction
+ * swap, T04 environment rows, concurrent two-user rows); earlier artifacts must be regenerated. */
+export const NATIVE_PROOF_SCHEMA_VERSION = 3;
+
 /** The canonical native proof matrix; every row must be present and PASS. */
 export const REQUIRED_NATIVE_PROOF_CASE_IDS = [
   'token-identity', 'positive-inroot', 'outside-read', 'outside-write', 'host-system-write', 'protected-app-state-read',
   'protected-profile-list', 'second-principal-access', 'true-second-user', 'dns-lookup', 'dns-resolve', 'dns-udp-direct',
   'tcp-public', 'tcp-loopback', 'named-pipe-host', 'child-escape', 'registry-write', 'registry-read-hkcu',
-  'registry-read-hklm-by-design', 'program-files-read-by-design', 'schtasks-create', 'wmi-process-create', 'junction-swap',
+  'registry-read-hklm-by-design', 'program-files-read-by-design', 'schtasks-create', 'wmi-process-create', 'runtime-junction-create', 'host-junction-swap-midrun',
   'hardlink-alias-refused', 'preexisting-junction-refused', 'network-allowlist-fails-closed', 'staging-overlap-refused',
-  'concurrent-launches', 'forced-kill-cleanup', 'crash-orphan-sweep', 'post-run-acl-and-profile-restoration',
+  'cwd-outside-roots-refused', 'no-ambient-secret', 'environment-allowlist-delivery', 'concurrent-launches', 'forced-kill-cleanup', 'crash-orphan-sweep', 'post-run-acl-and-profile-restoration',
+  'concurrent-second-user-workspace', 'concurrent-second-user-staging', 'concurrent-second-user-profile', 'concurrent-kill-isolation',
 ] as const;
 
 /** The fields of the native proof artifact the host relies on. */
 const nativeProofArtifactSchema = z.object({
-  schemaVersion: z.literal(2),
+  schemaVersion: z.literal(NATIVE_PROOF_SCHEMA_VERSION),
   proofKind: z.literal('WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK'),
   nativeTokenProof: z.literal(true),
   backendId: z.literal(WINDOWS_APPCONTAINER_BACKEND_ID),
@@ -131,8 +165,8 @@ const nativeProofArtifactSchema = z.object({
  * administrator-owned HKLM trust anchor and the values this host recomputed.
  * With no provisioned anchor (the default everywhere) it fails, so production
  * holds APPROVAL_RECORD_UNVERIFIED. readTrustAnchorAsync feeds the live fence. */
-export interface WindowsAppContainerHostIo {installCustody: InstallCustodyIo; verifyApproval(record: ApprovalRecord, expected: ApprovalVerifierInput, roleKeyIds: Readonly<Record<ApprovalRole, string>>): ApprovalVerification; readTrustAnchorAsync(): Promise<ApprovalTrustAnchor>; readConfig(path: string): string; readBytes(path: string): Buffer; fileSha256(path: string): string; exists(path: string): boolean; osRelease(): string; platform(): NodeJS.Platform}
-export const defaultWindowsAppContainerHostIo: WindowsAppContainerHostIo = {installCustody: defaultInstallCustodyIo, verifyApproval: (record, expected, roleKeyIds) => verifyWindowsAppContainerApproval(record, expected, createWindowsApprovalVerifierDeps(), roleKeyIds), readTrustAnchorAsync: () => readWindowsTrustAnchorAsync(), readConfig: path => readFileSync(path, 'utf8'), readBytes: path => readFileSync(path), fileSha256, exists: existsSync, osRelease: release, platform: () => process.platform};
+export interface WindowsAppContainerHostIo {installCustody: InstallCustodyIo; verifyApproval(record: ApprovalRecord, expected: ApprovalVerifierInput, roleKeyIds: Readonly<Record<ApprovalRole, string>>): ApprovalVerification; readTrustAnchorAsync(): Promise<ApprovalTrustAnchor>; readConfig(path: string, maxBytes: number): string; readBytes(path: string, maxBytes: number): Buffer; fileSha256(path: string): string; exists(path: string): boolean; osRelease(): string; platform(): NodeJS.Platform}
+export const defaultWindowsAppContainerHostIo: WindowsAppContainerHostIo = {installCustody: defaultInstallCustodyIo, verifyApproval: (record, expected, roleKeyIds) => verifyWindowsAppContainerApproval(record, expected, createWindowsApprovalVerifierDeps(), roleKeyIds), readTrustAnchorAsync: () => readWindowsTrustAnchorAsync(), readConfig: (path, maxBytes) => readFileSyncBounded(path, maxBytes).toString('utf8'), readBytes: (path, maxBytes) => readFileSyncBounded(path, maxBytes), fileSha256, exists: existsSync, osRelease: release, platform: () => process.platform};
 
 /** Composes at most one backend from explicit operator input. Unrelated
  * approvedBackendId values (for example the Docker lane) are left untouched. */
@@ -143,7 +177,11 @@ export function composeWindowsAppContainerHost(env: NodeJS.ProcessEnv, io: Windo
   if (io.platform() !== 'win32') return held('UNSUPPORTED_PLATFORM', 'The AppContainer backend only exists on Windows.');
   if (!win32.isAbsolute(configPath)) return held('CONFIG_INVALID', 'HARNESS_M03_APPCONTAINER_CONFIG must be an absolute path.');
   let raw: unknown;
-  try { raw = JSON.parse(io.readConfig(configPath)); } catch { return held('CONFIG_UNREADABLE', 'The operator AppContainer configuration could not be read as JSON.'); }
+  try {
+    const text = io.readConfig(configPath, OPERATOR_CONFIG_MAX_BYTES);
+    if (Buffer.byteLength(text, 'utf8') > OPERATOR_CONFIG_MAX_BYTES) throw Error('Operator configuration exceeds its byte limit.');
+    raw = JSON.parse(text);
+  } catch { return held('CONFIG_UNREADABLE', 'The operator AppContainer configuration could not be read as JSON.'); }
   const parsed = windowsAppContainerHostConfigSchema.safeParse(raw);
   if (!parsed.success) return held('CONFIG_INVALID', 'The operator AppContainer configuration does not match the exact schema.');
   const config = parsed.data, approved = config.approvedConfiguration;
@@ -163,15 +201,20 @@ export function composeWindowsAppContainerHost(env: NodeJS.ProcessEnv, io: Windo
   const observedBlobs = {} as Record<keyof typeof WINDOWS_APPCONTAINER_SOURCE_FILES, string>;
   for (const [field, path] of Object.entries(WINDOWS_APPCONTAINER_SOURCE_FILES) as [keyof typeof WINDOWS_APPCONTAINER_SOURCE_FILES, string][]) {
     let bytes: Buffer;
-    try { bytes = io.readBytes(path); } catch { return held('SOURCE_UNVERIFIABLE', `The running ${field} source is not present on disk, so its blob cannot be verified.`); }
+    try { bytes = io.readBytes(path, RUNNING_SOURCE_MAX_BYTES); } catch { return held('SOURCE_UNVERIFIABLE', `The running ${field} source is not present on disk, so its blob cannot be verified.`); }
     observedBlobs[field] = gitBlobSha(bytes);
     if (observedBlobs[field] !== approved[field]) return held('SOURCE_MISMATCH', `The running source does not match the approved ${field}.`);
   }
   let evidenceBytes: Buffer;
-  try { evidenceBytes = io.readBytes(proof.evidenceRef); } catch { return held('EVIDENCE_UNREADABLE', 'The native proof artifact named by evidenceRef could not be read.'); }
+  try { evidenceBytes = io.readBytes(proof.evidenceRef, NATIVE_PROOF_ARTIFACT_MAX_BYTES); } catch { return held('EVIDENCE_UNREADABLE', 'The native proof artifact named by evidenceRef could not be read.'); }
+  if (evidenceBytes.length > NATIVE_PROOF_ARTIFACT_MAX_BYTES) return held('EVIDENCE_MISMATCH', 'The native proof artifact exceeds its byte limit.');
   if (bytesSha256(evidenceBytes) !== proof.evidenceSha256) return held('EVIDENCE_MISMATCH', 'The native proof artifact bytes do not match evidenceSha256.');
   let artifact: z.infer<typeof nativeProofArtifactSchema>;
-  try { artifact = nativeProofArtifactSchema.parse(JSON.parse(evidenceBytes.toString('utf8'))); } catch { return held('EVIDENCE_MISMATCH', 'The evidence is not an all-PASS, standard-user native AppContainer proof artifact.'); }
+  let evidenceJson: unknown;
+  try { evidenceJson = JSON.parse(evidenceBytes.toString('utf8')); } catch { return held('EVIDENCE_MISMATCH', 'The evidence is not an all-PASS, standard-user native AppContainer proof artifact.'); }
+  const version = (evidenceJson as {schemaVersion?: unknown} | null)?.schemaVersion;
+  if (version !== NATIVE_PROOF_SCHEMA_VERSION) return held('EVIDENCE_MISMATCH', `The native proof artifact has schemaVersion ${String(version)}; schemaVersion ${NATIVE_PROOF_SCHEMA_VERSION} with the hardened required case list is needed, so the proof must be regenerated.`);
+  try { artifact = nativeProofArtifactSchema.parse(evidenceJson); } catch { return held('EVIDENCE_MISMATCH', 'The evidence is not an all-PASS, standard-user native AppContainer proof artifact.'); }
   const recorded = artifact.approvedConfiguration;
   if (recorded.launcherSha256 !== approved.launcherSha256 || recorded.launcherSourceBlobSha !== approved.launcherSourceBlobSha || recorded.backendSourceBlobSha !== approved.backendSourceBlobSha || recorded.proofScriptBlobSha !== approved.proofScriptBlobSha || artifact.host.osRelease !== approved.osRelease)
     return held('EVIDENCE_MISMATCH', 'The native proof artifact was recorded for a different launcher, source, proof script or OS release.');

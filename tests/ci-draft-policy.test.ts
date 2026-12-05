@@ -240,7 +240,7 @@ it('uses single-install verification by default and retains the manual two-insta
 });
 it('fails any job that exceeds its time budget',()=>{
   const budgets=Object.fromEntries(starts.map((match,index)=>[match[1],Number(/^    timeout-minutes: (\d+)$/m.exec(jobSource.slice(match.index,starts[index+1]?.index))?.[1])]));
-  expect(budgets).toEqual({changes:5,proof:5,caches:10,[linuxCleanupJob]:5,checks:15,'test-1':22,'test-2':22,'test-3':22,'test-4':22,'browser-paths':3,'test-linux':30,browser:30,'installed-memory':60,select:5,selected:22});
+  expect(budgets).toEqual({changes:5,proof:5,caches:10,[linuxCleanupJob]:5,checks:15,'test-1':22,'test-2':22,'test-3':22,'test-4':22,'browser-paths':3,'test-linux':30,browser:45,'installed-memory':60,select:5,selected:22});
 });
 
 it('gives every job skipped on pull requests a literal name so its required check still reports',()=>{

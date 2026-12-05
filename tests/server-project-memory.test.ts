@@ -1,28 +1,10 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
-import type { RuntimeAdapter } from '../packages/contracts/index.ts';
-import { buildServer } from '../apps/server/server.ts';
-
-const close: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const action of close.splice(0)) await action(); });
-async function fixture() {
-  const store = new Store(await mkdtemp(join(tmpdir(), 'project-memory-')));
-  const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], invalidateModels: vi.fn(async () => {}), start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, dispose: async () => {}, history: async () => [] };
-  const service = new Service(store, runtime), app = await buildServer(service, { port: 4317, dev: false });
-  close.push(async () => { await app.close(); await service.dispose(); store.close(); });
-  const response = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4317' } }), bootstrap = response.json();
-  const headers = { host: '127.0.0.1:4317', cookie: String(response.headers['set-cookie']).split(';')[0], 'x-harness-csrf': bootstrap.csrfToken };
-  return { app, headers };
-}
+import { expect, it } from 'vitest';
+import { serverTestApp } from './fixtures/server-test-app.ts';
 
 const scope = { projectId: 'project-1', projectIdentity: 'a'.repeat(64), threadId: 'thread-1', accountId: null, bindingDigest: 'b'.repeat(64) };
 
 it('validates the owner query and reports unknown projects', async () => {
-  const { app, headers } = await fixture();
+  const { app, headers } = await serverTestApp('project-memory-');
   for (const url of [
     '/api/projects/project-1/memory',
     '/api/projects/project-1/memory?threadId=',
@@ -37,7 +19,7 @@ it('validates the owner query and reports unknown projects', async () => {
 });
 
 it('validates revision, source and forget queries', async () => {
-  const { app, headers } = await fixture();
+  const { app, headers } = await serverTestApp('project-memory-');
   for (const url of [
     '/api/projects/project-1/memory/forget?threadId=thread-1&itemId=item-1&revision=0',
     '/api/projects/project-1/memory/forget?threadId=thread-1&itemId=item-1&revision=abc',
@@ -50,7 +32,7 @@ it('validates revision, source and forget queries', async () => {
 });
 
 it('validates action envelopes and requires CSRF for mutations', async () => {
-  const { app, headers } = await fixture();
+  const { app, headers } = await serverTestApp('project-memory-');
   for (const payload of [
     {},
     { commandId: 'c1', scope, operation: { action: 'unknown' } },

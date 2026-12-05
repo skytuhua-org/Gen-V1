@@ -1,14 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { accessSync, constants as fsConstants, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants as fsConstants, statSync } from 'node:fs';
 import { z } from 'zod';
 import { Sha256Hex } from '../../packages/contracts/hashing.ts';
 import type { Service } from '../../packages/core/service.ts';
 import { HarnessError } from '../../packages/contracts/index.ts';
 import { workspaceHost } from './workspace-host.ts';
 import {
-  CodeIntelligence, extractTextEdit, requireCodeIntelligenceFlag,
+  CodeIntelligence, extractTextEdit, readRenameJournal, requireCodeIntelligenceFlag,
   type LanguageServerAdapter, type LanguageServerDescriptor,
 } from '../../packages/core/code-intelligence.ts';
 import { EditPreviewRegistry } from '../../packages/core/edit-preview.ts';
@@ -22,9 +22,9 @@ import type { Operation, ResourceGrant, Thread } from '../../packages/contracts/
 import { actionCommitment } from '../../packages/core/tool-effects.ts';
 import { CODE_INTELLIGENCE_LIMITS, DEBUG_EFFECT_COMMANDS, diagnosticObservationV1Schema, renamePlanIdSchema, renamePlanV1Schema, renameRecoveryResultSchema, type CodeDiagnostic, type DiagnosticObservationV1 } from '../../packages/contracts/code-intelligence.ts';
 import { readBoundFile } from '../../packages/core/file-access.ts';
-import { canonical, inside } from '../../packages/core/security.ts';
+import { canonical, fileSha256, inside } from '../../packages/core/security.ts';
 import { realpath } from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { digest } from '../../packages/storage/store.ts';
 import { randomUUID } from 'node:crypto';
 
@@ -61,13 +61,13 @@ function installedExecutable(name: string): string | null {
   return null;
 }
 
-function languageServerDescriptor(language: string): LanguageServerDescriptor {
+async function languageServerDescriptor(language: string): Promise<LanguageServerDescriptor> {
   const approved = APPROVED_SERVERS[language];
   if (!approved) throw new HarnessError('UNSUPPORTED', `No approved language server exists for "${language}".`);
   const executable = installedExecutable(approved.executable);
   if (!executable) throw new HarnessError('UNSUPPORTED', `The approved ${language} language server is not installed on this host.`);
   let configDigest: string;
-  try { configDigest = sha(readFileSync(executable)); }
+  try { configDigest = await fileSha256(executable); }
   catch { throw new HarnessError('UNSUPPORTED', `The approved ${language} language server binary is unreadable on this host.`); }
   return { language, executable, argv: approved.argv, configDigest };
 }
@@ -423,7 +423,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     try {
       const bytes = await readBoundFile(path, 4 * 1024 * 1024);
       if (sha(bytes) !== evidence.sha256) throw new HarnessError('UNAVAILABLE', 'The completed write changed before diagnostics could observe it.');
-      descriptor = languageServerDescriptor(language);
+      descriptor = await languageServerDescriptor(language);
       const startedAt = new Date().toISOString();
       observation = await intelligence.observe({
         workspaceIdentity: bound.workspaceIdentity, root: bound.root, language, descriptor, profileDigest,
@@ -518,7 +518,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       const canonicalTarget = await canonical(resolved, true).catch(() => null);
       if (!canonicalTarget || (canonicalTarget !== bound.root && !canonicalTarget.startsWith(bound.root + sep)))
         throw new HarnessError('CAPABILITY_DENIED', 'Diagnostics require a file path inside the project.');
-      const descriptor = languageServerDescriptor(input.language);
+      const descriptor = await languageServerDescriptor(input.language);
       const startedAt = new Date().toISOString();
       const result = await intelligence.observe({
         workspaceIdentity: bound.workspaceIdentity, root: bound.root, language: input.language,
@@ -542,7 +542,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         throw new HarnessError('CAPABILITY_DENIED', 'Navigation requires an existing file inside the project.');
       const text = input.text ?? (await readBoundFile(canonicalTarget, 4 * 1024 * 1024)).toString('utf8');
       return intelligence.navigate({
-        root: bound.root, path: canonicalTarget, language: input.language, descriptor: languageServerDescriptor(input.language),
+        root: bound.root, path: canonicalTarget, language: input.language, descriptor: await languageServerDescriptor(input.language),
         profileDigest, kind: input.kind, position: input.position, grantedRoots: [bound.root],
         signal: signal(), text, afterDigest: sha(text),
       });
@@ -656,7 +656,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
             throw new HarnessError('CAPABILITY_DENIED', 'Rename planning requires an existing file inside the project.');
           const text = input.text ?? (await readBoundFile(canonicalTarget, 4 * 1024 * 1024)).toString('utf8');
           const plan = await intelligence.planRename({
-            root: bound.root, descriptor: languageServerDescriptor(input.language), profileDigest,
+            root: bound.root, descriptor: await languageServerDescriptor(input.language), profileDigest,
             path: canonicalTarget, language: input.language, position: input.position, newName: input.newName,
             grantedRoots: [bound.root], workspaceIdentity: bound.workspaceIdentity, approvalId: input.approvalId ?? randomUUID(),
             signal: signal(), text, afterDigest: sha(text),
@@ -698,19 +698,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
           if (!input.planId) throw new HarnessError('INVALID_INPUT', 'Inspect requires a planId.');
           const planId = input.planId;
           const journalPath = renameJournalPath(journalRoot, planId);
-          let raw: unknown;
-          try { raw = JSON.parse(readFileSync(journalPath, 'utf8')); }
-          catch { throw new HarnessError('NOT_FOUND', 'No rename journal exists for this plan.'); }
-          const journal = z.object({
-            planId: renamePlanIdSchema,
-            resolved: z.boolean(),
-            entries: z.array(z.object({
-              path: z.string().min(1).max(4096),
-              preimage: Sha256Hex,
-              postimage: Sha256Hex.nullable(),
-              disposition: z.enum(['Applied', 'Restored', 'Unchanged', 'Conflict']),
-            })).max(256),
-          }).parse(raw);
+          const journal = await readRenameJournal(dirname(journalPath), planId);
           const entries = [];
           const canonicalRoot = await canonical(bound.root);
           for (const record of journal.entries) {

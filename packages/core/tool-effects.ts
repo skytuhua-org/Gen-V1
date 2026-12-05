@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import { HarnessError, type Operation, type Thread, type ToolCall } from "../contracts/index.ts";
 import {
   toolEffectSchema,
+  approvalSchema,
   authenticatedApprovalSchema,
   type ActorRole,
   type ApprovalV1,
@@ -17,12 +19,101 @@ import type { EffectAuthenticator } from "./host-effect-authenticator.ts";
 import { EffectAdmissionPolicy } from "./effect-admission-policy.ts";
 
 const now = () => new Date().toISOString();
-export const APPROVAL_TTL_MS = 15 * 60_000;
-export const toolDefinitionCommitment = (definition: RegistryEntry): string => digest(definition);
+const APPROVAL_TTL_MS = 15 * 60_000;
 
 const CONTROL_KEYS = new Set(["commandId", "invocationId"]);
 const SECRET_KEY = /secret|token|password|credential|api[_-]?key|authorization|cookie/i;
 const TRANSITION_CAP = 200;
+const effectTransitionSchema = z.strictObject({
+  from: z.enum(["PREPARED", "DISPATCHED", "SUCCEEDED", "FAILED", "CANCELLED", "DENIED", "UNKNOWN_EXTERNAL_OUTCOME"]).nullable(),
+  to: z.enum(["PREPARED", "DISPATCHED", "SUCCEEDED", "FAILED", "CANCELLED", "DENIED", "UNKNOWN_EXTERNAL_OUTCOME"]),
+  at: z.string(),
+  note: z.string().optional(),
+});
+const storedToolEffectSchema = toolEffectSchema.extend({
+  threadId: z.string().min(1),
+  transitions: z.array(effectTransitionSchema).max(TRANSITION_CAP),
+  outcome: z.strictObject({ value: z.unknown().optional(), error: z.string().optional() }).optional(),
+});
+
+function invalidEffectState(): never {
+  throw new HarnessError("EFFECT_STORE_INVALID", "Durable tool effect state is invalid.");
+}
+function checkedEffectState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidEffectState();
+  return parsed.data;
+}
+function parseEffectJson(body: string): unknown {
+  try { return JSON.parse(body); }
+  catch { invalidEffectState(); }
+}
+function effectRows(store: Store, kind: string): { id: string; value: unknown }[] {
+  return (store.db.prepare("SELECT id, body FROM entities WHERE kind=? ORDER BY rowid").all(kind) as { id: string; body: string }[])
+    .map(row => ({ id: row.id, value: parseEffectJson(row.body) }));
+}
+function effectValue(store: Store, kind: string, id: string): unknown | null {
+  const row = store.db.prepare("SELECT body FROM entities WHERE kind=? AND id=?").get(kind, id) as { body: string } | undefined;
+  return row === undefined ? null : parseEffectJson(row.body);
+}
+function checkedToolEffect(value: unknown): ToolEffectRecord {
+  const effect = checkedEffectState(storedToolEffectSchema, value);
+  if (effect.threadId !== effect.owner.threadId) invalidEffectState();
+  return effect;
+}
+export function storedToolEffect(store: Store, invocationId: string): ToolEffectRecord | null {
+  const value = effectValue(store, "toolEffect", invocationId);
+  if (value === null) return null;
+  const effect = checkedToolEffect(value);
+  if (effect.invocationId !== invocationId) invalidEffectState();
+  return effect;
+}
+export function storedToolEffects(store: Store): ToolEffectRecord[] {
+  return effectRows(store, "toolEffect").map(({ id, value }) => {
+    const effect = checkedToolEffect(value);
+    if (effect.invocationId !== id) invalidEffectState();
+    return effect;
+  });
+}
+/** Startup recovery only interprets live PREPARED/DISPATCHED rows. Malformed
+ * terminal receipts carry no positive recovery authority and must not block
+ * unrelated recovery; any row that claims a live state is strictly validated. */
+export function storedRecoveryToolEffects(store: Store): ToolEffectRecord[] {
+  return (store.db.prepare("SELECT id, body FROM entities WHERE kind='toolEffect' ORDER BY rowid").all() as { id: string; body: string }[]).flatMap(row => {
+    let value: unknown;
+    try { value = JSON.parse(row.body); } catch { return []; }
+    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+    const state = (value as { state?: unknown }).state;
+    if (state !== "PREPARED" && state !== "DISPATCHED") return [];
+    const effect = checkedToolEffect(value);
+    if (effect.invocationId !== row.id) invalidEffectState();
+    return [effect];
+  });
+}
+function checkedApproval(value: unknown): ApprovalV1 {
+  return checkedEffectState(approvalSchema, value);
+}
+function storedApproval(store: Store, approvalId: string): ApprovalV1 | null {
+  const value = effectValue(store, "approval", approvalId);
+  if (value === null) return null;
+  const approval = checkedApproval(value);
+  if (approval.approvalId !== approvalId) invalidEffectState();
+  return approval;
+}
+/** Approval lookup is positive evidence for one operation only. Rows whose
+ * visible operation identity is unrelated never enter validation, so unrelated
+ * corruption cannot block a healthy grant; matching rows remain strict. */
+function storedApprovalsForOperation(store: Store, operationId: string): ApprovalV1[] {
+  return (store.db.prepare("SELECT id, body FROM entities WHERE kind='approval' ORDER BY rowid").all() as { id: string; body: string }[]).flatMap(row => {
+    let value: unknown;
+    try { value = JSON.parse(row.body); } catch { return []; }
+    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+    if ((value as { operationId?: unknown }).operationId !== operationId) return [];
+    const approval = checkedApproval(value);
+    if (approval.approvalId !== row.id) invalidEffectState();
+    return [approval];
+  });
+}
 
 /** Test-only seam: throws injected faults at durability boundaries
  * (admission/dispatch/settlement commits) for crash-matrix tests. */
@@ -103,8 +194,8 @@ export function createToolEffectFlags(overrides?: Partial<Record<ToolEffectFlag,
 
 export class ToolEffectLedger {
   private readonly admissionPolicy: EffectAdmissionPolicy;
-  constructor(private readonly store: Store, private readonly authority: ToolAuthority, private readonly flags = createToolEffectFlags(), private readonly authenticator?: EffectAuthenticator) {
-    this.admissionPolicy = new EffectAdmissionPolicy(store, flags);
+  constructor(private readonly store: Store, private readonly authority: ToolAuthority, private readonly flags = createToolEffectFlags(), private readonly authenticator?: EffectAuthenticator, admissionPolicyScope = 'global') {
+    this.admissionPolicy = new EffectAdmissionPolicy(store, flags, admissionPolicyScope);
   }
   admissionsDisabled(): boolean { return this.admissionPolicy.disabled; }
   assertAdmissionsEnabled(): void { this.admissionPolicy.assertEnabled(); }
@@ -145,7 +236,7 @@ export class ToolEffectLedger {
   }
 
   get(invocationId: string): ToolEffectRecord | null {
-    return this.store.get<ToolEffectRecord>("toolEffect", invocationId);
+    return storedToolEffect(this.store, invocationId);
   }
 
   private applyTransition(effect: ToolEffectRecord, to: EffectState, note?: string): ToolEffectRecord {
@@ -224,7 +315,14 @@ export class ToolEffectLedger {
   }
 
   private consumeApproval(approvalId: string, owner: ToolOwner, context?: { operation: Operation; thread: Thread }): void {
-    const approval = this.store.get<ApprovalV1>("approval", approvalId);
+    let approval: ApprovalV1 | null;
+    try {
+      approval = storedApproval(this.store, approvalId);
+    } catch (error) {
+      if (this.authenticated() && error instanceof HarnessError && error.code === "EFFECT_STORE_INVALID")
+        throw new HarnessError("APPROVAL_REQUIRED", "The approval is not authenticated; approve the current intent again");
+      throw error;
+    }
     if (!approval || approval.approvalId !== approvalId || approval.owner?.threadId !== owner.threadId) throw new HarnessError("APPROVAL_REQUIRED", "Approval is unavailable for this owner");
     if (this.authenticated()) {
       if (!context) throw new HarnessError("APPROVAL_REQUIRED", "Approval requires its exact operation context");
@@ -285,7 +383,7 @@ export class ToolEffectLedger {
       const call: ToolCall = { name: "operation:" + operation.kind, args: { invocationId: effect.invocationId, operationId: operation.id, ...operation.args } };
       if (effect.privateArgumentCommitment !== this.privateArgumentCommitment(call)) return false;
       if (this.flags.enabled("security.authorityV1")) {
-        const grant = effect.approvalId ? this.store.get<ApprovalV1>("approval", effect.approvalId) : null;
+        const grant = effect.approvalId ? storedApproval(this.store, effect.approvalId) : null;
         const parsed = authenticatedApprovalSchema.safeParse(grant);
         if (!parsed.success) return false;
         const { hostAuthenticator, ...fields } = parsed.data;
@@ -348,8 +446,16 @@ export class ToolEffectLedger {
 
   approvalFor(operationId: string): ApprovalV1 | undefined {
     // A stopped operation can be approved again: honor the latest grant, not the first.
+    let approvals: ApprovalV1[];
+    try {
+      approvals = storedApprovalsForOperation(this.store, operationId);
+    } catch (error) {
+      if (this.authenticated() && error instanceof HarnessError && error.code === "EFFECT_STORE_INVALID")
+        throw new HarnessError("APPROVAL_REQUIRED", "The approval is not authenticated; approve the current intent again");
+      throw error;
+    }
     let latest: ApprovalV1 | undefined;
-    for (const approval of this.store.all<ApprovalV1>("approval"))
+    for (const approval of approvals)
       if (approval.operationId === operationId && (!latest || approval.issuedAt >= latest.issuedAt)) latest = approval;
     return latest;
   }

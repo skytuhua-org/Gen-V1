@@ -15,6 +15,8 @@ const resourceInput = pageInput.extend({threadId: z.string().min(1).max(200).opt
 const navInput = pageInput.extend({archived: z.boolean().default(false), text: z.string().trim().max(200).default('')});
 type Owner = ThreadNavigationRow & Pick<Thread, 'sideParentId' | 'epoch'>;
 const invalidCursor = () => new HarnessError('INVALID_CURSOR', 'Reload this metadata list.');
+const sqlJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
+const sqlJsonType = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_type(body,'${path}') END`;
 const known = <T extends object>(value: T, keys: readonly (keyof T)[]): T => Object.fromEntries(keys.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]])) as T;
 const objectRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const taskStatuses = new Set(['ready', 'working', 'awaiting_input', 'stopped', 'interrupted', 'completed', 'failed']);
@@ -35,12 +37,12 @@ export class ShellReadModels {
   constructor(private readonly store: Store) {}
   private records<T>(kind: string, fields: string[], where = '', args: (string | number)[] = []): T[] {
     // Field lists and predicates are private constant call sites, never client input.
-    const columns = fields.map(field => `'${field}',json_extract(body,'$.${field}')`).join(',');
-    return (this.store.db.prepare(`SELECT json_object(${columns}) AS metadata FROM entities WHERE kind=? ${where}`).all(kind, ...args) as {metadata: string}[]).map(row => JSON.parse(row.metadata) as T);
+    const columns = fields.map(field => `'${field}',${sqlJson('$.'+field)}`).join(',');
+    return (this.store.db.prepare(`SELECT json_object(${columns}) AS metadata FROM entities WHERE kind=? AND json_valid(body) ${where}`).all(kind, ...args) as {metadata: string}[]).map(row => JSON.parse(row.metadata) as T);
   }
   private owners() {
     const projects = new Map(this.records<{id: string; authority: {kind?: string} | null}>('workspaceProject', ['id', 'authority']).map(project => [project.id, project]));
-    const all = this.records<Owner>('thread', ['id', 'title', 'projectId', 'projectName', 'createdAt', 'updatedAt', 'status', 'runId', 'kind', 'parentThreadId', 'sideParentId', 'presentation', 'workspaceId', 'epoch', 'modelId', 'thinkingLevel'], "AND json_extract(body,'$.id')=id AND (thread_id IS NULL OR thread_id=id)").map(supportedThread).filter((thread): thread is Owner => thread !== null);
+    const all = this.records<Owner>('thread', ['id', 'title', 'projectId', 'projectName', 'createdAt', 'updatedAt', 'status', 'runId', 'kind', 'parentThreadId', 'sideParentId', 'presentation', 'workspaceId', 'epoch', 'modelId', 'thinkingLevel'], `AND ${sqlJson('$.id')}=id AND (thread_id IS NULL OR thread_id=id)`).map(supportedThread).filter((thread): thread is Owner => thread !== null);
     const byId = new Map(all.map(thread => [thread.id, thread]));
     const personal = (thread: Owner) => {
       const seen = new Set<string>(); let current: Owner | undefined = thread;
@@ -114,17 +116,17 @@ export class ShellReadModels {
     const id = query.threadId, scope = {kind: 'resources', threadId: id ?? null};
     if (id !== undefined && !visibleIds.includes(id)) return this.page([], query, scope);
     const where = id === undefined ? this.visibleWhere() : 'AND thread_id=?';
-    const rows = this.records<ShellResourceRow>('resource', ['id', 'threadId', 'kind', 'label', 'writable', 'path'], where + " AND thread_id=json_extract(body,'$.threadId') AND id=json_extract(body,'$.id')", [id ?? JSON.stringify(visibleIds)]).map(row => ({...row, writable: Boolean(row.writable)})).sort((a, b) => a.id.localeCompare(b.id));
+    const rows = this.records<ShellResourceRow>('resource', ['id', 'threadId', 'kind', 'label', 'writable', 'path'], where + ` AND thread_id=${sqlJson('$.threadId')} AND id=${sqlJson('$.id')}`, [id ?? JSON.stringify(visibleIds)]).map(row => ({...row, writable: Boolean(row.writable)})).sort((a, b) => a.id.localeCompare(b.id));
     return this.page(rows, query, scope);
   }
   settings(): ShellSettingsReadModel {
     const {all, archived} = this.owners(), visible = all.filter(thread => !archived.has(thread.id)), ids = visible.map(thread => thread.id), where = this.visibleWhere();
-    const count = (kind: string, extra = '') => Number((this.store.db.prepare('SELECT COUNT(*) AS n FROM entities WHERE kind=? ' + where + extra).get(kind, JSON.stringify(ids)) as {n: number}).n);
+    const count = (kind: string, extra = '') => Number((this.store.db.prepare('SELECT COUNT(*) AS n FROM entities WHERE kind=? AND json_valid(body) ' + where + extra).get(kind, JSON.stringify(ids)) as {n: number}).n);
     const stored = this.store.get<Snapshot['settings']>('settings', 'global') ?? {theme: 'dark', modelId: null};
     const settings: Snapshot['settings'] = {theme: stored.theme === 'light' || stored.theme === 'system' ? stored.theme : 'dark', modelId: typeof stored.modelId === 'string' ? stored.modelId : null, selectedAccounts: Object.fromEntries(Object.entries(stored.selectedAccounts ?? {}).filter(([key, value]) => isConnectionProviderId(key) && (value === null || typeof value === 'string'))), preferences: preferences.parse(getPreferences(stored))};
     const accounts = this.records<ConnectionAccount>('account', ['id', 'providerId', 'label', 'enabled', 'createdAt', 'updatedAt']).map(row => ({...row, enabled: Boolean(row.enabled)}));
     const skills = this.records<SkillSummary>('skill', ['name', 'description', 'category', 'revision', 'state', 'enabled', 'protected', 'origin', 'managed', 'author', 'sourceThreadId', 'sourceRunId', 'createdAt', 'updatedAt', 'lastUsedAt', 'useCount', 'patchCount', 'migrationError']).map(skill => {const usage = this.store.get<{count: number; lastUsedAt: string}>('skillUsage', skill.name); return {...skill, enabled: Boolean(skill.enabled), protected: Boolean(skill.protected), managed: Boolean(skill.managed), ...(usage ? {useCount: usage.count, lastUsedAt: usage.lastUsedAt} : {})};});
-    const skillProposals = this.records<SkillProposalSummary>('skillProposal', ['id', 'createdAt', 'status', 'actor', 'targets'], "AND json_extract(body,'$.status')='pending'").map(proposal => ({...proposal, actor: known(proposal.actor, ['kind', 'threadId', 'runId', 'evidence'])}));
+    const skillProposals = this.records<SkillProposalSummary>('skillProposal', ['id', 'createdAt', 'status', 'actor', 'targets'], `AND ${sqlJson('$.status')}='pending'`).map(proposal => ({...proposal, actor: known(proposal.actor, ['kind', 'threadId', 'runId', 'evidence'])}));
     const [learning] = this.records<LearningStatus>('learningStatus', ['supported', 'status', 'lastReview', 'lastCuratedAt'], 'AND id=?', ['global']);
     if (learning?.lastReview) {
       learning.lastReview = known(learning.lastReview, ['sourceThreadId', 'sourceRunId', 'modelId', 'accountId', 'status', 'startedAt', 'finishedAt', 'toolCalls', 'inputBytes', 'appliedChanges', 'usage', 'error', 'cleanupConfirmed', 'engine', 'summary']);
@@ -139,15 +141,15 @@ export class ShellReadModels {
     }
     const projectMap = new Map(visible.filter(thread => thread.projectId).map(thread => [thread.projectId!, {id: thread.projectId!, name: thread.projectName ?? 'Project'}]));
     const resourcePage = this.resourcePage({limit: 100}, ids);
-    return {sequence: this.store.sequence, settings, accounts, skills, skillProposals, learning: learning ? {...learning, supported: Boolean(learning.supported)} : {supported: false, status: 'idle', lastReview: null}, projects: [...projectMap.values()], resources: resourcePage.items, resourcePage: {total: resourcePage.total, nextCursor: resourcePage.nextCursor}, counts: {threads: visible.length, archivedThreads: all.filter(thread => archived.has(thread.id)).length, artifacts: count('artifact'), resources: resourcePage.total, uncertainOperations: count('operation', " AND json_extract(body,'$.status')='unknown'")}};
+    return {sequence: this.store.sequence, settings, accounts, skills, skillProposals, learning: learning ? {...learning, supported: Boolean(learning.supported)} : {supported: false, status: 'idle', lastReview: null}, projects: [...projectMap.values()], resources: resourcePage.items, resourcePage: {total: resourcePage.total, nextCursor: resourcePage.nextCursor}, counts: {threads: visible.length, archivedThreads: all.filter(thread => archived.has(thread.id)).length, artifacts: count('artifact'), resources: resourcePage.total, uncertainOperations: count('operation', ` AND ${sqlJson('$.status')}='unknown'`)}};
   }
   draftReferences(keys: string[]): DraftTransferReferences {
     const visible = new Set(this.visibleIds()), references: DraftTransferReferences = {threads: [], skills: [], userStates: [], requests: []};
     for (const key of new Set(keys)) {
       if (key.startsWith('draft:') || key.startsWith('thinking:')) {const id = key.slice(key.indexOf(':') + 1); if (visible.has(id)) references.threads.push({id});}
       else if (key.startsWith('skill-draft:')) {const [skill] = this.records<{name: string; revision: number}>('skill', ['name', 'revision'], 'AND id=?', [key.slice(12)]); if (skill) references.skills.push(skill);}
-      else if (key.startsWith('state:')) {const [state] = this.records<{id: string; revision: number; threadId: string}>('userState', ['id', 'revision', 'threadId'], "AND id=? AND thread_id=json_extract(body,'$.threadId') AND id=json_extract(body,'$.id')", [key.slice(6)]); if (state && visible.has(state.threadId)) references.userStates.push({id: state.id, revision: state.revision});}
-      else if (key.startsWith('request:')) {const index = key.lastIndexOf(':'), id = key.slice(8, index), suffix = key.slice(index + 1); const [request] = this.records<{id: string; threadId: string; revision: number; responseSchema: Record<string, unknown>}>('request', ['id', 'threadId', 'revision', 'responseSchema'], "AND id=? AND thread_id=json_extract(body,'$.threadId') AND id=json_extract(body,'$.id')", [id]); if (request && visible.has(request.threadId)) {const presence = this.store.db.prepare("SELECT json_type(body,'$.presentation') AS p FROM entities WHERE kind='request' AND id=?").get(id) as {p: string | null}; const planning = presence.p === 'object'; if (suffix === (planning ? 'planning' : String(request.revision))) references.requests.push({id, revision: request.revision, ...(planning ? {presentation: true} : {}), responseSchema: request.responseSchema});}}
+      else if (key.startsWith('state:')) {const [state] = this.records<{id: string; revision: number; threadId: string}>('userState', ['id', 'revision', 'threadId'], `AND id=? AND thread_id=${sqlJson('$.threadId')} AND id=${sqlJson('$.id')}`, [key.slice(6)]); if (state && visible.has(state.threadId)) references.userStates.push({id: state.id, revision: state.revision});}
+      else if (key.startsWith('request:')) {const index = key.lastIndexOf(':'), id = key.slice(8, index), suffix = key.slice(index + 1); const [request] = this.records<{id: string; threadId: string; revision: number; responseSchema: Record<string, unknown>}>('request', ['id', 'threadId', 'revision', 'responseSchema'], `AND id=? AND thread_id=${sqlJson('$.threadId')} AND id=${sqlJson('$.id')}`, [id]); if (request && visible.has(request.threadId)) {const presence = this.store.db.prepare(`SELECT ${sqlJsonType('$.presentation')} AS p FROM entities WHERE kind='request' AND id=? AND json_valid(body)`).get(id) as {p: string | null}; const planning = presence.p === 'object'; if (suffix === (planning ? 'planning' : String(request.revision))) references.requests.push({id, revision: request.revision, ...(planning ? {presentation: true} : {}), responseSchema: request.responseSchema});}}
     }
     // Export's signature guard must inspect every visible thread, even one without a draft key.
     references.threads = [...visible].map(id => ({id}));

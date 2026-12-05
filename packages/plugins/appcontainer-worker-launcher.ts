@@ -1,11 +1,10 @@
-import {createHash} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
 import {dirname, resolve} from 'node:path';
 import {HarnessError} from '../contracts/index.ts';
 import type {WorkerFrameV1} from '../contracts/plugin-worker.ts';
 import type {WindowsAppContainerBackend} from '../core/windows-appcontainer-backend.ts';
 import type {WindowsAppContainerHostConfig} from '../core/windows-appcontainer-host-config.ts';
 import {WorkerFrameDecoder, assertWritableNamespaceDisjoint, encodeWorkerFrame, type WorkerExit, type WorkerLauncher, type WorkerTransport} from './isolated-host.ts';
+import {fileSha256} from '../core/security.ts';
 
 /** Production M13 worker launcher bound to one composed windows-appcontainer-v1
  * backend. Each generation runs the operator-approved, self-contained worker
@@ -19,8 +18,7 @@ export function createAppContainerWorkerLauncher(backend: WindowsAppContainerBac
   return {async launch(spec) {
     const entry = resolve(worker.entryPath), node = resolve(worker.nodePath);
     await assertWritableNamespaceDisjoint([spec.packageDir, dirname(entry)], [spec.dataDir]);
-    const sha = async (path: string) => createHash('sha256').update(await readFile(path)).digest('hex');
-    if (await sha(entry) !== worker.entrySha256 || await sha(node) !== worker.nodeSha256) throw new HarnessError('EXECUTION_BINDING_CHANGED', 'The confined worker entry or Node runtime changed since approval.');
+    if (await fileSha256(entry) !== worker.entrySha256 || await fileSha256(node) !== worker.nodeSha256) throw new HarnessError('EXECUTION_BINDING_CHANGED', 'The confined worker entry or Node runtime changed since approval.');
     const controller = new AbortController();
     const {launched, stdin, stdout} = await backend.launchInteractive({
       profileId: 'PLUGIN_ISOLATED_WORKER', profileVersion: 1, executable: node, executableSha256: worker.nodeSha256,

@@ -24,26 +24,28 @@ const cursorSchema = z.discriminatedUnion('kind', [
   z.strictObject({kind: z.literal('updates'), scope: z.string(), sequence: z.number().int().nonnegative(), revision: z.string()}),
 ]);
 type Cursor = z.infer<typeof cursorSchema>;
+const sqlJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
+const sqlJsonType = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_type(body,'${path}') END`;
 
 // Fixed projections never materialize a canonical Thread, Snapshot or global transcript.
-const ownerSelect = `SELECT id AS threadId,substr(json_extract(body,'$.title'),1,160) AS title,
-  json_extract(body,'$.projectId') AS projectId,substr(json_extract(body,'$.projectName'),1,160) AS projectName,
-  json_extract(body,'$.epoch') AS epoch,json_extract(body,'$.runId') AS runId,json_extract(body,'$.status') AS status,
-  json_extract(body,'$.modelId') AS modelId,json_extract(body,'$.kind') AS kind,
-  json_extract(body,'$.parentThreadId') AS parentThreadId,json_extract(body,'$.sideParentId') AS sideParentId,
-  json_extract(body,'$.workspaceId') AS workspaceId,json_extract(body,'$.accountId') AS accountId,
-  json_extract(body,'$.createdAt') AS createdAt,
+const ownerSelect = `SELECT id AS threadId,substr(${sqlJson('$.title')},1,160) AS title,
+  ${sqlJson('$.projectId')} AS projectId,substr(${sqlJson('$.projectName')},1,160) AS projectName,
+  ${sqlJson('$.epoch')} AS epoch,${sqlJson('$.runId')} AS runId,${sqlJson('$.status')} AS status,
+  ${sqlJson('$.modelId')} AS modelId,${sqlJson('$.kind')} AS kind,
+  ${sqlJson('$.parentThreadId')} AS parentThreadId,${sqlJson('$.sideParentId')} AS sideParentId,
+  ${sqlJson('$.workspaceId')} AS workspaceId,${sqlJson('$.accountId')} AS accountId,
+  ${sqlJson('$.createdAt')} AS createdAt,
   coalesce((SELECT CASE WHEN a.thread_id=a.id AND a.body='true' THEN 1 WHEN a.thread_id=a.id AND a.body='false' THEN 0 ELSE -1 END
     FROM entities a WHERE a.kind='archivedThread' AND a.id=entities.id),0) AS archived
-  FROM entities WHERE kind='thread' AND id=? AND json_extract(body,'$.id')=id AND thread_id=id
-    AND json_type(body,'$.id')='text' AND json_type(body,'$.epoch')='integer' AND json_type(body,'$.title')='text'
-    AND json_type(body,'$.projectName') IN ('text','null') AND json_type(body,'$.runId') IN ('text','null')
-    AND json_type(body,'$.modelId') IN ('text','null')`;
-const messageWhere = "kind='message' AND thread_id=? AND json_extract(body,'$.threadId')=? AND json_extract(body,'$.id')=id AND json_type(body,'$.id')='text' AND json_type(body,'$.threadId')='text'";
-const messageSelect = `SELECT rowid AS row,id,json_extract(body,'$.threadId') AS threadId,
-  json_extract(body,'$.role') AS role,json_extract(body,'$.createdAt') AS createdAt,json_extract(body,'$.runId') AS runId,
-  CASE WHEN json_type(body,'$.content')='text' AND instr(json_extract(body,'$.content'),char(0))=0
-    THEN substr(json_extract(body,'$.content'),?,4096) ELSE NULL END AS content,length(json_extract(body,'$.content')) AS contentLength,
+  FROM entities WHERE kind='thread' AND id=? AND json_valid(body) AND ${sqlJson('$.id')}=id AND thread_id=id
+    AND ${sqlJsonType('$.id')}='text' AND ${sqlJsonType('$.epoch')}='integer' AND ${sqlJsonType('$.title')}='text'
+    AND ${sqlJsonType('$.projectName')} IN ('text','null') AND ${sqlJsonType('$.runId')} IN ('text','null')
+    AND ${sqlJsonType('$.modelId')} IN ('text','null')`;
+const messageWhere = `kind='message' AND thread_id=? AND json_valid(body) AND ${sqlJson('$.threadId')}=? AND ${sqlJson('$.id')}=id AND ${sqlJsonType('$.id')}='text' AND ${sqlJsonType('$.threadId')}='text'`;
+const messageSelect = `SELECT rowid AS row,id,${sqlJson('$.threadId')} AS threadId,
+  ${sqlJson('$.role')} AS role,${sqlJson('$.createdAt')} AS createdAt,${sqlJson('$.runId')} AS runId,
+  CASE WHEN ${sqlJsonType('$.content')}='text' AND instr(${sqlJson('$.content')},char(0))=0
+    THEN substr(${sqlJson('$.content')},?,4096) ELSE NULL END AS content,length(${sqlJson('$.content')}) AS contentLength,
   gen_conversation_revision(body) AS revision FROM entities`;
 
 /** Read-only Personal capture. Scopes are bounded, revocable read fences, never command grants. */
@@ -128,9 +130,12 @@ export class ConversationReadModels {
     for (const thread of lineage) {
       if (thread.archived && !target.includeArchived) throw unavailable();
       if (thread.projectId !== null) {
-        const project = (this.projectStmt ??= this.store.db.prepare("SELECT id,json_extract(body,'$.authority') AS authority FROM entities WHERE kind='workspaceProject' AND id=? AND json_extract(body,'$.id')=id AND json_type(body,'$.id')='text' AND thread_id IS NULL"))
+        const project = (this.projectStmt ??= this.store.db.prepare(`SELECT id,${sqlJson('$.authority')} AS authority FROM entities WHERE kind='workspaceProject' AND id=? AND json_valid(body) AND ${sqlJson('$.id')}=id AND ${sqlJsonType('$.id')}='text' AND thread_id IS NULL`))
           .get(thread.projectId) as {id: string; authority: string | null} | undefined;
-        if (!project?.authority || JSON.parse(project.authority)?.kind !== 'local') throw unavailable();
+        if (!project?.authority) throw unavailable();
+        let authority: unknown;
+        try {authority = JSON.parse(project.authority);} catch {throw unavailable();}
+        if ((authority as {kind?: unknown})?.kind !== 'local') throw unavailable();
         projects.push(project);
       }
     }

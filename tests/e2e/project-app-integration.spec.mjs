@@ -1,6 +1,9 @@
 import {test,expect} from '@playwright/test';
 import {taskFixture,serveTaskFixture,serveTaskSplitLayout} from './task-interface-fixture.ts';
 const p={id:'project-a',name:'Alpha',authority:{kind:'local'},rootPath:'C:/Synthetic/Alpha',createdAt:'2026-01-01T00:00:00.000Z'};
+const expectSelectedThread=async(page,title)=>{
+  await expect(page.getByRole('button',{name:`Move or detach ${title}`,exact:true})).toBeVisible();
+};
 async function host(page,empty=false){
   const s=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Synthetic project flow'}}}});
   s.artifacts=[];s.data=[];s.messages=[];s.userStates=[];
@@ -50,7 +53,7 @@ test('actual App chosen project migrates a new-composer draft only after confirm
 test('actual App started conversation keeps its owner and draft when another project creates a new chat',async({page})=>{
  const h=await host(page);
  await page.getByRole('button',{name:'Source-bound task fixture Ready',exact:true}).click();
- await expect(page.getByRole('tab',{name:'Source-bound task fixture',exact:true,selected:true})).toBeVisible();
+ await expectSelectedThread(page,'Source-bound task fixture');
  await expect(page.getByRole('button',{name:'Select project',exact:true})).toContainText('Alpha');
  await page.getByRole('textbox',{name:'Message',exact:true}).fill('Keep this started draft');
  await page.getByRole('button',{name:'Select project',exact:true}).click();await page.getByRole('option',{name:'Beta',exact:true}).click();
@@ -106,7 +109,7 @@ test('project tools Undo last commit confirms the reviewed subject and restores 
  await page.route('**/api/projects/project-a/actions',route=>{const body=route.request().postDataJSON();actions.push(body);return route.fulfill({json:{commandId:body.id,result:{undoneHead:tip,head:parent,message:'Undoable subject\n\nRestored body.'}}});});
  await page.goto('/');
  await page.getByRole('button',{name:'Source-bound task fixture Ready',exact:true}).click();
- await expect(page.getByRole('tab',{name:'Source-bound task fixture',exact:true,selected:true})).toBeVisible();
+ await expectSelectedThread(page,'Source-bound task fixture');
  await page.getByRole('button',{name:'Expand Project overview',exact:true}).click();
  const card=page.locator('.project-context-card');
  await expect(card.getByText('Project tools')).toBeVisible({timeout:15000});
@@ -157,7 +160,7 @@ test('a stored script click keeps the captured epoch and operation ID through au
     const card = page.locator('.project-context-card');
     const openTools = async thread => {
       await page.getByRole('button', { name: `${thread.title} Ready`, exact: true }).click();
-      await expect(page.getByRole('tab', { name: thread.title, exact: true, selected: true })).toBeVisible();
+      await expectSelectedThread(page, thread.title);
       const overview = page.getByRole('region', { name: 'Project overview window' });
       await expect(overview).toBeVisible();
       const expand = overview.getByRole('button', { name: 'Expand Project overview', exact: true });

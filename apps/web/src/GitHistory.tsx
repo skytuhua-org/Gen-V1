@@ -3,8 +3,9 @@ import {ChevronLeft,ChevronRight,GitCommitHorizontal,RotateCw} from 'lucide-reac
 import type {UiPreferences} from '../../../packages/contracts/preferences';
 import type {GitHistoryCommit,GitHistoryCommitDetail,GitHistoryPage,GitHistoryPatch} from '../../../packages/contracts/code-review.ts';
 import {ApiError,authenticated,read} from './api.ts';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 import {displayFilePath} from './files/FilesView';
-import {CheckpointDiff,errorMessage,escapeAction,formatTime,plural} from './FileCheckpoints';
+import {CheckpointDiff,checkpointErrorFallback,escapeAction,formatTime,plural} from './FileCheckpoints';
 import {CopyButton} from './CopyButton';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
 import {ConnectFolderNotice} from './ConnectFolderNotice';
@@ -35,7 +36,7 @@ export function GitHistory({base,query,preferences,connectable=true}:{base:strin
       if(controller.signal.aborted)return;
       setCommits(previous=>cursor?[...previous,...page.commits]:page.commits);
       setSnapshotId(page.snapshotId??undefined);setUpstreamRef(page.upstreamRef);setNextCursor(page.nextCursor??undefined);
-    }).catch(cause=>{if(!controller.signal.aborted)setError({text:stale(cause)?'History changed. Refresh history to continue.':errorMessage(cause),stale:stale(cause),unavailable:unavailable(cause)});}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    }).catch(cause=>{if(!controller.signal.aborted)setError({text:stale(cause)?'History changed. Refresh history to continue.':errorMessage(cause,checkpointErrorFallback),stale:stale(cause),unavailable:unavailable(cause)});}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return()=>controller.abort();
   },[base,queryKey,attempt,cursor]);
   return <div className="file-checkpoints-history git-history">
@@ -70,7 +71,7 @@ function GitHistoryCommitView({base,query,snapshotId,commit,preferences,onBack,o
     const params=new URLSearchParams(queryKey);params.set('snapshotId',snapshotId);params.set('oid',commit.oid);
     void get<GitHistoryCommitDetail>(base+'/git/history/commit?'+params,controller.signal)
       .then(value=>{if(!controller.signal.aborted)setDetail(value);})
-      .catch(cause=>{if(!controller.signal.aborted)setError({text:stale(cause)?'History changed. Refresh history to continue.':errorMessage(cause),stale:stale(cause),unavailable:unavailable(cause)});});
+      .catch(cause=>{if(!controller.signal.aborted)setError({text:stale(cause)?'History changed. Refresh history to continue.':errorMessage(cause,checkpointErrorFallback),stale:stale(cause),unavailable:unavailable(cause)});});
     return()=>controller.abort();
   },[base,queryKey,snapshotId,commit.oid,attempt]);
   return <section aria-label="Commit review" className="file-checkpoints-review git-history-commit" onKeyDown={escapeAction(onBack)}>
@@ -97,7 +98,7 @@ function GitHistoryFileDiff({base,query,comparisonId,file}:{base:string;query:UR
     const params=new URLSearchParams(queryKey);params.set('comparisonId',comparisonId);params.set('path',file);
     void get<GitHistoryPatch>(base+'/git/history/file?'+params,controller.signal)
       .then(value=>{if(!controller.signal.aborted)setPatch(value);})
-      .catch(cause=>{if(!controller.signal.aborted)setError(errorMessage(cause));});
+      .catch(cause=>{if(!controller.signal.aborted)setError(errorMessage(cause,checkpointErrorFallback));});
     return()=>controller.abort();
   },[base,queryKey,comparisonId,file,attempt]);
   if(error)return <ErrorState className="git-history-file-error" message={error} onRetry={()=>setAttempt(value=>value+1)}/>;

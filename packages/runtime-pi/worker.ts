@@ -13,7 +13,7 @@ import { openTaskSession, taskPaths } from "./session.ts";
 import { createHostResourceLoader, createHostTools, loadDomainTools } from "./tool-definitions.ts";
 import {assertModelOnlyInput,PREDICTION_MAX_OUTPUT_BYTES,PREDICTION_MAX_TOKENS,MEMORY_EXTRACTION_MAX_OUTPUT_BYTES,MEMORY_EXTRACTION_MAX_TOKENS,type ModelPurpose} from '../runtime/model-only.ts';
 
-interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean }
+interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean;retryDisabled?:boolean }
 let session: AgentSession | undefined;
 let bridge: ToolBridge | undefined;
 let checkpointBridge:CheckpointBridge|undefined;
@@ -38,7 +38,7 @@ function assertInputAuthority() {
 async function initialize(command: Command) {
   const input = command.input!;
   initialInput=structuredClone(input);
-  const prediction=command.purpose==='prediction',extraction=command.purpose==='memory-extraction',bounded=prediction||extraction;
+  const prediction=command.purpose==='prediction',extraction=command.purpose==='memory-extraction',bounded=prediction||extraction,retryDisabled=command.retryDisabled===true;
   const outputLimit=prediction?PREDICTION_MAX_OUTPUT_BYTES:MEMORY_EXTRACTION_MAX_OUTPUT_BYTES;let outputBytes=0,outputExceeded=false;
   context = { threadId: input.threadId, runId: input.runId, epoch: input.epoch };
   normalizer = new EventNormalizer(context, event => {
@@ -68,7 +68,7 @@ async function initialize(command: Command) {
       request:(request,signal)=>checkpointBridge!.call(request,signal),assertCurrent:assertInputAuthority,
       onFailure:error=>normalizer?.emit('error',{code:error.code,message:error.message}),
     }),
-    settingsManager: sdk.SettingsManager.inMemory({ cacheWarming: "off", retry: { enabled: !bounded, maxRetries: bounded?0:2 }, compaction: { enabled: !bounded } }),
+    settingsManager: sdk.SettingsManager.inMemory({ cacheWarming: "off", retry: { enabled: !bounded && !retryDisabled, maxRetries: bounded || retryDisabled?0:2 }, compaction: { enabled: !bounded } }),
     tools: customTools.map(tool => tool.name), customTools,...(command.modelOnly?{noTools:'all' as const}:{}),
   });
   session = created.session;

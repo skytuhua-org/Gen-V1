@@ -1,12 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
-import { Store } from "../packages/storage/store.ts";
-import { ProjectTools } from "../packages/workspace/tools.ts";
 import { GitHubTools } from "../packages/workspace/github.ts";
 import type { TerminalHost } from "../packages/workspace/terminal.ts";
+import { gitProjectFixture } from "./fixtures/git-project.ts";
 
 // #2039 T03 (M08-S12/U04/T06): source-bound check observations and bounded
 // retry/backoff for pull-request status. `github.details` persists a
@@ -19,10 +14,8 @@ vi.mock("../packages/core/file-access.ts", async original => ({
   withPathGuard: vi.fn(async (_paths, signal, action) => { signal.throwIfAborted(); return action([]); }),
 }));
 
-const cleanup: (() => Promise<void>)[] = [];
-afterEach(async () => {
+afterEach(() => {
   vi.restoreAllMocks();
-  for (const close of cleanup.splice(0).reverse()) await close();
 });
 
 const base = "a".repeat(40), headA = "f".repeat(40), headB = "e".repeat(40);
@@ -33,30 +26,13 @@ const detailsItem = (headOid: string, rollup: unknown[] = []) => ({
 });
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "gen-prcheck-")), source = join(root, "source");
-  await mkdir(source);
-  const git = (...args: string[]) =>
-    execFileSync("git", ["-C", source, ...args], { encoding: "utf8", windowsHide: true }).trim();
-  git("init");
-  git("config", "user.name", "Fixture");
-  git("config", "user.email", "fixture@example.invalid");
-  git("config", "core.autocrlf", "false");
-  await writeFile(join(source, "one.txt"), "base\n");
-  git("add", ".");
-  git("commit", "-m", "Base");
-  git("remote", "add", "origin", "https://github.com/example/fixture.git");
-  const store = new Store(join(root, "data")), tools = new ProjectTools(store);
-  cleanup.push(async () => {
-    await tools.dispose();
-    store.close();
-    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+  const { store, tools, projectId } = await gitProjectFixture("gen-prcheck-", {
+    files: { "one.txt": "base\n" },
+    commitMessage: "Base",
+    remote: true,
+    configureAutoCrlf: true,
+    connectId: "connect",
   });
-  const receipt = await tools.connect({
-    id: "connect",
-    type: "workspace.project.connect",
-    payload: { name: "Fixture", path: source },
-  });
-  const projectId = (receipt.result as { projects: { id: string }[] }).projects[0].id;
   const thread = {
     id: "main", title: "Main", projectId, projectName: "Fixture",
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),

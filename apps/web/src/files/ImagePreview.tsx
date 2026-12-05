@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { formatImageBytes, type ProjectImage } from "./project-image";
+import { formatExactBytes, formatFileSize } from "./file-size";
+import type { ProjectImage } from "./project-image";
 
 export type FilesMode = "fit" | "actual" | "source";
 export const imageModeOptions = (
@@ -100,8 +101,8 @@ export function ProjectImagePreview({
 									: `${size.width} × ${size.height} px`
 							} · `
 						: ""}
-					<span className="files-image-size">
-						{formatImageBytes(image.bytes)}
+					<span className="files-image-size" title={formatExactBytes(image.bytes)}>
+						{formatFileSize(image.bytes)}
 					</span>
 				</span>
 			</div>

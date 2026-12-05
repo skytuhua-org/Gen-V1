@@ -7,6 +7,7 @@ export const floatingLayoutKey=storageKeyFor.floatingLayout;
 const finite=(value:unknown,fallback:number)=>typeof value==='number'&&Number.isFinite(value)?value:fallback;
 const between=(value:number,minimum:number,maximum:number)=>Math.max(minimum,Math.min(maximum,value));
 export const FLOATING_COLLAPSED_HEIGHT=36;
+export function floatingInvokerOrigin(shell:HTMLElement|null,invoker:HTMLElement|null):string{const rect=shell?.getBoundingClientRect(),box=invoker?.isConnected?invoker.getBoundingClientRect():null;return rect&&box?`${box.left+box.width/2-rect.left}px ${box.top+box.height/2-rect.top}px`:'center';}
 export function clampFloatingLayout(layout:FloatingLayout,viewport:FloatingViewport,minSize:FloatingSize):FloatingLayout {
   const viewportWidth=Math.max(32,finite(viewport.width,1024)),viewportHeight=Math.max(64,finite(viewport.height,768));
   const gutter=between(finite(viewport.gutter,8),0,8);

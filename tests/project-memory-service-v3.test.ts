@@ -10,7 +10,7 @@ import { type MemoryAction, type MemoryPreparedRequest } from '../packages/contr
 import type { MemoryExtractionJob } from '../packages/core/memory-extraction.ts';
 import type { AgentWorkChild } from '../packages/core/agent-work.ts';
 import type { RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts/index.ts';
-import { memoryFixture } from './project-memory-fixture.ts';
+import { memoryFixture, useTestModelThreads } from './project-memory-fixture.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -22,9 +22,7 @@ afterEach(async () => {
 });
 async function fixture(options: ServiceOptions = {}) {
   __setCapabilityFlagForTests('memory.projectV1', true);
-  const f = await memoryFixture(store => store.internal('fixture-service-owner', null, () => {
-    for (const id of ['thread', 'other']) store.put('thread', id, id, { ...store.get<Thread>('thread', id)!, accountId: null, modelId: 'test/model' });
-  }));
+  const f = await memoryFixture(store => store.internal('fixture-service-owner', null, () => useTestModelThreads(store)));
   let callbacks!: RuntimeCallbacks;
   const starts: StartRun[] = [], followUps: StartRun[] = [];
   const runtime: RuntimeAdapter = {
@@ -280,6 +278,12 @@ it('recovers orphaned auxiliary reservations without replaying inference or eras
   expect(f.service.projectMemory.usage(await f.currentAccess()).extraction).toMatchObject({ modelCalls: 1, inputTokens: null, outputTokens: null, cost: null, pending: 0 });
   expect(f.store.get('projectMemoryAuxiliaryUsage', 'memory-schedule:interrupted')).toMatchObject({ settled: true, interrupted: true, usage: { modelCalls: 0 } });
   expect(f.store.get('projectMemoryAuxiliaryUsage', 'interrupted-model-call')).toMatchObject({ settled: false, interrupted: true, usage: { modelCalls: 1, inputTokens: null, outputTokens: null, cost: null } });
+});
+
+it.each(['{malformed', JSON.stringify({id: 'bad-shape', status: 'PENDING', settled: false, interrupted: 'yes', usage: {modelCalls: 0}})])('fails closed with controlled memory errors when recovery usage state is invalid: %s', async body => {
+  const f = await fixture();
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('projectMemoryAuxiliaryUsage', 'corrupt-recovery-usage', null, body);
+  await expect(f.service.recover()).rejects.toThrowError(expect.objectContaining({ code: 'INVALID_MEMORY' }));
 });
 
 it('refuses host recovery while a current auxiliary owner remains active', async () => {

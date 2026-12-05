@@ -28,7 +28,7 @@ export const PUBLISH_LIMITS = {
 } as const;
 
 /** One row of the reviewed working-copy change list. */
-export const publishFileSchema = z.strictObject({
+const publishFileSchema = z.strictObject({
   path: pathName,
   added: fileCounts,
   removed: fileCounts,
@@ -65,10 +65,9 @@ export const publishRequestV1Schema = z.strictObject({
   body: boundedText(PUBLISH_LIMITS.body),
   base: branchName,
 });
-export interface PublishRequestV1 extends z.infer<typeof publishRequestV1Schema> {}
 
-export const publishStepStateSchema = z.enum(['not-started', 'confirmed', 'not-applied', 'uncertain']);
-export const publishStepSchema = z.strictObject({
+const publishStepStateSchema = z.enum(['not-started', 'confirmed', 'not-applied', 'uncertain']);
+const publishStepSchema = z.strictObject({
   state: publishStepStateSchema,
   receiptId: identifier.optional(),
   at: z.string().max(64).optional(),

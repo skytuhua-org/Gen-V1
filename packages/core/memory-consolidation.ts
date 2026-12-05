@@ -8,6 +8,7 @@ import {
 } from '../contracts/project-memory.ts';
 import { digest, type Store } from '../storage/store.ts';
 import { memoryContainsSecret } from './memory-publication.ts';
+import { storedMemoryDerivedIndex, storedMemoryLease } from './memory-state.ts';
 import { bindOptionalInferencePolicy, optionalInferenceSkip, type OptionalInferenceSkip, type OptionalInferenceSource, type ReadOptionalInferencePolicy } from './optional-inference-policy.ts';
 
 const identity = z.string().min(1).max(200).regex(/^[a-zA-Z0-9:_.-]+$/);
@@ -147,7 +148,7 @@ export class MemoryConsolidator {
     if (!pending) { pending = new Map(); pendingByStore.set(this.store, pending); }
     if (pending.has(key) || pending.size >= this.maxPending) return { status: 'BUSY', usage };
     const captured = checkedSnapshot(this.hooks.snapshot(access), access, this.now());
-    const old = this.store.get<MemoryDerivedIndex>('projectMemoryDerived', indexId);
+    const old = storedMemoryDerivedIndex(this.store, indexId) as MemoryDerivedIndex | null;
     const policy = this.optionalInferencePolicy, readPolicy = policy?.read;
     const outputDigest = digest(captured.refs);
     if (old && old.inputDigest === captured.inputDigest && old.outputDigest === outputDigest && digest(old.refs) === outputDigest && digest(scope(old)) === key) {
@@ -164,7 +165,7 @@ export class MemoryConsolidator {
     }
     const lease: Lease = { id: leaseId, token: randomUUID(), expiresAt: this.now() + this.leaseMs, inputDigest: captured.inputDigest, watermark: captured.watermark };
     const reserved = this.store.internal('memory.consolidation.reserved', null, () => {
-      const previous = this.store.get<Lease>('projectMemoryLease', leaseId);
+      const previous = storedMemoryLease(this.store, leaseId);
       if (previous && previous.expiresAt > this.now()) return false;
       const current = checkedSnapshot(this.hooks.snapshot(access), access, this.now());
       if (current.inputDigest !== captured.inputDigest || current.watermark !== captured.watermark) return false;
@@ -195,7 +196,7 @@ export class MemoryConsolidator {
       if (!this.store.db.isOpen) return;
       this.store.internal('memory.consolidation.released', null, () => {
         this.store.put('projectMemoryAuxiliaryUsage', lease.token, null, usageRecord(status, true));
-        if (this.store.get<Lease>('projectMemoryLease', leaseId)?.token === lease.token) this.store.remove('projectMemoryLease', leaseId);
+        if (storedMemoryLease(this.store, leaseId)?.token === lease.token) this.store.remove('projectMemoryLease', leaseId);
       });
     };
     const dispatchCurrent = () => {
@@ -205,7 +206,7 @@ export class MemoryConsolidator {
       catch (error) { if (error instanceof HarnessError) return false; throw error; }
       // Snapshot admission can itself revoke the owner. Read the lease after it
       // and repeat cancellation checks before entering any provider code.
-      const currentLease = this.store.get<Lease>('projectMemoryLease', leaseId);
+      const currentLease = storedMemoryLease(this.store, leaseId);
       return !owner.cancelled && !options.signal?.aborted && currentLease?.token === lease.token && currentLease.expiresAt > this.now()
         && currentLease.inputDigest === captured.inputDigest && currentLease.watermark === captured.watermark
         && current.watermark === captured.watermark && current.inputDigest === captured.inputDigest;
@@ -269,7 +270,7 @@ export class MemoryConsolidator {
       let published = false;
       try {
         published = this.store.internal('memory.consolidation.published', null, () => {
-          const currentLease = this.store.get<Lease>('projectMemoryLease', leaseId);
+          const currentLease = storedMemoryLease(this.store, leaseId);
           if (owner.cancelled || currentLease?.token !== lease.token || currentLease.expiresAt <= this.now()) return false;
           const current = checkedSnapshot(this.hooks.snapshot(access), access, this.now());
           if (current.watermark !== captured.watermark || current.inputDigest !== captured.inputDigest) return false;

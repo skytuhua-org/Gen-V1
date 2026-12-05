@@ -1,5 +1,5 @@
 import { realpath, stat } from "node:fs/promises";
-import { lstatSync, realpathSync, statSync } from "node:fs";
+import { createReadStream, lstatSync, realpathSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { isAbsolute, relative, resolve, dirname, basename, sep } from "node:path";
 import { HarnessError, type ResourceGrant } from "../contracts/index.ts";
@@ -41,6 +41,17 @@ export async function canonical(path: string, allowNew = false): Promise<string>
     if (!allowNew || (error as NodeJS.ErrnoException).code !== "ENOENT") throw new HarnessError("INVALID_RESOURCE", "The selected path is unavailable");
     return resolve(await realpath(dirname(resolve(path))), basename(path));
   }
+}
+export function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') return `{${Object.keys(value as Record<string, unknown>).sort().map((key) => `${JSON.stringify(key)}:${stableJson((value as Record<string, unknown>)[key])}`).join(',')}}`;
+  return JSON.stringify(value);
+}
+
+export async function fileSha256(path: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
+  return hash.digest("hex");
 }
 export async function resolveGrant(grant: ResourceGrant, relativePath: string | undefined, write: boolean, dataDir: string): Promise<string> {
   if (write && !grant.writable) throw new HarnessError("CAPABILITY_DENIED", "This resource was granted read-only");

@@ -1,10 +1,5 @@
-import {z} from 'zod';
-
 export const TERMINAL_NAME_RAW_MAX = 256;
 export const TERMINAL_NAME_MAX = 64;
-
-/** Raw request input: a string bounded in UTF-16 units before normalization. */
-export const terminalNameInputSchema = z.string().max(TERMINAL_NAME_RAW_MAX);
 
 // C0, DEL+C1, U+2028/U+2029 separators, bidi embeddings/overrides and isolates.
 const FORBIDDEN = /[\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069]/;

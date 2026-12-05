@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store, digest } from '../packages/storage/store.ts';
 import { ToolAuthority, buildToolRegistry } from '../packages/core/tool-authority.ts';
-import { ToolEffectLedger } from '../packages/core/tool-effects.ts';
+import { ToolEffectLedger, createToolEffectFlags } from '../packages/core/tool-effects.ts';
 import { ToolDisclosure } from '../packages/core/tool-disclosure.ts';
 import { PrivateToolResults } from '../packages/core/tool-results.ts';
 import { ToolPrograms } from '../packages/core/tool-programs.ts';
+import { ToolProgramHost } from '../packages/core/tool-program-host.ts';
+import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
 import { registeredCapabilityFlags } from '../packages/core/capability-flags.ts';
 import {
   DEFAULT_PROGRAM_LIMITS, toolProgramV1Schema, nestedCallV1Schema,
@@ -73,6 +75,14 @@ function fixture(executeRead: (name: string, args: Record<string, unknown>, sign
 const prepare = (programs: ToolPrograms, executor: ProgramExecutor, extra = {}) => programs.prepare({ owner, language: 'JAVASCRIPT', source: 'synthetic fixture', allowedTools: ['repository_read'], inputRefs: [], requestedAggregate: 'sum requested rows', ...extra }, executor);
 
 describe('M12 non-replaying synthetic host protocol', () => {
+  it('accounts retained result bytes without reparsing stored payload rows', async () => {
+    const f = fixture(async () => null);
+    await f.results.save({ owner, programId: 'program-payload-scan', status: 'SUCCEEDED', value: 'x'.repeat(256), grants: [] });
+    const parse = vi.spyOn(JSON, 'parse');
+    await expect(f.results.save({ owner, programId: 'program-payload-scan', status: 'SUCCEEDED', value: 1, grants: [] })).resolves.toMatch(/^result_/);
+    expect(parse.mock.calls.some(([text]) => typeof text === 'string' && text.includes('"base64"'))).toBe(false);
+  });
+
   it('registers exactly the three requested default-off flags', () => {
     const flags = registeredCapabilityFlags();
     expect(Object.fromEntries(Object.entries(flags).filter(([key]) => key.startsWith('tools.')))).toMatchObject({
@@ -344,5 +354,35 @@ describe('M12 non-replaying synthetic host protocol', () => {
     expect(result).toMatchObject({ state: 'FAILED', error: { code: 'NESTED_TOOL_FAILED' } });
     expect(result).not.toHaveProperty('aggregate');
     expect(await f.results.read(owner, result.sourceRefs[0]!, { programId: program.programId })).toMatchObject({ status: 'FAILED' });
+  });
+});
+
+
+describe('M12 durable stored-state validation', () => {
+  it('fails closed before exact dispatch dedupe uses a malformed program request', async () => {
+    const f = fixture(async () => 1), executor = syntheticExecutor(async () => 1);
+    const effects = new ToolEffectLedger(f.store, new ToolAuthority(buildToolRegistry()), createToolEffectFlags({ 'audit.effectsV1': true, 'security.authorityV1': true }), testEffectAuthenticator());
+    const host = new ToolProgramHost(f.store, { authority: new ToolAuthority(buildToolRegistry()), effects, currentOwner: () => owner, retainedOwner: () => {}, executeRead: (_call, _owner, _signal) => Promise.resolve(null) }, { flags: { 'tools.jsReadProgramV1': true }, javascript: executor });
+    cleanups.unshift(async () => host.close());
+    const call = { name: 'tool_program', args: { commandId: 'malformed-dedupe', source: 'return 1', allowedTools: [], requestedAggregate: 'one' } };
+    await host.tool(call, owner);
+    const key = digest({ owner, commandId: 'malformed-dedupe' }), row = f.store.get<Record<string, unknown>>('toolProgramRequest', key)!;
+    f.store.internal('fixture.bad-program-request', owner.threadId, () => f.store.put('toolProgramRequest', key, owner.threadId, { ...row, state: 'bogus' }));
+    await expect(host.tool(call, owner)).rejects.toMatchObject({ code: 'PROGRAM_STORE_INVALID' });
+  });
+
+  it('fails closed before replaying a malformed or custody-inconsistent program row', async () => {
+    const f = fixture(async () => 1), executor = syntheticExecutor(async () => 1);
+    const prepared = await prepare(f.programs, executor);
+    const row = f.store.get<Record<string, unknown>>('toolProgram', prepared.programId)!;
+    f.store.internal('fixture.bad-program', owner.threadId, () => f.store.put('toolProgram', prepared.programId, owner.threadId, { ...row, state: 'bogus' }));
+    await expect(f.programs.run(prepared.programId, owner, executor)).rejects.toMatchObject({ code: 'PROGRAM_STORE_INVALID' });
+    f.store.internal('fixture.restore-program', owner.threadId, () => f.store.put('toolProgram', prepared.programId, owner.threadId, row));
+
+    const g = fixture(async () => 1), second = await prepare(g.programs, executor);
+    const valid = g.store.get<Record<string, unknown>>('toolProgram', second.programId)!;
+    g.store.internal('fixture.bad-program-custody', null, () => g.store.put('toolProgram', second.programId, null, valid));
+    expect(() => g.programs.inspect(second.programId, owner)).toThrowError(expect.objectContaining({ code: 'PROGRAM_STORE_INVALID' }));
+    g.store.internal('fixture.restore-program', owner.threadId, () => g.store.put('toolProgram', second.programId, owner.threadId, valid));
   });
 });

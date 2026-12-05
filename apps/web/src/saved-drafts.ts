@@ -7,7 +7,6 @@ import {skillDraftKey,readSkillBindings} from './composer-skill-drafts';
 import {SAVED_DRAFT_MAX_COUNT,SAVED_DRAFT_MAX_BYTES,SAVED_DRAFT_IDLE_MS,TERMINAL_EXCERPT_MAX_BYTES,TERMINAL_EXCERPT_MAX_COUNT} from './draft-limits';
 import {logicalOwnerV1Schema,sameLogicalOwner,type LogicalOwnerV1} from '../../../packages/contracts/source-selection';
 import {parseSourceDraftMetadata,sourceDraftKey,type SourceDraftState} from './workbench-recovery';
-export {SAVED_DRAFT_MAX_COUNT,SAVED_DRAFT_MAX_BYTES} from './draft-limits';
 const id=z.string().min(1).max(240),encoder=new TextEncoder();
 const savedDraftOwnerSchema=z.object({profileId:id,accountId:id.nullable(),threadId:id,projectId:id.nullable(),workingCopyId:id.nullable()}).strict();
 export type SavedDraftOwner=z.infer<typeof savedDraftOwnerSchema>;
@@ -53,7 +52,7 @@ export function insertDraftText(current:string,text:string,caret:number){
  let at=Math.max(0,Math.min(current.length,Math.floor(caret)));if(at>0&&at<current.length&&/[\uD800-\uDBFF]/.test(current[at-1])&&/[\uDC00-\uDFFF]/.test(current[at]))at++;
  return {text:current.slice(0,at)+text+current.slice(at),caret:at+text.length};
 }
-export interface ProjectOwner {projectId:string;threadId:string|null;workingCopyId:string|null;binding:string}
+interface ProjectOwner {projectId:string;threadId:string|null;workingCopyId:string|null;binding:string}
 type ReferenceStatus='valid'|'missing'|'revoked'|'changed'|'unavailable';
 const unique=(values:readonly string[])=>new Set(values).size===values.length;
 const bindResourceRequestSchema=z.strictObject({threadId:referenceId,projectId:referenceId.nullable(),resourceIds:z.array(referenceId).max(32).refine(unique,'Duplicate resource IDs.')});

@@ -1,26 +1,25 @@
 import {useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
-import {ChevronLeft,ChevronRight,Pin,Plus,X} from 'lucide-react';
+import {ChevronLeft,ChevronRight,MessagesSquare,PanelRight,Pin,Plus,X} from 'lucide-react';
 import {Select} from '../../../packages/ui-shell/Select';
 import {ActionMenu} from '../../../packages/ui-shell/ActionMenu';
 import type {ArtifactRecord, Snapshot} from '../../../packages/contracts';
 import type {UiPreferences} from '../../../packages/contracts/preferences';
 import {useWorkspace,type WorkspaceTab} from './workspace-context';
 import type {ShellLayout} from './shell-layout';
-import {WorkspaceLauncher} from './WorkspacePanelBodies';
+import {WorkspaceLauncher,deviceUnavailableReason,type WorkspaceWindowAction} from './WorkspacePanelBodies';
 import type {TerminalExcerptComposer} from './TerminalBody';
 import {WorkspaceSurfaceBody, type ReviewRequest} from './WorkspaceSurfaceBody';
 import {ApiError, command} from './api';
 import type {workspacePanelBounds} from './panel-geometry';
-export {UsageSummary,snapshotDiffs} from './WorkspacePanelBodies';
+import {clamp} from '../../../packages/ui-shell/format-utils';
 
 export function ResizeHandle({ label, value, minimum, maximum, change, side }: { label: string; value: number; minimum: number; maximum: number; change: (width: number) => void; side: 'left' | 'right' }) {
   const cleanup = useRef<() => void>(() => {}), activePointer = useRef<number | null>(null);
   useEffect(() => () => cleanup.current(), []);
-  const clamp = (number: number) => Math.max(minimum, Math.min(maximum, number));
-  return <div role="separator" tabIndex={0} aria-label={label} aria-orientation="vertical" aria-valuenow={Math.round(value)} aria-valuemin={minimum} aria-valuemax={maximum} className={`panel-resizer panel-resizer-${side}`} onDoubleClick={() => change(clamp(side === 'left' ? 248 : 520))} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); change(clamp(value + (event.key === 'ArrowRight' ? 20 : -20) * (side === 'left' ? 1 : -1))); } }} onPointerDown={event => {
+  return <div role="separator" tabIndex={0} aria-label={label} aria-orientation="vertical" aria-valuenow={Math.round(value)} aria-valuemin={minimum} aria-valuemax={maximum} className={`panel-resizer panel-resizer-${side}`} onDoubleClick={() => change(clamp(side === 'left' ? 248 : 520, minimum, maximum))} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); change(clamp(value + (event.key === 'ArrowRight' ? 20 : -20) * (side === 'left' ? 1 : -1), minimum, maximum)); } }} onPointerDown={event => {
     if (event.button !== 0 || activePointer.current !== null) return;
     event.preventDefault(); const start = event.clientX, pointerId = event.pointerId, element = event.currentTarget; activePointer.current = pointerId;
-    const move = (next: PointerEvent) => { if (next.pointerId !== pointerId) return; change(clamp(value + (next.clientX - start) * (side === 'left' ? 1 : -1))); };
+    const move = (next: PointerEvent) => { if (next.pointerId !== pointerId) return; change(clamp(value + (next.clientX - start) * (side === 'left' ? 1 : -1), minimum, maximum)); };
     let stopped = false;
     const stop = (ending?: Event) => { if (stopped || ending instanceof PointerEvent && ending.pointerId !== pointerId) return; stopped = true; activePointer.current = null; window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop); window.removeEventListener('blur', stop); element.removeEventListener('lostpointercapture', stop); if (element.hasPointerCapture?.(pointerId)) element.releasePointerCapture(pointerId); document.documentElement.classList.remove('resizing-panel'); };
     cleanup.current = stop; document.documentElement.classList.add('resizing-panel'); window.addEventListener('pointermove', move); window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop); window.addEventListener('blur', stop); element.addEventListener('lostpointercapture', stop);
@@ -92,7 +91,7 @@ function ArchivedArtifacts({ snapshot, threadId, refresh }: { snapshot: Snapshot
   </>;
 }
 
-export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWidth, resizeBounds, close, preferredResourceId, standalone=false,refresh=async()=>{},excerptComposer,leaving=false,onLeave,reviewRequest,onReviewHandled,onConnect,regionRef }: { regionRef?:RefObject<HTMLElement | null>; reviewRequest?:ReviewRequest; onReviewHandled?:(id:number)=>void; onConnect?:()=>void; excerptComposer?:TerminalExcerptComposer; leaving?:boolean; onLeave?:()=>void; refresh?:()=>Promise<void>; standalone?:boolean; preferredResourceId?:string; snapshot: Snapshot; threadId?: string; preferences: UiPreferences; layout: ShellLayout; setWidth: (width: number) => void; resizeBounds?: ReturnType<typeof workspacePanelBounds>; close?: () => void }) {
+export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWidth, resizeBounds, close, preferredResourceId, standalone=false,refresh=async()=>{},excerptComposer,leaving=false,onLeave,reviewRequest,onReviewHandled,onConnect,regionRef,onOpenBrowser,onOpenSideChat }: { regionRef?:RefObject<HTMLElement | null>; reviewRequest?:ReviewRequest; onReviewHandled?:(id:number)=>void; onConnect?:()=>void; onOpenBrowser?:()=>void; onOpenSideChat?:()=>void; excerptComposer?:TerminalExcerptComposer; leaving?:boolean; onLeave?:()=>void; refresh?:()=>Promise<void>; standalone?:boolean; preferredResourceId?:string; snapshot: Snapshot; threadId?: string; preferences: UiPreferences; layout: ShellLayout; setWidth: (width: number) => void; resizeBounds?: ReturnType<typeof workspacePanelBounds>; close?: () => void }) {
   const workspace = useWorkspace();
   const content = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -227,6 +226,11 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
   const activeArtifact = artifacts.find(item => item.id === workspace.activeArtifactId);
   const [addOpen,setAddOpen]=useState(false);
   const addable: WorkspaceTab[] = (Object.keys(tabLabels) as WorkspaceTab[]).filter(tab => tab !== 'artifact');
+  const closedAddable = addable.filter(tab => tab === 'usage' && !standalone ? true : !openTabs.includes(tab));
+  const windowActions:WorkspaceWindowAction[]=[];
+  if(onOpenBrowser)windowActions.push({id:'browser',label:'Browser',description:'Docked browser window',icon:<PanelRight size={18}/>,open:onOpenBrowser});
+  if(onOpenSideChat)windowActions.push({id:'side-chat',label:'Side chat',description:'A conversation beside the main task',icon:<MessagesSquare size={18}/>,open:onOpenSideChat});
+  const allSurfacesOpen = windowActions.length===0&&addable.every(tab => tab === 'usage' && !standalone ? true : openTabs.includes(tab));
   const addItems = [
     {id:'open-views-heading',label:'Open views',disabled:true,onSelect:()=>{}},
     ...openTabs.map(tab=>({
@@ -234,16 +238,18 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
       label:tabLabels[tab],
       title:workspace.activeTab===tab?'Current view':'Switch to this view',
       checked:workspace.activeTab===tab,
-      onSelect:()=>workspace.setActiveTab(tab),
+      onSelect:()=>{workspace.setActiveTab(tab);focusTabWhenReady(tab);},
     })),
     {id:'add-surfaces-heading',label:'Add surfaces',disabled:true,onSelect:()=>{}},
-    ...addable.map(tab => {
+    ...(allSurfacesOpen?[{id:'add-empty',label:'All surfaces open',disabled:true,onSelect:()=>{}}]:[]),
+    ...windowActions.map(({id,label,description,open})=>({id:'add-'+id,label,title:description,onSelect:open})),
+    ...closedAddable.map(tab => {
       const usageDialog = tab === 'usage' && !standalone;
-      const checked = tab === 'usage' ? undefined : openTabs.includes(tab);
+      const checked = tab === 'usage' ? undefined : false;
       return {
         id: 'add-' + tab,
         label: usageDialog ? 'Usage (dialog)' : tabLabels[tab],
-        title: usageDialog ? 'Opens the Usage dialog' : checked ? 'Already open. Switches to its tab' : undefined,
+        title: usageDialog ? 'Opens the Usage dialog' : undefined,
         checked,
         onSelect: () => {
           workspace.openTab?.(tab);
@@ -251,6 +257,8 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
         },
       };
     }),
+    {id:'unavailable-heading',label:'Unavailable',disabled:true,onSelect:()=>{}},
+    {id:'unavailable-device',label:'Device',accessibleLabel:'Device',title:deviceUnavailableReason,disabled:true,onSelect:()=>{}},
   ];
   return <aside ref={regionRef} className="workspace-right" role={regionRef?'region':undefined} tabIndex={-1} inert={regionRef?leaving||undefined:undefined} aria-label="Workspace panel" data-state={leaving?"closed":undefined} onAnimationEnd={event=>{if(leaving&&event.target===event.currentTarget&&event.animationName==="panel-exit")onLeave?.();}}>
     {!standalone && !resizeBounds?.stacked && <ResizeHandle label="Resize workspace panel" value={resizeBounds?.width ?? layout.rightPanelWidth} minimum={resizeBounds?.minimum ?? 280} maximum={resizeBounds?.maximum ?? 720} side="right" change={setWidth} />}
@@ -273,7 +281,7 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
     ]} menuClassName="workspace-tab-menu" menuWidth={220}/>;})()}
     {handoffError&&<p role="status" className="error-text">{handoffError}</p>}
     <div ref={content} className="workspace-panel-content" role="tabpanel" id={`workspace-view-${workspace.activeTab}`} aria-labelledby={`workspace-tab-${workspace.activeTab}`}>
-      {workspace.activeTab === 'artifact' && <><div className="panel-toolbar"><span className="panel-artifact-picker" title={artifacts.length === 0 ? 'No artifacts yet' : undefined}><Select aria-label="Workspace artifact" disabled={artifacts.length === 0} value={activeArtifact?.id ?? ''} onValueChange={workspace.requestOpenArtifact} options={[{value:'',label:'Choose an artifact'},...artifacts.map(artifact=>({value:artifact.id,label:artifact.title}))]}/></span>{artifacts.length === 0 && <small className="panel-artifact-empty">Artifacts the agent creates appear here.</small>}</div><ArchivedArtifacts snapshot={snapshot} threadId={threadId} refresh={refresh} />{!activeArtifact && <WorkspaceLauncher />}</>}
+      {workspace.activeTab === 'artifact' && <><div className="panel-toolbar"><span className="panel-artifact-picker" title={artifacts.length === 0 ? 'No artifacts yet' : undefined}><Select aria-label="Workspace artifact" disabled={artifacts.length === 0} value={activeArtifact?.id ?? ''} onValueChange={workspace.requestOpenArtifact} options={[{value:'',label:'Choose an artifact'},...artifacts.map(artifact=>({value:artifact.id,label:artifact.title}))]}/></span>{artifacts.length === 0 && <small className="panel-artifact-empty">Artifacts the agent creates appear here.</small>}</div><ArchivedArtifacts snapshot={snapshot} threadId={threadId} refresh={refresh} />{!activeArtifact && <WorkspaceLauncher windowActions={windowActions}/>}</>}
       {workspace.activeTab !== 'artifact' && <WorkspaceSurfaceBody reviewRequest={reviewRequest} onReviewHandled={onReviewHandled} excerptComposer={excerptComposer} kind={workspace.activeTab} binding={{authority:{kind:'local'},...(threadId?{threadId}:{}),...(preferredResourceId?{resourceId:preferredResourceId}:{})}} snapshot={snapshot} refresh={refresh} preferences={preferences} onConnect={onConnect}/>}
     </div>
   </aside>;

@@ -1,12 +1,8 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import Fastify from 'fastify';
-import {execFileSync} from 'node:child_process';
-import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {Store} from '../packages/storage/store.ts';
-import {ProjectTools} from '../packages/workspace/tools.ts';
 import {workspaceOwnerScope} from '../packages/workspace/edit-journal.ts';
 import {registerWorkspaceHost} from '../apps/server/workspace-host.ts';
 import {registerWorkspaceRoutes} from '../apps/server/workspace-routes.ts';
@@ -14,25 +10,20 @@ import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts'
 import type {Service} from '../packages/core/service.ts';
 import type {TerminalHost} from '../packages/workspace/terminal.ts';
 import type {GitHubTools} from '../packages/workspace/github.ts';
+import {gitProjectFixture} from './fixtures/git-project.ts';
 
-const cleanup:(()=>Promise<void>)[]=[];
-afterEach(async()=>{vi.restoreAllMocks();__setCapabilityFlagForTests('workspace.checkpointsV1',undefined);__setCapabilityFlagForTests('workspace.restoreV1',undefined);__setCapabilityFlagForTests('workspace.provenanceV1',undefined);for(const close of cleanup.splice(0).reverse())await close();});
+afterEach(async()=>{vi.restoreAllMocks();__setCapabilityFlagForTests('workspace.checkpointsV1',undefined);__setCapabilityFlagForTests('workspace.restoreV1',undefined);__setCapabilityFlagForTests('workspace.provenanceV1',undefined);});
 
 async function fixture(){
- const root=await mkdtemp(join(tmpdir(),'gen-m08-routes-')),source=join(root,'source');await mkdir(source);
- const git=(...args:string[])=>execFileSync('git',['-C',source,...args],{windowsHide:true,encoding:'utf8'}).trim();
- git('init');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');
- await writeFile(join(source,'one.txt'),'one\n');git('add','.');git('commit','-m','Initial');
- const store=new Store(join(root,'data')),projects=new ProjectTools(store);
- const connected=await projects.connect({id:randomUUID(),type:'workspace.project.connect',payload:{name:'Fixture',path:source}}),projectId=(connected.result as {projects:{id:string}[]}).projects[0]!.id;
+ const app=Fastify();
+ const {store,tools:projects,projectId}=await gitProjectFixture('gen-m08-routes-',{beforeClose:()=>app.close()});
  const thread={id:'main',title:'Main',projectId,projectName:'Fixture',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'ready' as const,epoch:0,runId:null,modelId:null,sessionPath:null,kind:'main' as const};
  store.internal('fixture',null,()=>store.put('thread',thread.id,thread.id,thread));
  await projects.prepareWorkspace(thread);
  const bound=await projects.binding(projectId,thread.id),owner=workspaceOwnerScope(projectId,thread.id,bound.workspace);
- const app=Fastify(),service={store} as Service;
+ const service={store} as Service;
  registerWorkspaceHost(service,{projects,terminals:{dispose:async()=>{}} as TerminalHost,github:{details:async()=>({}),list:async()=>({}),repo:async()=>({}),auth:{},comparison:async()=>({}),comparisonFile:async()=>({})} as unknown as GitHubTools});
  registerWorkspaceRoutes(app,service);
- cleanup.push(async()=>{await app.close();await projects.dispose();store.close();await rm(root,{recursive:true,force:true,maxRetries:5});});
  return{app,store,projects,projectId,threadId:thread.id,managed:bound.path,owner};
 }
 

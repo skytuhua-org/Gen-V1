@@ -1,5 +1,7 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
 import { HarnessError, type CommandReceipt, type HostCommand } from '../contracts/index.ts';
+import { Sha256Hex } from '../contracts/hashing.ts';
 import {
   CURSOR_KEY_UNAVAILABLE,
   DEVICE_GRANT_REVOKED,
@@ -8,6 +10,7 @@ import {
   SYNC_CURSOR_SCHEMA_VERSION,
   SYNC_PAGE_MAX_BYTES,
   SYNC_PAGE_MAX_EVENTS,
+  deviceGrantV1Schema,
   remoteInputSubmitV1Schema,
   remoteOperationApprovalV1Schema,
   syncPageV1Schema,
@@ -22,7 +25,7 @@ import {
   type SyncTaskDeltaV1,
 } from '../contracts/paired-device.ts';
 import { capabilityEnabled } from './capability-flags.ts';
-import { digest, type Store } from '../storage/store.ts';
+import { digest, writeStoreEvent, type Store } from '../storage/store.ts';
 
 /** M17 bounded read synchronization (S04/S05/S06/D04/D05/D06). The host is
  * the only Store writer; this module only reads the public task/evidence
@@ -34,6 +37,90 @@ interface CursorKey { keyId: string; material: string }
 interface CursorKeyRecord { version: number; current: CursorKey; previous: CursorKey | null }
 const CURSOR_KEY_ENTITY = 'readSyncCursorKey';
 const EVIDENCE_EVENT = /artifact|verification|checkpoint|evidence/i;
+
+const cursorKeySchema = z.strictObject({ keyId: z.string().regex(/^[a-f0-9]{16}$/), material: Sha256Hex });
+const cursorKeyRecordSchema = z.strictObject({ version: z.number().int().positive(), current: cursorKeySchema, previous: cursorKeySchema.nullable() });
+const syncThreadProjectionSchema = z.object({
+  id: z.string().min(1), title: z.string(), status: z.string().min(1), epoch: z.number().int().nonnegative(),
+  projectId: z.string().min(1).nullish(), projectName: z.string().nullable(), kind: z.enum(['main', 'side', 'delegate']).optional(), updatedAt: z.string().min(1),
+});
+const syncArtifactProjectionSchema = z.object({
+  id: z.string().min(1), threadId: z.string().min(1), title: z.string(), kind: z.string().min(1),
+  revision: z.number().int().positive(), lifecycle: z.string().min(1), updatedAt: z.string().min(1),
+});
+const syncOperationProjectionSchema = z.object({ id: z.string().min(1), threadId: z.string().min(1) });
+function invalidReadSyncState(): never { throw new HarnessError('READ_SYNC_STORE_INVALID', 'Durable read synchronization state is invalid.'); }
+function checkedReadSyncState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidReadSyncState();
+  return parsed.data;
+}
+function parseReadSyncJson(body: string): unknown {
+  try { return JSON.parse(body); }
+  catch { invalidReadSyncState(); }
+}
+function readSyncValue(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
+  return row === undefined ? null : {threadId: row.threadId, value: parseReadSyncJson(row.body)};
+}
+function readSyncRows(store: Store, kind: string, threadId: string): {id: string; threadId: string | null; value: unknown}[] {
+  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId) as {id: string; threadId: string | null; body: string}[])
+    .map(row => ({id: row.id, threadId: row.threadId, value: parseReadSyncJson(row.body)}));
+}
+function cursorKeyRecordState(store: Store): { state: 'missing' | 'invalid' | 'valid'; record?: CursorKeyRecord } {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('hostSecret', CURSOR_KEY_ENTITY) as {threadId: string | null; body: string} | undefined;
+  if (row === undefined) return { state: 'missing' };
+  if (row.threadId !== null) return { state: 'invalid' };
+  try {
+    const parsed = cursorKeyRecordSchema.safeParse(JSON.parse(row.body));
+    return parsed.success ? { state: 'valid', record: parsed.data } : { state: 'invalid' };
+  } catch { return { state: 'invalid' }; }
+}
+function storedCursorKeyRecord(store: Store): CursorKeyRecord | null {
+  const row = cursorKeyRecordState(store);
+  return row.state === 'valid' ? row.record! : null;
+}
+function storedDeviceGrant(store: Store, grantId: string): DeviceGrantV1 | null {
+  const row = readSyncValue(store, 'deviceGrant', grantId);
+  if (row === null) return null;
+  const grant = checkedReadSyncState(deviceGrantV1Schema, row.value);
+  if (grant.grantId !== grantId || row.threadId !== null) invalidReadSyncState();
+  return grant;
+}
+/** A visibly foreign/unapproved projection has no positive authority for this
+ * grant, so malformed details there must not reject synchronization. Rows that
+ * may belong to an approved scope still enter strict validation. */
+function unapprovedSyncThreadScope(store: Store, threadId: string, approvedProjects: readonly string[]): boolean {
+  const row = store.db.prepare('SELECT body FROM entities WHERE kind=? AND id=?').get('thread', threadId) as {body: string} | undefined;
+  if (!row) return false;
+  let value: unknown;
+  try { value = JSON.parse(row.body); } catch { return false; }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const projectId = (value as {projectId?: unknown}).projectId;
+  if (projectId === null || projectId === undefined) return !approvedProjects.includes(PERSONAL_PROJECT_SCOPE);
+  return typeof projectId === 'string' && projectId.length > 0 && !approvedProjects.includes(projectId);
+}
+function storedSyncThread(store: Store, threadId: string): z.infer<typeof syncThreadProjectionSchema> | null {
+  const row = readSyncValue(store, 'thread', threadId);
+  if (row === null) return null;
+  const thread = checkedReadSyncState(syncThreadProjectionSchema, row.value);
+  if (thread.id !== threadId || row.threadId !== threadId) invalidReadSyncState();
+  return thread;
+}
+function storedSyncArtifacts(store: Store, threadId: string): z.infer<typeof syncArtifactProjectionSchema>[] {
+  return readSyncRows(store, 'artifact', threadId).map(({id, threadId: storedThreadId, value}) => {
+    const artifact = checkedReadSyncState(syncArtifactProjectionSchema, value);
+    if (artifact.id !== id || artifact.threadId !== storedThreadId) invalidReadSyncState();
+    return artifact;
+  });
+}
+function storedSyncOperation(store: Store, operationId: string): z.infer<typeof syncOperationProjectionSchema> | null {
+  const row = readSyncValue(store, 'operation', operationId);
+  if (row === null) return null;
+  const operation = checkedReadSyncState(syncOperationProjectionSchema, row.value);
+  if (operation.id !== operationId || row.threadId !== operation.threadId) invalidReadSyncState();
+  return operation;
+}
 
 const denied = (code: string, message: string) => new HarnessError(code, message);
 const invalidCursor = () => denied('INVALID_CURSOR', 'The sync cursor is invalid for this device grant.');
@@ -58,9 +145,6 @@ const parseWire = <T>(schema: { safeParse(value: unknown): { success: boolean; d
 export class ReadSyncHost {
   constructor(private readonly store: Store, private readonly deps: { now?: () => number } = {}, private readonly remoteCommands: RemoteCommandExecutor | null = null) {}
   private now(): number { return (this.deps.now ?? Date.now)(); }
-  private write<T>(type: string, apply: () => T): T {
-    return this.store.inTransaction ? apply() : this.store.internal(type, null, apply) as T;
-  }
   private enabled() {
     if (!capabilityEnabled('remote.readSyncV1')) throw denied('CAPABILITY_DENIED', 'Remote read synchronization is disabled on this host.');
   }
@@ -71,8 +155,8 @@ export class ReadSyncHost {
    * host secret binding cannot be read or written, cursor issuance is
    * BLOCKED with CURSOR_KEY_UNAVAILABLE (HOLD_CURSOR_KEY_CUSTODY). */
   private keyRecord(): CursorKeyRecord {
-    const record = this.store.get<CursorKeyRecord>('hostSecret', CURSOR_KEY_ENTITY);
-    if (!record || typeof record.current?.material !== 'string' || record.current.material.length !== 64) throw denied(CURSOR_KEY_UNAVAILABLE, 'The host cursor key cannot be bound; remote sync is blocked.');
+    const record = storedCursorKeyRecord(this.store);
+    if (!record) throw denied(CURSOR_KEY_UNAVAILABLE, 'The host cursor key cannot be bound; remote sync is blocked.');
     return record;
   }
   private ensureKey(): CursorKey {
@@ -80,9 +164,10 @@ export class ReadSyncHost {
     // No key yet — mint one inside a host transaction. The event result
     // carries the key id only; material stays inside the entity body.
     const material = randomBytes(32).toString('hex'), keyId = randomBytes(8).toString('hex');
-    this.write('host.cursorKey.issued', () => {
-      const existing = this.store.get<CursorKeyRecord>('hostSecret', CURSOR_KEY_ENTITY);
-      if (existing) return { keyId: existing.current.keyId };
+    writeStoreEvent(this.store,'host.cursorKey.issued', () => {
+      const existing = cursorKeyRecordState(this.store);
+      if (existing.state === 'valid') return { keyId: existing.record!.current.keyId };
+      if (existing.state === 'invalid') throw denied(CURSOR_KEY_UNAVAILABLE, 'The host cursor key cannot be bound; remote sync is blocked.');
       this.store.put('hostSecret', CURSOR_KEY_ENTITY, null, { version: 1, current: { keyId, material }, previous: null });
       return { keyId };
     });
@@ -93,7 +178,7 @@ export class ReadSyncHost {
   rotateCursorKey(): { keyId: string } {
     const record = this.keyRecord();
     const material = randomBytes(32).toString('hex'), keyId = randomBytes(8).toString('hex');
-    return this.write('host.cursorKey.rotated', () => {
+    return writeStoreEvent(this.store,'host.cursorKey.rotated', () => {
       const next: CursorKeyRecord = { version: record.version + 1, current: { keyId, material }, previous: record.current };
       this.store.put('hostSecret', CURSOR_KEY_ENTITY, null, next);
       return { keyId };
@@ -124,7 +209,7 @@ export class ReadSyncHost {
     return digest({ scopes: [...grant.scopes].sort(), approvedProjects: [...grant.approvedProjects].sort() });
   }
   private liveGrant(grantId: string): DeviceGrantV1 {
-    const grant = this.store.get<DeviceGrantV1>('deviceGrant', grantId);
+    const grant = storedDeviceGrant(this.store, grantId);
     if (!grant) throw denied('CAPABILITY_DENIED', 'The device grant no longer exists.');
     if (grant.revokedAt) throw denied(DEVICE_GRANT_REVOKED, 'This device grant was revoked.');
     if (grant.expiresAt && Date.parse(grant.expiresAt) <= this.now()) throw denied('CAPABILITY_DENIED', 'This device grant expired.');
@@ -149,9 +234,7 @@ export class ReadSyncHost {
   }
 
   private threadScope(threadId: string): { scope: string; thread: SyncTaskDeltaV1 } | null {
-    const thread = this.store.get<{
-      id: string; title: string; status: string; epoch: number; projectId?: string | null; projectName: string | null; kind?: string; updatedAt: string;
-    }>('thread', threadId);
+    const thread = storedSyncThread(this.store, threadId);
     if (!thread) return null;
     return {
       scope: thread.projectId ?? PERSONAL_PROJECT_SCOPE,
@@ -159,7 +242,7 @@ export class ReadSyncHost {
     };
   }
   private evidenceFor(threadId: string): SyncEvidenceDeltaV1[] {
-    return this.store.all<{ id: string; threadId: string; title: string; kind: string; revision: number; lifecycle: string; updatedAt: string }>('artifact', threadId)
+    return storedSyncArtifacts(this.store, threadId)
       .map(item => ({ artifactId: item.id, threadId: item.threadId, title: item.title, kind: item.kind, revision: item.revision, lifecycle: item.lifecycle, updatedAt: item.updatedAt }));
   }
 
@@ -169,6 +252,7 @@ export class ReadSyncHost {
    * unattributable events are filtered — a normal gap, never filled. */
   private authorizedDelta(seq: number, eventType: string, threadId: string | null, grant: DeviceGrantV1): SyncDeltaV1 | null {
     if (!threadId) return null;
+    if (unapprovedSyncThreadScope(this.store, threadId, grant.approvedProjects)) return null;
     const target = this.threadScope(threadId);
     if (!target || !grant.approvedProjects.includes(target.scope)) return null;
     if (grant.scopes.includes('VIEW_EVIDENCE') && EVIDENCE_EVENT.test(eventType))
@@ -350,7 +434,7 @@ export class ReadSyncHost {
     const live = this.inputGrant(grant);
     const body = parseWire(remoteOperationApprovalV1Schema, operation, 'A remote operation approval requires an exact input ID, task, operation ID and revision.');
     this.inputThread(live, body.threadId);
-    const target = this.store.get<{ threadId?: string }>('operation', body.operationId);
+    const target = storedSyncOperation(this.store, body.operationId);
     if (!target || target.threadId !== body.threadId) throw denied('NOT_FOUND', 'The prepared operation is unavailable.');
     const command: HostCommand = {
       id: body.inputId,

@@ -118,10 +118,16 @@ export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projec
  useEffect(()=>{if(refreshedAt===null)return;const timer=setTimeout(()=>setRefreshedAt(null),2400);return()=>clearTimeout(timer);},[refreshedAt]);
  // refresh() reports failure through attention.error rather than rejecting, so the post-refresh
  // error decides the confirmation wording; errorRef reads the store value after the await settles.
- const refreshButton=useRef<HTMLButtonElement>(null),refocusRefresh=useRef(false);
+ const refreshButton=useRef<HTMLButtonElement>(null),retryButton=useRef<HTMLButtonElement>(null),refocusRefresh=useRef(false),returnRetryFocus=useRef(false);
  // Re-enabling is a React state commit after the work settles, so focus restoration waits for
  // refreshing to clear; focusing a still-disabled button is a silent no-op.
  useEffect(()=>{if(!refreshing&&refocusRefresh.current){refocusRefresh.current=false;if(document.activeElement===root.current?.querySelector('.inbox-list-head'))refreshButton.current?.focus();}},[refreshing]);
+ useLayoutEffect(()=>{
+  if(refreshing||!returnRetryFocus.current)return;
+  returnRetryFocus.current=false;
+  const target=retryButton.current??(columns==='item'?reader.current:refreshButton.current);
+  if(target&&target.ownerDocument.activeElement===target.ownerDocument.body)target.focus({preventScroll:true});
+ },[columns,refreshing]);
  const onRefresh=()=>{
   if(refreshing)return;
   refocusRefresh.current=document.activeElement===refreshButton.current;
@@ -161,6 +167,12 @@ export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projec
   {!explicitDismissed&&<InboxPane title={selected?.title} hidden={columns==='list'} toolbar={toolbar} paneRef={reader} footer={footer} empty={<div className="agent-inbox-empty"><Inbox size={29}/><h3>Select an item</h3><p>Read it here, then open its conversation when needed.</p></div>}>
    {selected&&<div className="inbox-canonical-message" key={selected.id}><div className="inbox-message-meta"><span data-state={selected.state}>{labels[selected.state]}</span><time dateTime={selected.updatedAt}>{formatLocalDateTime(selected.updatedAt,timeFormat,undefined,{dateStyle:'medium',timeStyle:'short'})}</time></div><p>{selected.summary}</p></div>}
   </InboxPane>}
-  {error&&<p className="agent-inbox-error" data-tone={reconnecting?'info':'danger'} role={reconnecting?'status':'alert'} aria-atomic="true">{error}</p>}
+  {error&&<div className="agent-inbox-error" data-tone={reconnecting?'info':'danger'}>
+   <span data-tone={reconnecting?'info':'danger'} role={reconnecting?'status':'alert'} aria-atomic="true">{error}</span>
+   {!reconnecting&&<button ref={retryButton} type="button" className="agent-inbox-retry" disabled={refreshing} onClick={event=>{
+    returnRetryFocus.current=event.currentTarget.ownerDocument.activeElement===event.currentTarget;
+    onRefresh();
+   }}>Retry</button>}
+  </div>}
  </section>;
 }
