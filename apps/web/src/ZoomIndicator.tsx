@@ -32,15 +32,6 @@ export function createZoomIndicatorClock(handlers:{show:(factor:number,sequence:
  };
 }
 
-/** Renderer-side zoom chord matcher: keydown only, Alt never matches; consumed keys are filtered by the listener. */
-export function zoomCommandForKey(event:{key:string;code:string;ctrlKey:boolean;metaKey:boolean;altKey:boolean;shiftKey:boolean}):'in'|'out'|'reset'|null {
- if(event.altKey||!(event.ctrlKey||event.metaKey))return null;
- if(!event.shiftKey&&event.key==='='||event.key==='+'||event.code==='NumpadAdd')return 'in';
- if(!event.shiftKey&&event.key==='-'||event.code==='NumpadSubtract')return 'out';
- if(event.key==='0'||event.code==='Numpad0')return 'reset';
- return null;
-}
-
 export function ZoomIndicatorView({factor,sequence,leaving,onCommand,onHold}:{factor:number;sequence:number;leaving:boolean;onCommand:(command:'in'|'out'|'reset')=>void;onHold:(held:boolean)=>void}){
  return <div className="zoom-indicator" role="status" aria-live="polite" data-leaving={leaving||undefined} onMouseEnter={()=>onHold(true)} onMouseLeave={()=>onHold(false)} onFocusCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node))onHold(true);}} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node))onHold(false);}}>
   <span className="zoom-indicator-label">Zoom</span><span className="zoom-indicator-value" key={sequence}>{Math.round(factor*100)+'%'}</span><span className="zoom-indicator-divider"/>
@@ -58,18 +49,7 @@ export function ZoomIndicator(){
  if(!clock.current)clock.current=createZoomIndicatorClock({show:(factor,sequence)=>{setLeaving(false);setShown({factor,sequence});},leave:()=>setLeaving(true),hide:()=>{setLeaving(false);setShown(null);}});
  const appZoom=desktop?.state.appZoom,ownId=desktop?.context.windowId;
  useEffect(()=>{const next=zoomIndicatorUpdate(seen.current,appZoom,ownId??'');seen.current=next.seen;if(next.show)clock.current!.show(next.show.factor,next.show.sequence);},[appZoom,ownId]);
- useEffect(()=>{
-  if(!desktop)return;
-  const onKey=(event:KeyboardEvent)=>{
-   if(event.defaultPrevented||event.altKey||!(event.ctrlKey||event.metaKey))return;
-   const command=zoomCommandForKey(event);
-   if(!command)return;
-   event.preventDefault();
-   void desktop.bridge.zoom(command);
-  };
-  window.addEventListener('keydown',onKey);
-  return ()=>window.removeEventListener('keydown',onKey);
- },[desktop]);
+
  useEffect(()=>()=>clock.current!.dispose(),[]);
  if(!desktop||!shown)return null;
  return <ZoomIndicatorView factor={shown.factor} sequence={shown.sequence} leaving={leaving} onCommand={command=>void desktop.bridge.zoom(command)} onHold={held=>clock.current!.hold(held)}/>;

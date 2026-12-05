@@ -23,7 +23,7 @@ const unsupported=async()=>{throw Error('This fixture does not support native wi
 let publishDesktopState:(state:DesktopState)=>void=()=>{};
 const bridge:DesktopBridge={getContext:async()=>desktopContext,ready:async()=>desktopContext,
  detach:async surface=>{record('native.detach',surface);if(fixtureWindow.__holdDetach)await new Promise<void>(resolve=>{fixtureWindow.__releaseDetach=()=>resolve();});const info={id:'native-'+('panelId' in surface?surface.panelId:'surface'),surface,ready:true,minimized:false,visible:true};desktopContext.windows=[...desktopContext.windows.filter(value=>value.id!==info.id),info];publishDesktopState({windows:desktopContext.windows});return info;},reattach:unsupported,minimize:unsupported,signIn:unsupported,resetBounds:unsupported,
- focus:async windowId=>{record('native.focus',{windowId});},browser:unsupported,zoom:unsupported,
+ focus:async windowId=>{record('native.focus',{windowId});},browser:unsupported,zoom:unsupported,setZoomKeyPassthrough:unsupported,
  list:async()=>desktopContext.windows,onState:listener=>{publishDesktopState=listener;return()=>{publishDesktopState=()=>{};};},onCloseRequested:()=>()=>{},
  control:async value=>{record('native.control',value);const info=desktopContext.windows.find(item=>item.id===value.windowId);if(!info)throw Error('Missing native window');if(value.type==='visibility')info.visible=value.visible;publishDesktopState({windows:desktopContext.windows});},
  captureLayout:async()=>structuredClone(nativeLayout),
