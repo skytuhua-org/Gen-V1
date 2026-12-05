@@ -1,0 +1,24 @@
+##[group]Run pnpm lint
+2026-12-02T18:11:38.2794882Z [36;1mpnpm lint[0m
+2026-12-02T18:11:38.2831884Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-02T18:11:38.2832254Z env:
+2026-12-02T18:11:38.2832494Z   GIT_CONFIG_COUNT: 1
+2026-12-02T18:11:38.2832757Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-12-02T18:11:38.2833039Z   GIT_CONFIG_VALUE_0: true
+2026-12-02T18:11:38.2833387Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-12-02T18:11:38.2833756Z   npm_config_package_import_method: copy
+2026-12-02T18:11:38.2834145Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:11:38.2834607Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-12-02T18:11:38.2835069Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:11:38.2835506Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:11:38.2836143Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:11:38.2836601Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-12-02T18:11:38.2837009Z ##[endgroup]
+2026-12-02T18:11:38.8188020Z 
+2026-12-02T18:11:38.8188972Z > gen-v1@0.6.5 lint D:\a\Gen-V1\Gen-V1
+2026-12-02T18:11:38.8189698Z > tsx scripts/lint-ui.ts --check && bun lint --no-script
+2026-12-02T18:11:38.8190087Z 
+2026-12-02T18:12:11.6663441Z UI guard: 756 sources; 0 violations; 40 inventoried legacy/geometry occurrences (not primitive approvals); 1 retired entries.
+2026-12-02T18:12:13.9309637Z Found 0 warnings and 0 errors.
+2026-12-02T18:12:13.9310470Z Finished in 2.0s on 2080 files with 464 rules using 4 threads.
+2026-12-02T18:12:14.0695393Z 

@@ -1,13 +1,15 @@
 import { z } from "zod";
+import { Sha256Hex } from '../contracts/hashing.ts';
 const id = z.string().min(1).max(200);
 export const relativePath = z.string().min(1).max(1024).refine(s => !s.includes("\0") && !/^(?:[a-z]:|[\\/])|(?:^|[\\/])\.\.(?:[\\/]|$)|:/.test(s), "Path must stay within a resource grant");
 const resource = { resourceId: id, path: relativePath.optional() };
-const sha = z.string().regex(/^[a-f0-9]{64}$/);
+const sha = Sha256Hex;
 const statement = z.strictObject({ sql: z.string().min(1).max(32_000), params: z.array(z.union([z.string().max(100_000), z.number().finite(), z.null()])).max(200).optional(), expectedChanges: z.number().int().min(0).max(1_000_000).optional() });
 const point = z.strictObject({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) });
 const placement = { page: z.number().int().min(1), x: z.number().min(0), y: z.number().min(0), width: z.number().positive().max(2000), height: z.number().positive().max(2000) };
 export const toolSchemas = {
   repository_files: z.strictObject({ ...resource, limit: z.number().int().min(1).max(1000).optional() }),
+  repository_search: z.strictObject({ ...resource, query: z.string().min(1).max(200), caseSensitive: z.boolean().optional(), maxMatches: z.number().int().min(1).max(100).optional() }),
   repository_read: z.strictObject(resource),
   repository_status: z.strictObject({ resourceId: id }),
   repository_diff: z.strictObject({ resourceId: id, path: relativePath.optional(), staged: z.boolean().optional() }),
@@ -27,6 +29,7 @@ export type DatabaseArgs = z.infer<typeof toolSchemas.database_prepare>;
 export type PdfArgs = z.infer<typeof toolSchemas.pdf_prepare>;
 export const descriptions: Record<ToolName, string> = {
   repository_files: "List granted project files (bounded, excludes .git/node_modules, never follows symlinks).",
+  repository_search: "Search granted UTF-8 project files for a fixed string with bounded line excerpts, file hashes and provenance; no shell, regex, edits or symlink following.",
   repository_read: "Read one granted UTF-8 source file with SHA-256 and provenance.",
   repository_status: "Read actual git status of the granted repository; no staging or commits.",
   repository_diff: "Read actual git diff, with external diff, textconv and fsmonitor disabled.",
@@ -36,8 +39,8 @@ export const descriptions: Record<ToolName, string> = {
   text_import: "Import a granted UTF-8 source document as reusable data with exact SHA-256 provenance. No network fetch.",
   knowledge_publish: "Publish derived structured data referencing granted source documents and their hashes. Provenance identifies synthesis, not independently verified truth.",
   database_inspect: "Inspect a selected external SQLite database: integrity, schema, real counts and bounded rows. WAL databases are unsupported; harness storage is denied by the host resolver.",
-  dependency_check_read: "Read this thread's latest approved dependency check result (bounded findings page by cursor; never advisory prose or lockfile bytes). Unavailable while the workspace.dependencyCheckV1 flag is off.",
   database_prepare: "Prepare an external SQLite transaction/migration with database version, integrity checks, bounded SQL, exact expected DML counts and rollback on mismatch. No ATTACH/extension/PRAGMA or harness database access.",
+  dependency_check_read: "Read this thread's latest approved dependency check result (bounded findings page by cursor; never advisory prose or lockfile bytes). Unavailable while the workspace.dependencyCheckV1 flag is off.",
   pdf_inspect: "Inspect local PDF pages, supported form fields and best-effort unencrypted text streams. No OCR or complete custom-font extraction.",
   pdf_prepare: "Prepare supported PDF form fill and visual typed/drawn/PNG signature placement in a NEW local PDF export. No certificate signatures, OCR or email delivery; existing exports are never overwritten.",
 };

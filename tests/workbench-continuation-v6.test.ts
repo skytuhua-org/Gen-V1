@@ -1,5 +1,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {createHash} from 'node:crypto';
+import {installStorage} from './fixtures/workbench-storage.ts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
+import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -9,20 +11,16 @@ import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts'
 import {WorkspaceRepository} from '../packages/core/workspace-layout.ts';
 import {WORKSPACE_PRESETS, isSupportedWorkspacePreset} from '../packages/contracts/workspace.ts';
 import {mapSelectedText} from '../apps/web/src/SourceSelectionActions.tsx';
-import type {JournalRecord} from '../apps/web/src/journal';
 import type {Message, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
 import type {LogicalOwnerV1} from '../packages/contracts/source-selection.ts';
 
 const cleanup: (() => Promise<void>)[] = [];
-const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 afterEach(async () => {vi.unstubAllGlobals(); vi.resetModules(); vi.restoreAllMocks(); for (const close of cleanup.splice(0).reverse()) await close(); try {__setCapabilityFlagForTests('ui.sourceWorkbenchV1', undefined);} catch {/* The flag predates this fixture. */}});
 
 function fixture(options: ServiceOptions = {}, seedAssistant = true) {
-  const root = mkdtempSync(join(tmpdir(), 'm15-v6-')), store = new Store(join(root, 'data'));
   const starts: StartRun[] = [], followUps: StartRun[] = []; let callbacks!: RuntimeCallbacks;
   const runtime: RuntimeAdapter = {configure(value) {callbacks = value;}, models: async () => [{id: 'test/model', provider: 'test', name: 'Test'}], start: async input => {starts.push(input);}, followUp: async input => {followUps.push(input);}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-  const service = new Service(store, runtime, options);
-  cleanup.push(async () => {try {await service.dispose();} catch {/* Already disposed by a restart custody check. */} try {store.close();} catch {/* Already closed by a restart custody check. */} rmSync(root, {recursive: true, force: true});});
+  const {root, store, service} = serviceTestFixture('m15-v6-', {runtime, serviceOptions: options, storePath: root => join(root, 'data'), removeRoot: true, ignoreServiceDisposeError: true, ignoreStoreCloseError: true, cleanup});
   const thread: Thread = {id: 'thread-a', title: 'Task', projectName: null, createdAt: '2026-11-15T10:00:00.000Z', updatedAt: '2026-11-15T10:00:00.000Z', status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: null};
   const assistant: Message = {id: 'message-a', threadId: thread.id, role: 'assistant', content: 'A😀B\nSecond line', runId: null, createdAt: thread.createdAt};
   store.internal('fixture', thread.id, () => {store.put('thread', thread.id, thread.id, thread); if (seedAssistant) store.put('message', assistant.id, thread.id, assistant);});
@@ -31,31 +29,6 @@ function fixture(options: ServiceOptions = {}, seedAssistant = true) {
   const workbench = () => {expect(service, 'M15 must use a host source service').toHaveProperty('sourceWorkbench'); __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true); return service.sourceWorkbench;};
   const send = (id: string, sourceRefs: unknown[], sendMode = 'NOW', threadId = thread.id) => service.command({id, type: 'message.send', threadId, payload: {content: 'Explain the source', modelId: 'test/model', sourceRefs, sendMode}});
   return {root, store, service, runtime, starts, followUps, thread, assistant, owner, source, workbench, send, event: (event: Record<string, unknown>) => callbacks.onEvent(event as Parameters<RuntimeCallbacks['onEvent']>[0])};
-}
-
-/** IndexedDB boundary double matching workbench-recovery-v3.test.ts; the
- * production journal owns staging, generations and compare-and-swap. */
-function installStorage(rows = new Map<string, JournalRecord>()) {
-  const staged = new Map<string, string>();
-  vi.stubGlobal('localStorage', {getItem: (key: string) => staged.get(key) ?? null, setItem: (key: string, value: string) => staged.set(key, value), removeItem: (key: string) => staged.delete(key)});
-  const database = {transaction: () => {
-    let pending = 0, aborted = false;
-    const writes = new Map<string, JournalRecord>();
-    const tx = {error: Error('Storage failed'), oncomplete: undefined as (() => void) | undefined, onabort: undefined as (() => void) | undefined, onerror: undefined as (() => void) | undefined,
-      abort: () => {aborted = true;}, objectStore: () => ({
-        get: (key: string) => {
-          pending++;
-          const request = {result: rows.get(key), onsuccess: undefined as (() => void) | undefined};
-          queueMicrotask(() => {request.onsuccess?.(); if (--pending === 0) queueMicrotask(() => {if (aborted) tx.onabort?.(); else {for (const [key, value] of writes) rows.set(key, value); tx.oncomplete?.();}});});
-          return request;
-        },
-        put: (value: JournalRecord, key: string) => {writes.set(key, value);},
-      }),
-    };
-    return tx;
-  }};
-  vi.stubGlobal('indexedDB', {open: () => {const request = {result: database, onsuccess: undefined as (() => void) | undefined}; queueMicrotask(() => request.onsuccess?.()); return request;}});
-  return {rows, staged};
 }
 
 const sourceRef = (owner: LogicalOwnerV1, suffix = 'a') => ({captureId: 'capture-' + suffix, keepCaptured: false, source: {

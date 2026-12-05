@@ -1,0 +1,5 @@
+{
+  "command": "pnpm lint",
+  "exitCode": 0,
+  "result": "UI guard 756 sources; 0 violations"
+}
