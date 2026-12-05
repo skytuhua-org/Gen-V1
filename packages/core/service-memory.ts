@@ -54,6 +54,7 @@ export class ServiceMemory {
 		private readonly options: {
 			extractionFactory?: NonNullable<ConstructorParameters<typeof ProjectMemoryHost>[1]>['extractionFactory'];
 			extractionAdmission?: NonNullable<ConstructorParameters<typeof ProjectMemoryHost>[1]>['extractionAdmission'];
+			extractionTimeoutMs?: NonNullable<ConstructorParameters<typeof ProjectMemoryHost>[1]>['extractionTimeoutMs'];
 		},
 	) { }
 
@@ -64,7 +65,7 @@ export class ServiceMemory {
 	memoryHost(): ProjectMemoryHost {
 		if (this.host.isClosed()) throw new HarnessError('CANCELLED_RUN', 'The memory host has closed.');
 		return this.instance ??= new ProjectMemoryHost(this.host.store, {
-			extractionFactory: this.options.extractionFactory, extractionAdmission: this.options.extractionAdmission,
+			extractionFactory: this.options.extractionFactory, extractionAdmission: this.options.extractionAdmission, extractionTimeoutMs: this.options.extractionTimeoutMs,
 			readFileSource: (owner, ref) => this.host.sourceWorkbench.retainedFile({ logicalOwner: owner, ref }),
 			canExtract: () => !this.host.isClosed() && !this.host.isClosing() && !this.host.predictionMutations() && !this.host.store.all<Thread>('thread').some(thread => !!thread.runId || thread.status === 'working' || thread.status === 'awaiting_input'),
 			beforeExtract: async () => { if (this.host.reviewing()) await this.host.cancelReview(); },
