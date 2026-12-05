@@ -1,5 +1,5 @@
 import {describe, it, expect} from 'vitest';
-import {queryOsv, type OsvTransport} from '../packages/workspace/dependency-osv.ts';
+import {queryOsv, OSV_LIMITS, type OsvTransport} from '../packages/workspace/dependency-osv.ts';
 import {normalizeFindings, matchRemoteAlerts, cvss31BaseScore, type OsvRecord, type RemoteAlertEvidence} from '../packages/workspace/dependency-normalize.ts';
 import type {DependencyOccurrence} from '../packages/contracts/dependency-check.ts';
 
@@ -12,7 +12,15 @@ const vuln = (id: string, over: Partial<OsvRecord> = {}): OsvRecord => ({
   database_specific: {severity: 'HIGH'}, ...over,
 });
 
-const okJson = (body: unknown) => ({status: 200, headers: {get: () => null}, text: async () => JSON.stringify(body)});
+const byteStream = (chunks: readonly (string | Uint8Array)[], hooks: {cancel?: () => void} = {}) => new ReadableStream<Uint8Array>({
+  start(controller) {
+    const encoder = new TextEncoder();
+    for (const chunk of chunks) controller.enqueue(typeof chunk === 'string' ? encoder.encode(chunk) : chunk);
+    controller.close();
+  },
+  cancel() {hooks.cancel?.();},
+});
+const okJson = (body: unknown) => ({status: 200, headers: {get: () => null}, body: byteStream([JSON.stringify(body)])});
 
 function transport(replies: Record<string, unknown[] | ((body: unknown, url: string) => unknown)>) {
   const calls: {url: string; body: unknown}[] = [];
@@ -78,10 +86,39 @@ describe('queryOsv pagination and failure handling', () => {
     const page2 = calls.find(c => (c.body as {queries: {page_token?: string}[]}).queries[0].page_token === 't1');
     expect(page2).toBeTruthy();
     expect(scan.outcomes[0].vulns.map(v => v.id).sort()).toEqual(['OSV-1', 'OSV-2']);
+    expect(scan.details['OSV-1']).toBeTruthy();
+    expect(scan.details['OSV-2']).toBeTruthy();
+  });
+
+  it('fetches distinct later-page and duplicate advisory details exactly once', async () => {
+    const replies: Record<string, unknown[] | ((b: unknown) => unknown)> = {
+      'https://api.osv.dev/v1/querybatch': [
+        {results: [{vulns: [{id: 'OSV-FIRST', modified: 'm'}], next_page_token: 'later'}, {vulns: [{id: 'OSV-DUP', modified: 'm'}]}]},
+        {results: [{vulns: [{id: 'OSV-LATER', modified: 'm'}, {id: 'OSV-DUP', modified: 'm'}]}]},
+      ],
+      'https://api.osv.dev/v1/vulns/OSV-FIRST': [vuln('OSV-FIRST')],
+      'https://api.osv.dev/v1/vulns/OSV-LATER': [vuln('OSV-LATER')],
+      'https://api.osv.dev/v1/vulns/OSV-DUP': [vuln('OSV-DUP')],
+    };
+    const {fn, calls} = transport(replies);
+    const scan = await queryOsv([occ('a', '1.0.0'), occ('b', '2.0.0')], {transport: fn});
+    expect(scan.status).toBe('complete');
+    expect(scan.outcomes[0].vulns.map(v => v.id).sort()).toEqual(['OSV-DUP', 'OSV-FIRST', 'OSV-LATER']);
+    expect(Object.keys(scan.details).sort()).toEqual(['OSV-DUP', 'OSV-FIRST', 'OSV-LATER']);
+    expect(calls.filter(c => c.url.includes('/vulns/')).map(c => c.url.split('/').pop()).sort()).toEqual(['OSV-DUP', 'OSV-FIRST', 'OSV-LATER']);
   });
 
   it('treats a malformed slot as indeterminate, never empty', async () => {
     const {fn} = transport({'https://api.osv.dev/v1/querybatch': [{results: [{vulns: 'not-an-array'}, {vulns: []}]}]});
+    const scan = await queryOsv([occ('a', '1.0.0'), occ('b', '2.0.0')], {transport: fn});
+    expect(scan.status).toBe('partial');
+    expect(scan.outcomes[0].indeterminate).toBe(true);
+    expect(scan.outcomes[1].indeterminate).toBe(false);
+    expect(scan.coverage.join()).toMatch(/malformed-slot/);
+  });
+
+  it('rejects array slots while accepting a valid empty object slot', async () => {
+    const {fn} = transport({'https://api.osv.dev/v1/querybatch': [{results: [[], {vulns: []}]}]});
     const scan = await queryOsv([occ('a', '1.0.0'), occ('b', '2.0.0')], {transport: fn});
     expect(scan.status).toBe('partial');
     expect(scan.outcomes[0].indeterminate).toBe(true);
@@ -110,9 +147,21 @@ describe('queryOsv pagination and failure handling', () => {
     expect(norm.coverage.join()).toMatch(/detail-missing-OSV-X/);
   });
 
+  it('uses the shared follow-up cap as partial coverage instead of inventing detail evidence', async () => {
+    const ids = Array.from({length: OSV_LIMITS.maxFollowups + 1}, (_, i) => 'OSV-CAP-' + i);
+    const replies: Record<string, unknown[]> = {'https://api.osv.dev/v1/querybatch': [{results: [{vulns: ids.map(id => ({id, modified: 'm'}))}]}]};
+    for (const id of ids) replies['https://api.osv.dev/v1/vulns/' + id] = [vuln(id)];
+    const {fn, calls} = transport(replies);
+    const scan = await queryOsv([occ('a', '1.0.0')], {transport: fn});
+    expect(scan.status).toBe('partial');
+    expect(scan.coverage.join()).toMatch(/detail-cap/);
+    expect(calls.filter(c => c.url.includes('/vulns/'))).toHaveLength(OSV_LIMITS.maxFollowups);
+    expect(Object.keys(scan.details)).toHaveLength(OSV_LIMITS.maxFollowups);
+  });
+
   it('retries once on transient 429 and fails closed on repeated failure', async () => {
     let n = 0;
-    const flaky: OsvTransport = async () => {n++; return {status: 429, headers: {get: () => '0'}, text: async () => ''};};
+    const flaky: OsvTransport = async () => {n++; return {status: 429, headers: {get: () => '0'}, body: byteStream([''])};};
     const scan = await queryOsv([occ('a', '1.0.0')], {transport: flaky});
     expect(n).toBe(2);
     expect(scan.status).toBe('unavailable');
@@ -122,6 +171,56 @@ describe('queryOsv pagination and failure handling', () => {
     const controller = new AbortController();
     const blocking: OsvTransport = (_u, init) => new Promise((_, rej) => init.signal.addEventListener('abort', () => rej(init.signal.reason)));
     await expect(queryOsv([occ('a', '1.0.0')], {transport: blocking, signal: (controller.abort(), controller.signal)})).rejects.toMatchObject({code: 'OSV_CANCELLED'});
+  });
+
+  it('enforces the scan byte cap on a single overlarge body and cancels it', async () => {
+    let cancelled = false;
+    const overlarge = new Uint8Array(OSV_LIMITS.maxTotalBytes + 1);
+    const overlargeBody = new ReadableStream<Uint8Array>({
+      start(controller) {controller.enqueue(overlarge);},
+      cancel() {cancelled = true;},
+    });
+    const limited: OsvTransport = async () => ({status: 200, headers: {get: () => null}, body: overlargeBody});
+    const scan = await queryOsv([occ('a', '1.0.0')], {transport: limited});
+    expect(scan.status).toBe('unavailable');
+    expect(scan.outcomes[0].indeterminate).toBe(true);
+    expect(scan.coverage.join()).toMatch(/OSV_RESPONSE_LIMIT/);
+    expect(cancelled).toBe(true);
+  });
+
+  it('counts multibyte responses as received UTF-8 bytes rather than UTF-16 code units', async () => {
+    const pad = 'é'.repeat(8_388_620);
+    const payload = `{"pad":"${pad}","results":[]}`;
+    expect(payload.length).toBeLessThan(OSV_LIMITS.maxTotalBytes);
+    expect(Buffer.byteLength(payload, 'utf8')).toBeGreaterThan(OSV_LIMITS.maxTotalBytes);
+    const limited: OsvTransport = async () => ({status: 200, headers: {get: () => null}, body: byteStream([payload])});
+    const scan = await queryOsv([occ('a', '1.0.0')], {transport: limited});
+    expect(scan.status).toBe('unavailable');
+    expect(scan.coverage.join()).toMatch(/OSV_RESPONSE_LIMIT/);
+  });
+
+  it('shares the byte cap across concurrent detail replies without false-clean results', async () => {
+    const chunk = new Uint8Array(9 * 1024 * 1024);
+    const concurrent: OsvTransport = async (url) => {
+      if (url.includes('/vulns/')) return {status: 200, headers: {get: () => null}, body: byteStream([chunk])};
+      return okJson({results: [{vulns: [{id: 'OSV-A', modified: 'm'}, {id: 'OSV-B', modified: 'm'}]}]});
+    };
+    const scan = await queryOsv([occ('a', '1.0.0')], {transport: concurrent});
+    expect(scan.status).toBe('partial');
+    expect(scan.coverage.join()).toMatch(/OSV_RESPONSE_LIMIT/);
+    expect(Object.keys(scan.details).length).toBeLessThan(2);
+    expect(normalizeFindings([occ('a', '1.0.0')], scan).coverage.join()).toMatch(/detail-missing/);
+  });
+
+  it('keeps the deadline effective while a response body stalls and cancels that body', async () => {
+    let cancelled = false;
+    const stalledBody = new ReadableStream<Uint8Array>({
+      pull() {return new Promise<void>(() => {});},
+      cancel() {cancelled = true;},
+    });
+    const stalled: OsvTransport = async () => ({status: 200, headers: {get: () => null}, body: stalledBody});
+    await expect(queryOsv([occ('a', '1.0.0')], {transport: stalled, deadlineMs: 20})).rejects.toMatchObject({code: 'OSV_CANCELLED'});
+    expect(cancelled).toBe(true);
   });
 
   it('sends no credentials, project paths, or lockfile bytes', async () => {

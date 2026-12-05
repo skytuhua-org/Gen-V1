@@ -23,13 +23,13 @@ const QUERY_BATCH = OSV_ORIGIN + '/v1/querybatch';
 const VULN_DETAIL = OSV_ORIGIN + '/v1/vulns/';
 const ECOSYSTEM_MAP: Record<string, string> = {npm: 'npm', pypi: 'PyPI', 'crates.io': 'crates.io', go: 'Go'};
 
-export interface OsvTransportResponse {status: number; headers: {get(name: string): string | null}; text(): Promise<string>}
+export interface OsvTransportResponse {status: number; headers: {get(name: string): string | null}; body: ReadableStream<Uint8Array> | null}
 export type OsvTransport = (url: string, init: {method: 'GET' | 'POST'; headers: Record<string, string>; body?: string; signal: AbortSignal}) => Promise<OsvTransportResponse>;
 
 /** Production transport: global fetch with redirects refused and no credentials. */
 export const osvTransport: OsvTransport = async (url, init) => {
   const response = await fetch(url, {method: init.method, headers: init.headers, body: init.body, signal: init.signal, redirect: 'error', credentials: 'omit'});
-  return {status: response.status, headers: response.headers, text: () => response.text()};
+  return {status: response.status, headers: response.headers, body: response.body};
 };
 
 export interface OsvVulnRef {id: string; modified: string}
@@ -51,7 +51,73 @@ const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, r
   signal.addEventListener('abort', () => {clearTimeout(timer); reject(signal.reason);}, {once: true});
 });
 
-async function call(transport: OsvTransport, url: string, init: {method: 'GET' | 'POST'; body?: string}, signal: AbortSignal, budget: {bytes: number}): Promise<Record<string, unknown>> {
+type OsvByteBudget = {bytes: number; exhausted: boolean; listeners: Set<() => void>};
+
+const responseLimitError = () => new HarnessError('OSV_RESPONSE_LIMIT', 'OSV response exceeded the scan budget.');
+const cancelledError = () => new HarnessError('OSV_CANCELLED', 'Dependency check was cancelled.');
+
+function exceedByteBudget(budget: OsvByteBudget): void {
+  if (budget.exhausted) return;
+  budget.exhausted = true;
+  for (const listener of [...budget.listeners]) listener();
+}
+
+async function cancelBody(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
+  try {await reader.cancel();} catch { /* Cancellation is best-effort cleanup. */ }
+}
+
+/** Consume a response as received bytes, not UTF-16 code units. The byte budget
+ * is shared across concurrent replies; exhausting it wakes and cancels every
+ * active body rather than letting an already-started download become clean. */
+async function responseText(response: OsvTransportResponse, signal: AbortSignal, budget: OsvByteBudget): Promise<string> {
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  let rejectBudget!: (error: HarnessError) => void;
+  let rejectAbort!: (error: HarnessError) => void;
+  const budgetWatch = new Promise<never>((_resolve, reject) => {rejectBudget = reject;});
+  const abortWatch = new Promise<never>((_resolve, reject) => {rejectAbort = reject;});
+  const onBudget = () => {void cancelBody(reader); rejectBudget(responseLimitError());};
+  const onAbort = () => {void cancelBody(reader); rejectAbort(cancelledError());};
+  budget.listeners.add(onBudget);
+  signal.addEventListener('abort', onAbort, {once: true});
+  try {
+    for (;;) {
+      if (signal.aborted) throw cancelledError();
+      if (budget.exhausted) throw responseLimitError();
+      const next = await Promise.race([reader.read(), budgetWatch, abortWatch]);
+      if (next.done) break;
+      if (!next.value) continue;
+      bytes += next.value.byteLength;
+      budget.bytes += next.value.byteLength;
+      if (budget.bytes > OSV_LIMITS.maxTotalBytes) {
+        exceedByteBudget(budget);
+        throw responseLimitError();
+      }
+      chunks.push(next.value);
+    }
+  } catch (error) {
+    if (error instanceof HarnessError && (error.code === 'OSV_RESPONSE_LIMIT' || error.code === 'OSV_CANCELLED')) await cancelBody(reader);
+    throw error;
+  } finally {
+    budget.listeners.delete(onBudget);
+    signal.removeEventListener('abort', onAbort);
+    reader.releaseLock();
+  }
+  const out = new Uint8Array(bytes);
+  let offset = 0;
+  for (const chunk of chunks) {out.set(chunk, offset); offset += chunk.byteLength;}
+  try {return new TextDecoder('utf-8', {fatal: true}).decode(out);}
+  catch {throw new HarnessError('OSV_RESPONSE_INVALID', 'OSV returned invalid UTF-8.');}
+}
+
+async function closeUnreadBody(response: OsvTransportResponse): Promise<void> {
+  if (!response.body) return;
+  try {await response.body.cancel();} catch { /* Best-effort transport cleanup. */ }
+}
+
+async function call(transport: OsvTransport, url: string, init: {method: 'GET' | 'POST'; body?: string}, signal: AbortSignal, budget: OsvByteBudget): Promise<Record<string, unknown>> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -62,6 +128,7 @@ async function call(transport: OsvTransport, url: string, init: {method: 'GET' |
       ]);
       if (response.status === 429 || response.status >= 500) {
         const retryAfter = Number(response.headers.get('retry-after'));
+        await closeUnreadBody(response);
         if (attempt === 0 && Number.isFinite(retryAfter) && retryAfter * 1000 <= OSV_LIMITS.maxRetryAfterMs) {
           await sleep(retryAfter * 1000, signal);
           continue;
@@ -69,10 +136,11 @@ async function call(transport: OsvTransport, url: string, init: {method: 'GET' |
         if (attempt === 0) {lastError = new HarnessError('OSV_UNAVAILABLE', `OSV returned ${response.status}.`); continue;}
         throw new HarnessError('OSV_UNAVAILABLE', `OSV returned ${response.status}.`);
       }
-      if (!response.status || response.status < 200 || response.status >= 300) throw new HarnessError('OSV_UNAVAILABLE', `OSV returned ${response.status}.`);
-      const text = await response.text();
-      budget.bytes += text.length;
-      if (budget.bytes > OSV_LIMITS.maxTotalBytes) throw new HarnessError('OSV_RESPONSE_LIMIT', 'OSV response exceeded the scan budget.');
+      if (!response.status || response.status < 200 || response.status >= 300) {
+        await closeUnreadBody(response);
+        throw new HarnessError('OSV_UNAVAILABLE', `OSV returned ${response.status}.`);
+      }
+      const text = await responseText(response, signal, budget);
       try {return JSON.parse(text) as Record<string, unknown>;} catch {throw new HarnessError('OSV_RESPONSE_INVALID', 'OSV returned unreadable JSON.');}
     } catch (error) {
       if (signal.aborted) throw error;
@@ -86,13 +154,13 @@ async function call(transport: OsvTransport, url: string, init: {method: 'GET' |
 }
 
 function parseVulnRefs(raw: unknown): {vulns: OsvVulnRef[]; nextPageToken?: string} | null {
-  if (typeof raw !== 'object' || raw === null) return null;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const entry = raw as Record<string, unknown>;
   const vulns: OsvVulnRef[] = [];
   if (entry.vulns !== undefined) {
     if (!Array.isArray(entry.vulns)) return null;
     for (const item of entry.vulns) {
-      if (typeof item !== 'object' || item === null) return null;
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) return null;
       const {id, modified} = item as Record<string, unknown>;
       if (typeof id !== 'string' || id.length === 0 || id.length > OSV_LIMITS.maxVulnIdLength || typeof modified !== 'string') return null;
       vulns.push({id, modified});
@@ -128,7 +196,8 @@ export async function queryOsv(
   const transport = options.transport ?? osvTransport;
   const signal = AbortSignal.any([options.signal ?? new AbortController().signal, AbortSignal.timeout(options.deadlineMs ?? OSV_LIMITS.scanDeadlineMs)]);
   const coverage: string[] = [];
-  const budget = {bytes: 0};
+  const budget: OsvByteBudget = {bytes: 0, exhausted: false, listeners: new Set()};
+  const indeterminateQueries = new Set<number>();
   let followups = OSV_LIMITS.maxFollowups;
 
   // Distinct public tuples, first-occurrence index preserved.
@@ -149,6 +218,12 @@ export async function queryOsv(
 
   // Initial batches preserve query order; each slot must answer or be indeterminate.
   const slotResults = new Map<number, OsvVulnRef[]>();
+  const addRefs = (queryIndex: number, refs: readonly OsvVulnRef[]) => {
+    const existing = slotResults.get(queryIndex) ?? [];
+    slotResults.set(queryIndex, existing);
+    const seen = new Set(existing.map(ref => ref.id));
+    for (const ref of refs) if (!seen.has(ref.id)) {seen.add(ref.id); existing.push(ref);}
+  };
   const pages: {queryIndex: number; token: string}[] = [];
   const batches = Math.ceil(queries.length / OSV_LIMITS.queriesPerBatch);
   for (let batch = 0; batch < batches; batch++) {
@@ -158,7 +233,7 @@ export async function queryOsv(
       const reply = await call(transport, QUERY_BATCH, {method: 'POST', body}, signal, budget);
       const results = reply.results;
       if (!Array.isArray(results) || results.length !== slice.length) {
-        for (let i = 0; i < slice.length; i++) slotResults.set(batch * OSV_LIMITS.queriesPerBatch + i, []);
+        for (let i = 0; i < slice.length; i++) {slotResults.set(batch * OSV_LIMITS.queriesPerBatch + i, []); indeterminateQueries.add(batch * OSV_LIMITS.queriesPerBatch + i);}
         coverage.push(`osv-batch-${batch}: cardinality-mismatch`);
         continue;
       }
@@ -166,50 +241,67 @@ export async function queryOsv(
         const parsed = parseVulnRefs(raw);
         if (!parsed) {
           slotResults.set(batch * OSV_LIMITS.queriesPerBatch + i, []);
+          indeterminateQueries.add(batch * OSV_LIMITS.queriesPerBatch + i);
           coverage.push(`osv-query-${batch * OSV_LIMITS.queriesPerBatch + i}: malformed-slot`);
           continue;
         }
-        slotResults.set(batch * OSV_LIMITS.queriesPerBatch + i, parsed.vulns);
+        addRefs(batch * OSV_LIMITS.queriesPerBatch + i, parsed.vulns);
         if (parsed.nextPageToken) pages.push({queryIndex: batch * OSV_LIMITS.queriesPerBatch + i, token: parsed.nextPageToken});
       }
     } catch (error) {
       if (signal.aborted) throw new HarnessError('OSV_CANCELLED', 'Dependency check was cancelled.');
-      for (let i = 0; i < slice.length; i++) slotResults.set(batch * OSV_LIMITS.queriesPerBatch + i, []);
+      for (let i = 0; i < slice.length; i++) {slotResults.set(batch * OSV_LIMITS.queriesPerBatch + i, []); indeterminateQueries.add(batch * OSV_LIMITS.queriesPerBatch + i);}
       coverage.push(`osv-batch-${batch}: ${error instanceof HarnessError ? error.code : 'request-failed'}`);
     }
   }
 
-  // Follow per-query pagination and fetch distinct details, bounded and pooled.
+  // Finish per-query pagination before enumerating details: later-page refs
+  // otherwise enter outcomes without any detail job. Page and detail requests
+  // share the same bounded follow-up budget.
   const details: Record<string, unknown> = {};
-  const detailIds = new Set<string>();
-  for (const refs of slotResults.values()) for (const ref of refs) detailIds.add(ref.id);
-  const jobs: (() => Promise<void>)[] = [];
   let truncated = false;
+  const takeFollowup = () => {
+    if (followups <= 0) return false;
+    followups--;
+    return true;
+  };
+  const pageJobs: (() => Promise<void>)[] = [];
   for (const page of pages) {
-    jobs.push(async () => {
+    pageJobs.push(async () => {
       let token: string | undefined = page.token;
       while (token) {
-        if (followups-- <= 0) {truncated = true; coverage.push(`osv-query-${page.queryIndex}: page-cap`); return;}
+        if (!takeFollowup()) {truncated = true; indeterminateQueries.add(page.queryIndex); coverage.push(`osv-query-${page.queryIndex}: page-cap`); return;}
         const body = JSON.stringify({queries: [{...queries[page.queryIndex].tuple, page_token: token}]});
         try {
           const reply = await call(transport, QUERY_BATCH, {method: 'POST', body}, signal, budget);
           const results = Array.isArray(reply.results) ? reply.results : [];
           const parsed = results.length === 1 ? parseVulnRefs(results[0]) : null;
-          if (!parsed) {coverage.push(`osv-query-${page.queryIndex}: malformed-page`); return;}
-          slotResults.get(page.queryIndex)!.push(...parsed.vulns);
-          for (const ref of parsed.vulns) detailIds.add(ref.id);
+          if (!parsed) {indeterminateQueries.add(page.queryIndex); coverage.push(`osv-query-${page.queryIndex}: malformed-page`); return;}
+          addRefs(page.queryIndex, parsed.vulns);
           token = parsed.nextPageToken;
         } catch (error) {
           if (signal.aborted) return;
+          indeterminateQueries.add(page.queryIndex);
           coverage.push(`osv-query-${page.queryIndex}: page-${error instanceof HarnessError ? error.code : 'failed'}`);
           return;
         }
       }
     });
   }
+  try {
+    await pooled(pageJobs, OSV_LIMITS.maxConcurrent);
+  } catch (error) {
+    if (signal.aborted) throw new HarnessError('OSV_CANCELLED', 'Dependency check was cancelled.');
+    throw error;
+  }
+  if (signal.aborted) throw new HarnessError('OSV_CANCELLED', 'Dependency check was cancelled.');
+
+  const detailIds = new Set<string>();
+  for (const refs of slotResults.values()) for (const ref of refs) detailIds.add(ref.id);
+  const detailJobs: (() => Promise<void>)[] = [];
   for (const id of detailIds) {
-    jobs.push(async () => {
-      if (followups-- <= 0) {truncated = true; coverage.push(`osv-detail-${id}: detail-cap`); return;}
+    detailJobs.push(async () => {
+      if (!takeFollowup()) {truncated = true; coverage.push(`osv-detail-${id}: detail-cap`); return;}
       try {
         const doc = await call(transport, VULN_DETAIL + encodeURIComponent(id), {method: 'GET'}, signal, budget);
         details[id] = doc;
@@ -219,17 +311,18 @@ export async function queryOsv(
     });
   }
   try {
-    await pooled(jobs, OSV_LIMITS.maxConcurrent);
+    await pooled(detailJobs, OSV_LIMITS.maxConcurrent);
   } catch (error) {
     if (signal.aborted) throw new HarnessError('OSV_CANCELLED', 'Dependency check was cancelled.');
     throw error;
   }
+  if (signal.aborted) throw new HarnessError('OSV_CANCELLED', 'Dependency check was cancelled.');
 
   // Re-emit per input occurrence index, in input order.
   const outcomes: OsvQueryOutcome[] = queries.flatMap((q, qi) =>
-    q.indexes.map(index => ({index, vulns: slotResults.get(qi) ?? [], indeterminate: coverage.some(n => n.includes(`query-${qi}`) || n.includes(`batch-${Math.floor(qi / OSV_LIMITS.queriesPerBatch)}:`))})),
+    q.indexes.map(index => ({index, vulns: slotResults.get(qi) ?? [], indeterminate: indeterminateQueries.has(qi)})),
   ).sort((a, b) => a.index - b.index);
-  const anySlot = outcomes.some(o => !o.indeterminate);
-  const status = truncated || coverage.length ? (anySlot ? 'partial' : 'unavailable') : 'complete';
+  const anyDeterminate = outcomes.some(o => !o.indeterminate);
+  const status = truncated || coverage.length ? (anyDeterminate ? 'partial' : 'unavailable') : 'complete';
   return {status, outcomes, details, coverage};
 }
