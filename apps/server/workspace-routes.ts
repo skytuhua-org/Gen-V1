@@ -18,6 +18,7 @@ import {SplitWorkspaceRepository} from '../../packages/core/split-workspace.ts';
 import {WorkspaceActionOutcomes} from '../../packages/workspace/action-outcomes.ts';
 import {PublishService} from '../../packages/workspace/publish.ts';
 import {workspaceActionTypeSchema,workspaceActionOperationSchema} from '../../packages/contracts/workspace-action-outcomes.ts';
+import {workspacePatchQuerySchema} from '../../packages/contracts/workspace-patch.ts';
 import {capabilityEnabled} from '../../packages/core/capability-flags.ts';
 import {EditJournal,workspaceOwnerScope} from '../../packages/workspace/edit-journal.ts';
 import {SelectiveCommitService} from '../../packages/workspace/selective-commit.ts';
@@ -70,6 +71,17 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  app.post('/api/workspace/commands',{bodyLimit:1024*1024},async request=>{const input=envelope.parse(request.body);return input.type==='workspace.project.connect'?projects.connect(input):projects.workspace.command(input);});
  app.get('/api/projects/:projectId/context',async request=>{const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=querySchema.parse(request.query);return projects.context(projectId,threadId);});
  app.get('/api/projects/:projectId/git',async request=>{const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=querySchema.parse(request.query);return projects.gitStatus(projectId,threadId);});
+ app.get('/api/projects/:projectId/git/patch',async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),query=workspacePatchQuerySchema.parse(request.query);
+  // Conflict/too-large statuses are scoped to this route; other commands keep the shared 400 mapping.
+  try{return await projects.gitPatch(projectId,query);}
+  catch(error){
+   if(error instanceof HarnessError&&(error.code==='STALE_REVISION'||error.code==='RESOURCE_LIMIT'))
+    return reply.code(error.code==='STALE_REVISION'?409:413).send({error:{code:error.code,message:error.message}});
+   throw error;
+  }
+ });
  app.get('/api/projects/:projectId/script-suggestions',async(request,reply)=>{reply.header('Cache-Control','no-store');const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=querySchema.parse(request.query);return projects.scriptSuggestions(projectId,threadId);});
  // Local-only remote sync read (plan #1626 R1/R7): never fetches; always recompute.
  app.get('/api/projects/:projectId/git/sync',async(request,reply)=>{
