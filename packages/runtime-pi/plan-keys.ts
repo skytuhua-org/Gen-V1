@@ -10,7 +10,7 @@ type PlanCredential = NonNullable<Parameters<NonNullable<NativeProvider['auth'][
 type Model = ReturnType<NativeProvider['getModels']>[number];
 type RequestOptions = NonNullable<Parameters<NativeProvider['stream']>[2] | Parameters<NativeProvider['streamSimple']>[2]>;
 const markers: Record<SubscriptionPlanProviderId, string> = { 'kimi-coding': 'kimi-code-membership-v1', 'opencode-go': 'opencode-go-v1' };
-const USER_AGENT = 'GenerativeHarness (Pi SDK 1.4.0; interactive coding)';
+const USER_AGENT = 'GenerativeHarness (Pi SDK 1.8.0; interactive coding)';
 const KIMI_BASE = 'https://api.kimi.com/coding/v1';
 const GO_BASES: Record<string, string> = {
   'openai-completions': 'https://opencode.ai/inference/go/openai/v1',

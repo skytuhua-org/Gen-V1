@@ -1,0 +1,309 @@
+{
+  "schemaVersion": 1,
+  "kind": "M03_FINAL_EVIDENCE_INPUTS",
+  "bundleId": "M03-final-windows-appcontainer-71182dcd8",
+  "baseSha": "71182dcd65d33795d9587a41d1b36859dda9cf80",
+  "platform": "Windows Server 2022 10.0.20348; win32; x64",
+  "osRelease": "10.0.20348",
+  "nodeVersion": "v24.22.2",
+  "packageManagerVersion": "pnpm@10.30.3",
+  "sourceLockPath": "docs/implementation/v3/M03-source-lock-final.json",
+  "nativeProof": {
+    "path": "docs/implementation/v3/m03-windows-appcontainer-native-proof.json",
+    "sha256": "788221888eaecc4f130a72fb27c4e47ada767a69cf49395a09ff19534092829f"
+  },
+  "packagedProof": {
+    "path": "docs/implementation/v3/m03-windows-appcontainer-packaged-proof.json",
+    "sha256": "96ae2904abee61f83b23ec2cbfb0d8cd49f6152bb1489ef42836a05682c94ced"
+  },
+  "launcherPath": "docs/implementation/v3/m03-final/gen-appcontainer-launcher.exe",
+  "receipts": [
+    {
+      "phase": "repository-native-proof",
+      "id": "native-proof",
+      "command": {
+        "argv": [
+          "pnpm",
+          "exec",
+          "tsx",
+          "scripts/prove-windows-appcontainer-backend.ts",
+          "--two-user"
+        ],
+        "cwdIdentity": "C:\\m03-proof-run",
+        "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+        "startedAt": "2026-12-03T10:54:43.129Z",
+        "endedAt": "2026-12-03T11:01:50.817Z",
+        "exitCode": 0,
+        "termination": "NONE",
+        "status": "PASS",
+        "boundedLogRef": "docs/implementation/v3/m03-final/logs/native-proof.log",
+        "logDigest": "d25eef48309a1cfcc3f6e7170f38236ed93769003aec3ac97a33a66226abaa47"
+      }
+    },
+    {
+      "phase": "packaged-launcher-proof",
+      "id": "packaged-proof",
+      "command": {
+        "argv": [
+          "pnpm",
+          "exec",
+          "tsx",
+          "scripts/prove-windows-appcontainer-packaged.ts",
+          "drive",
+          "--resources",
+          "C:\\Users\\Administrator\\m03-final-package-r5\\desktop-release-0.6.5\\win-unpacked\\resources",
+          "--installer",
+          "C:\\m03-installer\\Gen-V1-Setup-0.6.5-win-x64.exe",
+          "--run",
+          "C:\\m03-packaged-final-run",
+          "--out",
+          "C:\\m03-final-evidence\\m03-windows-appcontainer-packaged-proof.json",
+          "--bind",
+          "C:\\m03-final-evidence\\packaged-bind-final.json",
+          "--native-proof",
+          "C:\\m03-final-evidence\\m03-windows-appcontainer-native-proof.json",
+          "--trusted-layout",
+          "1",
+          "--lifecycle",
+          "1",
+          "--firewall-runs",
+          "1"
+        ],
+        "cwdIdentity": "C:\\m03-proof-run",
+        "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+        "startedAt": "2026-12-03T11:01:50.965Z",
+        "endedAt": "2026-12-03T11:47:02.989Z",
+        "exitCode": 0,
+        "termination": "NONE",
+        "status": "PASS",
+        "boundedLogRef": "docs/implementation/v3/m03-final/logs/packaged-proof.log",
+        "logDigest": "a8475cd7baf1dd8fb3876ee0236ef5e1c9e9169f5d1d3b3ba4e9ecf1af38fcc6"
+      }
+    },
+    {
+      "phase": "host-wiring-live-revocation",
+      "id": "wiring",
+      "command": {
+        "argv": [
+          "pnpm",
+          "exec",
+          "vitest",
+          "run",
+          "tests/windows-appcontainer-approval-fence.test.ts",
+          "tests/windows-appcontainer-host-wiring.test.ts",
+          "tests/windows-appcontainer-worker-lifecycle.test.ts",
+          "tests/windows-appcontainer-backend.test.ts"
+        ],
+        "cwdIdentity": "C:\\m03-proof-run",
+        "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+        "startedAt": "2026-12-03T12:36:26.646Z",
+        "endedAt": "2026-12-03T12:36:59.535Z",
+        "exitCode": 0,
+        "termination": "NONE",
+        "status": "PASS",
+        "boundedLogRef": "docs/implementation/v3/m03-final/logs/wiring.log",
+        "logDigest": "0d44a21263ca28e3377b0925d65018f43194a175803e8d9f80085157f2432b9c"
+      }
+    },
+    {
+      "phase": "validation-commands",
+      "id": "build-widgets",
+      "command": {
+        "argv": [
+          "pnpm",
+          "build:widgets"
+        ],
+        "cwdIdentity": "C:\\m03-proof-run",
+        "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+        "startedAt": "2026-12-03T12:36:59.670Z",
+        "endedAt": "2026-12-03T12:37:00.062Z",
+        "exitCode": 0,
+        "termination": "NONE",
+        "status": "PASS",
+        "boundedLogRef": "docs/implementation/v3/m03-final/logs/build-widgets.log",
+        "logDigest": "12e54020cf8f2620274a86e2d88f9a46c891ec28627053d26ad241519a0e4153"
+      }
+    },
+    {
+      "phase": "validation-commands",
+      "id": "build-credential-lease",
+      "command": {
+        "argv": [
+          "pnpm",
+          "build:credential-lease"
+        ],
+        "cwdIdentity": "C:\\m03-proof-run",
+        "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+        "startedAt": "2026-12-03T12:37:00.200Z",
+        "endedAt": "2026-12-03T12:37:00.597Z",
+        "exitCode": 0,
+        "termination": "NONE",
+        "status": "PASS",
+        "boundedLogRef": "docs/implementation/v3/m03-final/logs/build-credential-lease.log",
+        "logDigest": "aa4305d5ad7f9e542322ee1140c6dd7362542094bfda501a752f4a2d46a1098b"
+      }
+    },
+    {
+      "phase": "validation-commands",
+      "id": "focused-m03-vitest",
+      "command": {
+        "argv": [
+          "pnpm",
+          "exec",
+          "vitest",
+          "run",
+          "tests/execution-boundary-v3.test.ts",
+          "tests/execution-platform-proof-v3.test.ts",
+          "tests/project-trust-hardlinks-v3.test.ts",
+          "tests/project-trust-custody-v3.test.ts",
+          "tests/project-trust-verification-races-v3.test.mjs",
+          "tests/operation-project-trust-v3.test.ts",
+          "tests/secret-resolution-races-v3.test.ts"
+        ],
+        "cwdIdentity": "C:\\m03-proof-run",
+        "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+        "startedAt": "2026-12-03T12:37:00.725Z",
+        "endedAt": "2026-12-03T12:37:20.491Z",
+        "exitCode": 0,
+        "termination": "NONE",
+        "status": "PASS",
+        "boundedLogRef": "docs/implementation/v3/m03-final/logs/focused-m03-vitest.log",
+        "logDigest": "6d652de2358706179bec8b33e5d0fd59ad61f15d743ba8a90a8f15a6d4b18b43"
+      }
+    },
+    {
+      "phase": "validation-commands",
+      "id": "typecheck",
+      "command": {
+        "argv": [
+          "pnpm",
+          "typecheck"
+        ],
+        "cwdIdentity": "C:\\m03-proof-run",
+        "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+        "startedAt": "2026-12-03T12:37:20.618Z",
+        "endedAt": "2026-12-03T12:37:22.143Z",
+        "exitCode": 0,
+        "termination": "NONE",
+        "status": "PASS",
+        "boundedLogRef": "docs/implementation/v3/m03-final/logs/typecheck.log",
+        "logDigest": "a8c6ac4b6939169fde37f4aec3d71d76bcd7b94bfc750375365c594c4623375e"
+      }
+    },
+    {
+      "phase": "validation-commands",
+      "id": "lint",
+      "command": {
+        "argv": [
+          "pnpm",
+          "lint"
+        ],
+        "cwdIdentity": "C:\\m03-proof-run",
+        "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+        "startedAt": "2026-12-03T12:37:22.270Z",
+        "endedAt": "2026-12-03T12:37:49.098Z",
+        "exitCode": 0,
+        "termination": "NONE",
+        "status": "PASS",
+        "boundedLogRef": "docs/implementation/v3/m03-final/logs/lint.log",
+        "logDigest": "bd1194fe5d26257bcb29db2ffeeceaf1a48a12b9444403d96ae4f4401dc678ab"
+      }
+    },
+    {
+      "phase": "validation-commands",
+      "id": "test",
+      "command": {
+        "argv": [
+          "pnpm",
+          "test",
+          "--maxWorkers=4"
+        ],
+        "cwdIdentity": "C:\\m03-proof-run",
+        "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+        "startedAt": "2026-12-03T11:52:36.054Z",
+        "endedAt": "2026-12-03T12:27:35.113Z",
+        "exitCode": 0,
+        "termination": "NONE",
+        "status": "PASS",
+        "boundedLogRef": "docs/implementation/v3/m03-final/logs/test.log",
+        "logDigest": "1072630a3b4f2cf1dfa91a7fab428b3b9f14e706dbe42f745dad2645acd1023e"
+      }
+    },
+    {
+      "phase": "validation-commands",
+      "id": "build",
+      "command": {
+        "argv": [
+          "pnpm",
+          "build"
+        ],
+        "cwdIdentity": "C:\\m03-proof-run",
+        "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+        "startedAt": "2026-12-03T12:29:06.310Z",
+        "endedAt": "2026-12-03T12:29:16.886Z",
+        "exitCode": 0,
+        "termination": "NONE",
+        "status": "PASS",
+        "boundedLogRef": "docs/implementation/v3/m03-final/logs/build.log",
+        "logDigest": "3056b971947bbde9621de7bda87a468c41b5d7ba84e1bf542f57fa29ed9f3167"
+      }
+    },
+    {
+      "phase": "validation-commands",
+      "id": "test-browser",
+      "command": {
+        "argv": [
+          "pnpm",
+          "test:browser"
+        ],
+        "cwdIdentity": "C:\\m03-proof-run",
+        "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+        "startedAt": "2026-12-03T10:23:04.150Z",
+        "endedAt": "2026-12-03T12:19:06.059Z",
+        "exitCode": 1,
+        "termination": "NONE",
+        "status": "FAIL",
+        "boundedLogRef": "docs/implementation/v3/m03-final/logs/test-browser.log",
+        "logDigest": "b17b4ff7623ebeb1687c21597ea814d3b67ecbe45112d114f01f789f346cb80f"
+      }
+    }
+  ],
+  "changedFiles": [
+    "docs/implementation/v3/m03-windows-appcontainer-native-proof.json",
+    "docs/implementation/v3/m03-windows-appcontainer-packaged-proof.json",
+    "docs/implementation/v3/M03-source-lock-final.json",
+    "docs/implementation/v3/m03-final/M03-final-inputs.json",
+    "docs/implementation/v3/m03-final/M03-final-evaluation.json",
+    "docs/implementation/v3/m03-final/gen-appcontainer-launcher.exe",
+    "docs/implementation/v3/m03-final/receipts/native-proof.receipt.json",
+    "docs/implementation/v3/m03-final/receipts/packaged-proof.receipt.json",
+    "docs/implementation/v3/m03-final/receipts/wiring.receipt.json",
+    "docs/implementation/v3/m03-final/receipts/build-widgets.receipt.json",
+    "docs/implementation/v3/m03-final/receipts/build-credential-lease.receipt.json",
+    "docs/implementation/v3/m03-final/receipts/focused-m03-vitest.receipt.json",
+    "docs/implementation/v3/m03-final/receipts/typecheck.receipt.json",
+    "docs/implementation/v3/m03-final/receipts/lint.receipt.json",
+    "docs/implementation/v3/m03-final/receipts/test.receipt.json",
+    "docs/implementation/v3/m03-final/receipts/build.receipt.json",
+    "docs/implementation/v3/m03-final/receipts/test-browser.receipt.json",
+    "docs/implementation/v3/m03-final/logs/native-proof.log",
+    "docs/implementation/v3/m03-final/logs/packaged-proof.log",
+    "docs/implementation/v3/m03-final/logs/wiring.log",
+    "docs/implementation/v3/m03-final/logs/build-widgets.log",
+    "docs/implementation/v3/m03-final/logs/build-credential-lease.log",
+    "docs/implementation/v3/m03-final/logs/focused-m03-vitest.log",
+    "docs/implementation/v3/m03-final/logs/typecheck.log",
+    "docs/implementation/v3/m03-final/logs/lint.log",
+    "docs/implementation/v3/m03-final/logs/test.log",
+    "docs/implementation/v3/m03-final/logs/build.log",
+    "docs/implementation/v3/m03-final/logs/test-browser.log"
+  ],
+  "remainingGates": [
+    "Independent security review is absent; maintainer-authorized self-review is never independent review.",
+    "Operator source-lock approval by a cryptographically independent organizational security owner is absent.",
+    "Production HKLM trust anchor, real organizational keys and signer custody are absent; lifecycle used only a synthetic per-run anchor.",
+    "networkPolicy remains none-only; allowlist and browser lanes fail closed and are not proof-supported.",
+    "No multi-host proof; evidence is bound to one Windows Server 2022 host/build.",
+    "Activation of security.executionProfilesV1, security.projectTrustV1 and security.secretRefsV1 remains forbidden without separate explicit approval."
+  ]
+}

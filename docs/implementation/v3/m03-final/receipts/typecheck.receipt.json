@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "pnpm",
+    "typecheck"
+  ],
+  "cwdIdentity": "C:\\m03-proof-run",
+  "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+  "startedAt": "2026-12-03T12:37:20.618Z",
+  "endedAt": "2026-12-03T12:37:22.143Z",
+  "exitCode": 0,
+  "termination": "NONE",
+  "status": "PASS",
+  "boundedLogRef": "docs/implementation/v3/m03-final/logs/typecheck.log",
+  "logDigest": "a8c6ac4b6939169fde37f4aec3d71d76bcd7b94bfc750375365c594c4623375e"
+}

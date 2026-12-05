@@ -22,16 +22,6 @@ export const imageKindFor = (name: string): ProjectImageKind | null => {
 	return dot < 0 ? null : (IMAGE_KINDS[name.slice(dot).toLowerCase()] ?? null);
 };
 
-const byteFormat = new Intl.NumberFormat(undefined, {
-	maximumFractionDigits: 1,
-});
-export const formatImageBytes = (bytes: number) =>
-	bytes < 1024
-		? `${bytes} B`
-		: bytes < 1024 * 1024
-			? `${byteFormat.format(bytes / 1024)} KB`
-			: `${byteFormat.format(bytes / (1024 * 1024))} MB`;
-
 const tooLarge = () =>
 	new ApiError("RESOURCE_LIMIT", "Image preview is limited to 10 MiB.");
 

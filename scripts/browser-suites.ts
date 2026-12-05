@@ -13,7 +13,7 @@ export const rootBrowserSpecs = [
   'document-window.spec.ts', 'host-loop.spec.ts', 'background-work-host.spec.ts', 'journal-reload.spec.ts', 'latency.spec.ts',
   'map-theme.spec.ts', 'migration-redesign.spec.ts', 'operational-motion.spec.ts', 'overnight-shell.spec.ts',
   'plan-timeline.spec.ts', 'review-capture-theme.spec.ts', 'shell-micro-motion.spec.ts',
-  'signing-motion.spec.ts', 'skills.spec.ts', 'tool-effect-details.spec.ts', 'tool-effects-host.spec.ts', 'project-trust-review.spec.ts',
+  'signing-motion.spec.ts', 'skills.spec.ts', 'thread-export.spec.ts', 'tool-effect-details.spec.ts', 'tool-effects-host.spec.ts', 'project-trust-review.spec.ts',
 ];
 
 const suite = (name:string, specs=[`${name}.spec.ts`], options:Partial<BrowserSuite>={}):BrowserSuite =>
@@ -57,14 +57,16 @@ export const browserSuites:BrowserSuite[] = [
   suite('tool-programs'),
   suite('thread-hover'),
   suite('thread-move', ['thread-move.spec.ts']),
+  suite('thread-switching', ['thread-switching.spec.ts']),
   suite('usage-app-integration', ['mobile-navigation.spec.ts', 'shell-error-ownership.spec.ts', 'workspace-notifications.spec.ts', 'usage-app-integration.spec.ts']),
   suite('workspace-host'),
+  suite('visual-matrix'),
   suite('memory-recovery-app', undefined, {config:'tests/e2e/memory-recovery.playwright.config.ts', env:{GEN_MEMORY_MODE:'app'}}),
   suite('memory-recovery-journal', undefined, {config:'tests/e2e/memory-recovery.playwright.config.ts', env:{GEN_MEMORY_MODE:'journal'}}),
   suite('frontend-refinement', ['artifact-style.spec.ts', 'canvas-clarity.spec.ts', 'composer-app-refinement.spec.ts', 'context-compact.spec.ts', 'document-smoothness.spec.ts', 'drag-detach.spec.ts', 'floating-windows.spec.ts', 'free-floating.spec.ts', 'frontend-refinement.spec.ts', 'no-detach-canvas.spec.ts', 'reserved-rail.spec.ts', 'right-tools.spec.ts']),
   suite('conversation-find', ['conversation-find.spec.ts', 'message-day-headers.spec.ts']),
   suite('conversation-scroll'),
-  suite('micro-motion', ['composer-integration.spec.ts', 'composer-motion.spec.ts', 'markdown.spec.ts', 'micro-motion.spec.ts', 'proactive-copy.spec.ts', 'progressive-fidelity.spec.ts', 'shared-motion.spec.ts', 'shared-smoothness.spec.ts']),
+  suite('micro-motion', ['composer-image-paste.spec.ts', 'composer-integration.spec.ts', 'composer-motion.spec.ts', 'markdown.spec.ts', 'micro-motion.spec.ts', 'proactive-copy.spec.ts', 'progressive-fidelity.spec.ts', 'shared-motion.spec.ts', 'shared-smoothness.spec.ts']),
   suite('motion-tokens', ['document-pair-layout.spec.ts', 'motion-tokens.spec.ts']),
   suite('changes-remote-sync'),
   suite('clarity-software', ['clarity-software.spec.ts', 'software-clarity.spec.ts', 'software-development.spec.ts', 'task-software.spec.ts']),
@@ -81,7 +83,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('composer-press', ['composer-press.spec.ts']),
   suite('connect-project'),
   suite('context-connections'),
-  suite('desktop-surfaces'),
+  suite('desktop-surfaces', ['desktop-surfaces.spec.ts', 'quick-ask.spec.ts']),
   suite('everyday', ['everyday-ui.spec.ts']),
   suite('floating', ['planning-ui.spec.ts']),
   suite('inline-surfaces'),
@@ -118,6 +120,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('usage-context'),
   suite('wo8'),
   suite('network-proxy-settings'),
+  suite('verification-host'),
 ];
 
 export function validateBrowserSuites(specs:string[], suites=browserSuites):void {

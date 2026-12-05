@@ -1,4 +1,4 @@
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -322,7 +322,7 @@ async function run(): Promise<void> {
     const report = {
       kind: 'M04-T04-live-local-pilot-v1',
       createdAt: new Date().toISOString(),
-      repositorySha: process.env.GITHUB_SHA ?? execSync('git rev-parse HEAD', { encoding: 'utf8' }).trim(),
+      repositorySha: process.env.GITHUB_SHA ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
       approval: { ...approval, spendUsd: 0, deadline: 'same-session bounded pilot', corpus: 'synthetic disposable fixtures' },
       sourceLockedManifest: {
         revision: 'm04-live-local-2026-11-30-r1',

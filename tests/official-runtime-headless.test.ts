@@ -41,21 +41,22 @@ describe('Gemini official headless native continuation', () => {
   it('reconciles receipts from the same native transcript read that established session identity', async () => {
     const {dataDir, manifest, nativeFile, header} = await fixture();
     const transcriptPath = await fs.realpath(nativeFile);
-    const original = fs.readFile;
-    let transcriptReads = 0;
-    const read = vi.spyOn(fs, 'readFile').mockImplementation(((...args: Parameters<typeof fs.readFile>) => {
-      if (args[0] === transcriptPath && ++transcriptReads > 1) return Promise.resolve(JSON.stringify(header) + '\n');
-      return original(...args);
-    }) as typeof fs.readFile);
+    const originalOpen = fs.open;
+    let transcriptOpens = 0;
+    const opened = vi.spyOn(fs, 'open').mockImplementation((async (path: unknown, flags?: unknown) => {
+      const handle = await (originalOpen as (...args: unknown[]) => Promise<unknown>)(path, flags);
+      if (String(path) === transcriptPath) transcriptOpens += 1;
+      return handle;
+    }) as never);
     const spawn = vi.fn(() => { throw new Error('Native transcript must not require ACP replay.'); });
     try {
       await expect(geminiHistory(dataDir, manifest, spawn)).resolves.toEqual([{uuid: 'old-client-uuid', inputIds: ['old-input']}]);
-      expect(transcriptReads).toBe(1);
-      read.mockRestore();
+      expect(transcriptOpens).toBe(1);
+      opened.mockRestore();
       await writeFile(nativeFile, JSON.stringify(header) + '\n');
       await expect(geminiHistory(dataDir, manifest, spawn)).resolves.toEqual([]);
       expect(spawn).not.toHaveBeenCalled();
-    } finally { read.mockRestore(); await rm(dataDir, {recursive: true, force: true}); }
+    } finally { opened.mockRestore(); await rm(dataDir, {recursive: true, force: true}); }
   });
 
   it('reconciles bounded native JSONL only after exact project and session identity checks', async () => {
@@ -63,6 +64,15 @@ describe('Gemini official headless native continuation', () => {
     expect(await readGeminiNativeHistory(dataDir, manifest)).toEqual([{ uuid: 'old-client-uuid', inputIds: ['old-input'] }]);
     await writeFile(nativeFile, JSON.stringify({ ...header, projectHash: 'foreign-project' }) + '\n' + JSON.stringify({ type: 'user', content: encodeInput(input({ runId: 'r-old', epoch: 1, inputId: 'old-input' })) }));
     await expect(readGeminiNativeHistory(dataDir, manifest)).rejects.toMatchObject({ code: 'OFFICIAL_SESSION_MISMATCH' });
+  });
+
+  it('rejects an oversized native transcript before parsing or receipt recovery', async () => {
+    const { dataDir, manifest, nativeFile } = await fixture();
+    try {
+      await writeFile(nativeFile, 'x');
+      await fs.truncate(nativeFile, 32 * 1024 * 1024 + 1);
+      await expect(readGeminiNativeHistory(dataDir, manifest)).rejects.toMatchObject({ code: 'OFFICIAL_HISTORY_LIMIT' });
+    } finally { await rm(dataDir, { recursive: true, force: true }); }
   });
 
   it('keeps history unresolved when a registered project has no chats directory', async () => {

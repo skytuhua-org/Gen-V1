@@ -1,52 +1,57 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { lstat, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { lstat, mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
-import type { RuntimeAdapter } from '../packages/contracts/index.ts';
 import { unavailableIdentity, type AccountAuthStatus } from '../packages/contracts/authentication.ts';
 import { EditPreviewRegistry } from '../packages/core/edit-preview.ts';
 import * as accountAuth from '../packages/runtime/account-auth.ts';
-import { buildServer } from '../apps/server/server.ts';
 import { RequestRateLimit } from '../apps/server/request-rate-limit.ts';
+import { serverTestApp } from './fixtures/server-test-app.ts';
 
 const readFixtureAsset = vi.hoisted(() => vi.fn<(path: string) => void>());
 
 vi.mock('node:fs/promises', async (load) => {
   const fs = await load<typeof import('node:fs/promises')>();
-  return { ...fs, readFile: async (path: Parameters<typeof fs.readFile>[0], options?: Parameters<typeof fs.readFile>[1]) => {
-    const key = String(path).replaceAll('\\', '/');
-    if (key.endsWith('/dist/web/index.html')) {
-      readFixtureAsset('static');
-      return Buffer.from('<!doctype html><title>fixture</title>');
-    }
-    if (key.endsWith('/dist/plugin-runtime/runtime.js')) {
-      readFixtureAsset('plugin');
-      return Buffer.from('/* plug-in fixture */');
-    }
-    if (key.endsWith('/dist/widget-runtime/worker.js')) {
-      readFixtureAsset('widget');
-      return Buffer.from('/* worker fixture */');
-    }
-    return fs.readFile(path, options ?? null);
-  } };
+  const openedAsset = (bytes: Buffer) => ({
+    stat: async () => ({ size: bytes.length, nlink: 1, isFile: () => true }),
+    read: async (buffer: Buffer, offset: number, length: number, position: number) => {
+      if (position >= bytes.length) return { bytesRead: 0, buffer };
+      const count = Math.min(length, bytes.length - position);
+      bytes.copy(buffer, offset, position, position + count);
+      return { bytesRead: count, buffer };
+    },
+    close: async () => {},
+  });
+  const fixtureAsset = (path: unknown) => {
+    const key = String(path).replaceAll(String.fromCharCode(92), '/');
+    if (key.endsWith('/dist/web/index.html')) return { group: 'static', bytes: Buffer.from('<!doctype html><title>fixture</title>') };
+    if (key.endsWith('/dist/plugin-runtime/runtime.js')) return { group: 'plugin', bytes: Buffer.from('/* plug-in fixture */') };
+    if (key.endsWith('/dist/widget-runtime/worker.js')) return { group: 'widget', bytes: Buffer.from('/* worker fixture */') };
+    return undefined;
+  };
+  return { ...fs,
+    open: (async (path: unknown, flags?: unknown) => {
+      const asset = fixtureAsset(path);
+      if (asset) { readFixtureAsset(asset.group); return openedAsset(asset.bytes); }
+      return (fs.open as (...args: unknown[]) => Promise<unknown>)(path, flags);
+    }) as typeof fs.open,
+    readFile: async (path: Parameters<typeof fs.readFile>[0], options?: Parameters<typeof fs.readFile>[1]) => {
+      const asset = fixtureAsset(path);
+      if (asset) { readFixtureAsset(asset.group); return asset.bytes; }
+      return fs.readFile(path, options ?? null);
+    },
+  };
 });
 
-const close: (() => Promise<void>)[] = [];
-afterEach(async()=>{for(const action of close.splice(0))await action();vi.restoreAllMocks();vi.unstubAllEnvs();readFixtureAsset.mockClear();});
+afterEach(async()=>{vi.restoreAllMocks();vi.unstubAllEnvs();readFixtureAsset.mockClear();});
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), 'request-rate-limit-'));
-  const store = new Store(dir);
-  const runtime: RuntimeAdapter = { configure:()=>{}, models:async()=>[], invalidateModels:vi.fn(async()=>{}), start:async()=>{}, followUp:async()=>{}, cancel:async()=>{}, compact:async()=>{}, dispose:async()=>{}, history:async()=>[] };
-  const service = new Service(store, runtime), app = await buildServer(service,{port:4317,dev:false});
-  close.push(async()=>{await app.close();await service.dispose();store.close();await rm(dir,{recursive:true,force:true});});
+  const result = await serverTestApp('request-rate-limit-', { removeRoot: true });
   const session = async () => {
-    const host='127.0.0.1:4317', response=await app.inject({url:'/api/bootstrap',headers:{host}});
-    return {host,cookie:String(response.headers['set-cookie']).split(';')[0],'x-harness-csrf':String(response.json().csrfToken)};
+    const response=await result.app.inject({url:'/api/bootstrap',headers:result.host});
+    return {...result.host,cookie:String(response.headers['set-cookie']).split(';')[0],'x-harness-csrf':String(response.json().csrfToken)};
   };
-  return {app,dir,store,service,session,headers:await session()};
+  return {...result,dir:result.root,session};
 }
 
 async function seedPreviewProject(dir: string, store: Store) {
@@ -129,7 +134,7 @@ it('charges invalid CSRF separately and leaves the valid sign-out handler reacha
     headers:{...headers,'x-harness-csrf':csrf},payload:{}});
   for(let index=0;index<20;index++)expect((await inject('invalid')).statusCode).toBe(403);
   expect((await inject('invalid')).statusCode).toBe(429);
-  expect((await inject(headers['x-harness-csrf'])).statusCode).toBe(400);
+  expect((await inject(headers['x-harness-csrf']!)).statusCode).toBe(400);
 });
 
 it('allows normal widget, plug-in runtime and production navigation requests', async()=>{

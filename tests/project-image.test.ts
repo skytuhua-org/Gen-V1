@@ -12,12 +12,6 @@ it('classifies previewable extensions case-insensitively',async()=>{
  for(const name of ['a.svgz','b.ico','c.bmp','noext','d.md','e.avif'])expect(imageKindFor(name),name).toBe(null);
 });
 
-it('formats byte sizes like the rest of the Files UI',async()=>{
- const{formatImageBytes}=await api();
- expect(formatImageBytes(0)).toBe('0 B');expect(formatImageBytes(1023)).toBe('1023 B');expect(formatImageBytes(1024)).toBe('1 KB');
- expect(formatImageBytes(24678)).toBe('24.1 KB');expect(formatImageBytes(10485760)).toBe('10 MB');expect(formatImageBytes(1572864)).toBe('1.5 MB');
-});
-
 it('refuses a declared over-limit image without reading the body',async()=>{
  const{readProjectImage}=await api();let bodyRead=false;
  vi.stubGlobal('fetch',vi.fn(async(url:string)=>{

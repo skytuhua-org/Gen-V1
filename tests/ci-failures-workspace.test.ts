@@ -143,10 +143,9 @@ it('denies the call while the ciFixV1 flag is off',async()=>{
 });
 
 it('looks reports up by id for the owning thread only',async()=>{
- const{github,rollup,root}=await harness();rollup([checkRun('Tests',101)]);
+ const{github,rollup}=await harness();rollup([checkRun('Tests',101)]);
  __setCapabilityFlagForTests('workspace.ciFixV1',true);
  const report=await github.failedChecks('project','thread',12);
- const owner=JSON.stringify(['project','thread',root,'example/fixture']);
- expect(github.failureReports.get(owner,report.id).id).toBe(report.id);
- expect(()=>github.failureReports.get('other-owner',report.id)).toThrow(/expired/);
+ expect((await github.failedReportForSend('project','thread',report.id)).id).toBe(report.id);
+ await expect(github.failedReportForSend('project','other-thread',report.id)).rejects.toThrow(/expired/);
 });

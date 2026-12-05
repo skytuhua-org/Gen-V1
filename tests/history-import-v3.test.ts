@@ -1,11 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Service, type ServiceOptions } from '../packages/core/service.ts';
-import { Store } from '../packages/storage/store.ts';
-import { HarnessError, type RuntimeAdapter, type Thread } from '../packages/contracts/index.ts';
+import type { ServiceOptions } from '../packages/core/service.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import type { RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
+import { rejectsHarness, throwsHarness } from './fixtures/harness-error.ts';
 import {
   ARCHIVE_V1_LIMITS,
   type ArchiveV1Document,
@@ -17,27 +16,23 @@ import {
 import { decodeArchiveBytes, prepareImport } from '../packages/core/history-import.ts';
 import { SessionBranchReadModels } from '../packages/core/session-branches.ts';
 
-const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   __setCapabilityFlagForTests('sessions.inertImportV1', undefined);
   __setCapabilityFlagForTests('sessions.branchV1', undefined);
   vi.restoreAllMocks();
-  for (const close of cleanups.splice(0)) await close();
 });
 
 async function fixture(options: ServiceOptions = {}) {
-  const base = mkdtempSync(join(tmpdir(), 'm14-import-')), store = new Store(join(base, 'profile'));
   const runtime: RuntimeAdapter = {
     configure() {}, models: vi.fn(async () => []),
     start: vi.fn(async () => {}), followUp: vi.fn(async () => {}), cancel: vi.fn(async () => {}),
     compact: vi.fn(async () => {}), history: vi.fn(async () => []), dispose: vi.fn(async () => {}),
   };
-  const service = new Service(store, runtime, options);
+  const { root: base, store, service } = serviceTestFixture('m14-import-', { runtime, serviceOptions: options, storePath: path => join(path, 'profile'), removeRoot: true });
   const send = (type: string, payload: Record<string, unknown> = {}, threadId?: string, id: string = crypto.randomUUID()) =>
     service.command({ id, type, threadId, payload });
   const create = async (payload: Record<string, unknown> = {}) => (await send('thread.create', payload)).result as Thread;
   const thread = await create();
-  cleanups.push(async () => { await service.dispose(); store.close(); rmSync(base, { recursive: true, force: true }); });
   return { base, store, runtime, service, thread, send, create };
 }
 
@@ -54,14 +49,6 @@ function archive(patch: Partial<ArchiveV1Document> = {}): ArchiveV1Document {
 }
 
 const bytes = (doc: unknown) => Buffer.from(JSON.stringify(doc), 'utf8');
-const throwsHarness = (work: () => unknown): HarnessError => {
-  try { work(); } catch (e) { expect(e).toBeInstanceOf(HarnessError); return e as HarnessError; }
-  return expect.unreachable('expected a HarnessError') as never;
-};
-const rejectsHarness = async (work: Promise<unknown>): Promise<HarnessError> => {
-  try { await work; } catch (e) { expect(e).toBeInstanceOf(HarnessError); return e as HarnessError; }
-  return expect.unreachable('expected a HarnessError') as never;
-};
 
 describe('ArchiveV1 format admission', () => {
   it('admits a conforming document and rejects non-JSON and schema violations as typed format errors', () => {
@@ -310,4 +297,45 @@ it('pages an imported conversation whose external ID contains dots', async () =>
   const older = reads.importedMessages(committed.conversations[0]!, { limit: 1, cursor: latest.nextCursor });
   expect(older.messages.map(m => m.id)).toEqual(['first']);
   expect(older.nextCursor).toBeNull();
+});
+
+describe('durable import state validation', () => {
+
+  it('preserves legacy rows that predate commit sequence and redaction markers', async () => {
+    __setCapabilityFlagForTests('sessions.inertImportV1', true);
+    const f = await fixture();
+    const staged = (await f.send('historyImport.stage', { archive: JSON.stringify(archive()) }, f.thread.id)).result as { staged: { importId: string } };
+    const staging = f.store.get<Record<string, unknown>>('importStaging', staged.staged.importId)!;
+    const legacyStaging = { ...staging };
+    delete legacyStaging.scrubbed;
+    f.store.internal('fixture.legacy-staging', f.thread.id, () => f.store.put('importStaging', staged.staged.importId, f.thread.id, legacyStaging));
+    const cancelled = (await f.send('historyImport.cancel', { importId: staged.staged.importId }, f.thread.id)).result as { outcome: string };
+    expect(cancelled.outcome).toBe('STAGED_REMOVED');
+
+    const g = await fixture();
+    const staged2 = (await g.send('historyImport.stage', { archive: JSON.stringify(archive()) }, g.thread.id)).result as { staged: { importId: string } };
+    await g.send('historyImport.commit', { importId: staged2.staged.importId }, g.thread.id);
+    const record = g.store.all<Record<string, unknown>>('importedConversation', g.thread.id)[0]!;
+    const legacyRecord = { ...record };
+    delete legacyRecord.commitSequence;
+    g.store.internal('fixture.legacy-conversation', g.thread.id, () => g.store.put('importedConversation', String(record.conversationId), g.thread.id, legacyRecord));
+    const overview = new SessionBranchReadModels(g.store).overview(g.thread.id) as { imports: { commitSequence: number }[] };
+    expect(overview.imports).toHaveLength(1);
+    expect(overview.imports[0]!.commitSequence).toBe(0);
+  });
+  it('fails closed on identity-inconsistent staging and receipt rows', async () => {
+    __setCapabilityFlagForTests('sessions.inertImportV1', true);
+    const f = await fixture();
+    const staged = (await f.send('historyImport.stage', { archive: JSON.stringify(archive()) }, f.thread.id)).result as { staged: { importId: string } };
+    const staging = f.store.get<Record<string, unknown>>('importStaging', staged.staged.importId)!;
+    f.store.internal('fixture.bad-staging', f.thread.id, () => f.store.put('importStaging', staged.staged.importId, f.thread.id, { ...staging, importId: 'different-import' }));
+    expect((await rejectsHarness(f.send('historyImport.commit', { importId: staged.staged.importId }, f.thread.id))).code).toBe('IMPORT_STORE_INVALID');
+
+    const g = await fixture();
+    const staged2 = (await g.send('historyImport.stage', { archive: JSON.stringify(archive()) }, g.thread.id)).result as { staged: { importId: string } };
+    const committed = (await g.send('historyImport.commit', { importId: staged2.staged.importId }, g.thread.id)).result as { receipt: ImportReceiptV1 };
+    const receipt = g.store.get<Record<string, unknown>>('importReceipt', committed.receipt.receiptId)!;
+    g.store.internal('fixture.bad-receipt', g.thread.id, () => g.store.put('importReceipt', committed.receipt.receiptId, g.thread.id, { ...receipt, digest: '0'.repeat(64) }));
+    expect((await rejectsHarness(g.send('historyImport.stage', { archive: JSON.stringify(archive()) }, g.thread.id))).code).toBe('IMPORT_STORE_INVALID');
+  });
 });

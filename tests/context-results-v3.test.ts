@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as digest } from '../packages/core/hash.ts';
 import { expect, it } from 'vitest';
 import fixture from './fixtures/m04-context-v3.json';
 import { createContextResults, clipContextResult, encodeContextResult, CONTEXT_PREVIEW_CAP_BYTES, RESULT_CAP_BYTES } from '../packages/core/context-results';
@@ -50,9 +50,19 @@ it('keeps a bounded head and tail preview and returns exact authorized bytes', a
   const range = await x.vault.read({ owner, handle: result.handle!, offset, length: 21 });
   expect(range).toMatchObject({ status: 'OK', offset, totalBytes: fixture.results.expectedBytes, omittedBytes: full.length - 21 });
   if (range.status !== 'OK') throw new Error('Authorized range is not readable');
-  const digest = (value: Uint8Array) => createHash('sha256').update(value).digest('hex');
   expect(digest(range.bytes)).toBe(digest(full.subarray(offset)));
-  expect(await x.vault.read({ owner, handle: result.handle!, offset: 0, length: fixture.results.rangeCapBytes + 1 })).toEqual({ status: 'INVALID_RANGE' });
+});
+
+it('allows exactly 1048576 authorized range bytes and rejects 1048577 bytes', async () => {
+  const x = await setup(), result = await x.spill(), full = bytes();
+  expect(result.status).toBe('AVAILABLE');
+  expect(fixture.results.rangeCapBytes).toBe(1_048_576);
+  const capped = await x.vault.read({ owner, handle: result.handle!, offset: 0, length: fixture.results.rangeCapBytes });
+  expect(capped).toMatchObject({ status: 'OK', offset: 0, totalBytes: fixture.results.expectedBytes, omittedBytes: fixture.results.expectedBytes - fixture.results.rangeCapBytes });
+  if (capped.status !== 'OK') throw new Error('Maximum authorized range is not readable');
+  expect(capped.bytes).toHaveLength(1_048_576);
+  expect(digest(capped.bytes)).toBe(digest(full.subarray(0, 1_048_576)));
+  expect(await x.vault.read({ owner, handle: result.handle!, offset: 0, length: 1_048_577 })).toEqual({ status: 'INVALID_RANGE' });
 });
 
 it('does not reveal stored output after grant revocation, deletion, expiry or a change of owner', async () => {

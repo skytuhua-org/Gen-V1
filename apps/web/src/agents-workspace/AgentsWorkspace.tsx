@@ -34,7 +34,7 @@ export interface AgentsWorkspaceProps {
 const Visibility = createContext<(id: string, visible: boolean) => void>(() => {});
 const statusLabel = (value: AgentStatus) => value.replaceAll('_', ' ');
 /** Column count for the agent grid at a given content width: four >= 1080, two 768–1079, one below 768. */
-export const columnsForWidth = (width: number): 1 | 2 | 4 => width >= 1080 ? 4 : width >= 768 ? 2 : 1;
+const columnsForWidth = (width: number): 1 | 2 | 4 => width >= 1080 ? 4 : width >= 768 ? 2 : 1;
 
 /** Personal-only leaf: the outer host selects compact bootstrap before mounting any legacy App. */
 export function AgentsWorkspace({controller, composers, onOpenConversation, preferences, projects = [], hasConversations: _hasConversations, onNewConversation, newThreadShortcut = 'Ctrl+Shift+O'}: AgentsWorkspaceProps) {

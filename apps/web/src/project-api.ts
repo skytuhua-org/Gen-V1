@@ -1,6 +1,33 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ApiError,authenticated,csrfToken,read} from './api.ts';
-import type {ProjectContext} from '../../../packages/contracts/workspace.ts';
+import type {ProjectContext,ProjectScriptSuggestions} from '../../../packages/contracts/workspace.ts';
+
+export async function loadScriptSuggestions(projectId:string,threadId?:string,signal?:AbortSignal):Promise<ProjectScriptSuggestions>{
+ return authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/script-suggestions${threadId?'?threadId='+encodeURIComponent(threadId):''}`,{credentials:'same-origin',cache:'no-store',signal})).then(read<ProjectScriptSuggestions>);
+}
+
+
+type ProjectContextRead={promise:Promise<ProjectContext>;controller:AbortController;waiting:number};
+const projectContextReads=new Map<string,ProjectContextRead>();
+function loadProjectContext(projectId:string,threadId:string|undefined,signal:AbortSignal):Promise<ProjectContext>{
+ const query=threadId?'?threadId='+encodeURIComponent(threadId):'',key=projectId+'|'+threadId+'';
+ let entry=projectContextReads.get(key);
+ if(!entry){
+  const controller=new AbortController();
+  const promise=authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/context${query}`,{credentials:'same-origin',cache:'no-store',signal:controller.signal})).then(read<ProjectContext>);
+  entry={promise,controller,waiting:0};projectContextReads.set(key,entry);
+  const cleanup=()=>{if(projectContextReads.get(key)===entry)projectContextReads.delete(key);};
+  promise.then(cleanup,cleanup);
+ }
+ const current=entry;current.waiting++;let released=false;
+ const release=()=>{if(released)return;released=true;current.waiting--;if(current.waiting===0&&projectContextReads.get(key)===current)current.controller.abort();};
+ return new Promise<ProjectContext>((resolve,reject)=>{
+  const aborted=()=>{release();reject(new DOMException('The read was aborted.','AbortError'));};
+  if(signal.aborted){aborted();return;}
+  const onAbort=()=>aborted();signal.addEventListener('abort',onAbort,{once:true});
+  current.promise.then(value=>{signal.removeEventListener('abort',onAbort);release();if(signal.aborted)reject(new DOMException('The read was aborted.','AbortError'));else resolve(value);},cause=>{signal.removeEventListener('abort',onAbort);release();reject(cause);});
+ });
+}
 
 function isProjectContext(value:unknown):value is ProjectContext{
  if(!value||typeof value!=='object')return false;
@@ -26,7 +53,7 @@ export function useProjectContext(projectId?:string,threadId?:string,workspaceId
   setState(previous=>({owner,context:previous.owner===owner?previous.context:null,loading:true,error:''}));
   for(let attempt=0;attempt<2;attempt++){
    const controller=new AbortController();pending.current=controller;
-   try{const next=await authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/context${threadId?'?threadId='+encodeURIComponent(threadId):''}`,{credentials:'same-origin',cache:'no-store',signal:controller.signal})).then(read<ProjectContext>);if(captured!==generation.current)return;const malformed=!isProjectContext(next);setState({owner,context:malformed?null:next,loading:false,error:malformed?'The project context response was malformed.':''});return;}
+   try{const next=await loadProjectContext(projectId,threadId,controller.signal);if(captured!==generation.current)return;const malformed=!isProjectContext(next);setState({owner,context:malformed?null:next,loading:false,error:malformed?'The project context response was malformed.':''});return;}
    catch(reason){
     if(captured!==generation.current||controller.signal.aborted)return;
     if(attempt===0&&reason instanceof ApiError&&reason.code==='REVISION_CHANGED')continue;

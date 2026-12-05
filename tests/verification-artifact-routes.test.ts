@@ -1,43 +1,30 @@
-import {afterEach, expect, it, vi} from 'vitest';
+import {expect, it, vi} from 'vitest';
+import {png} from './fixtures/verification-artifact.ts';
 import {once} from 'node:events';
-import {lstatSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {lstatSync, rmSync, writeFileSync} from 'node:fs';
 import {get} from 'node:http';
 import {join} from 'node:path';
-import {tmpdir} from 'node:os';
-import {crc32, deflateSync} from 'node:zlib';
-import {Store} from '../packages/storage/store.ts';
-import {Service} from '../packages/core/service.ts';
 import {VerificationArtifactStore} from '../packages/core/verification-artifacts.ts';
 import {readVerificationSourceCut} from '../packages/core/project-verification.ts';
-import {buildServer} from '../apps/server/server.ts';
-import type {RuntimeAdapter, Thread} from '../packages/contracts/index.ts';
+import type {Thread} from '../packages/contracts/index.ts';
+import {serverTestApp} from './fixtures/server-test-app.ts';
 
 vi.mock('../packages/core/project-verification.ts', async importOriginal => {
   const verification = await importOriginal<typeof import('../packages/core/project-verification.ts')>();
   return {...verification, readVerificationSourceCut: vi.fn(verification.readVerificationSourceCut)};
 });
 
-const cleanups: (() => void | Promise<void>)[] = [];
-afterEach(async () => {for (const cleanup of cleanups.splice(0).reverse()) await cleanup();});
-function png() {
-  const chunk = (type: string, data: Buffer) => {const bytes = Buffer.alloc(data.length + 12); bytes.writeUInt32BE(data.length); bytes.write(type, 4); data.copy(bytes, 8); bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4); return bytes;};
-  const header = Buffer.alloc(13); header.writeUInt32BE(1); header.writeUInt32BE(1, 4); header[8] = 8; header[9] = 6;
-  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header), chunk('IDAT', deflateSync(Buffer.alloc(5))), chunk('IEND', Buffer.alloc(0))]);
-}
 async function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'verification-artifact-http-')), store = new Store(join(root, 'host'));
-  const runtime: RuntimeAdapter = {configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-  const service = new Service(store, runtime, {}), stamp = new Date().toISOString();
+  const { root, store, app, host } = await serverTestApp('verification-artifact-http-', { authenticate: false, storePath: root => join(root, 'host'), removeRoot: true });
+  const stamp = new Date().toISOString();
   const thread: Thread = {id: 'artifact-owner', title: 'Verification', projectName: null, createdAt: stamp, updatedAt: stamp, status: 'working', epoch: 1, runId: 'r1', modelId: null, sessionPath: null};
   const owner = {threadId: thread.id, projectId: null, workspaceId: null, accountBinding: null, runId: 'r1', epoch: 1};
   store.internal('fixture.owners', thread.id, () => {store.put('thread', thread.id, thread.id, thread); store.put('thread', 'other-thread', 'other-thread', {...thread, id: 'other-thread'});});
   const artifacts = new VerificationArtifactStore(store), logText = 'Observed output\n<script>must remain text</script>\n';
   const log = artifacts.write({owner, executionId: 'execution', kind: 'LOG', bytes: Buffer.from(logText), truncated: true});
   const imageBytes = png(), image = artifacts.write({owner, executionId: 'execution', kind: 'SCREENSHOT', bytes: imageBytes, viewport: {width: 1, height: 1}});
-  const app = await buildServer(service, {port: 4317, dev: false});
-  cleanups.push(async () => {await app.close(); await service.dispose(); store.close(); rmSync(root, {recursive: true, force: true});});
-  const bootstrap = await app.inject({url: '/api/bootstrap', headers: {host: '127.0.0.1:4317'}});
-  const cookie = String(bootstrap.headers['set-cookie']).split(';')[0], headers = {host: '127.0.0.1:4317', cookie};
+  const bootstrap = await app.inject({url: '/api/bootstrap', headers: host});
+  const cookie = String(bootstrap.headers['set-cookie']).split(';')[0], headers = {...host, cookie};
   const url = (ref: string, threadId = thread.id) => `/api/threads/${threadId}/verification/artifacts/${encodeURIComponent(ref.slice('verification-artifact:'.length))}`;
   return {root, store, thread, app, log, image, imageBytes, logText, headers, url};
 }

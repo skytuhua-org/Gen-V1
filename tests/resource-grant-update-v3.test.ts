@@ -1,20 +1,14 @@
-import { afterEach, expect, it } from 'vitest';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { expect, it } from 'vitest';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import type { ResourceGrant, RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
 
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'harness-grant-update-')), store = new Store(root);
-  const service = new Service(store, runtime);
-  cleanups.push(async () => { await service.dispose(); store.close(); await rm(root, { recursive: true, force: true }); });
+  const { root, service } = serviceTestFixture('harness-grant-update-', { runtime, removeRoot: true });
   const thread = (await service.command({ id: randomUUID(), type: 'thread.create', payload: {} })).result as Thread;
   await mkdir(join(root, 'resources'), { recursive: true });
   const path = join(root, 'resources', 'doc.txt');

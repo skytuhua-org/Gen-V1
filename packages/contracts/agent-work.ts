@@ -212,11 +212,12 @@ const QaObservationSchema = z.strictObject({
   outcome: z.enum(['PASS', 'FAIL', 'BLOCKED']),
   evidenceRef: ref.nullable(),
 });
-const QaResultV1Schema = z.strictObject({
+export const QaResultV1Schema = z.strictObject({
   ...resultBase,
   observations: z.array(QaObservationSchema).max(16),
 });
 
+export type QaResultV1 = z.infer<typeof QaResultV1Schema>;
 
 export function agentResultJsonSchemaFor(role: AgentWorkRole): Record<string, unknown> {
   // The AgentWork coordinator compiles the admitted output contract with Draft 7 Ajv.

@@ -1,7 +1,7 @@
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {build} from 'esbuild';
 import {readFile} from 'node:fs/promises';
-import {chromium, type Browser, type Page} from '@playwright/test';
+import {type Browser, type Page} from '@playwright/test';
+import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
 
 const fixture = `
 import React, {useState} from 'react';
@@ -30,20 +30,17 @@ type FixtureWindow = Window & {
 describe('project leaf loading states', () => {
   let browser: Browser, script: string, css: string;
   beforeAll(async () => {
-    script = (await build({stdin:{contents:fixture,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}})).outputFiles[0]!.text;
+    ({browser, script} = await createBundledBrowser(fixture));
     css = (await readFile('apps/web/src/styles.css','utf8')).replace(/^@import[^;]+;/,await readFile('packages/ui-shell/tokens.css','utf8'));
     css += await readFile('apps/web/src/project-context.css','utf8');
     css += await readFile('apps/web/src/loading-state.css','utf8').catch(()=> '');
-    browser = await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})});
   });
   afterAll(async () => { await browser?.close(); });
   async function open() {
-    const page = await browser.newPage({viewport:{width:390,height:400}});
     const time=new Date('2026-11-05T12:00:00Z');
-    await page.clock.install({time});
-    await page.clock.pauseAt(new Date(time.getTime()+1000));
-    await page.setContent('<html><body style="margin:0;--surface:#0f0f0f;--text:#eee;--muted:#aaa;--border:#333;--hover:#292929"><div id="root"></div></body></html>');
-    await page.addStyleTag({content:css}); await page.addScriptTag({content:script});
+    const page = await openBundledPage(browser,script,{newPage:{viewport:{width:390,height:400}},html:'<html><body style="margin:0;--surface:#0f0f0f;--text:#eee;--muted:#aaa;--border:#333;--hover:#292929"><div id="root"></div></body></html>',beforeScript:async page=>{
+      await page.clock.install({time}); await page.clock.pauseAt(new Date(time.getTime()+1000)); await page.addStyleTag({content:css});
+    }});
     await page.locator('.project-context-card').waitFor();
     return page;
   }

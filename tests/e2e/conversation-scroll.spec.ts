@@ -2,7 +2,7 @@ import {test,expect,type Page} from '@playwright/test';
 
 type ScrollFixture={
  controller:ReturnType<typeof import('../../apps/web/src/conversation-scroll')['createConversationScroll']>;
- element:HTMLElement;content:HTMLElement;positions:{top:number;tail:boolean}[];
+ element:HTMLElement;content:HTMLElement;positions:{top:number;tail:boolean}[];promptNavigationSamples?:number[];promptNavigationLanded?:boolean;
 };
 declare global{interface Window{conversationFixture:ScrollFixture;}}
 async function mount(page:Page){
@@ -74,4 +74,34 @@ for(const policy of ['off','reduced'] as const)test(`app ${policy} settles follo
  await page.evaluate(()=>{window.conversationFixture.controller.dispose();document.documentElement.dataset.motion='system';window.conversationFixture.content.style.height='2500px';});
  await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
  expect(await page.evaluate(()=>window.conversationFixture.element.scrollTop)).toBe(120);
+});
+
+test('prompt navigation animates once through intermediate frames and lands without tail attachment',async({page})=>{
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ await mount(page);
+ await page.evaluate(()=>{const f=window.conversationFixture;f.controller.scrollTo(440);});
+ await page.evaluate(()=>{
+  const f=window.conversationFixture,samples:number[]=[];f.promptNavigationSamples=samples;f.promptNavigationLanded=false;
+  f.controller.navigateTo(100,()=>{f.promptNavigationLanded=true;});
+  const started=performance.now();
+  const sample=()=>{samples.push(f.element.scrollTop);if(performance.now()-started<550)requestAnimationFrame(sample);};
+  requestAnimationFrame(sample);
+ });
+ await expect.poll(()=>page.evaluate(()=>window.conversationFixture.promptNavigationLanded),{timeout:10000}).toBe(true);
+ const samples=await page.evaluate(()=>window.conversationFixture.promptNavigationSamples??[]);
+ expect(samples.some(top=>top<440&&top>100)).toBe(true);
+ expect(await page.evaluate(()=>window.conversationFixture.element.scrollTop)).toBe(100);
+ expect(await page.evaluate(()=>window.conversationFixture.controller.position().tail)).toBe(false);
+});
+
+test('prompt navigation retargets latest intent and wheel input cancels the move',async({page})=>{
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ await mount(page);
+ await page.evaluate(()=>{window.conversationFixture.controller.scrollTo(440);});
+ await page.evaluate(()=>{const f=window.conversationFixture;f.controller.navigateTo(100,()=>{});f.controller.navigateTo(300,()=>{});});
+ await expect.poll(()=>page.evaluate(()=>window.conversationFixture.element.scrollTop),{timeout:3000}).toBe(300);
+ await page.evaluate(()=>{const f=window.conversationFixture;f.controller.scrollTo(440);f.controller.navigateTo(0);});
+ await page.mouse.move(300,200);await page.mouse.wheel(0,150);
+ await page.evaluate(()=>new Promise<void>(resolve=>setTimeout(resolve,400)));
+ expect(await page.evaluate(()=>window.conversationFixture.element.scrollTop)).toBeGreaterThan(0);
 });

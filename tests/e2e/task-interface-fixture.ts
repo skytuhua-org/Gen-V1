@@ -111,6 +111,14 @@ export async function serveTaskFixture(page: Page, snapshot: Snapshot, action?: 
       return route.fulfill({json: {commandId: command.id, eventSeq: snapshot.seq, result: splitLayout}});
     }
     if (path === '/api/workspace') return route.fulfill({json: {projects: [], state: {version: 1, revision: 0, activeCanvasId: 'workspace', canvases: [{id: 'workspace', name: 'Workspace', preset: 'workspace', version: 1, panels: [], filter: 'active', projectIds: [], viewport: {x: 0, y: 0, zoom: 1}}], profiles: [], disabledKinds: [], integrations: {}}}});
+    const workbench = path.match(/^\/api\/workbench\/threads\/([^/]+)(\/inputs)?$/);
+    if (workbench) {
+      const ownerThread = snapshot.threads.find(thread => thread.id === decodeURIComponent(workbench[1]!));
+      const logicalOwner = {threadId: decodeURIComponent(workbench[1]!), projectId: ownerThread?.projectId ?? null, workspaceId: ownerThread?.workspaceId ?? null};
+      return route.fulfill({json: workbench[2] ? {logicalOwner, inputs: []} : {logicalOwner, enabled: false, sources: [], sourceCapabilities: []}});
+    }
+    if (/^\/api\/threads\/[^/]+\/verification$/.test(path) && route.request().method() === 'GET') return route.fulfill({json: {seq: snapshot.seq, verification: {workflow: null, label: null, staleBanner: false, summary: {verified: 0, failed: 0, unverified: 0, blocked: 0, missing: []}, rows: [], findings: {rows: [], omitted: 0}, securityFindings: {items: [], truncated: false, invalid: 0}}}});
+    if (path.startsWith('/api/session-branches/')) return route.fulfill({json: {enabled: {branch: false, import: false}, capabilities: {inspect: 'SUPPORTED', quote: 'SUPPORTED', nativeFork: 'UNSUPPORTED', adapters: []}, captures: [], branch: null, children: [], imports: []}});
     if (path !== '/api/commands') return route.fulfill({ status: 404 });
     const command = route.request().postDataJSON() as HostCommand;
     if (command.type !== 'settings.update') commands.push(command);

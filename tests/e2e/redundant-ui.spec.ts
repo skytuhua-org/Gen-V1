@@ -263,6 +263,9 @@ for(const width of [1440,620])test(`keyboard moves a conversation between areas 
  await expect(move).toBeFocused();
  await page.keyboard.press('Enter');
  if(width===620)await expect(source).toHaveCount(0);else await expect(source).toHaveAttribute('aria-label','Empty area');
- await expect(target.getByRole('tab',{name:'Audit the workspace',exact:true})).toHaveAttribute('aria-selected','true');
+ await expect(target).toHaveAttribute('aria-label','Audit the workspace');
+ if(width!==620)await expect(target.locator('[role="tab"]').filter({hasText:'Audit the workspace'})).toHaveAttribute('aria-selected','true');
+ // Consolidated single-thread panes expose identity in the portaled header; the tab is display:none by design.
+ await expect(target.locator('.split-thread-header').getByText('Audit the workspace',{exact:true})).toBeVisible();
  await expect(target.getByRole('button',{name:'Area actions',exact:true})).toBeVisible();
 });

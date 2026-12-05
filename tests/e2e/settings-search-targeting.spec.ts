@@ -22,7 +22,7 @@ async function openSettings(page: Page, width = 1440) {
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await expect(composer).toBeEnabled();
   if (width < 760) await composer.press('Control+,');
-  else await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  else { await page.getByRole('button', { name: 'App controls', exact: true }).click(); await page.getByRole('menuitem', { name: 'Settings', exact: true }).click(); }
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   return { host, dialog, search: dialog.getByRole('searchbox', { name: 'Search all settings' }) };

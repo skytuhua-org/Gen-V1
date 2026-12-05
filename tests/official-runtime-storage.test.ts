@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import {readOfficialVersion} from '../scripts/verify-official-distributions.ts';
-import { mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, link, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -101,6 +101,16 @@ describe('official runtime storage and subprocess isolation', () => {
       expect(await readFile(state.path)).toEqual(damaged);
       expect(await readdir(dirname(state.path))).toEqual(['session.json']);
     } finally { await rm(dataDir, {recursive:true, force:true}); }
+  });
+
+  it.each(['hard-linked', 'oversized'] as const)('rejects %s manifest custody', async kind => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'official-manifest-bound-'));
+    try {
+      const state = await openManifest(dataDir, 'claude-code', 'thread-a', null);
+      if (kind === 'hard-linked') await link(state.path, state.path + '.link');
+      else await writeFile(state.path, (await readFile(state.path, 'utf8')) + ' '.repeat(4 * 1024 * 1024));
+      await expect(readManifest(dataDir, state.path)).rejects.toMatchObject({ code: 'OFFICIAL_SESSION_MISMATCH' });
+    } finally { await rm(dataDir, { recursive: true, force: true }); }
   });
 
   it('rejects edited identity and paths outside canonical task storage', async () => {

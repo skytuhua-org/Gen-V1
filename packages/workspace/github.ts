@@ -29,7 +29,7 @@ interface PullRequest{number:number;title:string;url:string;state:string;headRef
 const checkJobUrl=/^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/actions\/runs\/(\d+)\/job\/(\d+)$/;
 /** Owner-keyed in-memory cache of CI failure reports (R06): TTL `cacheMs`, max 20
  * entries LRU, one report per owner+repository+pull request. */
-export class CiFailureReports{
+class CiFailureReports{
  private readonly entries=new Map<string,{owner:string;report:CiFailureReport;at:number}>();
  private slot(owner:string,repo:string,number:number){return JSON.stringify([owner,repo,number]);}
  private prune(now:number){for(const[id,entry]of this.entries)if(now-entry.at>CI_FAILURE_LIMITS.cacheMs)this.entries.delete(id);while(this.entries.size>20){const oldest=this.entries.keys().next().value;if(oldest===undefined)break;this.entries.delete(oldest);}}
@@ -80,7 +80,7 @@ function redactCredentialError(error:unknown,redactor:ReturnType<typeof createSe
 export class GitHubTools{
  readonly auth:GitHubAuth;
  private readonly reviewComparisons=new ComparisonSnapshots();
- readonly failureReports=new CiFailureReports();
+ private readonly failureReports=new CiFailureReports();
  private static readonly CHECK_BACKOFF_BASE_MS=5_000;
  private static readonly CHECK_BACKOFF_MAX_MS=60_000;
  constructor(private readonly projects:ProjectTools,_terminals:TerminalHost,private readonly executable=bundledGh,private readonly remoteUrl:(repo:string)=>string=(repo)=>'https://github.com/'+repo+'.git'){this.auth=new GitHubAuth(projects.store.dataDir,networkProxyFetch);}

@@ -57,7 +57,7 @@ function Counts({items}:{items:{status:CheckStatus}[]}){
   return <div className="software-counts" aria-label="Recorded results">{items.length?order.map(status=>{const count=items.filter(item=>item.status===status).length;return count?<span key={status} className={`software-state-${status}`}><i aria-hidden="true"/>{count} {statusLabel[status].toLowerCase()}</span>:null;}):<span>No checks</span>}</div>;
 }
 
-export function Diagnostics({element:{props}}:ComponentRenderProps){
+function Diagnostics({element:{props}}:ComponentRenderProps){
   const p=SOFTWARE_SCHEMAS.Diagnostics.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
   const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {items?:unknown}).items)&&(raw as {items:unknown[]}).items.length<=100?SOFTWARE_DATA_SCHEMAS.Diagnostics.safeParse(raw):null,[raw]);
   const items=parsed?.success?parsed.data.items:[],{selected,select}=useSelected(items,p.stateKey,items.find(item=>item.status==='failed')?.id),detail=useDetailMotion(selected?.id),panelId=useId();
@@ -93,7 +93,7 @@ function patchLines(patch:string):PatchLine[]{
     return {text,kind:'metadata'};
   });
 }
-export function ChangeSet({element:{props}}:ComponentRenderProps){
+function ChangeSet({element:{props}}:ComponentRenderProps){
   const p=SOFTWARE_SCHEMAS.ChangeSet.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
   const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {files?:unknown}).files)&&(raw as {files:unknown[]}).files.length<=100?SOFTWARE_DATA_SCHEMAS.ChangeSet.safeParse(raw):null,[raw]);
   const files=parsed?.success?parsed.data.files:[],{selected,select}=useSelected(files,p.stateKey),detail=useDetailMotion(selected?.id),panelId=useId();
@@ -116,7 +116,7 @@ export function ChangeSet({element:{props}}:ComponentRenderProps){
   </section>;
 }
 
-export function ApiExplorer({element:{props}}:ComponentRenderProps){
+function ApiExplorer({element:{props}}:ComponentRenderProps){
   const p=SOFTWARE_SCHEMAS.ApiExplorer.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
   const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {endpoints?:unknown}).endpoints)&&(raw as {endpoints:unknown[]}).endpoints.length<=80?SOFTWARE_DATA_SCHEMAS.ApiExplorer.safeParse(raw):null,[raw]);
   const endpoints=parsed?.success?parsed.data.endpoints:[],{selected,select}=useSelected(endpoints,p.stateKey),detail=useDetailMotion(selected?.id),panelId=useId(),responseId=useId();
@@ -167,7 +167,7 @@ function StageGraph({stages,selected,select,panelId}:{stages:PipelineData['stage
   </div>;
 }
 
-export function Pipeline({element:{props}}:ComponentRenderProps){
+function Pipeline({element:{props}}:ComponentRenderProps){
   const p=SOFTWARE_SCHEMAS.Pipeline.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
   const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {stages?:unknown}).stages)&&(raw as {stages:unknown[]}).stages.length<=40?SOFTWARE_DATA_SCHEMAS.Pipeline.safeParse(raw):null,[raw]);
   const stages=parsed?.success?parsed.data.stages:[],attention=stages.find(stage=>stage.status==='failed')??stages.find(stage=>stage.status==='running')??stages.find(stage=>stage.status==='blocked');

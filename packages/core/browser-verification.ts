@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { HarnessError, type Thread } from '../contracts/index.ts';
+import { HarnessError } from '../contracts/index.ts';
 import type { ToolOwner } from '../contracts/tool-effects.ts';
 import {
   BROWSER_RUN_DEADLINE_MS, BROWSER_STEP_LIMIT, BROWSER_STEP_TIMEOUT_MS,
@@ -10,6 +10,7 @@ import { hostFlagEnabled } from './host-flags.ts';
 import type { Store } from '../storage/store.ts';
 import { VerificationArtifactStore } from './verification-artifacts.ts';
 import { observationMatchesThreadOwner } from './verification-gate.ts';
+import { storedVerificationThread } from './verification-state.ts';
 
 /** M06 browser QA: a fresh browser profile under the verification owner runs a
  * strict step union — NAVIGATE, CLICK, TYPE, ASSERT_TEXT, ASSERT_VISIBLE,
@@ -111,7 +112,7 @@ export async function runBrowserChecklist(store: Store, input: BrowserRunInput, 
 
   const isCancelled = () => outcome === 'CANCELLED';
   const assertActive = () => {
-    const thread = store.get<Thread>('thread', input.owner.threadId);
+    const thread = storedVerificationThread(store, input.owner.threadId);
     if (input.signal?.aborted || !observationMatchesThreadOwner({owner: input.owner}, thread) || thread?.runId !== input.owner.runId || thread?.epoch !== input.owner.epoch || store.get('archivedThread', input.owner.threadId))
       throw new HarnessError('CANCELLED_RUN', 'The browser verification owner was cancelled or changed');
     input.assertCurrent?.();

@@ -83,11 +83,17 @@ The host verifies these at composition. Any failure holds.
   that are only consistent with each other are not accepted.
 - **Proof artifact.** The artifact at `evidenceRef` must hash to
   `evidenceSha256`. Its content must also show all of the following:
-  - schema v2, `WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK` and
+  - schema v3 (`NATIVE_PROOF_SCHEMA_VERSION`), `WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK` and
     `nativeTokenProof`
   - `status: PASS`
-  - every one of the 31 canonical case IDs (`REQUIRED_NATIVE_PROOF_CASE_IDS`)
-    present once and PASS
+  - every one of the 39 canonical case IDs (`REQUIRED_NATIVE_PROOF_CASE_IDS`)
+    present once and PASS. Version 3 adds the proof-hardening rows (H01-H04):
+    unconfined network controls, `runtime-junction-create` and
+    `host-junction-swap-midrun` (replacing `junction-swap`),
+    `cwd-outside-roots-refused`, `no-ambient-secret`,
+    `environment-allowlist-delivery` and the four concurrent two-user rows.
+    A schema v2 (31-case) artifact is rejected with a message asking for
+    regeneration.
   - a clean worktree
   - `integrityLevel: Medium`, `elevated: false` and
     `administratorsGroupMember: false`
@@ -149,13 +155,25 @@ This changes the launcher source. The original #3182 proof (launcher
 merged `main` at `2ca58bd67` (temporary `Users`-only account, Medium
 integrity, 31/31 PASS, launcher `a750d673…`).
 
-**That proof is now stale.** The host-wiring/live-revocation change (#3224)
-changes `packages/core/windows-appcontainer-backend.ts`, so the committed
-proof's backend source blob no longer matches the running source and
-composition rejects it (`EVIDENCE_MISMATCH`). No committed proof currently
-passes for this source.
+The host-wiring/live-revocation change (#3224) changed
+`packages/core/windows-appcontainer-backend.ts`, which made that proof stale.
+The proof-hardening change (#3232) then moved the artifact to schema v3 (39
+cases). The committed proof was regenerated with
+`scripts/prove-windows-appcontainer-backend.ts --two-user` at the #3232 head
+`fa6580ca7`, rebased on `main` `e7e17244c` (which contains #3224 `dacd7bb09`):
+- **Accounts:** two temporary `Users`-only accounts at Medium integrity, not
+  elevated and not administrators. Both were deleted afterwards.
+- **Result:** 39/39 PASS, including the unconfined network controls and both
+  kill orders of the concurrent two-user rows.
+- **Launcher:** `a750d673…`.
+- **Firewall:** all profiles were OFF on the proof host (recorded in
+  `hostTokenContext`).
 
-Before activation, the 31-case native repository proof lane
+#3247 (install custody) and #3251 (trusted module resolution) change bound
+host and backend sources, so this proof is stale once they merge. It must be
+regenerated at the combined head that contains both.
+
+Before activation, the 39-case (schema v3) native repository proof lane
 (`scripts/prove-windows-appcontainer-backend.ts`) must be rerun as a standard
 user at the final merged head and committed. A packaged-proof run alone is not
 sufficient: host composition binds the proof to the Git blob ids of the

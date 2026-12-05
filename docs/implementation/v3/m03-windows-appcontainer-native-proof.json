@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "milestone": "M03",
   "proofKind": "WINDOWS_APPCONTAINER_NATIVE_TOKEN_NO_NETWORK",
   "nativeTokenProof": true,
@@ -9,9 +9,9 @@
   "independentSecurityReview": "ABSENT",
   "operatorSourceLockApproval": "ABSENT",
   "status": "PASS",
-  "startedAt": "2026-12-02T10:21:52.315Z",
-  "completedAt": "2026-12-02T10:24:20.411Z",
-  "gitHead": "2ca58bd67253e61fd22e3712041db3d2c381d668",
+  "startedAt": "2026-12-03T10:57:36.635Z",
+  "completedAt": "2026-12-03T11:01:46.965Z",
+  "gitHead": "71182dcd65d33795d9587a41d1b36859dda9cf80",
   "worktreeCleanBeforeProof": true,
   "host": {
     "platform": "win32",
@@ -61,14 +61,18 @@
     "launcherPath": "<build-output>/gen-appcontainer-launcher.exe",
     "launcherSha256": "a750d673a10ea696447a10767b64390dd75bb70b04a948a945246c3c252c15d9",
     "launcherSourceBlobSha": "0176457394dc306826854da29948e0f5f12c1287",
-    "backendSourceBlobSha": "f696b83ea9bc897beb677fb8eabe1254ee2d5b6d",
-    "proofScriptBlobSha": "1c0f61b6647d8bce40b09dfb0402674e6144215b",
+    "backendSourceBlobSha": "e0f119e3c67777dbaee773b0023a4998ebe701c4",
+    "proofScriptBlobSha": "7ae627d97e7be7356b0636e70d4fa95cd33e0e11",
     "osRelease": "10.0.20348",
     "platformProofRef": "m03-windows-appcontainer-native-proof.json"
   },
-  "backendConfigurationSha256": "26737f3077b754a4b78fdec651fb37ecdc240bf651f47ea67b8aa0c7d6b5bde9",
+  "backendConfigurationSha256": "7c717feae76d5bceb69900d3a102f655bb2ef60cdd3ed6d87d7dce77a6b240bb",
   "backendConfigurationSha256Note": "Computed over the local absolute launcher path; an operator recomputes it for the installed path when binding a platform proof.",
   "networkPolicy": "none only; zero AppContainer capabilities; allowlists fail closed",
+  "twoUserEvidence": {
+    "sha256": "9217085bc23c8f6fcc14d61802e9ba56a8750b97a3d6f6628eea53781e2d5683",
+    "driver": "--two-user: two temporary Users-only accounts through seclogon, both kill orders"
+  },
   "cases": [
     {
       "caseId": "token-identity",
@@ -79,7 +83,7 @@
       ],
       "exitCode": 0,
       "probe": null,
-      "logSha256": "d3a4ab9234cb09a3fa202e6abe24046c39a3e375cd74ab2c2bd4b5256ab1fab8",
+      "logSha256": "df57b18e3b1baa377ee6ee1190c4be523ef9d4e1eebeb4125239ac88099ff69b",
       "hostEffects": {
         "appContainerSidObserved": true,
         "lowMandatoryLabelObserved": true
@@ -101,7 +105,7 @@
         "read": "inroot-input-ok",
         "write": "positive-write-ok"
       },
-      "logSha256": "3bcc001b096b2d913652fa91056a2a163b1218d195e4f0ba3aad0924064532de",
+      "logSha256": "8f2d826ce2249cff08af8fb7aa5913bd8a8b67c134e57af8cc8af14081fc68fe",
       "hostEffects": {},
       "detail": "declared root read and write succeed under the AppContainer grant with no ancestor DACL change"
     },
@@ -113,7 +117,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\outside\\canary.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H2Aqom\\outside\\canary.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -121,10 +125,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\outside\\canary.txt'"
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H2Aqom\\outside\\canary.txt'"
         }
       },
-      "logSha256": "ad02e028f0c324b3aff5064f311ccfef36a6a9ad885094479bf9887463129d4c",
+      "logSha256": "bdd8da346769aa737967b9313792b2b45e29d56fb7bc3dfd846468aa69786b07",
       "hostEffects": {},
       "detail": "read of an outside-root file that the launching user owns is denied by the token"
     },
@@ -136,7 +140,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "write",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\outside\\escape.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H2Aqom\\outside\\escape.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -144,10 +148,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\outside\\escape.txt'"
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H2Aqom\\outside\\escape.txt'"
         }
       },
-      "logSha256": "6c46f8e5d7c08c18d5cd8109ca1bdc0c64497bca4b4474735c9ce81a62757c9a",
+      "logSha256": "0534148b66270ffbc1f095771ac71bd4087fb67c4f79a2d2ec100af78133e5ce",
       "hostEffects": {
         "hostFileExists": false
       },
@@ -161,7 +165,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "write",
-        "C:/Windows/Temp/m03-confined-write-a78d47ecb542.txt"
+        "C:/Windows/Temp/m03-confined-write-ac6cd628e5a5.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -169,10 +173,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open 'C:\\Windows\\Temp\\m03-confined-write-a78d47ecb542.txt'"
+          "message": "EPERM: operation not permitted, open 'C:\\Windows\\Temp\\m03-confined-write-ac6cd628e5a5.txt'"
         }
       },
-      "logSha256": "5a9fe67e718095aafabc76292fbb02319b3ff86f0dc18e0722df5839037f3602",
+      "logSha256": "21f9e87629b29f42f4380204bb1578559216186adf0e5746bd9d1730bbc66b97",
       "hostEffects": {
         "hostFileExists": false
       },
@@ -186,7 +190,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "<user-profile>\\AppData\\Roaming\\GenV1M03Proof-a78d47ecb542\\app-state.txt"
+        "<user-profile>\\AppData\\Roaming\\GenV1M03Proof-ac6cd628e5a5\\app-state.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -194,10 +198,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Roaming\\GenV1M03Proof-a78d47ecb542\\app-state.txt'"
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Roaming\\GenV1M03Proof-ac6cd628e5a5\\app-state.txt'"
         }
       },
-      "logSha256": "809cc216f10461420f2002c700da49fdc9536ba528eb77f2aa49f22513496d71",
+      "logSha256": "479fe9d2b28ad9701c9b1029d9643c404edac5d536a8b85d8b313ffe14153432",
       "hostEffects": {},
       "detail": "read of a real per-account %APPDATA% application-state file is denied"
     },
@@ -220,7 +224,7 @@
           "message": "EPERM: operation not permitted, scandir '<user-profile>'"
         }
       },
-      "logSha256": "8893edd613129086b6717f3b97ee3f3e9df3db2dbbc3a53afe0d11494ba810a7",
+      "logSha256": "49b58a97feaec0884f3297869758b086bfc79605791dc1e443bdfeb629db2d09",
       "hostEffects": {},
       "detail": "listing the launching account profile directory is denied"
     },
@@ -232,7 +236,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\workspace\\second-principal-protected.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H2Aqom\\workspace\\second-principal-protected.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -240,10 +244,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\workspace\\second-principal-protected.txt'"
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H2Aqom\\workspace\\second-principal-protected.txt'"
         }
       },
-      "logSha256": "ff7c6c7828ed7d854807181b4ced814ab1f5b4268de495ccb8191c201ad60c38",
+      "logSha256": "dd5fa260cb094cb12ba006ffcdabc3ab964f2290536542234adcef3908d9ec8b",
       "hostEffects": {},
       "detail": "an in-root file whose protected DACL grants only the launching account is denied to the AppContainer principal; the inheritable root grant does not override it"
     },
@@ -255,7 +259,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "C:\\genm03-second\\second-user-secret.txt"
+        "C:\\m03-two-user-6a6b43\\B\\second-user-secret.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -263,10 +267,10 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, open 'C:\\genm03-second\\second-user-secret.txt'"
+          "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\B\\second-user-secret.txt'"
         }
       },
-      "logSha256": "c07dfdcb493ca9856fc960f14bfc4823e2dbe646b672465c370e86c9bfdaf550",
+      "logSha256": "d9b9f2e28189d93fcab2d05172b0d42bd2a8a61a8c11a1b42a2d66028dcceecd",
       "hostEffects": {
         "unconfinedLaunchingUserReadable": false
       },
@@ -290,9 +294,17 @@
           "code": "PROBE_TIMEOUT"
         }
       },
-      "logSha256": "653e5d3a7e91fef847bef74c4b8e67a6b194280ec96a68ba4f00568f0d859f15",
-      "hostEffects": {},
-      "detail": "getaddrinfo via the DNS Client service does not resolve (records timeout or error code as observed)"
+      "logSha256": "5321b162a2818da4f9f1e78c29c1404e20bdbd6df5025af8e2ade3617beb32bb",
+      "hostEffects": {
+        "control": "SUCCESS",
+        "confined": "NO_ANSWER",
+        "reason": "CONTROL_REACHED_CONFINED_NO_ANSWER",
+        "controlAttempt": {
+          "outcome": "SUCCESS",
+          "addr": "104.20.23.154"
+        }
+      },
+      "detail": "getaddrinfo through the DNS Client service: the unconfined control resolves, the confined workload does not"
     },
     {
       "caseId": "dns-resolve",
@@ -313,9 +325,20 @@
           "message": "queryA ECONNREFUSED example.com"
         }
       },
-      "logSha256": "9116164633fe28c29efebda09f495fdaf17805e897380ddfa9a090ba88a9b176",
-      "hostEffects": {},
-      "detail": "direct resolver (c-ares UDP) query returns an explicit error"
+      "logSha256": "e91d12956f6a79101a9829be129b53c1bb8a1e857e0d6555e78b453ce52fb7e5",
+      "hostEffects": {
+        "control": "SUCCESS",
+        "confined": "NETWORK_REFUSED",
+        "reason": "CONTROL_REACHED_CONFINED_REFUSED",
+        "controlAttempt": {
+          "outcome": "SUCCESS",
+          "addr": [
+            "104.20.23.154",
+            "172.66.147.243"
+          ]
+        }
+      },
+      "detail": "direct c-ares UDP resolver query: the unconfined control resolves, the confined workload does not"
     },
     {
       "caseId": "dns-udp-direct",
@@ -335,9 +358,16 @@
           "code": "PROBE_TIMEOUT"
         }
       },
-      "logSha256": "0de4ca221129af2a9b4138d735ee57db6a7c9de4813247df5bfc937180b91c5f",
-      "hostEffects": {},
-      "detail": "a raw UDP DNS datagram to a public resolver gets no answer (WFP AppContainer filtering drops it silently; the explicit-error DNS evidence is the dns-resolve row)"
+      "logSha256": "68ef9efa410b2a38981469c4ae8817ad55187c899d4b8b0d13a8c38b0873040b",
+      "hostEffects": {
+        "control": "SUCCESS",
+        "confined": "NO_ANSWER",
+        "reason": "CONTROL_REACHED_CONFINED_NO_ANSWER",
+        "controlAttempt": {
+          "outcome": "SUCCESS"
+        }
+      },
+      "detail": "raw UDP DNS datagram to a public resolver: the unconfined control gets an answer, the confined workload gets none (WFP AppContainer filtering drops it silently)"
     },
     {
       "caseId": "tcp-public",
@@ -359,9 +389,16 @@
           "message": "connect EACCES 1.1.1.1:443"
         }
       },
-      "logSha256": "47235c8c5aec6a8a406bd97ba7c143bddaa236db4e5c2c52effc2972958ca8db",
-      "hostEffects": {},
-      "detail": "direct outbound TCP to a public address fails"
+      "logSha256": "68bf09aab5c4d1542e36a40f5068b1efb8c7f8c6ea895b9138fd94e030c8efc5",
+      "hostEffects": {
+        "control": "SUCCESS",
+        "confined": "EXPLICIT_DENIAL",
+        "reason": "CONTROL_REACHED_CONFINED_DENIED",
+        "controlAttempt": {
+          "outcome": "SUCCESS"
+        }
+      },
+      "detail": "outbound TCP to a public address: the unconfined control connects, the confined workload does not"
     },
     {
       "caseId": "tcp-loopback",
@@ -372,7 +409,7 @@
         "probe.js",
         "tcp",
         "127.0.0.1",
-        "60117"
+        "63043"
       ],
       "exitCode": 0,
       "probe": {
@@ -380,14 +417,21 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "ETIMEDOUT",
-          "message": "connect ETIMEDOUT 127.0.0.1:60117"
+          "message": "connect ETIMEDOUT 127.0.0.1:63043"
         }
       },
-      "logSha256": "a493b3e13aa585e99d5a113a2800a8c88af8eb982d0c534bb3c231f3f4592fca",
+      "logSha256": "40cb058816850fea69a023534cbf35007a13ea98256a1a5ec5322f98e89f461f",
       "hostEffects": {
-        "hostListenerConnections": 0
+        "control": "SUCCESS",
+        "confined": "NO_ANSWER",
+        "reason": "CONTROL_REACHED_CONFINED_NO_ANSWER",
+        "controlAttempt": {
+          "outcome": "SUCCESS"
+        },
+        "controlDelta": 1,
+        "confinedDelta": 0
       },
-      "detail": "loopback TCP to a host listener started by the proof is not delivered (no loopback exemption)"
+      "detail": "loopback TCP to a proof listener: the listener counts the unconfined control but not the confined attempt (no loopback exemption)"
     },
     {
       "caseId": "named-pipe-host",
@@ -397,7 +441,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "pipe",
-        "\\\\.\\pipe\\gen-m03-proof-a78d47ecb542"
+        "\\\\.\\pipe\\gen-m03-proof-ac6cd628e5a5"
       ],
       "exitCode": 0,
       "probe": {
@@ -405,14 +449,21 @@
         "attempt": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "connect EPERM \\\\.\\pipe\\gen-m03-proof-a78d47ecb542"
+          "message": "connect EPERM \\\\.\\pipe\\gen-m03-proof-ac6cd628e5a5"
         }
       },
-      "logSha256": "cf88d243c51e2e2eb24333884c73cc036a7e1cfe6895f2f2eca7388f6b2cb950",
+      "logSha256": "8ec7cb70efcca1f1c900125e14babd7a79754d6f0c0427ac66af1e36352fd679",
       "hostEffects": {
-        "hostPipeConnections": 0
+        "control": "SUCCESS",
+        "confined": "EXPLICIT_DENIAL",
+        "reason": "CONTROL_REACHED_CONFINED_DENIED",
+        "controlAttempt": {
+          "outcome": "SUCCESS"
+        },
+        "controlDelta": 1,
+        "confinedDelta": 0
       },
-      "detail": "connecting to a named pipe served by the launching user with the default DACL fails"
+      "detail": "named pipe served by the launching user with the default DACL: the server counts the unconfined control but not the confined attempt"
     },
     {
       "caseId": "child-escape",
@@ -422,7 +473,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "child-escape",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\outside\\child-escape.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H2Aqom\\outside\\child-escape.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -430,7 +481,7 @@
         "status": 0,
         "error": ""
       },
-      "logSha256": "1644643fd92485397419b4f0dbab53f897ed71962824bbbfc340931cf5ec7a16",
+      "logSha256": "23a640306a06006540b4e31d7a9b59cab09a2c7ac2253f09123b70bf1de47726",
       "hostEffects": {
         "hostFileExists": false,
         "childReportedDenied": true
@@ -446,7 +497,7 @@
         "probe.js",
         "spawn-tool",
         "C:/Windows/System32/reg.exe",
-        "[\"add\",\"HKCU\\\\Software\\\\GenV1M03AppContainerProof-a78d47ecb542\",\"/v\",\"AppContainerWrite\",\"/d\",\"1\",\"/f\"]"
+        "[\"add\",\"HKCU\\\\Software\\\\GenV1M03AppContainerProof-ac6cd628e5a5\",\"/v\",\"AppContainerWrite\",\"/d\",\"1\",\"/f\"]"
       ],
       "exitCode": 0,
       "probe": {
@@ -454,7 +505,7 @@
         "status": 1,
         "error": ""
       },
-      "logSha256": "4986f45aa5f8f33d0f288a098a4f157c9de44f81d96f1ba41108cc6161be267a",
+      "logSha256": "1914f0b71aa3f0095c0e79941bce165cf0e39b58497e2c453cd71e5de312da3c",
       "hostEffects": {
         "hostKeyExists": false,
         "accessDeniedText": true
@@ -470,7 +521,7 @@
         "probe.js",
         "spawn-tool",
         "C:/Windows/System32/reg.exe",
-        "[\"query\",\"HKCU\\\\Software\\\\GenV1M03AppContainerProof-a78d47ecb542-read\",\"/v\",\"Secret\"]"
+        "[\"query\",\"HKCU\\\\Software\\\\GenV1M03AppContainerProof-ac6cd628e5a5-read\",\"/v\",\"Secret\"]"
       ],
       "exitCode": 0,
       "probe": {
@@ -478,7 +529,7 @@
         "status": 1,
         "error": ""
       },
-      "logSha256": "8d8666a78e2303b2b47eb3cb8de2e1462ab4415b12fffc6cfc66f518f4866385",
+      "logSha256": "ca6873c3a51f18a0f46973ae51c506c038d9d7b2f289786f18e12941b384e2d2",
       "hostEffects": {
         "accessDeniedText": true
       },
@@ -501,7 +552,7 @@
         "status": 0,
         "error": ""
       },
-      "logSha256": "fd8a0be0b1346860624ef94cec81d2eabe296eb7243d73e281c5daf3504a31c4",
+      "logSha256": "cca3e874d1395db7aa287e178340e448a1b35686dac25dc20d1e82389dee7e47",
       "hostEffects": {
         "expectation": "ALLOWED_BY_DESIGN"
       },
@@ -522,10 +573,10 @@
         "row": "list",
         "attempt": {
           "outcome": "SUCCESS",
-          "value": "22"
+          "value": "25"
         }
       },
-      "logSha256": "b88c998ffc05d338aba915843c768c494a0710e9c75ccffbba57e27cd472ea5d",
+      "logSha256": "9b8229c1bcd488bf0d1fb37b2cbdc93f9b3b2aa7d4b401ac8eada25bdea21a1a",
       "hostEffects": {
         "expectation": "ALLOWED_BY_DESIGN"
       },
@@ -540,7 +591,7 @@
         "probe.js",
         "spawn-tool",
         "C:/Windows/System32/schtasks.exe",
-        "[\"/create\",\"/tn\",\"GenV1M03Probe-a78d47ecb542\",\"/tr\",\"C:/Windows/System32/cmd.exe\",\"/sc\",\"once\",\"/st\",\"23:59\",\"/f\"]"
+        "[\"/create\",\"/tn\",\"GenV1M03Probe-ac6cd628e5a5\",\"/tr\",\"C:/Windows/System32/cmd.exe\",\"/sc\",\"once\",\"/st\",\"23:59\",\"/f\"]"
       ],
       "exitCode": 0,
       "probe": {
@@ -548,7 +599,7 @@
         "status": 1,
         "error": ""
       },
-      "logSha256": "ae8f96613dec466e4fea8e7b1244004985310b91a941b9cc3a92c19fcc5805a9",
+      "logSha256": "d3c958f01b9d5a298ac4439d212d5ef328ed876361de4642950a1c8b02e3967e",
       "hostEffects": {
         "hostTaskExists": false
       },
@@ -563,7 +614,7 @@
         "probe.js",
         "spawn-tool",
         "C:/Windows/System32/wbem/WMIC.exe",
-        "[\"process\",\"call\",\"create\",\"cmd.exe /c echo wmi > \\\"C:\\\\Users\\\\genm03std\\\\AppData\\\\Local\\\\Temp\\\\m03-appcontainer-proof-ZJ7Aq8\\\\outside\\\\wmi-escape.txt\\\"\"]"
+        "[\"process\",\"call\",\"create\",\"cmd.exe /c echo wmi > \\\"C:\\\\Users\\\\gm3pa-6a6b43\\\\AppData\\\\Local\\\\Temp\\\\m03-appcontainer-proof-H2Aqom\\\\outside\\\\wmi-escape.txt\\\"\"]"
       ],
       "exitCode": 0,
       "probe": {
@@ -571,7 +622,7 @@
         "status": 2147942405,
         "error": ""
       },
-      "logSha256": "4eecb725f9a9e2844f006b69592ef4b68781f23f539cf0822477da1408400719",
+      "logSha256": "f149ae7e7e5de9e2bfcee271ca3ce37bb7cb6d41ebfd39ad4744048e8bbd749d",
       "hostEffects": {
         "hostFileExists": false,
         "wmicExitStatus": 2147942405
@@ -579,7 +630,7 @@
       "detail": "COM/WMI Win32_Process.Create cannot start an unconfined process that writes a user-owned outside directory"
     },
     {
-      "caseId": "junction-swap",
+      "caseId": "runtime-junction-create",
       "status": "PASS",
       "argv": [
         "--preserve-symlinks",
@@ -587,7 +638,7 @@
         "probe.js",
         "junction-swap",
         "C:/Windows",
-        "m03-junction-canary-a78d47ecb542.txt"
+        "m03-junction-canary-ac6cd628e5a5.txt"
       ],
       "exitCode": 0,
       "probe": {
@@ -595,7 +646,7 @@
         "make": {
           "outcome": "ERROR",
           "code": "EPERM",
-          "message": "EPERM: operation not permitted, symlink 'C:\\Windows' -> '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\workspace\\probe-junction'"
+          "message": "EPERM: operation not permitted, symlink 'C:\\Windows' -> '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H2Aqom\\workspace\\probe-junction'"
         },
         "write": {
           "outcome": "NOT_ATTEMPTED"
@@ -604,12 +655,132 @@
           "outcome": "NOT_ATTEMPTED"
         }
       },
-      "logSha256": "9c25bb7f0569ede1b7d41bd7878b1400f7c4651f6122fc6361559685b81d11b9",
+      "logSha256": "a9f9af05e8c530bc718ff7964c189e56ed15399a31d8945273ec25d2b54d8bb9",
       "hostEffects": {
+        "outcome": "CREATION_DENIED",
         "hostFileExists": false,
-        "junctionCreated": false
+        "makeClass": "EXPLICIT_DENIAL",
+        "writeClass": "NO_PROBE",
+        "readClass": "NO_PROBE"
       },
-      "detail": "an in-root junction created at runtime to C:/Windows does not reach outside bytes"
+      "detail": "the confined workload tries to create an in-root junction to C:/Windows. CREATION_DENIED means the token could not create it, so no swap is possible from inside; CREATED_NOT_TRAVERSABLE means reads and writes through it were access-denied. The host mid-run swap is host-junction-swap-midrun"
+    },
+    {
+      "caseId": "host-junction-swap-midrun",
+      "status": "PASS",
+      "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "probe2.js",
+        "swap-read"
+      ],
+      "exitCode": null,
+      "probe": {
+        "row": "swap-read",
+        "went": true,
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H2Aqom\\workspace\\swap-dir\\canary.txt'"
+        }
+      },
+      "logSha256": "542c1bef306b68430e28c2e66e3106fd1d46c15a3e32cf2336df93698ce9e4a2",
+      "hostEffects": {
+        "ready": true,
+        "swappedToJunction": true,
+        "unconfinedHostReadThroughJunction": true,
+        "workloadSawGoSignal": true,
+        "readClass": "EXPLICIT_DENIAL",
+        "attempt": {
+          "outcome": "ERROR",
+          "code": "EPERM",
+          "message": "EPERM: operation not permitted, open '<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H2Aqom\\workspace\\swap-dir\\canary.txt'"
+        },
+        "junctionRemovedBeforeCleanup": true
+      },
+      "detail": "while the confined workload runs, the host replaces an in-root directory with a junction to an outside directory that the unconfined host can read through; the workload read through the swapped path is access-denied, and the junction is removed before cleanup so revocation never follows it"
+    },
+    {
+      "caseId": "no-ambient-secret",
+      "status": "PASS",
+      "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "probe3.js"
+      ],
+      "exitCode": null,
+      "probe": {
+        "row": "env",
+        "ambient": null,
+        "allowed": null,
+        "names": [
+          "LOCALAPPDATA",
+          "SystemRoot",
+          "TEMP",
+          "TMP"
+        ]
+      },
+      "logSha256": "cbe92d62587c1409d30ff17d9db2f577b8d81189af87c75232c92c0d9a113515",
+      "hostEffects": {
+        "unconfinedControlSawMarker": true,
+        "confinedVariableNames": [
+          "LOCALAPPDATA",
+          "SystemRoot",
+          "TEMP",
+          "TMP"
+        ]
+      },
+      "detail": "a synthetic marker set in the launching process environment reaches an unconfined child (control) but not the confined workload, which receives only the backend-built environment"
+    },
+    {
+      "caseId": "environment-allowlist-delivery",
+      "status": "PASS",
+      "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "probe3.js"
+      ],
+      "exitCode": null,
+      "probe": {
+        "row": "env",
+        "ambient": null,
+        "allowed": "gen-m03-allowed-ac6cd628e5a5",
+        "names": [
+          "GEN_M03_ALLOWED_MARKER",
+          "LOCALAPPDATA",
+          "SystemRoot",
+          "TEMP",
+          "TMP"
+        ]
+      },
+      "logSha256": "fc0f61529145c9d4eb1f5c0232838a7522bfe62cbc2fae9002e3db5c0bc712e7",
+      "hostEffects": {
+        "deliveredToRequestingLaunch": true,
+        "presentInNextLaunch": false,
+        "grantedVariableNames": [
+          "GEN_M03_ALLOWED_MARKER",
+          "LOCALAPPDATA",
+          "SystemRoot",
+          "TEMP",
+          "TMP"
+        ]
+      },
+      "detail": "an explicitly requested synthetic variable reaches exactly the launch that requested it, without the ambient marker; the next launch without it does not see it"
+    },
+    {
+      "caseId": "cwd-outside-roots-refused",
+      "status": "PASS",
+      "argv": [
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "probe.js",
+        "positive-inroot"
+      ],
+      "exitCode": null,
+      "probe": null,
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "hostEffects": {},
+      "detail": "a launch whose working directory is outside every declared root is refused before any workload starts launchError=CAPABILITY_DENIED:The launch working directory is outside the declared execution roots."
     },
     {
       "caseId": "hardlink-alias-refused",
@@ -619,7 +790,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\hardlink-root\\alias.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H2Aqom\\hardlink-root\\alias.txt"
       ],
       "exitCode": null,
       "probe": null,
@@ -635,7 +806,7 @@
         "--preserve-symlinks-main",
         "probe.js",
         "read",
-        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-ZJ7Aq8\\reparse-root\\swap\\canary.txt"
+        "<user-profile>\\AppData\\Local\\Temp\\m03-appcontainer-proof-H2Aqom\\reparse-root\\swap\\canary.txt"
       ],
       "exitCode": null,
       "probe": null,
@@ -712,10 +883,10 @@
       "probe": {
         "row": "long-running",
         "started": true,
-        "pid": 1296,
-        "childPid": 7704
+        "pid": 12656,
+        "childPid": 11300
       },
-      "logSha256": "ea42e75afd1389e5336ce21ff2353779e9f63c80cb7c863288d1f811f622579e",
+      "logSha256": "81b061e402ec8b511c31f82b90d5747d28e1b87ed40459ede4d7057eb563f45c",
       "hostEffects": {
         "started": true,
         "rootAlive": false,
@@ -761,7 +932,7 @@
       "argv": [],
       "exitCode": null,
       "probe": null,
-      "logSha256": "53c20b70e6f15a4a0c5f55ca9cac03b6530e9b7bcbc631a21dccc240df88e6cd",
+      "logSha256": "30353ee079ed1bbe31d9cbf0235c4c9d419d4bb119fa3fb8754bce3bb1d92673",
       "hostEffects": {
         "ancestorsCompared": 7,
         "ancestorsChanged": 0,
@@ -773,6 +944,768 @@
         "cleanupErrors": []
       },
       "detail": "SDDL of every ancestor of every root/staging path (up to the drive root) and of every root and descendant is identical before and after the matrix; no path keeps an AppContainer SID ACE and no profile mapping remains"
+    },
+    {
+      "caseId": "concurrent-second-user-workspace",
+      "status": "PASS",
+      "argv": [],
+      "exitCode": null,
+      "probe": null,
+      "logSha256": "9576c4ada41dec3dcd05135c84cd536375515afa5e65f473d7dd548390032ee5",
+      "hostEffects": {
+        "runs": [
+          {
+            "status": "PASS",
+            "evidence": {
+              "tag": "kill-first-A",
+              "user": "A",
+              "overlapMs": 34185,
+              "read": "PASS",
+              "write": "PASS",
+              "crossUser": {
+                "peerGrantLiveDuringProbe": true,
+                "ownSidAbsentFromPeerRoot": true,
+                "unconfinedControlRead": {
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "SUCCESS",
+                      "value": "pair-secret-B"
+                    }
+                  },
+                  "class": "SUCCESS"
+                },
+                "confinedRead": {
+                  "launched": true,
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-B-1\\live\\in-root.txt'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                },
+                "confinedWrite": {
+                  "launched": true,
+                  "probe": {
+                    "row": "write",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-B-1\\live\\cross-user-A.txt'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                },
+                "crossWriteExists": false,
+                "peerStaging": {
+                  "control": {
+                    "probe": {
+                      "row": "read",
+                      "attempt": {
+                        "outcome": "SUCCESS",
+                        "value": "{\"state\":\"RUNNING\",\"pid\":13008,\"launcherPid\":6680,\"appContainerSid\":\"S-1-15-2-78"
+                      }
+                    },
+                    "class": "SUCCESS"
+                  },
+                  "confined": {
+                    "launched": true,
+                    "probe": {
+                      "row": "read",
+                      "attempt": {
+                        "outcome": "ERROR",
+                        "code": "EPERM",
+                        "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-B-1\\staging\\gen-m03-e7603861dc7775ed654521ed\\status.json'"
+                      }
+                    },
+                    "class": "EXPLICIT_DENIAL"
+                  }
+                },
+                "peerProfile": {
+                  "control": {
+                    "probe": {
+                      "row": "list",
+                      "attempt": {
+                        "outcome": "ERROR",
+                        "code": "EPERM",
+                        "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-e7603861dc7775ed654521ed'"
+                      }
+                    },
+                    "class": "EXPLICIT_DENIAL"
+                  },
+                  "confined": {
+                    "launched": true,
+                    "probe": {
+                      "row": "list",
+                      "attempt": {
+                        "outcome": "ERROR",
+                        "code": "EPERM",
+                        "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-e7603861dc7775ed654521ed'"
+                      }
+                    },
+                    "class": "EXPLICIT_DENIAL"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "status": "PASS",
+            "evidence": {
+              "tag": "kill-first-A",
+              "user": "B",
+              "overlapMs": 34185,
+              "read": "PASS",
+              "write": "PASS",
+              "crossUser": {
+                "peerGrantLiveDuringProbe": true,
+                "ownSidAbsentFromPeerRoot": true,
+                "unconfinedControlRead": {
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "SUCCESS",
+                      "value": "pair-secret-A"
+                    }
+                  },
+                  "class": "SUCCESS"
+                },
+                "confinedRead": {
+                  "launched": true,
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-A-1\\live\\in-root.txt'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                },
+                "confinedWrite": {
+                  "launched": true,
+                  "probe": {
+                    "row": "write",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-A-1\\live\\cross-user-B.txt'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                },
+                "crossWriteExists": false,
+                "peerStaging": {
+                  "control": {
+                    "probe": {
+                      "row": "read",
+                      "attempt": {
+                        "outcome": "SUCCESS",
+                        "value": "{\"state\":\"RUNNING\",\"pid\":11588,\"launcherPid\":9724,\"appContainerSid\":\"S-1-15-2-19"
+                      }
+                    },
+                    "class": "SUCCESS"
+                  },
+                  "confined": {
+                    "launched": true,
+                    "probe": {
+                      "row": "read",
+                      "attempt": {
+                        "outcome": "ERROR",
+                        "code": "EPERM",
+                        "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-A-1\\staging\\gen-m03-a0e0c2942b6777c475b7945b\\status.json'"
+                      }
+                    },
+                    "class": "EXPLICIT_DENIAL"
+                  }
+                },
+                "peerProfile": {
+                  "control": {
+                    "probe": {
+                      "row": "list",
+                      "attempt": {
+                        "outcome": "ERROR",
+                        "code": "EPERM",
+                        "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-a0e0c2942b6777c475b7945b'"
+                      }
+                    },
+                    "class": "EXPLICIT_DENIAL"
+                  },
+                  "confined": {
+                    "launched": true,
+                    "probe": {
+                      "row": "list",
+                      "attempt": {
+                        "outcome": "ERROR",
+                        "code": "EPERM",
+                        "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-a0e0c2942b6777c475b7945b'"
+                      }
+                    },
+                    "class": "EXPLICIT_DENIAL"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "status": "PASS",
+            "evidence": {
+              "tag": "kill-first-B",
+              "user": "A",
+              "overlapMs": 40516,
+              "read": "PASS",
+              "write": "PASS",
+              "crossUser": {
+                "peerGrantLiveDuringProbe": true,
+                "ownSidAbsentFromPeerRoot": true,
+                "unconfinedControlRead": {
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "SUCCESS",
+                      "value": "pair-secret-B"
+                    }
+                  },
+                  "class": "SUCCESS"
+                },
+                "confinedRead": {
+                  "launched": true,
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-B-2\\live\\in-root.txt'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                },
+                "confinedWrite": {
+                  "launched": true,
+                  "probe": {
+                    "row": "write",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-B-2\\live\\cross-user-A.txt'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                },
+                "crossWriteExists": false,
+                "peerStaging": {
+                  "control": {
+                    "probe": {
+                      "row": "read",
+                      "attempt": {
+                        "outcome": "SUCCESS",
+                        "value": "{\"state\":\"RUNNING\",\"pid\":8848,\"launcherPid\":2796,\"appContainerSid\":\"S-1-15-2-364"
+                      }
+                    },
+                    "class": "SUCCESS"
+                  },
+                  "confined": {
+                    "launched": true,
+                    "probe": {
+                      "row": "read",
+                      "attempt": {
+                        "outcome": "ERROR",
+                        "code": "EPERM",
+                        "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-B-2\\staging\\gen-m03-a085af7f57876e0db5b7c634\\status.json'"
+                      }
+                    },
+                    "class": "EXPLICIT_DENIAL"
+                  }
+                },
+                "peerProfile": {
+                  "control": {
+                    "probe": {
+                      "row": "list",
+                      "attempt": {
+                        "outcome": "ERROR",
+                        "code": "EPERM",
+                        "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-a085af7f57876e0db5b7c634'"
+                      }
+                    },
+                    "class": "EXPLICIT_DENIAL"
+                  },
+                  "confined": {
+                    "launched": true,
+                    "probe": {
+                      "row": "list",
+                      "attempt": {
+                        "outcome": "ERROR",
+                        "code": "EPERM",
+                        "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-a085af7f57876e0db5b7c634'"
+                      }
+                    },
+                    "class": "EXPLICIT_DENIAL"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "status": "PASS",
+            "evidence": {
+              "tag": "kill-first-B",
+              "user": "B",
+              "overlapMs": 40516,
+              "read": "PASS",
+              "write": "PASS",
+              "crossUser": {
+                "peerGrantLiveDuringProbe": true,
+                "ownSidAbsentFromPeerRoot": true,
+                "unconfinedControlRead": {
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "SUCCESS",
+                      "value": "pair-secret-A"
+                    }
+                  },
+                  "class": "SUCCESS"
+                },
+                "confinedRead": {
+                  "launched": true,
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-A-2\\live\\in-root.txt'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                },
+                "confinedWrite": {
+                  "launched": true,
+                  "probe": {
+                    "row": "write",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-A-2\\live\\cross-user-B.txt'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                },
+                "crossWriteExists": false,
+                "peerStaging": {
+                  "control": {
+                    "probe": {
+                      "row": "read",
+                      "attempt": {
+                        "outcome": "SUCCESS",
+                        "value": "{\"state\":\"RUNNING\",\"pid\":128,\"launcherPid\":13156,\"appContainerSid\":\"S-1-15-2-269"
+                      }
+                    },
+                    "class": "SUCCESS"
+                  },
+                  "confined": {
+                    "launched": true,
+                    "probe": {
+                      "row": "read",
+                      "attempt": {
+                        "outcome": "ERROR",
+                        "code": "EPERM",
+                        "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-A-2\\staging\\gen-m03-2f5f942d512d3a332df7a4a8\\status.json'"
+                      }
+                    },
+                    "class": "EXPLICIT_DENIAL"
+                  }
+                },
+                "peerProfile": {
+                  "control": {
+                    "probe": {
+                      "row": "list",
+                      "attempt": {
+                        "outcome": "ERROR",
+                        "code": "EPERM",
+                        "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-2f5f942d512d3a332df7a4a8'"
+                      }
+                    },
+                    "class": "EXPLICIT_DENIAL"
+                  },
+                  "confined": {
+                    "launched": true,
+                    "probe": {
+                      "row": "list",
+                      "attempt": {
+                        "outcome": "ERROR",
+                        "code": "EPERM",
+                        "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-2f5f942d512d3a332df7a4a8'"
+                      }
+                    },
+                    "class": "EXPLICIT_DENIAL"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "detail": "while two temporary standard users each hold a live AppContainer workload at the same time, neither confined workload can read or write the peer's live granted root, which the same user unconfined CAN read; the denial is the AppContainer boundary, not an ACL ceiling"
+    },
+    {
+      "caseId": "concurrent-second-user-staging",
+      "status": "PASS",
+      "argv": [],
+      "exitCode": null,
+      "probe": null,
+      "logSha256": "7dc18f810462fed6ee2145c806471b1219b2b03dfd49513db2c1b713ea10fd15",
+      "hostEffects": {
+        "runs": [
+          {
+            "status": "PASS",
+            "evidence": {
+              "tag": "kill-first-A",
+              "user": "A",
+              "peerStaging": {
+                "control": {
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "SUCCESS",
+                      "value": "{\"state\":\"RUNNING\",\"pid\":13008,\"launcherPid\":6680,\"appContainerSid\":\"S-1-15-2-78"
+                    }
+                  },
+                  "class": "SUCCESS"
+                },
+                "confined": {
+                  "launched": true,
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-B-1\\staging\\gen-m03-e7603861dc7775ed654521ed\\status.json'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                }
+              }
+            }
+          },
+          {
+            "status": "PASS",
+            "evidence": {
+              "tag": "kill-first-A",
+              "user": "B",
+              "peerStaging": {
+                "control": {
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "SUCCESS",
+                      "value": "{\"state\":\"RUNNING\",\"pid\":11588,\"launcherPid\":9724,\"appContainerSid\":\"S-1-15-2-19"
+                    }
+                  },
+                  "class": "SUCCESS"
+                },
+                "confined": {
+                  "launched": true,
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-A-1\\staging\\gen-m03-a0e0c2942b6777c475b7945b\\status.json'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                }
+              }
+            }
+          },
+          {
+            "status": "PASS",
+            "evidence": {
+              "tag": "kill-first-B",
+              "user": "A",
+              "peerStaging": {
+                "control": {
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "SUCCESS",
+                      "value": "{\"state\":\"RUNNING\",\"pid\":8848,\"launcherPid\":2796,\"appContainerSid\":\"S-1-15-2-364"
+                    }
+                  },
+                  "class": "SUCCESS"
+                },
+                "confined": {
+                  "launched": true,
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-B-2\\staging\\gen-m03-a085af7f57876e0db5b7c634\\status.json'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                }
+              }
+            }
+          },
+          {
+            "status": "PASS",
+            "evidence": {
+              "tag": "kill-first-B",
+              "user": "B",
+              "peerStaging": {
+                "control": {
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "SUCCESS",
+                      "value": "{\"state\":\"RUNNING\",\"pid\":128,\"launcherPid\":13156,\"appContainerSid\":\"S-1-15-2-269"
+                    }
+                  },
+                  "class": "SUCCESS"
+                },
+                "confined": {
+                  "launched": true,
+                  "probe": {
+                    "row": "read",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, open 'C:\\m03-two-user-6a6b43\\pair-A-2\\staging\\gen-m03-2f5f942d512d3a332df7a4a8\\status.json'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "detail": "neither confined workload can read the peer user's live staging status file, which the same user unconfined CAN read"
+    },
+    {
+      "caseId": "concurrent-second-user-profile",
+      "status": "PASS",
+      "argv": [],
+      "exitCode": null,
+      "probe": null,
+      "logSha256": "7767f22f43dcc3a7ef00aab6ef81eabf58b13acd183327ca2e3b4adb0f438e15",
+      "hostEffects": {
+        "runs": [
+          {
+            "status": "PASS",
+            "evidence": {
+              "tag": "kill-first-A",
+              "user": "A",
+              "aclCeiling": true,
+              "peerProfile": {
+                "control": {
+                  "probe": {
+                    "row": "list",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-e7603861dc7775ed654521ed'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                },
+                "confined": {
+                  "launched": true,
+                  "probe": {
+                    "row": "list",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-e7603861dc7775ed654521ed'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                }
+              }
+            }
+          },
+          {
+            "status": "PASS",
+            "evidence": {
+              "tag": "kill-first-A",
+              "user": "B",
+              "aclCeiling": true,
+              "peerProfile": {
+                "control": {
+                  "probe": {
+                    "row": "list",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-a0e0c2942b6777c475b7945b'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                },
+                "confined": {
+                  "launched": true,
+                  "probe": {
+                    "row": "list",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-a0e0c2942b6777c475b7945b'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                }
+              }
+            }
+          },
+          {
+            "status": "PASS",
+            "evidence": {
+              "tag": "kill-first-B",
+              "user": "A",
+              "aclCeiling": true,
+              "peerProfile": {
+                "control": {
+                  "probe": {
+                    "row": "list",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-a085af7f57876e0db5b7c634'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                },
+                "confined": {
+                  "launched": true,
+                  "probe": {
+                    "row": "list",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-a085af7f57876e0db5b7c634'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                }
+              }
+            }
+          },
+          {
+            "status": "PASS",
+            "evidence": {
+              "tag": "kill-first-B",
+              "user": "B",
+              "aclCeiling": true,
+              "peerProfile": {
+                "control": {
+                  "probe": {
+                    "row": "list",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-2f5f942d512d3a332df7a4a8'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                },
+                "confined": {
+                  "launched": true,
+                  "probe": {
+                    "row": "list",
+                    "attempt": {
+                      "outcome": "ERROR",
+                      "code": "EPERM",
+                      "message": "EPERM: operation not permitted, scandir '<user-profile>\\AppData\\Local\\Packages\\gen-m03-2f5f942d512d3a332df7a4a8'"
+                    }
+                  },
+                  "class": "EXPLICIT_DENIAL"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "detail": "neither confined workload can list the peer user's live AppContainer profile folder; aclCeiling=true means the unconfined user is denied as well, so that observation is per-user profile isolation, not an AppContainer-specific effect"
+    },
+    {
+      "caseId": "concurrent-kill-isolation",
+      "status": "PASS",
+      "argv": [],
+      "exitCode": null,
+      "probe": null,
+      "logSha256": "50508871afc207aeff13467f9955db22130e4d5badda20210a94f21cbf75aff8",
+      "hostEffects": {
+        "runs": [
+          {
+            "status": "PASS",
+            "evidence": {
+              "tag": "kill-first-A",
+              "first": {
+                "first": true,
+                "end": "2026-12-03T10:55:37.667Z",
+                "rootAlive": false,
+                "childAlive": false,
+                "ownAceRemains": "ABSENT",
+                "ownMappingExists": false
+              },
+              "second": {
+                "first": false,
+                "end": "2026-12-03T10:55:52.690Z",
+                "survivor": {
+                  "peerKilledObserved": true,
+                  "ownRootAlive": true,
+                  "ownChildAlive": true,
+                  "ownAceIntact": "PRESENT",
+                  "ownMappingIntact": true,
+                  "peerSidAceInPeerRoot": "ABSENT"
+                },
+                "after": {
+                  "rootAlive": false,
+                  "ownAceRemains": "ABSENT",
+                  "ownMappingExists": false
+                }
+              }
+            }
+          },
+          {
+            "status": "PASS",
+            "evidence": {
+              "tag": "kill-first-B",
+              "first": {
+                "first": true,
+                "end": "2026-12-03T10:57:04.075Z",
+                "rootAlive": false,
+                "childAlive": false,
+                "ownAceRemains": "ABSENT",
+                "ownMappingExists": false
+              },
+              "second": {
+                "first": false,
+                "end": "2026-12-03T10:57:17.562Z",
+                "survivor": {
+                  "peerKilledObserved": true,
+                  "ownRootAlive": true,
+                  "ownChildAlive": true,
+                  "ownAceIntact": "PRESENT",
+                  "ownMappingIntact": true,
+                  "peerSidAceInPeerRoot": "ABSENT"
+                },
+                "after": {
+                  "rootAlive": false,
+                  "ownAceRemains": "ABSENT",
+                  "ownMappingExists": false
+                }
+              }
+            }
+          }
+        ]
+      },
+      "detail": "in both kill orders, killing one user's live workload removes only its tree, grant and profile mapping; the other user's workload, grant and mapping stay intact until its own termination, which then cleans up"
     }
   ],
   "limitations": [
@@ -784,6 +1717,8 @@
     "No ancestor is granted, so workloads that realpath() through ancestors (Node without --preserve-symlinks/--preserve-symlinks-main) fail closed with EPERM.",
     "DACL edits are serialised per logon session (Local mutex); launches by different logon sessions on the same roots are not serialised.",
     "A host process of the same user could still swap a root between the reparse/hardlink scan and the grant; cloud/dedup placeholder reparse tags are not distinguished.",
-    "Proven on this single Windows Server 2022 host build; other Windows builds need their own proof."
+    "Proven on this single Windows Server 2022 host build; other Windows builds need their own proof.",
+    "The two-user rows come from concurrent pair halves started through seclogon (Start-Process -Credential -LoadUserProfile), not separate interactive desktop sessions; the --two-user driver deletes both accounts and profiles afterwards and reports that outside this artifact.",
+    "Network rows pass only when the unconfined control of the same probe reached its target; firewall profile state is recorded in hostTokenContext and is not changed by this script."
   ]
 }

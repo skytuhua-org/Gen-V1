@@ -58,12 +58,12 @@ async function digestGuardedFile(path: string, signal: AbortSignal): Promise<str
 
 export interface StoredCheckpoint extends CheckpointV1 {
   label: string;
-  provenance: { kind: "guarded_write" | "restore_backup" | "manual_edit" | "user_savepoint"; operationId: string };
+  provenance: { kind: "guarded_write" | "restore_backup" | "manual_edit" | "user_savepoint" | "discard_backup"; operationId: string };
   expiresAt: string | null;
 }
 
 /** Per-path restore receipt: what happened to each selected path. */
-export interface RestorePathResult {
+interface RestorePathResult {
   path: string;
   status: "applied" | "conflict" | "not_applied" | "rolled_back" | "left_written" | "skipped" | "uncertain";
 }

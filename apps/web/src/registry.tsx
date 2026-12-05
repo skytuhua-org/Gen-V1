@@ -29,6 +29,7 @@ const SignaturePad = lazy(() => import('./SignaturePad').then(module => ({ defau
 export { ArtifactActions } from './task-context';
 import { mapActionPayload, statePath, useChoiceValidation, useTaskAction } from './task-context';
 import { Disclosure } from './TaskDisclosure';
+import { animateTask } from './task-motion';
 import { Table } from './TaskTable';
 import { MapView } from './MapView';
 import { TaskHistory } from './TaskHistory';
@@ -167,13 +168,20 @@ function Tabs({ element: { props }, children, bindings }: ComponentRenderProps) 
   const [value, setValue] = useField(props, bindings), store = useStateStore(), artifactTitle = useContext(ArtifactTitle);
   const labels = list(props.labels), active = labels.includes(value) ? value : labels[0];
   const [visited, setVisited] = useState<ReadonlySet<unknown>>(() => new Set([active]));
-  const strip = useRef<HTMLDivElement>(null), [overflows, setOverflows] = useState(false);
+  if (!visited.has(active)) setVisited(new Set(visited).add(active));
+  const parsed = tabStateData.safeParse(typeof props.statusBinding === 'string' ? store.get(`/inputs/${props.statusBinding}`) : undefined);
+  const source = parsed.success ? parsed.data : undefined;
+  const selected = source?.items.find(item => item.label === active);
+  const duplicateLabels = new Set(labels).size !== labels.length;
+  const panelChildren = Children.toArray(children);
+  const tabsId = useId(), tablist = useRef<HTMLDivElement>(null), indicator = useRef<HTMLSpanElement>(null);
+  const [overflows, setOverflows] = useState(false);
   useLayoutEffect(() => {
-    const node = strip.current;
+    const node = tablist.current;
     if (!node) return;
-    const measure = () => setOverflows(node.scrollWidth > node.clientWidth + 1);
-    measure();
-    const observer = new ResizeObserver(measure);
+    const measureOverflow = () => setOverflows(node.scrollWidth > node.clientWidth + 1);
+    measureOverflow();
+    const observer = new ResizeObserver(measureOverflow);
     observer.observe(node);
     const wheel = (event: WheelEvent) => {
       if (node.scrollWidth <= node.clientWidth) return;
@@ -186,20 +194,111 @@ function Tabs({ element: { props }, children, bindings }: ComponentRenderProps) 
     node.addEventListener('wheel', wheel, { passive: false });
     return () => { observer.disconnect(); node.removeEventListener('wheel', wheel); };
   }, [labels.length]);
-  if (!visited.has(active)) setVisited(new Set(visited).add(active));
-  const parsed = tabStateData.safeParse(typeof props.statusBinding === 'string' ? store.get(`/inputs/${props.statusBinding}`) : undefined);
-  const source = parsed.success ? parsed.data : undefined;
-  const selected = source?.items.find(item => item.label === active);
-  if (new Set(labels).size !== labels.length) return <p role="alert">This saved tab view is invalid because its labels are not unique.</p>;
+  const effectCause = useRef<'pointer' | 'keyboard' | 'restore'>('restore'), pending = useRef<unknown>(undefined), travel = useRef<Animation | undefined>(undefined);
+  const scrollPositions = useRef(new Map<number, { element: HTMLElement; left: number; top: number }[]>());
+  const scrollRestoreFrame = useRef<number | undefined>(undefined);
+  const geometry = useRef({ labels, active });
+  geometry.current = { labels, active };
+  const panelAt = (index: number) => tablist.current?.parentElement?.querySelectorAll<HTMLElement>(':scope > .task-tab-panel')[index];
+  const captureScroll = (index: number) => {
+    const panel = panelAt(index);
+    if (!panel) return;
+    if (scrollPositions.current.has(index)) return;
+    const entries = [panel, ...panel.querySelectorAll<HTMLElement>('*')].filter(element => element.scrollTop !== 0 || element.scrollLeft !== 0).map(element => ({ element, left: element.scrollLeft, top: element.scrollTop }));
+    scrollPositions.current.set(index, entries);
+  };
+  const select = (label: unknown, cause: 'pointer' | 'keyboard') => {
+    if (label === active) { pending.current = undefined; if (value !== label) setValue(label); return; }
+    captureScroll(labels.indexOf(active));
+    effectCause.current = cause;
+    pending.current = label;
+    setValue(label);
+  };
+  const buttonAt = (index: number) => tablist.current?.querySelectorAll<HTMLElement>('[role="tab"]')[index];
+  const measure = () => {
+    const listElement = tablist.current, mark = indicator.current;
+    if (!listElement || !mark) return;
+    const button = buttonAt(geometry.current.labels.indexOf(geometry.current.active));
+    if (!button) { mark.hidden = true; return; }
+    const listBox = listElement.getBoundingClientRect(), box = button.getBoundingClientRect();
+    if (box.width <= .5 || box.height <= .5) { mark.hidden = true; return; }
+    return { mark, list: listElement, left: box.left - listBox.left + listElement.scrollLeft, top: box.bottom - listBox.top + listElement.scrollTop - 2, width: box.width, color: getComputedStyle(button).color };
+  };
+  const paint = (target: NonNullable<ReturnType<typeof measure>>) => {
+    target.mark.hidden = false;
+    target.mark.style.left = `${target.left}px`; target.mark.style.top = `${target.top}px`; target.mark.style.width = `${target.width}px`; target.mark.style.color = target.color;
+  };
+  const settle = () => { const target = measure(); travel.current?.cancel(); if (target) paint(target); };
+  const restoreScroll = (index: number) => {
+    const entries = scrollPositions.current.get(index);
+    if (!entries) return;
+    if (scrollRestoreFrame.current !== undefined) cancelAnimationFrame(scrollRestoreFrame.current);
+    let attempts = 40;
+    const apply = () => {
+      let settled = true;
+      for (const entry of entries) if (entry.element.isConnected) {
+        entry.element.scrollLeft = entry.left;
+        entry.element.scrollTop = entry.top;
+        if (Math.abs(entry.element.scrollLeft - entry.left) > 1 || Math.abs(entry.element.scrollTop - entry.top) > 1) settled = false;
+      }
+      return settled;
+    };
+    const step = () => {
+      if (apply() || --attempts <= 0) { scrollPositions.current.delete(index); scrollRestoreFrame.current = undefined; return; }
+      scrollRestoreFrame.current = requestAnimationFrame(step);
+    };
+    if (apply()) scrollPositions.current.delete(index); else scrollRestoreFrame.current = requestAnimationFrame(step);
+  };
+  useLayoutEffect(() => {
+    const committed = pending.current;
+    pending.current = undefined;
+    const cause = effectCause.current;
+    effectCause.current = 'restore';
+    const target = measure();
+    if (!target) { travel.current?.cancel(); travel.current = undefined; return; }
+    restoreScroll(labels.indexOf(active));
+    const intentional = committed !== undefined && committed === active;
+    if (!intentional) {
+      if (committed !== undefined || !travel.current || travel.current.playState === 'finished' || travel.current.playState === 'idle') {
+        travel.current?.cancel();
+        travel.current = undefined;
+        paint(target);
+      }
+      return;
+    }
+    const { mark, list: listElement } = target;
+    const listBox = listElement.getBoundingClientRect(), painted = mark.getBoundingClientRect();
+    const from = { left: painted.left - listBox.left + listElement.scrollLeft, top: painted.bottom - listBox.top + listElement.scrollTop - 2, width: painted.width, height: painted.height };
+    travel.current?.cancel();
+    travel.current = undefined;
+    paint(target);
+    const wrapped = Math.abs(from.top - target.top) > .5;
+    if (cause === 'pointer' && !wrapped && from.width > .5 && from.height > .5 && target.width > .5) {
+      const dx = from.left - target.left, sx = from.width / target.width;
+      if (Math.abs(dx) > .5 || Math.abs(sx - 1) > .01) travel.current = animateTask(mark, [{ transform: `translate(${dx}px, ${from.top - target.top}px) scaleX(${sx})` }, { transform: 'translate(0px, 0px) scaleX(1)' }], 140, { duration: '--ui-motion-tab', easing: '--ui-ease-move' });
+    }
+  });
+  useLayoutEffect(() => {
+    const listElement = tablist.current;
+    if (!listElement) return;
+    let initial = true;
+    const observer = new ResizeObserver(() => { if (initial) { initial = false; return; } settle(); });
+    observer.observe(listElement);
+    for (const button of listElement.querySelectorAll('[role="tab"]')) observer.observe(button);
+    listElement.addEventListener('scroll', settle, { passive: true });
+    return () => { observer.disconnect(); listElement.removeEventListener('scroll', settle); };
+  }, [active, labels.length, duplicateLabels]);
+  useLayoutEffect(() => () => { travel.current?.cancel(); if (scrollRestoreFrame.current !== undefined) cancelAnimationFrame(scrollRestoreFrame.current); }, []);
+  if (duplicateLabels) return <p role="alert">This saved tab view is invalid because its labels are not unique.</p>;
   return <div className={source ? 'task-tabs-operation' : undefined}>
     {source && (source.title || source.detail || source.status) && <header className="task-tabs-operation-header"><div>{source.title && source.title !== artifactTitle && <strong>{source.title}</strong>}{source.detail && <span>{source.detail}</span>}</div>{source.status && <StatusIcon status={source.status} />}</header>}
-    <div ref={strip} className="surface-tabs" role="tablist" aria-label={string(props.label, 'Views')} data-overflows={overflows || undefined}>{labels.map((label, i) => {
+    <div ref={tablist} className="surface-tabs" role="tablist" aria-label={string(props.label, 'Views')} data-overflows={overflows || undefined}>{labels.map((label, i) => {
       const status = source?.items.find(item => item.label === label)?.status;
-      return <button type="button" key={i} role="tab" tabIndex={active === label ? 0 : -1} aria-selected={active === label} onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? labels.length - 1 : (i + (event.key === 'ArrowRight' ? 1 : -1) + labels.length) % labels.length; setValue(labels[index]); const next = event.currentTarget.parentElement?.children[index] as HTMLElement | undefined; next?.focus(); next?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: next.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); } }} onClick={() => setValue(label)}>{source && <span className={`task-tab-status-slot status-${status??'neutral'}`} style={{display:'inline-flex',alignItems:'center',justifyContent:'center',width:14,height:14,flex:'0 0 14px'}} aria-hidden="true">{status && status !== 'neutral' && <StatusIcon status={status} />}</span>}<span className="task-tab-label">{display(label)}</span></button>;
-    })}</div>
-    {Children.toArray(children).map((child, i) => {
-      const label = labels[i];
-      return active === label || visited.has(label) ? <div role="tabpanel" className="task-tab-panel" key={i} hidden={active !== label}>{child}</div> : null;
+      return <button type="button" key={i} id={`${tabsId}-tab-${i}`} role="tab" tabIndex={active === label ? 0 : -1} aria-selected={active === label} aria-controls={`${tabsId}-panel-${i}`} onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); const index = event.key === 'Home' ? 0 : event.key === 'End' ? labels.length - 1 : (i + (event.key === 'ArrowRight' ? 1 : -1) + labels.length) % labels.length; select(labels[index], 'keyboard'); const next = buttonAt(index); next?.focus(); next?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: next.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); } }} onClick={event => select(label, event.detail > 0 ? 'pointer' : 'keyboard')}>{source && <span className={`task-tab-status-slot status-${status??'neutral'}`} style={{display:'inline-flex',alignItems:'center',justifyContent:'center',width:14,height:14,flex:'0 0 14px'}} aria-hidden="true">{status && status !== 'neutral' && <StatusIcon status={status} />}</span>}<span className="task-tab-label">{display(label)}</span></button>;
+    })}<span ref={indicator} className="task-tab-indicator" aria-hidden="true" hidden /></div>
+    {labels.map((label, i) => {
+      const child = panelChildren[i];
+      return <div role="tabpanel" className="task-tab-panel" id={`${tabsId}-panel-${i}`} aria-labelledby={`${tabsId}-tab-${i}`} key={i} hidden={active !== label}>{child !== undefined && (active === label || visited.has(label)) ? child : null}</div>;
     })}
     {source?.footer && <footer className="task-tabs-operation-footer"><span>{source.footer.label}</span>{' '}<div>{(selected?.code ?? source.footer.code) && <code>{selected?.code ?? source.footer.code}</code>}{(selected?.detail ?? source.footer.detail) && <small>{' '}{selected?.detail ?? source.footer.detail}</small>}</div></footer>}
     {typeof props.statusBinding === 'string' && !parsed.success && <small className="muted">Operation details unavailable.</small>}

@@ -190,7 +190,9 @@ test('runtime skill rejection keeps the draft and chips for correction', async (
 test('a retained Personal skill is not consumed by a side-question send',async({page})=>{
   await retainSkill(page, '/btw Explain the next step'); const f=await fixture(page); await f.input.press('Enter');
   await expect(page.getByRole('status', {name: 'Selected skills unavailable'})).toHaveCount(0);
-  expect(f.commands.filter(command=>command.type==='message.send')).toHaveLength(0);
+  await expect(page.getByRole('alert').filter({hasText: 'Selected skills apply only to the main conversation. Remove them before sending a side question.'})).toBeVisible();
+  expect(f.commands.filter(command=>['message.send','thread.create'].includes(command.type))).toHaveLength(0);
+  await expect(f.input).toHaveValue('/btw Explain the next step');
   await expect(page.getByRole('group',{name:'Selected skills'})).toContainText('Procedure 03');
 });
 test('a retained retry keeps its original identity after removal, reload and a later side-question draft', async ({page}) => {

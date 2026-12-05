@@ -151,7 +151,7 @@ export const intakeV1Schema = z.strictObject({
 export type IntakeV1 = z.infer<typeof intakeV1Schema>;
 
 /** Auxiliary model budget a fork run must be admitted under. */
-export interface ReviewForkBudgetV1 {
+interface ReviewForkBudgetV1 {
   maxCalls: number;
   maxTokens: number;
 }
@@ -198,7 +198,7 @@ export const BACKGROUND_HOLD_REASONS = {
   toolchain: "HOLD_TOOLCHAIN",
 } as const;
 
-export const M10_FLAG_KEYS = ["jobs.backgroundV1", "jobs.serviceLifetimeV1", "jobs.idleReviewV1", "integrations.intakeV1"] as const;
+const M10_FLAG_KEYS = ["jobs.backgroundV1", "jobs.serviceLifetimeV1", "jobs.idleReviewV1", "integrations.intakeV1"] as const;
 export type M10FlagKey = (typeof M10_FLAG_KEYS)[number];
 
 /** M10→M04 output publication seam (#2014 T02). The coordinator hands the

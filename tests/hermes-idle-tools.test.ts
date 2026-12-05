@@ -1,25 +1,20 @@
 import {afterEach,expect,it} from 'vitest';
-import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
-import {tmpdir} from 'node:os';
-import {realpathSync} from 'node:fs';
 import {join} from 'node:path';
-import {Store} from '../packages/storage/store.ts';
-import {Service} from '../packages/core/service.ts';
 import type {DataRecord,Message,ResourceGrant,RuntimeAdapter,Thread,ToolOwner} from '../packages/contracts/index.ts';
 import type {ToolEffectRecord} from '../packages/contracts/tool-effects.ts';
 import {handleDomainTool,type DomainContext} from '../packages/capabilities/index.ts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close();});
 
 async function fixture() {
- const root=await mkdtemp(join(realpathSync(tmpdir()),'hermes-idle-tools-')),project=join(root,'project');
- await mkdir(project);await writeFile(join(project,'source.txt'),'read-only source');
- const store=new Store(join(root,'storage'));
  const runtime:RuntimeAdapter={configure(){},models:async()=>[],start:async()=>{},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
- const service=new Service(store,runtime);
- cleanup.push(async()=>{await service.dispose();store.close();await rm(root,{recursive:true,force:true,maxRetries:5});});
+ const {root,store,service}=serviceTestFixture('hermes-idle-tools-',{runtime,storePath:root=>join(root,'storage'),removeRoot:true,removeRootRetries:5,realpath:true,cleanup});
+ const project=join(root,'project');
+ await mkdir(project);await writeFile(join(project,'source.txt'),'read-only source');
  const stamp=new Date().toISOString(),thread:Thread={id:'thread',title:'Idle parent',projectName:null,createdAt:stamp,updatedAt:stamp,status:'ready',epoch:3,runId:null,modelId:'fixture/model',sessionPath:null,accountId:'acct',projectId:'project-id',workspaceId:'workspace-id'};
  const grant:ResourceGrant={id:'grant',threadId:thread.id,kind:'project',path:project,label:'Project',writable:true,createdAt:stamp};
  store.internal('fixture',thread.id,()=>{store.put('thread',thread.id,thread.id,thread);store.put('resource',grant.id,thread.id,grant);});

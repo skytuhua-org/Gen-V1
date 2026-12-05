@@ -22,9 +22,10 @@ async function expectLiveUsagePressed(scope:Page|Locator,page:Page,label:'Show l
  await page.keyboard.press('Escape');
 }
 async function clickLiveUsage(scope:Page|Locator,page:Page,label:'Show live usage'|'Hide live usage'){
- const direct=scope.getByRole('button',{name:label,exact:true});
+ const direct=scope.getByRole('button',{name:label,exact:true}),overflow=scope.getByRole('button',{name:'More composer actions',exact:true});
+ await expect.poll(async()=>await direct.isVisible()||await overflow.isVisible()).toBe(true);
  if(await direct.isVisible()){await direct.click();return;}
- await scope.getByRole('button',{name:'More composer actions',exact:true}).click();
+ await overflow.click();
  const item=page.getByRole('menuitem',{name:label,exact:true});
  await expect(item).toBeVisible();await item.click();
 }
@@ -38,6 +39,7 @@ async function host(page:Page,{split=false,mode='split'}:{split?:boolean;mode?:'
  if(split){s.threads.push({...s.threads[0],id:'other',title:'Other synthetic owner'});s.usage.other={...s.usage['task-thread'],inputTokens:999};}
  s.memory=[{id:'note',threadId:'task-thread',key:'preserved',content:'Keep the existing source decision.',revision:3,author:'user',updatedAt:'2026-11-05T00:00:00.000Z'}];
  const h=await serveTaskFixture(page,s);
+ await page.route(/\/api\/threads\/[^/]+\/tool-programs$/,r=>r.fulfill({json:{programs:[],kernels:[],available:{javascript:false,python:false,replay:false},resetNotice:'Reset clears variables. It does not undo files or prior remote effects. Previous cells are never replayed.'}}));
  await page.route('**/api/workspace',r=>r.fulfill({json:{state:{version:1,revision:1,activeCanvasId:'main',canvases:[{id:'main',version:1,name:'Workspace',preset:'workspace',viewport:{x:0,y:0,zoom:1},panels:[],filter:'all',projectIds:[]}],disabledKinds:[],integrations:{},profiles:[]},projects:[]}}));
  if(split){
   await page.addInitScript(mode=>{localStorage.removeItem('harness:workspace-mode:v2');localStorage.removeItem('harness:workspace-mode:v3');if(mode!=='missing')localStorage.setItem(mode==='v2-chat'?'harness:workspace-mode:v2':'harness:workspace-mode:v3',mode==='split'?'split':'chat');},mode);
@@ -51,7 +53,7 @@ async function host(page:Page,{split=false,mode='split'}:{split?:boolean;mode?:'
 }
 test('actual App sidebar Usage opens canonical modal and retains the conversation draft',async({page})=>{
  const h=await host(page),draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Preserve this draft');
- await page.getByRole('button',{name:'Usage',exact:true}).click();await expect(modal(page)).toBeVisible();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Usage',exact:true}).click();await expect(modal(page)).toBeVisible();
  await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();await expect(modal(page)).toContainText('7');await expect(modal(page)).toContainText('Not reported');
  await expect(modal(page)).not.toContainText('Thread memory');await page.keyboard.press('Escape');await expect(draft).toHaveValue('Preserve this draft');
  expect(h.commands.filter(x=>x.type==='thread.create'||x.type==='message.send')).toHaveLength(0);
@@ -78,6 +80,7 @@ test('actual App Live usage preference controls the composer launcher without op
  h.snapshot.settings.preferences={...h.snapshot.settings.preferences,showUsageFooter:false};await h.publish();await expect(launcher).toHaveCount(0);await expect(summary).toBeHidden();
 });
 test('split conversation launchers control the shared summary for the active pane and restore shared open state after reload',async({page})=>{
+ await page.setViewportSize({width:1440,height:900});
  await host(page,{split:true});
  const first=page.locator('[data-split-view="thread:task-thread"]'),second=page.locator('[data-split-view="thread:other"]');
  const summary=page.getByRole('region',{name:'Live usage',exact:true}),launchers=page.locator('.composer-usage-launcher');
@@ -121,7 +124,7 @@ test('actual App context portal protects IME, retains its owner command, and nev
  await page.keyboard.press('Escape');await expect(opener).toBeFocused();
 });
 test('actual App captured usage scope does not switch to another thread on snapshots',async({page})=>{
- const h=await host(page);await page.getByRole('button',{name:'Usage',exact:true}).click();await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();
+ const h=await host(page);await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Usage',exact:true}).click();await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();
  h.snapshot.threads.push({...h.snapshot.threads[0],id:'other',title:'Other synthetic owner'});h.snapshot.usage.other={...h.snapshot.usage['task-thread'],inputTokens:999};h.snapshot.activeThreadId='other';await h.publish();
  await expect(modal(page)).toContainText('Source-bound task fixture');await expect(modal(page)).not.toContainText('999');
 });
@@ -146,7 +149,7 @@ test('review: a closed remembered Usage tab must not open a blocking dialog on l
 });
 test('Usage opened after restored-route migration resolves its loaded conversation scope',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('harness:shell-layout:v1',JSON.stringify({activeTab:'usage',rightPanelOpen:true})));
- await host(page);await expect(modal(page)).toHaveCount(0);await page.getByRole('button',{name:'Usage',exact:true}).click();await expect(modal(page)).toBeVisible();await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();
+ await host(page);await expect(modal(page)).toHaveCount(0);await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Usage',exact:true}).click();await expect(modal(page)).toBeVisible();await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();
  await expect(modal(page)).toContainText('7');await expect(modal(page)).toContainText('Source-bound task fixture');
 });
 

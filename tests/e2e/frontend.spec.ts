@@ -71,12 +71,15 @@ async function host(page: Page, initial = snapshot(), hasModels = true) {
     }
     if (url.pathname.endsWith('/source')) return route.fulfill({ body: JSON.stringify(state.snapshot.artifacts[0]?.spec ?? {}) });
     if (url.pathname.startsWith('/api/session-branches/')) return route.fulfill({ json: { enabled: { branch: false, import: false }, capabilities: { inspect: 'SUPPORTED', quote: 'SUPPORTED', nativeFork: 'UNSUPPORTED', adapters: [] }, captures: [], branch: null, children: [], imports: [] } });
+    if (/^\/api\/threads\/[^/]+\/tool-programs$/.test(url.pathname)) return route.fulfill({ json: { programs: [], kernels: [], available: { javascript: false, python: false, replay: false }, resetNotice: 'Reset clears variables. It does not undo files or prior remote effects. Previous cells are never replayed.' } });
     const workbench = url.pathname.match(/^\/api\/workbench\/threads\/([^/]+)(\/inputs)?$/);
     if (workbench) {
       const thread = state.snapshot.threads.find(item => item.id === workbench[1]);
       const logicalOwner = { threadId: workbench[1], projectId: thread?.projectId ?? null, workspaceId: thread?.workspaceId ?? null };
       return route.fulfill({ json: workbench[2] ? { logicalOwner, inputs: [] } : { logicalOwner, enabled: false, sources: [], sourceCapabilities: [] } });
     }
+    if (/^\/api\/threads\/[^/]+\/tool-programs$/.test(url.pathname) && route.request().method() === 'GET') return route.fulfill({ json: { programs: [], kernels: [], available: { javascript: false, python: false, replay: false }, resetNotice: '' } });
+    if (/^\/api\/threads\/[^/]+\/verification$/.test(url.pathname) && route.request().method() === 'GET') return route.fulfill({ json: { seq: state.snapshot.seq, verification: { workflow: null, label: null, staleBanner: false, summary: { verified: 0, failed: 0, unverified: 0, blocked: 0, missing: [] }, rows: [], findings: { rows: [], omitted: 0 }, securityFindings: { items: [], truncated: false, invalid: 0 } } } });
     if (url.pathname !== '/api/commands') return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'Unknown test API route.' } } });
     const cmd = route.request().postDataJSON() as HostCommand;
     state.commands.push(cmd); state.csrf.push(route.request().headers()['x-harness-csrf'] ?? '');
@@ -159,7 +162,7 @@ test('the accepted Settings model reaches a new task composer and its next sent 
   await page.route('**/api/models*', route => route.fulfill({ json: { models: [{ id: 'test/first', name: 'First', provider: 'test' }, { id: 'test/second', name: 'Second', provider: 'test' }] } }));
   await page.goto('/');
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('First');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Models & Accounts', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Default model', exact: true }).click();
@@ -254,7 +257,7 @@ const emit = (page: Page, sequence: number) => page.evaluate(seq => (window as u
 function gate() { let release!: () => void; const promise = new Promise<void>(resolve => { release = resolve; }); return { promise, release }; }
 const readJournal = (page: Page, key: string) => page.evaluate(async key => { const path = '/src/journal.ts'; return (await import(path)).journalRead(key); }, key);
 const grantResourceDialog = async (page: Page) => {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Projects & Working Copies', exact: true }).click();
   await settings.getByRole('button', { name: 'Add resource', exact: true }).click();
@@ -263,7 +266,7 @@ const grantResourceDialog = async (page: Page) => {
 
 test('settings inventory is searchable across all sections and unavailable capabilities cannot be enabled', async ({ page }) => {
   await host(page, populated()); await page.goto('/');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   for (const label of ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses']) {
     await expect(settings.getByRole('tab', { name: label, exact: true })).toBeVisible();
@@ -283,7 +286,7 @@ test('accepted preferences survive reload and preserve the composer and structur
   await page.goto('/');
   await page.getByRole('textbox', { name: 'Review name' }).fill('Keep my local review');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep my next message');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Appearance', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Chat width', exact: true }).click();
@@ -457,7 +460,7 @@ test('appearance settings keeps one visible section heading at desktop and narro
   await page.setViewportSize({ width: 1440, height: 1000 });
   await host(page, populated());
   await page.goto('/');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
   const visibleAppearanceHeadings = () => page.evaluate(() => Array.from(document.querySelectorAll('.settings-content h1, .settings-content h2, .settings-content legend'))
@@ -488,7 +491,7 @@ test('capture shell and settings review batch', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: 'Open artifact in workspace', exact: true }).click();
   await page.screenshot({ path: testInfo.outputPath('shell-workspace.png'), fullPage: true });
   await page.getByRole('button', { name: 'Hide workspace panel', exact: true }).click();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click();
   await page.screenshot({ path: testInfo.outputPath('shell-settings.png'), fullPage: true });
   await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
@@ -1202,7 +1205,7 @@ test('widget initialization and theme changes receive matching root color tokens
     expect(tone.color).toBe(tone.neutral);expect(tone.width).toBe('2px');expect(tone.visible).toBe(true);
   };
   await checkFocus();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
   await expect(frame.locator('#theme')).toHaveText('light|#fff');await checkFocus();expect(state.mounts).toBe(1);
 });
 
@@ -1254,7 +1257,7 @@ test('empty workspace, unavailable models, system theme, recovery and navigation
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep my draft');
   await page.reload();
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep my draft');
-  await page.getByRole('button', { name: 'Connect a model to get started' }).click();
+  await page.locator('.empty-workspace-setup li').filter({ hasText: 'Connect a model' }).getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByRole('dialog', {name:'Settings',exact:true}).getByText('Connect from a terminal',{exact:true}).click();
   await expect(page.getByText('pnpm agent:login --provider openai', { exact: true })).toBeVisible();
   await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
@@ -1455,7 +1458,7 @@ test('real submit, pending input and operation approval carry exact host identit
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Inspect the actual project');
   await page.getByRole('textbox', { name: 'Message', exact: true }).press('Enter');
   await expect(page.getByText('Inspect the actual project', { exact: true })).toBeVisible();
-  expect(state.commands.find(item => item.type === 'message.send')?.payload).toEqual({ content: 'Inspect the actual project', modelId: 'test/model',thinkingLevel:null });
+  await expect.poll(() => state.commands.find(item => item.type === 'message.send')?.payload).toEqual({ content: 'Inspect the actual project', modelId: 'test/model',thinkingLevel:null });
 });
 
 test('arbitrary sandboxed widget checkpoints only through its current authenticated mount', async ({ page }) => {
@@ -1511,7 +1514,7 @@ test('arbitrary sandboxed widget checkpoints only through its current authentica
   expect(state.mounts).toBe(3);
 });
 
-for (const edge of ['center', 'right'] as const) test(`dirty widget ownership survives a sidebar thread drop at ${edge}`, async ({ page }) => {
+for (const edge of ['center', 'top-strip-center', 'right'] as const) test(`dirty widget ownership survives a sidebar thread drop at ${edge}`, async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   const state = await host(page, widgetWorkspace()); await page.goto('/');
   const frame = page.frameLocator('iframe.widget-frame');
@@ -1519,9 +1522,11 @@ for (const edge of ['center', 'right'] as const) test(`dirty widget ownership su
   await page.evaluate(() => Object.assign(window, { __dropWidget: document.querySelector('iframe.widget-frame') }));
   const bounds = await page.locator('.split-pane-slot').boundingBox(); expect(bounds).not.toBeNull();
   const dataTransfer = await page.evaluateHandle(() => { const data = new DataTransfer(); data.setData('application/x-gen-thread', JSON.stringify({ threadId: 'two', binding: { authority: { kind: 'local' }, threadId: 'two' } })); return data; });
-  await page.locator('.split-workspace').dispatchEvent('drop', { dataTransfer, clientX: bounds!.x + (edge === 'center' ? bounds!.width * .5 : bounds!.width - 24), clientY: bounds!.y + bounds!.height * .5 });
+  const clientX = bounds!.x + (edge === 'right' ? bounds!.width - 24 : bounds!.width * .5);
+  const clientY = edge === 'top-strip-center' ? bounds!.y + 10 : bounds!.y + bounds!.height * .5;
+  await page.locator('.split-workspace').dispatchEvent('drop', { dataTransfer, clientX, clientY });
   await expect(page.locator('[data-split-view="thread:two"]')).toBeVisible();
-  if (edge === 'center') await page.getByRole('tab', { name: 'First task', exact: true }).click();
+  if (edge !== 'right') await page.getByRole('tab', { name: 'First task', exact: true }).click();
   else await expect(page.locator('.split-divider')).toHaveCount(1);
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Retain during drop');
   expect(state.mounts).toBe(1); expect(await unloadIsGuarded(page)).toBe(true);
@@ -1638,5 +1643,116 @@ test('saved drafts composer slot covers loading, retry and ready states', async 
   await page.keyboard.press('Escape');
   await openDrafts();
   await expect(page.getByRole('dialog', { name: 'Saved drafts', exact: true })).toBeVisible();
+});
+
+test('sidebar thread search completes a keyboard loop without leaking Escape', async ({ page }) => {
+  const state = await host(page, populated()); await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'Search threads' });
+  const first = page.getByRole('button', { name: 'First task Ready' });
+  const second = page.getByRole('button', { name: 'Second task Ready' });
+
+  await input.fill('quiet');
+  await page.getByRole('textbox', { name: 'Message', exact: true }).click();
+  await page.keyboard.press('Control+k');
+  await expect(input).toBeFocused();
+  await page.keyboard.type('x');
+  await expect(input).toHaveValue('x');
+
+  await input.fill('');
+  await second.click();
+  await input.fill('task');
+  await input.press('Enter');
+  await expect(first).toHaveAttribute('aria-current', 'page');
+
+  await input.fill('task');
+  await input.press('ArrowDown');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(second).toBeFocused();
+  const focusRing = await second.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { width: style.outlineWidth, style: style.outlineStyle, offset: style.outlineOffset };
+  });
+  expect(focusRing).toEqual({ width: '2px', style: 'solid', offset: '1px' });
+  await expect(second).toHaveAttribute('tabindex', '0');
+  await expect(first).toHaveAttribute('tabindex', '-1');
+  await page.keyboard.press('Enter');
+  await expect(second).toHaveAttribute('aria-current', 'page');
+
+  await page.keyboard.press('Escape');
+  await expect(input).toBeFocused();
+  await input.fill('task');
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await expect(page.locator('.sidebar')).toBeVisible();
+  expect(state.commands.filter(item => item.type === 'run.stop' || item.type === 'conversation.stop')).toHaveLength(0);
+  await page.keyboard.press('Escape');
+  await expect(input).not.toBeFocused();
+
+  await expect(page.getByRole('button', { name: 'Clear search' })).toHaveCount(0);
+  await input.fill('task');
+  const clear = page.getByRole('button', { name: 'Clear search' });
+  await expect(clear).toBeVisible();
+  await clear.click();
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+
+  await input.fill('task');
+  await page.evaluate(() => {
+    const dialog = document.createElement('dialog');
+    dialog.open = true;
+    dialog.textContent = 'Dialog guard fixture';
+    document.body.append(dialog);
+  });
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await input.evaluate(element => element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+  await expect(second).toHaveAttribute('aria-current', 'page');
+  await input.evaluate(element => element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+  await expect(input).toHaveValue('task');
+  await first.evaluate(element => element.focus());
+  await expect(first).toBeFocused();
+  await first.evaluate(element => element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })));
+  await expect(first).toBeFocused();
+});
+
+test('sidebar thread search keyboard loop stays usable at narrow width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await host(page, populated()); await page.goto('/');
+  const input = page.getByRole('textbox', { name: 'Search threads' });
+  const first = page.getByRole('button', { name: 'First task Ready' });
+  const second = page.getByRole('button', { name: 'Second task Ready' });
+
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await expect(input).toBeFocused();
+  await second.click();
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await input.fill('task');
+  const clear = page.getByRole('button', { name: 'Clear search' });
+  await expect(clear).toBeVisible();
+  const geometry = await page.locator('.sidebar').evaluate(sidebar => {
+    const side = sidebar.getBoundingClientRect();
+    const clearBox = sidebar.querySelector('.sidebar-search-clear')!.getBoundingClientRect();
+    return { sideRight: side.right, clearRight: clearBox.right, overflow: sidebar.scrollWidth - sidebar.clientWidth };
+  });
+  expect(geometry.overflow).toBeLessThanOrEqual(0);
+  expect(geometry.clearRight).toBeLessThanOrEqual(geometry.sideRight + 1);
+
+  await input.press('Enter');
+  await expect(first).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await input.fill('task');
+  await input.press('ArrowDown');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(second).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(input).toBeFocused();
+  await input.fill('task');
+  await page.keyboard.press('Escape');
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(input).not.toBeFocused();
 });
 

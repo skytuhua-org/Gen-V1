@@ -20,6 +20,15 @@ async function centered(page:Page){
   }).toBeLessThan(1);
 }
 
+async function narrowComposerFollowsContent(page:Page){
+  await expect.poll(()=>page.evaluate(()=>{
+    const composer=document.querySelector('.composer-dock')?.getBoundingClientRect(),scroll=document.querySelector('.conversation-scroll');
+    if(!composer||!scroll)return Infinity;
+    const contentStart=scroll.getBoundingClientRect().left+parseFloat(getComputedStyle(scroll).paddingLeft);
+    return Math.abs(composer.left-contentStart);
+  })).toBeLessThan(1);
+}
+
 async function matchesComposer(page:Page){
   await expect.poll(()=>page.evaluate(()=>{
     const composer=document.querySelector('.composer')!.getBoundingClientRect();
@@ -102,7 +111,7 @@ test('narrow default layout has no empty tool strip and sidebar collapse centers
   await page.setViewportSize({width:390,height:844});await page.emulateMedia({reducedMotion:'reduce'});await serveTaskFixture(page,fixture(false));await page.goto('/');
   await expect(page.getByRole('textbox',{name:'Review name',exact:true})).toBeVisible();
   const main=await page.locator('main.workspace').boundingBox(),dock=await page.locator('.summary-dock').boundingBox();
-  expect(main!.width).toBeCloseTo(390,0);expect(dock).toBeNull();expect(await page.locator('.floating-rail').count()).toBe(0);await centered(page);
+  expect(main!.width).toBeCloseTo(390,0);expect(dock).toBeNull();expect(await page.locator('.floating-rail').count()).toBe(0);await narrowComposerFollowsContent(page);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
   await page.setViewportSize({width:1440,height:1000});await page.getByRole('button',{name:'Collapse sidebar',exact:true}).click();
   await expect.poll(async()=>(await page.locator('main.workspace').boundingBox())!.x).toBe(0);await centered(page);expect((await page.locator('main.workspace').boundingBox())!.width).toBeCloseTo(1440,0);

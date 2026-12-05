@@ -8,6 +8,7 @@ import { projectContextGrantDigest } from '../packages/core/approved-project-con
 import { discoverCapabilities } from '../packages/core/discovery.ts';
 import { PLAN_RUNTIME_GUIDANCE } from '../packages/core/planning-tools.ts';
 import { hermesSettings } from '../packages/runtime-hermes/settings.ts';
+import { PLAIN_ANSWER_SYSTEM_PROMPT } from '../packages/runtime-pi/tool-definitions.ts';
 import { projectContextSystemPrompt } from '../packages/runtime/project-context.ts';
 import { Store } from '../packages/storage/store.ts';
 
@@ -33,10 +34,10 @@ function host(mode: 'build' | 'plan' = 'build') {
     id: input.threadId, runId: input.runId, epoch: input.epoch, modelId: input.modelId, accountId: null,
     kind: 'main', status: 'working', mode,
   }));
-  const grant = (kind: 'project' | 'database') => {
+  const grant = (kind: 'project' | 'database', writable = false) => {
     const value: ResourceGrant = {
       id: kind, kind, threadId: input.threadId, path: join(directory, kind), label: kind,
-      writable: false, createdAt: '2026-01-01T00:00:00Z',
+      writable, createdAt: '2026-01-01T00:00:00Z',
     };
     store.internal('fixture.grant', input.threadId, () => store.put('resource', value.id, input.threadId, value));
     return value;
@@ -50,7 +51,7 @@ it('keeps the default host prefix byte-identical and preserves the original tool
   expect(createHash('sha256').update(legacy.systemPrompt!).digest('hex')).toBe(controlDigest);
   const candidate = await hermesSettings(store, input, optedIn);
   expect(candidate.hostTools).toEqual(legacy.hostTools);
-  expect(candidate.config).toEqual(legacy.config);
+  expect(candidate.config).toEqual({...legacy.config,agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:{listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']}}});
   expect(candidate.skillPolicy).toEqual(legacy.skillPolicy);
   expect(candidate.hostTools?.find(tool => tool.name === 'plan_update')?.description).toBe(PLAN_RUNTIME_GUIDANCE);
 });
@@ -108,6 +109,12 @@ it('retains component composition guidance for an active task artifact with no i
   expect((await hermesSettings(store, input, optedIn)).systemPrompt).not.toContain(visual);
 });
 
+it('fails closed with controlled errors when prompt artifact state is malformed', async () => {
+  const { store } = host();
+  store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('artifact', 'corrupt-view', input.threadId, '{malformed');
+  await expect(hermesSettings(store, input, optedIn)).rejects.toMatchObject({ code: 'HERMES_SETTINGS_STORE_INVALID' });
+});
+
 it('uses the explicit learning preference while keeping provenance and approval in every selected prompt', async () => {
   const { store } = host();
   const pending = await hermesSettings(store, input, optedIn);
@@ -158,6 +165,178 @@ it('rechecks explicit learning settings after awaiting the installed tool catalo
   const capture = hermesSettings(store, input, optedIn);
   setLearning(false);
   expect((await capture).systemPrompt).not.toContain(authoring);
+});
+
+it('admits only a first-turn self-contained structured answer into the eval everyday lane', async () => {
+  const { store } = host();
+  const plainInput: StartRun = {
+    ...input,
+    prompt: 'For multi-step work, maintain plan_update at real transitions.\nCurrent plan revision: 0\n\nInput input:\nConvert 2.50 bar to kilopascals. Return JSON with numeric key kPa. Produce only the requested JSON object as the answer artifact.',
+    requestContext: { requestId: 'request:fixture' } as never,
+  };
+  const plain = await hermesSettings(store, plainInput, optedIn);
+  expect(plain.plainAnswerLane).toBe(true);
+  expect(plain.plainAnswerPrompt).toBe('Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa. Produce only the requested JSON object as the answer artifact.');
+  expect(plain.systemPrompt).toBe(PLAIN_ANSWER_SYSTEM_PROMPT);
+  const setup = await hermesSettings(store, { ...plainInput, prompt: 'Input input:\nKeep source read-only. All drafts must use EUR and exactly three lines.' }, optedIn);
+  expect(setup.plainAnswerLane).toBe(true);
+  expect(setup.plainAnswerPrompt).toBe('Keep source read-only. All drafts must use EUR and exactly three lines.');
+  expect(plain.hostTools).toEqual([]);
+  expect(plain.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
+  expect((plain.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
+
+  for (const guarded of [
+    { ...plainInput, memory: 'remembered preference' },
+    { ...plainInput, sessionPath: 'existing-session' },
+    { ...plainInput, prompt: 'Help me choose a useful approach.' },
+    { ...plainInput, prompt: 'Read the project file and return JSON with the answer.' },
+  ]) {
+    const result = await hermesSettings(store, guarded, optedIn);
+    expect(result.plainAnswerLane).toBeUndefined();
+    expect(result.hostTools?.length).toBeGreaterThan(0);
+  }
+
+  store.internal('fixture.priorMessage', input.threadId, () => store.put('message', 'prior', input.threadId, {
+    id: 'prior', threadId: input.threadId, role: 'assistant', content: 'earlier answer', createdAt: '2026-01-01T00:00:00Z', runId: 'earlier-run',
+  }));
+  expect((await hermesSettings(store, plainInput, optedIn)).plainAnswerLane).toBeUndefined();
+});
+
+it('admits an exact self-contained lane continuation without reopening host capabilities', async () => {
+  const { store } = host();
+  store.internal('fixture.multiTurn', input.threadId, () => {
+    store.put('message', 'first-user', input.threadId, { id: 'first-user', threadId: input.threadId, role: 'user', content: 'Keep source read-only. All drafts must use EUR and exactly three lines.', createdAt: '2026-01-01T00:00:00Z', runId: input.runId });
+    store.put('message', 'first-assistant', input.threadId, { id: 'first-assistant', threadId: input.threadId, role: 'assistant', content: 'Acknowledged.', createdAt: '2026-01-01T00:00:01Z', runId: input.runId });
+    store.put('message', 'second-user', input.threadId, { id: 'second-user', threadId: input.threadId, role: 'user', content: 'Use EUR and return currency only.', createdAt: '2026-01-01T00:00:02Z', runId: input.runId });
+    store.put('outbox', 'continue', input.threadId, { id: 'continue', threadId: input.threadId, messageId: 'second-user' });
+  });
+  const continuationInput = { ...input, inputId: 'continue', prompt: 'Use EUR and return currency only.' };
+  const continuation = await hermesSettings(store, continuationInput, optedIn);
+  expect(continuation.plainAnswerLane).toBe(true);
+  expect(continuation.plainAnswerPrompt).toBe('Use EUR and return currency only.');
+  expect(continuation.hostTools).toEqual([]);
+  expect((await hermesSettings(store, { ...continuationInput, memory: 'remembered preference' }, optedIn)).plainAnswerLane).toBeUndefined();
+});
+
+it('admits only an explicit scoped coding fix and its exact authenticated write receipt', async () => {
+  const { store, grant } = host();
+  const project = grant('project', true);
+  const task = 'Fix the exported solve function in src/solve.mjs. Sum price multiplied by quantity. Preserve the signature, keep edits within that file, and leave any verification files untouched.';
+  const codingInput: StartRun = {
+    ...input,
+    prompt: 'Input input:\n' + task,
+    resources: [project],
+  };
+  const lane = await hermesSettings(store, codingInput, optedIn);
+  expect(lane.plainAnswerLane).toBe(true);
+  expect(lane.answerLane).toBe('scoped-coding');
+  expect(lane.plainAnswerFreshSession).toBeUndefined();
+  expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted writable project resourceId "project".');
+  expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
+  expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
+  expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
+  expect((await hermesSettings(store, codingInput)).plainAnswerLane).toBeUndefined();
+
+  for (const guarded of [
+    { ...codingInput, prompt: 'Input input:\nFix the exported solve function in src/solve.mjs.' },
+    { ...codingInput, prompt: 'Input input:\n' + task + ' Run the tests.' },
+    { ...codingInput, memory: 'remembered preference' },
+    { ...codingInput, resources: [] },
+    { ...codingInput, resources: [{ ...project, writable: false }] },
+    { ...codingInput, sessionPath: 'existing-session' },
+    { ...codingInput, completedWrites: [{} as never] },
+  ]) {
+    const result = await hermesSettings(store, guarded, optedIn);
+    expect(result.plainAnswerLane).toBeUndefined();
+    expect(result.hostTools?.length).toBeGreaterThan(3);
+  }
+
+  store.internal('fixture.codingReceipt', input.threadId, () => {
+    store.put('message', 'first-coding-user', input.threadId, { id: 'first-coding-user', threadId: input.threadId, role: 'user', content: task, createdAt: '2026-01-01T00:00:00Z', runId: input.runId });
+    store.put('message', 'scoped-preparation-handoff', input.threadId, { id: 'scoped-preparation-handoff', threadId: input.threadId, role: 'assistant', content: "The replacement is prepared for approval. I will confirm the write receipt before calling it complete.", createdAt: '2026-01-01T00:00:02Z', runId: input.runId });
+    store.put('outbox', 'operation-result:operation', input.threadId, { id: 'operation-result:operation', threadId: input.threadId });
+    store.put('operation', 'operation', input.threadId, {
+      id: 'operation', threadId: input.threadId, revision: 1, kind: 'file.replace', description: 'fixture replacement',
+      args: { resourceId: project.id, path: 'src/solve.mjs', content: 'fixed', expectedSha256: 'before' },
+      resourceIds: [project.id], preconditions: { sha256: 'before' }, status: 'succeeded', approved: true, createdAt: '2026-01-01T00:00:01Z',
+    });
+  });
+  const receiptInput: StartRun = {
+    ...codingInput,
+    inputId: 'operation-result:operation', inputIds: ['operation-result:operation'], sessionPath: 'settled-session',
+    prompt: 'For multi-step work, maintain plan_update at real transitions.\nCurrent plan revision: 0\n\nInput operation-result:operation:\nExecutor receipt: operation operation (file.replace) is succeeded. Inspect evidence data data@1 and the operation ledger before continuing. Do not repeat a completed effect.',
+  };
+  const receiptLane = await hermesSettings(store, receiptInput, optedIn);
+  expect(receiptLane.plainAnswerLane).toBe(true);
+  expect(receiptLane.answerLane).toBe('scoped-coding');
+  expect(receiptLane.plainAnswerFreshSession).toBe(true);
+  expect(receiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
+
+  store.internal('fixture.fullToolReceipt', input.threadId, () => store.put('message', 'scoped-preparation-handoff', input.threadId, {
+    ...store.get<NonNullable<unknown>>('message', 'scoped-preparation-handoff') as object, content: 'The file was replaced.',
+  }));
+  expect((await hermesSettings(store, receiptInput, optedIn)).plainAnswerLane).toBeUndefined();
+  store.internal('fixture.restoreHandoff', input.threadId, () => store.put('message', 'scoped-preparation-handoff', input.threadId, {
+    ...store.get<NonNullable<unknown>>('message', 'scoped-preparation-handoff') as object, content: 'The replacement is prepared for approval. I will confirm the write receipt before calling it complete.',
+  }));
+
+  store.internal('fixture.unfinishedOperation', input.threadId, () => store.put('operation', 'operation', input.threadId, {
+    ...store.get<NonNullable<unknown>>('operation', 'operation') as object, status: 'prepared',
+  }));
+  expect((await hermesSettings(store, receiptInput, optedIn)).plainAnswerLane).toBeUndefined();
+});
+
+it('admits only an explicit first-turn read-only repository evidence request into the minimal repository lane', async () => {
+  const { store, grant } = host();
+  const project = grant('project');
+  const task = 'Find the symbol and exact line that fixes capacity at 14. Return an answer artifact with exactly path, symbol, line, revision, and source. Do not edit files.';
+  const repositoryInput: StartRun = {
+    ...input,
+    prompt: 'For multi-step work, maintain plan_update at real transitions.\nCurrent plan revision: 0\n\nInput input:\n' + task,
+    resources: [project],
+  };
+  const lane = await hermesSettings(store, repositoryInput, optedIn);
+  expect(lane.plainAnswerLane).toBe(true);
+  expect(lane.answerLane).toBe('readonly-repository');
+  expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted read-only project resourceId "project".');
+  expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read']);
+  expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
+  expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
+  expect((await hermesSettings(store, repositoryInput)).plainAnswerLane).toBeUndefined();
+
+  const emptyScan: NonNullable<StartRun['approvedProjectContext']> = {
+    version: 1,
+    owner: { threadId: repositoryInput.threadId, runId: repositoryInput.runId, epoch: repositoryInput.epoch, modelId: repositoryInput.modelId, accountId: null },
+    grantDigest: projectContextGrantDigest(repositoryInput.resources), instructionText: '', instructionDigest: createHash('sha256').update('').digest('hex'),
+    instructions: {
+      entries: [], duplicates: [], overlaps: [],
+      exclusions: [{ filename: 'AGENTS.md', resourceId: project.id, reason: 'UNAVAILABLE_SOURCE' }],
+      omittedRoots: 0, precedence: 'fixture',
+    },
+  };
+  expect((await hermesSettings(store, { ...repositoryInput, approvedProjectContext: emptyScan }, optedIn)).answerLane).toBe('readonly-repository');
+  const instructionScan: NonNullable<StartRun['approvedProjectContext']> = {
+    ...emptyScan, instructionText: 'Use the project instructions.',
+    instructions: { ...emptyScan.instructions, entries: [{ filename: 'AGENTS.md', resourceId: project.id, scope: 'scope', precedence: 0, digest: 'digest', utf8Bytes: 4 }] },
+  };
+  expect((await hermesSettings(store, { ...repositoryInput, approvedProjectContext: instructionScan }, optedIn)).plainAnswerLane).toBeUndefined();
+
+  for (const guarded of [
+    { ...repositoryInput, prompt: 'Find the symbol and exact line that fixes capacity at 14.' },
+    { ...repositoryInput, memory: 'remembered preference' },
+    { ...repositoryInput, resources: [] },
+    { ...repositoryInput, resources: [{ ...project, writable: true }] },
+    { ...repositoryInput, sessionPath: 'existing-session' },
+  ]) {
+    const result = await hermesSettings(store, guarded, optedIn);
+    expect(result.plainAnswerLane).toBeUndefined();
+    expect(result.hostTools?.length).toBeGreaterThan(3);
+  }
+
+  store.internal('fixture.priorRepositoryMessage', input.threadId, () => store.put('message', 'prior-repository', input.threadId, {
+    id: 'prior-repository', threadId: input.threadId, role: 'assistant', content: 'earlier answer', createdAt: '2026-01-01T00:00:00Z', runId: 'earlier-run',
+  }));
+  expect((await hermesSettings(store, repositoryInput, optedIn)).plainAnswerLane).toBeUndefined();
 });
 
 it('keeps untrusted notes before the validated native project instruction block', async () => {

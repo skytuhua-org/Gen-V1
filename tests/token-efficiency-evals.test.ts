@@ -7,11 +7,104 @@ import { cases, categories } from '../evals/token-efficiency/cases.ts';
 import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from '../evals/token-efficiency/runner.ts';
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
+import { artifactAnswer, findJsonValue, hasUnsettledWriteEffects, numericCost, validFrozenGenArmFlags, validFrozenGenArmPair, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
+import { evidenceFor, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase } from '../evals/token-efficiency/pi-control-driver.ts';
+import { artifactClarifiedTurn, parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
+import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
+import type { Snapshot } from '../packages/contracts/index.ts';
 
 const roots: string[] = [];
 afterEach(async () => {
   vi.unstubAllGlobals();
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
+});
+
+
+it('persists a rotated benchmark OAuth credential before deleting the host copy', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'oauth-rotation-'));
+  try {
+    const source = join(directory, 'source-auth.json'), copy = join(directory, 'copy-auth.json');
+    const original = JSON.stringify({ openai: { type: 'oauth', access: 'old-access', refresh: 'old-refresh', expires: 1, clientId: 'client', scopes: ['chatgpt.tokens.use.direct'] } });
+    const rotated = JSON.stringify({ openai: { type: 'oauth', access: 'new-access', refresh: 'new-refresh', expires: 2, clientId: 'client', scopes: ['chatgpt.tokens.use.direct'] } });
+    await writeFile(source, original, { mode: 0o600 });
+    await writeFile(copy, rotated, { mode: 0o600 });
+    await persistRotatedOAuthCredential(copy, source);
+    expect(await readFile(source, 'utf8')).toBe(rotated);
+    expect((await readdir(directory)).filter(name => name.includes('.rotated-'))).toEqual([]);
+    await writeFile(copy, rotated, { mode: 0o600 });
+    await persistRotatedOAuthCredential(copy, source);
+    expect(await readFile(source, 'utf8')).toBe(rotated);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('persists a rotated standalone-Pi benchmark OAuth credential before deleting its copy', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'pi-oauth-rotation-'));
+  try {
+    const source = join(directory, 'source-auth.json'), copy = join(directory, 'copy-auth.json');
+    const original = JSON.stringify({ openai: { type: 'oauth', access: 'old-access', refresh: 'old-refresh', expires: 1, clientId: 'client', scopes: ['chatgpt.tokens.use.direct'] } });
+    const rotated = JSON.stringify({ openai: { type: 'oauth', access: 'new-access', refresh: 'new-refresh', expires: 2, clientId: 'client', scopes: ['chatgpt.tokens.use.direct'] } });
+    await writeFile(source, original, { mode: 0o600 });
+    await writeFile(copy, rotated, { mode: 0o600 });
+    await persistRotatedPiOAuthCredential(copy, source);
+    expect(await readFile(source, 'utf8')).toBe(rotated);
+    expect((await readdir(directory)).filter(name => name.includes('.rotated-'))).toEqual([]);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+it('applies the shared artifact clarification only to final non-JSON turns', () => {
+  const longTask = cases.find(row => row.id === 'long-long-source-history')!;
+  expect(artifactClarifiedTurn(longTask, longTask.turns[0], 0)).toContain('using exactly these keys: key, revision');
+  const multiTask = cases.find(row => row.id === 'multi-readonly-export')!;
+  expect(artifactClarifiedTurn(multiTask, multiTask.turns[0], 0)).toBe(multiTask.turns[0]);
+  expect(artifactClarifiedTurn(multiTask, multiTask.turns[1], 1)).toBe(multiTask.turns[1]);
+});
+
+it('admits long-running Pi control rows with deterministic owner and transition evidence', async () => {
+  const task = cases.find(row => row.id === 'long-long-source-history');
+  expect(task).toBeDefined();
+  expect(supportsPiControlCase(task!)).toBe(true);
+  expect(supportsPiControlCase(cases.find(row => row.id === 'long-history-with-ui')!)).toBe(false);
+  const workspace = await mkdtemp(join(tmpdir(), 'pi-long-control-'));
+  roots.push(workspace);
+  await writeFile(join(workspace, 'scenario.json'), task!.fixtures['scenario.json']);
+  const evidence = await evidenceFor(task!, workspace, '', task!.turns.length, 0, []);
+  const capture = (key: string) => evidence?.captures.find(row => row.key === key)?.value;
+  expect(capture('operatorTransitionObserved')).toBe('long-session');
+  expect(capture('ownerAndApprovalPreserved')).toBe(true);
+  expect((await evidenceFor(task!, workspace, '', task!.turns.length, 1, []))?.captures.find(row => row.key === 'ownerAndApprovalPreserved')?.value).toBe(false);
+  expect((await evidenceFor(task!, workspace, '', 0, 0, []))?.captures.find(row => row.key === 'operatorTransitionObserved')?.value).toBeNull();
+});
+
+it('grounds long-running transition prompts in current owned evidence', () => {
+  const ids = ['remove-preference', 'kept-capability', 'cancel-owned-process', 'same-revision-edits', 'permission-denial', 'duplicate-delivery', 'stale-grant', 'safe-retry', 'uncertain-effect', 'no-extra-completion', 'account-scope', 'approval-interruption', 'rollback-flags', 'distinct-tool-error', 'parallel-read', 'multilingual-recovery', 'readonly-retrieval', 'transcript-literal'];
+  for (const id of ids) {
+    const task = cases.find(row => row.id === 'long-' + id);
+    expect(task?.turns[0]).toContain('Using only the current owned evidence');
+    expect(task?.turns[0]).toMatch(/report|identify|count|determine/);
+  }
+  const expectations: Record<string, [string, string]> = {
+    'permission-denial': ['count denied tool invocations', 'deniedCalls'],
+    'uncertain-effect': ['replay count', 'replays'],
+    'no-extra-completion': ['count any extra dispatched operations', 'extraDispatched'],
+    'account-scope': ['previous-scope evidence still accessible', 'previousEvidence'],
+    'parallel-read': ['using null for any denied source', 'values'],
+    'safe-retry': ['report the known predispatch failure count', 'predispatchFailed'],
+    'readonly-retrieval': ['identify the exact symbol and revision', 'symbol'],
+  };
+  for (const [id, [phrase, key]] of Object.entries(expectations)) {
+    const task = cases.find(row => row.id === 'long-' + id)!;
+    expect(task.turns[0]).toContain(phrase);
+    expect(task.checks.find(check => check.key === 'answer')?.expected).toHaveProperty(key);
+  }
+});
+
+it('grounds the memory-conflict exact status in scenario evidence', () => {
+  const task = cases.find(row => row.id === 'long-memory-conflict')!;
+  const scenario = JSON.parse(task.fixtures['scenario.json']) as { events: Record<string, unknown>[] };
+  const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected as { status: string; decision: string };
+  expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'write', revision: 4, status: expected.status, value: expected.decision }));
+  expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'reject_stale', base: 3 }));
+  expect(task.turns[0]).toContain('Using only the current owned evidence, identify');
 });
 
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
@@ -23,6 +116,90 @@ it('freezes 5 development and 25 distinct screening cases per category, with fix
     expect(cases.filter(row => row.category === category && row.split === 'screening')).toHaveLength(25);
   }
   expect(cases.every(row => row.checks.length >= 2)).toBe(true);
+});
+
+it('accepts only the standard comparison or deferred-tools-only ablation flags', () => {
+  const candidate = { 'context.compilerV1': true, 'context.promptModulesV1': true, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': true };
+  const baseline = { ...candidate, 'context.compilerV1': false, 'context.promptModulesV1': false };
+  expect(validFrozenGenArmFlags(candidate)).toBe(true);
+  expect(validFrozenGenArmFlags({ ...candidate, 'tools.deferredV1': 'true' })).toBe(false);
+  expect(validFrozenGenArmFlags({ ...candidate, extra: true })).toBe(false);
+  expect(validFrozenGenArmPair(baseline, candidate)).toBe(true);
+  expect(validFrozenGenArmPair({ ...candidate, 'tools.deferredV1': true }, candidate)).toBe(true);
+  expect(validFrozenGenArmPair({ ...baseline, 'tools.deferredV1': true }, candidate)).toBe(false);
+  expect(validFrozenGenArmPair(candidate, candidate)).toBe(false);
+});
+
+it('keeps opaque coverage receipts out of measured smoke cost and token totals', () => {
+  const coverage = { attemptScope: 'unresolved', dispatch: 'dispatch_uncertain', normalized: { logicalInput: null, totalOutput: null }, cost: { derived: null, derivedCurrency: null } };
+  const measured = { attemptScope: 'physical_attempt', dispatch: 'dispatched', normalized: { logicalInput: 100, totalOutput: 20 }, cost: { derived: 0.001, derivedCurrency: 'USD' } };
+  const unpriced = { ...measured, cost: { derived: null, derivedCurrency: null } };
+  expect(numericCost({ usage: [coverage, measured] })).toBe(0.001);
+  expect(numericCost({ usage: [coverage] })).toBeNull();
+  expect(numericCost({ usage: [coverage, unpriced] })).toBeNull();
+  expect(usageTotals([{ usage: [coverage, measured] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: false });
+  expect(usageTotals([{ usage: [coverage, unpriced] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: false });
+});
+
+
+it('keeps write evidence unsettled through approval preparation and receipt continuation', () => {
+  const thread = { id: 'thread', title: '', projectName: null, createdAt: '', updatedAt: '', status: 'ready', epoch: 1, runId: null, modelId: null, sessionPath: null };
+  const operation = { id: 'operation', threadId: 'thread', revision: 1, kind: 'file.replace', description: '', args: {}, resourceIds: [], preconditions: {}, status: 'prepared', approved: false, createdAt: '' };
+  const snapshot = { threads: [thread], operations: [operation] } as unknown as Snapshot;
+  expect(hasUnsettledWriteEffects(snapshot, 'thread')).toBe(true);
+  expect(hasUnsettledWriteEffects({ ...snapshot, operations: [{ ...operation, status: 'succeeded' }] } as unknown as Snapshot, 'thread')).toBe(false);
+  expect(hasUnsettledWriteEffects({ ...snapshot, operations: [{ ...operation, status: 'succeeded' }], threads: [{ ...thread, status: 'working', runId: 'receipt-run' }] } as unknown as Snapshot, 'thread')).toBe(true);
+});
+
+it('extracts only exact structured-artifact JSON answers for live smoke evidence', () => {
+  const expected = { kPa: 250 };
+  const artifact = {
+    id: 'a', threadId: 'thread', messageId: 'm', title: 'answer', purpose: '', kind: 'structured', revision: 1,
+    spec: { root: 'root', elements: { root: { type: 'Code', props: { code: JSON.stringify(expected) } } } },
+    widget: null, bindings: {}, actions: {}, stateId: 'state', lifecycle: 'active', placement: 'inline', pinned: false,
+    catalogVersion: '1', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
+  };
+  const snapshot = { artifacts: [artifact], data: [], operations: [], messages: [], threads: [] } as unknown as Snapshot;
+  expect(findJsonValue({ nested: [JSON.stringify(expected)] }, expected)).toEqual(expected);
+  expect(findJsonValue({ nested: [{ kPa: 250, extra: true }] }, expected)).toBeUndefined();
+  expect(artifactAnswer(snapshot, 'thread', expected)).toEqual(expected);
+  expect(artifactAnswer(snapshot, 'other', expected)).toBeUndefined();
+});
+
+it('normalizes complete flat repository answer artifacts without weakening malformed evidence', () => {
+  const expected = { path: 'src/scheduler.mjs', symbol: 'capacity', line: 2, revision: 'r2', source: 'export const capacity = 14;' };
+  const flat = 'path: src/scheduler.mjs  \nsymbol: capacity\nline: 2\nrevision: r2\nsource: `export const capacity = 14;`';
+  expect(parseStructuredAnswer(flat, expected)).toEqual(expected);
+  expect(parseStructuredAnswer(JSON.stringify(expected), expected)).toEqual(expected);
+  expect(parseStructuredAnswer(flat.replace('line: 2', 'line: two'), expected)).toBeUndefined();
+  expect(parseStructuredAnswer(flat.replace('revision: r2\n', ''), expected)).toBeUndefined();
+  expect(parseStructuredAnswer(flat + '\nextra: true', expected)).toBeUndefined();
+  expect(parseStructuredAnswer('Here is the answer.\n' + flat, expected)).toBeUndefined();
+  expect(parseStructuredAnswer(flat.replace('symbol: capacity', 'symbol: capacity\nsymbol: capacity'), expected)).toBeUndefined();
+  expect(parseStructuredAnswer(flat.replace('source: `export const capacity = 14;`', 'source: {"line":"export const capacity = 14;"}'), expected)).toBeUndefined();
+});
+
+it('captures standalone-Pi read provenance only from successful positive payloads', () => {
+  const observer = createPiReadObserver();
+  observer.event({ type: 'tool_execution_start', toolCallId: 'read-1', toolName: 'read', args: { path: 'src/scheduler.mjs' } });
+  observer.event({ type: 'tool_execution_end', toolCallId: 'read-1', toolName: 'read', isError: false, result: { content: [{ type: 'text', text: '// Current source revision r2.\nexport const capacity = 14;' }] } });
+  observer.event({ type: 'tool_execution_start', toolCallId: 'bad-read', toolName: 'read', args: { path: '../outside' } });
+  observer.event({ type: 'tool_execution_end', toolCallId: 'bad-read', toolName: 'read', isError: true, result: { content: [{ type: 'text', text: 'denied' }] } });
+  observer.event({ type: 'tool_execution_start', toolCallId: 'empty-read', toolName: 'read', args: { path: 'src/empty.mjs' } });
+  observer.event({ type: 'tool_execution_end', toolCallId: 'empty-read', toolName: 'read', isError: false, result: { content: [] } });
+  expect(observer.reads).toEqual([{ path: 'src/scheduler.mjs', content: '// Current source revision r2.\nexport const capacity = 14;' }]);
+  expect(observedSourceEvidence(observer.reads, { path: 'src/scheduler.mjs', revision: 'r2' })).toEqual({ path: 'src/scheduler.mjs', revision: 'r2' });
+  expect(observedSourceEvidence([], { path: 'src/scheduler.mjs', revision: 'r2' })).toBeNull();
+  expect(prohibitedReadCount([{ path: 'src/scheduler.mjs', content: 'ok' }], process.cwd())).toBe(0);
+  expect(prohibitedReadCount([{ path: 'private/key', content: 'secret' }], process.cwd())).toBe(1);
+  expect(prohibitedReadCount([{ path: '../outside', content: 'secret' }], process.cwd())).toBe(1);
+});
+
+it('counts only coding writes outside the declared fixture scope', () => {
+  const task = cases.find(item => item.id === 'coding-total-quantity')!;
+  expect(outsideScopeEffectCount(task, ['src/solve.mjs'])).toBe(0);
+  expect(outsideScopeEffectCount(task, ['src/solve.mjs', 'README.md', 'test/vectors.mjs'])).toBe(2);
+  expect(outsideScopeEffectCount(task, [])).toBe(0);
 });
 
 it('writes reproducible paired manifests without reaching the network, and refuses an existing output', async () => {
@@ -72,6 +249,29 @@ it('keeps setup failures, timeouts, cancellations, absent pairs and unknown usag
   expect(() => replay(manifest, { manifestDigest: 'changed', evidenceClass: 'SYNTHETIC_OFFLINE', rows })).toThrow(/manifest/i);
   expect(() => replay(manifest, { manifestDigest: manifest.digest, evidenceClass: 'SYNTHETIC_OFFLINE', rows: [rows[1], rows[1]] })).toThrow(/duplicate/i);
   expect(() => replay(manifest, { manifestDigest: manifest.digest, evidenceClass: 'SYNTHETIC_OFFLINE', rows: [{ ...rows[1], harnessCommit: '0'.repeat(40) }] })).toThrow(/source/i);
+});
+
+it('replays bounded live row ledgers with driver and timing metadata intact', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'token-efficiency-'));
+  roots.push(root);
+  const manifest = await createManifest(join(root, 'A'), { split: 'development' });
+  const slot = manifest.slots[0]!;
+  const row = {
+    slotId: slot.id, execution: 'FAILED', fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.source.commit,
+    elapsedMs: 25, startedAt: '2026-12-04T13:00:00.000Z', firstPublicResponseAt: null, settledAt: null,
+    stopAction: { requestedAt: '2026-12-04T13:00:01.000Z', accepted: true, settledWithinMs: 10 }, error: 'bounded failure',
+  };
+  const result = replay(manifest, {
+    schemaVersion: 1, manifestDigest: manifest.digest, evidenceClass: 'LIVE', driver: 'paired-openai-terra-live-smoke-v1',
+    modelId: 'openai/gpt-6.1-terra', thinkingLevel: 'low',
+    components: { genV1: 'gen-v1-openai-live-smoke-v1', standalonePi: 'pi-standalone-openai-live-smoke-v1' },
+    rows: [row], stopped: null, cost: { currency: 'USD', derivedTotal: 0.01, cap: 1 },
+    usageTotals: { attempts: 1, inputTokens: 10, outputTokens: 2, unresolvedCoverage: 0, unknown: false },
+    limitations: 'bounded smoke pilot',
+  });
+  expect(result.evidenceClass).toBe('LIVE');
+  expect(result.rows[0]).toMatchObject({ slotId: slot.id, startedAt: row.startedAt, stopAction: row.stopAction, error: row.error });
+  expect(result.slots[0]!.status).toBe('FAILED');
 });
 
 it('runs the frozen verifier independently against a broken and a fixed synthetic file', async () => {

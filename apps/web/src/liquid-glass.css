@@ -105,8 +105,6 @@
 }
 
 .ui-popover,
-.ui-menu,
-.ui-select-menu,
 .project-overview-popover,
 .docked-summary {
   background: var(--glass-bg-elevated);
@@ -133,8 +131,6 @@ dialog.ui-modal.settings-dialog {
 }
 
 .settings-dialog > .ui-modal-header,
-.settings-dialog > .ui-modal-body,
-.settings-dialog > .ui-modal-footer,
 .settings-dialog .settings-layout {
   background: color-mix(in srgb, var(--glass-bg) 72%, transparent);
   background-image: none;
@@ -184,15 +180,11 @@ dialog.ui-modal.settings-dialog {
   .chat-view-surface > .workspace-header,
   .artifact,
   .ui-popover,
-  .ui-menu,
-  .ui-select-menu,
   .project-overview-popover,
   .docked-summary,
   .ui-modal,
   dialog.ui-modal,
   .settings-dialog > .ui-modal-header,
-  .settings-dialog > .ui-modal-body,
-  .settings-dialog > .ui-modal-footer,
   .settings-dialog .settings-layout,
   .split-float-header {
     background: var(--surface);
@@ -219,15 +211,11 @@ dialog.ui-modal.settings-dialog {
   .chat-view-surface > .workspace-header,
   .artifact,
   .ui-popover,
-  .ui-menu,
-  .ui-select-menu,
   .project-overview-popover,
   .docked-summary,
   .ui-modal,
   dialog.ui-modal,
   .settings-dialog > .ui-modal-header,
-  .settings-dialog > .ui-modal-body,
-  .settings-dialog > .ui-modal-footer,
   .settings-dialog .settings-layout,
   .split-float-header
 ) {
@@ -266,15 +254,11 @@ dialog.ui-modal.settings-dialog {
   .chat-view-surface > .workspace-header,
   .artifact,
   .ui-popover,
-  .ui-menu,
-  .ui-select-menu,
   .project-overview-popover,
   .docked-summary,
   .ui-modal,
   dialog.ui-modal,
   .settings-dialog > .ui-modal-header,
-  .settings-dialog > .ui-modal-body,
-  .settings-dialog > .ui-modal-footer,
   .settings-dialog .settings-layout,
   .split-float-header {
     background: Canvas;

@@ -11,7 +11,7 @@ export const DEPENDENCY_NOTICES = [
   ['@fontsource/caveat', '5.3.0', 'OFL-1.1'], ['@fontsource/dancing-script', '5.3.0', 'OFL-1.1'],
   ['@json-render/core', '0.23.2', 'Apache-2.0'], ['@json-render/react', '0.23.2', 'Apache-2.0'],
   ['@remote-dom/polyfill', '1.7.0', 'MIT'], ['@sinclair/typebox', '0.34.52', 'MIT'],
-  ['ajv', '8.20.0', 'MIT'], ['fastify', '5.12.8', 'MIT'], ['lucide-react', '1.82.0', 'ISC'],
+  ['ajv', '8.20.0', 'MIT'], ['katex', '0.19.1', 'MIT; fonts and stretchy SVGs include OFL-1.1 reserved-name notices retained in THIRD_PARTY_NOTICES.md'], ['fastify', '5.12.8', 'MIT'], ['lucide-react', '1.82.0', 'ISC'],
   ['pdf-lib', '1.17.1', 'MIT'], ['pdfjs-dist', '6.5.438', 'Apache-2.0'],
   ['react', '19.3.1', 'MIT'], ['react-dom', '19.3.1', 'MIT'], ['zod', '4.6.7', 'MIT'],
 ] as const;

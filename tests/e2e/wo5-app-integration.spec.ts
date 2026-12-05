@@ -44,6 +44,8 @@ async function host(page:Page,legacyTitle?:string){
   if(path==='/api/commands')commands.push(route.request().postDataJSON());
   const workbenchMatch=path.match(/^\/api\/workbench\/threads\/([^/]+)(\/inputs)?$/);
   if(workbenchMatch)return route.fulfill({json:workbenchMatch[2]?{logicalOwner:{threadId:workbenchMatch[1],projectId:'capture-project',workspaceId:workingCopy.id},inputs:[]}:{logicalOwner:{threadId:workbenchMatch[1],projectId:'capture-project',workspaceId:workingCopy.id},enabled:false,sources:[],sourceCapabilities:[]}});
+  const verificationRead=route.request().method()==='GET'&&/^\/api\/threads\/[^/]+\/verification$/.test(path);
+  if(verificationRead)return route.fulfill({json:{seq:snapshot.seq,verification:{workflow:null,label:null,staleBanner:false,summary:{verified:0,failed:0,unverified:0,blocked:0,missing:[]},rows:[],findings:{rows:[],omitted:0},securityFindings:{items:[],truncated:false,invalid:0}}}});
   const allowed=['/api/bootstrap','/api/snapshot','/api/shell-settings','/api/models','/api/workspace','/api/shell/navigation','/api/shell/settings','/api/shell/archive','/api/shell/resources','/api/plugins','/api/skills/available','/api/environment','/api/integrations','/api/commands','/api/split-workspace/profiles'];
   const programView=route.request().method()==='GET'&&!url.search&&snapshot.threads.some(thread=>path===`/api/threads/${encodeURIComponent(thread.id)}/tool-programs`);
   if(programView||allowed.includes(path)||/^\/api\/shell\/navigation\/[^/]+$/.test(path)||/^\/api\/session-branches\/[^/]+$/.test(path))return shellRoute(route,snapshot,false);
@@ -147,8 +149,9 @@ test('Settings Escape cancels shortcut capture and only records it for Stop',asy
   h.snapshot.settings.preferences=mergePreferences(getPreferences(h.snapshot.settings),preferences);
   return route.fulfill({json:{commandId:command.id,eventSeq:++h.snapshot.seq,result:{}}});
  });
- const opener=page.getByRole('button',{name:'Settings',exact:true});
+ const opener=page.getByRole('button',{name:'App controls',exact:true});
  await opener.click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
  await dialog.getByRole('tab',{name:'Keyboard Shortcuts',exact:true}).click();
  const capture=dialog.getByRole('textbox',{name:'Toggle sidebar shortcut',exact:true});
@@ -160,6 +163,27 @@ test('Settings Escape cancels shortcut capture and only records it for Stop',asy
  await expect(row).toBeFocused();
  await expect(capture).toHaveValue(original);
  expect(h.commands.filter(command=>command.type==='settings.update')).toHaveLength(0);
+ await capture.focus();
+ await capture.evaluate(input=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'F13',bubbles:true,cancelable:true})));
+ await expect(capture).toHaveValue(original);
+ await expect(row).toContainText('Add a modifier: shortcuts must use Ctrl, Alt or Shift.');
+ expect(h.commands.filter(command=>command.type==='settings.update')).toHaveLength(0);
+ await page.keyboard.press('F2');
+ await expect(capture).toHaveValue('F2');
+ expect(h.commands.at(-1)).toMatchObject({type:'settings.update',payload:{preferences:{keybindings:{toggleSidebar:'F2'}}}});
+ await row.getByRole('button',{name:`Reset Toggle sidebar to ${original}`,exact:true}).click();
+ await expect(capture).toHaveValue(original);
+ await capture.focus();
+ await page.keyboard.press('Control+k');
+ await expect(row).toContainText('Already used by Search threads.');
+ await row.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(capture).toHaveValue(original);
+ await capture.focus();
+ await page.keyboard.press('Control+k');
+ await row.getByRole('button',{name:'Use anyway',exact:true}).click();
+ await expect(capture).toHaveValue('Ctrl+K');
+ await row.getByRole('button',{name:`Reset Toggle sidebar to ${original}`,exact:true}).click();
+ await expect(capture).toHaveValue(original);
  await capture.focus();
  expect(await dialog.evaluate(element=>element.dispatchEvent(new Event('cancel',{cancelable:true})))).toBe(false);
  await expect(row).toBeFocused();
@@ -220,7 +244,10 @@ test('legacy thread title is a single line in navigation, the conversation and R
  await expect(row).toHaveAttribute('aria-label',new RegExp('^'+title));
  const header=page.locator('.chat-view-header:visible').first();
  await expect(header).toHaveAttribute('aria-label','Audit project / '+title);
- await expect(header.locator('.breadcrumb strong')).toHaveCount(0);
+ const strong=header.locator('.breadcrumb strong');
+ await expect(strong).toHaveCount(1);
+ await expect(strong).toHaveAttribute('title',title);
+ expect(await strong.evaluate(node=>{const range=document.createRange();range.selectNodeContents(node);return new Set([...range.getClientRects()].map(rect=>rect.top)).size;})).toBe(1);
  await expect(page.locator('.split-tab-strip [role=tab]').first()).toHaveAttribute('title',title);
  const options=page.getByRole('button',{name:'Options for '+title,exact:true});
  await page.locator('.sidebar-thread-row',{has:options}).hover();
@@ -234,21 +261,35 @@ test('project breadcrumb stays visible at actual embedded split pane widths',asy
  await page.emulateMedia({reducedMotion:'reduce'});
  const title='Conversation title with enough words to exceed the available pane width';
  await host(page,title);
- const surface=page.locator('.chat-view-surface:visible').first();
- const header=surface.locator('.chat-view-header');
+ // Consolidated single-thread panes portal the conversation header into the pane
+ // header row, whose inline-size container owns the responsive metadata rule; the
+ // sweep resizes the workspace and derives the metadata expectation from the
+ // measured container width instead of the retired surface-width thresholds.
+ const workspace=page.locator('.split-root-workarea .split-workspace').first();
+ const header=page.locator('.split-thread-header>.chat-view-header');
+ await expect(header).toBeVisible();
+ const container=page.locator('.split-thread-header');
  const breadcrumb=header.locator('.breadcrumb');
  const project=breadcrumb.locator('.breadcrumb-project');
  const meta=header.locator('.conversation-metadata');
- await expect(breadcrumb.locator('strong')).toHaveCount(0);
- for(const [width,showMeta] of [[700,true],[520,true],[500,true],[440,true],[400,false],[360,false],[345,false]] as const){
-  await surface.evaluate((element,width)=>{(element as HTMLElement).style.width=width+'px';},width);
-  await expect.poll(()=>surface.evaluate(element=>element.getBoundingClientRect().width)).toBe(width);
-  await expect(project).toBeVisible();
+ const strong=breadcrumb.locator('strong');
+ await expect(strong).toHaveCount(1);
+ for(const width of [900,760,600,460] as const){
+  await workspace.evaluate((element,width)=>{Object.assign((element as HTMLElement).style,{width:width+'px',minWidth:width+'px',maxWidth:width+'px',marginLeft:'auto'});},width);
+  await expect.poll(()=>workspace.evaluate(element=>element.getBoundingClientRect().width)).toBe(width);
   await expect(project).toContainText('Audit project');
-  if(showMeta)await expect(meta).toBeVisible();else await expect(meta).toBeHidden();
-  const bounds=await project.boundingBox();
-  expect(bounds!.width).toBeGreaterThan(0);
-  expect(await project.locator('span').first().evaluate(element=>getComputedStyle(element).textOverflow)).toBe('ellipsis');
+  const containerWidth=await container.evaluate(element=>element.getBoundingClientRect().width);
+  if(containerWidth>=640)await expect(meta).toBeVisible();else await expect(meta).toBeHidden();
+  await expect(strong).toBeVisible();
+  // Below the wide tiers the project label yields the crowded shared row first —
+  // the same yield-first contract main applies below its own 520px threshold —
+  // while the strong title keeps the conversation identity visible.
+  if(width>=760){
+   await expect(project).toBeVisible();
+   const bounds=await project.boundingBox();
+   expect(bounds!.width).toBeGreaterThan(0);
+   expect(await project.locator('span').first().evaluate(element=>getComputedStyle(element).textOverflow)).toBe('ellipsis');
+  }
   await expect(header).toHaveAttribute('aria-label','Audit project / '+title);
   await expect(project).toHaveAttribute('title','Audit project');
  }

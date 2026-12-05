@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { Store, digest } from "../packages/storage/store.ts";
 import { Service } from "../packages/core/service.ts";
 import { ExternalIntakeCoordinator, type IntakeRecord } from "../packages/core/external-intake.ts";
-import { buildServer } from "../apps/server/server.ts";
+import { serverTestApp, serviceTestFixture } from "./fixtures/server-test-app.ts";
 import { __setCapabilityFlagForTests } from "../packages/core/capability-flags.ts";
 import type { Message, RuntimeAdapter, Thread } from "../packages/contracts/index.ts";
 
@@ -321,14 +321,10 @@ describe("M10-T05/D05 untrusted content and approval gates", () => {
     await expect(f.intake.approve(command("intake.approve"), { intakeId: record.intakeId, modelId: "test/model" })).rejects.toMatchObject({ code: "INVALID_INPUT" });
   });
   it("exposes no webhook listener or push ingestion surface", async () => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-intake-http-"));
-    const store = new Store(join(root, "state"));
     const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [{ id: "test/model", provider: "test", name: "Test" }], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-    const service = new Service(store, runtime);
-    const app = await buildServer(service, { port: 4319, dev: false });
-    cleanups.push(async () => { await app.close(); await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
-    const boot = await app.inject({ url: "/api/bootstrap", headers: { host: "127.0.0.1:4319" } });
-    const headers = { host: "127.0.0.1:4319", cookie: String(boot.headers["set-cookie"]).split(";")[0], "x-harness-csrf": boot.json().csrfToken };
+    const { app, service, store, headers } = await serverTestApp("m10-intake-http-", {
+      runtime, port: 4319, storePath: root => join(root, "state"), removeRoot: "guarded", ignoreServiceDisposeError: true,
+    });
     const forged = await app.inject({ method: "POST", url: "/api/github/webhook", headers, payload: { action: "opened", issue: issue(), repository: { id: REPO } } });
     expect(forged.statusCode).toBe(404);
     const push = await app.inject({ method: "POST", url: "/api/commands", headers, payload: command("intake.push", { payload: issue() }) });
@@ -340,16 +336,13 @@ describe("M10-T05/D05 untrusted content and approval gates", () => {
 
 describe("M10-S10 approved external tasks use the manual task gates", () => {
   it("routes approval through thread.create and message.send on the real Service", async () => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-intake-service-"));
-    const store = new Store(join(root, "state"));
     const starts: { threadId: string; prompt: string }[] = [];
     const runtime: RuntimeAdapter = {
       configure: () => {}, models: async () => [{ id: "test/model", provider: "test", name: "Test" }],
       start: async input => { starts.push({ threadId: input.threadId, prompt: input.prompt }); },
       followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
     };
-    const service = new Service(store, runtime, { background: { intakeAuth: { token: async () => "gh-token", login: "octocat" }, intakeFetch: async () => jsonResponse([issue()]) } });
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+    const { store, service } = serviceTestFixture("m10-intake-service-", { runtime, serviceOptions: { background: { intakeAuth: { token: async () => "gh-token", login: "octocat" }, intakeFetch: async () => jsonResponse([issue()]) } }, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 8, removeRootRetryDelay: 150, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     __setCapabilityFlagForTests("integrations.intakeV1", true);
     await service.command(command("intake.configure", { repositoryId: REPO, enabled: true, projectId: "old-default" }));
     await service.command(command("intake.configure", { repositoryId: REPO, enabled: true }));
@@ -697,11 +690,8 @@ describe("M10 durable approval identity across crash and rejection races", () =>
   });
 
   it("recovery re-delivers a persisted input that a crash left on an approved task", async () => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-intake-recover-"));
-    const store = new Store(join(root, "state"));
     const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [{ id: "test/model", provider: "test", name: "Test" }], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-    const service = new Service(store, runtime);
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+    const { store, service } = serviceTestFixture("m10-intake-recover-", { runtime, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 8, removeRootRetryDelay: 150, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     // Stranded state: the approval decision and persisted input both committed,
     // then the host died before the queued delivery ran.
     store.internal("intake.stranded", null, () => {
@@ -712,5 +702,22 @@ describe("M10 durable approval identity across crash and rejection races", () =>
     const spy = vi.spyOn(service, "deliverOutbox");
     await service.recover();
     expect(spy).toHaveBeenCalledWith("t1");
+  });
+});
+
+describe("durable external intake state validation", () => {
+  it("fails closed on malformed records and identity-inconsistent approval claims", async () => {
+    const f = fixture();
+    await f.intake.pollOnce();
+    const record = f.intake.records()[0]!;
+    const stored = f.store.get<Record<string, unknown>>("intakeRecord", record.intakeId)!;
+    f.store.internal("fixture.bad-record", null, () => f.store.put("intakeRecord", record.intakeId, null, { ...stored, disposition: "BOGUS" }));
+    expect(() => f.intake.records()).toThrowError(expect.objectContaining({ code: "INTAKE_STORE_INVALID" }));
+
+    const g = fixture();
+    await g.intake.pollOnce();
+    const proposed = g.intake.records()[0]!;
+    g.store.internal("fixture.bad-claim", null, () => g.store.put("intakeApprovalClaim", `approve:${proposed.intakeId}`, null, { intakeId: "different", modelId: "test/model", projectId: null, threadCommandId: randomUUID(), messageCommandId: randomUUID(), createdAt: new Date().toISOString() }));
+    await expect(g.intake.approve(command("intake.approve"), { intakeId: proposed.intakeId, modelId: "test/model" })).rejects.toMatchObject({ code: "INTAKE_STORE_INVALID" });
   });
 });

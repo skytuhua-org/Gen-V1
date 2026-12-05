@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { VerificationFindingRow as FindingRow, VerificationPanelModel as Model, VerificationPanelRow as Row } from '../../../packages/core/verification-read-models';
-import { authenticated, read } from './api';
+import { authenticated, command, read } from './api';
 import {VerificationArtifact, isRetainedVerificationArtifact} from './VerificationArtifact';
 
 /** M06 verification panel — additive read model. Columns: requirement,
@@ -75,6 +75,57 @@ const FINDING_SOURCE_STATE: Record<FindingRow['sourceState'], string> = {
   INDETERMINATE: 'Freshness indeterminate: no attested source root',
 };
 
+
+const STOP_REASON: Record<string, string> = {
+  PASSED: 'Passed',
+  UNCHANGED_FAILURE: 'Unchanged failure',
+  BUDGET: 'Budget exhausted',
+  REVOKED: 'Revoked',
+  CONFLICT: 'Source or owner changed',
+  BLOCKED: 'Source or owner changed',
+  CANCELLED: 'Cancelled',
+};
+
+function RepairControls({threadId, workflow, refresh}: {threadId: string; workflow: NonNullable<Model['workflow']>; refresh: () => void}) {
+  const repair = workflow.repair;
+  const [seconds, setSeconds] = useState(() => String(Math.max(1, Math.ceil(workflow.suggestedBudget.ms / 1000))));
+  const [tokens, setTokens] = useState(() => String(workflow.suggestedBudget.tokens));
+  const [pending, setPending] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (kind: string, type: string, payload: Record<string, unknown>) => {
+    if (pending) return;
+    setPending(kind); setError(null);
+    try {
+      await command(type, payload, threadId);
+      refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Verification command failed.');
+    } finally { setPending(null); }
+  };
+  return <section className="verification-repair" aria-label="Bounded repair">
+    <h4>Bounded repair</h4>
+    {error && <p role="alert">{error}</p>}
+    {workflow.unavailableReason && <p>{workflow.unavailableReason}</p>}
+    {repair ? <>
+      <p>{repair.attempts} of {repair.maxAttempts} attempts used</p>
+      {repair.state === 'AWAITING_APPROVAL' && <p>Awaiting approval</p>}
+      {repair.state === 'RUNNING' && <p>Running</p>}
+      <p>{repair.remainingTokens} QA tokens remaining</p>
+      <p>{Math.ceil(repair.remainingMs / 1000)} seconds remaining</p>
+      {repair.stopped && <p>Stop reason: {STOP_REASON[repair.stopped] ?? repair.stopped}</p>}
+      {repair.stopDetail && repair.stopped !== 'BUDGET' && repair.stopped !== 'CANCELLED' && <p>{repair.stopDetail}</p>}
+      {repair.unavailableReason && <p>{repair.unavailableReason}</p>}
+      {repair.canContinue && <button type="button" disabled={pending !== null} onClick={() => void run('next', 'verification.repair.next', {planId: repair.planId, revision: repair.revision})}>Prepare next attempt</button>}
+      <button type="button" disabled={!repair.canStop || pending !== null} onClick={() => void run('stop', 'verification.repair.stop', {planId: repair.planId, revision: repair.revision})}>Stop repair</button>
+    </> : <>
+      <label>Repair time limit (seconds)<input type="number" min="1" max="1800" value={seconds} onChange={event => setSeconds(event.currentTarget.value)} /></label>
+      <label>Repair QA token budget<input type="number" min="0" max="300000" value={tokens} onChange={event => setTokens(event.currentTarget.value)} /></label>
+      <button type="button" disabled={!workflow.canStartRepair || pending !== null} onClick={() => void run('start', 'verification.repair.start', {executionId: workflow.executionId, budget: {tokens: Number(tokens) || 0, ms: Math.max(1000, Math.floor((Number(seconds) || 0) * 1000))}})}>Start bounded repair</button>
+    </>}
+    <button type="button" disabled={!workflow.canRerun || pending !== null} onClick={() => void run('rerun', 'verification.rerun', {executionId: workflow.executionId})}>Rerun checks</button>
+  </section>;
+}
+
 /** Scoped security evidence, owner-bounded and advisory only. Reproduction is
  * rendered as a recorded-presence label, never an executable control, and no
  * numeric severity or confidence is inferred. */
@@ -104,6 +155,7 @@ export function VerificationPanel({ threadId }: { threadId: string }) {
 }
 
 function VerificationReadPanel({ threadId }: { threadId: string }) {
+  const [refreshKey, setRefreshKey] = useState(0);
   const [state, setState] = useState<{threadId: string; model: Model | null; unavailable: boolean} | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null), opener = useRef<HTMLButtonElement | null>(null), id = useId();
   useEffect(() => {
@@ -154,7 +206,7 @@ function VerificationReadPanel({ threadId }: { threadId: string }) {
       clearTimer();
       request?.abort();
     };
-  }, [threadId]);
+  }, [threadId, refreshKey]);
   // Render-time ownership matters: effects run after the newly selected owner
   // renders, so resetting state in an effect alone can show the prior result.
   const current = state?.threadId === threadId ? state : null;
@@ -172,9 +224,10 @@ function VerificationReadPanel({ threadId }: { threadId: string }) {
     <section className="verification-panel" aria-label="Verification" tabIndex={0}>
       <header>
         <span className="verification-title">Verification</span>
-        {model.label && <span className={outcomeClass(model.label, model.staleBanner ? 'STALE' : 'CURRENT')}>{LABEL_TEXT[model.label]}</span>}
+        {model.label && <span className={outcomeClass(model.label, 'CURRENT')}>{LABEL_TEXT[model.label]}</span>}
         {model.staleBanner && <span className="verification-stale-banner">Stale results: evidence belongs to an earlier source</span>}
       </header>
+      {model.workflow && <RepairControls threadId={threadId} workflow={model.workflow} refresh={() => setRefreshKey(value => value + 1)} />}
       {model.summary.missing.length > 0 && (
         <p className="verification-missing">Missing checks: {model.summary.missing.join('; ')}</p>
       )}
