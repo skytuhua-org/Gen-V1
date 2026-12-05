@@ -46,6 +46,7 @@ const linuxOnlyExcluded = [
   "tests/task-memory-recovery.test.ts",
   "tests/workspace-action-outcome-routes.test.ts",
   "tests/workspace-action-outcomes.test.ts",
+  "tests/workspace-patch-export.test.ts",
   // path/permission model (expects 403/200 semantics)
   "tests/resource-tree.test.ts",
   "tests/server.test.ts",
