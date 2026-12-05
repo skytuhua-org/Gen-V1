@@ -1,5 +1,4 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Service, type ServiceOptions } from '../packages/core/service.ts';
@@ -11,6 +10,7 @@ import type { MemoryExtractionJob } from '../packages/core/memory-extraction.ts'
 import type { AgentWorkChild } from '../packages/core/agent-work.ts';
 import type { RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts/index.ts';
 import { memoryFixture, useTestModelThreads } from './project-memory-fixture.ts';
+import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -23,14 +23,7 @@ afterEach(async () => {
 async function fixture(options: ServiceOptions = {}) {
   __setCapabilityFlagForTests('memory.projectV1', true);
   const f = await memoryFixture(store => store.internal('fixture-service-owner', null, () => useTestModelThreads(store)));
-  let callbacks!: RuntimeCallbacks;
-  const starts: StartRun[] = [], followUps: StartRun[] = [];
-  const runtime: RuntimeAdapter = {
-    configure(value) { callbacks = value; },
-    models: vi.fn(async () => [{ id: 'test/model', provider: 'test', name: 'Fixture model' }]),
-    start: vi.fn(async input => { starts.push(input); }), followUp: vi.fn(async input => { followUps.push(input); }),
-    compact: vi.fn(async () => {}), cancel: vi.fn(async () => {}), history: vi.fn(async () => []), dispose: vi.fn(async () => {}),
-  };
+  const { runtime, starts, followUps, callbacks } = recordingRuntime({ modelName: 'Fixture model' });
   const service = new Service(f.store, runtime, { requestContextEnabled: true, ...options });
   const command = (type: string, payload: Record<string, unknown> = {}, threadId = 'thread') => service.command({ id: randomUUID(), type, threadId, payload });
   const prepare = (prompt = 'SQLite project persistence') => service.prepareProjectMemory('project', 'thread', prompt, { modelId: 'test/model' });
@@ -42,12 +35,12 @@ async function fixture(options: ServiceOptions = {}) {
     await service.projectMemoryReviewed(access, operation); return result;
   };
   const settle = (input: StartRun, content = 'SQLite remains the project persistence decision.') => {
-    callbacks.onEvent({ ...input, type: 'input.processing', inputIds: input.inputIds });
-    callbacks.onEvent({ ...input, type: 'assistant.message', messageId: 'reply:' + input.inputId, content, inputIds: input.inputIds });
-    callbacks.onEvent({ ...input, type: 'settled' });
+    callbacks().onEvent({ ...input, type: 'input.processing', inputIds: input.inputIds });
+    callbacks().onEvent({ ...input, type: 'assistant.message', messageId: 'reply:' + input.inputId, content, inputIds: input.inputIds });
+    callbacks().onEvent({ ...input, type: 'settled' });
   };
-  cleanups.push(async () => { await service.dispose(); f.store.close(); rmSync(f.root, { recursive: true, force: true }); });
-  return { ...f, service, runtime, starts, followUps, command, prepare, send, currentAccess, review, settle, callbacks: () => callbacks };
+  cleanups.push(async () => { await service.dispose(); });
+  return { ...f, service, runtime, starts, followUps, command, prepare, send, currentAccess, review, settle, callbacks };
 }
 
 it('uses one shared host ProjectMemory authority for routes and Service lifecycle', async () => {
@@ -428,7 +421,7 @@ it('blocks native manual compaction on a required host checkpoint failure and re
   await vi.waitFor(() => expect(f.service.thread('thread').runId).toBeNull());
   let compacted = false;
   vi.spyOn(f.service.projectMemory, 'persistCheckpoint').mockImplementation(() => { throw Error('Durable checkpoint persistence refused'); });
-  vi.mocked(f.runtime.compact).mockImplementation(async (ctx, sessionPath, modelId, accountId, requirement) => {
+  vi.spyOn(f.runtime, 'compact').mockImplementation(async (ctx, sessionPath, modelId, accountId, requirement) => {
     expect(requirement).toEqual({ apiVersion: 2, required: true });
     await f.callbacks().onMemoryCheckpoint!({ apiVersion: 2, requestId: 'manual-checkpoint', adapterId: 'pi', ctx, sessionPath, modelId, accountId: accountId ?? null, reason: 'manual' });
     compacted = true;
@@ -462,9 +455,10 @@ it('keeps the required memory checkpoint inside the admitted loss-aware compacti
     compacted = true;
     throw Error('Protected compaction must not apply after a refused checkpoint');
   });
+  const compact = vi.spyOn(f.runtime, 'compact');
   await expect(f.command('run.compact')).rejects.toMatchObject({ code: 'COMPACTION_FAILED' });
   expect(f.runtime.compactProtected).toHaveBeenCalledOnce();
-  expect(f.runtime.compact).not.toHaveBeenCalled();
+  expect(compact).not.toHaveBeenCalled();
   expect(persist).toHaveBeenCalledOnce();
   expect(compacted).toBe(false);
   expect(f.store.all('compactionUsage')).toEqual([]);

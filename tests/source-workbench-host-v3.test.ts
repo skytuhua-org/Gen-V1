@@ -6,7 +6,8 @@ import {tmpdir} from 'node:os';
 import {Store} from '../packages/storage/store.ts';
 import {Service, type ServiceOptions} from '../packages/core/service.ts';
 import {__setCapabilityFlagForTests, capabilityEnabled} from '../packages/core/capability-flags.ts';
-import type {ArtifactRecord, DataRecord, Message, ResourceGrant, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
+import type {ArtifactRecord, DataRecord, Message, ResourceGrant, RuntimeCallbacks, Thread} from '../packages/contracts/index.ts';
+import {recordingRuntime} from './fixtures/synthetic-runtime.ts';
 import {sourceDigestSync} from '../packages/core/project-verification.ts';
 import {computeAssessment} from '../packages/core/verification-gate.ts';
 import {SourceWorkbench, validateSourceSelection} from '../packages/core/source-workbench.ts';
@@ -23,8 +24,7 @@ afterEach(async () => {vi.restoreAllMocks(); for (const close of cleanup.splice(
 
 function fixture(options: ServiceOptions = {}, seedAssistant = true) {
   const root = mkdtempSync(join(tmpdir(), 'm15-host-')), store = new Store(join(root, 'data'));
-  const starts: StartRun[] = [], followUps: StartRun[] = []; let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = {configure(value) {callbacks = value;}, models: async () => [{id: 'test/model', provider: 'test', name: 'Test'}], start: async input => {starts.push(input);}, followUp: async input => {followUps.push(input);}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
+  const {runtime, starts, followUps, callbacks} = recordingRuntime();
   const service = new Service(store, runtime, options);
   cleanup.push(async () => {await service.dispose(); store.close(); rmSync(root, {recursive: true, force: true});});
   const thread: Thread = {id: 'thread-a', title: 'Task', projectName: null, createdAt: '2026-11-15T10:00:00.000Z', updatedAt: '2026-11-15T10:00:00.000Z', status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: null};
@@ -34,7 +34,7 @@ function fixture(options: ServiceOptions = {}, seedAssistant = true) {
   const source = {kind: 'MESSAGE' as const, sourceId: assistant.id, sourceRevision: sha(assistant.content), contentDigest: sha(assistant.content), logicalOwner: owner, capturedAt: thread.createdAt, range: {encoding: 'UTF16' as const, start: 1, end: 3, selectedTextDigest: sha('😀')}};
   const workbench = () => {expect(service, 'M15 must use a host source service').toHaveProperty('sourceWorkbench'); __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true); return service.sourceWorkbench;};
   const send = (id: string, sourceRefs: unknown[], sendMode = 'NOW') => service.command({id, type: 'message.send', threadId: thread.id, payload: {content: 'Explain the source', modelId: 'test/model', sourceRefs, sendMode}});
-  return {root, store, service, runtime, starts, followUps, thread, assistant, owner, source, workbench, send, event: (event: Record<string, unknown>) => callbacks.onEvent(event as Parameters<RuntimeCallbacks['onEvent']>[0])};
+  return {root, store, service, runtime, starts, followUps, thread, assistant, owner, source, workbench, send, event: (event: Record<string, unknown>) => callbacks().onEvent(event as Parameters<RuntimeCallbacks['onEvent']>[0])};
 }
 
 function verificationProject(f: ReturnType<typeof fixture>) {
@@ -142,7 +142,7 @@ it('rejects a selected-account change during first-source admission without crea
   const f = await emptyTaskSourceFixture(), savedCapture = f.store.get('sourceCapture', f.captured.ref.captureId);
   const replacement = (await f.service.command({id: 'replacement-account-create', type: 'account.create', payload: {providerId: 'openai', label: 'Replacement account'}})).result as ConnectionAccount;
   let release!: () => void, entered!: () => void; const gate = new Promise<void>(resolve => {release = resolve;}), began = new Promise<void>(resolve => {entered = resolve;});
-  vi.mocked(f.runtime.models).mockImplementationOnce(async () => {entered(); await gate; return [{id: 'openai/model', provider: 'openai', name: 'Account fixture'}];});
+  vi.spyOn(f.runtime, 'models').mockImplementationOnce(async () => {entered(); await gate; return [{id: 'openai/model', provider: 'openai', name: 'Account fixture'}];});
   const pending = f.send('changed-account-first-send'); await began;
   await f.service.command({id: 'replacement-account-select', type: 'account.select', payload: {providerId: 'openai', accountId: replacement.id}}); release();
   await expect(pending).rejects.toMatchObject({code: 'ACCOUNT_SELECTION_CHANGED', details: {sendAccepted: false}});

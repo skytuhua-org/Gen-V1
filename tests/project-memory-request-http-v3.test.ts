@@ -1,11 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import type { ServiceOptions } from '../packages/core/service.ts';
+// memoryFixture cleanup must register before serverTestApp cleanup; Vitest runs hooks in reverse order.
+import { memoryFixture } from './project-memory-fixture.ts';
 import { serverTestApp } from './fixtures/server-test-app.ts';
+import type { ServiceOptions } from '../packages/core/service.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import { PROJECT_MEMORY_LIMITS, memoryPreparedRequestSchema, memoryScope, type MemoryPreparedRequest } from '../packages/contracts/project-memory.ts';
 import type { RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts/index.ts';
-import { memoryFixture } from './project-memory-fixture.ts';
 
 // This fixture exercises real HTTP admission, Store and request custody with a
 // controlled RuntimeAdapter. It does not claim native terminal/provider evidence.
