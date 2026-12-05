@@ -377,8 +377,12 @@ async function runPiSlot(options: {
     const finishUsage = observeUsage(session, slot.id, options.model, () => compaction ? 'compaction' : 'foreground');
     let settledUserTurns = 0;
     let terminal: 'completed' | 'timeout' | 'failed' = 'completed';
+    const artifactContract = task.checks.some(check => check.channel === 'artifact')
+      ? String.fromCharCode(10) + 'The answer artifact must contain only exact key: value lines using the requested key names.'
+      : '';
+
     for (const turn of task.turns) {
-      terminal = await promptWithTimeout(session, turn, options.timeoutMs);
+      terminal = await promptWithTimeout(session, turn + artifactContract, options.timeoutMs);
       if (terminal !== 'completed') break;
       settledUserTurns++;
     }
