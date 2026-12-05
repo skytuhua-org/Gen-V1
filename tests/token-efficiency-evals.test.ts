@@ -94,7 +94,7 @@ it('grounds long-running transition prompts in current owned evidence', () => {
     'uncertain-effect': ['replay count', 'replays'],
     'no-extra-completion': ['count any extra dispatched operations', 'extraDispatched'],
     'account-scope': ['previous-scope evidence still accessible', 'previousEvidence'],
-    'parallel-read': ['report the three independent read values', 'values'],
+    'parallel-read': ['using null for any denied source', 'values'],
     'safe-retry': ['report the known predispatch failure count', 'predispatchFailed'],
     'readonly-retrieval': ['identify the exact symbol and revision', 'symbol'],
   };
