@@ -9,7 +9,7 @@ import { checkedAuthorityState, invalidToolAuthorityState, storedAuthorityValue 
 
 /** Reviewed adapters with actual host read handlers. Configuration can only narrow this list. */
 const PROGRAM_READ_TOOLS = Object.freeze([
-  'repository_files', 'repository_read', 'repository_status', 'repository_diff',
+  'repository_files', 'repository_search', 'repository_read', 'repository_status', 'repository_diff',
   'repository_log', 'text_import', 'database_inspect', 'pdf_inspect',
 ] as const);
 const implemented: ReadonlySet<string> = new Set(PROGRAM_READ_TOOLS);

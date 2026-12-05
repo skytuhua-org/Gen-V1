@@ -231,7 +231,7 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect(lane.plainAnswerLane).toBe(true);
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted read-only project resourceId "project".');
-  expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read']);
+  expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
   expect((await hermesSettings(store, repositoryInput)).plainAnswerLane).toBeUndefined();
@@ -271,6 +271,25 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect((await hermesSettings(store, repositoryInput, optedIn)).plainAnswerLane).toBeUndefined();
 });
 
+it('admits first-turn evidence-grounded repository synthesis and rejects mutation requests', async () => {
+  const { store, grant } = host();
+  const project = grant('project');
+  const task = 'Summarize only the trusted opening decision by exact key and revision after reading the evolving source set. Return the exact requested result as an answer artifact grounded in the current owned evidence.';
+  const inputMarker = 'Input input:' + String.fromCharCode(10);
+  const synthesisInput: StartRun = { ...input, prompt: inputMarker + task, resources: [project] };
+  const lane = await hermesSettings(store, synthesisInput, optedIn);
+  expect(lane.plainAnswerLane).toBe(true);
+  expect(lane.answerLane).toBe('readonly-repository');
+  expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
+
+  const mutation = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + 'Find the source evidence, then edit the project file and report the result.' }, optedIn);
+  expect(mutation.plainAnswerLane).toBeUndefined();
+  expect(mutation.hostTools?.length).toBeGreaterThan(3);
+
+  const presentation = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + 'Find the source evidence and present an interactive table of the result grounded in the evidence.' }, optedIn);
+  expect(presentation.plainAnswerLane).toBeUndefined();
+  expect(presentation.hostTools?.length).toBeGreaterThan(3);
+});
 it('keeps untrusted notes before the validated native project instruction block', async () => {
   const { store, grant } = host();
   const admitted = { ...input, resources: [grant('project')], memory: 'A saved note.' };
