@@ -69,6 +69,7 @@ export function artifactClarifiedTurn(task: { turns: readonly string[]; checks: 
   if (turnIndex !== task.turns.length - 1 || /\bjson\b/i.test(turn)) return turn;
   const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected;
   if (!expected || typeof expected !== 'object' || Array.isArray(expected)) return turn;
+  const keys = Object.keys(expected).sort().join(', ');
   const arrayNote = Object.values(expected).some(Array.isArray) ? ' Use compact JSON arrays for array values.' : '';
-  return turn + String.fromCharCode(10) + 'The answer artifact must contain only exact key: value lines using the requested key names.' + arrayNote;
+  return turn + String.fromCharCode(10) + 'The answer artifact must contain only exact key: value lines using exactly these keys: ' + keys + '.' + arrayNote;
 }
