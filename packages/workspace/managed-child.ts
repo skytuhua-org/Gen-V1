@@ -32,7 +32,7 @@ function readBoundedFile(file,maxBytes){
 }
 const jobFile=process.argv[2];
 if(!jobFile)fail('missing job file');
-let job;try{job=JSON.parse(readBoundedFile(jobFile,2*1024*1024).toString('utf8'));}catch(error){fail('invalid job file');}
+let job;try{job=JSON.parse(readBoundedFile(jobFile,8*1024*1024).toString('utf8'));}catch(error){fail('invalid job file');}
 const root=path.resolve('C:\\m03\\write0');
 if(typeof job.path!=='string'||job.path.length>1024||job.path.includes('\0')||/^[a-zA-Z]:[\\/]|^[\\/]/.test(job.path))fail('invalid path');
 const target=path.resolve(root,job.path);
