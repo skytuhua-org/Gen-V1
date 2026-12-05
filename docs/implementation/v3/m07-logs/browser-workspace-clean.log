@@ -1,0 +1,37 @@
+[bounded evidence extract: raw runner output is not committed; relevant outcomes and failure signatures are preserved]
+[...]
+[bounded evidence extract: raw runner output is not committed; relevant outcomes and failure signatures are preserved]
+[...]
+
+> gen-v1@0.6.5 test:browser <checkout>
+> node --import tsx scripts/test-browser.ts "--" "--suite" "workspace"
+
+Browser results: <checkout>\test-results\browser\run-1796105921393-bd661216-6a1e-49d1-9b75-cf5019963434
+
+[...]
+Running 47 tests using 1 worker
+[...]
+  ok  5 tests\e2e\workspace-components.spec.ts:81:1 › failed native profile restoration restores the prior host layout (934ms)
+[...]
+  ok  8 tests\e2e\workspace-components.spec.ts:175:1 › failed placement write surfaces retry copy and re-enables detach (584ms)
+[...]
+  ok 18 tests\e2e\workspace-ui.spec.ts:622:38 › an accepted send with failed snapshot refresh is never offered for resend (895ms)
+  ok 19 tests\e2e\workspace-ui.spec.ts:622:38 › an accepted retry with failed snapshot refresh is never offered for resend (970ms)
+  ok 20 tests\e2e\workspace-ui.spec.ts:685:1 › an accepted shared main send with failed refresh is not converted into a raw retry (947ms)
+[...]
+    Error: [2mexpect([22m[31mlocator[39m[2m).[22mtoHaveAttribute[2m([22m[32mexpected[39m[2m)[22m failed
+[...]
+    Error: [2mexpect([22m[31mlocator[39m[2m).[22mtoHaveCount[2m([22m[32mexpected[39m[2m)[22m failed
+[...]
+  8 failed
+[...]
+    tests\e2e\workspace-ui.spec.ts:1195:1 › canvas owner tool callbacks open fixed Files and Diff panels while another conversation is selected
+    tests\e2e\workspace-ui.spec.ts:1398:1 › canvas Connect project captures its owner across selection updates and preserves drafts and focus
+    tests\e2e\workspace-ui.spec.ts:1498:1 › obsolete model reads cancel on panel disposal and selection without cancelling another live owner
+    tests\e2e\workspace-ui.spec.ts:1536:1 › closing Settings cancels its pending catalog read and leaves the current workspace read alive
+    tests\e2e\workspace-ui.spec.ts:1707:1 › workspace surface tabs close by button, middle-click and Delete with a stable Artifact fallback
+    tests\e2e\workspace-ui.spec.ts:1818:1 › closing the only restored surface selects Artifact and keeps focus in the tab strip
+  39 passed (4.1m)
+
+Failed browser suites: workspace (exit 1)
+ ELIFECYCLE  Command failed with exit code 1.

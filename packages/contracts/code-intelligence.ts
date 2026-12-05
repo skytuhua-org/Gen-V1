@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { Sha256Hex } from './hashing.ts';
 
 /** M07 code-intelligence contracts: revision-aware diagnostics, bounded
  * semantic navigation, exact edit previews, safe rename and a restricted
  * debugger workflow. A diagnostic observation is never task completion by
  * itself; a preview frame never authorizes a write. */
 
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const sha256 = Sha256Hex;
 const nonEmpty = z.string().min(1).max(4096);
 
 const rangeEncodingSchema = z.enum(["UTF8", "UTF16", "UTF32"]);
@@ -27,7 +28,6 @@ const codeRangeSchema = z.strictObject({
 export type CodeRange = z.infer<typeof codeRangeSchema>;
 
 const diagnosticSeveritySchema = z.enum(["error", "warning", "information", "hint"]);
-export type DiagnosticSeverity = z.infer<typeof diagnosticSeveritySchema>;
 
 const codeDiagnosticSchema = z.strictObject({
   path: nonEmpty,
@@ -96,11 +96,13 @@ const textEditSchema = z.strictObject({
 });
 export type TextEdit = z.infer<typeof textEditSchema>;
 
+export const renamePlanIdSchema = z.uuidv4();
+
 /** First version supports text edits to existing files only. create/delete/
  * move/resource operations and ungranted roots are rejected. */
 export const renamePlanV1Schema = z.strictObject({
   version: z.literal(1),
-  planId: nonEmpty,
+  planId: renamePlanIdSchema,
   workspaceIdentity: nonEmpty,
   serverVersion: z.string().max(512),
   sourceVersions: z.array(z.strictObject({
@@ -118,7 +120,6 @@ export const renamePlanV1Schema = z.strictObject({
 export type RenamePlanV1 = z.infer<typeof renamePlanV1Schema>;
 
 const renameDispositionSchema = z.enum(["Applied", "Restored", "Unchanged", "Conflict"]);
-export type RenameDisposition = z.infer<typeof renameDispositionSchema>;
 
 const renameRecoveryEntrySchema = z.strictObject({
   path: nonEmpty,
@@ -133,6 +134,23 @@ export const renameRecoveryResultSchema = z.strictObject({
   entries: z.array(renameRecoveryEntrySchema).max(256),
 });
 export type RenameRecoveryResult = z.infer<typeof renameRecoveryResultSchema>;
+
+/** Durable rename recovery state. The journal is positive write/recovery
+ * authority, so malformed or identity-inconsistent state must fail closed
+ * rather than being interpreted as a partial recovery receipt. */
+export const renameJournalSchema = z.strictObject({
+  planId: renamePlanIdSchema,
+  workspaceIdentity: nonEmpty.optional(),
+  entries: z.array(z.strictObject({
+    path: nonEmpty,
+    preimage: sha256,
+    postimage: sha256.nullable(),
+    backup: nonEmpty,
+    disposition: renameDispositionSchema,
+  })).max(256),
+  resolved: z.boolean(),
+});
+export type RenameJournal = z.infer<typeof renameJournalSchema>;
 
 const debugSessionStateSchema = z.enum(["STARTING", "PAUSED", "RUNNING", "STOPPED", "UNKNOWN"]);
 
@@ -169,4 +187,6 @@ export const CODE_INTELLIGENCE_LIMITS = Object.freeze({
   renameFiles: 256,
   debugStackFrames: 100,
   debugVariables: 100,
+  debugThreads: 100,
+  debugScopes: 100,
 });

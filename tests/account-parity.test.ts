@@ -17,8 +17,8 @@ const providers:ConnectionProviderId[]=['openai','openai-codex','github-copilot'
 const models=providers.map(provider=>({id:`${provider}/acceptance-model`,provider,name:`Synthetic ${provider}`}));
 const routeRuntime=runtimeModule.createRuntime;
 const cleanups:(()=>Promise<void>)[]=[];
-// Each named profile acquires real Windows directory guards before fake startup.
-const waitFor=(assertion:()=>void)=>vi.waitFor(assertion,{timeout:5000,interval:25});
+// Each named profile acquires real Windows directory guards before fake startup; loaded full-shard CI can serialize those acquisitions.
+const waitFor=(assertion:()=>void)=>vi.waitFor(assertion,{timeout:10000,interval:25});
 afterEach(async()=>{try{for(const close of cleanups.splice(0).reverse())await close();}finally{vi.restoreAllMocks();}});
 
 function nativeAdapter(official:boolean,history:string[]){

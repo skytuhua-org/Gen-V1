@@ -10,6 +10,7 @@ import {handleDomainTool, type DomainContext} from '../packages/capabilities/ind
 import {workspaceOwnerScope} from '../packages/workspace/edit-journal.ts';
 import type {Operation} from '../packages/contracts/index.ts';
 import type {DependencyScanResult} from '../packages/contracts/dependency-check.ts';
+import type {OsvTransport} from '../packages/workspace/dependency-osv.ts';
 
 let root: string, stateDir: string, store: Store;
 const projectId = 'proj-1', threadId = 'thread-1';
@@ -29,19 +30,20 @@ const ownerScope = (pid = projectId, tid: string | undefined = threadId) =>
   workspaceOwnerScope(pid, tid, {id: 'wc-1', path: root, gitDirectory: join(root, '.git'), identity: {dev: 1, ino: 1}});
 
 const sent: {url: string; body?: string}[] = [];
-const transport = async (url: string, init: {method: string; body?: string}) => {
+const osvResponse = (value: unknown) => ({
+  status: 200, headers: {get: () => null},
+  body: new ReadableStream<Uint8Array>({start(controller) {controller.enqueue(new TextEncoder().encode(JSON.stringify(value))); controller.close();}}),
+});
+const transport: OsvTransport = async (url, init) => {
   sent.push({url, body: init.body});
   const tuples = url.includes('querybatch') ? JSON.parse(init.body!).queries as {package: {name: string}}[] : [];
-  return {
-    status: 200, headers: {get: () => null},
-    text: async () => JSON.stringify({results: tuples.map(q => q.package.name === 'leftpad' ? {vulns: [{id: 'GHSA-aaaa-0001', modified: '2024-01-01T00:00:00Z'}]} : {})}),
-  };
+  return osvResponse({results: tuples.map(q => q.package.name === 'leftpad' ? {vulns: [{id: 'GHSA-aaaa-0001', modified: '2024-01-01T00:00:00Z'}]} : {})});
 };
-const detailTransport = async (url: string, init: {method: string; body?: string}) => {
+const detailTransport: OsvTransport = async (url, init) => {
   sent.push({url, body: init.body});
   if (url.includes('/vulns/')) {
     const advisory = {id: 'GHSA-aaaa-0001', modified: '2024-01-01T00:00:00Z', severity: [{type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'}], affected: [{package: {name: 'leftpad'}, ranges: [{type: 'SEMVER', events: [{introduced: '0'}, {fixed: '1.4.0'}]}]}]};
-    return {status: 200, headers: {get: () => null}, text: async () => JSON.stringify(advisory)};
+    return osvResponse(advisory);
   }
   return transport(url, init);
 };
@@ -178,11 +180,11 @@ describe('accepted result semantics', () => {
       'node_modules/leftpad': {version: '1.3.0', resolved: 'https://registry.npmjs.org/leftpad/-/leftpad-1.3.0.tgz'},
       'node_modules/rightpad': {version: '2.0.0', resolved: 'https://registry.npmjs.org/rightpad/-/rightpad-2.0.0.tgz'},
     }));
-    const failing = async (url: string, init: {method: string; body?: string}) => {
+    const failing: OsvTransport = async (url, init) => {
       // One malformed slot: leftpad answers, rightpad stays indeterminate.
       if (url.includes('querybatch')) {
         const queries = JSON.parse(init.body!).queries as {package: {name: string}}[];
-        return {status: 200, headers: {get: () => null}, text: async () => JSON.stringify({results: queries.map(q => q.package.name === 'leftpad' ? {vulns: [{id: 'GHSA-aaaa-0001', modified: '2024-01-01T00:00:00Z'}]} : null)})};
+        return osvResponse({results: queries.map(q => q.package.name === 'leftpad' ? {vulns: [{id: 'GHSA-aaaa-0001', modified: '2024-01-01T00:00:00Z'}]} : null)});
       }
       return detailTransport(url, init);
     };

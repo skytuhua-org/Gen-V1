@@ -1,12 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { Service } from '../packages/core/service';
-import { Store } from '../packages/storage/store';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags';
 import type { ResourceGrant, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
 
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -15,15 +13,13 @@ afterEach(async () => {
 });
 async function fixture() {
   __setCapabilityFlagForTests('context.compilerV1', true);
-  const folder = mkdtempSync(join(tmpdir(), 'm04-inference-admission-')), store = new Store(join(folder, 'profile'));
-  const file = join(folder, 'approved.txt'); writeFileSync(file, 'Original approved content');
-  const identity = statSync(file, { bigint: true });
-  const grant: ResourceGrant = { id: 'approved-file', threadId: 'thread', kind: 'file', path: file, label: 'Approved source', writable: false, createdAt: '', identity: { dev: String(identity.dev), ino: String(identity.ino) } };
   let callbacks!: RuntimeCallbacks, started!: StartRun;
   const runtime: RuntimeAdapter = { configure: value => { callbacks = value; }, models: async () => [{ id: 'test/model', provider: 'test', name: 'Fixture model', thinkingLevels: ['medium', 'high'] }],
     start: async input => { started = input; }, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime);
-  cleanup.push(async () => { await service.dispose(); store.close(); rmSync(folder, { recursive: true, force: true, maxRetries: 5 }); });
+  const { root: folder, store, service } = serviceTestFixture('m04-inference-admission-', { runtime, storePath: root => join(root, 'profile'), removeRoot: true, removeRootRetries: 5, cleanup });
+  const file = join(folder, 'approved.txt'); writeFileSync(file, 'Original approved content');
+  const identity = statSync(file, { bigint: true });
+  const grant: ResourceGrant = { id: 'approved-file', threadId: 'thread', kind: 'file', path: file, label: 'Approved source', writable: false, createdAt: '', identity: { dev: String(identity.dev), ino: String(identity.ino) } };
   const update = (patch: Partial<Thread>) => store.internal('fixture', 'thread', () => store.put('thread', 'thread', 'thread', {
     id: 'thread', title: 'Fixture', projectName: null, createdAt: '', updatedAt: '', status: 'ready', modelId: 'test/model', accountId: null, thinkingLevel: 'medium', sessionPath: null, runId: null, epoch: 1,
     ...store.get<Thread>('thread', 'thread'), ...patch,
@@ -86,13 +82,11 @@ it('allows a canonical session update and new task notes without granting change
 
 it('retires stopped owners across 129 public conversations and ignores old settlement after a replacement starts', async () => {
   __setCapabilityFlagForTests('context.compilerV1', true);
-  const folder = mkdtempSync(join(tmpdir(), 'm04-admission-stop-')), store = new Store(join(folder, 'profile'));
   const starts = new Map<string, StartRun>(); let callbacks!: RuntimeCallbacks;
   const runtime: RuntimeAdapter = { configure: value => { callbacks = value; }, models: async () => [{ id: 'test/model', provider: 'test', name: 'Fixture model' }],
     start: async input => { starts.set(input.threadId, input); }, followUp: async () => {},
     cancel: async ctx => { callbacks.onEvent({ ...ctx, type: 'settled', aborted: true }); }, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime);
-  cleanup.push(async () => { await service.dispose(); store.close(); rmSync(folder, { recursive: true, force: true, maxRetries: 5 }); });
+  const { service } = serviceTestFixture('m04-admission-stop-', { runtime, storePath: root => join(root, 'profile'), removeRoot: true, removeRootRetries: 5, cleanup });
   let previous!: StartRun;
   for (let index = 0; index < 129; index++) {
     const thread = (await service.command({ id: randomUUID(), type: 'thread.create', payload: {} })).result as Thread;

@@ -1,5 +1,6 @@
 import {afterEach, expect, it, vi} from 'vitest';
 import {MemoryPreparationController, type MemoryPreparationTransport, type MemoryRequestInput} from '../apps/web/src/project-memory-preparation';
+import {createBundledBrowser,openBundledPage} from './fixtures/bundled-browser.ts';
 import type {MemoryPreparedRequest, MemoryScope} from '../packages/contracts/project-memory';
 
 const scope: MemoryScope = {projectId: 'project', threadId: 'thread', accountId: 'account', projectIdentity: 'a'.repeat(64), bindingDigest: 'b'.repeat(64)};
@@ -101,8 +102,7 @@ it('does not let an exclusion response replace the prepared query or its remaini
 
 
 it.each(['disabled', 'input'] as const)('keeps visible prepared controls on their committed %s during a suspended render', async change => {
-  const {build} = await import('esbuild'), {chromium} = await import('@playwright/test');
-  const script = (await build({stdin: {resolveDir: process.cwd(), loader: 'tsx', contents: `
+  const {browser,script} = await createBundledBrowser(`
     import React,{Suspense,startTransition,useLayoutEffect,useState} from 'react';
     import {createRoot} from 'react-dom/client';
     import {useProjectMemoryPreparation} from './apps/web/src/useProjectMemoryPreparation';
@@ -122,19 +122,17 @@ it.each(['disabled', 'input'] as const)('keeps visible prepared controls on thei
       return <Suspense fallback="fallback"><Controls state={state}/><Block suspend={state.suspend}/></Suspense>;
     }
     createRoot(document.getElementById('root')).render(<App/>);
-  `}, bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', define: {'process.env.NODE_ENV': '"production"'}, plugins: [{name: 'memory-transport', setup(plugin) {
+  `, {plugins: [{name: 'memory-transport', setup(plugin) {
     plugin.onResolve({filter: /^\.\/project-memory-request-api$/}, () => ({path: 'memory-transport', namespace: 'fixture'}));
     plugin.onLoad({filter: /.*/, namespace: 'fixture'}, () => ({loader: 'js', contents: `
       export const prepareMemoryRequest=async()=>(${JSON.stringify(withMemory())});
       export const latestMemoryRequest=async()=>null;
       export const excludeMemoryFromRequest=async view=>{window.exclusions=(window.exclusions??0)+1;return {...view,items:[],injectedBytes:0,recall:{...view.recall,selectedRevisions:[],exclusions:[{itemId:'memory',reason:'USER_EXCLUDED'}]}}};
     `}));
-  }}]})).outputFiles[0]!.text;
-  const browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})});
-  const page=await browser.newPage();
+  }}]});
+  const page=await openBundledPage(browser,script);
   type HookWindow=Window&{suspend:(change:string)=>void;disable:()=>void;exclude:()=>Promise<void>;attempted?:boolean;token?:string;excluded?:boolean;exclusions?:number;error?:string};
   try {
-    await page.setContent('<div id="root"></div>');await page.addScriptTag({content:script});
     await page.getByRole('button',{name:'Inspect',exact:true}).click();
     await expect.poll(()=>page.getByRole('button',{name:'Exclude',exact:true}).isEnabled()).toBe(true);
     await page.evaluate(change=>(window as unknown as HookWindow).suspend(change),change);

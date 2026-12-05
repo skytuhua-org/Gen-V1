@@ -1,0 +1,1146 @@
+{
+  "schemaVersion": 1,
+  "kind": "TOOL_AUTHORITY_MATRIX_V1",
+  "evidenceClass": "SYNTHETIC_OFFLINE_AUTHORITY_LEDGER",
+  "command": "pnpm exec tsx scripts/tool-authority-matrix.ts --out docs/review-evidence/issue-3503/tool-authority-matrix.json --markdown docs/review-evidence/issue-3503/tool-authority-matrix.md",
+  "generatedAt": "2026-12-05T15:14:30.949Z",
+  "platform": "win32",
+  "nodeVersion": "v24.22.2",
+  "registryDigest": "da7a51998d4d5dda5e7685d09adc171f523418272d06fd7124a97a201c46ea07",
+  "registryEntries": 40,
+  "rows": [
+    {
+      "id": "ui_discover",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "context_result_read",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "ui_inspect",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "ui_present",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "presentation",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "ui_create_widget",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "presentation",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "ui_arrange",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "presentation",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "ui_request_input",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "presentation",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "ui_close",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "presentation",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "task_finish",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "store",
+      "approval": "none",
+      "allowedRoles": [
+        "run",
+        "side",
+        "planning_child"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "verification_declare",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "store",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "verification_prepare",
+      "risk": "HOST_EXECUTE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "domain-prepare",
+      "approval": "operation",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": [
+        "Operation approval is enforced at the operation dispatch boundary; this row proves host-tool ledger admission, not domain effect execution."
+      ]
+    },
+    {
+      "id": "security_finding_record",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "store",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "task_memory",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "PROVIDER_IDEMPOTENT",
+      "executorBinding": "store",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "plan_update",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "store",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "agent_progress",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "store",
+      "approval": "none",
+      "allowedRoles": [
+        "planning_child"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "task_delegate",
+      "risk": "HOST_EXECUTE",
+      "replayClass": "PROCESS_BOUND",
+      "executorBinding": "process",
+      "approval": "explicit",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "REQUIRE_APPROVAL",
+      "positiveEvidence": "APPROVAL_REQUIRED_NO_DISPATCH",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "NOT_RUN_NO_APPROVAL_VEHICLE",
+      "historyEvidence": "PREPARED_APPROVAL_GATE_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED"
+      ],
+      "cancelTransitions": [],
+      "notes": [
+        "Explicit per-call approval vehicle is not implemented; dispatch and cancellation are honestly NOT_RUN for this entry."
+      ]
+    },
+    {
+      "id": "operation_execute",
+      "risk": "HOST_EXECUTE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "domain",
+      "approval": "operation",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": [
+        "Operation approval is enforced at the operation dispatch boundary; this row proves host-tool ledger admission, not domain effect execution."
+      ]
+    },
+    {
+      "id": "skills_list",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run",
+        "learning",
+        "planning_child"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "skill_view",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run",
+        "learning",
+        "planning_child"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "skill_manage",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "store",
+      "approval": "none",
+      "allowedRoles": [
+        "run",
+        "learning"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "session_search",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run",
+        "learning"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "harness_session_search",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "integration_list",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "network",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "integration_call",
+      "risk": "NETWORK_WRITE",
+      "replayClass": "PROVIDER_IDEMPOTENT",
+      "executorBinding": "network",
+      "approval": "explicit",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "REQUIRE_APPROVAL",
+      "positiveEvidence": "APPROVAL_REQUIRED_NO_DISPATCH",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "NOT_RUN_NO_APPROVAL_VEHICLE",
+      "historyEvidence": "PREPARED_APPROVAL_GATE_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED"
+      ],
+      "cancelTransitions": [],
+      "notes": [
+        "Explicit per-call approval vehicle is not implemented; dispatch and cancellation are honestly NOT_RUN for this entry."
+      ]
+    },
+    {
+      "id": "integration_prepare",
+      "risk": "HOST_EXECUTE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "domain-prepare",
+      "approval": "operation",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": [
+        "Operation approval is enforced at the operation dispatch boundary; this row proves host-tool ledger admission, not domain effect execution."
+      ]
+    },
+    {
+      "id": "repository_map",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "repository_files",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run",
+        "planning_child",
+        "learning",
+        "background_read"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "repository_search",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run",
+        "planning_child",
+        "learning",
+        "background_read"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "repository_read",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run",
+        "planning_child",
+        "learning",
+        "background_read"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "repository_status",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run",
+        "planning_child",
+        "learning",
+        "background_read"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "repository_diff",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run",
+        "planning_child",
+        "learning",
+        "background_read"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "repository_log",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run",
+        "planning_child",
+        "learning",
+        "background_read"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "database_inspect",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "pdf_inspect",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "text_import",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run",
+        "planning_child",
+        "learning",
+        "background_read"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "knowledge_publish",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "PROVIDER_IDEMPOTENT",
+      "executorBinding": "store",
+      "approval": "none",
+      "allowedRoles": [
+        "run",
+        "planning_child"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "file_replace_prepare",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "domain-prepare",
+      "approval": "operation",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": [
+        "Operation approval is enforced at the operation dispatch boundary; this row proves host-tool ledger admission, not domain effect execution."
+      ]
+    },
+    {
+      "id": "repository_test_prepare",
+      "risk": "HOST_EXECUTE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "domain-prepare",
+      "approval": "operation",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": [
+        "Operation approval is enforced at the operation dispatch boundary; this row proves host-tool ledger admission, not domain effect execution."
+      ]
+    },
+    {
+      "id": "database_prepare",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "domain-prepare",
+      "approval": "operation",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": [
+        "Operation approval is enforced at the operation dispatch boundary; this row proves host-tool ledger admission, not domain effect execution."
+      ]
+    },
+    {
+      "id": "pdf_prepare",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "domain-prepare",
+      "approval": "operation",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": [
+        "Operation approval is enforced at the operation dispatch boundary; this row proves host-tool ledger admission, not domain effect execution."
+      ]
+    }
+  ],
+  "coverageGaps": [
+    {
+      "entryPoint": "Hermes native skill_tool/shared_skill_tool",
+      "status": "COVERAGE_GAP",
+      "reason": "Hermes native skill calls (worker.py skill_tool/shared_skill_tool) execute inside the runtime and are not host-observed (COVERAGE_GAP)."
+    },
+    {
+      "entryPoint": "Plugin-supplied internal sub-effects",
+      "status": "COVERAGE_GAP",
+      "reason": "Plugin-supplied calls through options.additionalTool are admitted and settled by the ledger, but their internal sub-effects are not host-observed (COVERAGE_GAP)."
+    }
+  ],
+  "limitations": [
+    "Network and delegated calls classified REQUIRE_APPROVAL have no approval vehicle yet; they are denied until a per-call approval path lands.",
+    "This matrix exercises the host authority and durable ledger with fake executors; it is not domain-effect, provider, native, installed, or live-model evidence.",
+    "Cancellation rows prove ledger cancel admission and transition retention only; they do not prove interruption of a real domain executor."
+  ]
+}

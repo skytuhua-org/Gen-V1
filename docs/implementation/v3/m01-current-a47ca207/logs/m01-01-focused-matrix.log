@@ -1,0 +1,34 @@
+argv: ["C:/hostedtoolcache/node/24.22.2/x64/node.exe", "C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js", "exec", "vitest", "run", "--maxWorkers=1", "tests/baseline-cancellation-v3.test.ts", "tests/baseline-command-timeout-v3.test.ts", "tests/baseline-concurrent-edits-v3.test.ts", "tests/baseline-evidence-redaction-v3.test.ts", "tests/baseline-memory-conflict-v3.test.ts", "tests/baseline-oversized-output-v3.test.ts", "tests/baseline-package-manager-v3.test.ts", "tests/baseline-workloads-v3.test.ts", "tests/browser-runner.test.ts", "tests/build-runner.test.ts", "tests/capabilities.test.ts", "tests/dependency-contract-execution-v3.test.ts", "tests/evidence-aggregation-v3.test.ts", "tests/host-capability-flags.test.ts", "tests/regression-selection-keys-v3.test.ts", "tests/regression-selection.test.ts", "tests/research-baseline.test.ts", "tests/source-lock-ancestry-v3.test.ts", "tests/source-lock-drift-v3.test.ts"]
+cwd: C:/Users/Administrator/repos/Gen-V1-m01-current
+executable: C:/hostedtoolcache/node/24.22.2/x64/node.exe
+status: PASS
+termination: NONE
+exitCode: 0
+--- stdout ---
+
+ RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m01-current
+
+
+ Test Files  19 passed (19)
+      Tests  229 passed | 4 skipped (233)
+   Start at  04:37:36
+   Duration  192.39s (tests 98%, import 2%, transform 1%)
+
+
+--- stderr ---
+fatal: path 'tracked.txt' does not exist in '4f0fb36dd5dc24317072f325651f8d74f613256e'
+fatal: Not a valid commit name 0000000000000000000000000000000000000000
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'source.txt' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: Not a valid commit name 12056b3a30e27afc727746f8f19d31818a0c588f
+fatal: path 'tests/contract.test.ts' does not exist in '3ab8932cda14d250bbea50667d05f677091a1c75'
+fatal: path 'tests/contract.test.ts' exists on disk, but not in '3ab8932cda14d250bbea50667d05f677091a1c75'
+fatal: path 'tests/contract.test.ts/case.ts' does not exist in '1774a3cedbea25c3f3f83d85c22991f9b1323eca'
+fatal: path 'tests/no-second-contract.test.ts' does not exist in '1774a3cedbea25c3f3f83d85c22991f9b1323eca'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: path 'tests/no-such-contract.test.ts' does not exist in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+warning: in the working copy of 'compatibility..snapshot.ts', LF will be replaced by CRLF the next time Git touches it

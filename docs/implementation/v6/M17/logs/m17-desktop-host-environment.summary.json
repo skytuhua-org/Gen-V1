@@ -1,0 +1,6 @@
+{
+  "command": "desktop-host vitest",
+  "exitCode": 1,
+  "note": "two unrelated real isolated sidecar/IPC cases fail identically on clean main with Hermes source worker stopped; new explicit TLS remote composition case passes in isolation",
+  "result": "14 passed, 2 failed"
+}

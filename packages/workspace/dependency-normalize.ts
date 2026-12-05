@@ -20,6 +20,7 @@ interface OsvRange {type?: string; events?: OsvRangeEvent[]}
 interface OsvAffected {package?: OsvAffectedPackage; ranges?: OsvRange[]; versions?: string[]}
 export interface OsvRecord {
   id?: string;
+  modified?: string;
   aliases?: string[];
   withdrawn?: string;
   affected?: OsvAffected[];
@@ -73,7 +74,9 @@ function affectedState(rec: OsvRecord, ecosystem: string, name: string, version:
   const fixes: string[] = [];
   let matched = false, affected = false, indeterminate = false;
   const inInterval = (lower: string | null, upper: string | null, inclusive: boolean): boolean | 'unknown' => {
-    const lo = lower === '0' ? '0.0.0' : lower;
+    // OSV's introduced:"0" sentinel means the beginning of the version line,
+    // including prereleases earlier than the semver release 0.0.0 itself.
+    const lo = lower === '0' ? null : lower;
     if (!semver.valid(version) || (lo !== null && !semver.valid(lo)) || (upper !== null && !semver.valid(upper))) return 'unknown';
     if (lo !== null && !semver.gte(version, lo)) return false;
     if (upper === null) return true;
@@ -172,9 +175,15 @@ export function normalizeFindings(occurrences: readonly DependencyOccurrence[], 
     if (!occ) continue;
     if (outcome.indeterminate) coverage.push(`occurrence-${occ.occurrenceId}: query-indeterminate`);
     const records: OsvRecord[] = [];
+    let incompleteEvidence = outcome.indeterminate;
     for (const ref of outcome.vulns) {
       const detail = scan.details[ref.id] as OsvRecord | undefined;
-      if (!detail) {coverage.push(`occurrence-${occ.occurrenceId}: detail-missing-${ref.id}`); continue;}
+      if (!detail) {incompleteEvidence = true; coverage.push(`occurrence-${occ.occurrenceId}: detail-missing-${ref.id}`); continue;}
+      if (typeof detail !== 'object' || detail === null || Array.isArray(detail) || detail.id !== ref.id) {
+        incompleteEvidence = true;
+        coverage.push(`occurrence-${occ.occurrenceId}: detail-invalid-${ref.id}`);
+        continue;
+      }
       records.push(detail);
     }
     // Package-matching records supply known ranges/fixes; installed-affecting ones form findings.
@@ -182,8 +191,18 @@ export function normalizeFindings(occurrences: readonly DependencyOccurrence[], 
     const installedAffecting: OsvRecord[] = [];
     for (const rec of records) {
       if (rec.withdrawn) {coverage.push(`advisory-${rec.id}: withdrawn`); continue;}
+      if (!Array.isArray(rec.affected)) {
+        incompleteEvidence = true;
+        coverage.push(`occurrence-${occ.occurrenceId}: detail-incomplete-${rec.id}`);
+        continue;
+      }
       const state = affectedState(rec, occ.ecosystem, occ.name, occ.installedVersion);
-      if (state.matched) pkgRecords.push(rec);
+      if (!state.matched) {
+        incompleteEvidence = true;
+        coverage.push(`occurrence-${occ.occurrenceId}: detail-unmatched-${rec.id}`);
+        continue;
+      }
+      pkgRecords.push(rec);
       if (state.affected) installedAffecting.push(rec);
       if (state.indeterminate && !state.affected) coverage.push(`occurrence-${occ.occurrenceId}: range-indeterminate`);
     }
@@ -203,6 +222,10 @@ export function normalizeFindings(occurrences: readonly DependencyOccurrence[], 
         if (inside === false) {candidate = fix; break;}
         if (inside === 'unknown') break;
       }
+      // Missing pages/details can omit the very advisory that rules a candidate
+      // out. Findings may still be shown as partial evidence, but never become
+      // an eligible upgrade recommendation until their query evidence is complete.
+      if (incompleteEvidence) candidate = null;
       if (indeterminate && candidate === null) coverage.push(`occurrence-${occ.occurrenceId}: range-indeterminate`);
       let best: {severity: DependencySeverity; source?: string} = {severity: 'unknown'};
       for (const rec of group.records) {
@@ -233,7 +256,7 @@ export interface RemoteAlertEvidence extends DependencyRemoteAlert {
  * matchedOccurrence when identity, advisory-alias and installed-version evidence
  * all agree. Unmatched alerts stay separate and never count as local findings.
  */
-export function matchRemoteAlerts(alerts: readonly RemoteAlertEvidence[], occurrences: readonly DependencyOccurrence[], findings: readonly DependencyFinding[]): DependencyRemoteAlert[] {
+export function matchRemoteAlerts(alerts: readonly RemoteAlertEvidence[], _occurrences: readonly DependencyOccurrence[], findings: readonly DependencyFinding[]): DependencyRemoteAlert[] {
   const rangeSatisfies = (range: string | undefined, version: string): boolean => {
     if (!range || !semver.valid(version)) return false;
     try {return semver.satisfies(version, range.replaceAll(',', ' ').trim());} catch {return false;}
@@ -242,12 +265,8 @@ export function matchRemoteAlerts(alerts: readonly RemoteAlertEvidence[], occurr
     const matched = findings.some(finding =>
       finding.occurrence.name === contract.package &&
       contract.advisoryIds.some(id => finding.advisoryIds.includes(id)) &&
-      (contract.manifestPath === undefined || contract.manifestPath === finding.occurrence.lockPath) &&
+      contract.manifestPath !== undefined && contract.manifestPath === finding.occurrence.lockPath &&
       rangeSatisfies(_range, finding.occurrence.installedVersion),
-    ) || occurrences.some(occ =>
-      occ.name === contract.package &&
-      contract.manifestPath !== undefined && contract.manifestPath === occ.lockPath &&
-      rangeSatisfies(_range, occ.installedVersion),
     );
     return {...contract, matchedOccurrence: matched};
   });

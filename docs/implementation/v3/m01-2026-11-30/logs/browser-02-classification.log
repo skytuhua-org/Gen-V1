@@ -1,0 +1,10 @@
+argv: ["C:/Program Files/Python313/python.exe", "-X", "utf8", "C:/Users/Administrator/repos/m01-classify-baselines.py", "browser"]
+cwd: C:/Users/Administrator/repos
+executable: C:/Program Files/Python313/python.exe
+status: PASS
+termination: NONE
+exitCode: 0
+--- stdout ---
+{"classification": "browser baseline attempted locally and classified; exact-base merge-queue Browser tests success", "localTermination": "NONE", "localExitCode": 0, "summary": "exit 0", "ciJobs": ["Browser tests"]}
+
+--- stderr ---
