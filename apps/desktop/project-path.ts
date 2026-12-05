@@ -11,7 +11,7 @@ export async function runProjectPath({request,resolve,shell}:{request:DesktopPro
  const entry=await resolve(request);
  if(typeof entry.path!=='string'||!absolute(entry.path))throw Error('The project path is unavailable.');
  if(request.action==='reveal'){shell.showItemInFolder(entry.path);return{action:'reveal'};}
- if(entry.openable!==true||desktopOpenBlocked(basename(entry.path)))throw Error('Open is turned off for programs and scripts.');
+ if(entry.openable!==true||(entry.kind==='file'&&desktopOpenBlocked(basename(entry.path))))throw Error('Open is turned off for programs and scripts.');
  const error=await shell.openPath(entry.path);
  if(error)throw Error(`Windows could not open this file. ${String(error).slice(0,200)}`);
  return{action:'open'};

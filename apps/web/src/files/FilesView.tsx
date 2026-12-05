@@ -164,6 +164,7 @@ export function FilesView({
 	const directory = (next: string) => {
 		setFilter("");
 		setTreeOpen(true);
+		setRowMenu(null);
 		onDirectory(next);
 	};
 	const openPreview = () => {

@@ -133,7 +133,7 @@ export function parseDesktopLoginItemChange(value:unknown):DesktopLoginItemChang
 export function parseDesktopWindowControl(value:unknown):DesktopWindowControl {const record=strictRecord(value,['windowId','type','visible','enabled']);if(!desktopId(record.windowId))throw Error('Invalid window identity');if(record.type==='visibility'&&Object.keys(record).length===3&&typeof record.visible==='boolean')return {windowId:record.windowId,type:'visibility',visible:record.visible};if(record.type==='always-on-top'&&Object.keys(record).length===3&&typeof record.enabled==='boolean')return {windowId:record.windowId,type:'always-on-top',enabled:record.enabled};throw Error('Invalid window control');}
 const DESKTOP_OPEN_BLOCKED=new Set(['exe','com','bat','cmd','ps1','psm1','psd1','vbs','vbe','js','jse','wsf','wsh','msi','msp','msix','appx','appxbundle','scr','pif','lnk','url','reg','hta','cpl','jar','application','appref-ms','msc','scf','inf','sys','dll','sh']);
 /** Programs and scripts open through the real shell name's last extension; no extension is allowed. */
-export function desktopOpenBlocked(name:string):boolean {const index=name.lastIndexOf('.');return index>0&&DESKTOP_OPEN_BLOCKED.has(name.slice(index+1).toLowerCase());}
+export function desktopOpenBlocked(name:string):boolean {const index=name.lastIndexOf('.');return index>=0&&DESKTOP_OPEN_BLOCKED.has(name.slice(index+1).toLowerCase());}
 export function parseDesktopProjectPathRequest(value:unknown):DesktopProjectPathRequest {
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype)throw Error('Invalid project path request');
   const record=value as Record<string,unknown>;

@@ -72,7 +72,7 @@ export function FileContextMenu({
 	const choose = (index: number) => {
 		const item = items[index];
 		if (!item || item.disabled) return;
-		onClose();
+		close();
 		run(item.id);
 	};
 	const navigation = useListNavigation(items, choose, close);

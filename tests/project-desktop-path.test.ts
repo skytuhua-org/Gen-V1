@@ -21,7 +21,7 @@ async function fixture(){const root=await mkdtemp(join(tmpdir(),'gen-desktop-pat
 async function bound(tools:ProjectTools,path:string){const receipt=await tools.connect({id:'connect',type:'workspace.project.connect',payload:{name:'Fixture',path}});return(receipt.result as {projects:{id:string}[]}).projects[0]!.id;}
 
 it('blocks the R05 extension list case-insensitively on the last extension',()=>{
- for(const name of ['run.ps1','RUN.EXE','script.Js','tool.sh','a.com','x.jar','setup.msi','link.lnk','r.reg','s.scr','w.wsf','h.hta','c.cpl','d.dll','i.inf','sy.sys','ap.application','ar.appref-ms','m.msc','sc.scf','v.vbs','vb.vbe','ms.msp','mx.msix','ax.appx','ab.appxbundle','p.pif','u.url','pd.psd1','pm.psm1','c.cmd','b.bat','j.jse','wh.wsh'])expect(desktopOpenBlocked(name),name).toBe(true);
+ for(const name of ['.ps1','.EXE','run.ps1','RUN.EXE','script.Js','tool.sh','a.com','x.jar','setup.msi','link.lnk','r.reg','s.scr','w.wsf','h.hta','c.cpl','d.dll','i.inf','sy.sys','ap.application','ar.appref-ms','m.msc','sc.scf','v.vbs','vb.vbe','ms.msp','mx.msix','ax.appx','ab.appxbundle','p.pif','u.url','pd.psd1','pm.psm1','c.cmd','b.bat','j.jse','wh.wsh'])expect(desktopOpenBlocked(name),name).toBe(true);
  for(const name of ['readme.md','notes.txt','archive.tar.gz','Makefile','report','.gitignore','a.PS2','data.json','code.jsx','component.tsx','run.sh.txt'])expect(desktopOpenBlocked(name),name).toBe(false);
 });
 it('parses a strict desktop project path request and rejects malformed input',()=>{

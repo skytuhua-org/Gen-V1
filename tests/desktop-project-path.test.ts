@@ -34,6 +34,11 @@ it('opens allowed files and surfaces the shell failure reason',async()=>{
  const ok:ProjectPathShell={showItemInFolder(){},openPath:async()=>''};
  await expect(runProjectPath({request:{projectId:'p',path:'readme.md',action:'open'},resolve:async()=>({path:'/repo/readme.md',kind:'file' as const,openable:true}),shell:ok})).resolves.toEqual({action:'open'});
 });
+it('opens a folder whose name ends in a blocked suffix',async()=>{
+ const calls:string[]=[];const shell:ProjectPathShell={showItemInFolder(){},openPath:async path=>{calls.push(path);return '';}};
+ await expect(runProjectPath({request:{projectId:'p',path:'build.js',action:'open'},resolve:async()=>({path:'C:/repo/build.js',kind:'directory' as const,openable:true}),shell})).resolves.toEqual({action:'open'});
+ expect(calls).toEqual(['C:/repo/build.js']);
+});
 it('refuses a non-absolute host path before touching the shell',async()=>{
  let shellCalls=0;const shell:ProjectPathShell={showItemInFolder(){shellCalls++;},openPath:async()=>{shellCalls++;return '';}};
  await expect(runProjectPath({request:{projectId:'p',path:'readme.md',action:'reveal'},resolve:async()=>({path:'relative/out.md',kind:'file' as const,openable:true}),shell})).rejects.toThrow('The project path is unavailable.');

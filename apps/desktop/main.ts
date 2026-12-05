@@ -326,7 +326,7 @@ function registerIpc(){
  handle(channels.quickAskResize,(record,value)=>{if(record.surface.kind!=='quick-ask')throw Error('This action is unavailable outside the quick-ask window.');quickAskHost().resize(clampQuickAskHeight(value));});
  handle(channels.quickAskSent,(record,value)=>{if(record.surface.kind!=='quick-ask')throw Error('This action is unavailable outside the quick-ask window.');if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==2||!desktopId((value as Record<string,unknown>).threadId)||!['new','current'].includes(String((value as Record<string,unknown>).target)))throw Error('Invalid quick-ask result.');quickAskHost().sent(value as {threadId:string;target:'new'|'current'});});
  handle(channels.projectPath,async(record,value)=>{
-  if(record.surface.kind!=='main'&&record.surface.kind!=='workspace')throw Error('This action is unavailable in this window.');
+  if(record.surface.kind!=='main'&&record.surface.kind!=='workspace'&&record.surface.kind!=='thread')throw Error('This action is unavailable in this window.');
   const request=parseDesktopProjectPathRequest(value);
   return runProjectPath({request,shell,resolve:async current=>{
    const result=await backendRequest('harness.project.path',{projectId:current.projectId,threadId:current.threadId??null,path:current.path,action:current.action});
