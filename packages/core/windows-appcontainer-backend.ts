@@ -11,6 +11,7 @@ import type {ObservedVerificationBackend} from './verification-executor-binding.
 import type {LaunchedProcess} from './project-verification.ts';
 import {canonical,fileSha256,inside,stableJson} from './security.ts';
 import {readBoundFile} from './file-access.ts';
+import {windowsSystemTool} from '../capabilities/windows-system-tools.ts';
 
 /** Native Windows AppContainer execution backend candidate. The launcher
  * (`windows-appcontainer-launcher.cs`) creates a fresh zero-capability
@@ -125,7 +126,7 @@ async function runToCompletion(file:string,args:readonly string[],timeoutMs:numb
   try{const exitCode=await run.exit;return{exitCode,text:run.log().text};}finally{clearTimeout(timer);}
 }
 async function forceKill(pid:number):Promise<void>{
-  await runToCompletion('taskkill',['/pid',String(pid),'/t','/f'],15_000).catch(()=>{});
+  await runToCompletion(windowsSystemTool('taskkill.exe'),['/pid',String(pid),'/t','/f'],15_000).catch(()=>{});
 }
 function processAlive(pid:number):boolean{
   try{process.kill(pid,0);return true;}catch(error){return (error as NodeJS.ErrnoException).code==='EPERM';}

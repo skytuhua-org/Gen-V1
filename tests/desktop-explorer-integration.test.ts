@@ -90,6 +90,7 @@ describe('createExplorerIntegration read state', () => {
     const registry = fakeRegistry();
     expect(await service(registry).get()).toEqual({ state: 'disabled', enabled: false, marker: null });
     expect(queries(registry.calls).length).toBeGreaterThan(0);
+    expect(registry.calls.every(call => call.file.toLowerCase().endsWith(String.raw`\system32\reg.exe`))).toBe(true);
   });
 
   it('treats localized absent-key output as absent while preserving a readable parent hive', async () => {
@@ -174,7 +175,7 @@ describe('createExplorerIntegration set(true)', () => {
     await service(registry).set(true);
     await service(registry).set(false);
     for (const call of registry.calls) {
-      expect(call.file).toBe('reg.exe');
+      expect(call.file.toLowerCase().endsWith(String.raw`\system32\reg.exe`)).toBe(true);
       expect(Array.isArray(call.args)).toBe(true);
       for (const arg of call.args) expect(arg).not.toMatch(/HKLM|HKEY_LOCAL_MACHINE/);
       expect(call.options).toMatchObject({ windowsHide: true });
