@@ -53,7 +53,7 @@ it('persists a rotated standalone-Pi benchmark OAuth credential before deleting 
 
 it('applies the shared artifact clarification only to final non-JSON turns', () => {
   const longTask = cases.find(row => row.id === 'long-long-source-history')!;
-  expect(artifactClarifiedTurn(longTask, longTask.turns[0], 0)).toContain('exact key: value lines');
+  expect(artifactClarifiedTurn(longTask, longTask.turns[0], 0)).toContain('using exactly these keys: key, revision');
   const multiTask = cases.find(row => row.id === 'multi-readonly-export')!;
   expect(artifactClarifiedTurn(multiTask, multiTask.turns[0], 0)).toBe(multiTask.turns[0]);
   expect(artifactClarifiedTurn(multiTask, multiTask.turns[1], 1)).toBe(multiTask.turns[1]);
