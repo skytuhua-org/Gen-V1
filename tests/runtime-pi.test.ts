@@ -217,6 +217,13 @@ describe("durable delivery", () => {
     const encoded = encodeInput({ ...input, inputIds: ["input-001", "input-002"], prompt: "[harness-input:input-001]\nQuoted: [harness-input:forged]\n\n[harness-input:input-002]\nNext" });
     expect(extractInputIds(JSON.stringify({ type: "message", message: { role: "user", content: encoded } }))).toEqual(["input-001", "input-002"]);
   });
+
+  it("keeps encoder and recovery validation aligned at the admitted input batch bound", () => {
+    const ids = Array.from({ length: 4096 }, (_, index) => index === 0 ? "input-001" : "batch-" + index);
+    const encoded = encodeInput({ ...input, inputIds: ids });
+    expect(extractInputIds(JSON.stringify({ type: "message", message: { role: "user", content: encoded } }))).toEqual(ids);
+    expect(() => encodeInput({ ...input, inputId: "overflow", inputIds: ["overflow", ...ids] })).toThrow("Invalid application input envelope IDs.");
+  });
 });
 
 describe("task sessions (real SDK persistence)", () => {

@@ -1,11 +1,12 @@
 import type { RunContext, StartRun } from "../contracts/index.ts";
+import { INPUT_BATCH_LIMIT } from "../contracts/request-context.ts";
 import { z } from "zod";
 import { sameContext } from "./ipc.ts";
 
 const PREFIX = "[harness-input:v1] ";
 const envelopeId = z.string().min(1).max(500);
 const inputMarkerSchema = z.object({
-  inputId: envelopeId, inputIds: z.array(envelopeId).min(1).max(64).optional(),
+  inputId: envelopeId, inputIds: z.array(envelopeId).min(1).max(INPUT_BATCH_LIMIT).optional(),
   threadId: envelopeId, runId: envelopeId, epoch: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
 });
 
@@ -17,7 +18,7 @@ export function encodeSemanticInput(input: StartRun): string {
 /** The first line is application-owned. User text is never searched for markers. */
 export function encodeInput(input: StartRun & { inputIds?: string[] }): string {
   const inputIds = input.inputIds ?? [input.inputId];
-  if (!inputIds.length || inputIds[0] !== input.inputId || inputIds.some(id => typeof id !== "string" || !id)) throw new Error("Invalid application input envelope IDs.");
+  if (!inputIds.length || inputIds.length > INPUT_BATCH_LIMIT || inputIds[0] !== input.inputId || inputIds.some(id => typeof id !== "string" || !id)) throw new Error("Invalid application input envelope IDs.");
   return PREFIX + JSON.stringify({ inputId: input.inputId, inputIds, threadId: input.threadId, runId: input.runId, epoch: input.epoch }) + "\n" +
     encodeSemanticInput(input);
 }

@@ -93,7 +93,7 @@ import { ContextAuxiliaryCoordinator, type ContextAuxiliaryApproval, type Contex
 import { readCompactionHostCut, prepareNativeCompaction, nativeCompactionEnvelope, requireNativeCompactionReceipt } from './native-compaction-protection.ts';
 import { automaticCompactionRefusalSchema } from '../contracts/native-compaction.ts';
 import type { NativeCompactionAdmissionV1, NativeCompactionAckV1, NativeCompactionReceiptV1 } from '../contracts/native-compaction.ts';
-import { nativeContextProjectionSchema, inferenceBudgetSchema, type InferenceAdmissionV1, type RequestPreparationV1, type RequestContextV1 } from '../contracts/request-context.ts';
+import { nativeContextProjectionSchema, inferenceBudgetSchema, INPUT_BATCH_LIMIT, type InferenceAdmissionV1, type RequestPreparationV1, type RequestContextV1 } from '../contracts/request-context.ts';
 import {SourceWorkbench, latestStoredRequestContextReceipt, type PreparedSourceContext, type WorkbenchQueuedInput} from './source-workbench.ts';
 import {BrowserConsentHost, hostControlDriverRegistry} from './browser-consent.ts';
 import {ControlRuntime} from './control-runtime.ts';
@@ -1180,7 +1180,7 @@ export class Service {
     const thread=this.assertRun(request.ctx),owner=this.inferenceOwners.get(thread.id);
     const stale=()=>new HarnessError('STALE_REQUEST_CONTEXT','The next inference no longer matches its admitted owner.');
     if(!capabilityEnabled('context.compilerV1')||!owner||owner.ctx.runId!==request.ctx.runId||owner.ctx.epoch!==request.ctx.epoch||
-      !Number.isSafeInteger(request.sequence)||request.sequence<=owner.sequence||!Array.isArray(request.inputIds)||request.inputIds.length>4096||new Set(request.inputIds).size!==request.inputIds.length||
+      !Number.isSafeInteger(request.sequence)||request.sequence<=owner.sequence||!Array.isArray(request.inputIds)||request.inputIds.length>INPUT_BATCH_LIMIT||new Set(request.inputIds).size!==request.inputIds.length||
       thread.modelId!==request.modelId||(thread.thinkingLevel??null)!==request.thinkingLevel)throw stale();
     const basis=this.requestAuthorityBasis(thread,request.modelId,request.thinkingLevel);
     if(basis.accountId!==request.accountId||digest(basis)!==owner.basis)throw stale();
@@ -2658,7 +2658,7 @@ export class Service {
         const old = this.store.get<{ value: RuntimeUsage }>('usage', thread.id)?.value ?? EMPTY_USAGE;
         const last = old.lastRequest;
         if (event.provider !== 'hermes' || !count(sequence, Number.MAX_SAFE_INTEGER) || sequence < 1 ||
-          !count(promptBytes, MODEL_ONLY_MAX_PROMPT_BYTES) || !count(knownInputs, 4096) ||
+          !count(promptBytes, MODEL_ONLY_MAX_PROMPT_BYTES) || !count(knownInputs, INPUT_BATCH_LIMIT) ||
           (last?.runId === event.runId && last.epoch === event.epoch && last.sequence >= sequence)) return { runId: event.runId };
         const tool = event.toolSnapshot as Record<string, unknown> | undefined;
         const toolSnapshot = tool && count(tool.count, 5000) && count(tool.schemaBytes, 128 * 1024) &&
