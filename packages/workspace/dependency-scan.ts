@@ -176,16 +176,22 @@ export class DependencyScanService {
   if (!result || (input.scanId !== undefined && result.scanId !== input.scanId))
    throw new HarnessError('STALE_REVISION', 'No current dependency check result for this scope; run a new check');
   if (result.fresh) {
-   const op = this.store.get<Operation>('operation', result.scanId);
-   const root = (op?.args as {root?: unknown} | undefined)?.root;
-   if (typeof root === 'string') {
-    const inventory = this.deps.inventory ?? inventoryDependencies;
-    const snapshot = await inventory(root, {scopeKey: key});
+   const inventory = this.deps.inventory ?? inventoryDependencies;
+   for (let attempt = 0; attempt < 2 && result.fresh; attempt++) {
+    const op = this.store.get<Operation>('operation', result.scanId);
+    const root = (op?.args as {root?: unknown} | undefined)?.root;
+    if (typeof root !== 'string') break;
+    const generation = result, snapshot = await inventory(root, {scopeKey: key});
     const current = this.store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, key);
     if (!current || (input.scanId !== undefined && current.scanId !== input.scanId))
      throw new HarnessError('STALE_REVISION', 'No current dependency check result for this scope; run a new check');
     result = current;
-    if (current.fresh && snapshot.inputDigest !== current.inputDigest) {
+    if (!current.fresh) break;
+    if (current.scanId !== generation.scanId || current.checkedAt !== generation.checkedAt || current.inputDigest !== generation.inputDigest) {
+     if (attempt === 0) continue;
+     throw new HarnessError('STALE_REVISION', 'Dependency check result changed during freshness validation; read it again');
+    }
+    if (snapshot.inputDigest !== current.inputDigest) {
      const stale = {...current, fresh: false, status: 'stale' as const};
      this.store.internal('dependencyScan.stale', scope.threadId, () => {
       const latest = this.store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, key);
@@ -194,6 +200,7 @@ export class DependencyScanService {
      });
      result = this.store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, key) ?? stale;
     }
+    break;
    }
   }
   const start = input.cursor === undefined ? 0 : Number.parseInt(input.cursor, 10);

@@ -1610,15 +1610,21 @@ export class Service {
         let result = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
         if (!result || (scanId !== undefined && result.scanId !== scanId)) throw new HarnessError('STALE_REVISION', 'No current dependency check result; run a new check');
         if (result.fresh) {
-          const operation = this.store.get<Operation>('operation', result.scanId);
-          const root = (operation?.args as {root?: unknown} | undefined)?.root;
-          if (typeof root === 'string') {
-            const {inventoryDependencies} = await import('../workspace/dependency-inventory.ts');
-            const snapshot = await inventoryDependencies(root, {scopeKey: key});
+          const {inventoryDependencies} = await import('../workspace/dependency-inventory.ts');
+          for (let attempt = 0; attempt < 2 && result.fresh; attempt++) {
+            const operation = this.store.get<Operation>('operation', result.scanId);
+            const root = (operation?.args as {root?: unknown} | undefined)?.root;
+            if (typeof root !== 'string') break;
+            const generation = result, snapshot = await inventoryDependencies(root, {scopeKey: key});
             const current = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
             if (!current || (scanId !== undefined && current.scanId !== scanId)) throw new HarnessError('STALE_REVISION', 'No current dependency check result; run a new check');
             result = current;
-            if (current.fresh && snapshot.inputDigest !== current.inputDigest) {
+            if (!current.fresh) break;
+            if (current.scanId !== generation.scanId || current.checkedAt !== generation.checkedAt || current.inputDigest !== generation.inputDigest) {
+              if (attempt === 0) continue;
+              throw new HarnessError('STALE_REVISION', 'Dependency check result changed during freshness validation; read it again');
+            }
+            if (snapshot.inputDigest !== current.inputDigest) {
               const stale = {...current, fresh: false, status: 'stale' as const};
               this.store.internal('dependencyScan.stale', thread.id, () => {
                 const latest = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
@@ -1627,6 +1633,7 @@ export class Service {
               });
               result = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key) ?? stale;
             }
+            break;
           }
         }
         const start = cursor === undefined ? 0 : Number.parseInt(cursor, 10);
