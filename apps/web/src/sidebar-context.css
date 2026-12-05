@@ -756,3 +756,11 @@
   margin-left: auto;
   padding-left: 12px;
 }
+.sidebar .thread-completion-muted-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-left: 6px;
+  vertical-align: middle;
+  color: var(--muted);
+}
