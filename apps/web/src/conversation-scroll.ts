@@ -40,7 +40,7 @@ export function createConversationScroll(element:HTMLElement){
  let spring=createSpringValue(element.scrollTop,write);
  let navFrame=0,navSettle:(()=>void)|null=null;
  const cancelNavigation=()=>{if(navFrame)cancelAnimationFrame(navFrame);navFrame=0;navSettle=null;};
- const interrupt=()=>{cancelNavigation();spring.dispose();spring=createSpringValue(element.scrollTop,write);ownedTop=undefined;following=false;};
+ const interrupt=()=>{cancelNavigation();spring.dispose();spring=createSpringValue(element.scrollTop,write);following=false;};
  const follow=()=>{if(!disposed&&!dragging&&following)spring.to(maximum(),readMotionPolicy()!=='full'||document.visibilityState==='hidden'||!element.getClientRects().length);};
  const observed=new Set<Element>();
  const observer=new ResizeObserver(follow);
@@ -99,7 +99,9 @@ export function createConversationScroll(element:HTMLElement){
    else follow();
   },
   remember():ConversationPosition|null{
-   if(disposed||ownedTop!==undefined&&Math.abs(element.scrollTop-ownedTop)<1)return null;
+   // Native input handlers cancel navigation before scroll delivery; events
+   // observed while a controller move is still active are stale, not new intent.
+   if(disposed||navFrame!==0||navSettle!==null||ownedTop!==undefined&&Math.abs(element.scrollTop-ownedTop)<1)return null;
    interrupt();following=nearTail();ownedTop=element.scrollTop;return {top:element.scrollTop,tail:following};
   },
   position():ConversationPosition{
