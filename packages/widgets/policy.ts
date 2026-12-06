@@ -24,7 +24,7 @@ export function validateRender(value: unknown): value is RenderTree {
     if (node.tag === '#text' && (typeof node.text !== 'string' || node.children.length !== 0 || Object.keys(node.attrs).length !== 0)) return false;
     for (const [key, attr] of Object.entries(node.attrs)) {
       if ((!ALLOWED_ATTRS.has(key) && !/^aria-[a-z-]{1,40}$/.test(key) && !/^data-[a-z0-9-]{1,40}$/.test(key)) || typeof attr !== 'string' || attr.length > 1024) return false;
-      if (key === 'type' && !ALLOWED_INPUT_TYPES.has(attr.toLowerCase())) return false;
+      if (key === 'type' && (!/^[A-Za-z-]+$/.test(attr) || !ALLOWED_INPUT_TYPES.has(attr.toLowerCase()))) return false;
       if (key === 'autocomplete' && attr.toLowerCase().split(/\s+/).some(token => BLOCKED_AUTOCOMPLETE_TOKENS.has(token) || token.startsWith('cc-'))) return false;
       if (['rows', 'cols', 'colspan', 'rowspan', 'maxlength', 'minlength', 'tabindex'].includes(key) && (!/^-?\d{1,4}$/.test(attr) || Math.abs(Number(attr)) > 1000)) return false;
       bytes += attr.length;

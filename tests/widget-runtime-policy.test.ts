@@ -16,7 +16,7 @@ describe('validateRender',()=>{
  it('rejects unsafe node ids, tags, attributes and text-node shape',()=>{
   for(const bad of [node(0),node(-1),node(1.5),node(Number.MAX_SAFE_INTEGER+1),node(1,'script'),node(1,'img'),node(1,'a'),node(1,'#text',{text:1}),node(1,'#text',{attrs:{id:'x'},text:'t'}),node(1,'#text',{children:[node(2)],text:'t'})])expect(validateRender({tree:[bad],css:''})).toBe(false);
   expect(validateRender({tree:[node(1),node(1)],css:''})).toBe(false);
-  for(const attrs of [{onclick:'x'},{href:'y'},{stylez:'1'},{'aria-bad name':'x'},{'data-':'x'},{class:4},{title:'x'.repeat(1025)},{type:'image'},{type:'password'},{type:'PASSWORD'},{autocomplete:'current-password'},{autocomplete:'section-blue new-password'},{autocomplete:'one-time-code'},{autocomplete:'cc-number'},{autocomplete:'cc-csc'},{rows:'99999'},{tabindex:'-1001'},{maxlength:'1e3'},Object.fromEntries(Array.from({length:33},(_,i)=>['data-'+i,'v']))])expect(validateRender({tree:[node(1,'div',{attrs})],css:''})).toBe(false);
+  for(const attrs of [{onclick:'x'},{href:'y'},{stylez:'1'},{'aria-bad name':'x'},{'data-':'x'},{class:4},{title:'x'.repeat(1025)},{type:'image'},{type:'password'},{type:'PASSWORD'},{type:'chec\u212abox'},{type:'wee\u212ak'},{autocomplete:'current-password'},{autocomplete:'section-blue new-password'},{autocomplete:'one-time-code'},{autocomplete:'cc-number'},{autocomplete:'cc-csc'},{rows:'99999'},{tabindex:'-1001'},{maxlength:'1e3'},Object.fromEntries(Array.from({length:33},(_,i)=>['data-'+i,'v']))])expect(validateRender({tree:[node(1,'div',{attrs})],css:''})).toBe(false);
  });
  it('enforces depth, node count, children and byte budgets',()=>{
   const root=node(1);let cur=root;for(let i=2;i<=26;i++){cur.children=[node(i)];cur=cur.children[0]!;}
