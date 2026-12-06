@@ -3,18 +3,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../packages/storage/store.ts';
-import { ToolAuthority, buildToolRegistry } from '../packages/core/tool-authority.ts';
-import { ToolDisclosure } from '../packages/core/tool-disclosure.ts';
-import { ToolEffectLedger, privateArgumentCommitment } from '../packages/core/tool-effects.ts';
-import { PrivateToolResults } from '../packages/core/tool-results.ts';
+import { privateArgumentCommitment } from '../packages/core/tool-effects.ts';
 import { ToolPrograms } from '../packages/core/tool-programs.ts';
 import { PythonKernels } from '../packages/core/python-kernels.ts';
 import { createJavaScriptExecutor } from '../packages/runtime/tool-program-worker.ts';
-import type { NestedCallV1, ProgramExecutor, ProgramExecutionRequest, ProgramJournalV1, PythonKernelIdentity } from '../packages/contracts/tool-program.ts';
+import type { NestedCallV1, ProgramExecutor, ProgramJournalV1, PythonKernelIdentity } from '../packages/contracts/tool-program.ts';
 import { REPLAY_OWNER, openReplayHarness } from './fixtures/tool-program-replay-harness-v3.ts';
+import { openToolProgramFixture, prepareToolProgram as prepare, syntheticToolProgramExecutor as syntheticExecutor, toolProgramTestHash as hash, toolProgramTestOwner as owner } from './fixtures/tool-program-fixture.ts';
 
-const owner = { threadId: 'thread', runId: 'run', epoch: 1, projectId: 'project', workspaceId: 'workspace', accountBinding: 'account' };
-const hash = 'a'.repeat(64);
 const PYTHON_PROOF = { backendId: 'core-only', language: 'PYTHON', runtimeFingerprint: hash, platform: 'synthetic', isolation: 'M03_CONFINED_PROCESS', memoryScope: 'SYNTHETIC_CONTRACT', hardMemoryLimit: true, memoryLimitBytes: 134_217_728, wholeExecutorMemoryLimitBytes: null, tested: true, evidenceRef: 'CORE-only fixture' } as const;
 
 let sharedExecutor: ProgramExecutor;
@@ -23,23 +19,7 @@ const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 afterAll(async () => { await sharedExecutor?.stop(); });
 
-function syntheticExecutor(execute: (request: ProgramExecutionRequest) => Promise<unknown>): ProgramExecutor {
-  return { proof: { backendId: 'synthetic-protocol-only', language: 'JAVASCRIPT', runtimeFingerprint: hash, platform: 'synthetic', isolation: 'WASM_NO_HOST_IMPORTS', memoryScope: 'SYNTHETIC_CONTRACT', memoryLimitBytes: 134_217_728, wholeExecutorMemoryLimitBytes: null, hardMemoryLimit: true, tested: true, evidenceRef: 'CORE fixture; not platform proof' }, execute, stop: async () => {} };
-}
-function fixture(executeRead: (name: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>) {
-  const dir = mkdtempSync(join(tmpdir(), 'm12-v6-program-')), store = new Store(dir);
-  let current = { ...owner };
-  const authority = new ToolAuthority(buildToolRegistry());
-  const disclosure = new ToolDisclosure(store, authority, { currentOwner: () => current, eligibleTools: ['repository_read', 'repository_log', 'file_replace_prepare'] });
-  disclosure.disclose(owner, ['repository_read']);
-  const results = new PrivateToolResults(store, { currentOwner: () => current });
-  const effects = new ToolEffectLedger(store, authority);
-  const programs = new ToolPrograms(store, { authority, disclosure, results, effects, currentOwner: () => current,
-    enabled: () => true, executeRead: (call, _owner, signal) => executeRead(call.name, call.args, signal) });
-  cleanups.push(async () => { await programs.close(); store.close(); rmSync(dir, { recursive: true, force: true }); });
-  return { programs, store, results, effects, disclosure, setOwner: (next: typeof owner) => { current = next; } };
-}
-const prepare = (programs: ToolPrograms, executor: ProgramExecutor, extra = {}) => programs.prepare({ owner, language: 'JAVASCRIPT', source: 'synthetic fixture', allowedTools: ['repository_read'], inputRefs: [], requestedAggregate: 'sum requested rows', ...extra }, executor);
+const fixture = (executeRead: Parameters<typeof openToolProgramFixture>[0]) => openToolProgramFixture(executeRead, 'm12-v6-program-', cleanup => cleanups.push(cleanup));
 
 describe('M12-D01 persistent Python cells retain and reset generation state', () => {
   const identity: PythonKernelIdentity = { owner, interpreterDigest: hash, configurationDigest: hash, cwdIdentity: 'device:inode', toolRegistryDigest: hash, executionProfileDigest: hash };
