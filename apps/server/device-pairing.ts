@@ -36,6 +36,7 @@ import { sha256Hex } from '../../packages/core/hash.ts';
 import { writeStoreEvent, type Store } from '../../packages/storage/store.ts';
 import type { ReadSyncHost } from '../../packages/core/read-sync.ts';
 
+const PAIRING_PRUNE_BATCH = 16;
 const TLS_IDENTITY_MAX_BYTES = 64 * 1024;
 
 /** M17 device pairing host (S02/D01/D02). The host owns pairing records and
@@ -96,13 +97,23 @@ export class DevicePairingHost {
    * pending records. */
   private rateLimit(binding: string) {
     const cutoff = this.now() - PAIRING_FAILED_ATTEMPT_WINDOW_MS;
-    const kept = (this.failures.get(binding) ?? []).filter(at => at > cutoff);
-    if (kept.length >= PAIRING_MAX_FAILED_ATTEMPTS) throw new HarnessError(PAIRING_RATE_LIMITED, 'Too many failed pairing attempts. Try again later.');
-    this.failures.set(binding, kept);
+    // fail() moves the latest failure to the end. Reclaim idle identities in
+    // bounded batches without allocating counters for successful callers.
+    let pruned = 0;
+    for (const [key, hits] of this.failures) {
+      if (pruned === PAIRING_PRUNE_BATCH || hits.some(at => at > cutoff)) break;
+      this.failures.delete(key);
+      pruned++;
+    }
+    const hits = this.failures.get(binding);
+    if (hits && hits.filter(at => at > cutoff).length >= PAIRING_MAX_FAILED_ATTEMPTS)
+      throw new HarnessError(PAIRING_RATE_LIMITED, 'Too many failed pairing attempts. Try again later.');
   }
   private fail(binding: string) {
-    const kept = (this.failures.get(binding) ?? []).filter(at => at > this.now() - PAIRING_FAILED_ATTEMPT_WINDOW_MS);
-    kept.push(this.now());
+    const stamp = this.now();
+    const kept = (this.failures.get(binding) ?? []).filter(at => at > stamp - PAIRING_FAILED_ATTEMPT_WINDOW_MS);
+    kept.push(stamp);
+    this.failures.delete(binding);
     this.failures.set(binding, kept);
   }
 
@@ -124,8 +135,6 @@ export class DevicePairingHost {
     if (!capabilityEnabled('remote.readSyncV1')) throw new HarnessError('CAPABILITY_DENIED', 'Remote read synchronization is disabled on this host.');
     this.rateLimit(clientBinding);
     const cutoff = this.now();
-    const pending = this.requests().filter(item => (item.state === 'ISSUED' || item.state === 'PENDING_APPROVAL') && Date.parse(item.expiresAt) > cutoff);
-    if (pending.length >= PAIRING_MAX_PENDING) throw new HarnessError(PAIRING_RATE_LIMITED, 'Too many pending pairing requests. Approve or deny existing requests first.');
     const challenge = randomBytes(PAIRING_CHALLENGE_BYTES).toString('hex');
     const request: PairingRequestV1 = pairingRequestV1Schema.parse({
       pairingId: `pair-${randomUUID()}`,
@@ -140,6 +149,18 @@ export class DevicePairingHost {
       consumedAt: null,
     });
     const issued = writeStoreEvent(this.store,'device.pairing.issued', () => {
+      let pending = 0, pruned = 0;
+      for (const item of this.requests()) {
+        const expires = Date.parse(item.expiresAt);
+        if (expires > cutoff && (item.state === 'ISSUED' || item.state === 'PENDING_APPROVAL')) pending++;
+        // Preserve recent expiry/replay diagnostics. Only the one-time request
+        // expires here; grants, events and receipts remain durable.
+        if (expires <= cutoff - PAIRING_CHALLENGE_TTL_MS && pruned < PAIRING_PRUNE_BATCH) {
+          this.store.remove('pairingRequest', item.pairingId);
+          pruned++;
+        }
+      }
+      if (pending >= PAIRING_MAX_PENDING) throw new HarnessError(PAIRING_RATE_LIMITED, 'Too many pending pairing requests. Approve or deny existing requests first.');
       this.store.put('pairingRequest', request.pairingId, null, request);
       return { pairingId: request.pairingId, expiresAt: request.expiresAt };
     });
@@ -306,7 +327,7 @@ export class DevicePairingHost {
         revokedAt: grant.revokedAt, lastSeenAt: grant.lastSeenAt, grantGeneration: grant.grantGeneration,
         state: grant.revokedAt ? 'revoked' : grant.expiresAt && Date.parse(grant.expiresAt) <= now ? 'expired' : 'active',
       })),
-      pending: this.requests().filter(item => item.state === 'PENDING_APPROVAL').map(item => ({
+      pending: this.requests().filter(item => item.state === 'PENDING_APPROVAL' && Date.parse(item.expiresAt) > now).map(item => ({
         pairingId: item.pairingId, deviceIdentity: item.deviceIdentity, requestedScopes: item.requestedScopes,
         requestedProjects: item.requestedProjects, claimedAt: item.claimedAt, expiresAt: item.expiresAt,
       })),
