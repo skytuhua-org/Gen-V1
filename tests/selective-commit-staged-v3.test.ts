@@ -108,6 +108,23 @@ it("preserves unrelated staged entries across a selective commit", async () => {
   expect(stagedStatus(f.worktree, "unrelated.txt")).toBe("M ");
 });
 
+it("commits an untracked Unicode path containing whitespace exactly", async () => {
+  const f = await fixture();
+  const path = "café space.txt";
+  await writeFile(join(f.worktree, path), "unicode bytes\n");
+  const preview = await f.service.preview("project", "thread", f.scope);
+  const candidate = preview.candidates.find((entry) => entry.path === path);
+  expect(candidate).toBeTruthy();
+  await f.service.commit("project", "thread", {
+    expectedHead: preview.expectedHead,
+    selectedHunks: [candidate!].map(({ path, index, digest }) => ({ path, index, digest })),
+    message: "add unicode path",
+    approvalId: "approval-unicode-path",
+  });
+  expect(git(f.worktree, "show", `HEAD:${path}`)).toBe("unicode bytes\n");
+  expect(git(f.worktree, "status", "--porcelain")).not.toContain(path);
+});
+
 it("refuses a commit when the branch moved since the preview, even at equal HEAD", async () => {
   const f = await fixture();
   await writeFile(join(f.worktree, "chosen.txt"), "chosen-1\n");
