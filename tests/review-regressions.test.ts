@@ -7,7 +7,7 @@ import { Service } from "../packages/core/service.ts";
 import { serviceTestFixture } from "./fixtures/server-test-app.ts";
 import { recordingRuntime } from "./fixtures/synthetic-runtime.ts";
 import type { StartRun, Thread, ArtifactRecord } from "../packages/contracts/index.ts";
-import { widgetDefinition } from "../packages/core/widgets.ts";
+import * as widgets from "../packages/core/widgets.ts";
 import {Value} from '@sinclair/typebox/value';
 import type {TSchema} from '@sinclair/typebox';
 import {UI_TOOLS} from '../packages/runtime-pi/tool-definitions.ts';
@@ -90,15 +90,24 @@ it("enforces client lease ownership on widget checkpoints", async () => {
   const x = await setup(), input = await x.run();
   const restored = await x.present(input);
   const a = { artifactId: restored.id, stateId: restored.stateId };
-  // Restore an existing record to test checkpoint ownership while new app
-  // execution is held behind its independent browser-isolation gate.
-  x.store.internal("fixture.widget-restored",x.thread.id,()=>x.store.put("artifact",restored.id,x.thread.id,{...restored,kind:"widget",widget:widgetDefinition({html:"<p>Novel</p>",inputSchema:{},eventSchema:{},stateSchema:{type:"object"}})}));
+  // Restore an existing widget record to exercise checkpoint ownership.
+  x.store.internal("fixture.widget-restored",x.thread.id,()=>x.store.put("artifact",restored.id,x.thread.id,{...restored,kind:"widget",widget:widgets.widgetDefinition({html:"<p>Novel</p>",inputSchema:{},eventSchema:{},stateSchema:{type:"object"}})}));
   await x.send("edit.begin", { stateId: a.stateId, clientId: "owner" });
   await expect(x.send("widget.checkpoint", { artifactId: a.artifactId, revision: 1, stateSchemaVersion: 1, baseStateRevision: 0, values: { draft: "overwrite" }, clientId: "other" })).rejects.toMatchObject({ code: "USER_EDIT_CONFLICT" });
   await expect(x.send("widget.checkpoint", { artifactId: a.artifactId, revision: 1, stateSchemaVersion: 1, baseStateRevision: 0, values: { draft: "saved" }, clientId: "owner" })).resolves.toMatchObject({ result: { values: { draft: "saved" } } });
 });
 
 const widgetArgs = { html: "<p>Draft</p>", inputSchema: {}, eventSchema: {}, stateSchema: { type: "object" } };
+
+it("declines a valid widget when generated apps are disabled and still accepts trusted content", async () => {
+  const gate: { readonly GENERATED_APPS_ENABLED: boolean } = widgets;
+  vi.spyOn(gate, "GENERATED_APPS_ENABLED", "get").mockReturnValue(false);
+  const x = await setup(), input = await x.run();
+  await expect(x.service.tool({ name: "ui_create_widget", args: widgetArgs }, input))
+    .rejects.toMatchObject({ code: "CAPABILITY_UNAVAILABLE" });
+  expect(x.store.all("artifact", x.thread.id)).toHaveLength(0);
+  expect(await x.present(input)).toMatchObject({ kind: "structured" });
+});
 
 function widgetProjections(store: Store, threadId: string) {
   return ["artifact", "artifactVersion", "userState", "message"].map(kind => store.all(kind, threadId));
