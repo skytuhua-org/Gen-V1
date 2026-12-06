@@ -44,10 +44,12 @@ export function storedExecutionThread(store: Store, threadId: string): Thread | 
  * shape or contradictory non-null SQL custody is invalid evidence. */
 export function storedExecutionArchiveMarker(store: Store, threadId: string): boolean {
   const row = executionRow(store, 'archivedThread', threadId);
-  if (!row || !row.value) return false;
+  if (!row) return false;
+  if (row.threadId !== null && row.threadId !== threadId) invalidExecutionContextState();
+  if (!row.value) return false;
   const marker = row.value;
   const legacyThreadMarker = typeof marker === 'object' && !Array.isArray(marker) && (marker as { id?: unknown }).id === threadId;
-  if ((marker !== true && !legacyThreadMarker) || (row.threadId !== null && row.threadId !== threadId)) invalidExecutionContextState();
+  if (marker !== true && !legacyThreadMarker) invalidExecutionContextState();
   return true;
 }
 

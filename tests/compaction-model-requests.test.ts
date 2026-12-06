@@ -98,9 +98,11 @@ it('validates archived-owner markers while preserving canonical legacy compatibi
   mark(f.thread.id, 1);
   const malformed = await f.get();
   expect(malformed.statusCode).toBe(400); expect(malformed.json().error.code).toBe('EXECUTION_CONTEXT_STORE_INVALID');
-  mark('foreign', true);
-  const custody = await f.get();
-  expect(custody.statusCode).toBe(400); expect(custody.json().error.code).toBe('EXECUTION_CONTEXT_STORE_INVALID');
+  for (const marker of [false, true]) {
+    mark('foreign', marker);
+    const custody = await f.get();
+    expect(custody.statusCode).toBe(400); expect(custody.json().error.code).toBe('EXECUTION_CONTEXT_STORE_INVALID');
+  }
 });
 
 it.each(['', 'model-unknown', 'model-foreign'])('rejects a missing or foreign cursor %j without restarting pagination', async cursor => {
