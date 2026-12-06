@@ -50,6 +50,22 @@ describe('blind quality grader', () => {
     expect(result.usage).toEqual({ attempts: 2, inputTokens: 200, outputTokens: 40, costUsd: 0.0004, unknown: false });
   });
 
+  it('bounds package concurrency while preserving deterministic package and reviewer order', async () => {
+    const packages = Object.fromEntries(['p01', 'p02', 'p03', 'p04'].map(key => [`${key}/${key}-r1/1/A`, { ...pkg, caseId: key, pairId: `${key}-r1` }]));
+    let active = 0, maxActive = 0;
+    const invoker: GraderInvoker = async request => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise(resolve => setTimeout(resolve, request.packageKey.startsWith('p01') ? 8 : 2));
+      active--;
+      return { text: JSON.stringify(score()), usage: { inputTokens: 1, outputTokens: 1, costUsd: 0.000001 }, provider: 'synthetic', model: 'test' };
+    };
+    const result = await gradeBlindQualityPackages({ blindPackages: packages, invoker, concurrency: 2 });
+    expect(maxActive).toBeGreaterThan(2);
+    expect(maxActive).toBeLessThanOrEqual(4);
+    expect(result.receipts.map(receipt => `${receipt.packageKey}:${receipt.reviewerIndex}`)).toEqual(['p01', 'p02', 'p03', 'p04'].flatMap(key => [1, 2].map(index => `${key}/${key}-r1/1/A:${index}`)));
+  });
+
   it('invokes exactly one adjudicator after material disagreement', async () => {
     const calls: string[] = [];
     const invoker: GraderInvoker = async request => {

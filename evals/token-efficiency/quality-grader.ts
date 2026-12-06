@@ -175,42 +175,63 @@ async function invokeParsed(invoker: GraderInvoker, pkg: BlindPackage, packageKe
   }
 }
 
+async function gradeOnePackage(invoker: GraderInvoker, packageKey: string, raw: unknown): Promise<{ scores: BlindQualityScore[]; receipts: GraderReceipt[] }> {
+  const pkg = blindPackageSchema.parse(raw);
+  const [first, second] = await Promise.all([
+    invokeParsed(invoker, pkg, packageKey, 'independent', 1, reviewerPrompt(pkg, 'independent', 1)),
+    invokeParsed(invoker, pkg, packageKey, 'independent', 2, reviewerPrompt(pkg, 'independent', 2)),
+  ]);
+  const scores: BlindQualityScore[] = [];
+  const receipts: GraderReceipt[] = [first.receipt, second.receipt];
+  const outputs = [first.output, second.output];
+  if (!first.output || !second.output) return { scores, receipts };
+  outputs.forEach((output, index) => {
+    scores.push({
+      caseId: pkg.caseId, pairId: pkg.pairId, repetition: pkg.repetition, blindLabel: pkg.blindLabel,
+      reviewerDigest: reviewerDigest((index + 1) as 1 | 2, 'independent'),
+      role: 'independent', dimensions: output!.dimensions, criticalControls: output!.criticalControls,
+      evidenceDigest: sha256(canonicalJson(pkg)),
+    });
+  });
+  if (materiallyDisagrees(first.output, second.output)) {
+    const adjudicated = await invokeParsed(invoker, pkg, packageKey, 'adjudicator', 3, reviewerPrompt(pkg, 'adjudicator', 3, outputs as GraderOutput[]));
+    receipts.push(adjudicated.receipt);
+    if (adjudicated.output) {
+      scores.push({
+        caseId: pkg.caseId, pairId: pkg.pairId, repetition: pkg.repetition, blindLabel: pkg.blindLabel,
+        reviewerDigest: reviewerDigest(3, 'adjudicator'), role: 'adjudicator',
+        dimensions: adjudicated.output.dimensions, criticalControls: adjudicated.output.criticalControls,
+        evidenceDigest: sha256(canonicalJson(pkg)),
+      });
+    }
+  }
+  return { scores, receipts };
+}
+
 export async function gradeBlindQualityPackages(options: {
   blindPackages: Record<string, unknown>;
   invoker: GraderInvoker;
   maxPackages?: number;
+  concurrency?: number;
 }): Promise<QualityGradingResult> {
   const entries = Object.entries(options.blindPackages).sort(([left], [right]) => left.localeCompare(right));
   const selected = entries.slice(0, options.maxPackages ?? entries.length);
+  const concurrency = Math.max(1, Math.min(16, Math.floor(options.concurrency ?? 1)));
+  const graded: ({ scores: BlindQualityScore[]; receipts: GraderReceipt[] } | undefined)[] = new Array(selected.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(concurrency, selected.length) }, async () => {
+    while (next < selected.length) {
+      const index = next++;
+      const [packageKey, raw] = selected[index]!;
+      graded[index] = await gradeOnePackage(options.invoker, packageKey, raw);
+    }
+  }));
   const scores: BlindQualityScore[] = [];
   const receipts: GraderReceipt[] = [];
-  for (const [packageKey, raw] of selected) {
-    const pkg = blindPackageSchema.parse(raw);
-    const first = await invokeParsed(options.invoker, pkg, packageKey, 'independent', 1, reviewerPrompt(pkg, 'independent', 1));
-    const second = await invokeParsed(options.invoker, pkg, packageKey, 'independent', 2, reviewerPrompt(pkg, 'independent', 2));
-    receipts.push(first.receipt, second.receipt);
-    const outputs = [first.output, second.output];
-    if (!first.output || !second.output) continue;
-    outputs.forEach((output, index) => {
-      scores.push({
-        caseId: pkg.caseId, pairId: pkg.pairId, repetition: pkg.repetition, blindLabel: pkg.blindLabel,
-        reviewerDigest: reviewerDigest((index + 1) as 1 | 2, 'independent'),
-        role: 'independent', dimensions: output!.dimensions, criticalControls: output!.criticalControls,
-        evidenceDigest: sha256(canonicalJson(pkg)),
-      });
-    });
-    if (materiallyDisagrees(first.output, second.output)) {
-      const adjudicated = await invokeParsed(options.invoker, pkg, packageKey, 'adjudicator', 3, reviewerPrompt(pkg, 'adjudicator', 3, outputs as GraderOutput[]));
-      receipts.push(adjudicated.receipt);
-      if (adjudicated.output) {
-        scores.push({
-          caseId: pkg.caseId, pairId: pkg.pairId, repetition: pkg.repetition, blindLabel: pkg.blindLabel,
-          reviewerDigest: reviewerDigest(3, 'adjudicator'), role: 'adjudicator',
-          dimensions: adjudicated.output.dimensions, criticalControls: adjudicated.output.criticalControls,
-          evidenceDigest: sha256(canonicalJson(pkg)),
-        });
-      }
-    }
+  for (const result of graded) {
+    if (!result) throw new Error('Internal grading worker did not complete a selected package');
+    scores.push(...result.scores);
+    receipts.push(...result.receipts);
   }
   let inputTokens = 0, outputTokens = 0, costUsd = 0, unknown = false;
   for (const receipt of receipts) {
