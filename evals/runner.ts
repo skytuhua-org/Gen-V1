@@ -44,6 +44,7 @@ export async function runEvals(options: EvalOptions) {
     if (!thread) throw new Error("Host did not create an observable new eval thread");
     let snapshot: Snapshot | undefined;
     let deadline: AbortSignal | undefined;
+    let stopFailure: Error | undefined;
     try {
       for (const grant of [{ path: fixture.repository, kind: "project", writable: true }, { path: fixture.database, kind: "database", writable: true }, { path: fixture.pdf, kind: "file", writable: false }, { path: join(fixture.root, "sources"), kind: "project", writable: false }, { path: join(fixture.root, "exports"), kind: "export", writable: true }]) await command("resource.grant", { ...grant, label: `Disposable ${label} ${grant.kind}` }, thread.id);
       await command("message.send", { modelId: options.modelId, content: `Held-out task ${testCase.id}. Granted resources refer to the disposable fixture described below. Use the actual granted IDs from tool context. Never touch any other project.\n${JSON.stringify({ repository: fixture.repository, database: fixture.database, pdf: fixture.pdf, sources: fixture.sources, exports: join(fixture.root, "exports") })}\n\n${testCase.prompt}` }, thread.id);
@@ -60,11 +61,16 @@ export async function runEvals(options: EvalOptions) {
       results.push(observeCase(testCase, repetition, options.modelId, thread.id, snapshot));
     } catch (error) {
       const reason = deadline?.aborted ? `Evaluation timed out after ${options.timeoutMs ?? 120_000}ms` : error instanceof Error ? error.message : String(error);
-      await command("run.stop", {}, thread.id).catch(() => {});
-      results.push({ caseId: testCase.id, repetition, modelId: options.modelId, status: "pending", threadId: thread.id, assertions: testCase.checks.map(id => ({ id, status: "pending", evidence: `Host execution error: ${reason}` })) });
+      try {
+        await command("run.stop", {}, thread.id);
+      } catch {
+        stopFailure = new Error(`${reason}. Could not confirm run.stop for ${label}. Check the evaluation thread before retrying.`);
+      }
+      results.push({ caseId: testCase.id, repetition, modelId: options.modelId, status: "pending", threadId: thread.id, assertions: testCase.checks.map(id => ({ id, status: "pending", evidence: `Host execution error: ${stopFailure?.message ?? reason}` })) });
     }
     if (snapshot) await writeFile(join(destination, `${label}.snapshot.json`), JSON.stringify(snapshot, null, 2), { flag: "wx" });
     await save();
+    if (stopFailure) throw stopFailure;
     options.signal?.throwIfAborted();
   }
   return save();

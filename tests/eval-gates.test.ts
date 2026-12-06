@@ -64,7 +64,7 @@ describe("held-out runner", () => {
    expect(JSON.parse(result.stdout)).toMatchObject({ status: "pending", completed: 0, expected: CASES.length * 3 });
  });
 
- function fakeHost(snapshotStatus: "ready" | "completed", onPoll?: () => void) {
+ function fakeHost(snapshotStatus: "ready" | "completed", onPoll?: () => void, onStop?: () => void) {
    const commands: string[] = [];
    vi.spyOn(fixtures, "createFixtures").mockImplementation(async root => ({
      root, repository: root, database: root, pdf: root, sources: [], files: {}, limitations: [], version: 1,
@@ -76,7 +76,10 @@ describe("held-out runner", () => {
      if (path === "/api/commands") {
        const { type } = JSON.parse(String(init?.body));
        commands.push(type);
-       if (type === "run.stop") expect(init?.signal?.aborted).toBe(false);
+       if (type === "run.stop") {
+         expect(init?.signal?.aborted).toBe(false);
+         onStop?.();
+       }
        return Response.json({ result: { id: "thread" } });
      }
      if (path === "/api/threads/thread/snapshot") onPoll?.();
@@ -100,6 +103,18 @@ describe("held-out runner", () => {
    expect(commands.filter(c => c === "run.stop")).toHaveLength(CASES.length);
    expect(report.score.status).toBe("pending");
    expect(report.results.every(r => r.assertions.every(a => a.status === "pending" && /timed out/.test(a.evidence)))).toBe(true);
+ });
+
+ it("retains timeout evidence and halts further dispatch when stop is unconfirmed", async () => {
+   const commands = fakeHost("ready", undefined, () => { throw new Error("stop request failed"); });
+   const destination = join(root, "unconfirmed");
+   await expect(runEvals({ destination, host, modelId, repetitions: 2, timeoutMs: 5 })).rejects.toThrow(/timed out.*Could not confirm run.stop/);
+   expect(commands.filter(c => c === "message.send")).toHaveLength(1);
+   expect(commands.filter(c => c === "run.stop")).toHaveLength(1);
+   const partial = JSON.parse(await readFile(join(destination, "results.json"), "utf8"));
+   expect(partial.score.status).toBe("pending");
+   expect(partial.results).toHaveLength(1);
+   expect(partial.results[0].assertions[0].evidence).toMatch(/Could not confirm run.stop/);
  });
 
  it("preserves partial results and stops the active run on cancellation", async () => {
