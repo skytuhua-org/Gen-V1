@@ -1,9 +1,9 @@
 import {z} from 'zod';
-import {HarnessError, type RunContext, type RuntimeAdapter, type RuntimeEvent, type StartRun, type Thread, type ToolCall} from '../contracts/index.ts';
+import {HarnessError, type RunContext, type RuntimeAdapter, type RuntimeEvent, type StartRun, type ToolCall} from '../contracts/index.ts';
 import {AGENT_WORK_TERMINAL_STATES, QaResultV1Schema, type AgentWorkAdmissionV1, type AgentWorkV1, type QaResultV1} from '../contracts/agent-work.ts';
 import type {VerificationIntent} from '../contracts/verification-workflow.ts';
 import {digest, type Store} from '../storage/store.ts';
-import type {AgentWorkChild, AgentWorkCoordinator, QaProof} from './agent-work.ts';
+import {storedAgentThread, storedAgentWorkRecord, type AgentWorkChild, type AgentWorkCoordinator, type QaProof} from './agent-work.ts';
 import {hostFlagEnabled} from './host-flags.ts';
 import {ownerFor} from './tool-effects.ts';
 import type {RecipeExecutionResult} from './project-verification.ts';
@@ -125,7 +125,7 @@ export class VerificationQa {
     return {supportsLiveSteer: false, send: async input => {
       this.workSession(work);
       if (session.started || input.kind !== 'START' || input.text !== session.intent.qa!.admission.prompt) throw failure('AGENT_TOOL_DENIED', 'QA admits one fixed prompt and no steering or recursive task.');
-      const current = this.hooks.store.get<AgentWorkV1>('agentWork', work.workId);
+      const current = storedAgentWorkRecord(this.hooks.store, work.workId);
       if (!current?.childOwner.runId || current.state !== 'RUNNING') throw failure('CANCELLED_RUN', 'QA has no live child dispatch.');
       session.child = {threadId: current.childOwner.threadId, runId: current.childOwner.runId, epoch: current.childOwner.epoch}; session.started = true;
       const model = session.intent.qa!.model, request: StartRun = {...session.child, ...model, sessionPath: null, inputId: input.inputId, prompt: input.text, resources: []};
@@ -181,7 +181,7 @@ export class VerificationQa {
       {version: 1, workId, operationId: session.operationId, executionId: session.intent.executionId, owner: session.intent.owner, state, evidenceQuality: 'ADVISORY',
         budget: session.intent.qa!.admission.budget, observedTokens: session.tokens, toolCalls: session.toolCalls, deadline: new Date(session.deadline).toISOString(), cleanupConfirmed,
         stopReason: session.fault instanceof HarnessError ? session.fault.code : session.fault ? 'QA_RUNTIME_FAILED' : null, updatedAt: new Date().toISOString()});
-      const child = session.child ? this.hooks.store.get<Thread>('thread', session.child.threadId) : undefined;
+      const child = session.child ? storedAgentThread(this.hooks.store, session.child.threadId) : undefined;
       // Reporting a result is not native teardown. Retire only this completed
       // child after cleanup, retaining the historical AgentWork child owner.
       if (cleanupConfirmed === true && session.child && child?.status === 'completed' && child.kind === 'delegate' &&
@@ -199,7 +199,7 @@ export class VerificationQa {
     this.assertAvailable(); const qa = intent.qa;
     if (!qa || !intent.owner.runId || this.sessions.has(qa.admission.workId)) throw failure('APPROVAL_REQUIRED', 'QA requires an unused exact approved work intent.');
     const parent = {threadId: intent.owner.threadId, runId: intent.owner.runId, epoch: intent.owner.epoch}, controller = new AbortController();
-    const assertParent = () => {this.assertAvailable(); assertCurrent(); const thread = this.hooks.store.get<Thread>('thread', parent.threadId);
+    const assertParent = () => {this.assertAvailable(); assertCurrent(); const thread = storedAgentThread(this.hooks.store, parent.threadId);
       if (!thread || digest(ownerFor(thread)) !== digest(intent.owner) || digest(qa.model) !== digest({modelId: thread.modelId, accountId: thread.accountId ?? null, thinkingLevel: thread.thinkingLevel ?? null})) throw failure('APPROVAL_REQUIRED', 'QA parent owner or approved model changed.');};
     const session: Session = {operationId, intent, parent, controller, assertParent, execute, done: deferred<void>(), deadline: Date.now() + qa.admission.budget.ms!, proofUsed: false, terminal: false, reported: false, started: false, toolCalls: 0, tokens: null, nativeSettled: false};
     const abort = () => this.fail(session, failure('CANCELLED_RUN', 'The parent verification request was cancelled.'));
@@ -221,7 +221,7 @@ export class VerificationQa {
         // Durable coordinator failure cannot release ownership of a native
         // runtime or skip waiting for the parent execution to close.
         try {
-          const work = this.hooks.store.get<AgentWorkV1>('agentWork', qa.admission.workId);
+          const work = storedAgentWorkRecord(this.hooks.store, qa.admission.workId);
           if (work && !AGENT_WORK_TERMINAL_STATES.has(work.state)) await this.hooks.work().stop(parent, work.workId);
         } catch {session.fault = shutdownError = failure('RECONCILIATION_REQUIRED', 'QA work settlement could not be recorded.');}
         try {await cleanupBound(Promise.all([this.closeRuntime(session), session.execution?.then(() => undefined, () => undefined)])); cleanupConfirmed = true;}
