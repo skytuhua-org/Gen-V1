@@ -654,6 +654,10 @@ export class BackgroundWorkCoordinator {
         const current = storedWork(this.store, workId);
         if (!current || current.state === "SETTLED" || current.state === "UNKNOWN" || this.draining)
           throw new HarnessError("CANCELLED", "The background admission changed before service publication.");
+        // Backend approval is revalidated at the scheduler publication fences
+        // as well as during plan preparation; approval lapse must never race
+        // into a new durable service registration or explicit start.
+        (backend as { assertCurrent?: () => void }).assertCurrent?.();
       };
       try {
         const serviceSpec = await backend.prepareServiceLaunch({

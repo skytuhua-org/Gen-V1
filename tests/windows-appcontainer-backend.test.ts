@@ -217,6 +217,34 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     expect(metadata).not.toBeNull();
     if(metadata)await supervisor.unregister(metadata);
   },120_000);
+  it('revokes a live durable service on approval lapse',async()=>{
+    const f=await nativeFixture('service-revoke');
+    const crlf=String.fromCharCode(13,10);
+    await writeFile(join(f.workspace,'runhang.cmd'),'@echo off'+crlf+'echo service-ready'+crlf+':loop'+crlf+'goto loop'+crlf);
+    const lapse=createApprovalFence({statementId:'00000000-0000-4000-8000-000000000005',supersessionEpoch:1,notAfter:new Date(Date.now()+86_400_000).toISOString(),keys:[]},async()=>({status:'UNAVAILABLE',reason:'synthetic'}),{setTimer:()=>({cancel:()=>{}})});
+    const staging=join(f.base,'staging-fenced');
+    const backend=createWindowsAppContainerBackend({backendId:'windows-appcontainer-v1',launcherPath:launcher,stagingRoot:staging,installed:true,approved:false,proof:null,approvedConfiguration:configuration(launcher,launcherSha256),fence:lapse});
+    const cmd=join(process.env.SystemRoot??'C:/Windows','System32','cmd.exe');
+    const plan=await backend.prepareServiceLaunch(request({workId:'native-service-revoke-'+Date.now(),executable:cmd,executableSha256:sha256(readFileSync(cmd)),argv:['/c','runhang.cmd'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never);
+    const schtasks=join(process.env.SystemRoot??'C:/Windows','System32','schtasks.exe');
+    const supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:join(f.base,'service-jobs'),expectedSchtasksSha256:createHash('sha256').update(readFileSync(schtasks)).digest('hex')});
+    let metadata:null|{adapterId:string;jobName:string;specDigest:string;registeredAt:string}=null;
+    const launched=await supervisor.launch({workId:'native-appcontainer-revoke-'+Date.now()+'-'+Math.random().toString(16).slice(2),spec:plan,deadlineMs:Date.now()+60_000,onJobRegistered:job=>{metadata=job;}});
+    for(let attempt=0;attempt<50;attempt++){
+      if((await launched.process.log()).text.includes('service-ready'))break;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    expect((await launched.process.log()).text).toContain('service-ready');
+    lapse.revoke({state:'REVOKED',reason:'synthetic statement revocation'});
+    await expect(backend.revocationOutcome()).resolves.toBe('CONFIRMED');
+    await launched.process.wait();
+    expect(metadata).not.toBeNull();
+    if(metadata)await supervisor.unregister(metadata);
+    const profile=plan.argv[plan.argv.indexOf('--profile')+1]!;
+    expect(existsSync(join(staging,profile))).toBe(false);
+    expect(existsSync(join(staging,'ledger',profile+'.ledger'))).toBe(false);
+    expect(existsSync(join(staging,'ledger',profile+'.live'))).toBe(false);
+  },120_000);
   it('builds byte-identical launchers from the same source',async()=>{
     const {buildWindowsAppContainerLauncher}=await import('../scripts/build-windows-appcontainer-launcher.ts');
     const again=await buildWindowsAppContainerLauncher(join(root,'bin2','gen-appcontainer-launcher.exe'));

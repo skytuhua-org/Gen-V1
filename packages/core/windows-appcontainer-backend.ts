@@ -207,6 +207,8 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     const suffix=randomBytes(12).toString('hex'),profile=`gen-m03-${suffix}`;
     const staging=join(stagingRoot,profile),payload=join(staging,'payload'),statusFile=join(staging,'status.json'),envFile=join(staging,'environment.txt');
     const writeRoots:string[]=[],readRoots:string[]=[];
+    let custodyEntry:{revoke():Promise<void>}|null=null;
+    let custodyExpiry:ReturnType<typeof setTimeout>|null=null;
     try{
       await mkdir(payload,{recursive:true});
       for(const root of request.writeRoots)writeRoots.push(await canonical(root));
@@ -235,10 +237,27 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       for(const root of [...writeRoots,...readRoots])await assertGrantableTree(root);
       await assertObservedLauncher();
       await sweepOrphans(launcherPath,ledgerDir);
+      const timeoutMs=Math.max(1,Math.min(request.timeoutMs,24*60*60*1000));
+      const revokeService=async()=>{
+        const result=await runToCompletion(launcherPath,['revoke','--profile',profile,'--ledger',ledgerDir],60_000);
+        if(result.exitCode!==0||!result.text.includes('GEN_APPC_REVOKE_OK '))
+          backendError('CLEANUP_FAILED',`AppContainer service revocation could not be confirmed. ${result.text.split(String.fromCharCode(10)).filter(line=>line.startsWith('GEN_APPC_REVOKE_FAILURE')||line.startsWith('GEN_APPC_CLEANUP_FAILURE')||line.startsWith('GEN_APPC_ERROR')).join(' ').slice(0,600)}`.trim(),{profile});
+        try{await rm(staging,{recursive:true,force:true,maxRetries:5});}catch{backendError('CLEANUP_FAILED','AppContainer service staging cleanup failed.',{profile});}
+      };
+      custodyEntry={revoke:async()=>{
+        owned.delete(custodyEntry!);
+        if(custodyExpiry)clearTimeout(custodyExpiry);
+        await revokeService();
+      }};
+      owned.add(custodyEntry);
+      // Launcher timeout bounds service custody. The entry expires after that
+      // plus teardown margin so a long-lived host does not retain completed
+      // service records forever; while live, approval lapse can stop it.
+      custodyExpiry=setTimeout(()=>{owned.delete(custodyEntry!);},timeoutMs+180_000);
+      custodyExpiry.unref?.();
       await options.beforeSpawn?.();
       request.assertCurrent();
       assertApproval();
-      const timeoutMs=Math.max(1,Math.min(request.timeoutMs,24*60*60*1000));
       const launcherArgs=['run','--stdin','--profile',profile,'--ledger',ledgerDir,'--cwd',cwd,'--status',statusFile,'--env-file',envFile,'--timeout-ms',String(timeoutMs),
         ...writeRoots.flatMap(root=>['--rw',root]),...readRoots.flatMap(root=>['--ro',root]),'--',executable,...request.argv];
       const cleanupArgs=['cleanup','--profile',profile,'--ledger',ledgerDir,...writeRoots.flatMap(root=>['--rw',root]),...readRoots.flatMap(root=>['--ro',root])];
@@ -258,6 +277,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
         teardown:{executable:process.execPath,argv:['-e',cleanupScript],cwd:stagingRoot,environment:{SystemRoot:process.env.SystemRoot??'C:\\Windows'},timeoutMs:60_000},
       };
     }catch(error){
+      if(custodyEntry)owned.delete(custodyEntry);
       try{await rm(staging,{recursive:true,force:true,maxRetries:5});}catch{/* preparation failure evidence stays with the original error */}
       throw error;
     }

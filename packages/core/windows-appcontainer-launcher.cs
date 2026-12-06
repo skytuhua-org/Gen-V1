@@ -83,9 +83,12 @@ static class Program {
     try { return new SecurityIdentifier(Marshal.PtrToStringUni(text)); } finally { Native.LocalFree(text); }
   }
 
-  static string Absolute(string path) {
+  static string Absolute(string path, bool allowMissing = false) {
     string full = Path.GetFullPath(path);
-    if (!Directory.Exists(full)) throw new LauncherError(2, "Declared root is not a directory: " + full);
+    if (!Directory.Exists(full)) {
+      if (allowMissing) return full.TrimEnd(Path.DirectorySeparatorChar);
+      throw new LauncherError(2, "Declared root is not a directory: " + full);
+    }
     if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0) throw new LauncherError(2, "Declared root is a reparse point: " + full);
     return full.TrimEnd(Path.DirectorySeparatorChar);
   }
@@ -319,7 +322,7 @@ static class Program {
   // if/else instead of a string switch keeps the compiler from emitting a
   // per-build <PrivateImplementationDetails>{GUID} type, so builds normalise.
   static Options Parse(string[] args) {
-    if (args.Length == 0 || (args[0] != "run" && args[0] != "cleanup" && args[0] != "sweep")) throw new LauncherError(2, "usage: run|cleanup|sweep --profile NAME ...");
+    if (args.Length == 0 || (args[0] != "run" && args[0] != "cleanup" && args[0] != "sweep" && args[0] != "revoke")) throw new LauncherError(2, "usage: run|cleanup|sweep|revoke --profile NAME ...");
     var o = new Options { Mode = args[0] }; int i = 1;
     for (; i < args.Length && args[i] != "--"; i++) {
       string flag = args[i];
@@ -331,8 +334,8 @@ static class Program {
       string value = args[++i];
       if (flag == "--profile") o.Profile = value;
       else if (flag == "--cwd") o.Cwd = value;
-      else if (flag == "--rw") o.Rw.Add(Absolute(value));
-      else if (flag == "--ro") o.Ro.Add(Absolute(value));
+      else if (flag == "--rw") o.Rw.Add(Absolute(value, o.Mode != "run"));
+      else if (flag == "--ro") o.Ro.Add(Absolute(value, o.Mode != "run"));
       else if (flag == "--status") o.Status = value;
       else if (flag == "--env-file") o.EnvFile = value;
       else if (flag == "--ledger") o.Ledger = Path.GetFullPath(value);
@@ -369,6 +372,46 @@ static class Program {
     return 0;
   }
 
+  static bool StopExactLauncher(int pid, long started) {
+    try {
+      using (var process = System.Diagnostics.Process.GetProcessById(pid)) {
+        if (process.HasExited) return true;
+        if (process.StartTime.ToUniversalTime().Ticks != started) return false;
+        process.Kill();
+        return process.WaitForExit(10000);
+      }
+    } catch (ArgumentException) { return true; }
+    catch { return false; }
+  }
+
+  // Revoke is the approval-fence custody operation for a durable service: prove
+  // the exact live launcher from its ledger identity, stop it so the
+  // kill-on-close job destroys the confined tree, then run the ordinary cleanup.
+  static int Revoke(Options o) {
+    var custody = FileCustody(o.Profile, o.Ledger);
+    if (custody == CustodyEvidence.Unknown) { Console.Error.WriteLine("GEN_APPC_REVOKE_FAILURE exact launcher custody unavailable"); return 4; }
+    var ledger = LedgerPath(o);
+    int pid = 0; long started = 0;
+    var orphan = new Options { Mode = "cleanup", Profile = o.Profile, Ledger = o.Ledger };
+    if (File.Exists(ledger)) foreach (var line in File.ReadAllLines(ledger, Encoding.UTF8)) {
+      if (line.StartsWith("pid ")) int.TryParse(line.Substring(4), out pid);
+      else if (line.StartsWith("started ")) long.TryParse(line.Substring(8), out started);
+      else if (line.Length > 3 && line.StartsWith("rw ") && Directory.Exists(line.Substring(3))) orphan.Rw.Add(line.Substring(3));
+      else if (line.Length > 3 && line.StartsWith("ro ") && Directory.Exists(line.Substring(3))) orphan.Ro.Add(line.Substring(3));
+    }
+    if (custody == CustodyEvidence.Live) {
+      if (pid <= 0 || started <= 0 || !StopExactLauncher(pid, started)) { Console.Error.WriteLine("GEN_APPC_REVOKE_FAILURE exact live launcher could not be stopped"); return 4; }
+      for (int attempt = 0; attempt < 100 && FileCustody(o.Profile, o.Ledger) != CustodyEvidence.Dead; attempt++) Thread.Sleep(100);
+      if (FileCustody(o.Profile, o.Ledger) != CustodyEvidence.Dead) { Console.Error.WriteLine("GEN_APPC_REVOKE_FAILURE launcher custody lock survived stop"); return 4; }
+    }
+    int result = Cleanup(orphan);
+    if (result == 0) {
+      try { if (File.Exists(LivenessPath(o.Ledger, o.Profile))) File.Delete(LivenessPath(o.Ledger, o.Profile)); } catch (IOException) { }
+      Console.Error.WriteLine("GEN_APPC_REVOKE_OK " + o.Profile);
+    }
+    return result;
+  }
+
   static void WriteStatus(string path, string json) { var draft = path + ".tmp"; File.WriteAllText(draft, json); if (File.Exists(path)) File.Delete(path); File.Move(draft, path); }
 
   static int RunConfined(Options o) {
@@ -391,7 +434,10 @@ static class Program {
       } finally {
         if (Cleanup(o) != 0) Console.Error.WriteLine("GEN_APPC_ERROR cleanup incomplete");
       }
-    } finally { Release(live); }
+    } finally {
+      Release(live);
+      try { if (File.Exists(LivenessPath(o.Ledger, o.Profile))) File.Delete(LivenessPath(o.Ledger, o.Profile)); } catch (IOException) { }
+    }
   }
 
   static int Launch(Options o, SecurityIdentifier sid, IntPtr rawSid) {
@@ -448,7 +494,7 @@ static class Program {
   static int Main(string[] args) {
     try {
       var o = Parse(args);
-      return o.Mode == "cleanup" ? Cleanup(o) : o.Mode == "sweep" ? Sweep(o) : RunConfined(o);
+      return o.Mode == "cleanup" ? Cleanup(o) : o.Mode == "sweep" ? Sweep(o) : o.Mode == "revoke" ? Revoke(o) : RunConfined(o);
     } catch (LauncherError e) { Console.Error.WriteLine("GEN_APPC_ERROR " + e.Message); return e.Code; }
     catch (Exception e) { Console.Error.WriteLine("GEN_APPC_ERROR " + e.GetType().Name + ": " + e.Message); return 125; }
   }
