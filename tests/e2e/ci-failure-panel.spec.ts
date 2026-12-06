@@ -49,6 +49,13 @@ test('failed Actions row toggles the log region; external check links out; loads
  expect(calls).toBe(1);
 });
 
+test('rejects malformed failure report evidence before rendering',async({page})=>{
+ const region=await panel(page);
+ await page.route('**/api/projects/project-one/pull-requests/12/failures?*',route=>route.fulfill({json:{id:'bad'}}));
+ await region.getByRole('button',{name:/log for lint/}).click();
+ await expect(region.locator('.pr-check-log-note')).toContainText('The CI failure response is invalid.');
+});
+
 test('copy writes the excerpt to the clipboard',async({page,context})=>{
  await context.grantPermissions(['clipboard-read','clipboard-write']);
  const region=await panel(page);

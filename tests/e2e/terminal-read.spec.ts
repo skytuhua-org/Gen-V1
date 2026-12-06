@@ -4,7 +4,7 @@ import type {TerminalFixture} from './fixtures/terminal-read';
 declare global{interface Window{terminalFixture:TerminalFixture}}
 type Read={id:string;projectId:string;threadId?:string;output:string;start:number;cursor:number;exited:boolean;exitCode:number|null;name?:string|null;nameRevision?:number};
 type RequestRecord={path:string;method:string;body:Record<string,unknown>|null;csrf:string|undefined};
-const result=(id='terminal-a',output='before\r\n',extra:Partial<Read>={}):Read=>({id,projectId:'project-a',threadId:'thread-a',output,start:0,cursor:8,exited:false,exitCode:null,...extra});
+const result=(id='terminal-a',output='before\r\n',extra:Partial<Read>={}):Read=>({id,projectId:'project-a',threadId:'thread-a',output,start:0,cursor:output.length,exited:false,exitCode:null,...extra});
 const json=(route:Route,body:unknown,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
 const failure=(route:Route,code='HTTP_ERROR')=>json(route,{error:{code,message:'Synthetic transient read failure'}},503);
 function deferred(){let resolve!:()=>void;const promise=new Promise<void>(done=>{resolve=done;});return {promise,resolve};}
@@ -371,7 +371,7 @@ test('find reports no results and disables match navigation',async({page})=>{
 });
 
 test('match case narrows a literal find',async({page})=>{
- const api=await mount(page,{create:route=>json(route,result('terminal-a','Error error ERROR\r\n',{cursor:18}))});
+ const api=await mount(page,{create:route=>json(route,result('terminal-a','Error error ERROR\r\n',{cursor:19}))});
  await expect(page.getByRole('button',{name:'Find in terminal',exact:true})).toBeVisible();
  await page.locator('.xterm-helper-textarea').focus();await page.locator('.xterm-helper-textarea').press('Control+f');
  const input=page.locator('.terminal-find input');await input.fill('error');
@@ -383,7 +383,7 @@ test('match case narrows a literal find',async({page})=>{
 });
 
 test('find works on an ended terminal over its retained output',async({page})=>{
- const api=await mount(page,{create:route=>json(route,result('terminal-a','done tail\r\n',{cursor:10,exited:true,exitCode:0}))});
+ const api=await mount(page,{create:route=>json(route,result('terminal-a','done tail\r\n',{cursor:11,exited:true,exitCode:0}))});
  await expect(phase(page)).toHaveText('Ended');
  await expect(page.getByRole('button',{name:'Find in terminal',exact:true})).toBeVisible();
  await page.locator('.xterm-helper-textarea').focus();await page.locator('.xterm-helper-textarea').press('Control+f');
@@ -394,7 +394,7 @@ test('find works on an ended terminal over its retained output',async({page})=>{
 
 test('new output refreshes the find counter without moving the active match',async({page})=>{
  const gate=deferred();
- const api=await mount(page,{create:route=>json(route,result('terminal-a','ready\r\n',{cursor:6})),read:async route=>{await gate.promise;await json(route,result('terminal-a','ready\r\n',{start:6,cursor:12}));}});
+ const api=await mount(page,{create:route=>json(route,result('terminal-a','ready\r\n',{cursor:7})),read:async route=>{await gate.promise;await json(route,result('terminal-a','ready\r\n',{start:7,cursor:14}));}});
  await expect(page.getByRole('button',{name:'Find in terminal',exact:true})).toBeVisible();
  await page.locator('.xterm-helper-textarea').focus();await page.locator('.xterm-helper-textarea').press('Control+f');
  const input=page.locator('.terminal-find input');await input.fill('ready');
@@ -415,6 +415,14 @@ test('the toolbar button opens the row and the close button returns focus to it'
  await page.getByRole('button',{name:'Close find',exact:true}).click();
  await expect(page.locator('.terminal-find')).toHaveCount(0);await expect(toggle).toBeFocused();await expect(toggle).toHaveAttribute('aria-expanded','false');
  expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
+});
+
+
+test('malformed initial terminal evidence fails closed before output is written',async({page})=>{
+ await mount(page,{create:route=>json(route,result('terminal-a','before\r\n',{cursor:9}))});
+ await expect(errorText(page)).toContainText('The terminal response is invalid.');
+ await expect(phase(page)).toHaveText('Awaiting confirmation');
+ expect(await text(page)).not.toContain('before');
 });
 
 test('Escape inside the find row does not reach the window stop shortcut',async({page})=>{

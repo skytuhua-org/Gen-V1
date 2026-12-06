@@ -1,10 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { codeOf } from './fixtures/harness-error.ts';
-import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import type { Service } from '../packages/core/service.ts';
 import { BrowserConsentHost, ControlDriverRegistry, hostControlDriverRegistry } from '../packages/core/browser-consent.ts';
 import { ControlDispatcher, controlCapability, type ControlDriverHandle, type ControlDriverOperations } from '../packages/core/desktop-control.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
@@ -38,11 +36,8 @@ const grant = (target: ControlTargetIdentityV1, issuedAtMs = 1_000_000): Interac
 const observation = (target: ControlTargetIdentityV1, observedAtMs: number, geo = geometry): TargetObservationV1 => ({ observationId: `o-${observedAtMs}`, target, geometry: geo, observedAtMs });
 
 function serviceFixture() {
-  const root = mkdtempSync(join(tmpdir(), 'm16-d-'));
-  const store = new Store(join(root, 'data'));
   const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime, {});
-  cleanup.push(async () => { try { await service.dispose(); } catch { /* closed */ } try { store.close(); } catch { /* closed */ } rmSync(root, { recursive: true, force: true }); });
+  const { store, service } = serviceTestFixture('m16-d-', { runtime, serviceOptions: {}, storePath: root => join(root, 'data'), removeRoot: true, ignoreServiceDisposeError: true, ignoreStoreCloseError: true, cleanup });
   const thread: Thread = { id: 'thread-1', title: 'T', projectName: null, createdAt: '2026-11-16T00:00:00Z', updatedAt: '2026-11-16T00:00:00Z', status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: null };
   store.internal('fixture', thread.id, () => { store.put('thread', thread.id, thread.id, thread); });
   return { store, service, thread };
@@ -568,4 +563,16 @@ it('M16-G02 flags are registered default-off and never in UI preferences', async
   expect(registeredCapabilityFlags()).toMatchObject({ 'control.consentedBrowserV1': false, 'control.selectedDesktopV1': false });
   expect(capabilityEnabled('control.consentedBrowserV1')).toBe(false);
   expect(capabilityEnabled('control.selectedDesktopV1')).toBe(false);
+});
+
+it('bounds approved-driver target candidates before they become consent evidence', async () => {
+  const registry = new ControlDriverRegistry();
+  registry.register(registration('browser-tab'));
+  __setCapabilityFlagForTests('control.consentedBrowserV1', true);
+  const { store } = serviceFixture();
+  const host = new BrowserConsentHost(store, { registry });
+  const target = { kind: 'BROWSER_TAB' as const, creationIdentity: 'tab-1', sessionIdentity: 'nav-1', origin: 'https://approved.example' };
+  await expect(host.listTargets('CONSENTED_EXISTING_TAB', () => Array.from({ length: 33 }, () => ({ target, title: 'Tab' })))).rejects.toThrow();
+  await expect(host.listTargets('CONSENTED_EXISTING_TAB', () => [{ target, title: 'Tab', foreign: true }])).rejects.toThrow();
+  await expect(host.listTargets('CONSENTED_EXISTING_TAB', () => [{ target, title: 'Tab' }])).resolves.toEqual([{ target, title: 'Tab' }]);
 });

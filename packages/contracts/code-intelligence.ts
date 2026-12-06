@@ -9,6 +9,24 @@ import { Sha256Hex } from './hashing.ts';
 const sha256 = Sha256Hex;
 const nonEmpty = z.string().min(1).max(4096);
 
+export const CODE_INTELLIGENCE_LIMITS = Object.freeze({
+  navigationResults: 100,
+  diagnostics: 1000,
+  openPreviewsPerRun: 8,
+  previewHistoryPerOwner: 8,
+  previewAggregateBytes: 256 * 1024,
+  debounceMs: 100,
+  inlineDiagnosticMs: 250,
+  delayedDiagnosticMs: 5000,
+  idleServerShutdownMs: 5 * 60 * 1000,
+  previewBufferBytes: 4 * 1024 * 1024,
+  renameFiles: 256,
+  debugStackFrames: 100,
+  debugVariables: 100,
+  debugThreads: 100,
+  debugScopes: 100,
+});
+
 const rangeEncodingSchema = z.enum(["UTF8", "UTF16", "UTF32"]);
 export type RangeEncoding = z.infer<typeof rangeEncodingSchema>;
 
@@ -135,6 +153,51 @@ export const renameRecoveryResultSchema = z.strictObject({
 });
 export type RenameRecoveryResult = z.infer<typeof renameRecoveryResultSchema>;
 
+/** Browser-facing project-panel read/action evidence. These response schemas
+ * deliberately omit server-internal absolute paths and project/thread custody
+ * fields that the renderer does not need. */
+export const codeIntelligenceCapabilitySchema = z.strictObject({
+  intelligence: z.boolean(),
+  rename: z.boolean(),
+  debugger: z.boolean(),
+  languageServers: z.strictObject({ typescript: z.boolean(), javascript: z.boolean(), python: z.boolean() }),
+  executionBackend: z.enum(['available', 'BLOCKED_BACKEND_SELECTION', 'UNSUPPORTED_BACKEND']),
+  debuggerBackend: z.boolean(),
+});
+export type CodeIntelligenceCapability = z.infer<typeof codeIntelligenceCapabilitySchema>;
+
+export const codeIntelligenceProblemRecordSchema = z.strictObject({
+  id: z.string().min(1).max(256),
+  relativePath: nonEmpty,
+  operationId: z.string().max(256).nullable(),
+  recordedAt: z.string().max(64),
+  observation: diagnosticObservationV1Schema,
+  introduced: z.array(codeDiagnosticSchema).max(1000),
+  existing: z.array(codeDiagnosticSchema).max(1000),
+});
+export type CodeIntelligenceProblemRecord = z.infer<typeof codeIntelligenceProblemRecordSchema>;
+export const codeIntelligenceProblemsResponseSchema = z.strictObject({ problems: z.array(codeIntelligenceProblemRecordSchema).max(100) });
+export const editPreviewsResponseSchema = z.strictObject({ previews: z.array(editPreviewV1Schema).max(CODE_INTELLIGENCE_LIMITS.previewHistoryPerOwner) });
+
+const codeLocationSchema = z.strictObject({ path: nonEmpty, range: codeRangeSchema });
+export const navigationResultSchema = z.strictObject({
+  locations: z.array(codeLocationSchema).max(100),
+  truncated: z.boolean(),
+});
+export type NavigationResult = z.infer<typeof navigationResultSchema>;
+
+export const renameReviewFileSchema = z.strictObject({
+  path: nonEmpty,
+  beforeDigest: sha256,
+  hunks: z.array(z.strictObject({
+    range: codeRangeSchema,
+    beforeText: z.string().max(4 * 1024 * 1024),
+    afterText: z.string().max(4 * 1024 * 1024),
+  })).max(4096),
+});
+export type RenameReviewFile = z.infer<typeof renameReviewFileSchema>;
+export const renamePlanResponseSchema = z.strictObject({ plan: renamePlanV1Schema, review: z.array(renameReviewFileSchema).max(256) });
+
 /** Durable rename recovery state. The journal is positive write/recovery
  * authority, so malformed or identity-inconsistent state must fail closed
  * rather than being interpreted as a partial recovery receipt. */
@@ -171,22 +234,3 @@ export type DebugSessionV1 = z.infer<typeof debugSessionV1Schema>;
  * step and evaluate can execute code and require authorized effect handling. */
 export const DEBUG_INSPECT_COMMANDS = ["threads", "stackTrace", "scopes", "variables"] as const;
 export const DEBUG_EFFECT_COMMANDS = ["launch", "continue", "next", "stepIn", "stepOut", "pause", "evaluate", "setBreakpoints", "terminate"] as const;
-
-
-
-export const CODE_INTELLIGENCE_LIMITS = Object.freeze({
-  navigationResults: 100,
-  diagnostics: 1000,
-  openPreviewsPerRun: 8,
-  previewAggregateBytes: 256 * 1024,
-  debounceMs: 100,
-  inlineDiagnosticMs: 250,
-  delayedDiagnosticMs: 5000,
-  idleServerShutdownMs: 5 * 60 * 1000,
-  previewBufferBytes: 4 * 1024 * 1024,
-  renameFiles: 256,
-  debugStackFrames: 100,
-  debugVariables: 100,
-  debugThreads: 100,
-  debugScopes: 100,
-});

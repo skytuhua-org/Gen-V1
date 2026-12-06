@@ -138,3 +138,21 @@ test('unavailable Ponytail and protected storage keep their existing disabled gu
   await expect(page.getByRole('button', {name: 'Save variable', exact: true})).toBeDisabled();
   expect(host.writes).toEqual([]); expect(host.unexpected).toEqual([]); expect(host.errors).toEqual([]);
 });
+
+test('malformed environment metadata fails closed before rendering entries', async ({page}) => {
+  await setup(page);
+  await page.route('**/api/environment', route => route.request().method() === 'GET'
+    ? route.fulfill({json: {revision: 8, secretStorageAvailable: true, appliesTo: 'new-project-terminals', entries: [{scope: 'project:foreign', name: 'lower_case', secret: true, configured: true, updatedAt: 'not-a-date'}]}})
+    : route.fallback());
+  await page.reload();
+  await expect(page.getByText('The environment settings response is invalid.', {exact: true})).toBeVisible();
+  await expect(page.getByText('lower_case', {exact: true})).toHaveCount(0);
+});
+
+test('malformed integration inventory fails closed before rendering controls', async ({page}) => {
+  await setup(page);
+  await page.route('**/api/integrations', route => route.fulfill({json: {integrations: [{id: 'ponytail', name: 'Ponytail', version: 'synthetic', installed: true, enabled: true, state: 'compromised', capabilities: {skills: [], commands: [], hooks: [], mcp: false}}]}}));
+  await page.reload();
+  await expect(page.getByText('The integration inventory response is invalid.', {exact: true})).toBeVisible();
+  await expect(page.getByRole('switch', {name: 'Ponytail integration', exact: true})).toHaveCount(0);
+});

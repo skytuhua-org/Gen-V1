@@ -51,7 +51,7 @@ it('persists a rotated standalone-Pi benchmark OAuth credential before deleting 
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-it('applies the shared artifact clarification only to final non-JSON turns', () => {
+it('applies the shared artifact schema clarification only to final turns', () => {
   const longTask = cases.find(row => row.id === 'long-long-source-history')!;
   expect(artifactClarifiedTurn(longTask, longTask.turns[0], 0)).toContain('using exactly these keys: key, revision');
   const scalarTask = cases.find(row => row.id === 'long-rollback-flags')!;
@@ -60,7 +60,7 @@ it('applies the shared artifact clarification only to final non-JSON turns', () 
   expect(artifactClarifiedTurn(nullableTask, nullableTask.turns[0], 0)).toContain('Use literal null for null, unavailable, or absent values.');
   const multiTask = cases.find(row => row.id === 'multi-readonly-export')!;
   expect(artifactClarifiedTurn(multiTask, multiTask.turns[0], 0)).toBe(multiTask.turns[0]);
-  expect(artifactClarifiedTurn(multiTask, multiTask.turns[1], 1)).toBe(multiTask.turns[1]);
+  expect(artifactClarifiedTurn(multiTask, multiTask.turns[1], 1)).toContain('one JSON object containing exactly these keys: code, currency, destination, lines.');
 });
 
 it('admits long-running Pi control rows with deterministic owner and transition evidence', async () => {
@@ -142,6 +142,14 @@ it('grounds the memory-conflict exact status in scenario evidence', () => {
   expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'write', revision: 4, status: expected.status, value: expected.decision }));
   expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'reject_stale', base: 3 }));
   expect(task.turns[0]).toContain('Using only the current owned evidence, identify');
+});
+
+it('discloses exact fixed answer formats in the task prompt', () => {
+  for (const [id, key] of [['multi-protected-citation', 'citation'], ['multi-remember-units', 'unit']] as const) {
+    const task = cases.find(row => row.id === id)!;
+    const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected as Record<string, unknown>;
+    expect(task.turns.join('\n')).toContain(String(expected[key]));
+  }
 });
 
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
@@ -529,4 +537,26 @@ it('keeps reported costs independent of a mismatched derived price version', asy
   expect(report.arms[arm].metrics.reportedCost.total).toBeCloseTo(0.18);
   const reported = { ...design, metric: 'reportedCost' };
   expect(analyzeAblation(manifest, bindDesign(input, reported), reported)).toMatchObject({ syntheticDecision: 'REJECT_BENEFIT' });
+});
+
+
+it('validates live cache receipts against scheduled cold and warm assignments in replay', async () => {
+  const { manifest, input: ablationInput } = await ablationFixture();
+  const { overhead: _overhead, overheadCoverage: _overheadCoverage, designDigest: _designDigest, ...input } = ablationInput;
+  expect(replay(manifest, input).cacheProtocol).toEqual({ verified: 180, unverified: 0, mismatched: 0 });
+  expect(replay(manifest, { ...input, cacheReceipts: input.cacheReceipts.slice(1) }).cacheProtocol)
+    .toEqual({ verified: 179, unverified: 1, mismatched: 0 });
+  const mismatched = input.cacheReceipts.map((receipt, index) => index ? receipt : { ...receipt, receipt: 'controlled-warmup-incomplete' });
+  expect(replay(manifest, { ...input, cacheReceipts: mismatched }).cacheProtocol)
+    .toEqual({ verified: 179, unverified: 0, mismatched: 1 });
+  const wrongCondition = input.cacheReceipts.map((receipt, index) => index ? receipt : { ...receipt, condition: receipt.condition === 'cold' ? 'warm' : 'cold' });
+  expect(replay(manifest, { ...input, cacheReceipts: wrongCondition }).cacheProtocol)
+    .toEqual({ verified: 179, unverified: 1, mismatched: 0 });
+  expect(() => replay(manifest, { ...input, cacheReceipts: [...input.cacheReceipts, input.cacheReceipts[0]!] })).toThrow(/duplicate/i);
+  expect(() => replay(manifest, { ...input, cacheReceipts: [{ ...input.cacheReceipts[0]!, slotId: 'unscheduled' }] })).toThrow(/unexpected/i);
+  const firstSlot = input.rows[0]!.slotId;
+  expect(() => replay(manifest, { ...input, rows: input.rows.filter(row => row.slotId !== firstSlot) })).toThrow(/valid measured start/i);
+  const setupRows = input.rows.map(row => row.slotId === firstSlot ? { slotId: firstSlot, execution: 'SETUP_FAILED' } : row);
+  expect(() => replay(manifest, { ...input, rows: setupRows })).toThrow(/valid measured start/i);
+  expect(replay(manifest, { ...input, cacheReceipts: undefined }).cacheProtocol).toBeNull();
 });

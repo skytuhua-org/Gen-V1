@@ -19,13 +19,11 @@ import { lstatSync, realpathSync, openSync, closeSync, fstatSync, readSync, type
 import { basename, join, relative, resolve, sep } from "node:path";
 import { Store, digest, compactionOwnerKey, type CompactionAttemptRecord } from "../storage/store.ts";
 import {PersonalResearchRepository} from '../research/repository.ts';
-import { assertNotStorage, canonical, inside, resolveGrant } from "./security.ts";
-import { agentFilePolicyMatchers } from "./agent-file-policy-store.ts";
-import { FILE_POLICY_DENIED, FILE_POLICY_DENIED_MESSAGE } from "../contracts/agent-file-policy.ts";
+import { assertNotStorage, canonical, inside } from "./security.ts";
 import { withResourceGrant, readResourceGrant } from "./file-access.ts";
 import { admitSchema, validateJson, widgetDefinition, GENERATED_APPS_ENABLED } from "./widgets.ts";
 import { patchSpec, protectedFingerprint } from "./presentation.ts";
-import { admitArtifactContents, threadData } from "./ui-admission.ts";
+import { admitArtifactContents } from "./ui-admission.ts";
 import { changeTaskMemory, taskMemories, taskMemoryContext } from './task-memory.ts';
 import { discoverCapabilities } from './discovery.ts';
 import { inspectTask } from './task-inspection.ts';
@@ -41,6 +39,7 @@ import {PlanningQuestionSchema} from '../contracts/planning-question.ts';
 import { getPreferences, mergePreferences } from "../contracts/preferences.ts";
 import {accountResolver,assertAccountAvailable,changeAccount,modelProvider,sweepStaleAccountLeases} from './accounts.ts';
 import {isConnectionProviderId} from '../contracts/connections.ts';
+import {ServiceResources} from './service-resources.ts';
 import {applySkillOperations,curateSkills,decideSkillProposal,setSkillFlags,skillIndex} from './skills.ts';
 import {ServiceSkills} from './service-skills.ts';
 import {LearningCoordinator,type LearningJob,type LearningOutcome,type LearningToolResult} from './learning.ts';
@@ -97,7 +96,7 @@ import { ContextAuxiliaryCoordinator, type ContextAuxiliaryApproval, type Contex
 import { readCompactionHostCut, prepareNativeCompaction, nativeCompactionEnvelope, requireNativeCompactionReceipt } from './native-compaction-protection.ts';
 import { automaticCompactionRefusalSchema } from '../contracts/native-compaction.ts';
 import type { NativeCompactionAdmissionV1, NativeCompactionAckV1, NativeCompactionReceiptV1 } from '../contracts/native-compaction.ts';
-import { nativeContextProjectionSchema, inferenceBudgetSchema, type InferenceAdmissionV1, type RequestPreparationV1, type RequestContextV1 } from '../contracts/request-context.ts';
+import { nativeContextProjectionSchema, inferenceBudgetSchema, INPUT_BATCH_LIMIT, type InferenceAdmissionV1, type RequestPreparationV1, type RequestContextV1 } from '../contracts/request-context.ts';
 import {SourceWorkbench, latestStoredRequestContextReceipt, type PreparedSourceContext, type WorkbenchQueuedInput} from './source-workbench.ts';
 import {BrowserConsentHost, hostControlDriverRegistry} from './browser-consent.ts';
 import {ControlRuntime} from './control-runtime.ts';
@@ -240,6 +239,7 @@ export interface ServiceOptions {
     forkApi?:BackgroundWorkOptions['forkApi'];
     intakeAuth?:IntakeAuth;
     intakeFetch?:typeof fetch;
+    serviceSupervisor?:BackgroundWorkOptions['serviceSupervisor'];
   };
 }
 export class Service {
@@ -385,6 +385,7 @@ export class Service {
   private readonly authority:ToolAuthority;
   private readonly hostToolRegistryDigest:string;
   private readonly effects:ToolEffectLedger;
+  private readonly resources:ServiceResources;
   private readonly verificationEffects:ToolEffectLedger;
   private readonly verification:VerificationWorkflow;
   private readonly verificationQa:VerificationQa;
@@ -451,6 +452,11 @@ export class Service {
     this.contextResultsHost=new ServiceContextResults({store,hostToolRegistryDigest:this.hostToolRegistryDigest,
       isClosed:()=>this.closed,binding:(t,p)=>this.binding(t,p)});
     this.authority=new ToolAuthority(registry);this.effects=new ToolEffectLedger(store,this.authority,this.effectFlags,options.toolEffectAuthenticator);
+    this.resources=new ServiceResources({
+      store,effects:this.effects,thread:id=>this.thread(id),hasGate:id=>this.hasGate(id),
+      approvedWriteHooks:()=>Boolean(this.options.approvedWriteHooks),
+      context:(threadId,signal)=>this.context(threadId,signal),
+    });
     this.verificationEffects=new ToolEffectLedger(store,this.authority,createToolEffectFlags({"audit.effectsV1":true,"security.authorityV1":true}),options.toolEffectAuthenticator,'verification');
     this.verification=new VerificationWorkflow(store,options.verificationExecutor,undefined,this.verificationEffects);
     this.verificationRepair=new VerificationRepair(store,this.verification,this.verificationEffects);
@@ -509,7 +515,7 @@ export class Service {
         const accepted=this.store.inTransaction?accept():this.store.internal('background.input.accepted',input.threadId,accept);
         if(accepted)queueMicrotask(()=>this.background(this.deliverOutbox(input.threadId)));
       },
-      gate:options.background?.gate,executionGate:options.background?.executionGate,idleExecutor:options.background?.idleExecutor,forkApi:options.background?.forkApi,
+      gate:options.background?.gate,executionGate:options.background?.executionGate,idleExecutor:options.background?.idleExecutor,forkApi:options.background?.forkApi,serviceSupervisor:options.background?.serviceSupervisor,
       revalidateAuthority:work=>{try{const thread=this.store.get<Thread>('thread',work.owner.threadId);if(thread?.modelId)assertAccountAvailable(this.store,modelProvider(thread.modelId),thread.accountId??null);return{ok:true};}catch(error){return{ok:false,blockedReason:error instanceof HarnessError?error.code:'ACCOUNT_UNAVAILABLE'};}},
       publishOutput:input=>this.contextResultsHost.publishOutput(input),
       onPaused:()=>{this.intake.stop();}});
@@ -1186,7 +1192,7 @@ export class Service {
     const thread=this.assertRun(request.ctx),owner=this.inferenceOwners.get(thread.id);
     const stale=()=>new HarnessError('STALE_REQUEST_CONTEXT','The next inference no longer matches its admitted owner.');
     if(!capabilityEnabled('context.compilerV1')||!owner||owner.ctx.runId!==request.ctx.runId||owner.ctx.epoch!==request.ctx.epoch||
-      !Number.isSafeInteger(request.sequence)||request.sequence<=owner.sequence||!Array.isArray(request.inputIds)||request.inputIds.length>4096||new Set(request.inputIds).size!==request.inputIds.length||
+      !Number.isSafeInteger(request.sequence)||request.sequence<=owner.sequence||!Array.isArray(request.inputIds)||request.inputIds.length>INPUT_BATCH_LIMIT||new Set(request.inputIds).size!==request.inputIds.length||
       thread.modelId!==request.modelId||(thread.thinkingLevel??null)!==request.thinkingLevel)throw stale();
     const basis=this.requestAuthorityBasis(thread,request.modelId,request.thinkingLevel);
     if(basis.accountId!==request.accountId||digest(basis)!==owner.basis)throw stale();
@@ -1263,96 +1269,29 @@ export class Service {
     if(!models.length){const failure=results.find(result=>result.status==='rejected');if(failure?.status==='rejected')throw failure.reason;}
     return models;
   }
-  private assertMutation(threadId: string): void {
-    this.effects.assertAdmissionsEnabled();
-    const thread = this.thread(threadId);
-    if(thread.mode==='plan')throw new HarnessError('PLAN_MODE','Plan mode is read-only. Switch to Build before preparing or approving a change.');
-    if (["stopped", "interrupted"].includes(thread.status)) throw new HarnessError("CANCELLED_RUN", "Resume this thread before starting operations");
-    if (this.hasGate(threadId)) throw new HarnessError("REQUEST_GATED", "A pending decision must be resolved before a new operation");
-  }
-  private artifact(threadId: string, id: unknown): ArtifactRecord {
-    const artifact = typeof id === "string" ? this.store.get<ArtifactRecord>("artifact", id) : null;
-    if (!artifact || artifact.threadId !== threadId) throw new HarnessError("NOT_FOUND", "Artifact is not available to this thread");
-    return artifact;
-  }
-  private state(threadId: string, id: unknown): UserStateRecord {
-    const state = typeof id === "string" ? this.store.get<UserStateRecord>("userState", id) : null;
-    if (!state || state.threadId !== threadId) throw new HarnessError("NOT_FOUND", "State is not available to this thread");
-    return state;
-  }
-  private lease(stateId: string): Lease | null {
-    const lease = this.store.get<Lease>("lease", stateId);
-    return lease && lease.expiresAt > Date.now() ? lease : null;
-  }
-  async resolveResource(threadId: string, id: string, relativePath?: string, write = false): Promise<string> {
-    const grant = this.store.get<ResourceGrant>("resource", id);
-    if (!grant || grant.threadId !== threadId) throw new HarnessError("CAPABILITY_DENIED", "Resource is not granted to this thread");
-    const candidate = await resolveGrant(grant, relativePath, write, this.store.dataDir);
-    await this.assertAgentFilePolicy(threadId, grant, candidate);
-    return candidate;
-  }
-  private filePolicyGuards = new Map<string, { denies: (path: string) => boolean }>();
-  private agentFilePolicy(threadId: string) {
-    const projectId = this.store.get<Thread>("thread", threadId)?.projectId ?? null;
-    const guard = agentFilePolicyMatchers(this.store, projectId);
-    const key = `${projectId ?? ""}@${guard.revision}`;
-    let cached = this.filePolicyGuards.get(key);
-    if (!cached) { cached = guard; if (this.filePolicyGuards.size > 64) this.filePolicyGuards.clear(); this.filePolicyGuards.set(key, cached); }
-    return cached;
-  }
-  private async assertAgentFilePolicy(threadId: string, grant: ResourceGrant, candidate: string) {
-    const rootRelative = grant.kind === "project"
-      ? relative(await canonical(grant.path), candidate).split(sep).join("/")
-      : basename(candidate);
-    if (this.agentFilePolicy(threadId).denies(rootRelative)) throw new HarnessError(FILE_POLICY_DENIED, FILE_POLICY_DENIED_MESSAGE);
-  }
-  data(threadId: string, id: string, revision?: number): DataRecord {
-    return threadData(this.store, threadId, id, revision);
-  }
-  publishData(threadId: string, value: unknown, provenance: string): DataRecord {
-    if (Buffer.byteLength(JSON.stringify(value)) > 8 * 1024 * 1024) throw new HarnessError("INVALID_INPUT", "Dataset exceeds the 8 MiB import limit");
-    const record: DataRecord = { id: randomUUID(), threadId, revision: 1, value, provenance, createdAt: now() };
-    this.store.internal("data.published", threadId, () => { this.store.put("data", record.id, threadId, record); this.store.put("dataVersion", record.id + "@1", threadId, record); return { id: record.id, revision: 1 }; });
-    return record;
-  }
+  private assertMutation(threadId: string): void { this.resources.assertMutation(threadId); }
+  private artifact(threadId: string, id: unknown): ArtifactRecord { return this.resources.artifact(threadId,id); }
+  private state(threadId: string, id: unknown): UserStateRecord { return this.resources.state(threadId,id); }
+  private lease(stateId: string): Lease | null { return this.resources.lease(stateId); }
+  async resolveResource(threadId: string, id: string, relativePath?: string, write = false): Promise<string> { return this.resources.resolveResource(threadId,id,relativePath,write); }
+  data(threadId: string, id: string, revision?: number): DataRecord { return this.resources.data(threadId,id,revision); }
+  publishData(threadId: string, value: unknown, provenance: string): DataRecord { return this.resources.publishData(threadId,value,provenance); }
   private operationData(operation: Operation, progress?: { message: string; counts?: unknown }): void {
     const old = this.store.get<DataRecord>("data", operation.id);
     const hook=this.store.get<Outbox>('outbox','operation-result:'+operation.id)?.hookDiagnostic;
     const record: DataRecord = { id: operation.id, threadId: operation.threadId, revision: (old?.revision ?? 0) + 1, value: { operationId: operation.id, status: operation.status, description: operation.description,...(hook?{postEditHook:hook}:{}), ...(progress ? { message: progress.message, ...(progress.counts && typeof progress.counts === "object" ? progress.counts : {}) } : {}), ...(operation.result !== undefined ? { result: operation.result } : {}) }, provenance: "executor:operation:" + operation.id, createdAt: now() };
     this.store.put("data", record.id, operation.threadId, record); this.store.put("dataVersion", record.id + "@" + record.revision, operation.threadId, record);
   }
-  private writeOrigin(thread:Thread,authority?:RunContext):ApprovedWriteOrigin|undefined {
-    if(!this.options.approvedWriteHooks||!authority||thread.sideParentId||thread.kind==='delegate'||!thread.sessionPath||!thread.modelId||!thread.projectId||!thread.workspaceId)return;
-    const binding=this.store.get<{id:string;threadId:string;projectId:string;path:string}>('workspaceBinding',thread.workspaceId),project=this.store.get<{authority:{kind:string}}>('workspaceProject',thread.projectId);
-    if(binding?.id!==thread.workspaceId||binding.threadId!==thread.id||binding.projectId!==thread.projectId||project?.authority.kind!=='local')return;
-    return {...authority,sessionPath:thread.sessionPath,modelId:thread.modelId,accountId:thread.accountId??null,projectId:thread.projectId,workspaceId:thread.workspaceId,projectRoot:binding.path};
-  }
+  private writeOrigin(thread:Thread,authority?:RunContext):ApprovedWriteOrigin|undefined { return this.resources.writeOrigin(thread,authority); }
+  private agentFilePolicy(threadId:string) { return this.resources.agentFilePolicy(threadId); }
+  private async assertAgentFilePolicy(threadId:string,grant:ResourceGrant,candidate:string) { return this.resources.assertAgentFilePolicy(threadId,grant,candidate); }
   private m08Journal?: EditJournal;
   private m08Checkpoints?: CheckpointService;
   private m08PreimageDigests = new Map<string, {digest: string; ref: string | null; bytes: number; identity: {dev: string; ino: string} | null}>();
   private m08PendingReceipts: { operation: Operation; evidence: { path: string; sha256: string; bytes: number } }[] = [];
   /** M09 read-role domain context: resources resolve read-only, operation
    * preparation is denied before effects, evidence publishing stays open. */
-  private agentReadDomain(threadId: string, signal = new AbortController().signal) {
-    this.effects.assertAdmissionsEnabled();
-    const domain = this.context(threadId, signal);
-    return {
-      threadId, signal,
-      resolveResource: async (id: string, path?: string, write?: boolean) => {
-        if (write) throw new HarnessError('AGENT_TOOL_DENIED', 'Read-only resource access');
-        return domain.resolveResource(id, path, false);
-      },
-      ...(domain.withResource ? { withResource: <T>(id: string, path: string | undefined, write: boolean, action: (filename: string) => Promise<T>) => {
-        if (write) throw new HarnessError('AGENT_TOOL_DENIED', 'Read-only resource access');
-        return domain.withResource!(id, path, false, action);
-      } } : {}),
-      denyFilePath: (path: string) => domain.denyFilePath?.(path) ?? false,
-      managedGitFamily: domain.managedGitFamily,
-      publishData: (value: unknown, provenance: string) => domain.publishData(value, provenance),
-      prepareOperation: (): never => { throw new HarnessError('AGENT_TOOL_DENIED', 'Agent children cannot prepare operations'); },
-      progress: (message: string, counts?: Record<string, number>) => domain.progress(message, counts),
-    };
-  }
+  private agentReadDomain(threadId: string, signal = new AbortController().signal) { return this.resources.agentReadDomain(threadId, signal); }
   private managedChildProfileCache:{at:number;available:boolean}|undefined;
   async managedChildProofAvailable():Promise<boolean>{
    if(this.managedChildProfileCache&&Date.now()-this.managedChildProfileCache.at<15_000)return this.managedChildProfileCache.available;
@@ -1605,6 +1544,48 @@ export class Service {
       },
       denyFilePath: (relativePath: string) => this.agentFilePolicy(threadId).denies(relativePath),
       publishData: (value: unknown, provenance: string) => { assertAuthority(); return this.publishData(threadId, value, provenance); },
+      readDependencyScan: async (scanId?: string, cursor?: string) => {
+        assertAuthority();
+        if (!capabilityEnabled('workspace.dependencyCheckV1')) throw new HarnessError('CAPABILITY_DENIED', 'Dependency check is disabled');
+        const thread = this.thread(threadId);
+        if (!thread.projectId || thread.kind === 'delegate' || thread.sideParentId) throw new HarnessError('CAPABILITY_DENIED', 'Dependency check requires a project thread');
+        const binding = thread.workspaceId ? this.store.get<import("../workspace/tools.ts").WorkspaceBinding>('workspaceBinding', thread.workspaceId) ?? undefined : undefined;
+        const owner = workspaceOwnerScope(thread.projectId, thread.id, binding);
+        const key = createHash('sha256').update(JSON.stringify(owner)).digest('hex');
+        let result = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
+        if (!result || (scanId !== undefined && result.scanId !== scanId)) throw new HarnessError('STALE_REVISION', 'No current dependency check result; run a new check');
+        if (result.fresh) {
+          const {inventoryDependencies} = await import('../workspace/dependency-inventory.ts');
+          for (let attempt = 0; attempt < 2 && result.fresh; attempt++) {
+            const operation = this.store.get<Operation>('operation', result.scanId);
+            const root = (operation?.args as {root?: unknown} | undefined)?.root;
+            if (typeof root !== 'string') break;
+            const generation = result, snapshot = await inventoryDependencies(root, {scopeKey: key});
+            const current = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
+            if (!current || (scanId !== undefined && current.scanId !== scanId)) throw new HarnessError('STALE_REVISION', 'No current dependency check result; run a new check');
+            result = current;
+            if (!current.fresh) break;
+            if (current.scanId !== generation.scanId || current.checkedAt !== generation.checkedAt || current.inputDigest !== generation.inputDigest) {
+              if (attempt === 0) continue;
+              throw new HarnessError('STALE_REVISION', 'Dependency check result changed during freshness validation; read it again');
+            }
+            if (snapshot.inputDigest !== current.inputDigest) {
+              const stale = {...current, fresh: false, status: 'stale' as const};
+              this.store.internal('dependencyScan.stale', thread.id, () => {
+                const latest = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
+                if (latest?.scanId === current.scanId && latest.checkedAt === current.checkedAt && latest.inputDigest === current.inputDigest && latest.fresh)
+                  this.store.put('dependencyScan', key, thread.id, stale);
+              });
+              result = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key) ?? stale;
+            }
+            break;
+          }
+        }
+        const start = cursor === undefined ? 0 : Number.parseInt(cursor, 10);
+        if (!Number.isInteger(start) || start < 0) throw new HarnessError('INVALID_INPUT', 'Invalid result cursor');
+        const findings = result.findings.slice(start, start + 100);
+        return {...result, findings, nextCursor: start + 100 < result.findings.length ? String(start + 100) : undefined};
+      },
       prepareOperation: (kind: string, args: Record<string, unknown>, resourceIds: string[], preconditions: Record<string, string>, description: string) => {
         assertAuthority();
         if (operationId) throw new HarnessError("CAPABILITY_DENIED", "An executor cannot create another operation");
@@ -1740,6 +1721,9 @@ export class Service {
       if (p.modelId !== undefined && p.modelId !== null && (typeof p.modelId !== 'string' || p.modelId.length > 200)) throw new HarnessError('INVALID_INPUT', 'Invalid model selection');
       let preferences = settings.preferences;
       if (p.preferences !== undefined) { try { preferences = mergePreferences(getPreferences(settings), p.preferences); } catch { throw new HarnessError('INVALID_INPUT', 'Invalid or unsupported preference'); } }
+      // Audit every transition that turns secret checks off; the setting itself
+      // carries no secret material.
+      if (p.preferences !== undefined && getPreferences(settings).secretScan !== false && preferences?.secretScan === false) this.store.put('workspaceSecretScan', `secretScan.disabled-${randomUUID()}`, null, { event: 'secretScan.disabled', at: now() });
       const next = { ...settings, ...(p.theme !== undefined ? { theme: p.theme } : {}), ...(p.modelId !== undefined ? { modelId: p.modelId } : {}), ...(preferences ? { preferences } : {}) }; this.store.put("settings", "global", null, next); return next;
     });
     if (command.type === 'thread.restore') return this.store.command(command, () => {
@@ -2668,7 +2652,7 @@ export class Service {
         const old = this.store.get<{ value: RuntimeUsage }>('usage', thread.id)?.value ?? EMPTY_USAGE;
         const last = old.lastRequest;
         if (event.provider !== 'hermes' || !count(sequence, Number.MAX_SAFE_INTEGER) || sequence < 1 ||
-          !count(promptBytes, MODEL_ONLY_MAX_PROMPT_BYTES) || !count(knownInputs, 4096) ||
+          !count(promptBytes, MODEL_ONLY_MAX_PROMPT_BYTES) || !count(knownInputs, INPUT_BATCH_LIMIT) ||
           (last?.runId === event.runId && last.epoch === event.epoch && last.sequence >= sequence)) return { runId: event.runId };
         const tool = event.toolSnapshot as Record<string, unknown> | undefined;
         const toolSnapshot = tool && count(tool.count, 5000) && count(tool.schemaBytes, 128 * 1024) &&
@@ -3285,9 +3269,9 @@ export class Service {
       return result;
     } catch (error) {
       let terminalOperation: Operation = { ...op, status: control.signal.aborted || error instanceof HarnessError && error.code === "OPERATION_OUTCOME_UNKNOWN" ? "unknown" : "failed", error: error instanceof Error ? error.message : String(error), ...(error instanceof HarnessError && error.details ? { result: error.details } : {}) };
-      if (!this.closed) this.store.internal("operation.failed", op.threadId, () => { const latest = this.store.get<Operation>("operation", id) ?? op; const ended: Operation = { ...latest, status: terminalOperation.status, error: terminalOperation.error, ...(terminalOperation.result !== undefined ? { result: terminalOperation.result } : {}) }; terminalOperation = ended; this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended); return { operationId: id }; });
+      if (!this.closed) this.store.internal("operation.failed", op.threadId, () => { const latest = this.store.get<Operation>("operation", id) ?? op; if (latest.status === "cancelled") { terminalOperation = latest; this.operationData(latest); return { operationId: id, status: latest.status }; } const ended: Operation = { ...latest, status: terminalOperation.status, error: terminalOperation.error, ...(terminalOperation.result !== undefined ? { result: terminalOperation.result } : {}) }; terminalOperation = ended; this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended); return { operationId: id }; });
       this.publishTerminalOperation(terminalOperation);
-      if ((this.effectFlags.enabled("audit.effectsV1") || this.effectFlags.enabled("security.authorityV1")) && this.effects.get("operation:" + id + "@" + op.revision)) this.effects.settle("operation:" + id + "@" + op.revision, { error: error instanceof Error ? error.message : String(error) }, control.signal.aborted || error instanceof HarnessError && error.code === "OPERATION_OUTCOME_UNKNOWN" ? "UNKNOWN_EXTERNAL_OUTCOME" : "FAILED");
+      if ((this.effectFlags.enabled("audit.effectsV1") || this.effectFlags.enabled("security.authorityV1")) && this.effects.get("operation:" + id + "@" + op.revision)) this.effects.settle("operation:" + id + "@" + op.revision, { error: error instanceof Error ? error.message : String(error) }, terminalOperation.status === "cancelled" ? "CANCELLED" : control.signal.aborted || error instanceof HarnessError && error.code === "OPERATION_OUTCOME_UNKNOWN" ? "UNKNOWN_EXTERNAL_OUTCOME" : "FAILED");
       this.background(this.deliverOutbox(op.threadId));
       throw error;
     }

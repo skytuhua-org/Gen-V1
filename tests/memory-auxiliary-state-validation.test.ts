@@ -1,14 +1,11 @@
-import { afterEach, expect, it } from 'vitest';
-import { rmSync } from 'node:fs';
+import { expect, it } from 'vitest';
 import { memoryFixture } from './project-memory-fixture.ts';
 import { digest } from '../packages/storage/store.ts';
 import { MemoryConsolidator } from '../packages/core/memory-consolidation.ts';
 import { MemoryExtractionCoordinator } from '../packages/core/memory-extraction.ts';
 import { ProjectMemoryHost } from '../packages/core/project-memory-host.ts';
 
-const fixtures: Awaited<ReturnType<typeof memoryFixture>>[] = [];
-afterEach(() => { for (const fixture of fixtures.splice(0)) { fixture.store.close(); rmSync(fixture.root, { recursive: true, force: true }); } });
-async function fixture() { const value = await memoryFixture(); fixtures.push(value); return value; }
+const fixture = memoryFixture;
 const stamp = '2026-11-15T12:00:00.000Z';
 const scopeOf = (access: Awaited<ReturnType<typeof memoryFixture>>['access']) => ({ profileId: access.profileId, projectId: access.projectId, projectIdentity: access.projectIdentity, accountId: access.accountId });
 

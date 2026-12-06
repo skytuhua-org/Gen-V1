@@ -34,6 +34,13 @@ const resultWith=(status:CheckResult['status'],required=true):CheckResult=>({
   ...blockedResult(specFor('/repo'),'probe'),status,required,
 });
 
+async function passingOutputLog(script:string,args:string[]=[]):Promise<string>{
+  const directory=temporaryDirectory();
+  const result=await runCheck(specFor(directory,{args:['-e',script,...args]}));
+  expect(result.status).toBe('PASS');
+  return readFileSync(result.artifact,'utf8');
+}
+
 describe('runCheck child-process contract',()=>{
   it('preserves both unterminated pipe tails as separate diagnostic records',async()=>{
     const directory=temporaryDirectory();
@@ -328,11 +335,8 @@ describe('aggregate and manifest',()=>{
   });
 
   it('redacts named cloud keys in child logs and blocks a multiline opposite-pipe value',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("before\nAWS_SECRET_ACCESS_KEY=SYNTHETIC_AWS_CANARY_5514\nAWS_ACCESS_KEY_ID=SYNTHETIC_ID_CANARY_5514\nGCP_SERVICE_ACCOUNT_KEY=SYNTHETIC_GCP_CANARY_5514\nAWS_SECRET_ACCESS_KEY:\n");setTimeout(()=>process.stderr.write("SYNTHETIC_MULTILINE_CANARY_5514\n"),50);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('before\n');
     expect(log).toContain('[REDACTED]');
     expect(log).toContain('[REDACTED MULTILINE CREDENTIAL]');
@@ -354,11 +358,8 @@ describe('aggregate and manifest',()=>{
   });
 
   it('does not persist the trailing words of a multiword child credential',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("before\npassword: 'SYNTHETIC_CHILD_A_4482 SYNTHETIC_CHILD_B_4482'\nafter\n");`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('before\n');
     expect(log).toContain('password: [REDACTED]\n');
     expect(log).toContain('after\n');
@@ -372,11 +373,8 @@ describe('aggregate and manifest',()=>{
     '  "Authorization":',
     '  "api_key":',
   ])('suppresses a pretty-printed JSON credential value after %s',async label=>{
-    const directory=temporaryDirectory();
     const script=String.raw`const label=process.argv[1];process.stdout.write(label+"\n");setTimeout(()=>process.stdout.write("  \"SYNTHETIC_PRETTY_JSON_CANARY_2411\"\n"),40);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script,label]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script,[label]);
     expect(log).toContain('[REDACTED MULTILINE CREDENTIAL]');
     expect(log).not.toContain('SYNTHETIC_PRETTY_JSON_CANARY_2411');
   });
@@ -384,11 +382,8 @@ describe('aggregate and manifest',()=>{
   it('holds opposite-pipe output while a quoted JSON credential label is fragmented',async()=>{
     for(const label of ['  "password":','{"api_key":']){
       for(const cut of [2,label.length-1]){
-        const directory=temporaryDirectory();
         const script=String.raw`const label=process.argv[1],cut=Number(process.argv[2]);process.stdout.write(label.slice(0,cut));setTimeout(()=>process.stderr.write("SYNTHETIC_QUOTED_OTHER_PIPE_2412\n"),40);setTimeout(()=>process.stdout.write(label.slice(cut)+"\n"),80);`;
-        const result=await runCheck(specFor(directory,{args:['-e',script,label,String(cut)]}));
-        expect(result.status).toBe('PASS');
-        const log=readFileSync(result.artifact,'utf8');
+        const log=await passingOutputLog(script,[label,String(cut)]);
         expect(log).toContain('[REDACTED MULTILINE CREDENTIAL]');
         expect(log).not.toContain('SYNTHETIC_QUOTED_OTHER_PIPE_2412');
       }
@@ -396,19 +391,13 @@ describe('aggregate and manifest',()=>{
   });
 
   it('redacts an interleaved split token while preserving an ordinary split-line control',async()=>{
-    const sensitiveDirectory=temporaryDirectory();
     const sensitiveScript=String.raw`process.stdout.write("token=SYNTHETIC_PREFIX_");setTimeout(()=>process.stderr.write("ordinary diagnostic\n"),40);setTimeout(()=>process.stdout.write("SYNTHETIC_SUFFIX_973\n"),80);`;
-    const sensitive=await runCheck(specFor(sensitiveDirectory,{args:['-e',sensitiveScript]}));
-    expect(sensitive.status).toBe('PASS');
-    const sensitiveLog=readFileSync(sensitive.artifact,'utf8');
+    const sensitiveLog=await passingOutputLog(sensitiveScript);
     expect(sensitiveLog).not.toContain('SYNTHETIC_PREFIX_SYNTHETIC_SUFFIX_973');
     expect(sensitiveLog).not.toContain('SYNTHETIC_SUFFIX_973');
 
-    const controlDirectory=temporaryDirectory();
     const controlScript=String.raw`process.stdout.write("note=ORDINARY_PREFIX_");setTimeout(()=>process.stderr.write("ordinary diagnostic\n"),40);setTimeout(()=>process.stdout.write("ORDINARY_SUFFIX\n"),80);`;
-    const control=await runCheck(specFor(controlDirectory,{args:['-e',controlScript]}));
-    expect(control.status).toBe('PASS');
-    const controlLog=readFileSync(control.artifact,'utf8');
+    const controlLog=await passingOutputLog(controlScript);
     expect(controlLog).toContain('note=ORDINARY_PREFIX_ORDINARY_SUFFIX\n');
     expect(controlLog).toContain('ordinary diagnostic\n');
   });
@@ -423,11 +412,8 @@ describe('aggregate and manifest',()=>{
     expect(log).toContain('[REDACTED]');
   });
   it('redacts multiline PEM credentials split across child output chunks',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("before\n-----BEGIN RSA PRIVATE KEY-----\nSYNTHETIC_PEM_");setTimeout(()=>process.stdout.write("CANARY_9281\n-----END RSA PRIVATE KEY-----\nafter\n"),30);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('before\n');
     expect(log).toContain('after\n');
     expect(log).toContain('[REDACTED PRIVATE KEY]');
@@ -438,11 +424,8 @@ describe('aggregate and manifest',()=>{
   });
 
   it('fails closed when a PEM begin marker has no matching end before child exit',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("before\n-----BEGIN PRIVATE KEY-----\nUNTERMINATED_PEM_CANARY_9282\n");`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('before\n');
     expect(log).toContain('[REDACTED PRIVATE KEY]');
     expect(log).not.toContain('UNTERMINATED_PEM_CANARY_9282');
@@ -450,11 +433,8 @@ describe('aggregate and manifest',()=>{
   });
 
   it('does not resume logging after a mismatched private-key end delimiter',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("before\n-----BEGIN RSA PRIVATE KEY-----\nSYNTHETIC_PEM_CANARY_9284\n-----END PRIVATE KEY-----\nDO_NOT_LEAK_AFTER_MISMATCH\n");`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('before\n');
     expect(log).toContain('[REDACTED PRIVATE KEY]');
     expect(log).not.toContain('SYNTHETIC_PEM_CANARY_9284');
@@ -462,22 +442,16 @@ describe('aggregate and manifest',()=>{
   });
 
   it('preserves text around a same-line PEM block without disclosing the key',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("before -----BEGIN PRIVATE KEY-----INLINE_PEM_CANARY_9283-----END PRIVATE KEY----- after\n");`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('before [REDACTED PRIVATE KEY] after\n');
     expect(log).not.toContain('INLINE_PEM_CANARY_9283');
   });
 
 
   it('does not let stderr forge the end of a stdout private-key region',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("before\n-----BEGIN RSA PRIVATE KEY-----\nSYNTHETIC_PEM_KEY_A\n");setTimeout(()=>process.stderr.write("status -----END RSA PRIVATE KEY-----\n"),60);setTimeout(()=>process.stdout.write("SYNTHETIC_PEM_KEY_B\n"),120);setTimeout(()=>process.stdout.write("-----END RSA PRIVATE KEY-----\nafter\n"),180);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('before\n');
     expect(log).toContain('[REDACTED PRIVATE KEY]');
     expect(log).toContain('after\n');
@@ -488,21 +462,15 @@ describe('aggregate and manifest',()=>{
   });
 
   it('keeps incomplete stdout lines independent of stderr while redacting',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("left-");setTimeout(()=>process.stderr.write("right\n"),60);setTimeout(()=>process.stdout.write("half\n"),120);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const lines=readFileSync(result.artifact,'utf8').trimEnd().split('\n').sort();
+    const lines=(await passingOutputLog(script)).trimEnd().split('\n').sort();
     expect(lines).toEqual(['left-half','right']);
   });
 
 
   it('does not disclose a PEM body emitted on the opposite pipe',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("-----BEGIN PRIVATE KEY-----\n");setTimeout(()=>process.stderr.write("SYNTHETIC_PEM_BODY_OTHER_PIPE\n"),60);setTimeout(()=>process.stdout.write("-----END PRIVATE KEY-----\nafter\n"),120);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('[REDACTED PRIVATE KEY]');
     expect(log).toContain('after\n');
     expect(log).not.toContain('SYNTHETIC_PEM_BODY_OTHER_PIPE');
@@ -510,22 +478,16 @@ describe('aggregate and manifest',()=>{
 
 
   it('does not flush an opposite-pipe secret fragment after its owner key closes',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("-----BEGIN PRIVATE KEY-----\n");setTimeout(()=>process.stderr.write("SYNTHETIC_UNTERMINATED_OTHER_PIPE"),60);setTimeout(()=>process.stdout.write("-----END PRIVATE KEY-----\nafter\n"),120);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('[REDACTED PRIVATE KEY]');
     expect(log).toContain('after\n');
     expect(log).not.toContain('SYNTHETIC_UNTERMINATED_OTHER_PIPE');
   });
 
   it('discards a split other-pipe key fragment without blocking the owner or leaking its later tail',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("-----BEGIN PRIVATE KEY-----\n");setTimeout(()=>process.stderr.write("SYNTHETIC_KEY_FRAGMENT_6831"),40);setTimeout(()=>process.stdout.write("-----END PRIVATE KEY-----\nafter\n"),80);setTimeout(()=>process.stderr.write("_TAIL_6831\nordinary-stderr\n"),120);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('[REDACTED PRIVATE KEY]');
     expect(log).toContain('after\n');
     expect(log).toContain('ordinary-stderr\n');
@@ -534,32 +496,23 @@ describe('aggregate and manifest',()=>{
   });
 
   it('redacts an ANSI-colored credential label assembled from child chunks',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("pa\x1b[31mss");setTimeout(()=>process.stdout.write("\x1b[0mword: ANSI_PASSWORD_CANARY_7341\n"),50);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('password: [REDACTED]');
     expect(log).not.toContain('ANSI_PASSWORD_CANARY_7341');
   });
 
   it('recognizes a colored PEM start delimiter before suppressing the body',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("-----BE\x1b[36mGIN PRIVATE KEY-----\nANSI_PEM_CANARY_7342\n");setTimeout(()=>process.stdout.write("-----END PRIVATE KEY-----\nafter\n"),50);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('[REDACTED PRIVATE KEY]');
     expect(log).toContain('after\n');
     expect(log).not.toContain('ANSI_PEM_CANARY_7342');
   });
 
   it('suppresses all later child output when unknown controls could hide a key delimiter',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("before\npassword\x1b[=UNSAFE_CONTROL_CANARY_7343\n");setTimeout(()=>process.stderr.write("FOLLOW_ON_CANARY_7343\n"),50);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('before\n');
     expect(log).toContain('[REDACTED UNSAFE CONTROL OUTPUT]');
     expect(log).not.toContain('UNSAFE_CONTROL_CANARY_7343');
@@ -567,53 +520,38 @@ describe('aggregate and manifest',()=>{
   });
 
   it('taints an unfinished unsafe terminal sequence before the opposite pipe can leak',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("password\x1b[=PARTIAL_CANARY_7344");setTimeout(()=>process.stderr.write("OPPOSITE_PIPE_CANARY_7344\n"),50);setTimeout(()=>process.stdout.write("\n"),100);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('[REDACTED UNSAFE CONTROL OUTPUT]');
     expect(log).not.toContain('PARTIAL_CANARY_7344');
     expect(log).not.toContain('OPPOSITE_PIPE_CANARY_7344');
   });
 
   it('blocks other-pipe output when a PEM header is buffered without a newline',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("-----BEGIN PRIVATE KEY-----");setTimeout(()=>process.stderr.write("OPPOSITE_PEM_CANARY_7345\n"),50);setTimeout(()=>process.stdout.write("\n-----END PRIVATE KEY-----\n"),100);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('[REDACTED PRIVATE KEY]');
     expect(log).not.toContain('OPPOSITE_PEM_CANARY_7345');
   });
 
 
   it('suppresses a credential value on the next stdout line',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("password:\nSYNTHETIC_MULTILINE_VALUE_9911\n");`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('[REDACTED MULTILINE CREDENTIAL]');
     expect(log).not.toContain('SYNTHETIC_MULTILINE_VALUE_9911');
   });
 
   it('suppresses a bearer value emitted on the other child pipe',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("Authorization: Bearer\n");setTimeout(()=>process.stderr.write("SYNTHETIC_MULTILINE_VALUE_9912\n"),50);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('[REDACTED MULTILINE CREDENTIAL]');
     expect(log).not.toContain('SYNTHETIC_MULTILINE_VALUE_9912');
   });
 
   it('blocks other-pipe output before an unfinished password label is flushed',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("password:");setTimeout(()=>process.stderr.write("SYNTHETIC_MULTILINE_VALUE_9913\n"),50);setTimeout(()=>process.stdout.write("\n"),100);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('[REDACTED MULTILINE CREDENTIAL]');
     expect(log).not.toContain('SYNTHETIC_MULTILINE_VALUE_9913');
   });
@@ -621,22 +559,16 @@ describe('aggregate and manifest',()=>{
 
 
   it('releases deferred opposite-pipe lines when a single hyphen is ordinary output',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("before\n-");setTimeout(()=>process.stderr.write("other-pipe\n"),40);setTimeout(()=>process.stdout.write("safe\n"),80);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('before\n');
     expect(log).toContain('-safe\n');
     expect(log).toContain('other-pipe\n');
   });
 
   it('discards a queued opposite-pipe canary when the entire PEM region closes in one write',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("before\n-");setTimeout(()=>process.stderr.write("SYNTHETIC_QUEUED_PEM_CANARY_8822\n"),40);setTimeout(()=>process.stdout.write("----BEGIN PRIVATE KEY-----\nSYNTHETIC_KEY_8822\n-----END PRIVATE KEY-----\nafter\n"),80);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('before\n');
     expect(log).toContain('[REDACTED PRIVATE KEY]');
     expect(log).toContain('after\n');
@@ -645,22 +577,16 @@ describe('aggregate and manifest',()=>{
   });
 
   it('fails closed when tentative cross-pipe output exceeds its bounded in-memory holdback',async()=>{
-    const directory=temporaryDirectory();
     const script=String.raw`process.stdout.write("before\n-");setTimeout(()=>process.stderr.write("SYNTHETIC_OVERFLOW_8823"+"X".repeat(20*1024)+"\n"),40);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script);
     expect(log).toContain('before\n');
     expect(log).toContain('[REDACTED UNCLASSIFIED CHILD OUTPUT]');
     expect(log).not.toContain('SYNTHETIC_OVERFLOW_8823');
   });
 
   it.each(['password:','Authorization:','api_key:','AWS_SECRET_ACCESS_KEY:'])('discards deferred other-pipe bytes when %s completes with an inline credential',async label=>{
-    const directory=temporaryDirectory();
     const script=String.raw`const label=process.argv[1];process.stdout.write("before\n"+label.slice(0,1));setTimeout(()=>process.stderr.write("SYNTHETIC_HELD_INLINE_OTHER_PIPE_2301\n"),40);setTimeout(()=>process.stdout.write(label.slice(1)+" SYNTHETIC_INLINE_VALUE_2301\nafter\n"),80);`;
-    const result=await runCheck(specFor(directory,{args:['-e',script,label]}));
-    expect(result.status).toBe('PASS');
-    const log=readFileSync(result.artifact,'utf8');
+    const log=await passingOutputLog(script,[label]);
     expect(log).toContain('before\n');
     expect(log).toContain('[REDACTED]');
     expect(log).toContain('after\n');
@@ -671,11 +597,8 @@ describe('aggregate and manifest',()=>{
   it('holds other-pipe canaries while a named credential label is still fragmented',async()=>{
     for(const label of ['password:','Authorization: Bearer','AWS_SECRET_ACCESS_KEY:','api_key:']){
       for(const cut of [1,2,3,label.length-1]){
-        const directory=temporaryDirectory();
         const script=String.raw`const label=process.argv[1],cut=Number(process.argv[2]);process.stdout.write("before\n"+label.slice(0,cut));setTimeout(()=>process.stderr.write("SYNTHETIC_PARTIAL_CREDENTIAL_OTHER_PIPE_1122\n"),40);setTimeout(()=>process.stdout.write(label.slice(cut)+"\n"),80);`;
-        const result=await runCheck(specFor(directory,{args:['-e',script,label,String(cut)]}));
-        expect(result.status).toBe('PASS');
-        const log=readFileSync(result.artifact,'utf8');
+        const log=await passingOutputLog(script,[label,String(cut)]);
         expect(log).toContain('before\n');
         expect(log).toContain('[REDACTED MULTILINE CREDENTIAL]');
         expect(log).not.toContain('SYNTHETIC_PARTIAL_CREDENTIAL_OTHER_PIPE_1122');
@@ -686,12 +609,9 @@ describe('aggregate and manifest',()=>{
   it('suppresses opposite-pipe output while the PEM start marker is incomplete',async()=>{
     const opener='-----BEGIN RSA PRIVATE KEY-----';
     for(const length of [1,2,3,4,5,7,19,opener.length-1]){
-      const directory=temporaryDirectory();
       // The child is real; the same canary crosses pipes between two opener writes.
       const script=String.raw`const opener="-----BEGIN RSA PRIVATE KEY-----";const cut=Number(process.argv[1]);process.stdout.write("before\n"+opener.slice(0,cut));setTimeout(()=>process.stderr.write("SYNTHETIC_PARTIAL_PEM_OTHER_PIPE_8821\n"),40);setTimeout(()=>process.stdout.write(opener.slice(cut)+"\nSYNTHETIC_PARTIAL_PEM_KEY_8821\n-----END RSA PRIVATE KEY-----\nafter\n"),80);`;
-      const result=await runCheck(specFor(directory,{args:['-e',script,String(length)]}));
-      expect(result.status).toBe('PASS');
-      const log=readFileSync(result.artifact,'utf8');
+      const log=await passingOutputLog(script,[String(length)]);
       expect(log).toContain('before\n');
       expect(log).toContain('after\n');
       expect(log).toContain('[REDACTED PRIVATE KEY]');
