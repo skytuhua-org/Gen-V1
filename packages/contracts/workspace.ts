@@ -17,7 +17,7 @@ export const isSupportedWorkspacePreset=(preset:WorkspacePreset):preset is Suppo
 export const workspacePanelKindSchema=z.enum(WORKSPACE_PANEL_KINDS);
 const workspaceAuthoritySchema=z.discriminatedUnion('kind',[z.strictObject({kind:z.literal('local')}),z.strictObject({kind:z.literal('plugin'),pluginId:pluginIdSchema,scopeId:pluginSurfaceSchema.shape.scopeId})]);
 export type WorkspaceAuthority=z.infer<typeof workspaceAuthoritySchema>;
-export const panelBindingSchema=z.strictObject({authority:workspaceAuthoritySchema,projectId:workspaceIdSchema.optional(),threadId:workspaceIdSchema.optional(),agentId:workspaceIdSchema.optional(),artifactId:workspaceIdSchema.optional(),resourceId:workspaceIdSchema.optional(),terminalId:workspaceIdSchema.optional(),browserId:workspaceIdSchema.optional(),liveProject:z.boolean().optional()});
+export const panelBindingSchema=z.strictObject({authority:workspaceAuthoritySchema,projectId:workspaceIdSchema.optional(),threadId:workspaceIdSchema.optional(),agentId:workspaceIdSchema.optional(),artifactId:workspaceIdSchema.optional(),resourceId:workspaceIdSchema.optional(),terminalId:workspaceIdSchema.optional(),browserId:workspaceIdSchema.optional(),liveProject:z.boolean().optional(),terminalAttachOnly:z.boolean().optional()});
 export type PanelBinding=z.infer<typeof panelBindingSchema>;
 const surfaceFields={id:workspaceIdSchema,kind:workspacePanelKindSchema,binding:panelBindingSchema};
 function validateBinding(value:{kind:WorkspacePanelKind;binding:PanelBinding},context:z.RefinementCtx){
@@ -80,6 +80,16 @@ export const projectContextSchema=z.strictObject({
  error:boundedText(2000).optional(),
 });
 export type ProjectContext=z.infer<typeof projectContextSchema>;
+export const projectPullRequestListResponseSchema=z.strictObject({
+ repo:z.string().max(200).regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
+ items:z.array(z.strictObject({
+  number:z.number().int().positive(),
+  title:z.string().max(4096),
+  url:z.string().max(4096).regex(/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*$/),
+  state:z.enum(['OPEN','CLOSED','MERGED']),
+ })).max(1000),
+}).refine(value=>new Set(value.items.map(item=>item.number)).size===value.items.length&&value.items.every(item=>item.url.toLowerCase()===`https://github.com/${value.repo.toLowerCase()}/pull/${item.number}`));
+export type ProjectPullRequestListResponse=z.infer<typeof projectPullRequestListResponseSchema>;
 export type ProjectScriptRunner='pnpm'|'npm'|'yarn';
 export const projectScriptRunnerSchema=z.enum(['pnpm','npm','yarn']);
 const projectScriptSuggestionSchema=z.strictObject({name:boundedText(200),body:z.string().max(8192),command:boundedText(2000)});

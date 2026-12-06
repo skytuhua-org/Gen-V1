@@ -3,12 +3,20 @@
 export function withTimeout<T>(promise: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let settled = false;
-    const timer = setTimeout(() => { settled = true; reject(new Error('settings-load-timeout')); }, ms);
-    const cancel = () => { if (!settled) { settled = true; clearTimeout(timer); reject(new Error('settings-load-cancelled')); } };
+    function settle(complete: () => void) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+      complete();
+    }
+
+    const cancel = () => settle(() => reject(new Error('settings-load-cancelled')));
+    const timer = setTimeout(() => settle(() => reject(new Error('settings-load-timeout'))), ms);
     signal?.addEventListener('abort', cancel, { once: true });
     promise.then(
-      value => { if (!settled) { settled = true; clearTimeout(timer); signal?.removeEventListener('abort', cancel); resolve(value); } },
-      cause => { if (!settled) { settled = true; clearTimeout(timer); signal?.removeEventListener('abort', cancel); reject(cause); } },
+      value => settle(() => resolve(value)),
+      cause => settle(() => reject(cause)),
     );
   });
 }

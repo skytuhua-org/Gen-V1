@@ -77,7 +77,8 @@ export function createHermesIdleExecutor(input: {
     const child = fork.runtime;
     if (!child) {
       await fork.dispose().catch(() => {});
-      return unavailable('The pinned Hermes fork did not expose its owned runtime.');
+      return { outcome: 'FAILED', teardownConfirmed: fork.teardownConfirmed, advisory: null,
+        error: fork.teardownConfirmed ? 'The pinned Hermes fork did not expose its owned runtime.' : 'The pinned Hermes fork did not expose its owned runtime and teardown remains unconfirmed.' };
     }
 
     const ctx = { threadId: fork.forkId, runId: `idle-${randomUUID()}`, epoch: 1 };

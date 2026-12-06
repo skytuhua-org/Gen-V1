@@ -201,6 +201,15 @@ it('passes scoped coding lane controls to the owned source',async()=>{
  }finally{await f.runtime.dispose();}
 });
 
+it('adds one scoped coding iteration when automatic skill admission is enabled',async()=>{
+ const f=await fixture({settings:()=>({systemPrompt:'scoped coding lane',hostTools:[],skillPolicy:{enabled:true,allowWrites:false,backgroundReview:false},plainAnswerLane:true,plainAnswerPrompt:'Fix src/solve.mjs.',answerLane:'scoped-coding'})});
+ try{
+  await f.runtime.start(run());
+  expect(f.start()).toMatchObject({answerLane:'scoped-coding',maxIterations:3,skillPolicy:{enabled:true,allowWrites:false,backgroundReview:false}});
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
 it('routes the loopback local provider through its direct native adapter without opening a Hermes worker',async()=>{
  const f=await fixture(),input=run({modelId:'local-openai/qwen3-4b.gguf'}),start=vi.fn(async()=>{}),follow=vi.fn(async()=>{}),cancel=vi.fn(async()=>{});
  Object.assign(f.catalog,{start,followUp:follow,cancel});

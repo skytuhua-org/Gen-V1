@@ -9,7 +9,7 @@ import { LOGIN_ITEM_ARG } from '../apps/desktop/login-item.ts';
 import { deferred } from './fixtures/deferred.ts';
 
 const desktop = vi.hoisted(() => ({
-  appOn: vi.fn(), appExit: vi.fn(), handle: vi.fn(), loaded: vi.fn(),
+  shortcut: vi.fn(), appOn: vi.fn(), appExit: vi.fn(), handle: vi.fn(), loaded: vi.fn(),
   spawn: vi.fn(), events: vi.fn(), proxy: vi.fn(), attentionStop: vi.fn(),
 }));
 vi.mock('node:child_process', async original => ({
@@ -24,6 +24,7 @@ vi.mock('../apps/desktop/attention-popups.ts', () => ({
 class FixtureWindow extends EventEmitter {
   private static nextId = 0;
   private destroyed = false;
+  private visible = false;
   readonly initialBounds: { x: number; y: number; width: number; height: number };
   private bounds: FixtureWindow['initialBounds'];
   constructor(options: { x: number; y: number; width: number; height: number }) {
@@ -61,8 +62,13 @@ class FixtureWindow extends EventEmitter {
     this.emit('move');
   }
   getContentSize() { return [900, 700]; }
-  show() {}
-  hide() {}
+  setAlwaysOnTop() {}
+  setBounds(bounds: FixtureWindow['initialBounds']) { this.bounds = bounds; }
+  static getFocusedWindow() { return null; }
+  focus() {}
+  isVisible() { return this.visible; }
+  show() { this.visible = true; }
+  hide() { this.visible = false; }
   destroy() { this.destroyed = true; this.emit('closed'); }
 }
 
@@ -90,7 +96,8 @@ vi.mock('electron', () => {
       on: desktop.appOn, whenReady: async () => {}, exit: desktop.appExit,
     },
     BrowserWindow: FixtureWindow, ipcMain: { handle: desktop.handle }, powerMonitor: { on() {} },
-    screen: { getAllDisplays: () => [display], getPrimaryDisplay: () => display, on() {} },
+    globalShortcut: { register: desktop.shortcut, unregister() {} },
+    screen: { getDisplayNearestPoint: () => display, getCursorScreenPoint: () => ({x: 0, y: 0}), getAllDisplays: () => [display], getPrimaryDisplay: () => display, on() {} },
     Menu: { setApplicationMenu() {}, buildFromTemplate() {} },
     nativeImage: { createFromDataURL: () => ({ addRepresentation() {} }) },
     Tray: class { on() {} setToolTip() {} setContextMenu() {} destroy() {} },
@@ -228,6 +235,62 @@ async function eventually(assertion: () => void | Promise<void>) {
 function persistenceWindow() {
   return new Promise(resolve => setTimeout(resolve, 250));
 }
+
+it('disposes a failed quick-ask generation and reuses a successful retry', async () => {
+  const fixture = await launch();
+  desktop.shortcut.mockReturnValue(true);
+  await fixture.invoke(channels.quickAskConfig, { enabled: true, shortcut: 'Alt+Space' });
+  const trigger = desktop.shortcut.mock.calls[0]![1] as () => void;
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const failed = deferred<FixtureWindow>();
+    desktop.loaded.mockImplementationOnce((window: FixtureWindow) => {
+      failed.resolve(window);
+      throw Error('synthetic main-frame failure');
+    });
+    trigger();
+    const first = await failed.promise;
+    await flushMicrotasks();
+    expect(first.isDestroyed()).toBe(true);
+
+    trigger();
+    const stalled = fixture.windows.at(-1)!;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(stalled.isDestroyed()).toBe(true);
+
+    trigger();
+    const closed = fixture.windows.at(-1)!;
+    const preventDefault = vi.fn();
+    closed.emit('close', { preventDefault });
+    expect(preventDefault).not.toHaveBeenCalled();
+    closed.destroy();
+    await flushMicrotasks();
+
+    trigger();
+    const abandoned = fixture.windows.at(-1)!;
+    await fixture.invoke(channels.quickAskConfig, { enabled: false, shortcut: 'Alt+Space' });
+    expect(abandoned.isDestroyed()).toBe(true);
+    await expect(fixture.invoke(channels.ready, undefined, abandoned)).rejects.toThrow();
+    expect(abandoned.messages.filter(message => message.channel === channels.quickAskOpen)).toHaveLength(0);
+    await fixture.invoke(channels.quickAskConfig, { enabled: true, shortcut: 'Alt+Space' });
+    trigger();
+    const healthy = fixture.windows.at(-1)!;
+    expect(healthy).not.toBe(closed);
+    expect(healthy.isVisible()).toBe(false);
+    await fixture.invoke(channels.ready, undefined, healthy);
+    await flushMicrotasks();
+    expect(healthy.isVisible()).toBe(true);
+    expect(healthy.messages.filter(message => message.channel === channels.quickAskOpen)).toHaveLength(1);
+    healthy.emit('close', { preventDefault });
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(healthy.isVisible()).toBe(false);
+    trigger();
+    await flushMicrotasks();
+    expect(fixture.windows.at(-1)).toBe(healthy);
+    expect(healthy.isVisible()).toBe(true);
+    expect(healthy.isDestroyed()).toBe(false);
+  } finally { warn.mockRestore(); }
+});
 
 it('resumes host layout persistence after a transient save failure', async () => {
   const fixture = await launch();
