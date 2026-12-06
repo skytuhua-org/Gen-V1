@@ -3,7 +3,7 @@ import {lstatSync,mkdtempSync,realpathSync} from 'node:fs';
 import {rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,sep} from 'node:path';
-import {Store} from '../packages/storage/store.ts';
+import {Store,digest} from '../packages/storage/store.ts';
 import {applySkillOperations,curateSkills,decideSkillProposal,listSkillProposals,listSkills,setSkillFlags,skillIndex,viewSkill,viewSkillProposal} from '../packages/core/skills.ts';
 import type {SkillActor,SkillOperation,SkillPolicy} from '../packages/contracts/skills.ts';
 
@@ -197,6 +197,28 @@ it('fails closed on malformed usage and proposal rows',()=>{
  y.store.internal('fixture.bad-proposal',null,()=>y.store.put('skillProposal',staged.proposalId!,null,{...proposal,status:'waiting'}));
  expect(()=>listSkillProposals(y.store)).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
  expect(()=>viewSkillProposal(y.store,staged.proposalId!)).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+});
+it('fails closed when global skill rows carry thread SQL custody',()=>{
+ const x=fixture();x.create();
+ x.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skill','verified-workflow');
+ expect(()=>listSkills(x.store)).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+
+ const y=fixture();y.create();
+ y.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillVersion','verified-workflow@1');
+ expect(()=>viewSkill(y.store,'verified-workflow')).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+
+ const z=fixture();z.create();z.store.internal('fixture.use',null,()=>viewSkill(z.store,'verified-workflow',{useId:'task-run'}));
+ z.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillUsage','verified-workflow');
+ expect(()=>viewSkill(z.store,'verified-workflow')).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+
+ const useFixture=fixture();useFixture.create();useFixture.store.internal('fixture.use',null,()=>viewSkill(useFixture.store,'verified-workflow',{useId:'task-run'}));
+ const useKey=`verified-workflow:${digest('task-run')}`;
+ useFixture.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillUse',useKey);
+ expect(()=>viewSkill(useFixture.store,'verified-workflow',{useId:'task-run'})).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+
+ const proposalFixture=fixture();proposalFixture.create();const staged=proposalFixture.change([{action:'patch',name:'verified-workflow',baseRevision:1,content:'Proposed.'}],agent,{requireApproval:true});
+ proposalFixture.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillProposal',staged.proposalId!);
+ expect(()=>listSkillProposals(proposalFixture.store)).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
 });
 it('fails closed when a summary key does not match its durable identity',()=>{
  const x=fixture();x.create();const summary=x.store.get<Record<string,unknown>>('skill','verified-workflow')!;
