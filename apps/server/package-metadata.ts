@@ -1,12 +1,12 @@
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { HarnessError } from "../../packages/contracts/index.ts";
-import { validGenVersion } from "../../packages/plugins/installation.ts";
+import { canonicalGenVersion } from "../../packages/plugins/installation.ts";
 import { readBoundFile } from "../../packages/core/file-access.ts";
 
 const PACKAGE_METADATA_MAX_BYTES = 64 * 1024;
 const packageMetadataSchema = z.looseObject({
-  version: z.string().max(100).refine(validGenVersion),
+  version: z.string().max(100).refine(version => canonicalGenVersion(version) !== null),
 });
 
 /** Validate the one package-metadata field consumed by host/plugin compatibility paths. */
