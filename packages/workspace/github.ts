@@ -1,5 +1,6 @@
 import {execFile} from 'node:child_process';
 import {scanDiff} from './secret-scan.ts';
+import {SecretScanHost} from './secret-scan-host.ts';
 import {capabilityEnabled} from '../core/capability-flags.ts';
 import { networkProxyFetch } from '../core/network-proxy-transport.ts';
 import {lstat,mkdir,mkdtemp,open} from 'node:fs/promises';
@@ -230,7 +231,7 @@ export class GitHubTools{
    const helper='!'+quote(this.executable)+' auth git-credential',environment={...this.environment(),GH_TOKEN:token};
    // §3: scan outgoing commits before any write. Outgoing = reachable from
    // the pushed head and not on any remote ref; capped at 200 commits.
-   const scanHost=this.projects.secretScanHost();
+   const scanHost=new SecretScanHost(this.projects.store);
    if((input as {secretApprovalId?:string}).secretApprovalId!==undefined&&!capabilityEnabled('workspace.secretScanV1'))throw new HarnessError('CAPABILITY_DENIED','Secret scanning is not available on this host.');
    if(scanHost.active()){
     const binding={head:status.head,branch:status.branch??''};
