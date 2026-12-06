@@ -115,8 +115,21 @@ export function restoreBackup(dataDir: string, backupFile: string): string {
     } finally {
       try { probe?.close(); } catch { /* Preserve the restore validation error. */ }
     }
-    // Restore intentionally discards the current store. Remove stale WAL state
-    // before publishing the backup so it can never replay over the restored file.
+    // Restore intentionally discards the current store, but first fold any
+    // committed WAL writes into it. If publication then fails, the preserved
+    // store is still complete rather than silently truncated with its WAL.
+    if (existsSync(target)) {
+      let current: DatabaseSync | undefined;
+      try {
+        current = new DatabaseSync(target);
+        current.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw new HarnessError("RESTORE_FAILED", `Could not preserve the current store before restore: ${message}`, { cause: error });
+      } finally {
+        try { current?.close(); } catch { /* Preserve the checkpoint error. */ }
+      }
+    }
     for (const suffix of ["-wal", "-shm"]) { const stray = target + suffix; if (existsSync(stray)) rmSync(stray); }
     renameSync(temporary, target);
   } catch (error) {
