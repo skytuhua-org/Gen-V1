@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Sha256Hex } from './hashing.ts';
 import { projectSearchPathSchema, projectSearchIdSchema } from './project-search.ts';
 
 /** Read-only contracts. These identifiers do not authorize Git or file writes. */
@@ -30,13 +31,12 @@ export type LineAttributionReason = z.infer<typeof lineAttributionReasonSchema>;
 
 /** In-process HMAC proof: version prefix plus a base64url SHA-256 tag. Never logged or persisted. */
 export const lineAttributionProofSchema = z.string().regex(/^v1\.[A-Za-z0-9_-]{43}$/);
-const sha256Hex = z.string().regex(/^[a-f0-9]{64}$/);
 const sha1Hex = z.string().regex(/^[0-9a-f]{40}$/);
 
 export const lineAttributionRequestSchema = z.strictObject({
   threadId: projectSearchIdSchema.optional(),
   path: projectSearchPathSchema,
-  previewSha256: sha256Hex,
+  previewSha256: Sha256Hex,
   previewProof: lineAttributionProofSchema,
   line: z.number().int().min(1).max(LINE_ATTRIBUTION_LIMITS.lines),
 });

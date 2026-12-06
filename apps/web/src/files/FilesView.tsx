@@ -16,6 +16,7 @@ import {
 	PinOff,
 	RefreshCw,
 	Search,
+	SquareTerminal,
 	X,
 } from "lucide-react";
 import { Select } from "../../../../packages/ui-shell/Select";
@@ -23,6 +24,12 @@ import { CopyButton } from "../CopyButton";
 import { formatExactBytes, formatFileSize } from "./file-size";
 import { displayFilePath, type FilesEntry } from "./files-entry";
 export { displayFilePath, type FilesEntry } from "./files-entry";
+export interface TerminalLaunch {
+	pending: boolean;
+	error: string | null;
+	open: (path: string, proof: string) => void;
+	onRetry: () => void;
+}
 import { ActionMenu } from "../../../../packages/ui-shell/ActionMenu";
 import {
 	FileContextMenu,
@@ -68,6 +75,7 @@ export function FilesView({
 	previewFocusNonce,
 	limitNote,
 	projectSearch,
+	terminalLaunch,
 	projectPreviews,
 	fileActions,
 	onDirectory,
@@ -79,7 +87,7 @@ export function FilesView({
 	source: "project" | "granted";
 	rootLabel: string;
 	path: string;
-	folder: FilesRead<{ entries: FilesEntry[] }>;
+	folder: FilesRead<{ entries: FilesEntry[]; terminalDirectoryProof?: string }>;
 	selected: FilesEntry | null;
 	preview: FilesRead<unknown> & { body: ReactNode; controls?: ReactNode };
 	selector?: ReactNode;
@@ -100,6 +108,7 @@ export function FilesView({
 	fileActions?: {
 		run: (entry: FilesEntry, action: FileMenuAction) => Promise<void>;
 	};
+	terminalLaunch?: TerminalLaunch;
 	projectSearch?: {
 		available: boolean;
 		body: (openPreview: () => void) => ReactNode;
@@ -270,6 +279,22 @@ export function FilesView({
 						<RefreshCw size={14} />
 						<span>Refresh</span>
 					</button>
+					{terminalLaunch && folder.value?.terminalDirectoryProof && (
+						<button
+							type="button"
+							disabled={terminalLaunch.pending}
+							aria-busy={terminalLaunch.pending}
+							onClick={() =>
+								terminalLaunch.open(
+									path,
+									folder.value!.terminalDirectoryProof!,
+								)
+							}
+						>
+							<SquareTerminal size={14} />
+							<span>Open terminal here</span>
+						</button>
+					)}
 				</div>
 				<nav className="files-breadcrumb" aria-label="Folder breadcrumb">
 					<button
@@ -303,6 +328,22 @@ export function FilesView({
 					))}
 				</nav>
 			</div>
+			{terminalLaunch?.pending && (
+				<p className="files-message files-launch-status" role="status">
+					Opening terminal…
+				</p>
+			)}
+			{terminalLaunch?.error && (
+				<div className="files-message files-error" role="alert">
+					<p>{terminalLaunch.error}</p>
+					<button type="button" onClick={terminalLaunch.onRetry}>
+						Retry opening
+					</button>
+					<button type="button" onClick={onRefresh}>
+						Refresh files
+					</button>
+				</div>
+			)}
 			<div
 				className="files-content"
 				data-tree-open={treeOpen}
@@ -443,6 +484,24 @@ export function FilesView({
 													</small>
 												) : null}
 											</button>
+											{terminalLaunch && entry.terminalDirectoryProof && (
+												<button
+													type="button"
+													className="files-entry-action"
+													title={`Open terminal here: ${displayFilePath(entry.name)}`}
+													aria-label={`Open terminal here: ${displayFilePath(entry.name)}`}
+													disabled={terminalLaunch.pending}
+													aria-busy={terminalLaunch.pending}
+													onClick={() =>
+														terminalLaunch.open(
+															entry.path,
+															entry.terminalDirectoryProof!,
+														)
+													}
+												>
+													<SquareTerminal size={13} />
+												</button>
+											)}
 										</li>
 									))}
 								</ul>

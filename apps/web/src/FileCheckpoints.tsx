@@ -6,6 +6,7 @@ import {errorMessage} from '../../../packages/ui-shell/format-utils';
 import {displayFilePath} from './files/FilesView';
 import {ApiError} from './api';
 import {checkpointOwnerKey,checkpointReviewPaths,disabledCheckpointAdapter,readCheckpointDetail,readCheckpointList,readCheckpointReview,readRestorePlan,readRestoreResult,type CheckpointOwner,type CheckpointRestorePlan,type CheckpointReview,type FileCheckpoint,type FileCheckpointAdapter} from './file-checkpoint-api';
+import {splitDiffLines} from './diff-line-kind';
 import './file-checkpoints.css';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
 import {annotateUnified} from './intraline-diff';
@@ -54,17 +55,16 @@ export const formatTime=(value:string,preferences:UiPreferences)=>new Date(value
 const provenance=(checkpoint:FileCheckpoint)=>checkpoint.provenance.kind==='restore_backup'?'Saved before a restore':checkpoint.provenance.kind==='manual_edit'?'Manual edit':checkpoint.provenance.kind==='user_savepoint'?'Manual save point':checkpoint.provenance.kind==='discard_backup'?'Saved before a discard':'Saved before an edit';
 const retention=(checkpoint:FileCheckpoint)=>checkpoint.retention==='AVAILABLE'?'Available':checkpoint.retention==='EXPIRED'?'Expired':'Missing content';
 const statusNote=(status:string)=>status==='missing'?'Not in your files now':status==='binary'?'Binary file, no preview':status==='too_large'?'Too large to preview':status==='unreadable'?'Could not be read':'No preview available';
-const diffLineKind=(line:string)=>line.startsWith('@@')?'hunk':line.startsWith('+')?'add':line.startsWith('-')?'remove':'context';
 export function CheckpointDiff({diff,annotate=false,hideWhitespace=false}:{diff:string;annotate?:boolean;hideWhitespace?:boolean}){
-  const all=diff.split('\n'),firstHunk=all.findIndex(line=>line.startsWith('@@'));
+  const all=splitDiffLines(diff),firstHunk=all.findIndex(line=>line.text.startsWith('@@'));
   const headerEnd=firstHunk===-1?Math.min(2,all.length):firstHunk;
-  const lines=all.filter((line,index)=>index>=headerEnd||!(line.startsWith('--- ')||line.startsWith('+++ ')));
-  if(!lines.some(line=>line.trim()))return <pre className="unified-diff"><span data-kind="context">No differences.</span></pre>;
-  const annotation=annotate?annotateUnified(lines.join('\n'),{hideWhitespace}):null;
+  const lines=all.filter(({text},index)=>index>=headerEnd||!(text.startsWith('--- ')||text.startsWith('+++ ')));
+  if(!lines.some(line=>line.text.trim()))return <pre className="unified-diff"><span data-kind="context">No differences.</span></pre>;
+  const annotation=annotate?annotateUnified(lines.map(line=>line.text).join('\n'),{hideWhitespace}):null;
   return <pre className="unified-diff">{lines.map((line,index)=>{
     const ranges=annotation?.get(index);
-    if(!ranges||!line.length)return <span key={index} data-kind={diffLineKind(line)}>{line||' '}{'\n'}</span>;
-    return <span key={index} data-kind={diffLineKind(line)}>{line.slice(0,1)}<DiffText text={line.slice(1)} ranges={ranges} tone={line.startsWith('-')?'removed':'added'}/>{'\n'}</span>;
+    if(!ranges||!line.text.length)return <span key={index} data-kind={line.kind}>{line.text||' '}{'\n'}</span>;
+    return <span key={index} data-kind={line.kind}>{line.text.slice(0,1)}<DiffText text={line.text.slice(1)} ranges={ranges} tone={line.text.startsWith('-')?'removed':'added'}/>{'\n'}</span>;
   })}</pre>;
 }
 function CheckpointHistory({owner,adapter,preferences}:{owner:CheckpointOwner;preferences:UiPreferences}&{adapter:FileCheckpointAdapter}){

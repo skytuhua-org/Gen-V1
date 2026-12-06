@@ -78,7 +78,7 @@ button:has(>svg.lucide-x):hover:not(:disabled),button:has(>svg.lucide-circle-x):
 .thread-group { margin-bottom:14px; }
 .thread-group h2 { display:flex; align-items:center; gap:6px; font-weight:450; font-size:10.5px; color:var(--muted); padding:5px 6px 5px; letter-spacing:0; }
 .thread-group h2 svg:first-child { width:10px; }
-.thread-item { display:flex; flex-direction:column; align-items:stretch; gap:3px; text-align:left; padding:7px 9px; width:100%; border-radius:7px; margin-bottom:2px; }
+.thread-item { display:flex; flex-direction:column; align-items:stretch; gap:3px; text-align:left; padding:7px 9px; width:100%; border-radius:7px; margin-bottom:2px; transition:background-color var(--ui-motion-hover) var(--ui-ease-move); }
 .thread-item:hover { background:var(--hover); }
 .thread-item.active { background:var(--hover); }
 .thread-item-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; line-height:1.4; }
@@ -195,7 +195,9 @@ button:has(>svg.lucide-x):hover:not(:disabled),button:has(>svg.lucide-circle-x):
 .document-preview-failure .error-action { margin-left:8px; }
 @media (prefers-reduced-motion: reduce) { .error-action { transition:none; } }
 .composer-hint { font-size:11px; color:var(--muted); margin:0 0 8px; padding:0 3px; line-height:1.4; }
-.workspace-error { margin:0 26px 8px; }
+.workspace-error { margin:0 26px 8px; animation:ui-item-in var(--ui-motion-insert) var(--ui-ease-enter); }
+.workspace-error[data-leaving] { pointer-events:none; animation:ui-item-out var(--ui-motion-remove) var(--ui-ease-move) both; }
+.app-shell[data-panel-animations=false] .workspace-error { animation:none!important; }
 .retained-widget-notice { color:var(--muted); }
 .artifact { border:1px solid var(--border); border-radius:12px; background:var(--surface); overflow:hidden; margin:12px auto 16px; width:100%; min-width:0; }
 .artifact-width-compact { max-width:760px; }
@@ -266,6 +268,12 @@ button:has(>svg.lucide-x):hover:not(:disabled),button:has(>svg.lucide-circle-x):
   .document-pair[data-arrangement=split]>:not(.document-preview) { order:-1; }
 }
 .surface-image { display:block; max-width:100%; height:auto; border-radius:8px; }
+.artifact-image-frame { max-width:100%; min-height:64px; }
+.artifact-image-frame .surface-image[data-loading] { opacity:0; }
+.artifact-image-error { box-sizing:border-box; min-height:64px; display:grid; place-items:center; gap:8px; padding:12px; border:1px dashed var(--border); border-radius:8px; background:var(--surface); color:var(--muted); font-size:13px; text-align:center; animation:artifact-image-error-in 150ms var(--ui-ease-enter); }
+.artifact-image-error p { margin:0; }
+@keyframes artifact-image-error-in { from { opacity:0; } to { opacity:1; } }
+@media(prefers-reduced-motion:reduce) { .artifact-image-error { animation:none; } }
 .chart :is(rect,circle) { fill:var(--text); }
 .chart polyline { stroke:var(--text); }
 .evidence-list { list-style:none; padding:0; margin:10px 0 0; display:flex; flex-direction:column; gap:13px; }
@@ -337,6 +345,9 @@ tbody tr:hover { background:var(--subtle); }
 .code-block { margin:0; }
 .code-block figcaption { padding-bottom:10px; font-size:12px; }
 .code-block pre,.diff { background:var(--subtle); border-radius:8px; padding:10px 12px; white-space:pre; font-size:11px; line-height:1.65; }
+.diff { overflow:auto; max-width:100%; }
+.diff > span { display:block; width:max-content; min-width:100%; }
+.diff .diff-header,.diff .diff-hunk { color:var(--muted); }
 .diff .added { color:var(--success-fg); background:var(--success-bg); }
 .diff .removed { color:var(--danger-fg); background:var(--danger-bg); }
 .document { border-radius:9px; padding:14px 18px; background:var(--canvas); }
@@ -434,7 +445,8 @@ progress::-moz-progress-bar { background:var(--text); border-radius:4px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :where(.message[data-arrival="true"], .resource-chip, .thread-item, .empty-state, [role="tabpanel"], [role="tabpanel"] > *, .turn-duration[data-arrival="true"]) { animation-name: ui-popover-fade; animation-duration:var(--ui-motion-press); }
+  :where(.message[data-arrival="true"], .resource-chip, .thread-item, .empty-state, .workspace-error, [role="tabpanel"], [role="tabpanel"] > *, .turn-duration[data-arrival="true"]) { animation-name: ui-popover-fade; animation-duration:var(--ui-motion-press); }
+  :where(.workspace-error[data-leaving]) { animation-direction:reverse; }
   :where(details)::details-content { transition:none; content-visibility:visible; block-size:auto; }
   :where(details:not([open]))::details-content { display:none; }
 }

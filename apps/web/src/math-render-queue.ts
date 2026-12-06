@@ -43,7 +43,7 @@ export interface MathRenderJob {
   fail: (reason: 'parse' | 'budget' | 'engine') => void;
 }
 
-interface MathRenderHandle {
+export interface MathRenderHandle {
   cancel: () => void;
   release: () => void;
 }
