@@ -61,7 +61,7 @@ export const skillDetailResponseSchema = z.strictObject({
   skill: skillSummaryResponseSchema,
   content: responseText,
   document: responseText.optional(),
-  files: z.array(z.string().min(1).max(1024)).max(512),
+  files: z.array(z.string().min(1).max(1024)).max(32),
   versions: z.array(skillVersionSummaryResponseSchema).max(20),
   nextVersionOffset: responseCount.nullable(),
 });

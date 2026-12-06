@@ -32,7 +32,7 @@ describe('skill response validation', () => {
     expect(skillDetailResponseSchema.safeParse({...detail, content: null}).success).toBe(false);
     expect(skillDetailResponseSchema.safeParse({...detail, skill: {...summary, useCount: -1}}).success).toBe(false);
     expect(skillDetailResponseSchema.safeParse({...detail, skill: {...summary, createdAt: 'not-a-date'}}).success).toBe(false);
-    expect(skillDetailResponseSchema.safeParse({...detail, files: Array.from({length: 513}, (_, index) => 'references/' + index + '.md')}).success).toBe(false);
+    expect(skillDetailResponseSchema.safeParse({...detail, files: Array.from({length: 33}, (_, index) => 'references/' + index + '.md')}).success).toBe(false);
     expect(skillDetailResponseSchema.safeParse({...detail, versions: Array.from({length: 21}, () => detail.versions[0])}).success).toBe(false);
   });
 
