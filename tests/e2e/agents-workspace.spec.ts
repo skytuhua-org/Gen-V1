@@ -25,7 +25,7 @@ async function setup(page: Page, candidate = false, burstHistory = false, delaye
  await page.route('**/api/**', async route => {
   const url = new URL(route.request().url()); requests.push(url.pathname + url.search);
   if (url.pathname === '/api/plugins') return route.fulfill({json: {plugins: []}});
-  if (url.pathname === '/api/shell/navigation') return route.fulfill({json: {items: [], total: 0, nextCursor: null, sequence: 10}});
+  if (url.pathname === '/api/shell/navigation') return route.fulfill({json: {items: [], total: 0, nextCursor: null, sequence: 10, order: 'created-desc', stats: {pinned: 0, working: 0, waiting: 0, settled: 0, minOrder: 0, maxOrder: 0}}});
   if (url.pathname === '/api/attention') return route.fulfill({json: {items: [], unreadCount: 0, sequence: 10}});
   if (url.pathname === '/api/bootstrap') return route.fulfill({json: {csrfToken: 'synthetic'}});
   if (url.pathname === '/api/shell-settings') return route.fulfill({json: {theme: 'dark', preferences: {}}});
