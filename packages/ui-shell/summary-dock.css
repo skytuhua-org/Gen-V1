@@ -5,7 +5,7 @@
 .summary-layout>.workspace { min-width:0; min-height:0; }
 .summary-layout>.workspace>.workspace-header { width:100%; padding-inline:20px; }
 .summary-dock { display:flex; flex-direction:column; gap:12px; min-width:0; min-height:0; padding:12px 8px 12px 0; overflow:auto; }
-.docked-summary { display:flex; flex-direction:column; flex:0 1 auto; min-width:0; min-height:38px; max-height:100%; overflow:hidden; border:1px solid var(--control-border); border-radius:12px; background:var(--surface); }
+.docked-summary { display:flex; flex-direction:column; flex:0 1 auto; min-width:0; min-height:38px; max-height:100%; overflow:hidden; border:1px solid var(--border); border-radius:12px; background:var(--surface); }
 .docked-summary[data-collapsed=true] { flex-shrink:0; }
 .docked-summary[hidden],.docked-summary-content[hidden] { display:none; }
 .docked-summary-header { flex:none; min-width:0; }
@@ -19,15 +19,9 @@
 .docked-summary-content { min-width:0; min-height:0; overflow:auto; }
 .summary-usage { margin-top:auto; }
 .summary-usage .floating-usage-details { padding:12px; }
-.summary-usage .usage-context-summary { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; font-size:12px; }
-.summary-usage .usage-context-summary strong { font-size:14px; }
-.summary-usage .usage-context-track { height:4px; margin:8px 0; border-radius:4px; overflow:hidden; background:var(--hover); }
-.summary-usage .usage-context-track>span { display:block; height:100%; background:var(--accent); }
-.summary-usage .usage-secondary-details summary { min-height:32px; padding:6px 0; font-size:12px; }
 .summary-usage dl { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 10px; margin:8px 0 0; font-size:12px; }
 .summary-usage dt { color:var(--muted); overflow-wrap:anywhere; }
 .summary-usage dd { margin:0; text-align:right; }
-.summary-overview .project-context-machine strong { white-space:normal; overflow-wrap:anywhere; }
 @container summary-owner (width >= 706px) {
   /* Only expanded, visible bodies need a side column. Keep collapsed disclosures in normal flow. */
   .summary-layout[data-summaries=true]:not(:has(>.summary-dock>.docked-summary:not([hidden])[data-collapsed=false])) { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; }

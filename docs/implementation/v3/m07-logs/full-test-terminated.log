@@ -1,0 +1,76 @@
+[bounded evidence extract: raw runner output is not committed; relevant outcomes and failure signatures are preserved]
+[...]
+[bounded evidence extract: raw runner output is not committed; relevant outcomes and failure signatures are preserved]
+[...]
+
+> gen-v1@0.6.5 test <checkout>
+> pnpm build:credential-lease && pnpm build:widgets && vitest run
+
+
+> gen-v1@0.6.5 build:credential-lease <checkout>
+[...]
+Timeout duration was set to 1.
+[...]
+ ❯ tests/source-workbench-hermes-v3.test.ts (2 tests | 2 failed) 7294ms
+[...]
+ ❯ tests/ci-draft-policy.test.ts (45 tests | 2 failed) 11935ms
+[...]
+ ❯ tests/capabilities.test.ts (24 tests | 1 failed) 163751ms
+[...]
+ ❯ tests/runtime-router.test.ts (23 tests | 1 failed) 20368ms
+[...]
+ ❯ tests/hermes-service.test.ts (19 tests | 2 failed) 121052ms
+[...]
+   × never supplies completed-write custody for unapproved or failed effects 6571ms
+[...]
+ ❯ tests/github-workspace.test.ts (47 tests | 1 failed) 320537ms
+[...]
+ ❯ tests/integration-mcp.test.ts (15 tests | 3 failed) 27919ms
+[...]
+ ❯ tests/hermes-original-integration.test.ts (4 tests | 4 failed) 128502ms
+[...]
+ ❯ tests/desktop-host.test.ts (15 tests | 2 failed) 18847ms
+[...]
+ ❯ tests/plugin-tools-dock.test.ts (12 tests | 1 failed) 30743ms
+[...]
+Gen V1 could not remove the failed terminal registration.
+Gen V1 could not remove the failed terminal registration.
+Gen V1 could not remove the failed terminal registration.
+[...]
+ ❯ tests/skills-integration.test.ts (11 tests | 9 failed) 84064ms
+[...]
+ ❯ tests/review-host.test.ts (10 tests | 1 failed) 42851ms
+[...]
+ ❯ tests/public-source.test.ts (13 tests | 4 failed) 4611ms
+[...]
+ ❯ tests/account-parity.test.ts (11 tests | 11 failed) 91930ms
+[...]
+ ❯ tests/integration-host.test.ts (9 tests | 1 failed) 3740ms
+[...]
+ ❯ tests/workspace-action-outcome-routes.test.ts (11 tests | 2 failed) 455434ms
+[...]
+ ❯ tests/account-profile.test.ts (10 tests | 1 failed) 28154ms
+[...]
+Error: AttachConsole failed
+[...]
+Error: AttachConsole failed
+[...]
+ ❯ tests/hermes-host.test.ts (1 test | 1 failed) 3458ms
+[...]
+ ❯ tests/git-sync.test.ts (9 tests | 1 failed) 212582ms
+[...]
+ ❯ tests/integrations.test.ts (5 tests | 1 failed) 639ms
+[...]
+ ❯ tests/hermes-multi-original.test.ts (1 test | 1 failed) 3534ms
+[...]
+Error: AttachConsole failed
+    at Object.<anonymous> (<checkout>\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Object..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47
+
+Node.js v24.22.2

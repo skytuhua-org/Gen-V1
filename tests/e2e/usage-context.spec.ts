@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import {crc32, deflateSync} from 'node:zlib';
 const fixture = '/@fs/' + resolve('tests/e2e/usage-context-fixture.tsx').replaceAll('\\', '/');
@@ -11,6 +12,7 @@ const usage = (page: Page) => page.getByRole('dialog', { name: 'Usage', exact: t
 const verification = (page: Page) => page.getByRole('region', {name: 'Verification', exact: true});
 const verificationResult = (requirement: string, freshness = 'CURRENT') => ({verification: {
   label: 'VERIFIED', staleBanner: false,
+  findings: {rows: [], omitted: 0},
   summary: {verified: 1, failed: 0, unverified: 0, blocked: 0, missing: []},
   rows: [{requirement, checkId: 'check-one', check: 'node verify.js', phase: 'TEST', sourceRevision: 'abc123', outcome: 'PASS', freshness, verifier: 'execution-one', evidence: [], missing: []}],
 }});
@@ -80,6 +82,72 @@ test('verification does not overlap polling reads or replace newer evidence with
   await release!();
   await expect(verification(page)).toContainText('Refreshed evidence');
 });
+
+const setDocumentVisibility = async (page: Page, state: 'visible' | 'hidden') => {
+  await page.evaluate(value => {
+    Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => value});
+    Object.defineProperty(document, 'hidden', {configurable: true, get: () => value === 'hidden'});
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+};
+
+test('verification suppresses hidden polling and resumes once with normal visible pacing', async ({page}) => {
+  let reads = 0;
+  await page.clock.install();
+  await page.route('**/api/threads/thread-one/verification', route => {
+    reads++;
+    return route.fulfill({json: verificationResult('Visible evidence')});
+  });
+  await page.goto('/usage-context?verification');
+  await expect(verification(page)).toContainText('Visible evidence');
+  expect(reads).toBe(1);
+  await setDocumentVisibility(page, 'hidden');
+  await page.clock.runFor(12000);
+  await page.waitForTimeout(100);
+  expect(reads).toBe(1);
+  await setDocumentVisibility(page, 'visible');
+  await expect.poll(() => reads, {timeout: 7000}).toBe(2);
+  await page.clock.runFor(3500);
+  expect(reads).toBe(2);
+  await page.clock.runFor(600);
+  await expect.poll(() => reads, {timeout: 7000}).toBe(3);
+  await setDocumentVisibility(page, 'hidden');
+  await page.clock.runFor(12000);
+  await page.waitForTimeout(100);
+  expect(reads).toBe(3);
+  await setDocumentVisibility(page, 'visible');
+  await expect.poll(() => reads, {timeout: 7000}).toBe(4);
+});
+
+test('verification preserves current evidence and fences an in-flight read hidden before it settles', async ({page}) => {
+  let reads = 0, releaseHiddenRead: (() => Promise<void>) | undefined;
+  await page.clock.install();
+  await page.route('**/api/threads/thread-one/verification', route => {
+    reads++;
+    if (reads === 1) return route.fulfill({json: verificationResult('Current visible evidence')});
+    if (reads === 2) {
+      releaseHiddenRead = () => route.fulfill({json: verificationResult('Hidden stale evidence')}).catch(() => {});
+      return;
+    }
+    return route.fulfill({json: verificationResult('Fresh restored evidence')});
+  });
+  await page.goto('/usage-context?verification');
+  await expect(verification(page)).toContainText('Current visible evidence');
+  await page.clock.runFor(4000);
+  await expect.poll(() => reads, {timeout: 7000}).toBe(2);
+  await setDocumentVisibility(page, 'hidden');
+  await releaseHiddenRead!();
+  await page.waitForTimeout(50);
+  await expect(verification(page)).toContainText('Current visible evidence');
+  await expect(page.getByText('Hidden stale evidence', {exact: true})).toHaveCount(0);
+  await expect(verification(page).getByRole('status')).toHaveCount(0);
+  await page.clock.runFor(8000);
+  await page.waitForTimeout(100);
+  expect(reads).toBe(2);
+  await setDocumentVisibility(page, 'visible');
+  await expect.poll(() => reads, {timeout: 7000}).toBe(3);
+  await expect(verification(page)).toContainText('Fresh restored evidence');
+});
 test('verification does not color a historical pass green when freshness is indeterminate', async ({page}) => {
   await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {
     verification: {...verificationResult('Unavailable source', 'INDETERMINATE').verification, label: 'COMPLETED_UNVERIFIED'},
@@ -99,6 +167,7 @@ const exactCheckDetails = () => ({
 
 const retainedRef = (tail: number) => `verification-artifact:00000000-0000-4000-8000-${String(tail).padStart(12, '0')}`;
 const retainedPath = (tail: number) => `**/api/threads/thread-one/verification/artifacts/${retainedRef(tail).slice('verification-artifact:'.length)}`;
+const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 function retainedImage() {
   const chunk = (name: string, data: Buffer) => {const bytes = Buffer.alloc(data.length + 12); bytes.writeUInt32BE(data.length); bytes.write(name, 4); data.copy(bytes, 8); bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4); return bytes;};
   const header = Buffer.alloc(13); header.writeUInt32BE(1); header.writeUInt32BE(1, 4); header[8] = 8; header[9] = 6;
@@ -107,8 +176,8 @@ function retainedImage() {
 test('verification opens bounded retained logs as text and a screenshot at its captured viewport', async ({page}) => {
   const model = verificationResult('Retained evidence').verification, text = 'Observed output\n<script>window.artifactExecuted=true</script>\n', image = retainedImage();
   await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {verification: {...model, rows: [{...model.rows[0], details: exactCheckDetails(), evidence: [retainedRef(1), retainedRef(2)]}]}}}));
-  await page.route(retainedPath(1), route => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': String(Buffer.byteLength(text)), 'x-verification-artifact-truncated': 'true'}, body: text}));
-  await page.route(retainedPath(2), route => route.fulfill({contentType: 'image/png', headers: {'content-length': String(image.length), 'x-verification-viewport-width': '1', 'x-verification-viewport-height': '1'}, body: image}));
+  await page.route(retainedPath(1), route => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': String(Buffer.byteLength(text)), 'x-verification-artifact-sha256': sha256(text), 'x-verification-artifact-truncated': 'true'}, body: text}));
+  await page.route(retainedPath(2), route => route.fulfill({contentType: 'image/png', headers: {'content-length': String(image.length), 'x-verification-artifact-sha256': sha256(image), 'x-verification-viewport-width': '1', 'x-verification-viewport-height': '1'}, body: image}));
   await page.goto('/usage-context?verification');
   await verification(page).getByRole('button', {name: 'Check details for check-one (Retained evidence)', exact: true}).click();
   const detail = verification(page).getByRole('region', {name: 'Check details for check-one (Retained evidence)', exact: true});
@@ -126,8 +195,8 @@ test('verification discards a late artifact read after another retained referenc
   const model = verificationResult('Switch evidence').verification;
   await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {verification: {...model, rows: [{...model.rows[0], details: exactCheckDetails(), evidence: [retainedRef(1), retainedRef(2)]}]}}}));
   let release: (() => Promise<void>) | undefined;
-  await page.route(retainedPath(1), route => {release = () => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': '16'}, body: 'Old private body'}).catch(() => {});});
-  await page.route(retainedPath(2), route => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': '17'}, body: 'Current log bytes'}));
+  await page.route(retainedPath(1), route => {release = () => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': '16', 'x-verification-artifact-sha256': sha256('Old private body')}, body: 'Old private body'}).catch(() => {});});
+  await page.route(retainedPath(2), route => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': '17', 'x-verification-artifact-sha256': sha256('Current log bytes')}, body: 'Current log bytes'}));
   await page.goto('/usage-context?verification');
   await verification(page).getByRole('button', {name: 'Check details for check-one (Switch evidence)', exact: true}).click();
   await expect.poll(() => Boolean(release)).toBe(true);
@@ -135,6 +204,17 @@ test('verification discards a late artifact read after another retained referenc
   await detail.getByRole('button', {name: 'Artifact 2', exact: true}).click();
   await expect(detail.getByLabel('Retained log', {exact: true})).toHaveText('Current log bytes');
   await release!(); await expect(detail).not.toContainText('Old private body');
+});
+
+test('verification rejects retained bytes whose digest does not match host metadata', async ({page}) => {
+  const model = verificationResult('Digest mismatch').verification, text = 'Do not render these bytes';
+  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {verification: {...model, rows: [{...model.rows[0], details: exactCheckDetails(), evidence: [retainedRef(1)]}]}}}));
+  await page.route(retainedPath(1), route => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': String(Buffer.byteLength(text)), 'x-verification-artifact-sha256': '0'.repeat(64)}, body: text}));
+  await page.goto('/usage-context?verification');
+  await verification(page).getByRole('button', {name: 'Check details for check-one (Digest mismatch)', exact: true}).click();
+  const detail = verification(page).getByRole('region', {name: 'Check details for check-one (Digest mismatch)', exact: true});
+  await expect(detail.getByRole('status')).toHaveText('Retained artifact unavailable.');
+  await expect(detail.getByLabel('Retained log', {exact: true})).toHaveCount(0);
 });
 
 test('verification reports an unavailable retained artifact without rendering its bytes', async ({page}) => {
@@ -351,7 +431,7 @@ test('reported categories reveal token/share/subitems on focus after dwell; IME 
 test('unknown and invalid category measurements never retain stale values', async ({ page }) => {
   await page.goto('/usage-context'); await update(page, 'categories'); await page.getByRole('button', { name: 'Inspect context', exact: true }).click();
   await expect(context(page)).toContainText('System'); await update(page, 'unknown');
-  await expect(context(page)).toContainText('Not reported'); await expect(context(page)).not.toContainText('System'); await expect(context(page)).not.toContainText('6K');
+  await expect(context(page)).toContainText("Context use isn't reported for this session yet."); await expect(context(page)).not.toContainText('System'); await expect(context(page)).not.toContainText('6K');
 });
 test('scope/provider filters remain in the owning modal and refresh preserves tab and selection', async ({ page }) => {
   await page.goto('/usage-context'); await page.getByRole('button', { name: 'Open Usage', exact: true }).click();
@@ -368,8 +448,8 @@ test('scope/provider filters remain in the owning modal and refresh preserves ta
 });
 test('loading, empty, provider failure and refresh failure preserve honest per-metric state', async ({ page }) => {
   await page.goto('/usage-context'); await update(page, 'loading'); await page.getByRole('button', { name: 'Open Usage', exact: true }).click();
-  await expect(usage(page).getByRole('status')).toContainText('Loading usage'); await expect(usage(page)).not.toContainText('No usage reported');
-  await update(page, 'empty'); await expect(usage(page)).toContainText('No usage reported');
+  await expect(usage(page).getByRole('status')).toContainText('Loading usage'); await expect(usage(page)).not.toContainText('No usage recorded');
+  await update(page, 'empty'); await expect(usage(page)).toContainText('No usage recorded');
   await update(page, 'error'); await expect(usage(page).getByRole('alert')).toContainText('Synthetic provider failure');
   await update(page, 'refresh-error'); await usage(page).getByRole('button', { name: 'Refresh usage', exact: true }).click();
   await expect(usage(page).getByRole('alert')).toContainText('Synthetic refresh failure'); await expect(usage(page)).toContainText('0.00123456 USD');

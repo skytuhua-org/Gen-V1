@@ -4,12 +4,21 @@ import {constants} from 'node:fs';
 import {copyFile,lstat,mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {dirname,join,relative,resolve} from 'node:path';
 import {promisify} from 'node:util';
+import {z} from 'zod';
 
 const COMMIT='c627ec84664d43e0b18b95d9d86d8963747d56c7';
 const MAX_FILES=15000,MAX_BYTES=256*1024*1024,MAX_FILE_BYTES=32*1024*1024;
 const sha=(bytes:Uint8Array|string)=>createHash('sha256').update(bytes).digest('hex');
 const normalized=(name:string)=>name.toLowerCase().replace(/[-_.]+/g,'-');
 const omitted=new Set(['__pycache__','site-packages','test','tests','idlelib','tkinter','turtledemo','ensurepip','venv']);
+const sha1Hex=z.string().regex(/^[a-f0-9]{40}$/);
+const sha256Hex=z.string().regex(/^[a-f0-9]{64}$/);
+const hermesPythonSchema=z.strictObject({directory:z.string().min(1).max(4096),version:z.array(z.number().int().nonnegative().max(100)).length(3),implementation:z.string().min(1).max(100),platform:z.string().min(1).max(100),bits:z.number().int().positive().max(128),machine:z.string().min(1).max(100)});
+const distributionSchema=z.strictObject({name:z.string().min(1).max(200),version:z.string().min(1).max(100)});
+const runtimeDependencyLockSchema=z.strictObject({python:z.string().min(1).max(200),sourceCommit:sha1Hex,requirementsSha256:sha256Hex,distributionCount:z.number().int().nonnegative().max(1000),distributions:z.array(distributionSchema).max(1000),installation:z.string().min(1).max(1000),excluded:z.string().min(1).max(2000)});
+const upstreamFileSchema=z.strictObject({path:z.string().min(1).max(4096),bytes:z.number().int().nonnegative().max(MAX_FILE_BYTES),sha256:sha256Hex,gitBlob:sha1Hex});
+const upstreamManifestSchema=z.strictObject({version:z.literal(1),repository:z.string().min(1).max(200),commit:sha1Hex,tree:sha1Hex,license:z.string().min(1).max(100),selection:z.string().min(1).max(4096),files:z.array(upstreamFileSchema).max(5000),archiveSha256:sha256Hex});
+const parseJson=<T>(schema:z.ZodType<T>,text:string,description:string):T=>{try{return schema.parse(JSON.parse(text));}catch(error){throw new Error(description+' is invalid.',{cause:error});}};
 export interface HermesPython {directory:string;version:number[];implementation:string;platform:string;bits:number;machine:string}
 interface PayloadFile {path:string;source?:string;content?:string;bytes:number;sha256:string}
 export interface HermesPayload {python:HermesPython;files:PayloadFile[];bytes:number}
@@ -23,7 +32,7 @@ async function probe(executable:string,args:string[]=[]):Promise<HermesPython>{
  const script='import json,sys,struct,platform; print(json.dumps({"directory":sys.base_prefix,"version":list(sys.version_info[:3]),"implementation":sys.implementation.name,"platform":sys.platform,"bits":struct.calcsize("P")*8,"machine":platform.machine()}))';
  const env:NodeJS.ProcessEnv={...process.env,PYTHON_MANAGER_AUTOMATIC_INSTALL:'false'};delete env.PYLAUNCHER_ALLOW_INSTALL;delete env.PYLAUNCHER_ALWAYS_INSTALL;
  const result=await promisify(execFile)(executable,[...args,'-I','-S','-B','-c',script],{env,windowsHide:true,timeout:10000,maxBuffer:65536});
- const python=JSON.parse(result.stdout) as HermesPython;supported(python);return python;
+ const python=parseJson(hermesPythonSchema,result.stdout,'Hermes Python probe output');supported(python);return python;
 }
 export async function discoverHermesPython():Promise<HermesPython>{
  const selected=process.env.HARNESS_HERMES_PYTHON;
@@ -60,8 +69,8 @@ export async function collectHermesPayload(root:string,python:HermesPython):Prom
  const content='.\nLib\nDLLs\n';payload.files.push({path:'hermes-python/python314._pth',content,bytes:Buffer.byteLength(content),sha256:sha(content)});payload.bytes+=Buffer.byteLength(content);
 
  const third=join(root,'third-party/hermes-agent'),requirements=await bytes(join(third,'runtime-requirements.txt'));
- const lock=JSON.parse((await bytes(join(third,'RUNTIME_DEPENDENCIES.json'))).toString()) as {sourceCommit:string;requirementsSha256:string;distributionCount:number;distributions:{name:string;version:string}[]};
- const manifest=JSON.parse((await bytes(join(third,'UPSTREAM_MANIFEST.json'))).toString()) as {commit:string;files:{path:string;bytes:number;sha256:string;gitBlob:string}[]};
+ const lock=parseJson(runtimeDependencyLockSchema,(await bytes(join(third,'RUNTIME_DEPENDENCIES.json'))).toString(),'Hermes runtime dependency lock');
+ const manifest=parseJson(upstreamManifestSchema,(await bytes(join(third,'UPSTREAM_MANIFEST.json'))).toString(),'Hermes upstream manifest');
  if(lock.sourceCommit!==COMMIT||manifest.commit!==COMMIT||lock.requirementsSha256!==sha(requirements)||lock.distributionCount!==lock.distributions.length||manifest.files.length>5000)throw Error('Hermes source/dependency lock is inconsistent.');
  const dependencyRoot=join(root,'.harness-hermes-python-deps'),actual=new Map<string,string>();await ordinaryDirectory(dependencyRoot);
  for(const entry of await readdir(dependencyRoot,{withFileTypes:true}))if(entry.name.endsWith('.dist-info')){

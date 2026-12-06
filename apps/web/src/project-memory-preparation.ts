@@ -37,7 +37,7 @@ export class MemoryPreparationController {
       this.emit({...initial(key), view});
     } catch (cause) {
       if (generation !== this.generation || abort.signal.aborted) return;
-      this.emit({...initial(key), blocked: Boolean(input.prompt), error: errorMessage(cause,'Context preparation failed. Refresh before sending.')});
+      this.emit({...initial(key), blocked: Boolean(input.prompt), error: errorMessage(cause, 'Context preparation failed. Refresh before sending.')});
     }
   }
   async exclude(revision: MemoryRevisionRef) {
@@ -51,7 +51,7 @@ export class MemoryPreparationController {
       this.emit({...initial(key), view: updated});
     } catch (cause) {
       if (generation !== this.generation || abort.signal.aborted) return;
-      const error = errorMessage(cause,'Exclusion was not confirmed. Refresh context before sending.');
+      const error = errorMessage(cause, 'Exclusion was not confirmed. Refresh context before sending.');
       this.emit({...this.state, pending: false, blocked: true, error}); throw Error(error);
     }
   }

@@ -18,7 +18,7 @@ export function useSplitWorkspaceProfiles(enabled=true,workspaceId='workspace'){
   const active=()=>alive.current&&owner.current===workspaceId&&expected===generation.current&&readId===request.current;
   if(alive.current&&owner.current===workspaceId)setLoading(true);
   try{const value=await getSplitWorkspaceProfiles(workspaceId);if(active()){setProfiles(value);setError('');}return value;}
-  catch(cause){if(active())setError(errorMessage(cause,'Saved layouts could not load.'));throw cause;}
+  catch(cause){if(active())setError(errorMessage(cause, 'Saved layouts could not load.'));throw cause;}
   finally{if(active())setLoading(false);}
  },[workspaceId]);
  useEffect(()=>{generation.current++;alive.current=enabled;setProfiles([]);setError('');setLoading(enabled);if(!enabled)return;const update=()=>{void refresh().catch(()=>{});};update();window.addEventListener('focus',update);window.addEventListener('harness:workspace-changed',update);return()=>{alive.current=false;generation.current++;window.removeEventListener('focus',update);window.removeEventListener('harness:workspace-changed',update);};},[enabled,refresh]);

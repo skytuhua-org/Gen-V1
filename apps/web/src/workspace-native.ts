@@ -1,5 +1,4 @@
 import type {PanelPlacement,WorkspacePanelKind} from '../../../packages/contracts/workspace.ts';
-import {errorMessage} from '../../../packages/ui-shell/format-utils';
 import {desktopSurfaceKey,type DesktopSurface,type DesktopWindowInfo,type DesktopBridge} from '../../../packages/desktop-contract/index.ts';
 export function panelDesktopSurface(panel:PanelPlacement):DesktopSurface {
  const b=panel.binding;if(b.authority.kind==='plugin')return {kind:'plugin',pluginId:b.authority.pluginId,scopeId:b.authority.scopeId,surfaceId:panel.kind,resourceId:b.resourceId??panel.id};
@@ -13,7 +12,7 @@ export function panelDesktopSurface(panel:PanelPlacement):DesktopSurface {
  const tab=['files','diff','output','usage','notes','context','terminal','pull-request','linked-pull-requests'].includes(panel.kind)?panel.kind as 'files'|'diff'|'output'|'usage'|'notes'|'context'|'terminal'|'pull-request'|'linked-pull-requests':'launcher';
  return {kind:'workspace',panelId:panel.id,tab,...(b.threadId?{threadId:b.threadId}:{})};
 }
-export function desktopSurfaceKind(surface:DesktopSurface):WorkspacePanelKind {if(surface.kind==='plugin')return 'workspace';return surface.kind==='main'?'workspace':surface.kind==='workspace'&&surface.tab&&surface.tab!=='launcher'?surface.tab:surface.kind;}
+export function desktopSurfaceKind(surface:DesktopSurface):WorkspacePanelKind {if(surface.kind==='plugin')return 'workspace';return surface.kind==='main'||surface.kind==='quick-ask'?'workspace':surface.kind==='workspace'&&surface.tab&&surface.tab!=='launcher'?surface.tab:surface.kind;}
 /** Correlate placement with the existing native editor identity; origin panels never become extra editors. */
 export function panelsForDesktopSurface(panels:PanelPlacement[],surface:DesktopSurface):PanelPlacement[]{
  const key=desktopSurfaceKey(surface);
@@ -34,5 +33,5 @@ export async function setPanelVisibility(panel:PanelPlacement,visible:boolean,up
  if(!native||!control)throw Error('The owning native window is unavailable. Restore or dock it before changing this panel.');
  const before=native.visible!==false;
  try{await control({type:'visibility',windowId:native.id,visible});await update(panel,{visible});}
- catch(cause){try{await control({type:'visibility',windowId:native.id,visible:before});}catch(rollback){throw Error(`${errorMessage(cause,String(cause))} Native visibility rollback also failed: ${errorMessage(rollback,String(rollback))}`);}throw cause;}
+ catch(cause){try{await control({type:'visibility',windowId:native.id,visible:before});}catch(rollback){throw Error(`${cause instanceof Error?cause.message:String(cause)} Native visibility rollback also failed: ${rollback instanceof Error?rollback.message:String(rollback)}`);}throw cause;}
 }

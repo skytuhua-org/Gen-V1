@@ -1,11 +1,30 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Message, Snapshot } from '../../../packages/contracts';
 import { getThreadMessages } from './api';
-import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 // Snapshot messages are windowed per thread (see store.snapshot). Views that
 // render full history merge the window with older pages fetched on demand.
 // `eager` keeps paging until nothing older remains (transcript-style views).
+
+// A resumed run can replay its last frame: it arrives with a fresh id but the
+// same role and content as the thread's previous message. Drop that duplicate
+// so a resume never repeats the last rendered message in the transcript.
+export function dedupeReplayedFrames<T extends Pick<Message, 'id' | 'threadId' | 'role' | 'content' | 'runId'>>(messages: T[]): T[] {
+  let changed = false;
+  const lastByThread = new Map<string, T>();
+  const kept: T[] = [];
+  for (const message of messages) {
+    const last = lastByThread.get(message.threadId);
+    // A replay lands under the resumed run's id; requiring a run boundary keeps
+    // identical consecutive frames inside one run (parallel tool calls with the
+    // same activity text, repeated user messages) from being dropped.
+    if (last && last.id !== message.id && last.role === message.role && last.content === message.content && last.runId !== message.runId) { changed = true; continue; }
+    lastByThread.set(message.threadId, message);
+    kept.push(message);
+  }
+  return changed ? kept : messages;
+}
+
 export function useThreadMessages(snapshot: Pick<Snapshot, 'messages' | 'messagesTruncated'>, threadId: string | undefined, eager = false) {
   const [older, setOlder] = useState<Message[]>([]);
   const [loading, setLoading] = useState(false);
@@ -50,7 +69,7 @@ export function useThreadMessages(snapshot: Pick<Snapshot, 'messages' | 'message
           return [...previous, ...fresh].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         });
       })
-      .catch(cause => { if (request.current === id) setError(errorMessage(cause, String(cause))); })
+      .catch(cause => { if (request.current === id) setError(cause instanceof Error ? cause.message : String(cause)); })
       .finally(() => { if (request.current === id) setLoading(false); });
   }, [threadId, windowHead, exhausted, older]);
   useEffect(() => { if (eager && remaining > 0 && !loading && !error && !exhausted) void loadMore(); }, [eager, remaining, loading, error, exhausted, loadMore]);

@@ -1,0 +1,12 @@
+
+ RUN  v5.1.1 <REPO_ROOT>
+
+··········································································
+
+ Test Files  7 passed (7)
+      Tests  74 passed (74)
+   Start at  07:25:21
+   Duration  39.31s (tests 95%, import 3%, transform 2%)
+
+
+exit:0

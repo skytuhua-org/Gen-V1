@@ -34,6 +34,7 @@ test('plan shows confirmation with planned paths; cancel resets; confirm applies
  await confirm.getByRole('button',{name:'Cancel',exact:true}).click();
  await expect(page.getByRole('region',{name:'Confirm file restore'})).toHaveCount(0);
  await expect(button).toBeEnabled();
+ await expect(button).toBeFocused();
  // Confirm applies and shows the APPLIED result.
  await button.click();
  await page.getByRole('button',{name:'Restore 2 files',exact:true}).click();
@@ -44,6 +45,29 @@ test('plan shows confirmation with planned paths; cancel resets; confirm applies
  expect(calls.map((c:{kind:string})=>c.kind)).toEqual(['plan','plan','apply']);
  expect(calls[2].planId).toBe('rst-fixture-1');
  expect(calls[2].approvalId).toBe(calls[1].approvalId);
+});
+
+test('Escape cancels restore confirmation and backs out with focus restored',async({page})=>{
+ await review(page);
+ const opener=page.getByRole('button',{name:'Review Before a guarded file edit',exact:true});
+ await page.getByRole('checkbox',{name:'Restore notes.txt',exact:true}).check();
+ const button=page.locator('.file-checkpoints-footer .file-checkpoints-primary');
+ await button.click();
+ const confirm=page.getByRole('region',{name:'Confirm file restore'});
+ await expect(confirm.getByRole('button',{name:'Restore 1 file',exact:true})).toBeFocused();
+ await page.keyboard.press('Escape');
+ await expect(confirm).toHaveCount(0);
+ await expect(button).toBeFocused();
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('region',{name:'Checkpoint review'})).toHaveCount(0);
+ await expect(opener).toBeFocused();
+ await opener.click();
+ await page.getByRole('checkbox',{name:'Restore notes.txt',exact:true}).check();
+ await button.click();
+ await confirm.getByRole('button',{name:'Restore 1 file',exact:true}).click();
+ await expect(page.getByRole('region',{name:'Checkpoint restore result'})).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(opener).toBeFocused();
 });
 
 test('conflict apply result names the skipped files',async({page})=>{
@@ -87,7 +111,7 @@ test('actual App reports an uncertain restore without claiming success',async({p
  const projectId='project';snapshot.threads[0].projectId=projectId;
  await serveTaskFixture(page,snapshot);
  const hash='a'.repeat(64),owner={projectId,threadId:'task-thread',workingCopyId:'copy',binding:hash};
- const checkpoint={id:'checkpoint',label:'Before edit',createdAt:'2026-11-10T18:42:00Z',provenance:{kind:'guarded_write',operationId:'operation'},revision:hash,fileCount:1,expiresAt:null};
+ const checkpoint={id:'checkpoint',label:'Before edit',createdAt:'2026-11-10T18:42:00Z',provenance:{kind:'guarded_write',operationId:'operation'},revision:hash,fileCount:1,capturedCount:1,excludedCount:0,retention:'AVAILABLE',sourceCut:hash,expiresAt:null};
  const calls:string[]=[];let approval='';
  await page.route(`**/api/projects/${projectId}/**`,async route=>{
   const url=new URL(route.request().url());calls.push(url.pathname);

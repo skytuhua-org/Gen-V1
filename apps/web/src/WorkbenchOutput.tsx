@@ -107,7 +107,7 @@ function OutputBody({identity, rows, state = 'ready', readFull, initialAnchor, o
         if (found.length) jump(found[0]);
       }
     } catch (cause) {
-      if (stillCurrent()) setStatus(errorMessage(cause,'The authorized full result could not be read.'));
+      if (stillCurrent()) setStatus(errorMessage(cause, 'The authorized full result could not be read.'));
     } finally {if (stillCurrent()) setBusy(null);}
   };
   const moveMatch = (delta: number) => {

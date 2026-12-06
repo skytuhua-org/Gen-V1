@@ -1,0 +1,110 @@
+{
+  "runId": 46367412587,
+  "event": "merge_group",
+  "status": "completed",
+  "conclusion": "success",
+  "headSha": "c2b36463d17d3b211111a37ad38ef83f45611379",
+  "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46367412587",
+  "createdAt": "2026-11-30T06:35:25Z",
+  "updatedAt": "2026-11-30T07:09:33Z",
+  "jobs": [
+    {
+      "id": 141676208828,
+      "name": "Linux path guard cleanup",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46367412587/job/141676208828"
+    },
+    {
+      "id": 141676208981,
+      "name": "Tests (shard 2/4)",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46367412587/job/141676208981"
+    },
+    {
+      "id": 141676209007,
+      "name": "Tests (shard 3/4)",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46367412587/job/141676209007"
+    },
+    {
+      "id": 141676209045,
+      "name": "Windows checks",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46367412587/job/141676209045"
+    },
+    {
+      "id": 141676209047,
+      "name": "Tests (shard 4/4)",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46367412587/job/141676209047"
+    },
+    {
+      "id": 141676209064,
+      "name": "Installed desktop memory retention and opt-in",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46367412587/job/141676209064"
+    },
+    {
+      "id": 141676209096,
+      "name": "Browser tests",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46367412587/job/141676209096"
+    },
+    {
+      "id": 141676209127,
+      "name": "Tests (shard 1/4)",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46367412587/job/141676209127"
+    },
+    {
+      "id": 141676210436,
+      "name": "Refresh shared toolchain caches",
+      "status": "completed",
+      "conclusion": "skipped",
+      "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46367412587/job/141676210436"
+    },
+    {
+      "id": 141676210475,
+      "name": "Classify plan-only changes",
+      "status": "completed",
+      "conclusion": "skipped",
+      "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46367412587/job/141676210475"
+    },
+    {
+      "id": 141676210535,
+      "name": "Detect Browser test paths",
+      "status": "completed",
+      "conclusion": "skipped",
+      "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46367412587/job/141676210535"
+    },
+    {
+      "id": 141676210813,
+      "name": "Find the merge-queue run that tested this commit",
+      "status": "completed",
+      "conclusion": "skipped",
+      "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46367412587/job/141676210813"
+    },
+    {
+      "id": 141676211197,
+      "name": "Select tests reachable from the diff",
+      "status": "completed",
+      "conclusion": "skipped",
+      "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46367412587/job/141676211197"
+    },
+    {
+      "id": 141676211883,
+      "name": "Selected tests (shard ${{ matrix.shard }}/${{ needs.select.outputs.total }})",
+      "status": "completed",
+      "conclusion": "skipped",
+      "url": "https://github.com/skytuhua-org/Gen-V1/actions/runs/46367412587/job/141676211883"
+    }
+  ]
+}

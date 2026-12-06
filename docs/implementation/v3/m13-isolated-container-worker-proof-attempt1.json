@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "proofKind": "M13_ISOLATED_CONTAINER_WORKER_V1",
+  "startedAt": "2026-12-02T02:19:59.701Z",
+  "endedAt": "2026-12-02T02:20:07.009Z",
+  "overall": "FAIL",
+  "checks": {},
+  "errors": [
+    "HarnessError:HANDSHAKE_FAILED:The isolated extension refused the handshake."
+  ],
+  "m03ProofRef": "C:\\Users\\Administrator\\repos\\Gen-V1-m13\\docs\\implementation\\v3\\m03-windows-container-proof.json",
+  "backend": {
+    "backendId": "windows-docker-container-v1",
+    "configurationSha256": "489c5145f7c8eb8edee3232988b388ddc9a24128f217016c9d18f5810e072489",
+    "backendSourceBlobSha": "9d55aef80b22b9097685863f24c1d89bb4fda9b6",
+    "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
+    "imageReference": "mcr.microsoft.com/windows/servercore@sha256:f1a914079973258061ddbc95a9af579eab2ee252a6fddb254b1be5d769761acd"
+  },
+  "worker": {
+    "entry": "C:\\Users\\Administrator\\repos\\Gen-V1-m13\\dist\\plugin-worker\\worker-entry.mjs",
+    "entrySha256": "40705a7ee0ddb392f30324d1cde70aac1e4086608024fa7ea21cf9960b09081b"
+  },
+  "limits": [
+    "Windows Docker process-isolated container proof only; not native restricted-token proof",
+    "networkPolicy=none only",
+    "synthetic package and data fixture"
+  ],
+  "source": {
+    "headSha": "86013b90ba2a010410873634e83d07a7596de7da",
+    "m03Source": {
+      "headSha": "86013b90ba2a010410873634e83d07a7596de7da",
+      "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
+      "backendBlobSha": "9d55aef80b22b9097685863f24c1d89bb4fda9b6",
+      "worktreeCleanBeforeProof": true
+    }
+  }
+}

@@ -1,0 +1,35 @@
+GitHub Actions job receipt
+job=Windows checks
+jobId=141763603100
+runId=46394104305
+url=https://github.com/skytuhua-org/Gen-V1/actions/runs/46394104305/job/141763603100
+status=completed
+conclusion=success
+startedAt=2026-11-30T09:49:03Z
+completedAt=2026-11-30T09:55:48Z
+--- bounded redacted log excerpts ---
+﻿2026-11-30T09:49:05.0889966Z Current runner version: '2.338.2'
+2026-11-30T09:49:05.0916251Z ##[group]Runner Image Provisioner
+2026-11-30T09:49:05.0925114Z ##[group]Runner Image
+2026-11-30T09:49:19.9948690Z ##[group]Run pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+2026-11-30T09:49:20.7055898Z (node:5624) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:49:51.8163324Z ##[group]Run pnpm install --frozen-lockfile
+2026-11-30T09:50:21.9381269Z (node:7352) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:50:26.2546603Z ##[group]Run pnpm build:plugin-api
+2026-11-30T09:50:51.2825559Z ✔ failed build preserves previous complete package (5341.2176ms)
+2026-11-30T09:51:06.0787964Z ✔ failed replacement restores previous package (7476.8301ms)
+2026-11-30T09:51:06.1955517Z ##[group]Run pnpm --dir plugins/personal-visuals install --ignore-workspace --frozen-lockfile
+2026-11-30T09:51:07.2065119Z ##[group]Run pnpm test:ui-guard
+2026-11-30T09:51:07.2065592Z pnpm test:ui-guard
+2026-11-30T09:51:17.3679774Z  Test Files  2 passed (2)
+2026-11-30T09:51:17.3681402Z       Tests  31 passed (31)
+2026-11-30T09:51:17.5338755Z ##[group]Run pnpm lint
+2026-11-30T09:51:49.5389275Z Found 0 warnings and 0 errors.
+2026-11-30T09:51:49.7033432Z ##[group]Run pnpm typecheck
+2026-11-30T09:51:52.8625668Z ✓ No type errors in 1,780 files [2.51s]
+2026-11-30T09:51:53.1109838Z ##[group]Run pnpm --dir plugins/personal-visuals typecheck
+2026-11-30T09:51:55.8915658Z ##[group]Run pnpm --dir plugins/personal-visuals build
+2026-11-30T09:51:56.9823820Z ##[group]Run pnpm build
+2026-11-30T09:52:13.1886803Z ##[group]Run pnpm desktop:build
+2026-11-30T09:52:17.4386257Z test_original_session_database_formats_storage_errors (__main__.OriginalHermesSource.test_original_session_database_formats_storage_errors) ... ok
+2026-11-30T09:52:22.9638124Z test_failed_atomic_writer_leaves_all_controls_unchanged (__main__.AtomicControls.test_failed_atomic_writer_leaves_all_controls_unchanged) ... ok

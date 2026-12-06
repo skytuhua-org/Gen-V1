@@ -1,11 +1,13 @@
 import {clamp} from '../../../packages/ui-shell/format-utils';
+import { storageKeyFor, readString, writeJson } from './local-store';
 export type FloatingAnchor = 'top-right' | 'bottom-right';
 export interface FloatingLayout {x:number;y:number;width:number;height:number;collapsed:boolean;floating?:boolean}
 export interface FloatingViewport {width:number;height:number;left?:number;right?:number;top?:number;bottom?:number;gutter?:number;pinned?:'left'|'right'}
 export interface FloatingSize {width:number;height:number}
-export const floatingLayoutKey=(id:string)=>`harness:floating:${id}:v1`;
+export const floatingLayoutKey=storageKeyFor.floatingLayout;
 const finite=(value:unknown,fallback:number)=>typeof value==='number'&&Number.isFinite(value)?value:fallback;
 export const FLOATING_COLLAPSED_HEIGHT=36;
+export function floatingInvokerOrigin(shell:HTMLElement|null,invoker:HTMLElement|null):string{const rect=shell?.getBoundingClientRect(),box=invoker?.isConnected?invoker.getBoundingClientRect():null;return rect&&box?`${box.left+box.width/2-rect.left}px ${box.top+box.height/2-rect.top}px`:'center';}
 export function clampFloatingLayout(layout:FloatingLayout,viewport:FloatingViewport,minSize:FloatingSize):FloatingLayout {
   const viewportWidth=Math.max(32,finite(viewport.width,1024)),viewportHeight=Math.max(64,finite(viewport.height,768));
   const gutter=clamp(finite(viewport.gutter,8),0,8);
@@ -15,12 +17,12 @@ export function clampFloatingLayout(layout:FloatingLayout,viewport:FloatingViewp
   const width=clamp(finite(layout.width,minSize.width),Math.min(Math.max(120,minSize.width),maximumWidth),maximumWidth);
   const collapsed=layout.collapsed===true;
   // A compact slot limits the visible header, not the remembered expanded height.
-  const height=collapsed?clamp(finite(layout.height,minSize.height),Math.max(80,minSize.height),4096):clamp(finite(layout.height,minSize.height),Math.min(Math.max(80,minSize.height),maximumHeight),maximumHeight);
+  const height=collapsed?clamp(finite(layout.height,minSize.height),Math.max(80,minSize.height),Math.max(4096,minSize.height)):clamp(finite(layout.height,minSize.height),Math.min(Math.max(80,minSize.height),maximumHeight),maximumHeight);
   return {x:viewport.pinned==='left'?left:viewport.pinned==='right'?right-width:clamp(finite(layout.x,right-width),left,right-width),y:clamp(finite(layout.y,top),top,bottom-(collapsed?FLOATING_COLLAPSED_HEIGHT:height)),width,height,collapsed,...(layout.floating===undefined?{}:{floating:layout.floating===true})};
 }
 export function readFloatingLayout(id:string,initial:FloatingLayout,viewport:FloatingViewport,minSize:FloatingSize):FloatingLayout {
   try {
-    const raw=localStorage.getItem(floatingLayoutKey(id));
+    const raw=readString(floatingLayoutKey(id));
     if(!raw||raw.length>1024)return clampFloatingLayout(initial,viewport,minSize);
     const saved:unknown=JSON.parse(raw);
     if(!saved||typeof saved!=='object'||Array.isArray(saved))return clampFloatingLayout(initial,viewport,minSize);
@@ -29,5 +31,5 @@ export function readFloatingLayout(id:string,initial:FloatingLayout,viewport:Flo
   }catch{return clampFloatingLayout(initial,viewport,minSize);}
 }
 export function writeFloatingLayout(id:string,layout:FloatingLayout):void {
-  try {localStorage.setItem(floatingLayoutKey(id),JSON.stringify(layout));}catch{/* The window remains usable if browser preference storage is unavailable. */}
+  writeJson(floatingLayoutKey(id),layout);/* The window remains usable if browser preference storage is unavailable. */
 }

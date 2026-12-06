@@ -9,7 +9,7 @@ void import('./plugins/personal-visuals/src/frontend').then(()=>{
  runtime.ReactDOMClient.createRoot(mount).render(runtime.React.createElement(Tools));
 });`;
 
-export const pluginToolsParent=`<!doctype html><html><body style="margin:0"><script>
+export const pluginToolsParent=`<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><script>
 window.calls=[];window.saved=null;window.failReads=false;window.delayReads=false;window.pendingReads=[];window.failWrites=false;window.visualReady=false;
 addEventListener('message',event=>{
  if(event.data?.type!=='gen.plugin.connect')return;
