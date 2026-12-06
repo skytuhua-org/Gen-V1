@@ -131,8 +131,13 @@ function scanDiagnosticRecords(store: Service['store'], projectId: string): Diag
     let value: unknown;
     try { value = JSON.parse(row.body); }
     catch { invalidCodeIntelligenceState(); }
-    const attribution = z.looseObject({ projectId: identifier }).safeParse(value);
-    if (attribution.success && attribution.data.projectId !== projectId) return [];
+    const attribution = z.looseObject({ projectId: identifier, threadId: identifier.nullable().optional() }).safeParse(value);
+    if (attribution.success && attribution.data.projectId !== projectId) {
+      const ownerThread = row.threadId === null ? null : storedExecutionThread(store, row.threadId);
+      const claimedThread = attribution.data.threadId ? storedExecutionThread(store, attribution.data.threadId) : null;
+      if (ownerThread?.projectId === projectId || claimedThread?.projectId === projectId) invalidCodeIntelligenceState();
+      return [];
+    }
     return [checkedDiagnosticRecord(value, row.id, row.threadId)];
   });
 }
