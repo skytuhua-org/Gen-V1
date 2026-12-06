@@ -139,18 +139,18 @@ export function restoreBackup(dataDir: string, backupFile: string): string {
       }
     }
     const recovery = randomUUID(), preserved: { original: string; aside: string }[] = [];
-    for (const suffix of ["-wal", "-shm"]) {
-      const stray = target + suffix;
-      if (!existsSync(stray)) continue;
-      if (checkpointed) rmSync(stray);
-      else {
-        const aside = `${stray}.restore-${recovery}.tmp`;
-        renameSync(stray, aside);
-        preserved.push({ original: stray, aside });
-      }
-    }
     let published = false;
     try {
+      for (const suffix of ["-wal", "-shm"]) {
+        const stray = target + suffix;
+        if (!existsSync(stray)) continue;
+        if (checkpointed) rmSync(stray);
+        else {
+          const aside = `${stray}.restore-${recovery}.tmp`;
+          renameSync(stray, aside);
+          preserved.push({ original: stray, aside });
+        }
+      }
       renameSync(temporary, target);
       published = true;
     } finally {
