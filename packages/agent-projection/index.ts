@@ -18,6 +18,23 @@ const rootId = (id: string) => 'thread:' + id;
 const jobId = (parent: string, job: string) => `job:${encodeURIComponent(parent)}:${encodeURIComponent(job)}`;
 const agentJobsSchema = z.array(AgentJobSchema).max(24);
 const text = (value: string | undefined | null, size = 512) => value?.slice(0, size) ?? null;
+const sha256=z.string().regex(/^[a-f0-9]{64}$/);
+const cursorSchema=z.strictObject({
+ kind:z.enum(['inventory','history','content']),scope:sha256,
+ position:z.union([z.string().min(1).max(1024),z.number().int().positive().max(Number.MAX_SAFE_INTEGER)]),
+ version:z.union([sha256,z.literal(1),z.string().regex(/^\d+:[a-f0-9]{0,64}$/)]),
+ messageId:z.string().min(1).max(500).optional(),
+}).superRefine((cursor,ctx)=>{
+ const bad=(message:string)=>ctx.addIssue({code:'custom',message});
+ if(cursor.kind==='inventory'&&(typeof cursor.position!=='string'||typeof cursor.version!=='string'||!/^[a-f0-9]{64}$/.test(cursor.version)||cursor.messageId!==undefined))bad('Invalid inventory cursor.');
+ if(cursor.kind==='history'&&(typeof cursor.position!=='number'||cursor.version!==1||cursor.messageId!==undefined))bad('Invalid history cursor.');
+ if(cursor.kind==='content'&&(typeof cursor.position!=='number'||typeof cursor.version!=='string'||!/^\d+:[a-f0-9]{0,64}$/.test(cursor.version)||!cursor.messageId))bad('Invalid content cursor.');
+});
+/** Validate a signed cursor payload before its fields drive paging arithmetic or resync decisions. */
+export function parseAgentCursorPayload(value:unknown):Cursor|null{
+ const parsed=cursorSchema.safeParse(value);
+ return parsed.success?parsed.data as Cursor:null;
+}
 const invalidCursor = () => new HarnessError('INVALID_CURSOR', 'The cursor is invalid for this read scope');
 const resync = () => new HarnessError('RESYNC_REQUIRED', 'The read scope changed; resync from its first page');
 const invalidProjectionState = (): never => { throw new HarnessError('AGENT_PROJECTION_STORE_INVALID', 'Durable agent projection state is invalid.'); };
@@ -70,9 +87,10 @@ export class AgentProjection implements PersonalAgentInventory {
     if (!payload || !signature || extra || !/^[\w-]+$/.test(payload) || !/^[\w-]+$/.test(signature)) throw invalidCursor();
     const actual = Buffer.from(signature, 'base64url'), expected = createHmac('sha256', this.secret).update(payload).digest();
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw invalidCursor();
-    let value: Cursor;
-    try { value = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch { throw invalidCursor(); }
-    if (value.kind !== kind || value.scope !== scope) throw invalidCursor();
+    let decoded: unknown;
+    try { decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch { throw invalidCursor(); }
+    const value = parseAgentCursorPayload(decoded);
+    if (!value || value.kind !== kind || value.scope !== scope) throw invalidCursor();
     return value;
   }
   private ancestors(items: AgentSummary[]) {
@@ -251,10 +269,9 @@ export class AgentProjection implements PersonalAgentInventory {
     const cursor = this.decode(query.cursor, 'content', scope);
     const offset = Number(cursor.position);
     if (!Number.isSafeInteger(offset) || offset < 1) throw invalidCursor();
-    if (typeof cursor.messageId !== 'string' || !cursor.messageId || cursor.messageId.length > 500) throw invalidCursor();
     this.assertValidRows('message', { threadId: item.threadId! });
     const row = this.store.db.prepare(this.messageSelect + ` WHERE kind='message' AND id=? AND thread_id=? AND ${sqlJson('$.threadId')}=?`)
-      .get(offset + 1, cursor.messageId, item.threadId!, item.threadId!) as MessageRow | undefined;
+      .get(offset + 1, cursor.messageId!, item.threadId!, item.threadId!) as MessageRow | undefined;
     if (!row || cursor.version !== this.contentVersion(row)) throw resync();
     return this.messageSlice(row, scope, offset);
   }
