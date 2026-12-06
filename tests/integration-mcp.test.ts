@@ -137,6 +137,30 @@ it('refuses external evaluator loaders recursively before invoking the genuine e
  ])await expect(prepare({config:{prompts:['fixture'],tests:[test]}},scope,{key:'inline-fixture'})).rejects.toThrow(/inline|external|vars/i);
 },45000);
 
+it('validates forwarded evaluator controls against the producer contract before staging',async()=>{
+ const {manager}=await setup();
+ const prepare=(manager as unknown as {prepareEvaluation:(args:Record<string,unknown>,scope:IntegrationScope,session:{key:string})=>Promise<Record<string,unknown>>}).prepareEvaluation.bind(manager);
+ const config={prompts:['fixture'],tests:[{assert:[{type:'equals',value:'fixture'}]}]};
+ const forwarded=await prepare({config,testCaseIndices:{start:0,end:1},promptFilter:['0'],timeoutMs:1000,repeat:1,delay:0,resultLimit:1,resultOffset:0},scope,{key:'controlled-fixture'});
+ expect(forwarded).toMatchObject({testCaseIndices:{start:0,end:1},promptFilter:['0'],timeoutMs:1000,repeat:1,delay:0,resultLimit:1,resultOffset:0,maxConcurrency:2,share:false,cache:false,write:true});
+ for(const controls of [
+  {timeoutMs:999},{timeoutMs:300001},{repeat:0},{repeat:11},{delay:-1},{resultLimit:0},{resultLimit:101},{resultOffset:-1},
+  {testCaseIndices:'0'},{promptFilter:{value:'0'}},{providerFilter:'openai:unadmitted'},{maxConcurrency:20},{unknownControl:true},
+ ])await expect(prepare({config,...controls},scope,{key:'controlled-fixture'})).rejects.toThrow();
+},45000);
+
+it('passes canonical pinned targets to read-only Biome instead of caller path spellings',async()=>{
+ const {manager,dataRoot}=await setup(),target=join(dataRoot,'sample.js');await writeFile(target,'const value={x:1};\n');
+ const calls:string[][]=[];const native=(manager as unknown as {runNative:(id:string,file:string,args:string[])=>Promise<{stdout:string;stderr:string}>}).runNative;
+ (manager as unknown as {runNative:(id:string,file:string,args:string[])=>Promise<{stdout:string;stderr:string}>}).runNative=async(id,_file,args)=>{if(id==='biome')calls.push(args);return {stdout:'',stderr:''}};
+ try{
+  await manager.command('biome','format',{paths:['sample.js']},scope);
+  expect(calls).toHaveLength(1);expect(calls[0][0]).toBe('format');expect(calls[0][1]).toBe(target);expect(calls[0]).not.toContain('sample.js');
+ }finally{
+  (manager as unknown as {runNative:typeof native}).runNative=native;
+ }
+},45000);
+
 it('refuses linked Graphify graph input and linked export directories inside the owned fixture',async()=>{
  const {manager,dataRoot}=await setup(),project=join(dataRoot,'project'),other=join(dataRoot,'other');
  await mkdir(project);await mkdir(other);await writeFile(join(other,'graph.json'),'{}');
