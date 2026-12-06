@@ -88,6 +88,11 @@ export interface QualityEvidencePackagingInput {
   blindingKey: string;
   largerTaskCategories: readonly string[];
   taskRetries: number;
+  /** Final owned workspace text for changed files, keyed by slot then canonical
+   * forward-slash relative path. A null file means the path is absent in the
+   * final workspace. Text is bounded inside the blind package; the digest and
+   * byte count always describe the complete supplied file. */
+  artifactFiles?: Readonly<Record<string, Readonly<Record<string, string | null>>>>;
 }
 
 const identityReplacements = [
@@ -161,6 +166,47 @@ function exactTestDescription(check: z.infer<typeof checkSchema>) {
   return text.length <= 500 ? text : `Expect ${check.channel}.${check.key} to equal evidence digest ${sha256(text)}`;
 }
 
+function assertArtifactPath(path: string): void {
+  const parts = path.split('/');
+  if (!path || path.length > 240 || path.includes('\\') || path.startsWith('/') || parts.some(part => !part || part === '.' || part === '..')) {
+    throw new Error(`Invalid artifact file path ${path}`);
+  }
+}
+
+function changedPaths(row: QualityEvidenceRow): string[] {
+  const capture = row.evidence?.captures.find(item => item.channel === 'filesystem' && item.key === 'changedPaths');
+  if (!capture) return [];
+  if (!Array.isArray(capture.value) || capture.value.some(path => typeof path !== 'string')) throw new Error(`Invalid changedPaths capture for ${row.slotId}`);
+  return capture.value as string[];
+}
+
+function boundedUtf8(text: string, byteLimit: number) {
+  const bytes = Buffer.byteLength(text, 'utf8');
+  if (bytes <= byteLimit) return { text, bytes, sha256: sha256(text), truncated: false, omittedUtf8Bytes: 0 };
+  let used = 0;
+  let end = 0;
+  for (const char of text) {
+    const size = Buffer.byteLength(char, 'utf8');
+    if (used + size > byteLimit) break;
+    used += size;
+    end += char.length;
+  }
+  return { text: text.slice(0, end), bytes, sha256: sha256(text), truncated: true, omittedUtf8Bytes: bytes - used };
+}
+
+function fileEvidenceSide(text: string | null) {
+  if (text === null) return null;
+  return boundedUtf8(text, 4000);
+}
+
+function artifactFileEvidence(task: QualityEvidenceCase, files: Readonly<Record<string, string | null>>) {
+  return Object.entries(files).sort(([left], [right]) => left.localeCompare(right)).map(([path, finalText]) => {
+    assertArtifactPath(path);
+    const initialText = Object.prototype.hasOwnProperty.call(task.fixtures, path) ? task.fixtures[path]! : null;
+    return { path, initial: fileEvidenceSide(initialText), final: fileEvidenceSide(finalText) };
+  });
+}
+
 export function packageQualityEvidence(input: QualityEvidencePackagingInput) {
   const tasks = z.array(qualityEvidenceCaseSchema).parse(input.cases);
   const slots = z.array(qualityEvidenceSlotSchema).parse(input.slots);
@@ -185,6 +231,11 @@ export function packageQualityEvidence(input: QualityEvidencePackagingInput) {
     if (!slotIds.has(row.slotId)) throw new Error(`Live row references unknown slot ${row.slotId}`);
     if (rowsBySlot.has(row.slotId)) throw new Error(`Duplicate live row for ${row.slotId}`);
     rowsBySlot.set(row.slotId, row);
+  }
+  const artifactFiles = input.artifactFiles ?? {};
+  for (const [slotId, files] of Object.entries(artifactFiles)) {
+    if (!slotIds.has(slotId)) throw new Error(`Artifact files reference unknown slot ${slotId}`);
+    for (const path of Object.keys(files)) assertArtifactPath(path);
   }
 
   const batchCases: QualityCase[] = [];
@@ -234,7 +285,14 @@ export function packageQualityEvidence(input: QualityEvidencePackagingInput) {
       if (row?.execution === 'COMPLETED' && row.evidence) {
         const sortedCaptures = [...row.evidence.captures].sort((left, right) =>
           left.channel.localeCompare(right.channel) || left.key.localeCompare(right.key));
-        artifact = sanitizeEvidence({ assistantText: row.evidence.assistantText ?? null, captures: sortedCaptures }, redacted);
+        const suppliedFiles = artifactFiles[slot.id] ?? {};
+        const missingFileEvidence = changedPaths(row).filter(path => !Object.prototype.hasOwnProperty.call(suppliedFiles, path));
+        if (missingFileEvidence.length) throw new Error(`Missing final artifact file evidence for ${slot.id}: ${missingFileEvidence.join(', ')}`);
+        artifact = sanitizeEvidence({
+          assistantText: row.evidence.assistantText ?? null,
+          captures: sortedCaptures,
+          changedFiles: artifactFileEvidence(task, suppliedFiles),
+        }, redacted);
         artifactDigest = sha256(canonicalJson(artifact));
         evidencePackage = {
           version: 'gen-v1-blind-quality-evidence-v1',
