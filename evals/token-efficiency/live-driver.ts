@@ -810,8 +810,7 @@ export function numericCost(row: Pick<Row, 'usage'>): number | null {
     if (typeof attempt.cost?.derived !== 'number' || attempt.cost.derivedCurrency !== 'USD') return null;
     sum += attempt.cost.derived;
   }
-  if (uncertain) return null;
-  return measured ? sum : 0;
+  return measured ? sum : uncertain ? null : 0;
 }
 
 export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
