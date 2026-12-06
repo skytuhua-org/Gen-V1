@@ -45,6 +45,20 @@ it('reads actual Settings metadata and diagnostic counts while withholding trans
   expect(f.snapshot).not.toHaveBeenCalled(); expect(response.headers['cache-control']).toBe('no-store');
 });
 
+it('canonicalizes legacy date-only account timestamps and filters invalid account rows', async () => {
+  const f = await fixture();
+  f.store.internal('account.fixture', null, () => {
+    f.store.put('account', '11111111-1111-4111-8111-111111111111', null, {id: '11111111-1111-4111-8111-111111111111', providerId: 'openai', label: 'Legacy date account', enabled: true, createdAt: '2026-11-15', updatedAt: '2026-11-15'});
+    f.store.put('account', '22222222-2222-4222-8222-222222222222', null, {id: '22222222-2222-4222-8222-222222222222', providerId: 'openai', label: 'Invalid date account', enabled: true, createdAt: 'not-a-date', updatedAt: '2026-11-15'});
+  });
+  const response = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
+  expect(response.statusCode).toBe(200);
+  expect(shellSettingsReadModelSchema.safeParse(response.json()).success).toBe(true);
+  const accounts = response.json().accounts;
+  expect(accounts.find((row: {id: string}) => row.id === '11111111-1111-4111-8111-111111111111')).toMatchObject({createdAt: '2026-11-15T00:00:00.000Z', updatedAt: '2026-11-15T00:00:00.000Z'});
+  expect(accounts.some((row: {id: string}) => row.id === '22222222-2222-4222-8222-222222222222')).toBe(false);
+});
+
 it('projects upstream Hermes skill rows with ISO offsets and absent optional metadata canonically', async () => {
   const f = await fixture();
   f.store.internal('skill.fixture', null, () => f.store.put('skill', 'upstream-skill', null, {
