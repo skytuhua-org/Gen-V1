@@ -1,6 +1,7 @@
 import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
+import {Sha256Hex} from '../contracts/hashing.ts';
 import {skillCatalogEntrySchema,skillCatalogPageSchema,skillCatalogQuerySchema,skillCatalogSourceSchema,skillReferenceSchema,type SkillAvailability,type SkillCatalogEntry,type SkillCatalogPage,type SkillCatalogQuery,type SkillCatalogScope,type SkillCatalogSource,type SkillReference} from '../contracts/skill-catalog.ts';
 
 export const catalogHash=(value:unknown)=>createHash('sha256').update(typeof value==='string'||Buffer.isBuffer(value)?value:JSON.stringify(value)).digest('hex');
@@ -26,7 +27,7 @@ export function deniedItem(sourceId:string,key:string,reason:Extract<SkillAvaila
  return{entry:{id:sourceId+':'+catalogHash(key),sourceId,name:key.split('/').at(-1)??key,description:'',files:0,availability:unavailable(reason),ref:null}};
 }
 const fail=(code:string,message:string):never=>{throw new HarnessError(code,message);};
-const hash=z.string().regex(/^[a-f0-9]{64}$/);
+const hash=Sha256Hex;
 const custodyIdentitySchema=z.strictObject({dev:z.string().regex(/^\d{1,20}$/),ino:z.string().regex(/^\d{1,20}$/)});
 const catalogPathSchema=z.string().min(1).max(4096).refine(path=>!/[\x00-\x1f]/.test(path)&&!path.includes('\\')&&!path.startsWith('/')&&!/^[A-Za-z]:/.test(path)&&!path.split('/').some(part=>!part||part==='.'||part==='..'));
 const catalogFileCustodySchema=z.strictObject({path:catalogPathSchema,bytes:z.number().int().nonnegative().max(16*1024*1024),digest:hash,identity:custodyIdentitySchema.optional()});
