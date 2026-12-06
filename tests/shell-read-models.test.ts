@@ -1,6 +1,7 @@
 import {expect, it, vi} from 'vitest';
 import type {RuntimeAdapter, Thread} from '../packages/contracts/index.ts';
 import {serverTestApp} from './fixtures/server-test-app.ts';
+import {draftTransferReferencesSchema, shellNavigationPageSchema, shellSettingsReadModelSchema, threadNavigationRowSchema} from '../packages/contracts/shell-read-models.ts';
 
 async function fixture() {
   const runtime: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
@@ -11,7 +12,7 @@ async function fixture() {
       store.put('workspaceProject', 'company-project', null, {id: 'company-project', authority: {kind: 'plugin', pluginId: 'company'}, name: 'Private namespace'});
       store.put('archivedThread', 'archived', 'archived', true);
       store.put('settings', 'global', null, {theme: 'light', modelId: 'test/model', secret: 'NEVER_PUBLISH', selectedAccounts: {openai: null, unknownCredential: 'NEVER_PUBLISH'}, preferences: {density: 'compact', unknownCredential: 'NEVER_PUBLISH'}});
-      store.put('account', 'local-account', null, {id: 'local-account', providerId: 'openai', label: 'Personal subscription', enabled: true, createdAt: '', updatedAt: '', credential: 'NEVER_PUBLISH'});
+      store.put('account', 'local-account', null, {id: 'local-account', providerId: 'openai', label: 'Personal subscription', enabled: true, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', credential: 'NEVER_PUBLISH'});
       store.put('resource', 'grant', 'empty', {id: 'grant', threadId: 'empty', kind: 'file', path: 'C:/granted/example.txt', label: 'Granted example', writable: false, createdAt: '', secret: 'NEVER_PUBLISH'});
       store.put('operation', 'uncertain', 'empty', {id: 'uncertain', status: 'unknown', args: {content: 'SOURCE_BODY_NEVER_PUBLISH'}});
       for (const kind of ['message', 'artifact', 'data', 'dataVersion', 'userState']) store.put(kind, kind + '-private', 'empty', {id: kind + '-private', threadId: 'empty', revision: 3, bindings: {}, content: 'SOURCE_BODY_NEVER_PUBLISH'.repeat(10000), values: {secret: 'SOURCE_BODY_NEVER_PUBLISH'}});
@@ -25,7 +26,7 @@ async function fixture() {
 it('pages real Personal navigation including empty drafts without session paths, source bodies or Company records', async () => {
   const f = await fixture();
   const page = await f.app.inject({url: '/api/shell/navigation?limit=1', headers: f.headers});
-  expect(page.statusCode).toBe(200); expect(page.headers['cache-control']).toBe('no-store');
+  expect(page.statusCode).toBe(200); expect(page.headers['cache-control']).toBe('no-store'); expect(shellNavigationPageSchema.safeParse(page.json()).success).toBe(true);
   expect(page.json()).toMatchObject({total: 2, items: [{id: 'second', title: 'Second task'}]});
   const next = await f.app.inject({url: '/api/shell/navigation?limit=1&cursor=' + encodeURIComponent(page.json().nextCursor), headers: f.headers});
   expect(next.json()).toMatchObject({items: [{id: 'empty', title: 'Empty draft'}], nextCursor: null});
@@ -37,16 +38,60 @@ it('pages real Personal navigation including empty drafts without session paths,
 
 it('reads actual Settings metadata and diagnostic counts while withholding transcripts, operations, artifact state and unknown fields', async () => {
   const f = await fixture(), response = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
-  expect(response.statusCode).toBe(200);
+  expect(response.statusCode).toBe(200); expect(shellSettingsReadModelSchema.safeParse(response.json()).success).toBe(true);
   expect(response.json()).toMatchObject({settings: {theme: 'light', modelId: 'test/model', preferences: {density: 'compact'}}, accounts: [{id: 'local-account', label: 'Personal subscription'}], resources: [{id: 'grant', path: 'C:/granted/example.txt'}], counts: {threads: 2, archivedThreads: 1, artifacts: 1, resources: 1, uncertainOperations: 1}});
   expect(response.body).not.toMatch(/NEVER_PUBLISH|SOURCE_BODY|DO_NOT_PUBLISH_SESSION|Private option body|Company private/);
   for (const field of ['messages', 'artifacts', 'operations', 'data', 'requests', 'userStates']) expect(response.json()).not.toHaveProperty(field);
   expect(f.snapshot).not.toHaveBeenCalled(); expect(response.headers['cache-control']).toBe('no-store');
 });
 
+it('canonicalizes legacy date-only account timestamps and filters invalid account rows', async () => {
+  const f = await fixture();
+  f.store.internal('account.fixture', null, () => {
+    f.store.put('account', '11111111-1111-4111-8111-111111111111', null, {id: '11111111-1111-4111-8111-111111111111', providerId: 'openai', label: 'Legacy date account', enabled: true, createdAt: '2026-11-15', updatedAt: '2026-11-15'});
+    f.store.put('account', '22222222-2222-4222-8222-222222222222', null, {id: '22222222-2222-4222-8222-222222222222', providerId: 'openai', label: 'Invalid date account', enabled: true, createdAt: 'not-a-date', updatedAt: '2026-11-15'});
+  });
+  const response = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
+  expect(response.statusCode).toBe(200);
+  expect(shellSettingsReadModelSchema.safeParse(response.json()).success).toBe(true);
+  const accounts = response.json().accounts;
+  expect(accounts.find((row: {id: string}) => row.id === '11111111-1111-4111-8111-111111111111')).toMatchObject({createdAt: '2026-11-15T00:00:00.000Z', updatedAt: '2026-11-15T00:00:00.000Z'});
+  expect(accounts.some((row: {id: string}) => row.id === '22222222-2222-4222-8222-222222222222')).toBe(false);
+});
+
+it('canonicalizes a valid unused skill and filters malformed proposal rows without hiding valid metadata', async () => {
+  const f = await fixture();
+  f.store.internal('skill-filter.fixture', null, () => {
+    f.store.put('skill', 'unused-skill', null, {name: 'unused-skill', description: 'Never used', category: 'general', revision: 1, state: 'active', enabled: true, protected: false, origin: 'user', managed: false, author: 'user', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', patchCount: 0});
+    f.store.put('skillProposal', 'malformed-proposal', null, {id: 'malformed-proposal', createdAt: '', status: 'pending', targets: ['read-case'], actor: {kind: 'agent', threadId: 'empty'}});
+    f.store.put('skillProposal', 'valid-proposal', null, {id: 'valid-proposal', createdAt: '2026-11-06T00:00:00Z', status: 'pending', targets: ['read-case'], actor: {kind: 'agent', threadId: 'empty'}});
+  });
+  const response = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
+  expect(response.statusCode).toBe(200);
+  expect(shellSettingsReadModelSchema.safeParse(response.json()).success).toBe(true);
+  expect(response.json().skills.find((item: {name: string}) => item.name === 'unused-skill')).toMatchObject({useCount: 0, lastUsedAt: null});
+  expect(response.json().skillProposals.map((item: {id: string}) => item.id)).toEqual(['valid-proposal']);
+});
+
+it('projects upstream Hermes skill rows with ISO offsets and absent optional metadata canonically', async () => {
+  const f = await fixture();
+  f.store.internal('skill.fixture', null, () => f.store.put('skill', 'upstream-skill', null, {
+    name: 'upstream-skill', description: 'Original Hermes row', category: 'general', revision: 2,
+    state: 'active', enabled: true, protected: false, origin: 'user', managed: false, author: 'user',
+    createdAt: '2000-01-01T00:00:00+00:00', updatedAt: '2000-01-02T00:00:00+00:00',
+    lastUsedAt: '2000-01-03T00:00:00+00:00', useCount: 4, patchCount: 1,
+  }));
+  const response = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
+  expect(response.statusCode).toBe(200);
+  expect(shellSettingsReadModelSchema.safeParse(response.json()).success).toBe(true);
+  const skill = response.json().skills.find((item: {name: string}) => item.name === 'upstream-skill');
+  expect(skill).toMatchObject({createdAt: '2000-01-01T00:00:00+00:00', updatedAt: '2000-01-02T00:00:00+00:00', lastUsedAt: '2000-01-03T00:00:00+00:00'});
+  for (const field of ['sourceThreadId', 'sourceRunId', 'migrationError']) expect(skill).not.toHaveProperty(field);
+});
+
 it('reads only the selected draft identity/revision/schema references without losing valid transfer checks', async () => {
   const f = await fixture(), response = await f.app.inject({method: 'POST', url: '/api/shell/draft-references', headers: f.headers, payload: {keys: ['draft:empty', 'state:userState-private', 'request:decision:planning', 'draft:company']}});
-  expect(response.statusCode).toBe(200);
+  expect(response.statusCode).toBe(200); expect(draftTransferReferencesSchema.safeParse(response.json()).success).toBe(true);
   expect(response.json()).toMatchObject({threads: [{id: 'empty'}, {id: 'second'}], userStates: [{id: 'userState-private', revision: 3}], requests: [{id: 'decision', revision: 2, presentation: true, responseSchema: {type: 'string'}}]});
   expect(response.body).not.toMatch(/SOURCE_BODY|Private option body|company/);
   expect(f.snapshot).not.toHaveBeenCalled();
@@ -79,7 +124,7 @@ it('reports complete navigation bounds across pages and preserves a cursor durin
   }
   expect(new Set(ids).size).toBe(127); expect(ids).toContain('empty');
   const exact = await f.app.inject({url: '/api/shell/navigation/empty', headers: f.headers});
-  expect(exact.json()).toMatchObject({id: 'empty', updatedAt: '2026-11-07T00:00:00Z'});
+  expect(threadNavigationRowSchema.safeParse(exact.json()).success).toBe(true); expect(exact.json()).toMatchObject({id: 'empty', updatedAt: '2026-11-07T00:00:00Z'});
 });
 
 it('does not admit a draft reference whose JSON owner disagrees with the canonical stored owner', async () => {
@@ -119,7 +164,7 @@ it('withholds unknown nested learning and usage fields while keeping reported re
 
 it('withholds unknown retained proposal actor fields without reading proposal operations', async () => {
   const f = await fixture();
-  f.store.internal('proposal.fixture', null, () => f.store.put('skillProposal', 'proposal', null, {id: 'proposal', createdAt: '', status: 'pending', targets: ['read-case'], actor: {kind: 'agent', threadId: 'empty', credential: 'NESTED_ACTOR_PRIVATE'}, operations: [{content: 'PROPOSAL_BODY_PRIVATE'}]}));
+  f.store.internal('proposal.fixture', null, () => f.store.put('skillProposal', 'proposal', null, {id: 'proposal', createdAt: '2026-11-06T00:00:00Z', status: 'pending', targets: ['read-case'], actor: {kind: 'agent', threadId: 'empty', credential: 'NESTED_ACTOR_PRIVATE'}, operations: [{content: 'PROPOSAL_BODY_PRIVATE'}]}));
   const response = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
   expect(response.statusCode).toBe(200);
   expect(response.json().skillProposals).toMatchObject([{id: 'proposal', actor: {kind: 'agent', threadId: 'empty'}}]);
@@ -176,7 +221,7 @@ it('keeps valid shell rows usable when stored projections contain legacy or malf
  const archive = await f.app.inject({url: '/api/shell/archive', headers: f.headers});
  expect(archive.statusCode).toBe(200); expect(archive.json()).toMatchObject({total: 2}); expect(archive.json().items.map((item: {id: string}) => item.id)).toContain('legacy-valid');
  const settings = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
- expect(settings.statusCode).toBe(200); expect(settings.json().learning.lastReview.usage).toMatchObject({inputTokens: 12}); expect(settings.json().learning.lastReview.usage).not.toHaveProperty('contextBreakdown'); expect(settings.json().counts).toMatchObject({threads: 3, archivedThreads: 2});
+ expect(settings.statusCode).toBe(200); expect(settings.json().learning.lastReview).toBeNull(); expect(settings.json().counts).toMatchObject({threads: 3, archivedThreads: 2});
  const retry = await f.app.inject({url: '/api/shell/navigation', headers: f.headers});
  expect(retry.statusCode).toBe(200); expect(retry.json()).toMatchObject({total: navigation.json().total});
  expect(f.store.get<{title: string}>('thread', 'incomplete')).toMatchObject({title: 'Incomplete legacy row'});

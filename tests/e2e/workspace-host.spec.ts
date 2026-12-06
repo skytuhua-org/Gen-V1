@@ -58,7 +58,7 @@ async function fixture(page: Page, {native = false, delayed = false, unavailable
       return route.fulfill({status: 503, json: {error: {code: 'UNAVAILABLE', message: 'Could not open the replacement workspace'}}});
     }
     if (input.type === 'workspace.canvas.select') envelope.state.activeCanvasId = input.payload.canvasId;
-    envelope.state.revision++; return route.fulfill({json: {commandId: input.id, seq: 1, result: envelope}});
+    envelope.state.revision++; return route.fulfill({json: {commandId: input.id, eventSeq: 1, result: envelope}});
   });
   const dockReads={failMetadata:false};
   const dockLayouts=new Map<string,SplitWorkspaceLayout>(),dockCommands:unknown[]=[],profiles=new Map<string,{id:string;name:string;updatedAt:string;layout:SplitWorkspaceLayout}>();
@@ -70,7 +70,7 @@ async function fixture(page: Page, {native = false, delayed = false, unavailable
    if(command.type==='split-workspace.profile.save'){const profile={id:payload.profileId??'saved-'+profiles.size,name:payload.name,updatedAt:'2026-11-06T12:00:00.000Z',layout:structuredClone(current)};profiles.set(profile.id,profile);result={version:2,layout:current,profile:{id:profile.id,updatedAt:profile.updatedAt}};}
    else if(command.type==='split-workspace.profile.apply'){const next={...structuredClone(profiles.get(payload.profileId)!.layout),id,revision:current.revision+1};dockLayouts.set(id,next);result=next;}
    else{const next=applySplitWorkspaceCommand(current,command.type,payload);dockLayouts.set(id,next);result=next;}
-   return route.fulfill({json:{commandId:command.id,seq:1,result}});
+   return route.fulfill({json:{commandId:command.id,eventSeq:1,result}});
   });
   await page.route('**/api/shell-settings', route => route.fulfill({json: snapshot.settings}));
   await page.route('**/api/shell/settings', route => route.fulfill({json: {sequence: 1, settings: snapshot.settings, accounts: [], skills: [], skillProposals: [], learning: {supported: true, status: 'idle', lastReview: null}, projects: [{id: 'project-a', name: 'Alpha'}], resources: [], resourcePage: {total: 0, nextCursor: null}, counts: {threads: 2, archivedThreads: 0, artifacts: 0, resources: 0, uncertainOperations: 0}}}));
@@ -593,8 +593,8 @@ test('review: restored archived conversation becomes available in monitor naviga
  const composer = page.getByRole('textbox', {name:'Message to Project investigation', exact:true});
  await composer.fill('Keep the monitor draft through restore');
  let restored=false;
- const row={id:'restored-thread',title:'Restored canonical conversation',status:'ready' as const,runId:null,projectId:null,projectName:null,createdAt:'2026-11-06',updatedAt:'2026-11-06'};
- await page.route('**/api/shell/settings',route=>route.fulfill({json:{sequence:1,settings:{theme:'dark'},accounts:[],skills:[],skillProposals:[],learning:{supported:true,status:'idle',lastReview:null},projects:[],resources:[],resourcePage:{total:0,nextCursor:null},counts:{threads:3,archivedThreads:restored?0:1,artifacts:0,resources:0,uncertainOperations:0}}}));
+ const row={id:'restored-thread',title:'Restored canonical conversation',status:'ready' as const,runId:null,projectName:null,createdAt:'2026-11-06T00:00:00.000Z',updatedAt:'2026-11-06T00:00:00.000Z'};
+ await page.route('**/api/shell/settings',route=>route.fulfill({json:{sequence:1,settings:{theme:'dark',modelId:null},accounts:[],skills:[],skillProposals:[],learning:{supported:true,status:'idle',lastReview:null},projects:[],resources:[],resourcePage:{total:0,nextCursor:null},counts:{threads:3,archivedThreads:restored?0:1,artifacts:0,resources:0,uncertainOperations:0}}}));
  await page.route('**/api/shell/archive?*',route=>route.fulfill({json:{sequence:1,total:restored?0:1,items:restored?[]:[row],nextCursor:null}}));
  await page.route('**/api/shell/navigation?*',route=>route.fulfill({json:{sequence:2,total:restored?1:0,items:restored?[row]:[],nextCursor:null,order:'created-desc',stats:{pinned:0,working:0,waiting:0,settled:1,minOrder:0,maxOrder:0}}}));
  await page.route('**/api/shell/navigation/restored-thread', route=>route.fulfill({json:row}));

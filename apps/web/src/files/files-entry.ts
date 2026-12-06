@@ -16,4 +16,5 @@ export interface FilesEntry {
 	path: string;
 	kind: string;
 	bytes?: number;
+	terminalDirectoryProof?: string;
 }

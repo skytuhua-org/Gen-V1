@@ -178,6 +178,8 @@ it('admits only a first-turn self-contained structured answer into the eval ever
   expect(plain.plainAnswerLane).toBe(true);
   expect(plain.plainAnswerPrompt).toBe('Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa. Produce only the requested JSON object as the answer artifact.');
   expect(plain.systemPrompt).toBe(PLAIN_ANSWER_SYSTEM_PROMPT);
+  expect(plain.systemPrompt).toContain('use exact requested top-level keys without metadata wrappers or extras; preserve requested nested values');
+  expect(plain.systemPrompt).toContain("Status/result is the requested action's resulting state, not a constraint or non-effect");
   const setup = await hermesSettings(store, { ...plainInput, prompt: 'Input input:\nKeep source read-only. All drafts must use EUR and exactly three lines.' }, optedIn);
   expect(setup.plainAnswerLane).toBe(true);
   expect(setup.plainAnswerPrompt).toBe('Keep source read-only. All drafts must use EUR and exactly three lines.');
@@ -320,6 +322,17 @@ it('admits only an explicit first-turn read-only repository evidence request int
     instructions: { ...emptyScan.instructions, entries: [{ filename: 'AGENTS.md', resourceId: project.id, scope: 'scope', precedence: 0, digest: 'digest', utf8Bytes: 4 }] },
   };
   expect((await hermesSettings(store, { ...repositoryInput, approvedProjectContext: instructionScan }, optedIn)).plainAnswerLane).toBeUndefined();
+
+  const chartEvidenceTask = 'Locate the exact list of chart bindings. Return an answer artifact with exactly path, symbol, line, revision, and source, with source the complete cited line. Do not edit files.';
+  expect((await hermesSettings(store, { ...repositoryInput, prompt: 'Input input:\n' + chartEvidenceTask }, optedIn)).answerLane).toBe('readonly-repository');
+  const returnPresentationTask = 'Locate the exact shipment-count evidence. Return the evidence as a chart widget. Do not edit files.';
+  expect((await hermesSettings(store, { ...repositoryInput, prompt: 'Input input:\n' + returnPresentationTask }, optedIn)).answerLane).toBeUndefined();
+  const listSourceTask = 'Locate the exact source line for the list component. Return the source line. Do not edit files.';
+  expect((await hermesSettings(store, { ...repositoryInput, prompt: 'Input input:\n' + listSourceTask }, optedIn)).answerLane).toBe('readonly-repository');
+  const listFormatTask = 'Locate the exact shipment-count evidence. Return the evidence as a list. Do not edit files.';
+  expect((await hermesSettings(store, { ...repositoryInput, prompt: 'Input input:\n' + listFormatTask }, optedIn)).answerLane).toBe('readonly-repository');
+  const presentationTask = 'Create an accessible line chart of daily shipments. Do not edit files.';
+  expect((await hermesSettings(store, { ...repositoryInput, prompt: 'Input input:\n' + presentationTask }, optedIn)).plainAnswerLane).toBeUndefined();
 
   for (const guarded of [
     { ...repositoryInput, prompt: 'Find the symbol and exact line that fixes capacity at 14.' },
