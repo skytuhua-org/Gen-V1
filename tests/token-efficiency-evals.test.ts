@@ -530,3 +530,25 @@ it('keeps reported costs independent of a mismatched derived price version', asy
   const reported = { ...design, metric: 'reportedCost' };
   expect(analyzeAblation(manifest, bindDesign(input, reported), reported)).toMatchObject({ syntheticDecision: 'REJECT_BENEFIT' });
 });
+
+
+it('validates live cache receipts against scheduled cold and warm assignments in replay', async () => {
+  const { manifest, input: ablationInput } = await ablationFixture();
+  const { overhead: _overhead, overheadCoverage: _overheadCoverage, designDigest: _designDigest, ...input } = ablationInput;
+  expect(replay(manifest, input).cacheProtocol).toEqual({ verified: 180, unverified: 0, mismatched: 0 });
+  expect(replay(manifest, { ...input, cacheReceipts: input.cacheReceipts.slice(1) }).cacheProtocol)
+    .toEqual({ verified: 179, unverified: 1, mismatched: 0 });
+  const mismatched = input.cacheReceipts.map((receipt, index) => index ? receipt : { ...receipt, receipt: 'controlled-warmup-incomplete' });
+  expect(replay(manifest, { ...input, cacheReceipts: mismatched }).cacheProtocol)
+    .toEqual({ verified: 179, unverified: 0, mismatched: 1 });
+  const wrongCondition = input.cacheReceipts.map((receipt, index) => index ? receipt : { ...receipt, condition: receipt.condition === 'cold' ? 'warm' : 'cold' });
+  expect(replay(manifest, { ...input, cacheReceipts: wrongCondition }).cacheProtocol)
+    .toEqual({ verified: 179, unverified: 1, mismatched: 0 });
+  expect(() => replay(manifest, { ...input, cacheReceipts: [...input.cacheReceipts, input.cacheReceipts[0]!] })).toThrow(/duplicate/i);
+  expect(() => replay(manifest, { ...input, cacheReceipts: [{ ...input.cacheReceipts[0]!, slotId: 'unscheduled' }] })).toThrow(/unexpected/i);
+  const firstSlot = input.rows[0]!.slotId;
+  expect(() => replay(manifest, { ...input, rows: input.rows.filter(row => row.slotId !== firstSlot) })).toThrow(/valid measured start/i);
+  const setupRows = input.rows.map(row => row.slotId === firstSlot ? { slotId: firstSlot, execution: 'SETUP_FAILED' } : row);
+  expect(() => replay(manifest, { ...input, rows: setupRows })).toThrow(/valid measured start/i);
+  expect(replay(manifest, { ...input, cacheReceipts: undefined }).cacheProtocol).toBeNull();
+});
