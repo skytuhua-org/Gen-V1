@@ -173,7 +173,7 @@ function setAppZoom(factor:number,origin?:WindowRecord){
    record.window.webContents.setZoomFactor(factor);
    const docked=record.dockedBrowser;
    if(docked?.lastCssBounds)try{docked.view.setBounds(nativeBrowserBounds(docked.lastCssBounds,record.window.getContentSize(),factor));}catch{try{docked.view.setBounds({x:0,y:0,width:0,height:0});}catch{}}
-   if(record.browser&&!record.browser.view.webContents.isDestroyed())try{const [width,height]=record.window.getContentSize(),chrome=Math.round(96*factor);record.browser.view.setBounds({x:0,y:chrome,width,height:Math.max(0,height-chrome)});}catch{}
+   if(record.browser&&!record.browser.view.webContents.isDestroyed())try{const [width,height]=record.window.getContentSize(),chrome=Math.round(96*factor);record.browser.view.setBounds(record.browserOverlay?{x:0,y:0,width:0,height:0}:{x:0,y:chrome,width,height:Math.max(0,height-chrome)});}catch{}
   }
  }
  persist();broadcast(undefined,origin?.id);
