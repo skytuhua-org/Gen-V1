@@ -1,6 +1,10 @@
 .sentence-reveal{position:relative}
 .sentence-reveal-layer{position:absolute;inset:0;display:block;pointer-events:none;user-select:none;z-index:1}
-.sentence-reveal-veil{position:absolute;display:block;pointer-events:none;user-select:none;will-change:width}
-.sentence-reveal-edge{position:absolute;width:5px;pointer-events:none;background:linear-gradient(0deg,transparent 15%,color-mix(in srgb,var(--accent) 45%,transparent) 16% 28%,transparent 29% 55%,color-mix(in srgb,var(--text) 25%,transparent) 56% 65%,transparent 66%);animation:sentence-edge-glitch 90ms steps(2,end) infinite;transform:translateX(-2px)}
-@keyframes sentence-edge-glitch{50%{clip-path:inset(8% 0 22%);transform:translateX(-1px)}100%{clip-path:inset(23% 0 4%);transform:translateX(-3px)}}
+.sentence-reveal-veil,
+.sentence-reveal-layer>[data-glyphs]{position:absolute;display:inline-flex;align-items:center;overflow:hidden;white-space:nowrap;pointer-events:none;user-select:none;will-change:width}
+.sentence-reveal-layer>[data-glyphs]::before{content:attr(data-glyphs);font-family:var(--mono,ui-monospace,SFMono-Regular,Menlo,monospace);font-size:.88em;font-weight:500;line-height:1;letter-spacing:.04em;color:color-mix(in srgb,var(--accent) 85%,var(--text));text-shadow:0 0 8px color-mix(in srgb,var(--accent) 35%,transparent);opacity:.92;-webkit-mask-image:linear-gradient(90deg,#000 0%,rgb(0 0 0 / .85) 62%,rgb(0 0 0 / .28) 100%);mask-image:linear-gradient(90deg,#000 0%,rgb(0 0 0 / .85) 62%,rgb(0 0 0 / .28) 100%)}
+.sentence-reveal-edge{position:absolute;width:4px;border-radius:1px;pointer-events:none;background:linear-gradient(180deg,transparent 8%,color-mix(in srgb,var(--accent) 85%,transparent) 22% 78%,transparent 92%);box-shadow:0 0 8px color-mix(in srgb,var(--accent) 52%,transparent);animation:sentence-edge-glitch 90ms steps(2,end) infinite;transform:translateX(-2px)}
+@keyframes sentence-edge-glitch{50%{clip-path:inset(6% 0 18%);transform:translateX(-1px)}100%{clip-path:inset(18% 0 4%);transform:translateX(-3px)}}
 @media(prefers-reduced-motion:reduce){.sentence-reveal-layer{display:none}}
+:root:is([data-motion="reduced"],[data-motion="off"]) .sentence-reveal-layer,
+.app-shell[data-panel-animations="false"] .sentence-reveal-layer{display:none}

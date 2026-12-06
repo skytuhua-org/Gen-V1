@@ -1,24 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { Service } from '../packages/core/service';
-import { Store } from '../packages/storage/store';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags';
 import type { RuntimeAdapter, RuntimeCallbacks, RuntimeUsage, Thread } from '../packages/contracts';
 
-const cleanup: Array<() => Promise<void>> = [];
-afterEach(async () => {
-  __setCapabilityFlagForTests('context.compilerV1', undefined);
-  for (const close of cleanup.splice(0)) await close();
-});
+afterEach(() => {__setCapabilityFlagForTests('context.compilerV1', undefined);});
 function fixture(additionalTool?: () => Promise<unknown>) {
-  const directory = mkdtempSync(join(tmpdir(), 'm04-relevance-host-')), store = new Store(directory);
   let callbacks!: RuntimeCallbacks;
   const runtime: RuntimeAdapter = { configure: value => { callbacks = value; }, models: async () => [],
     start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime, { additionalTool });
-  cleanup.push(async () => { await service.dispose(); store.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 5 }); });
+  const { store, service } = serviceTestFixture('m04-relevance-host-', { runtime, serviceOptions: { additionalTool }, removeRoot: true, removeRootRetries: 5 });
   const ctx = { threadId: 'thread', runId: 'run', epoch: 1 };
   const update = (patch: Partial<Thread>) => store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
     id: ctx.threadId, title: 'Fixture', status: 'working', modelId: 'test/model', runId: ctx.runId, epoch: ctx.epoch,
@@ -71,6 +61,15 @@ it.each(['pending-approval', 'prepared', 'running', 'unknown'])('protects all ol
   f.store.internal('fixture', f.ctx.threadId, () => f.store.remove(kind, 'active'));
   f.emit(5);
   expect(f.request()?.relevance?.candidateIds).toHaveLength(1);
+});
+
+it('conservatively protects old reads when durable work-status JSON is malformed', async () => {
+  const f = fixture();
+  __setCapabilityFlagForTests('context.compilerV1', true);
+  f.emit(1); await f.read();
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('operation', 'corrupt-operation', f.ctx.threadId, '{malformed');
+  f.emit(4);
+  expect(f.request()?.relevance).toMatchObject({ candidateIds: [], protectedResults: 1, estimatedSavingsBytes: 0 });
 });
 
 it('excludes writes and failed tool dispatches from the old-result report', async () => {

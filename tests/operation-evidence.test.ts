@@ -1,26 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import {syntheticRuntime} from './fixtures/synthetic-runtime.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ArtifactRecord, DataRecord, HostCommand, InputRequest, Operation, RunContext, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts/index.ts';
+import type { ArtifactRecord, DataRecord, HostCommand, InputRequest, Operation, RunContext, Thread } from '../packages/contracts/index.ts';
 import { Service } from '../packages/core/service.ts';
 import { Store } from '../packages/storage/store.ts';
 import { createArtifactInputResolver } from '../apps/web/src/artifact-inputs.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { vi.restoreAllMocks(); for (const cleanup of cleanups.splice(0)) await cleanup(); });
-
-function syntheticRuntime() {
-  const runs: StartRun[] = [];
-  let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = {
-    configure: value => { callbacks = value; },
-    models: async () => [{ id: 'test/model', provider: 'test', name: 'Synthetic model' }],
-    start: async run => { runs.push(run); }, followUp: async run => { runs.push(run); },
-    cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
-  };
-  return { runtime, runs, events: () => callbacks };
-}
 
 async function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'operation-evidence-')), stateDir = join(dir, 'state');

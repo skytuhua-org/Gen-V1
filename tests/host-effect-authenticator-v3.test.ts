@@ -23,7 +23,7 @@ vi.mock('node:child_process', async importOriginal => {
     spawn: ((file: string, args?: readonly string[], options?: SpawnOptions) => {
       const realSpawn = actual.spawn as (file: string, args?: readonly string[], options?: SpawnOptions) => ChildProcess;
       const child = realSpawn(file, args, options);
-      if (Array.isArray(args) && args.some(value => String(value).endsWith('windows-path-guard.ps1'))) spawned.guards.push(child);
+      if (/windows-path-guard(?:-[0-9a-f]{64})?\.exe$/.test(String(file)) || (Array.isArray(args) && args.some(value => String(value).endsWith('windows-path-guard.ps1')))) spawned.guards.push(child);
       return child;
     }) as typeof actual.spawn,
   };

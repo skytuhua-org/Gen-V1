@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { codeOf } from './fixtures/harness-error.ts';
 import { ControlDispatcher, controlCapability, type ControlDriverHandle } from '../packages/core/desktop-control.ts';
 import {
   CONTROL_MAX_OBSERVATION_AGE_MS,
@@ -9,14 +10,9 @@ import {
   type InteractiveGrantV1,
   type TargetObservationV1,
 } from '../packages/contracts/interactive-control.ts';
-import { HarnessError } from '../packages/contracts/index.ts';
 import type { ToolOwner } from '../packages/contracts/tool-effects.ts';
 
 afterEach(() => vi.restoreAllMocks());
-
-const codeOf = (fn: () => unknown): string | null => {
-  try { fn(); return null; } catch (error) { return error instanceof HarnessError ? error.code : 'UNEXPECTED'; }
-};
 
 const owner: ToolOwner = { threadId: 'thread-1', runId: 'run-1', epoch: 3, projectId: 'p1', workspaceId: 'w1', accountBinding: 'acct-1' };
 const target: ControlTargetIdentityV1 = { kind: 'APPLICATION', creationIdentity: 'proc-created-77', sessionIdentity: 'desktop-session-7', origin: null };
