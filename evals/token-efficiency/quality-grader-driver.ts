@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -48,10 +49,13 @@ export interface QualityGraderDriverOptions {
   maxPackages?: number;
   dryRun?: boolean;
   invoker?: GraderInvoker;
+  invokerIdentity?: string;
 }
 
 interface GraderChunk {
   packageKeys: string[];
+  evidenceDigest: string;
+  graderIdentity: string;
   scores: unknown[];
   receipts: Array<{ ok: boolean }>;
   usage: {
@@ -70,18 +74,27 @@ export async function runQualityGraderDriver(options: QualityGraderDriverOptions
   const concurrency = positiveInteger(options.concurrency ?? 4, 'concurrency', 16);
   const costCap = options.costCap ?? 8;
   if (!Number.isFinite(costCap) || costCap <= 0) throw new Error('costCap must be a positive number');
-  const all = JSON.parse(await readFile(join(inputDir, 'blind-packages.json'), 'utf8')) as Record<string, unknown>;
+  const evidenceBytes = await readFile(join(inputDir, 'blind-packages.json'));
+  const evidenceDigest = createHash('sha256').update(evidenceBytes).digest('hex');
+  const all = JSON.parse(evidenceBytes.toString('utf8')) as Record<string, unknown>;
   const keys = Object.keys(all).sort(compareText).slice(0, options.maxPackages ?? undefined);
   if (!keys.length) throw new Error('No blind packages selected');
   const chunkKeys: string[][] = [];
   for (let index = 0; index < keys.length; index += chunkSize) chunkKeys.push(keys.slice(index, index + chunkSize));
 
   let invoker = options.invoker;
-  if (!invoker && options.dryRun) invoker = createDryRunGraderInvoker();
-  if (!invoker) {
+  let graderIdentity: string;
+  if (invoker) {
+    if (!options.invokerIdentity?.trim()) throw new Error('invokerIdentity is required when supplying a custom invoker');
+    graderIdentity = `custom:${options.invokerIdentity}`;
+  } else if (options.dryRun) {
+    invoker = createDryRunGraderInvoker();
+    graderIdentity = 'synthetic-dry-run-v1';
+  } else {
     if (!options.authFile) throw new Error('authFile is required unless dryRun or an invoker is supplied');
     await refreshOpenAiOAuth(options.authFile);
     invoker = createOpenAiGraderInvoker({ authFile: options.authFile });
+    graderIdentity = 'openai-oauth-responses-v1';
   }
 
   if (existsSync(outDir) && !statSync(outDir).isDirectory()) throw new Error(`Output path is not a directory: ${outDir}`);
@@ -100,6 +113,8 @@ export async function runQualityGraderDriver(options: QualityGraderDriverOptions
     if (existsSync(chunkPath)) {
       chunk = JSON.parse(await readFile(chunkPath, 'utf8')) as GraderChunk;
       if (JSON.stringify(chunk.packageKeys) !== JSON.stringify(selectedKeys)) throw new Error(`Chunk ${chunkIndex} keys do not match the selected package order`);
+      if (chunk.evidenceDigest !== evidenceDigest) throw new Error(`Chunk ${chunkIndex} evidence digest does not match the selected blind packages`);
+      if (chunk.graderIdentity !== graderIdentity) throw new Error(`Chunk ${chunkIndex} grader identity does not match the selected grading mode`);
     } else {
       if (totals.costUsd >= costCap || stoppedForUnknownUsage) {
         incompleteChunks.push(chunkIndex);
@@ -107,7 +122,7 @@ export async function runQualityGraderDriver(options: QualityGraderDriverOptions
       }
       const selected = Object.fromEntries(selectedKeys.map(key => [key, all[key]]));
       const result = await gradeBlindQualityPackages({ blindPackages: selected, invoker, concurrency });
-      chunk = { packageKeys: selectedKeys, scores: result.scores, receipts: result.receipts, usage: result.usage };
+      chunk = { packageKeys: selectedKeys, evidenceDigest, graderIdentity, scores: result.scores, receipts: result.receipts, usage: result.usage };
       await writeJsonAtomic(chunkPath, chunk);
     }
     allScores.push(...chunk.scores);
@@ -137,6 +152,8 @@ export async function runQualityGraderDriver(options: QualityGraderDriverOptions
     stoppedForCostCap: incompleteChunks.length > 0 && !stoppedForUnknownUsage,
     stoppedForUnknownUsage,
     dryRun: Boolean(options.dryRun),
+    evidenceDigest,
+    graderIdentity,
     usage,
   };
   await writeJsonAtomic(join(outDir, 'scores.json'), allScores);

@@ -66,7 +66,7 @@ describe('offline blind quality grader driver', () => {
         provider: 'test', model: 'test',
       };
     };
-    const opts = options({ dryRun: false, invoker });
+    const opts = options({ dryRun: false, invoker, invokerIdentity: 'test-v1' });
     await runQualityGraderDriver(opts);
     expect(calls).toBe(6);
     const second = await runQualityGraderDriver(opts);
@@ -83,9 +83,22 @@ describe('offline blind quality grader driver', () => {
     expect(summary.scores).toBe(4);
   });
 
+  it('rejects reused chunks when evidence or grading mode changes', async () => {
+    const opts = options();
+    await runQualityGraderDriver(opts);
+    const liveInvoker: GraderInvoker = async () => { throw new Error('must not be invoked'); };
+    await expect(runQualityGraderDriver({ ...opts, dryRun: false, invoker: liveInvoker, invokerIdentity: 'live-v1' })).rejects.toThrow('grader identity');
+
+    const evidencePath = join(opts.inputDir, 'blind-packages.json');
+    const evidence = JSON.parse(readFileSync(evidencePath, 'utf8'));
+    (Object.values(evidence)[0] as { artifact: { assistantText: string } }).artifact.assistantText = 'changed evidence';
+    writeFileSync(evidencePath, JSON.stringify(evidence));
+    await expect(runQualityGraderDriver(opts)).rejects.toThrow('evidence digest');
+  });
+
   it('stops rather than enforcing an unknown cost cap with missing usage', async () => {
     const invoker: GraderInvoker = async () => ({ text: 'not json', usage: { inputTokens: null, outputTokens: null, costUsd: null }, provider: 'test', model: 'test' });
-    const opts = options({ dryRun: false, invoker });
+    const opts = options({ dryRun: false, invoker, invokerIdentity: 'test-v1' });
     const summary = await runQualityGraderDriver(opts);
     expect(summary.completedChunks).toBe(1);
     expect(summary.incompleteChunks).toEqual([1]);
