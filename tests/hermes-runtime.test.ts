@@ -1085,6 +1085,34 @@ it('materializes an exact internal source cut into a real read-only fork migrati
  }finally{await f.runtime.dispose();}
 });
 
+it('review forks reconcile token over-spend before admitting another model request',async()=>{
+ const f=await fixture();
+ try{
+  const messages=[{role:'user',content:'budget source'}],digest=hermesSourceCutDigest(messages),parentPath=join(f.dataDir,'hermes','sessions','parent.json');
+  const fork=f.runtime.fork({sourceCutDigest:digest,sourceCut:{sessionPath:parentPath,messages},toolList:[],auxiliaryBudget:{maxCalls:4,maxTokens:20},parentThreadId:'thread'});
+  fork.runtime.configure({onEvent:()=>{},onTool:async()=>({})});
+  await fork.runtime.start({threadId:fork.forkId,runId:'fork-run',epoch:1,inputId:'fork-input',modelId:'openai/model',accountId:null,sessionPath:parentPath,prompt:'review',resources:[]});
+  const forkSource=f.sources.at(-1)!,started=forkSource.calls.filter(call=>call.method==='agent.start').at(-1)!.params;
+  const request=(sequence:number)=>{
+   forkSource.options.onEvent?.({event:'model_request',ctx:{...(started.ctx as Record<string,unknown>),phase:'background_review'},data:{sequence,inputIds:[]}});
+   return fetch(started.brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+(started.jobKey as string),'content-type':'application/json'},body:JSON.stringify({sessionId:started.sessionId,modelId:'openai/model',prompt:'bounded review request'})});
+  };
+  const first=request(1);
+  await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
+  const native=f.natives[0];
+  native.callbacks.onEvent({...native.input,type:'input.processing',inputIds:[native.input.inputId]});
+  native.callbacks.onEvent({...native.input,type:'assistant.message',content:'first answer'});
+  native.callbacks.onEvent({...native.input,type:'usage',usage:{inputTokens:15,outputTokens:10}});
+  native.callbacks.onEvent({...native.input,type:'settled'});
+  expect((await first).status).toBe(200);
+  expect((await request(2)).status).toBe(400);
+  expect(f.natives).toHaveLength(1);
+  forkSource.options.onEvent?.({event:'settled',ctx:started.ctx as Record<string,unknown>,data:{}});
+  await fork.dispose();
+  expect(fork.teardownConfirmed).toBe(true);
+ }finally{await f.runtime.dispose();}
+});
+
 function makeBareHermesEngine():HermesEngine{
  return {configure:vi.fn(),models:vi.fn(),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(),dispose:vi.fn(async()=>{}),sourceRequest:vi.fn(),cancelBackground:vi.fn(async()=>{}),sourceTool:vi.fn(),refreshIntegrations:vi.fn(async()=>{}),sourceBusy:false,reviewBusy:false} as unknown as HermesEngine;
 }
