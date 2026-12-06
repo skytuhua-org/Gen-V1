@@ -1,0 +1,244 @@
+{
+ "bwrapHostLibrariesUnpinned": {
+  "libcap2 1:2.75-10+deb13u1+b3": "89fc4d34fc7a28ad6f0fcd0c561ab253b9dedf6f77f5a000b47c276c8295bf67",
+  "libpcre2-8-0 10.46-1~deb13u3 (security)": "e226f661d918f04daf38cdbc4806b7ed7d6ef95c7eb0ade692fc350e31970040",
+  "libselinux1 3.8.1-1": "68bb8d32bd8d6d7d2f5952a169db03d1484b46ae1e52abccdec42a19dccea5d5",
+  "note": "bwrap runs on the verifier host and resolves libselinux.so.1/libcap.so.2/libc.so.6 from the host (same as the historical profile). Authenticated Debian references for comparison only:"
+ },
+ "extractedFilesListMethod": "python3 treelist.py <root>: sorted rows \"f <rel> <sha256>\", \"l <rel> -> <target>\", \"d <rel>\"",
+ "historicalComparison": {
+  "bwrap": "MATCH 573236e5",
+  "interpreter": "MATCH 889c603f",
+  "libc/libm/libexpat/libffi/ld-linux": "MATCH",
+  "libz": "profile A MATCH 85590dd5; profile B differs (6c139317)",
+  "stdlibTree": "historical 13c0a149 NOT reproducible (installed host likely had postinst-compiled __pycache__); both staged profiles a2e59a072ed841a9cd04fef256458176ef677db5444d11b823a559e512be8e1f"
+ },
+ "profiles": {
+  "debian13-pinned-v3-reproduction": {
+   "debs": [
+    {
+     "sha256": "c1fda9e7b1bf15b2fa75a238d8a8710e142fe14c722fc650c5fc614f078c9073",
+     "suite": "main",
+     "url": "https://snapshot.debian.org/archive/debian/20261107T144357Z/pool/main/p/python3.13/python3.13-minimal_3.13.5-2+deb13u5_amd64.deb"
+    },
+    {
+     "sha256": "a4aa6a9a8c77f87bfe545e1d14ec42c001d189ace90e3aa75deec882b39dee49",
+     "suite": "main",
+     "url": "https://snapshot.debian.org/archive/debian/20261107T144357Z/pool/main/p/python3.13/libpython3.13-minimal_3.13.5-2+deb13u5_amd64.deb"
+    },
+    {
+     "sha256": "db161322a3481d2c0c3b9a3b9a03c3ab0e2b1718f54b88755fb4a3f939165b84",
+     "suite": "main",
+     "url": "https://snapshot.debian.org/archive/debian/20261107T144357Z/pool/main/p/python3.13/libpython3.13-stdlib_3.13.5-2+deb13u5_amd64.deb"
+    },
+    {
+     "sha256": "70aca4fa8daeacb677ec00e8063eb586f08ae3d94b1f11e684370b5524c43431",
+     "suite": "main",
+     "url": "https://snapshot.debian.org/archive/debian/20261107T144357Z/pool/main/b/bubblewrap/bubblewrap_0.12.0-1~deb13u1_amd64.deb"
+    },
+    {
+     "sha256": "967aa62605721081c3eb2a17650611a792aa802d76a6511d1840242623d204c9",
+     "suite": "main",
+     "url": "https://snapshot.debian.org/archive/debian/20261107T144357Z/pool/main/g/glibc/libc6_2.41-12+deb13u4_amd64.deb"
+    },
+    {
+     "sha256": "0ebdc340de33333639c3c63874cd4b15ac2e83dfa1ef3053b7eefaf4919f4f68",
+     "suite": "main",
+     "url": "https://snapshot.debian.org/archive/debian/20261107T144357Z/pool/main/libf/libffi/libffi8_3.4.8-2_amd64.deb"
+    },
+    {
+     "sha256": "feff874772cae904ae4d24e917b35664952bec4b4ae9100a4edda5a7fa746832",
+     "suite": "security",
+     "url": "https://snapshot.debian.org/archive/debian-security/20261107T144357Z/pool/updates/main/e/expat/libexpat1_2.9.0-1~deb13u1_amd64.deb"
+    },
+    {
+     "sha256": "015be740d6236ad114582dea500c1d907f29e16d6db00566ca32fb68d71ac90d",
+     "suite": "main",
+     "url": "https://snapshot.debian.org/archive/debian/20261107T144357Z/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+b1_amd64.deb"
+    }
+   ],
+   "extractedFilesListSha256": "a000f1863125576ad8783a612ff720d204c47320cb072cc090213325ec218581",
+   "note": "zlib1g +b1 (main). Reproduces the existing v3 interpreter/bwrap/library pins byte-for-byte; zlib1g +b1 is superseded by the trixie-security deb13u1 update.",
+   "root": "/var/tmp/m12-qual-debian13-20261107T144357Z.b1/root",
+   "runtime": {
+    "backendId": "m12-linux-bwrap-python-v1",
+    "bwrap": {
+     "path": "/var/tmp/m12-qual-debian13-20261107T144357Z.b1/root/usr/bin/bwrap",
+     "sha256": "573236e5328ac2ebb08f59ae3a9805b4f8d12bdef14be8af4450d5463294985f"
+    },
+    "confinementSha256": "78a1c1a85f8e7924ac08e02caceafd72b3b7d56a6e862ad7cf1fbc5162067c41",
+    "interpreter": {
+     "path": "/var/tmp/m12-qual-debian13-20261107T144357Z.b1/root/usr/bin/python3.13",
+     "sha256": "889c603f0d17cb54060951bcf4c4f9b8c9ebd9e52b392c70209bbb9755d797d9"
+    },
+    "libraries": [
+     {
+      "mountPath": "/lib/x86_64-linux-gnu/libc.so.6",
+      "path": "/var/tmp/m12-qual-debian13-20261107T144357Z.b1/root/usr/lib/x86_64-linux-gnu/libc.so.6",
+      "sha256": "9792e3cbb541c8f44c7acf5f14f4022ea62998ecc787d326bed4d8b6547dfd92"
+     },
+     {
+      "mountPath": "/lib/x86_64-linux-gnu/libm.so.6",
+      "path": "/var/tmp/m12-qual-debian13-20261107T144357Z.b1/root/usr/lib/x86_64-linux-gnu/libm.so.6",
+      "sha256": "6d567d53e895273ca14a1f9dc164fc6c8d39aed2f60aa46a733c2784228915f3"
+     },
+     {
+      "mountPath": "/lib/x86_64-linux-gnu/libz.so.1",
+      "path": "/var/tmp/m12-qual-debian13-20261107T144357Z.b1/root/usr/lib/x86_64-linux-gnu/libz.so.1.3.1",
+      "sha256": "85590dd58edf5445e18bc7193e5ebc01ac5841f1ae187e97705a662e90c6421e"
+     },
+     {
+      "mountPath": "/lib/x86_64-linux-gnu/libexpat.so.1",
+      "path": "/var/tmp/m12-qual-debian13-20261107T144357Z.b1/root/usr/lib/x86_64-linux-gnu/libexpat.so.1.13.0",
+      "sha256": "36e7e50d21edcabed383bfddc594bb261c1c7cce456afdf23c5f53e849cda67c"
+     },
+     {
+      "mountPath": "/lib/x86_64-linux-gnu/libffi.so.8",
+      "path": "/var/tmp/m12-qual-debian13-20261107T144357Z.b1/root/usr/lib/x86_64-linux-gnu/libffi.so.8.1.4",
+      "sha256": "922024ec5a23f7de1095b1cff2f6cbfb377b5d58cd51fd0ec2e8fe35427653e2"
+     },
+     {
+      "mountPath": "/lib64/ld-linux-x86-64.so.2",
+      "path": "/var/tmp/m12-qual-debian13-20261107T144357Z.b1/root/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+      "sha256": "c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307"
+     }
+    ],
+    "stdlib": {
+     "path": "/var/tmp/m12-qual-debian13-20261107T144357Z.b1/root/usr/lib/python3.13",
+     "sha256": "a2e59a072ed841a9cd04fef256458176ef677db5444d11b823a559e512be8e1f"
+    },
+    "supervisorSha256": "e9dc20e10f65cf4ef49e2c81e71882b687ce0fecdaf934ef161534133bea1a7e",
+    "version": 1,
+    "workerSha256": "2aaac3d6c251f10f54a0145a050377e03b45bf8eca33fb80de52bcb8cfad14a9"
+   },
+   "runtimeFingerprint": "a1ee63c6f3de912d99320d29072730d479008324f91adb033f335a4dbacf6e88"
+  },
+  "debian13-security-current": {
+   "debs": [
+    {
+     "sha256": "c1fda9e7b1bf15b2fa75a238d8a8710e142fe14c722fc650c5fc614f078c9073",
+     "suite": "main",
+     "url": "https://snapshot.debian.org/archive/debian/20261107T144357Z/pool/main/p/python3.13/python3.13-minimal_3.13.5-2+deb13u5_amd64.deb"
+    },
+    {
+     "sha256": "a4aa6a9a8c77f87bfe545e1d14ec42c001d189ace90e3aa75deec882b39dee49",
+     "suite": "main",
+     "url": "https://snapshot.debian.org/archive/debian/20261107T144357Z/pool/main/p/python3.13/libpython3.13-minimal_3.13.5-2+deb13u5_amd64.deb"
+    },
+    {
+     "sha256": "db161322a3481d2c0c3b9a3b9a03c3ab0e2b1718f54b88755fb4a3f939165b84",
+     "suite": "main",
+     "url": "https://snapshot.debian.org/archive/debian/20261107T144357Z/pool/main/p/python3.13/libpython3.13-stdlib_3.13.5-2+deb13u5_amd64.deb"
+    },
+    {
+     "sha256": "70aca4fa8daeacb677ec00e8063eb586f08ae3d94b1f11e684370b5524c43431",
+     "suite": "main",
+     "url": "https://snapshot.debian.org/archive/debian/20261107T144357Z/pool/main/b/bubblewrap/bubblewrap_0.12.0-1~deb13u1_amd64.deb"
+    },
+    {
+     "sha256": "967aa62605721081c3eb2a17650611a792aa802d76a6511d1840242623d204c9",
+     "suite": "main",
+     "url": "https://snapshot.debian.org/archive/debian/20261107T144357Z/pool/main/g/glibc/libc6_2.41-12+deb13u4_amd64.deb"
+    },
+    {
+     "sha256": "0ebdc340de33333639c3c63874cd4b15ac2e83dfa1ef3053b7eefaf4919f4f68",
+     "suite": "main",
+     "url": "https://snapshot.debian.org/archive/debian/20261107T144357Z/pool/main/libf/libffi/libffi8_3.4.8-2_amd64.deb"
+    },
+    {
+     "sha256": "feff874772cae904ae4d24e917b35664952bec4b4ae9100a4edda5a7fa746832",
+     "suite": "security",
+     "url": "https://snapshot.debian.org/archive/debian-security/20261107T144357Z/pool/updates/main/e/expat/libexpat1_2.9.0-1~deb13u1_amd64.deb"
+    },
+    {
+     "sha256": "8c27c342230503b73dfde629642c3b352e87b554e06d60cf58772f236a305ceb",
+     "suite": "security",
+     "url": "https://snapshot.debian.org/archive/debian-security/20261107T144357Z/pool/updates/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+deb13u1_amd64.deb"
+    }
+   ],
+   "extractedFilesListSha256": "3db5ce68202a47d0bedf6e0359677f3feea9e289884cdc472e6036560eb64f6a",
+   "note": "zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1 (security). Same interpreter/bwrap; libz digest and fingerprint differ.",
+   "root": "/var/tmp/m12-qual-debian13-20261107T144357Z/root",
+   "runtime": {
+    "backendId": "m12-linux-bwrap-python-v1",
+    "bwrap": {
+     "path": "/var/tmp/m12-qual-debian13-20261107T144357Z/root/usr/bin/bwrap",
+     "sha256": "573236e5328ac2ebb08f59ae3a9805b4f8d12bdef14be8af4450d5463294985f"
+    },
+    "confinementSha256": "78a1c1a85f8e7924ac08e02caceafd72b3b7d56a6e862ad7cf1fbc5162067c41",
+    "interpreter": {
+     "path": "/var/tmp/m12-qual-debian13-20261107T144357Z/root/usr/bin/python3.13",
+     "sha256": "889c603f0d17cb54060951bcf4c4f9b8c9ebd9e52b392c70209bbb9755d797d9"
+    },
+    "libraries": [
+     {
+      "mountPath": "/lib/x86_64-linux-gnu/libc.so.6",
+      "path": "/var/tmp/m12-qual-debian13-20261107T144357Z/root/usr/lib/x86_64-linux-gnu/libc.so.6",
+      "sha256": "9792e3cbb541c8f44c7acf5f14f4022ea62998ecc787d326bed4d8b6547dfd92"
+     },
+     {
+      "mountPath": "/lib/x86_64-linux-gnu/libm.so.6",
+      "path": "/var/tmp/m12-qual-debian13-20261107T144357Z/root/usr/lib/x86_64-linux-gnu/libm.so.6",
+      "sha256": "6d567d53e895273ca14a1f9dc164fc6c8d39aed2f60aa46a733c2784228915f3"
+     },
+     {
+      "mountPath": "/lib/x86_64-linux-gnu/libz.so.1",
+      "path": "/var/tmp/m12-qual-debian13-20261107T144357Z/root/usr/lib/x86_64-linux-gnu/libz.so.1.3.1",
+      "sha256": "6c13931760210e8b391b63a337dfe4071346c4ad6e3827694edb7b6989bb16dd"
+     },
+     {
+      "mountPath": "/lib/x86_64-linux-gnu/libexpat.so.1",
+      "path": "/var/tmp/m12-qual-debian13-20261107T144357Z/root/usr/lib/x86_64-linux-gnu/libexpat.so.1.13.0",
+      "sha256": "36e7e50d21edcabed383bfddc594bb261c1c7cce456afdf23c5f53e849cda67c"
+     },
+     {
+      "mountPath": "/lib/x86_64-linux-gnu/libffi.so.8",
+      "path": "/var/tmp/m12-qual-debian13-20261107T144357Z/root/usr/lib/x86_64-linux-gnu/libffi.so.8.1.4",
+      "sha256": "922024ec5a23f7de1095b1cff2f6cbfb377b5d58cd51fd0ec2e8fe35427653e2"
+     },
+     {
+      "mountPath": "/lib64/ld-linux-x86-64.so.2",
+      "path": "/var/tmp/m12-qual-debian13-20261107T144357Z/root/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+      "sha256": "c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307"
+     }
+    ],
+    "stdlib": {
+     "path": "/var/tmp/m12-qual-debian13-20261107T144357Z/root/usr/lib/python3.13",
+     "sha256": "a2e59a072ed841a9cd04fef256458176ef677db5444d11b823a559e512be8e1f"
+    },
+    "supervisorSha256": "e9dc20e10f65cf4ef49e2c81e71882b687ce0fecdaf934ef161534133bea1a7e",
+    "version": 1,
+    "workerSha256": "2aaac3d6c251f10f54a0145a050377e03b45bf8eca33fb80de52bcb8cfad14a9"
+   },
+   "runtimeFingerprint": "774ce46096b31b1869fdbe01adc5cc3aa64efd3d9810001de3957d0f761744fd"
+  }
+ },
+ "purpose": "TEST-ONLY disposable qualification. Not a production runtime approval; no host runtime, production pin or flag change.",
+ "schema": "m12-python-qualification-staging/v1",
+ "snapshot": "20261107T144357Z",
+ "testedSourceSha": "31341237781ffe158bcfc009e879eee17cede5a2",
+ "trust": {
+  "root": "Ubuntu 24.04 noble apt chain -> debian-archive-keyring 2023.4ubuntu1 (bookworm keys) -> bookworm InRelease -> debian-archive-keyring 2023.3+deb12u2 (trixie keys certified by bookworm archive+security keys)",
+  "suites": {
+   "main": {
+    "inRelease": "https://snapshot.debian.org/archive/debian/20261107T144357Z/dists/trixie/InRelease",
+    "inReleaseSha256": "0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675",
+    "packagesXzSha256": "7778d3e3f303b7ddb8ce0fe7c8d57473a076c6bf2e8f241f75421d2396352498",
+    "validSigners": [
+     "4CB50190207B4758A3F73A796ED0E7B82643E131/B8B80B5B623EAB6AD8775C45B7C5D7D6350947F8",
+     "B8E5F13176D2A7A75220028078DBA3BC47EF2265/04B54C3CDCA79751B16BC6B5225629DF75B188BD",
+     "41587F7DB8C774BCCF131416762F67A0B2C39DE4"
+    ]
+   },
+   "security": {
+    "inRelease": "https://snapshot.debian.org/archive/debian-security/20261107T144357Z/dists/trixie-security/InRelease",
+    "inReleaseSha256": "2b357948f35f871794b6218240f034c53aa4a631f3d15bc4228dd070b765da5f",
+    "packagesXzSha256": "18827448944509311341135174194b678c6921574799a59f448feb8a31ccbab0",
+    "validSigners": [
+     "B0CAB9266E8C3929798B3EEEBDE6D2B9216EC7A8/05AB90340C0C5E797F44A8C8254CF3B5AEC0A8F0",
+     "89C87ACEA5DD6B8E6A7068808E9F831205B4BA95/5E04A1E3223A19A20706E20F9904613D4CCE68C6"
+    ]
+   }
+  }
+ }
+}

@@ -29,7 +29,7 @@ describe('proven duplicate removals',()=>{
  });
  it('retains picker error recovery without inventing project or plan rows',()=>{
   const html=renderToStaticMarkup(createElement(ProjectContextCard,{picker:true,error:'Context unavailable',onConnect:()=>{}}));
-  expect(html).toContain('Context unavailable');expect(html).toContain('Connect project');expect(html).not.toContain('aria-label="Plan summary"');
+  expect(html).toContain('Context unavailable');expect(html).toContain('Connect this project to a local folder');expect(html).not.toContain('aria-label="Plan summary"');
  });
  it.each([false,true])('shows a labeled picker plan with its exact completed count, including an empty plan: %s',empty=>{
   const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Synthetic'}}}});
@@ -78,6 +78,13 @@ describe('proven duplicate removals',()=>{
   for(const summary of summaries)expect(summary.split('/>')[0]).toContain('composerChangesAvailable={composerChangesAvailable}');
   expect(app).toContain('const overviewThread=snapshot.threads.find(value=>value.id===projectPicker?.threadId)');
   expect(app).toContain('overview={projectOverview}');
+ });
+ it('opts the unified top-bar summary owner into the retained composer Changes route',()=>{
+  const app=readFileSync(new URL('../apps/web/src/App.tsx',import.meta.url),'utf8');
+  const summaries=app.split('<ProjectContextSurface').slice(1).filter(value=>/key=\{(thread|candidateThread)\?\.id\?\?'new'\}/.test(value));
+  expect(summaries).toHaveLength(1);
+  for(const summary of summaries)expect(summary.split('/>')[0]).toContain('composerChangesAvailable={composerChangesAvailable}');
+  expect(app).toContain('overviewControl={overviewControl}');
   expect(app).toContain('ready&&!busy');
   expect(app).toContain('available&&embeddedActive&&!threadHeld');
  });

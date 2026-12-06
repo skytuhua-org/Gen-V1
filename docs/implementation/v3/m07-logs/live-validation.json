@@ -1,0 +1,74 @@
+{
+  "projectId": "dc3a7d7d-8136-4bb0-9ad5-51ad18db24a6",
+  "threadId": "8214d3fd-df31-4c49-898a-85513e077b8e",
+  "capability": {
+    "status": 200,
+    "body": {
+      "projectId": "dc3a7d7d-8136-4bb0-9ad5-51ad18db24a6",
+      "intelligence": true,
+      "rename": true,
+      "debugger": true,
+      "languageServers": {
+        "typescript": false,
+        "javascript": false,
+        "python": false
+      },
+      "executionBackend": "UNSUPPORTED_BACKEND",
+      "debuggerBackend": false
+    }
+  },
+  "problems": {
+    "status": 200,
+    "count": 0
+  },
+  "preview": {
+    "sealState": "READY_UNAPPLIED",
+    "target": {
+      "path": "a.ts",
+      "identity": null,
+      "beforeDigest": "d8a91b341f08b1917cf455c3adb602f3c08a1e77eeadbc7432c3e9ed743f17fd",
+      "proposedDigest": "4df6bf0edce4f397af3aa05aec8111e8a517d39f1a5e8d12ddd0a08861b5f107"
+    },
+    "mismatchStatus": {
+      "error": {
+        "code": "PRECONDITION_FAILED",
+        "message": "The final tool arguments changed; rebuild the edit preview."
+      }
+    },
+    "mismatchCode": "PRECONDITION_FAILED",
+    "finalState": null
+  },
+  "validPreview": {
+    "status": 200,
+    "state": "READY_UNAPPLIED",
+    "listedStates": [
+      "INVALID",
+      "READY_UNAPPLIED"
+    ]
+  },
+  "diagnostics": {
+    "status": 400,
+    "code": "UNSUPPORTED",
+    "message": "The approved typescript language server is not installed on this host."
+  },
+  "navigate": {
+    "status": 400,
+    "code": "UNSUPPORTED",
+    "message": "The approved typescript language server is not installed on this host."
+  },
+  "renamePlan": {
+    "status": 400,
+    "code": "UNSUPPORTED",
+    "message": "The approved typescript language server is not installed on this host."
+  },
+  "debugLaunch": {
+    "status": 400,
+    "code": "UNSUPPORTED",
+    "message": "No proven debugger backend is installed on this host."
+  },
+  "renameInspectMissing": {
+    "status": 400,
+    "code": "INVALID_INPUT",
+    "message": "Command envelope is invalid"
+  }
+}
