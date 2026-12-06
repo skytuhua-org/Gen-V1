@@ -17,7 +17,6 @@ type WebServerOptions = {
   timeoutCommand?: boolean;
   configLoader?: boolean;
   includeHost?: boolean;
-  includePort?: boolean;
   urlPath?: string;
   command?: string;
   serverTimeout?: number;
@@ -49,7 +48,7 @@ export function e2ePlaywrightConfig(options: E2eConfigOptions) {
       webServer.viteConfig ? `--config tests/e2e/${webServer.viteConfig}.vite.config.ts` : '',
       webServer.configLoader ? '--configLoader runner' : '',
       webServer.includeHost === false ? '' : '--host 127.0.0.1',
-      webServer.includePort === false ? '' : `--port ${webServer.port} --strictPort`,
+      `--port ${webServer.port} --strictPort`,
     ].filter(Boolean).join(' ')}`,
     cwd: webServer.cwd ?? resolve(import.meta.dirname, '../..'),
     url: `http://127.0.0.1:${webServer.port}${webServer.urlPath ?? ''}`,
