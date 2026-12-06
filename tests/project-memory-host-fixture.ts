@@ -1,11 +1,15 @@
 import { test as base, expect } from '@playwright/test';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildServer } from '../apps/server/server.ts';
 import { launchHost, type RunningHost } from '../apps/server/host.ts';
-import type { RuntimeAdapter, RuntimeCallbacks, StartRun } from '../packages/contracts/index.ts';
+import type { RunContext, RuntimeAdapter, RuntimeCallbacks, StartRun } from '../packages/contracts/index.ts';
+import type { MemoryCheckpointAckV1, MemoryCheckpointRequirementV1 } from '../packages/contracts/memory-checkpoint.ts';
+import type { ModelRequestObservationV1 } from '../packages/contracts/model-request.ts';
+import type { NativeCompactionAckV1, NativeCompactionEnvelopeV1, NativeCompactionReceiptV1 } from '../packages/contracts/native-compaction.ts';
 import type { MemorySourceRefV1 } from '../packages/contracts/project-memory.ts';
 import { Service } from '../packages/core/service.ts';
 import { Store } from '../packages/storage/store.ts';
@@ -15,13 +19,23 @@ export const MEMORY_FIXTURE_LABEL = 'Memory host contract fixture (no model infe
 export const MEMORY_CLAIM = 'Use SQLite for project persistence.';
 export const MEMORY_SOURCE = `Scripted source observation. ${MEMORY_CLAIM}`;
 export const MEMORY_SOURCE_PROMPT = '[memory-source] Record the SQLite project persistence decision.';
+export const COMPACTION_HISTORY_PROMPT = '[compaction-history] Complete the scripted investigation.';
+export const COMPACTION_TAIL_PROMPT = '[compaction-tail] Keep the project persistence decision available.';
+export const COMPACTION_COST_FAILURE = 'Scripted compaction request failed before native apply; no provider was contacted.';
+const COMPACTION_HISTORY = 'Completed scripted investigation with no provider inference. '.repeat(240);
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
 // Only the runtime is scripted. App, HTTP/CSRF, events, source capture,
 // extraction scheduling, request custody, review and SQLite are production code.
 class MemoryRuntime implements RuntimeAdapter {
   private callbacks!: RuntimeCallbacks;
   readonly deliveries: StartRun[] = [];
-  constructor(private readonly folder: string) {}
+  readonly compactions: {ctx: RunContext; envelope: NativeCompactionEnvelopeV1; checkpoint: MemoryCheckpointAckV1;
+    admission: NativeCompactionAckV1; receipt: NativeCompactionReceiptV1; archivePath: string}[] = [];
+  readonly compactionModelRequests: {candidateId: string; observation: ModelRequestObservationV1}[] = [];
+  readonly compactionApplyStarts: string[] = [];
+  constructor(private readonly folder: string, private readonly protectedCompaction: boolean, private readonly modelRequestCosts: boolean,
+    private readonly controls: {holdCompaction: Promise<void> | null}) {}
   configure(callbacks: RuntimeCallbacks) { this.callbacks = callbacks; }
   async models() { return [{ id: 'fixture/project-memory', provider: 'fixture', name: MEMORY_FIXTURE_LABEL }]; }
   async history(sessionPath: string): Promise<string[]> {
@@ -32,15 +46,87 @@ class MemoryRuntime implements RuntimeAdapter {
   async followUp(input: StartRun) { await this.deliver(input); }
   async cancel() {}
   async compact() { throw new Error('Native compaction is outside this scripted host fixture.'); }
+  async nativeHistoryDigest(_ctx: RunContext, sessionPath: string) {
+    if (!this.protectedCompaction) throw new Error('Protected compaction requires the explicit fixture option.');
+    const source = await readFile(sessionPath + '.native.json', 'utf8');
+    return {sha256: sha256(source), messages: JSON.parse(source) as {role: string; content: string}[]};
+  }
+  async compactProtected(ctx: RunContext, sessionPath: string, modelId: string, accountId: string | null,
+    envelope: NativeCompactionEnvelopeV1, requirement?: MemoryCheckpointRequirementV1): Promise<NativeCompactionReceiptV1> {
+    if (!this.protectedCompaction || requirement?.apiVersion !== 2 || !requirement.required)
+      throw new Error('This fixture requires the admitted protected path and project memory checkpoint.');
+    const source = await this.nativeHistoryDigest(ctx, sessionPath);
+    if (source.sha256 !== envelope.plan.sourceSha256) throw new Error('The scripted native source changed.');
+    this.callbacks.onEvent({...ctx, type: 'compaction.start', reason: 'manual'});
+    const checkpoint = await this.callbacks.onMemoryCheckpoint!({apiVersion: 2, requestId: 'fixture-checkpoint-' + randomUUID(),
+      adapterId: 'hermes', ctx, sessionPath, modelId, accountId, reason: 'manual'});
+    if (!checkpoint.persisted) throw new Error('The real host did not persist its memory checkpoint.');
+    if (this.modelRequestCosts) {
+      const failApply = this.compactionModelRequests.length === 0;
+      // These injected M11 values exercise owned retention and presentation.
+      // They are not measurements from a provider or the native compressor.
+      for (const cost of failApply ? [0.125] : [0, null]) {
+        const sequence = this.compactionModelRequests.length + 1, unreported = cost === null;
+        const observation: ModelRequestObservationV1 = {version: 1,
+          requestId: `fixture-compaction-${envelope.plan.candidateId}-${sequence}`,
+          owner: {threadId: ctx.threadId, runId: ctx.runId, epoch: ctx.epoch, sequence, inputIds: [], phase: 'foreground'},
+          binding: {providerId: modelId.split('/')[0], modelId, accountId},
+          timings: {queued: Date.now(), acquired: unreported ? null : 1, runtimeReady: unreported ? null : 2,
+            requestSent: unreported ? null : 3, firstProviderDelta: null, firstPublicDelta: null, settled: 4, teardownConfirmed: 5},
+          usage: {inputTokens: unreported ? null : 10, outputTokens: unreported ? null : 2,
+            cacheReadTokens: null, cacheWriteTokens: null, cost},
+          usageConvention: unreported ? 'unreported' : 'provider-reported', measurementSource: 'scripted-compaction-fixture',
+          outcome: failApply || unreported ? 'failed' : 'completed',
+          ...(failApply || unreported ? {error: COMPACTION_COST_FAILURE} : {})};
+        this.compactionModelRequests.push({candidateId: envelope.plan.candidateId, observation});
+        this.callbacks.onEvent({...ctx, type: 'model.observation', observation});
+      }
+      if (failApply) throw new Error(COMPACTION_COST_FAILURE);
+    }
+    const retained = envelope.plan.retainedIndices.map(index => source.messages[index]);
+    const summary = {role: 'assistant', content: 'Scripted compaction result. No native compressor or model was invoked. ' + JSON.stringify(envelope.plan.references)};
+    const before = JSON.stringify(source.messages), after = JSON.stringify([summary, ...retained]);
+    if (Buffer.byteLength(after) >= Buffer.byteLength(before)) throw new Error('The fixture source has no reducible completed response.');
+    const archivePath = sessionPath + '.archive-' + envelope.plan.candidateId + '.json';
+    await writeFile(archivePath, before);
+    if ((await this.nativeHistoryDigest(ctx, sessionPath)).sha256 !== source.sha256) throw new Error('The fixture source changed before host commit.');
+    this.compactionApplyStarts.push(envelope.plan.candidateId);
+    await this.controls.holdCompaction;
+    // Invoke the actual Service gate, then commit these scripted fixture bytes
+    // synchronously. This is host composition evidence, not native apply proof.
+    const admission = this.callbacks.onCompactionCommit!({version: 1, candidateId: envelope.plan.candidateId,
+      planDigest: envelope.planDigest, sourceSha256: source.sha256, owner: structuredClone(envelope.plan.owner)});
+    if (!admission.accepted || admission.planDigest !== envelope.planDigest) throw new Error('The real host refused the compaction commit.');
+    writeFileSync(sessionPath + '.native.json', after);
+    const receipt: NativeCompactionReceiptV1 = {version: 1, candidateId: envelope.plan.candidateId, planDigest: envelope.planDigest,
+      sourceSha256: source.sha256, status: 'APPLIED', archiveRef: 'native-archive:' + source.sha256, archiveSha256: sha256(before),
+      retainedBytes: Buffer.byteLength(JSON.stringify(retained)), protectedRecords: retained.length,
+      referenceCount: envelope.plan.references.length, toolPairs: 0, beforeBytes: Buffer.byteLength(before), afterBytes: Buffer.byteLength(after),
+      summarySha256: sha256(JSON.stringify(summary)), reason: null};
+    this.compactions.push({ctx: {...ctx}, envelope: structuredClone(envelope), checkpoint, admission, receipt, archivePath});
+    this.callbacks.onEvent({...ctx, type: 'compaction.end', reason: 'manual', aborted: false});
+    this.callbacks.onEvent({...ctx, type: 'settled', aborted: false});
+    return receipt;
+  }
   async dispose() {}
   private async deliver(input: StartRun) {
     this.deliveries.push(input);
     const sessionPath = join(this.folder, `session-${input.threadId}.json`);
     await writeFile(sessionPath, JSON.stringify([...new Set([...await this.history(sessionPath), ...(input.inputIds ?? [input.inputId])])]));
+    const content = input.prompt.includes('[memory-source]') ? MEMORY_SOURCE :
+      input.prompt.includes('[compaction-history]') ? COMPACTION_HISTORY : 'The scripted host contract turn completed.';
+    if (this.protectedCompaction) {
+      let messages: {role: string; content: string}[] = [];
+      try {messages = (await this.nativeHistoryDigest(input, sessionPath)).messages;}
+      catch (error) {if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;}
+      await writeFile(sessionPath + '.native.json', JSON.stringify([...messages, {role: 'user', content: input.prompt}, {role: 'assistant', content}]));
+    }
     this.callbacks.onEvent({ ...input, type: 'session', sessionPath });
     this.callbacks.onEvent({ ...input, type: 'input.processing', inputIds: input.inputIds ?? [input.inputId] });
+    if (this.protectedCompaction) this.callbacks.onEvent({...input, type: 'context.request', provider: 'hermes',
+      sequence: this.deliveries.length, promptBytes: Buffer.byteLength(input.prompt), knownInputs: (input.inputIds ?? [input.inputId]).length});
     this.callbacks.onEvent({ ...input, type: 'assistant.message', messageId: randomUUID(), inputIds: input.inputIds,
-      content: input.prompt.includes('[memory-source]') ? MEMORY_SOURCE : 'The scripted host contract turn completed.' });
+      content });
     this.callbacks.onEvent({ ...input, type: 'settled' });
   }
 }
@@ -66,6 +152,17 @@ class ExtractionRuntime implements RuntimeAdapter {
   async dispose() { this.disposed = true; }
 }
 
+type HttpJsonCapture = { response: unknown; captureError: string | null };
+
+function captureHttpJson(payload: unknown, label: string): HttpJsonCapture {
+  const text = typeof payload === 'string' ? payload : Buffer.isBuffer(payload) ? payload.toString('utf8') : null;
+  if (text === null || Buffer.byteLength(text, 'utf8') > 64 * 1024) {
+    return {response: null, captureError: `${label} was not buffered JSON within 64 KiB.`};
+  }
+  try { return {response: JSON.parse(text), captureError: null}; }
+  catch { return {response: null, captureError: `${label} was not valid JSON.`}; }
+}
+
 export class MemoryHostFixture {
   store!: Store;
   service!: Service;
@@ -77,13 +174,48 @@ export class MemoryHostFixture {
   readonly requests: { method: string; url: string; status: number; csrf: boolean; body: unknown }[] = [];
   readonly preparedResponses: { httpRequestId: string; url: string; threadId: string | null; prompt: string | null; status: number; response: unknown; captureError: string | null }[] = [];
   preparedResponseCaptureError: string | null = null;
+  readonly compactionCostResponses: ({httpRequestId: string; url: string; status: number} & HttpJsonCapture)[] = [];
+  compactionCostResponseCaptureError: string | null = null;
+  holdCompaction: Promise<void> | null = null;
+  dropNextMemoryActionResponse = false;
+  droppedMemoryActionResponses = 0;
+  private memoryReadHold?: { promise: Promise<void>; release: () => void };
+  private memoryResponseHold?: { promise: Promise<void>; release: () => void; threadId?: string };
+  private memoryExportHold?: { promise: Promise<void>; release: () => void };
+  memoryResponseHoldEntered = 0;
+  memoryReadHoldEntered = 0;
+  memoryExportHoldEntered = 0;
+  holdMemoryReads() {
+    if (this.memoryReadHold) throw new Error('Memory reads are already held.');
+    let release!: () => void;
+    const promise = new Promise<void>(resolve => { release = resolve; });
+    this.memoryReadHold = { promise, release };
+    return () => { this.memoryReadHold = undefined; release(); };
+  }
+  holdMemoryResponses(threadId?: string) {
+    if (this.memoryResponseHold) throw new Error('Memory responses are already held.');
+    let release!: () => void;
+    const promise = new Promise<void>(resolve => { release = resolve; });
+    this.memoryResponseHold = { promise, release, threadId };
+    return () => { this.memoryResponseHold = undefined; release(); };
+  }
+  holdMemoryExports() {
+    if (this.memoryExportHold) throw new Error('Memory export responses are already held.');
+    let release!: () => void;
+    const promise = new Promise<void>(resolve => { release = resolve; });
+    this.memoryExportHold = { promise, release };
+    return () => { this.memoryExportHold = undefined; release(); };
+  }
   readonly projectPath: string;
-  constructor(readonly folder: string) { this.projectPath = join(folder, 'project'); }
+  constructor(readonly folder: string, readonly protectedCompaction = false, readonly compilerObservation = false,
+    readonly compactionModelCosts = false, readonly memoryCapability = true, readonly sourceWorkbench = false) { this.projectPath = join(folder, 'project'); }
   async start() {
     this.closing = undefined;
     this.host = await launchHost({ dataDir: join(this.folder, 'profile'), port: 5549, widgetPort: 5550, dev: false,
-      pluginDir: join(this.folder, 'plugins'), capabilityFlags: { 'memory.projectV1': true } }, {
-      createRuntime: () => { this.runtime = new MemoryRuntime(this.folder); this.generations.push(this.runtime); return this.runtime; },
+      pluginDir: join(this.folder, 'plugins'), capabilityFlags: { 'memory.projectV1': this.memoryCapability, 'ui.sourceWorkbenchV1': this.sourceWorkbench,
+        ...(this.protectedCompaction ? {'context.compilerV1': this.compilerObservation, 'context.lossAwareCompactionV1': true} : {}),
+        ...(this.compactionModelCosts ? {'models.requestMetricsV1': true} : {}) } }, {
+      createRuntime: () => { this.runtime = new MemoryRuntime(this.folder, this.protectedCompaction, this.compactionModelCosts, this); this.generations.push(this.runtime); return this.runtime; },
       createService: (store, runtime) => {
         this.store = store;
         return this.service = new Service(store, runtime, { memoryExtractionRuntimeFactory: () => {
@@ -95,19 +227,35 @@ export class MemoryHostFixture {
         // Observe the actual serialized HTTP payload before it leaves Fastify.
         // Returning that same payload preserves the production response; CDP may
         // evict its own response-body cache before a later test assertion reads it.
+        app.addHook('onRequest', async request => {
+          if (request.method === 'GET' && /^\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url) && this.memoryReadHold) { this.memoryReadHoldEntered++; await this.memoryReadHold.promise; }
+        });
         app.addHook('onSend', async (request, reply, payload) => {
+          if (request.method === 'GET' && /^\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url) && this.memoryResponseHold && (!this.memoryResponseHold.threadId || new URL(request.url, 'http://fixture').searchParams.get('threadId') === this.memoryResponseHold.threadId)) {
+            this.memoryResponseHoldEntered++;
+            await this.memoryResponseHold.promise;
+          }
+          if (request.method === 'POST' && request.url.endsWith('/memory/export') && this.memoryExportHold) {
+            this.memoryExportHoldEntered++;
+            await this.memoryExportHold.promise;
+          }
+          if (request.method === 'POST' && request.url.endsWith('/memory/actions') && this.dropNextMemoryActionResponse) {
+            this.dropNextMemoryActionResponse = false; this.droppedMemoryActionResponses++;
+            reply.raw.socket?.destroy();
+            return payload;
+          }
           if (request.method === 'POST' && request.url.endsWith('/memory/requests/prepare')) {
             if (this.preparedResponses.length >= 32) this.preparedResponseCaptureError = 'Prepared-response observation count exceeded 32.';
             else {
               const body = request.body as { threadId?: unknown; prompt?: unknown } | null;
-              const text = typeof payload === 'string' ? payload : Buffer.isBuffer(payload) ? payload.toString('utf8') : null;
-              let response: unknown = null, captureError: string | null = null;
-              if (text === null || Buffer.byteLength(text, 'utf8') > 64 * 1024) captureError = 'Prepared response was not buffered JSON within 64 KiB.';
-              else try { response = JSON.parse(text); } catch { captureError = 'Prepared response was not valid JSON.'; }
               this.preparedResponses.push({ httpRequestId: request.id, url: request.url, status: reply.statusCode,
                 threadId: typeof body?.threadId === 'string' ? body.threadId : null, prompt: typeof body?.prompt === 'string' ? body.prompt : null,
-                response, captureError });
+                ...captureHttpJson(payload, 'Prepared response') });
             }
+          } else if (request.method === 'GET' && /^\/api\/threads\/[^/]+\/compaction\/[^/]+\/model-requests$/.test(request.url)) {
+            if (this.compactionCostResponses.length >= 32) this.compactionCostResponseCaptureError = 'Compaction cost observation count exceeded 32.';
+            else this.compactionCostResponses.push({ httpRequestId: request.id, url: request.url, status: reply.statusCode,
+              ...captureHttpJson(payload, 'Compaction cost response') });
           }
           return payload;
         });
@@ -130,9 +278,14 @@ export class MemoryHostFixture {
   }
 }
 
-export const test = base.extend<{ memoryHost: MemoryHostFixture }>({
-  memoryHost: async ({}, use, info) => {
-    const folder = await mkdtemp(join(tmpdir(), 'gen-memory-host-')), host = new MemoryHostFixture(folder);
+export const test = base.extend<{ memoryHost: MemoryHostFixture; memoryCompaction: boolean; memoryCompilerObservation: boolean; memoryCompactionModelCosts: boolean; memoryCapability: boolean; memorySourceWorkbench: boolean }>({
+  memoryCompaction: [false, {option: true}],
+  memoryCompilerObservation: [false, {option: true}],
+  memoryCompactionModelCosts: [false, {option: true}],
+  memoryCapability: [true, {option: true}],
+  memorySourceWorkbench: [false, {option: true}],
+  memoryHost: async ({memoryCompaction, memoryCompilerObservation, memoryCompactionModelCosts, memoryCapability, memorySourceWorkbench}, use, info) => {
+    const folder = await mkdtemp(join(tmpdir(), 'gen-memory-host-')), host = new MemoryHostFixture(folder, memoryCompaction, memoryCompilerObservation, memoryCompactionModelCosts, memoryCapability, memorySourceWorkbench);
     await mkdir(host.projectPath); await mkdir(info.outputDir, { recursive: true });
     try {
       await host.start(); await use(host);
@@ -140,8 +293,15 @@ export const test = base.extend<{ memoryHost: MemoryHostFixture }>({
       try {
         await writeFile(info.outputPath('memory-host-observations.json'), JSON.stringify({ fixture: MEMORY_FIXTURE_LABEL,
           scope: 'Production host composition, profile lease, HostOptions capability activation, App, HTTP/CSRF, Service and Store with scripted foreground/extraction runtimes; no native provider, installed desktop or model inference proof.',
+          protectedCompaction: host.protectedCompaction, compilerObservation: host.compilerObservation, compactionModelCosts: host.compactionModelCosts,
+          compactionScope: 'When explicitly enabled, the scripted adapter invokes the real memory checkpoint and native commit callbacks, then returns injected native-contract receipts. No original native compressor or Windows apply proof.',
           ports: [5549, 5550], requests: host.requests, preparedResponses: host.preparedResponses,
-          preparedResponseCaptureError: host.preparedResponseCaptureError, deliveries: host.generations.map(runtime => runtime.deliveries),
+          preparedResponseCaptureError: host.preparedResponseCaptureError,
+          compactionCostResponses: host.compactionCostResponses, compactionCostResponseCaptureError: host.compactionCostResponseCaptureError,
+          deliveries: host.generations.map(runtime => runtime.deliveries),
+          compactions: host.generations.flatMap(runtime => runtime.compactions),
+          compactionApplyStarts: host.generations.flatMap(runtime => runtime.compactionApplyStarts),
+          compactionModelRequests: host.generations.flatMap(runtime => runtime.compactionModelRequests),
           extractionDeliveries: host.extractions.map(runtime => ({ deliveries: runtime.deliveries, disposed: runtime.disposed })),
           snapshot: host.store?.db.isOpen ? host.store.snapshot() : null }, null, 2));
       } finally {

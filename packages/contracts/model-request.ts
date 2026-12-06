@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { INPUT_BATCH_LIMIT } from './request-context.ts';
 
 /** M11 model transport contracts: per-request observation, adapter capability
  * discovery, new-task execution profiles and warm-transport identity. These
@@ -54,7 +55,7 @@ export const modelRequestObservationV1Schema = z.strictObject({
     runId: boundedText(200),
     epoch: z.number().int().nonnegative(),
     sequence: z.number().int().positive(),
-    inputIds: z.array(boundedText(200)).max(64),
+    inputIds: z.array(boundedText(200)).max(INPUT_BATCH_LIMIT),
     phase: modelRequestPhaseV1Schema,
   }),
   binding: z.strictObject({
