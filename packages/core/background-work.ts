@@ -977,10 +977,10 @@ export class BackgroundWorkCoordinator {
     }
     if (session.exited) { const current = this.requireWork(workId); return { stopped: current.state === "SETTLED", state: current.state }; }
     const identity = work.processIdentity ?? session.identity;
-    // A backend-owned immutable instance token (currently a container identity)
-    // binds terminate() more strongly than a host PID. Ordinary host processes
-    // still require a live PID+creation-token match before any stop attempt.
-    const backendOwned = identity.creationToken?.startsWith("windows-container:") === true || identity.creationToken?.startsWith("windows-task-scheduler:") === true;
+    // A backend-owned immutable instance token binds terminate() more strongly
+    // than a host PID. Ordinary host processes still require a live
+    // PID+creation-token match before any stop attempt.
+    const backendOwned = identity.creationToken?.startsWith("windows-container:") === true || identity.creationToken?.startsWith("windows-appcontainer:") === true || identity.creationToken?.startsWith("windows-task-scheduler:") === true;
     if (!backendOwned) {
       const verdict = verifyProcessIdentity(identity);
       if (verdict !== "MATCH") {
@@ -992,6 +992,7 @@ export class BackgroundWorkCoordinator {
       }
     }
     try {
+      session.launchControl.abort();
       await session.process.terminate();
     } catch {
       this.markUnknown(workId, "Backend teardown was requested but not confirmed.");

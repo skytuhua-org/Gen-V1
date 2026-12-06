@@ -1146,6 +1146,30 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
     await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED");
     expect(f.coordinator.work(work.workId).outcome).toBe("FAILED");
   });
+  it("stops exact AppContainer-owned work and records cancellation", async () => {
+    const backend = directObservedBackend();
+    const appContainerBackend = {
+      ...backend,
+      launchObserved: async (request: ApprovedLaunch & { environment: Readonly<Record<string, string>>; signal: AbortSignal }) => {
+        const handle = await backend.launchObserved!(request);
+        const waiting = (async () => {
+          const terminal = await handle.wait();
+          return request.signal.aborted ? { exitCode: null, termination: "CANCELLED" as const } : terminal;
+        })();
+        return { ...handle, identityToken: `windows-appcontainer:S-1-15-2-test:${handle.pid}`, wait: () => waiting };
+      },
+    };
+    const gate = async (input: Parameters<typeof allowObserved>[0]) => ({ ...(await allowObserved(input)), backend: appContainerBackend });
+    const f = fixture({ executionGate: gate });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "confined sleep", command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{}, 30000)"], cwd: f.root, profileId: "p" } });
+    const started = await f.coordinator.startCommand(work.workId);
+    expect(started.processIdentity?.creationToken).toContain("windows-appcontainer:");
+    const result = await f.coordinator.stopCommand(work.workId);
+    expect(result).toEqual({ stopped: true, state: "SETTLED" });
+    expect(f.coordinator.work(work.workId).outcome).toBe("CANCELLED");
+  });
+
   it("PID reuse yields UNKNOWN and never signals the reused PID", async () => {
     const f = fixture({ executionGate: allowObserved });
     enable("jobs.backgroundV1");
