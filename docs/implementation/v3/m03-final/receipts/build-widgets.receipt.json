@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "pnpm",
+    "build:widgets"
+  ],
+  "cwdIdentity": "C:\\m03-proof-run",
+  "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+  "startedAt": "2026-12-05T23:06:28.594Z",
+  "endedAt": "2026-12-05T23:06:28.956Z",
+  "exitCode": 0,
+  "termination": "NONE",
+  "status": "PASS",
+  "boundedLogRef": "docs/implementation/v3/m03-final/logs/build-widgets.log",
+  "logDigest": "ceb51acdef826cd07c505eced2c5809396a19ff0e2a179bd8f5e7498158464d8"
+}

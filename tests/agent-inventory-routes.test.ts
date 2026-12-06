@@ -1,29 +1,20 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import Fastify from 'fastify';
+import type { ServerResponse } from 'node:http';
+import { registerAgentInventoryRoutes } from '../apps/server/agent-inventory-routes.ts';
+import { expect, it, vi } from 'vitest';
 import { get } from 'node:http';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
-import { buildServer } from '../apps/server/server.ts';
-import type { RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
+import type { Thread } from '../packages/contracts/index.ts';
+import { serverTestApp } from './fixtures/server-test-app.ts';
 import { AgentProjection } from '../packages/agent-projection/index.ts';
 import { PlanRecordSchema } from '../packages/contracts/planning.ts';
 
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 async function setup() {
-  const dir = mkdtempSync(join(tmpdir(), 'inventory-http-')), store = new Store(dir);
-  const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime), app = await buildServer(service, { port: 4317, dev: false });
-  store.internal('fixture.thread', 'parent', () => store.put('thread', 'parent', 'parent', {
+  const result = await serverTestApp('inventory-http-', { removeRoot: true, csrf: false });
+  result.store.internal('fixture.thread', 'parent', () => result.store.put('thread', 'parent', 'parent', {
     id: 'parent', title: 'Personal agent', createdAt: '2026-11-05T00:00:00Z', updatedAt: '2026-11-05T00:00:00Z',
     kind: 'main', projectName: null, status: 'working', epoch: 1, runId: 'r', modelId: null, sessionPath: null,
   } satisfies Thread));
-  const bootstrap = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4317' } });
-  const headers = { host: '127.0.0.1:4317', cookie: String(bootstrap.headers['set-cookie']).split(';')[0] };
-  cleanups.push(async () => { await app.close(); await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true }); });
-  return { store, service, app, headers };
+  return result;
 }
 
 it('registers bounded Personal reads beneath existing host/origin/session gates with no snapshot bootstrap', async () => {
@@ -95,4 +86,31 @@ it('keeps delegated transcript reads read-only through the existing command and 
   const before = store.sequence, grants = store.all('resource');
   const denied = await app.inject({ method: 'POST', url: '/api/commands', headers: { ...headers, 'x-harness-csrf': bootstrap.csrfToken }, payload: { id: 'no-child-send', type: 'message.send', threadId: 'child', payload: { content: 'Try to send' } } });
   expect(denied.json().error.code).toBe('DELEGATE_READ_ONLY'); expect(store.sequence).toBe(before); expect(store.all('resource')).toEqual(grants);
+});
+
+
+it('releases the inventory subscription before preClose destroys the response', async () => {
+  const app = Fastify(), cleanup = vi.fn();
+  let raw!: ServerResponse;
+  app.addHook('onRequest', async (_request, reply) => { raw = reply.raw; });
+  registerAgentInventoryRoutes(app, {
+    authority: 'personal', inventory: vi.fn(), history: vi.fn(), content: vi.fn(), dispose: vi.fn(),
+    updates: () => ({ authority: 'personal', scopeKey: 'scope', fromSequence: 0, sequence: 0, resync: false, upserts: [], removed: [], ancestors: [], transcripts: [] }),
+    subscribe: () => cleanup,
+  });
+  const address = await app.listen({ host: '127.0.0.1', port: 0 }), controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5_000);
+  let releasedWhenDestroyed: number | undefined;
+  try {
+    await new Promise<void>((done, reject) => {
+      get(address + '/api/agents/events?after=0&scopeKey=scope', { signal: controller.signal }, response => {
+        response.once('data', () => done()); response.once('error', reject);
+      }).once('error', reject);
+    });
+    const destroy = raw.destroy.bind(raw);
+    vi.spyOn(raw, 'destroy').mockImplementation(error => { releasedWhenDestroyed ??= cleanup.mock.calls.length; return destroy(error); });
+    await app.close();
+    expect(releasedWhenDestroyed).toBe(1);
+    expect(cleanup).toHaveBeenCalledOnce();
+  } finally { clearTimeout(timeout); controller.abort(); await app.close(); }
 });

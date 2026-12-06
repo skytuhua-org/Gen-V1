@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { resolve } from 'node:path';
 import { launchHost, readHostOptions, type HostFactories } from '../apps/server/host.ts';
-import { capabilityEnabled, configureHostCapabilityFlags, readCapabilityFlagOverrides, registeredCapabilityFlags } from '../packages/core/capability-flags.ts';
+import { capabilityEnabled, capabilityFlagEnvName, configureHostCapabilityFlags, readCapabilityFlagOverrides, registeredCapabilityFlags } from '../packages/core/capability-flags.ts';
 
 const cleanup: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); vi.unstubAllEnvs(); });
@@ -17,8 +17,8 @@ function fixture() {
 }
 
 it('reads only finite capability environment keys with the existing exact enablement values', () => {
-  const configured = readHostOptions({ HARNESS_FLAG_MEMORY_PROJECT_V1: '1', HARNESS_FLAG_CONTEXT_COMPILER_V1: 'true', HARNESS_FLAG_TOOLS_DEFERRED_V1: 'TRUE', HARNESS_FLAG_MEMORY_EXTERNAL_RECALL_EXPERIMENT_V1: '0', HARNESS_FLAG_UNKNOWN: 'true' });
-  expect(configured.capabilityFlags).toEqual({ 'memory.projectV1': true, 'context.compilerV1': true, 'tools.deferredV1': false, 'memory.externalRecallExperimentV1': false });
+  const configured = readHostOptions({ HARNESS_FLAG_MEMORY_PROJECT_V1: '1', HARNESS_FLAG_CONTEXT_COMPILER_V1: 'true', HARNESS_FLAG_TOOLS_DEFERRED_V1: 'TRUE', HARNESS_FLAG_MEMORY_EXTERNAL_RECALL_EXPERIMENT_V1: '0', HARNESS_FLAG_WORKSPACE_SECRET_SCAN_V1: '1', HARNESS_FLAG_UNKNOWN: 'true' });
+  expect(configured.capabilityFlags).toEqual({ 'memory.projectV1': true, 'context.compilerV1': true, 'tools.deferredV1': false, 'memory.externalRecallExperimentV1': false, 'workspace.secretScanV1': true });
   expect(Object.isFrozen(configured.capabilityFlags)).toBe(true);
   expect(Object.values(registeredCapabilityFlags()).every(value => value === false)).toBe(true);
 });
@@ -50,6 +50,13 @@ it('applies trusted host capabilities before runtime and Service construction an
   await host.close(); expect(Object.values(registeredCapabilityFlags()).every(value => value === false)).toBe(true);
 });
 
+it('registers workspace.manualEditV1 disabled by default and enables it via trusted overrides', () => {
+  expect(registeredCapabilityFlags()['workspace.manualEditV1']).toBe(false);
+  expect(capabilityEnabled('workspace.manualEditV1')).toBe(false);
+  const flags = readCapabilityFlagOverrides({ HARNESS_FLAG_WORKSPACE_MANUAL_EDIT_V1: 'true' });
+  expect(flags['workspace.manualEditV1']).toBe(true);
+});
+
 it('rejects unknown host capability overrides atomically before creating runtime or Store', async () => {
   cleanup.push(configureHostCapabilityFlags({ 'memory.projectV1': true }));
   const f = fixture();
@@ -64,10 +71,27 @@ it('rejects nonboolean host overrides before changing the current configuration'
   expect(registeredCapabilityFlags()).toEqual(before);
 });
 
+it('keeps workspace.publishV1 registered and off by default, enabled only by an explicit host override', () => {
+  expect(registeredCapabilityFlags()).toHaveProperty('workspace.publishV1', false);
+  expect(capabilityEnabled('workspace.publishV1')).toBe(false);
+  expect(capabilityFlagEnvName('workspace.publishV1')).toBe('HARNESS_FLAG_WORKSPACE_PUBLISH_V1');
+  expect(readCapabilityFlagOverrides({ HARNESS_FLAG_WORKSPACE_PUBLISH_V1: 'true' })).toEqual({ 'workspace.publishV1': true });
+  expect(readCapabilityFlagOverrides({ HARNESS_FLAG_WORKSPACE_PUBLISH_V1: '1' })).toEqual({ 'workspace.publishV1': true });
+  expect(readCapabilityFlagOverrides({ HARNESS_FLAG_WORKSPACE_PUBLISH_V1: '0' })).toEqual({ 'workspace.publishV1': false });
+  cleanup.push(configureHostCapabilityFlags({ 'workspace.publishV1': true }));
+  expect(capabilityEnabled('workspace.publishV1')).toBe(true);
+});
+
 it('prevents a competing host from changing live flags and retains an identical shared configuration until both owners close', () => {
   const first = configureHostCapabilityFlags({ 'memory.projectV1': true }); cleanup.push(first);
   expect(() => configureHostCapabilityFlags({})).toThrowError('Another host owns a different capability configuration');
   const second = configureHostCapabilityFlags({ 'memory.projectV1': true }); cleanup.push(second);
   first(); first(); expect(capabilityEnabled('memory.projectV1')).toBe(true);
   second(); expect(Object.values(registeredCapabilityFlags()).every(value => value === false)).toBe(true);
+});
+
+it('registers the data.databaseBrowserV1 flag disabled by default behind the finite env channel', () => {
+  expect(capabilityFlagEnvName('data.databaseBrowserV1')).toBe('HARNESS_FLAG_DATA_DATABASE_BROWSER_V1');
+  expect(capabilityEnabled('data.databaseBrowserV1')).toBe(false);
+  expect(readCapabilityFlagOverrides({ HARNESS_FLAG_DATA_DATABASE_BROWSER_V1: 'true' })).toEqual({ 'data.databaseBrowserV1': true });
 });

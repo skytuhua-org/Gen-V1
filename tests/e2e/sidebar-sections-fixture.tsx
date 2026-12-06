@@ -41,7 +41,7 @@ function Fixture() {
   const [rows, setRows] = useState(initialThreads);
   const [sections, setSections] = useState<SidebarSectionV1[] | undefined>(query.has('off') ? undefined : initialSections);
   const [search, setSearch] = useState('');
-  const [layout, setLayout] = useState<ShellLayout>({sidebarCollapsed: false, sidebarWidth: 248, rightPanelOpen: false, rightPanelWidth: 520, rightPanelMaximized: false, activeTab: 'artifact', openTabs: ['artifact'], activeArtifactId: null, folded: {}});
+  const [layout, setLayout] = useState<ShellLayout>({sidebarCollapsed: false, sidebarWidth: 248, rightPanelOpen: false, rightPanelWidth: 520, activeTab: 'artifact', openTabs: ['artifact'], pinnedTabs: [], activeArtifactId: null, folded: {}});
   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId: null, requestOpenArtifact: () => {}, closeArtifact: () => {}, rightPanelOpen: false, activeTab: 'artifact', setActiveTab: () => {}}}>
     <div className="app-shell" data-theme="dark" style={{height: '100vh'}}>
       <ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout}

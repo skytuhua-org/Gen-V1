@@ -5,6 +5,12 @@ import { randomUUID } from 'node:crypto';
 import { Store } from '../packages/storage/store.ts';
 import { ProjectMemory } from '../packages/core/project-memory.ts';
 import type { MemoryAccess, MemoryAction, MemorySourceRefV1 } from '../packages/contracts/project-memory.ts';
+import type { Thread } from '../packages/contracts/index.ts';
+import { trackStoreFixtureClose, trackStoreFixtureDirectory } from './fixtures/store-fixture-cleanup.ts';
+
+export function useTestModelThreads(store: Store): void {
+  for (const id of ['thread', 'other']) store.put('thread', id, id, {...store.get<Thread>('thread', id)!, accountId: null, modelId: 'test/model'});
+}
 
 export async function memoryFixture(beforeMemoryInit?: (store: Store) => void) {
   const root = mkdtempSync(join(tmpdir(), 'm05-')), path = join(root, 'project'); mkdirSync(path);
@@ -24,5 +30,8 @@ export async function memoryFixture(beforeMemoryInit?: (store: Store) => void) {
   const ref = memory.captureMessage(access, 'source');
   const propose = (text = 'Use SQLite for project persistence.', refs: MemorySourceRefV1[] = [ref]) => memory.propose(access, { kind: 'DECISION', text, sourceRefs: refs }, { kind: 'AGENT', id: 'agent' });
   const accept = (text?: string) => { const item = propose(text); act({ action: 'accept', itemId: item.id, baseRevision: item.revision }); return memory.read(access).items.find(row => row.item.id === item.id)!.item; };
-  return { root, path, store, memory, access, act, ref, propose, accept };
+  const result = { root, path, store, memory, access, act, ref, propose, accept };
+  trackStoreFixtureClose(() => result.store.close());
+  trackStoreFixtureDirectory(root);
+  return result;
 }
