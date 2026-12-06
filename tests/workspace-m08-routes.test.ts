@@ -10,6 +10,7 @@ import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts'
 import type {Service} from '../packages/core/service.ts';
 import type {TerminalHost} from '../packages/workspace/terminal.ts';
 import type {GitHubTools} from '../packages/workspace/github.ts';
+import {execFileSync} from 'node:child_process';
 import {gitProjectFixture} from './fixtures/git-project.ts';
 import {HarnessError} from '../packages/contracts/index.ts';
 import {z} from 'zod';
@@ -116,5 +117,29 @@ it.runIf(process.platform === 'win32')('selective commit route forwards the secr
  expect(retry.statusCode).toBe(200);
  expect(retry.json()).toMatchObject({applied:true,head:expect.stringMatching(/^[a-f0-9]{40}$/)});
  expect(await readFile(join(f.managed,'secret.txt'),'utf8')).toContain(token);
+},60000);
+
+it.runIf(process.platform === 'win32')('push-scope preflight route omits commit subjects from the response and persisted record',async()=>{
+ __setCapabilityFlagForTests('workspace.secretScanV1',true);
+ const f=await fixture();
+ const marker='SECRETSUBJ888',token='ghp_'+'B'.repeat(36);
+ await writeFile(join(f.managed,'leak.txt'),'token = "'+token+'"\n');
+ const git=(...args:string[])=>execFileSync('git',['-C',f.managed,...args],{encoding:'utf8',windowsHide:true}).trim();
+ git('add','leak.txt');
+ git('commit','-qm',marker+' sensitive subject');
+ const sha=git('rev-parse','HEAD');
+ const response=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/secret-scan',payload:{threadId:f.threadId,scope:'push'}});
+ expect(response.statusCode).toBe(200);
+ const body=response.json();
+ expect(body.scanId).toBeTruthy();
+ const finding=body.result.findings.find((row:{path:string})=>row.path==='leak.txt');
+ expect(finding).toBeTruthy();
+ expect(finding.commit.sha).toBe(sha);
+ expect(JSON.stringify(body)).not.toContain(marker);
+ expect(JSON.stringify(body)).not.toContain(token);
+ const records=f.store.all('workspaceSecretScan');
+ expect(records.length).toBeGreaterThan(0);
+ expect(JSON.stringify(records)).not.toContain(marker);
+ expect(JSON.stringify(records)).toContain(sha);
 },60000);
 
