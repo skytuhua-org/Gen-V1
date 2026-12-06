@@ -58,7 +58,7 @@ test('idle to approve renders severity-sorted findings, evidence and upgrade dra
   await expect(card(page).getByText(/Check 2 pinned dependencies/)).toBeVisible();
   await card(page).getByRole('button', { name: 'Approve and check' }).click();
   expect(state.commands.map(c => c.type)).toContain('operation.approve');
-  expect(state.postCsrf.length).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => state.postCsrf.length).toBeGreaterThanOrEqual(2);
   expect(new Set(state.postCsrf)).toEqual(new Set(['fixture-csrf']));
   await expect(card(page).getByText('Local lockfile results')).toBeVisible({ timeout: 8000 });
   const rows = card(page).locator('.dep-check-row');

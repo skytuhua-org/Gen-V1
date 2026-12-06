@@ -20,7 +20,8 @@ async function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'operation-recovery-')), stateDir = join(dir, 'state');
   const calls: string[] = [];
   const executors: Record<string, (op: Operation, control: { signal: AbortSignal }) => Promise<unknown>> = { 'integration.synthetic': async (op: Operation) => { calls.push(op.id); return { ok: true }; } };
-  const options = { approvedWriteHooks: true, hostOperationExecutors: executors };
+  const hostOperationExecutors = { 'integration.synthetic': (op: Operation, control: { signal: AbortSignal }) => executors['integration.synthetic'](op, control) };
+  const options = { approvedWriteHooks: true, hostOperationExecutors };
   let store = new Store(stateDir), adapter = syntheticRuntime(), service = new Service(store, adapter.runtime, options);
   cleanups.push(async () => { try { await service.dispose(); } finally { store.close(); rmSync(dir, { recursive: true, force: true }); } });
   await service.recover();
@@ -207,4 +208,5 @@ it('preserves an externally cancelled receipt when the in-flight host executor a
   rejectExecution(new Error('cancelled'));
   await dispatched;
   expect(x.store.get<Operation>('operation', op.id)).toMatchObject({ status: 'cancelled', approved: false });
+  expect(x.store.get<{value?: {status?: string}}>('data', op.id)?.value?.status).toBe('cancelled');
 });
