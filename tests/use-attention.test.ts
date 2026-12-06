@@ -63,3 +63,18 @@ it('times out a stalled snapshot refresh, aborts it, and recovers on retry', asy
   expect(useAttention(false)).toMatchObject({sequence: 2, error: ''});
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('rejects malformed inbox envelopes without replacing the last good state', async () => {
+  let malformed = false;
+  vi.stubGlobal('fetch', vi.fn((path: string) => {
+    if (path === '/api/bootstrap') return Promise.resolve(bootstrap());
+    return Promise.resolve(malformed ? Response.json({items: [], unread: 1, sequence: 3, foreign: true}) : snapshot(2));
+  }));
+  const {useAttention} = await import('../apps/web/src/useAttention');
+  await expect(useAttention(false).refresh()).resolves.toBeUndefined();
+  expect(useAttention(false)).toMatchObject({sequence: 2, error: ''});
+  malformed = true;
+  await expect(useAttention(false).refresh()).resolves.toBeUndefined();
+  expect(useAttention(false)).toMatchObject({sequence: 2, unread: 0, error: 'The Inbox response is invalid.'});
+  expect(vi.getTimerCount()).toBe(0);
+});
