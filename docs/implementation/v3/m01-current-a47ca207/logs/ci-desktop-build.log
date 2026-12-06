@@ -1,0 +1,21 @@
+##[group]Run pnpm desktop:build
+2026-12-01T03:57:25.9846096Z [36;1mpnpm desktop:build[0m
+2026-12-01T03:57:25.9868946Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-01T03:57:25.9869138Z env:
+2026-12-01T03:57:25.9869248Z   GIT_CONFIG_COUNT: 1
+2026-12-01T03:57:25.9869375Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-12-01T03:57:25.9869550Z   GIT_CONFIG_VALUE_0: true
+2026-12-01T03:57:25.9869724Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-12-01T03:57:25.9869949Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:57:25.9870201Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-12-01T03:57:25.9870461Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:57:25.9870679Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:57:25.9870904Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:57:25.9871164Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-12-01T03:57:25.9871378Z ##[endgroup]
+2026-12-01T03:57:26.3278803Z 
+2026-12-01T03:57:26.3279441Z > gen-v1@0.6.5 desktop:build D:\a\Gen-V1\Gen-V1
+2026-12-01T03:57:26.3279701Z > tsx scripts/build-desktop.ts
+2026-12-01T03:57:26.3279808Z 
+2026-12-01T03:57:26.6189189Z Desktop shell built: D:\a\Gen-V1\Gen-V1\dist\desktop-app
+2026-12-01T03:57:26.7234862Z 
