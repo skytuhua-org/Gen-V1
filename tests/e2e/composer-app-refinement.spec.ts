@@ -31,7 +31,7 @@ async function fixture(page:Page,started=false,empty=false,modelsState:'ready'|'
   }
   if(command.type==='workspace.canvas.select')envelope.state.activeCanvasId=String(p.canvasId);
   if(command.type==='workspace.canvas.viewport'){const canvas=envelope.state.canvases.find(value=>value.id===p.canvasId)!;canvas.viewport={x:Number(p.x),y:Number(p.y),zoom:Number(p.zoom)};}
-  envelope.state.revision++;return route.fulfill({json:{commandId:command.id,seq:snapshot.seq,result:envelope}});
+  envelope.state.revision++;return route.fulfill({json:{commandId:command.id,eventSeq:snapshot.seq,result:envelope}});
  });
  await page.route('**/api/commands',async route=>{
   const command=route.request().postDataJSON() as HostCommand;commands.push(command);let result:unknown={};

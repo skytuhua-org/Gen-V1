@@ -13,7 +13,7 @@ describe('overlay entry motion', () => {
   });
   afterAll(async () => {await browser?.close();});
 
-  for (const width of [1024, 1440]) it(`keeps cards opaque when focus interrupts an exit at ${width}px`, async () => {
+  for (const width of [1024, 1440]) it(`retargets card entry when focus interrupts an exit at ${width}px`, async () => {
     const page = await browser.newPage({viewport: {width, height: 1000}});
     try {
       await page.setContent('<html data-theme="dark"><body></body></html>');
@@ -49,10 +49,14 @@ describe('overlay entry motion', () => {
         expect(entry.exitingOpacity, entry.className).toBeGreaterThan(0);
         expect(entry.exitingOpacity, entry.className).toBeLessThan(1);
         if (entry.className === 'task-node-popover') {
-          // The shared popover contract intentionally fades in; the exit-interruption
-          // assertion above remains the opacity-continuity guard.
+          // Shared popovers intentionally fade in; the exit-interruption assertions above guard continuity.
           expect(Number(entry.samples[0]), entry.className).toBe(0);
           expect(Number(entry.samples[3]), entry.className).toBeGreaterThan(0);
+        } else if (entry.className === 'thread-hover-card') {
+          // The bespoke hover-card contract fades in monotonically over 160 ms.
+          expect(entry.samples[0], entry.className).toBe('0');
+          expect(entry.samples[entry.samples.length - 1], entry.className).toBe('1');
+          expect(entry.samples.every((value, index) => index === 0 || Number(value) >= Number(entry.samples[index - 1])), entry.className).toBe(true);
         } else {
           expect(entry.samples, entry.className).toEqual(Array(7).fill('1'));
         }
@@ -69,11 +73,10 @@ describe('overlay entry motion', () => {
         card.remove();
         return result;
       })));
+      const reducedAnimations: Record<string, string> = {'thread-hover-card': 'ui-popover-fade', 'task-node-popover': 'ui-popover-fade'};
       for (const style of reduced) {
-        // Reduced-motion popovers keep the approved opacity-only fade; bespoke
-        // cards such as thread-hover disable animation entirely.
-        expect(style.animation, style.className).toBe(style.className === 'task-node-popover' ? 'ui-popover-fade' : 'none');
-        expect(style.transitionMs).toBeLessThanOrEqual(80);
+        expect(style.animation, style.className).toBe(reducedAnimations[style.className]);
+        expect(style.transitionMs, style.className).toBeLessThanOrEqual(80);
       }
     } finally {await page.close();}
   });

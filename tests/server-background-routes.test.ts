@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { backgroundOutputPageResponseSchema, backgroundViewResponseSchema } from '../packages/contracts/background-work.ts';
 import { serverTestApp } from './fixtures/server-test-app.ts';
 
 async function fixture() {
@@ -22,6 +23,7 @@ it('serves the background drawer without caching and validates the thread filter
   const drawer = await app.inject({ url: '/api/background', headers });
   expect(drawer.statusCode).toBe(200);
   expect(drawer.headers['cache-control']).toBe('no-store');
+  expect(backgroundViewResponseSchema.safeParse(drawer.json()).success).toBe(true);
   for (const key of ['works', 'schedules', 'humanSteps', 'idleOptIns', 'intake', 'closeSummary', 'sequence'])
     expect(drawer.json()).toHaveProperty(key);
   const oversized = await app.inject({ url: `/api/background?threadId=${'x'.repeat(201)}`, headers });
@@ -41,6 +43,10 @@ it('reads owned work output with cursor paging and fences other owners', async (
   const missing = await app.inject({ url: '/api/background/work/no-such-work/output?threadId=thread-1', headers });
   expect(missing.statusCode).toBe(404);
   seed();
+  const drawer = await app.inject({ url: '/api/background?threadId=thread-1', headers });
+  expect(backgroundViewResponseSchema.safeParse(drawer.json()).success).toBe(true);
+  expect(drawer.json().works[0]).not.toHaveProperty('effectId');
+  expect(drawer.json().works[0]).not.toHaveProperty('history');
   const denied = await app.inject({ url: '/api/background/work/work-1/output?threadId=other-thread', headers });
   expect(denied.statusCode).toBe(403);
   expect(denied.json().error.code).toBe('CAPABILITY_DENIED');
@@ -49,5 +55,6 @@ it('reads owned work output with cursor paging and fences other owners', async (
   expect(page.headers['cache-control']).toBe('no-store');
   expect(page.json()).toMatchObject({ workId: 'work-1', output: 'line-one\nline-two\n', start: 0 });
   const tail = await app.inject({ url: `/api/background/work/work-1/output?threadId=thread-1&cursor=${page.json().cursor}`, headers });
+  expect(backgroundOutputPageResponseSchema.safeParse(tail.json()).success).toBe(true);
   expect(tail.json()).toMatchObject({ output: '', truncated: false });
 });
