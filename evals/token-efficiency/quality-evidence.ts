@@ -206,7 +206,7 @@ function fileEvidenceSide(text: string | null) {
 function artifactFileEvidence(task: QualityEvidenceCase, files: Readonly<Record<string, string | null>>) {
   return Object.entries(files).sort(([left], [right]) => compareText(left, right)).map(([path, finalText]) => {
     assertArtifactPath(path);
-    const initialText = Object.prototype.hasOwnProperty.call(task.fixtures, path) ? task.fixtures[path]! : null;
+    const initialText = Object.hasOwn(task.fixtures, path) ? task.fixtures[path]! : null;
     return { path, initial: fileEvidenceSide(initialText), final: fileEvidenceSide(finalText) };
   });
 }
@@ -290,7 +290,7 @@ export function packageQualityEvidence(input: QualityEvidencePackagingInput) {
         const sortedCaptures = [...row.evidence.captures].sort((left, right) =>
           compareText(left.channel, right.channel) || compareText(left.key, right.key));
         const suppliedFiles = artifactFiles[slot.id] ?? {};
-        const missingFileEvidence = changedPaths(row).filter(path => !Object.prototype.hasOwnProperty.call(suppliedFiles, path));
+        const missingFileEvidence = changedPaths(row).filter(path => !Object.hasOwn(suppliedFiles, path));
         if (missingFileEvidence.length) throw new Error(`Missing final artifact file evidence for ${slot.id}: ${missingFileEvidence.join(', ')}`);
         artifact = sanitizeEvidence({
           assistantText: row.evidence.assistantText ?? null,
