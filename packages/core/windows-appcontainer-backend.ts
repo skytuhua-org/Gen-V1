@@ -402,9 +402,9 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       const launcherExit=await run.exit;
       const final=await readStatus(statusFile);
       if(revoked)backendError('APPROVAL_LAPSED','The AppContainer approval lapsed; the launch was terminated.',{pid});
+      if(signal.aborted)return{exitCode:null,termination:'CANCELLED' as const};
       if(!final||final.state!=='EXITED'||final.pid!==pid||final.jobProcessesActive!==0)
         backendError('VERIFICATION_BACKEND_FAILED','The AppContainer launcher did not confirm workload exit and job emptiness.',{launcherExit});
-      if(signal.aborted)return{exitCode:null,termination:'CANCELLED' as const};
       if(final.timedOut)return{exitCode:null,termination:'TIMEOUT' as const};
       return{exitCode:final.exitCode,termination:'NONE' as const};
     })();

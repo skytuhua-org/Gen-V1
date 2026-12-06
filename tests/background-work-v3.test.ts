@@ -1150,13 +1150,9 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
     const backend = directObservedBackend();
     const appContainerBackend = {
       ...backend,
-      launchObserved: async (request: ApprovedLaunch & { environment: Readonly<Record<string, string>>; signal: AbortSignal }) => {
+      launchObserved: async (request: ApprovedLaunch & { environment: Readonly<Record<string, string>> }) => {
         const handle = await backend.launchObserved!(request);
-        const waiting = (async () => {
-          const terminal = await handle.wait();
-          return request.signal.aborted ? { exitCode: null, termination: "CANCELLED" as const } : terminal;
-        })();
-        return { ...handle, identityToken: `windows-appcontainer:S-1-15-2-test:${handle.pid}`, wait: () => waiting };
+        return { ...handle, identityToken: `windows-appcontainer:S-1-15-2-test:${handle.pid}` };
       },
     };
     const gate = async (input: Parameters<typeof allowObserved>[0]) => ({ ...(await allowObserved(input)), backend: appContainerBackend });
