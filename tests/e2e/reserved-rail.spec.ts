@@ -20,7 +20,7 @@ for(const theme of ['dark','light'] as const)test(`consolidated conversation and
  const header=page.locator('.split-thread-header>.chat-view-header');await expect(header).toBeVisible();
  const pane=header.locator('xpath=ancestor::*[@data-split-pane][1]');
  await expect(pane.getByRole('tablist')).toBeHidden();
- expect((await pane.locator('.split-pane-header').boundingBox())!.height).toBe(40);
+ await expect.poll(async()=>(await pane.locator('.split-pane-header').boundingBox())?.height).toBe(40);
  await header.getByRole('button',{name:'Find in conversation',exact:true}).focus();
  await page.keyboard.press('Control+f');await expect(page.getByRole('textbox',{name:'Find phrase',exact:true})).toBeFocused();
  await page.keyboard.press('Escape');await expect(header.getByRole('button',{name:'Find in conversation',exact:true})).toBeFocused();
