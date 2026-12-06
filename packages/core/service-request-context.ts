@@ -11,6 +11,7 @@ import { LEARN_REQUEST } from "./learning-context.ts";
 import { RequestContextCustody, REQUEST_PREPARATION_LIMITS, type RequestContextBasis, type RequestContextHooks, type RequestPreparationOptions } from './request-custody.ts';
 import { INPUT_BATCH_LIMIT, type InferenceAdmissionV1, type RequestPreparationV1 } from '../contracts/request-context.ts';
 
+import { storedWorkspaceBinding, storedWorkspaceProject, storedWorkspaceProjectRoot } from '../workspace/workspace-custody-state.ts';
 import { storedExecutionResources, storedExecutionTaskMemories } from './execution-context-state.ts';
 import type { AgentInputV1 } from '../contracts/agent-work.ts';
 
@@ -65,9 +66,9 @@ export class ServiceRequestContext {
 			return { path: actual, dev: String(info.dev), ino: String(info.ino) };
 		};
 		const profile = physical(this.host.store.dataDir), profileId = digest(profile), accountId = this.host.binding(thread, modelProvider(modelId)).accountId;
-		const project = thread.projectId ? this.host.store.get<{ id: string; authority: { kind: string } }>('workspaceProject', thread.projectId) : null;
-		const root = thread.projectId ? this.host.store.get<{ path: string; identity: { dev: string; ino: string } }>('workspaceProjectRoot', thread.projectId) : null;
-		const workspace = thread.workspaceId ? this.host.store.get<{ id: string; threadId: string; projectId: string; path: string; identity: { dev: string; ino: string } }>('workspaceBinding', thread.workspaceId) : null;
+		const project = thread.projectId ? storedWorkspaceProject(this.host.store, thread.projectId) : null;
+		const root = thread.projectId ? storedWorkspaceProjectRoot(this.host.store, thread.projectId) : null;
+		const workspace = thread.workspaceId ? storedWorkspaceBinding(this.host.store, thread.workspaceId) : null;
 		const inheritedParentWorkspace = thread.kind === 'delegate' && workspace?.threadId === thread.parentThreadId;
 		if (thread.projectId && (!project || project.authority.kind !== 'local' || !root) || thread.workspaceId && (!workspace || workspace.id !== thread.workspaceId || (workspace.threadId !== thread.id && !inheritedParentWorkspace) || workspace.projectId !== thread.projectId)) throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project or workspace binding is unavailable.');
 		const rootIdentity = root ? physical(root.path, root.identity) : null, workspaceIdentity = workspace ? physical(workspace.path, workspace.identity) : null;

@@ -6,13 +6,15 @@ import { isDeepStrictEqual } from 'node:util';
 import { MODEL_ONLY_MAX_PROMPT_BYTES } from '../runtime/model-only.ts';
 import type { ContextRequestObservationV1 } from '../contracts/request-context.ts';
 import { ServiceContextResults, type ModelResultSelection } from './service-context-results.ts';
-import { scanExecutionOperations } from './execution-context-state.ts';
+import { scanExecutionOperations, storedExecutionOperation, storedExecutionThread } from './execution-context-state.ts';
+import { storedAuthorityResource } from './authority-entity-state.ts';
 import { createContextResultLineage } from './context-result-lineage.ts';
 import { contextResultReadArgs } from './context-result-tool.ts';
 import { projectHostRequest } from './host-context-projection.ts';
 import { withApprovedProjectContext } from './approved-project-context.ts';
 import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
+import { storedWorkspaceBinding } from '../workspace/workspace-custody-state.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildProvisionManifestSchema,managedChildRepositoryGroupSchema} from '../contracts/managed-child-workspace.ts';
 import { mkdir, writeFile, stat, open, type FileHandle } from "node:fs/promises";
 import { openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
@@ -1467,7 +1469,7 @@ export class Service {
         if (!capabilityEnabled('workspace.dependencyCheckV1')) throw new HarnessError('CAPABILITY_DENIED', 'Dependency check is disabled');
         const thread = this.thread(threadId);
         if (!thread.projectId || thread.kind === 'delegate' || thread.sideParentId) throw new HarnessError('CAPABILITY_DENIED', 'Dependency check requires a project thread');
-        const binding = thread.workspaceId ? this.store.get<import("../workspace/tools.ts").WorkspaceBinding>('workspaceBinding', thread.workspaceId) ?? undefined : undefined;
+        const binding = thread.workspaceId ? storedWorkspaceBinding(this.store, thread.workspaceId) ?? undefined : undefined;
         const owner = workspaceOwnerScope(thread.projectId, thread.id, binding);
         const key = createHash('sha256').update(JSON.stringify(owner)).digest('hex');
         let result = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
@@ -1776,13 +1778,13 @@ export class Service {
     }
     if (command.type === "resource.revoke") {
       const resourceId = text(p, "resourceId", 200);
-      const grant = this.store.get<ResourceGrant>("resource", resourceId);
+      const grant = storedAuthorityResource(this.store, resourceId);
       if (!grant || grant.threadId !== thread.id) throw new HarnessError("CAPABILITY_DENIED", "Operation resource is not granted");
       return this.store.command(command, () => { this.store.remove("resource", resourceId); return { removed: resourceId }; });
     }
     if (command.type === "resource.update") {
       const resourceId = text(p, "resourceId", 200);
-      const grant = this.store.get<ResourceGrant>("resource", resourceId);
+      const grant = storedAuthorityResource(this.store, resourceId);
       if (!grant || grant.threadId !== thread.id) throw new HarnessError("CAPABILITY_DENIED", "Operation resource is not granted");
       if (typeof p.writable !== "boolean") throw new HarnessError("INVALID_INPUT", "Provide the writable permission flag");
       return this.store.command(command, () => { const updated: ResourceGrant = { ...grant, writable: p.writable as boolean }; this.store.put("resource", grant.id, thread.id, updated); return updated; });
@@ -1798,7 +1800,7 @@ export class Service {
       return this.store.command(command, () => { this.store.put("resource", grant.id, thread.id, grant); return grant; });
     }
     if (command.type === 'operation.approve') {
-      const op = this.store.get<Operation>('operation', text(p, 'operationId', 200));
+      const op = storedExecutionOperation(this.store, text(p, 'operationId', 200));
       if (op && op.threadId === thread.id && op.revision === p.revision && op.status === 'prepared') {
         this.projectTrust.assertApproval(op, thread);
         await this.assertOperationApprovalGuards(op);
@@ -3198,9 +3200,9 @@ export class Service {
    *  checkpoint capture failures never abort an already-approved write. */
   private async captureEditPreimage(op: Operation, evidence: {path:string;bytes:Uint8Array;sha256:string}): Promise<void> {
     if(!capabilityEnabled('workspace.provenanceV1')&&!capabilityEnabled('workspace.checkpointsV1'))return;
-    const thread=this.store.get<Thread>('thread',op.threadId);
+    const thread=storedExecutionThread(this.store,op.threadId);
     if(!thread?.projectId||!thread.workspaceId)return;
-    const binding=this.store.get<{id:string;threadId:string;projectId:string;path:string;gitDirectory?:string|null;identity?:unknown}>('workspaceBinding',thread.workspaceId);
+    const binding=storedWorkspaceBinding(this.store,thread.workspaceId);
     if(!binding||binding.id!==thread.workspaceId||binding.threadId!==thread.id||binding.projectId!==thread.projectId||!inside(binding.path,evidence.path))return;
     const owner=workspaceOwnerScope(thread.projectId,thread.id,binding),path=relative(binding.path,evidence.path).split(sep).join('/');
     // Preserve the preimage under bounded blob custody so a later receipt can
@@ -3232,9 +3234,9 @@ export class Service {
   private recordEditReceipt(operation: Operation,evidence:{path:string;sha256:string;bytes:number}): void {
     if(!capabilityEnabled('workspace.provenanceV1'))return;
     try{
-      const thread=this.store.get<Thread>('thread',operation.threadId);
+      const thread=storedExecutionThread(this.store,operation.threadId);
       if(!thread?.projectId||!thread.workspaceId)return;
-      const binding=this.store.get<{id:string;threadId:string;projectId:string;path:string;gitDirectory?:string|null;identity?:unknown}>('workspaceBinding',thread.workspaceId);
+      const binding=storedWorkspaceBinding(this.store,thread.workspaceId);
       if(!binding||binding.id!==thread.workspaceId||binding.threadId!==thread.id||binding.projectId!==thread.projectId||!inside(binding.path,evidence.path))return;
       const owner=workspaceOwnerScope(thread.projectId,thread.id,binding),path=relative(binding.path,evidence.path).split(sep).join('/'),preimage=this.m08PreimageDigests.get(operation.id)??null;
       this.m08PreimageDigests.delete(operation.id);
