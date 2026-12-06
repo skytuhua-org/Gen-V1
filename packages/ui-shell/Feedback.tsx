@@ -10,7 +10,7 @@ const withoutRetryHint = (message: string) => message.replace(/([.!?])\s*(?:Retr
 export function Spinner({ size = 14 }: { size?: number }) { return <LoaderCircle className="ui-spinner" size={size} aria-hidden="true" />; }
 
 /** Decorative fixed-size state indicator. Acknowledgment is supplied by the owner; it is never inferred here. */
-export function ActionIndicator({ state, idleIcon, className = '' }: { state: 'idle' | 'busy' | 'acknowledged'; idleIcon?: ReactNode; className?: string }) {
+function ActionIndicator({ state, idleIcon, className = '' }: { state: 'idle' | 'busy' | 'acknowledged'; idleIcon?: ReactNode; className?: string }) {
   const [spinnerVisible, setSpinnerVisible] = useState(false);
   const epoch = useRef(0);
   useEffect(() => {

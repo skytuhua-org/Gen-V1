@@ -9,16 +9,25 @@ export function retainFindIndex(keys:string[],key:string|null){return keys.lengt
 const blockKeys=new WeakMap<Element,string>();
 let blockSequence=0;
 export interface ConversationMatch {key:string;range:Range}
-/** Search only rendered transcript bodies; Range/CSS Highlights leave copied code intact. */
-export function conversationRanges(root:HTMLElement,query:string):ConversationMatch[]{
+/** Search rendered transcript bodies and optional inline surfaces; Range/CSS Highlights leave copied code intact. */
+export function conversationRanges(root:HTMLElement,query:string,includeSurfaces=true):ConversationMatch[]{
  const result:ConversationMatch[]=[];
  if(!query)return result;
- const blocks=root.querySelectorAll<HTMLElement>('[data-conversation-text], .message-content, .scoped-conversation-text');
+ const selector=includeSurfaces?'[data-conversation-text], .message-content, .scoped-conversation-text, .artifact[aria-label]':'[data-conversation-text], .message-content, .scoped-conversation-text';
+ const all=[...root.querySelectorAll<HTMLElement>(selector)];
+ // Keep outer containers only: an artifact nested in a whole-message text block is
+ // already walked there, while sibling artifacts remain separate document-order blocks.
+ const blocks=all.filter(block=>!all.some(other=>other!==block&&other.contains(block)));
  blocks.forEach(block=>{
   const nodes:Text[]=[];let text='';
   const walker=root.ownerDocument.createTreeWalker(block,NodeFilter.SHOW_TEXT,{acceptNode(node){
    const parent=node.parentElement;
-   if(!parent||parent.closest('button, input, textarea, select, .sr-only, [hidden], [aria-hidden="true"], [inert], script, style')||!parent.getClientRects().length||getComputedStyle(parent).visibility==='hidden')return NodeFilter.FILTER_REJECT;
+   if(!parent||parent.closest('input, textarea, select, .sr-only, [hidden], [aria-hidden="true"], [inert], script, style'))return NodeFilter.FILTER_REJECT;
+   if(!includeSurfaces&&parent.closest('.artifact'))return NodeFilter.FILTER_REJECT;
+   const closedDetails=parent.closest('details:not([open])');
+   if((!parent.getClientRects().length&&!closedDetails)||getComputedStyle(parent).visibility==='hidden')return NodeFilter.FILTER_REJECT;
+   const button=parent.closest('button');
+   if(button&&!button.closest('.artifact'))return NodeFilter.FILTER_REJECT;
    return NodeFilter.FILTER_ACCEPT;
   }});
   while(walker.nextNode()){nodes.push(walker.currentNode as Text);text+=walker.currentNode.textContent;}
@@ -33,8 +42,9 @@ export function conversationRanges(root:HTMLElement,query:string):ConversationMa
    while(nodeEnd<offset.end)advance();
    range.setEnd(nodes[nodeIndex]!,offset.end-nodeStart);
    if(!blockKeys.has(block))blockKeys.set(block,String(++blockSequence));
-   const id=block.dataset.conversationText||block.closest<HTMLElement>('[data-message-id]')?.dataset.messageId||blockKeys.get(block)!;
-   result.push({key:`${id}:${offset.start}`,range});
+   const message=block.closest<HTMLElement>('[data-message-id]')?.dataset.messageId??blockKeys.get(block)!;
+   const artifact=block.classList.contains('artifact')?`:${block.dataset.artifactId??'surface'}`:'';
+   result.push({key:`${message}${artifact}:${offset.start}`,range});
   }
  });
  return result;

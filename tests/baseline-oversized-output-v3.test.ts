@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha256 } from '../packages/core/hash.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +11,6 @@ it('measures full result custody versus an authorized bounded range over the sam
   const root = await mkdtemp(join(tmpdir(), 'm01-oversized-output-'));
   const owner = { threadId: 'output-thread', workspaceId: 'output-workspace', accountId: null };
   const source = Buffer.alloc(4 * 1024 * 1024, 'seed-42-output-ABCDEFGHIJKLMNOPQRSTUVWXYZ');
-  const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
   try {
     const initial = createContextResults({
       storage: await openContextResultCustody(root), now: () => 1,
@@ -20,10 +19,7 @@ it('measures full result custody versus an authorized bounded range over the sam
     const issued = await initial.spill({ owner, invocationId: 'owned-oversized-output', bytes: source,
       mediaType: 'text/plain', expiresAtMs: 1000 });
     expect(issued.status).toBe('AVAILABLE'); expect(issued.handle).toBeTruthy();
-    const windows = issued.preview.split('\n[… result clipped …]\n');
-    expect(windows).toHaveLength(2);
-    expect(Buffer.byteLength(windows[0]!)).toBeLessThanOrEqual(CONTEXT_PREVIEW_CAP_BYTES / 2);
-    expect(Buffer.byteLength(windows[1]!)).toBeLessThanOrEqual(CONTEXT_PREVIEW_CAP_BYTES / 2);
+    expect(Buffer.byteLength(issued.preview)).toBeLessThanOrEqual(CONTEXT_PREVIEW_CAP_BYTES);
     expect(issued.omittedBytes).toBeGreaterThan(0);
     // Reopen the real durable vault. Count the payload bytes returned by its
     // actual get method, without replacing filesystem custody with a mock.

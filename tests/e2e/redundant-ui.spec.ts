@@ -4,6 +4,12 @@ import {shellInit,shellRoute,shellSnapshot} from '../../scripts/capture-ui/shell
 import {projectContext} from '../../scripts/capture-ui/browser-data';
 import {serveTaskSplitLayout} from './task-interface-fixture';
 
+async function openOverview(page:Page){
+ const trigger=page.locator('.workspace-overview-trigger');
+ await trigger.evaluate(node=>{if(node.getAttribute('aria-expanded')!=='true')(node as HTMLElement).click();});
+ await expect(trigger).toHaveAttribute('aria-expanded','true');
+}
+
 test.beforeEach(async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('harness:summary:usage:v1',JSON.stringify({collapsed:false})));
  await page.addInitScript(()=>{const requests:unknown[]=[];Object.defineProperty(window,'wo5Requests',{value:requests});window.addEventListener('redundant-request',event=>requests.push((event as CustomEvent).detail));});
@@ -43,8 +49,9 @@ async function ownerApp(page:Page,mode:'chat'|'split'|'desktop'|'loading'='chat'
  });
  await page.goto('/actual-app');
  if(mode==='loading')await expect(page.getByRole('button',{name:'Inspect changes',exact:true})).toBeDisabled();else await expect(page.getByRole('button',{name:'Inspect changes',exact:true})).toBeEnabled();
- const overview=page.locator('.summary-overview:visible').first();
- await overview.getByRole('button',{name:'Expand Project overview',exact:true}).click();
+ const overviewTrigger=page.locator('.workspace-overview-trigger');
+ const overview=page.getByRole('region',{name:'Project overview window',exact:true});
+ await expect(overviewTrigger).toBeVisible();await openOverview(page);await expect(overview).toBeVisible();
  await expect(overview.locator('.project-context-card')).toContainText('Audit project');
  return {overview,fallback:overview.getByRole('button',{name:/^Changes/}),releaseSend};
 }
@@ -104,16 +111,16 @@ for(const state of ['parked','minimized'] as const)test(`actual ${state} split c
  if(state==='parked'){
   await page.getByRole('button',{name:'Area actions',exact:true}).click();await page.getByRole('menuitem',{name:'Park current view',exact:true}).click();
  }else await page.getByRole('button',{name:'Minimize area',exact:true}).click();
- await expect(page.getByRole('button',{name:'Inspect changes',exact:true})).toHaveCount(0);await expect(fallback).toBeVisible();
+ await expect(page.getByRole('button',{name:'Inspect changes',exact:true})).toHaveCount(0);await openOverview(page);await expect(fallback).toBeVisible();
  await page.screenshot({path:info.outputPath(`r2-${state}.png`),fullPage:true});
  if(state==='minimized'){
-  await page.getByRole('button',{name:'Restore area',exact:true}).click();await expect(page.getByRole('button',{name:'Inspect changes',exact:true})).toBeEnabled();await expect(fallback).toHaveCount(0);
-  await page.getByRole('button',{name:'Minimize area',exact:true}).click();await expect(fallback).toBeVisible();
+  await page.getByRole('button',{name:'Restore area',exact:true}).click();await expect(page.getByRole('button',{name:'Inspect changes',exact:true})).toBeEnabled();await openOverview(page);await expect(fallback).toHaveCount(0);
+  await page.getByRole('button',{name:'Minimize area',exact:true}).click();await openOverview(page);await expect(fallback).toBeVisible();
  }
- await fallback.focus();await page.keyboard.press('Enter');await expect(page.locator('.live-diff')).toContainText('Owner fallback diff');
+ await openOverview(page);await fallback.focus();await page.keyboard.press('Enter');await expect(page.locator('.live-diff')).toContainText('Owner fallback diff');
 });
 test('actual loading composer keeps overview Changes until its draft is ready',async({page})=>{
- const {fallback}=await ownerApp(page,'loading');await expect(fallback).toBeVisible();
+ const {fallback}=await ownerApp(page,'loading');await openOverview(page);await expect(fallback).toBeVisible();
  await page.evaluate(()=>(window as unknown as {wo5ReleaseComposerDraft:()=>void}).wo5ReleaseComposerDraft());
  await expect(page.getByRole('button',{name:'Inspect changes',exact:true})).toBeEnabled();await expect(fallback).toHaveCount(0);
 });
@@ -121,7 +128,7 @@ test('actual busy composer restores overview Changes until its action is enabled
  const {fallback,releaseSend}=await ownerApp(page);await expect(fallback).toHaveCount(0);
  await page.getByRole('textbox',{name:'Message',exact:true}).fill('Hold this ordinary send');
  try{
-  await page.getByRole('button',{name:'Send message',exact:true}).click();await expect(page.getByRole('button',{name:'Inspect changes',exact:true})).toBeDisabled();await expect(fallback).toBeVisible();
+  await page.getByRole('button',{name:'Send message',exact:true}).click();await expect(page.getByRole('button',{name:'Inspect changes',exact:true})).toBeDisabled();await openOverview(page);await expect(fallback).toBeVisible();
  }finally{releaseSend();}
  await expect(page.getByRole('button',{name:'Inspect changes',exact:true})).toBeEnabled();await expect(fallback).toHaveCount(0);
 });
@@ -139,8 +146,10 @@ test('production App hides the equivalent overview route and opens same-owner Ch
  });
  await serveTaskSplitLayout(page,snapshot);
  await page.goto('/actual-app');
- await page.getByRole('button',{name:'Expand Project overview',exact:true}).click();
- await expect(page.locator('.project-context-card')).toContainText('Audit project');
+ const overviewTrigger=page.locator('.workspace-overview-trigger'),overview=page.getByRole('region',{name:'Project overview window',exact:true});
+ await expect(overviewTrigger).toBeVisible();await openOverview(page);
+ await expect(overview).toBeVisible();
+ await expect(overview.locator('.project-context-card')).toContainText('Audit project');
  await expect(page.locator('.project-context-card').getByRole('button',{name:/^Changes/})).toHaveCount(0);
  await page.getByRole('button',{name:'Inspect changes',exact:true}).click();
  await expect(page.locator('.live-diff')).toContainText('Same-owner production diff');
@@ -202,6 +211,18 @@ test('retained destinations surface actual loading/error/empty boundaries',async
  await page.goto('/redundant-ui?state=usage-loading');await page.getByRole('button',{name:'Open Usage',exact:true}).click();await expect(page.getByRole('dialog').getByRole('status')).toContainText('Refreshing usage');
  await page.goto('/redundant-ui?state=usage-error');await page.getByRole('button',{name:'Open Usage',exact:true}).click();await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Usage refresh failed');
 });
+test('Diff surface disconnected state uses the shared connect-folder notice (#1560)',async({page},info)=>{
+ await page.goto('/redundant-ui?state=disconnected');
+ await page.getByRole('button',{name:'Current changes',exact:true}).click();
+ const notice=page.locator('.connect-folder-notice[role="note"]');
+ await expect(notice).toHaveText("This thread can't connect a folder once it has started.");
+ await expect(page.locator('.error-text[role="status"]')).toHaveCount(0);
+ await expect(page.getByText('No recorded diffs',{exact:true})).toBeHidden();
+ await page.screenshot({path:info.outputPath('1560-diff-connect-folder.png'),fullPage:true});
+ await page.getByRole('tab',{name:'Recorded',exact:true}).click();
+ await expect(page.getByText('No recorded diffs',{exact:true})).toBeVisible();
+ await expect(notice).toBeHidden();
+});
 for(const motion of ['reduced','off'])test(`light/zoom keyboard destinations respect ${motion} motion`,async({page})=>{
  await page.emulateMedia({reducedMotion:'reduce'});await page.goto('/redundant-ui');
  await page.evaluate(motion=>{document.documentElement.dataset.theme='light';document.documentElement.dataset.motion=motion;document.documentElement.style.zoom='1.25';},motion);
@@ -242,6 +263,9 @@ for(const width of [1440,620])test(`keyboard moves a conversation between areas 
  await expect(move).toBeFocused();
  await page.keyboard.press('Enter');
  if(width===620)await expect(source).toHaveCount(0);else await expect(source).toHaveAttribute('aria-label','Empty area');
- await expect(target.getByRole('tab',{name:'Audit the workspace',exact:true})).toHaveAttribute('aria-selected','true');
+ await expect(target).toHaveAttribute('aria-label','Audit the workspace');
+ if(width!==620)await expect(target.locator('[role="tab"]').filter({hasText:'Audit the workspace'})).toHaveAttribute('aria-selected','true');
+ // Consolidated single-thread panes expose identity in the portaled header; the tab is display:none by design.
+ await expect(target.locator('.split-thread-header').getByText('Audit the workspace',{exact:true})).toBeVisible();
  await expect(target.getByRole('button',{name:'Area actions',exact:true})).toBeVisible();
 });

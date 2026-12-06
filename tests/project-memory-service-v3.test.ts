@@ -1,5 +1,4 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Service, type ServiceOptions } from '../packages/core/service.ts';
@@ -10,7 +9,8 @@ import { type MemoryAction, type MemoryPreparedRequest } from '../packages/contr
 import type { MemoryExtractionJob } from '../packages/core/memory-extraction.ts';
 import type { AgentWorkChild } from '../packages/core/agent-work.ts';
 import type { RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts/index.ts';
-import { memoryFixture } from './project-memory-fixture.ts';
+import { memoryFixture, useTestModelThreads } from './project-memory-fixture.ts';
+import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -22,17 +22,8 @@ afterEach(async () => {
 });
 async function fixture(options: ServiceOptions = {}) {
   __setCapabilityFlagForTests('memory.projectV1', true);
-  const f = await memoryFixture(store => store.internal('fixture-service-owner', null, () => {
-    for (const id of ['thread', 'other']) store.put('thread', id, id, { ...store.get<Thread>('thread', id)!, accountId: null, modelId: 'test/model' });
-  }));
-  let callbacks!: RuntimeCallbacks;
-  const starts: StartRun[] = [], followUps: StartRun[] = [];
-  const runtime: RuntimeAdapter = {
-    configure(value) { callbacks = value; },
-    models: vi.fn(async () => [{ id: 'test/model', provider: 'test', name: 'Fixture model' }]),
-    start: vi.fn(async input => { starts.push(input); }), followUp: vi.fn(async input => { followUps.push(input); }),
-    compact: vi.fn(async () => {}), cancel: vi.fn(async () => {}), history: vi.fn(async () => []), dispose: vi.fn(async () => {}),
-  };
+  const f = await memoryFixture(store => store.internal('fixture-service-owner', null, () => useTestModelThreads(store)));
+  const { runtime, starts, followUps, callbacks } = recordingRuntime({ modelName: 'Fixture model' });
   const service = new Service(f.store, runtime, { requestContextEnabled: true, ...options });
   const command = (type: string, payload: Record<string, unknown> = {}, threadId = 'thread') => service.command({ id: randomUUID(), type, threadId, payload });
   const prepare = (prompt = 'SQLite project persistence') => service.prepareProjectMemory('project', 'thread', prompt, { modelId: 'test/model' });
@@ -44,12 +35,12 @@ async function fixture(options: ServiceOptions = {}) {
     await service.projectMemoryReviewed(access, operation); return result;
   };
   const settle = (input: StartRun, content = 'SQLite remains the project persistence decision.') => {
-    callbacks.onEvent({ ...input, type: 'input.processing', inputIds: input.inputIds });
-    callbacks.onEvent({ ...input, type: 'assistant.message', messageId: 'reply:' + input.inputId, content, inputIds: input.inputIds });
-    callbacks.onEvent({ ...input, type: 'settled' });
+    callbacks().onEvent({ ...input, type: 'input.processing', inputIds: input.inputIds });
+    callbacks().onEvent({ ...input, type: 'assistant.message', messageId: 'reply:' + input.inputId, content, inputIds: input.inputIds });
+    callbacks().onEvent({ ...input, type: 'settled' });
   };
-  cleanups.push(async () => { await service.dispose(); f.store.close(); rmSync(f.root, { recursive: true, force: true }); });
-  return { ...f, service, runtime, starts, followUps, command, prepare, send, currentAccess, review, settle, callbacks: () => callbacks };
+  cleanups.push(async () => { await service.dispose(); });
+  return { ...f, service, runtime, starts, followUps, command, prepare, send, currentAccess, review, settle, callbacks };
 }
 
 it('uses one shared host ProjectMemory authority for routes and Service lifecycle', async () => {
@@ -224,7 +215,7 @@ it('extracts only the actual settled run through a fresh pinned tool-free auxili
 it('defers optional extraction while an admitted M09 child is awaiting its runtime factory', async () => {
   __setCapabilityFlagForTests('agents.workV1', true);
   let release!: (child: AgentWorkChild) => void; const gate = new Promise<AgentWorkChild>(done => { release = done; });
-  const child: AgentWorkChild = { supportsLiveSteer: false, send: vi.fn(async () => {}), cancel: vi.fn(async () => {}), dispose: vi.fn(async () => {}) };
+  const child: AgentWorkChild = { supportsLiveSteer: false, send: vi.fn(async input => ({inputId: input.inputId, owner: input.owner, receiptId: `fake:${input.inputId}`, entered: true as const})), cancel: vi.fn(async () => {}), dispose: vi.fn(async () => {}) };
   const childFactory = vi.fn(() => gate), auxiliary = extractionAdapter((input, callbacks) => { callbacks.onEvent({ ...input, type: 'assistant.message', content: '[]' }); callbacks.onEvent({ ...input, type: 'settled' }); });
   const factory = vi.fn((_job: MemoryExtractionJob) => auxiliary.runtime), f = await fixture({ agentWorkRuntimeFactory: childFactory, memoryExtractionRuntimeFactory: factory });
   let admission: ReturnType<typeof f.service.agentWork.admit> | undefined;
@@ -280,6 +271,12 @@ it('recovers orphaned auxiliary reservations without replaying inference or eras
   expect(f.service.projectMemory.usage(await f.currentAccess()).extraction).toMatchObject({ modelCalls: 1, inputTokens: null, outputTokens: null, cost: null, pending: 0 });
   expect(f.store.get('projectMemoryAuxiliaryUsage', 'memory-schedule:interrupted')).toMatchObject({ settled: true, interrupted: true, usage: { modelCalls: 0 } });
   expect(f.store.get('projectMemoryAuxiliaryUsage', 'interrupted-model-call')).toMatchObject({ settled: false, interrupted: true, usage: { modelCalls: 1, inputTokens: null, outputTokens: null, cost: null } });
+});
+
+it.each(['{malformed', JSON.stringify({id: 'bad-shape', status: 'PENDING', settled: false, interrupted: 'yes', usage: {modelCalls: 0}})])('fails closed with controlled memory errors when recovery usage state is invalid: %s', async body => {
+  const f = await fixture();
+  f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('projectMemoryAuxiliaryUsage', 'corrupt-recovery-usage', null, body);
+  await expect(f.service.recover()).rejects.toThrowError(expect.objectContaining({ code: 'INVALID_MEMORY' }));
 });
 
 it('refuses host recovery while a current auxiliary owner remains active', async () => {
@@ -424,7 +421,7 @@ it('blocks native manual compaction on a required host checkpoint failure and re
   await vi.waitFor(() => expect(f.service.thread('thread').runId).toBeNull());
   let compacted = false;
   vi.spyOn(f.service.projectMemory, 'persistCheckpoint').mockImplementation(() => { throw Error('Durable checkpoint persistence refused'); });
-  vi.mocked(f.runtime.compact).mockImplementation(async (ctx, sessionPath, modelId, accountId, requirement) => {
+  vi.spyOn(f.runtime, 'compact').mockImplementation(async (ctx, sessionPath, modelId, accountId, requirement) => {
     expect(requirement).toEqual({ apiVersion: 2, required: true });
     await f.callbacks().onMemoryCheckpoint!({ apiVersion: 2, requestId: 'manual-checkpoint', adapterId: 'pi', ctx, sessionPath, modelId, accountId: accountId ?? null, reason: 'manual' });
     compacted = true;
@@ -458,9 +455,10 @@ it('keeps the required memory checkpoint inside the admitted loss-aware compacti
     compacted = true;
     throw Error('Protected compaction must not apply after a refused checkpoint');
   });
+  const compact = vi.spyOn(f.runtime, 'compact');
   await expect(f.command('run.compact')).rejects.toMatchObject({ code: 'COMPACTION_FAILED' });
   expect(f.runtime.compactProtected).toHaveBeenCalledOnce();
-  expect(f.runtime.compact).not.toHaveBeenCalled();
+  expect(compact).not.toHaveBeenCalled();
   expect(persist).toHaveBeenCalledOnce();
   expect(compacted).toBe(false);
   expect(f.store.all('compactionUsage')).toEqual([]);

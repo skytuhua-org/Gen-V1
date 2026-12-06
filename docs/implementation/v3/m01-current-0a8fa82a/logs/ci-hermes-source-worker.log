@@ -1,0 +1,67 @@
+##[group]Run python -I -S -B tests/hermes_source_worker.py -v
+2026-12-02T01:06:50.2233415Z [36;1mpython -I -S -B tests/hermes_source_worker.py -v[0m
+2026-12-02T01:06:50.2264960Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-02T01:06:50.2265243Z env:
+2026-12-02T01:06:50.2265444Z   GIT_CONFIG_COUNT: 1
+2026-12-02T01:06:50.2265635Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-12-02T01:06:50.2265852Z   GIT_CONFIG_VALUE_0: true
+2026-12-02T01:06:50.2266105Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-12-02T01:06:50.2266402Z   npm_config_package_import_method: copy
+2026-12-02T01:06:50.2266697Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T01:06:50.2267058Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-12-02T01:06:50.2267419Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T01:06:50.2267767Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T01:06:50.2268089Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T01:06:50.2268444Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-12-02T01:06:50.2268740Z ##[endgroup]
+2026-12-02T01:06:50.5437195Z test_all_native_call_shapes_refuse_without_replacing_or_mutating_the_live_list (__main__.AutomaticContainmentFixture.test_all_native_call_shapes_refuse_without_replacing_or_mutating_the_live_list) ... ok
+2026-12-02T01:06:50.5498757Z test_cancellation_and_exception_restore_every_original_instance_override (__main__.AutomaticContainmentFixture.test_cancellation_and_exception_restore_every_original_instance_override) ... ok
+2026-12-02T01:06:50.5567231Z test_flag_off_leaves_native_and_manual_calls_unchanged (__main__.AutomaticContainmentFixture.test_flag_off_leaves_native_and_manual_calls_unchanged) ... ok
+2026-12-02T01:06:50.5633029Z test_m05_checkpoint_remains_outermost_and_failure_never_reaches_compaction (__main__.AutomaticContainmentFixture.test_m05_checkpoint_remains_outermost_and_failure_never_reaches_compaction) ... ok
+2026-12-02T01:06:50.5697534Z test_missing_capability_or_invalid_required_policy_cannot_fall_back (__main__.AutomaticContainmentFixture.test_missing_capability_or_invalid_required_policy_cannot_fall_back) ... ok
+2026-12-02T01:06:50.5712807Z test_append_reports_only_new_tool_metadata_and_exact_unicode_bytes (__main__.ContextCaptureFixture.test_append_reports_only_new_tool_metadata_and_exact_unicode_bytes) ... ok
+2026-12-02T01:06:50.5813227Z test_deep_or_cyclic_native_content_is_unavailable_without_escaping_the_observer (__main__.ContextCaptureFixture.test_deep_or_cyclic_native_content_is_unavailable_without_escaping_the_observer) ... ok
+2026-12-02T01:06:50.5845863Z test_in_place_native_mutation_rebuilds_instead_of_reusing_object_identity (__main__.ContextCaptureFixture.test_in_place_native_mutation_rebuilds_instead_of_reusing_object_identity) ... ok
+2026-12-02T01:06:50.5868885Z test_rewind_binding_and_native_schema_changes_retire_the_prefix (__main__.ContextCaptureFixture.test_rewind_binding_and_native_schema_changes_retire_the_prefix) ... ok
+2026-12-02T01:06:50.5884543Z test_source_limits_and_unsupported_shapes_retire_metadata_without_returning_content (__main__.ContextCaptureFixture.test_source_limits_and_unsupported_shapes_retire_metadata_without_returning_content) ... ok
+2026-12-02T01:06:55.4670559Z test_actual_source_steering_ticket_reaches_a_model_request (__main__.WorkerFixture.test_actual_source_steering_ticket_reaches_a_model_request) ... ok
+2026-12-02T01:06:58.4065968Z test_bulk_snapshot_keeps_disabled_metadata_without_full_bodies (__main__.WorkerFixture.test_bulk_snapshot_keeps_disabled_metadata_without_full_bodies) ... ok
+2026-12-02T01:07:03.5197421Z test_completed_approved_write_reaches_original_post_edit_and_automatic_stop_gate (__main__.WorkerFixture.test_completed_approved_write_reaches_original_post_edit_and_automatic_stop_gate) ... ok
+2026-12-02T01:07:08.4667467Z test_current_host_protection_applies_to_an_ordinary_declared_name_alias (__main__.WorkerFixture.test_current_host_protection_applies_to_an_ordinary_declared_name_alias) ... ok
+2026-12-02T01:07:11.3779780Z test_expected_source_state_refuses_stale_user_write (__main__.WorkerFixture.test_expected_source_state_refuses_stale_user_write) ... ok
+2026-12-02T01:07:14.2709879Z test_explicit_user_save_applies_when_model_write_approval_is_enabled (__main__.WorkerFixture.test_explicit_user_save_applies_when_model_write_approval_is_enabled) ... ok
+2026-12-02T01:07:17.3727172Z test_host_controls_pin_original_curator_and_preserve_existing_pin (__main__.WorkerFixture.test_host_controls_pin_original_curator_and_preserve_existing_pin) ... ok
+2026-12-02T01:07:20.0930780Z test_linked_skill_node_is_rejected_before_source_writes (__main__.WorkerFixture.test_linked_skill_node_is_rejected_before_source_writes) ... ok
+2026-12-02T01:07:25.0721560Z test_m04_admitted_system_instructions_reach_original_acp_and_changed_prefix_rebuilds_the_agent (__main__.WorkerFixture.test_m04_admitted_system_instructions_reach_original_acp_and_changed_prefix_rebuilds_the_agent) ... ok
+2026-12-02T01:07:29.4586626Z test_m04_archive_unavailable_refuses_before_summary_and_preserves_native_history (__main__.WorkerFixture.test_m04_archive_unavailable_refuses_before_summary_and_preserves_native_history) ... ok
+2026-12-02T01:07:33.9490380Z test_m04_archive_unavailable_refuses_when_native_summary_fallback_is_enabled (__main__.WorkerFixture.test_m04_archive_unavailable_refuses_when_native_summary_fallback_is_enabled) ... ok
+2026-12-02T01:07:38.8780309Z test_m04_original_request_cut_reuses_only_an_unchanged_native_prefix (__main__.WorkerFixture.test_m04_original_request_cut_reuses_only_an_unchanged_native_prefix) ... ok
+2026-12-02T01:07:43.5010688Z test_m04_progressive_hook_filters_host_schemas_at_the_original_acp_boundary (__main__.WorkerFixture.test_m04_progressive_hook_filters_host_schemas_at_the_original_acp_boundary) ... ok
+2026-12-02T01:07:48.3205520Z test_m04_protected_compaction_retains_exact_records_and_a_separate_original_archive (__main__.WorkerFixture.test_m04_protected_compaction_retains_exact_records_and_a_separate_original_archive) ... ok
+2026-12-02T01:07:52.8134261Z test_m04_protection_cannot_replace_the_retained_source_context (__main__.WorkerFixture.test_m04_protection_cannot_replace_the_retained_source_context) ... ok
+2026-12-02T01:07:57.4412762Z test_m04_protection_overflow_never_starts_summary_or_native_mutation (__main__.WorkerFixture.test_m04_protection_overflow_never_starts_summary_or_native_mutation) ... ok
+2026-12-02T01:08:02.2821939Z test_m04_protection_refuses_changed_archive_after_host_commit_wait (__main__.WorkerFixture.test_m04_protection_refuses_changed_archive_after_host_commit_wait) ... ok
+2026-12-02T01:08:06.7740420Z test_m04_protection_refuses_opaque_revisions_for_pending_approvals (__main__.WorkerFixture.test_m04_protection_refuses_opaque_revisions_for_pending_approvals) ... ok
+2026-12-02T01:08:11.5724147Z test_m04_protection_refuses_when_native_normalization_makes_the_old_prose_part_of_a_required_tool_group (__main__.WorkerFixture.test_m04_protection_refuses_when_native_normalization_makes_the_old_prose_part_of_a_required_tool_group) ... ok
+2026-12-02T01:08:16.0776702Z test_m04_protection_rejects_wrong_maintenance_run_and_epoch_before_summary (__main__.WorkerFixture.test_m04_protection_rejects_wrong_maintenance_run_and_epoch_before_summary) ... ok
+2026-12-02T01:08:20.5880475Z test_m04_protection_requires_an_explicit_same_thread_maintenance_context (__main__.WorkerFixture.test_m04_protection_requires_an_explicit_same_thread_maintenance_context) ... ok
+2026-12-02T01:08:25.6516339Z test_m04_required_automatic_protection_preserves_original_user_and_tool_history (__main__.WorkerFixture.test_m04_required_automatic_protection_preserves_original_user_and_tool_history) ... ok
+2026-12-02T01:08:30.1559375Z test_m04_required_checkpoint_failure_blocks_protected_summary_and_archive (__main__.WorkerFixture.test_m04_required_checkpoint_failure_blocks_protected_summary_and_archive) ... ok
+2026-12-02T01:08:34.8856090Z test_m04_required_protection_contains_configured_native_post_turn_micro_compaction (__main__.WorkerFixture.test_m04_required_protection_contains_configured_native_post_turn_micro_compaction) ... ok
+2026-12-02T01:08:39.5973578Z test_m04_required_protection_contains_configured_native_proactive_pruning (__main__.WorkerFixture.test_m04_required_protection_contains_configured_native_proactive_pruning) ... ok
+2026-12-02T01:08:44.4371651Z test_m04_revoked_commit_retains_the_archive_but_never_changes_active_native_history (__main__.WorkerFixture.test_m04_revoked_commit_retains_the_archive_but_never_changes_active_native_history) ... ok
+2026-12-02T01:08:49.3826720Z test_original_approval_store_replays_only_after_user_decides (__main__.WorkerFixture.test_original_approval_store_replays_only_after_user_decides) ... ok
+2026-12-02T01:08:54.6135932Z test_original_atomic_batch_fuzzy_patch_and_ledger_rollback (__main__.WorkerFixture.test_original_atomic_batch_fuzzy_patch_and_ledger_rollback) ... ok
+2026-12-02T01:09:00.8286496Z test_original_curator_consolidation_reads_then_patches_an_eligible_skill (__main__.WorkerFixture.test_original_curator_consolidation_reads_then_patches_an_eligible_skill) ... ok
+2026-12-02T01:09:05.7916454Z test_original_summary_compaction_executes_with_the_retained_dependency_subset (__main__.WorkerFixture.test_original_summary_compaction_executes_with_the_retained_dependency_subset) ... ok
+2026-12-02T01:09:10.6920218Z test_parent_instance_and_source_iteration_counter_survive_turns (__main__.WorkerFixture.test_parent_instance_and_source_iteration_counter_survive_turns) ... ok
+2026-12-02T01:09:15.3512611Z test_real_engine_creates_skill_with_full_frontmatter (__main__.WorkerFixture.test_real_engine_creates_skill_with_full_frontmatter) ... ok
+2026-12-02T01:09:20.0357255Z test_source_cancel_waits_for_actual_turn_settlement (__main__.WorkerFixture.test_source_cancel_waits_for_actual_turn_settlement) ... ok
+2026-12-02T01:09:24.8144119Z test_source_cut_cas_rejects_stale_compact_and_applies_matching_digest (__main__.WorkerFixture.test_source_cut_cas_rejects_stale_compact_and_applies_matching_digest) ... ok
+2026-12-02T01:09:32.0103972Z test_ten_plain_iterations_launch_the_original_review_fork (__main__.WorkerFixture.test_ten_plain_iterations_launch_the_original_review_fork) ... ok
+2026-12-02T01:09:32.0104885Z 
+2026-12-02T01:09:32.0105166Z ----------------------------------------------------------------------
+2026-12-02T01:09:32.0105663Z Ran 45 tests in 161.474s
+2026-12-02T01:09:32.0105862Z 
+2026-12-02T01:09:32.0105980Z OK
+2026-12-02T01:09:32.1101351Z 

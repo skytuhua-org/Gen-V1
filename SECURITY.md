@@ -1,6 +1,6 @@
 # Security policy
 
-Last updated: 2026-11-19.
+Last updated: 2026-12-06.
 
 Gen V1 is a beta local application. Security reports should identify the affected version and a minimal, redacted reproduction. The current release line is the focus of review; there is no published response-time or patch-support guarantee for older builds.
 
@@ -27,10 +27,16 @@ Ordinary UI bugs and feature requests can use the normal issue templates.
 - Native work retains ownership until teardown is confirmed. Do not remove guard files or clear blocked metadata to bypass an unfinished sign-in or process.
 - Model output and learned skill text do not grant permissions. Review consequential actions and proposed skill changes before approval.
 
+## Interpreting tool receipts
+
+Authorization determines whether the host permits a tool call. Its receipt records the decision and the effects the host observed. For example, the host records admission and settlement of a plug-in tool call. Actions inside that plug-in and native Hermes skill calls can fall outside host observation. An absent receipt alone cannot establish whether an action occurred.
+
+Use the [tool authority matrix](docs/review-evidence/issue-3503/tool-authority-matrix.md) to check the evidence available for a specific tool and its listed coverage gaps. When a tool or runtime changes what the host can observe, regenerate the matrix and review this guidance alongside it.
+
 ## Handling local data
 
 The backend data directory defaults to `%LOCALAPPDATA%\GenerativeHarness`. It can contain credentials, attachments, conversations, skill files and operation receipts. The native window/session profile defaults to `%APPDATA%\GenerativeHarnessDesktop`.
 
 Keep these directories and raw test evidence out of source control. Close the application before copying a profile for backup. Removing a local account registration or signing out locally does not imply that a provider revoked remote sessions or grants.
 
-For verification scope and known acceptance limits, see [the completion report](docs/2026-11-01-product-completion.md).
+For verification scope and known acceptance limits, see [the completion report](docs/archive/2026-11-01-product-completion.md).

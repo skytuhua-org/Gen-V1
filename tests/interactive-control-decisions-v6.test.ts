@@ -1,20 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { codeOf } from './fixtures/harness-error.ts';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import type { Service } from '../packages/core/service.ts';
 import { BrowserConsentHost, ControlDriverRegistry, hostControlDriverRegistry } from '../packages/core/browser-consent.ts';
 import { ControlDispatcher, controlCapability, type ControlDriverHandle, type ControlDriverOperations } from '../packages/core/desktop-control.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import { CONTROL_GRANT_TTL_MS } from '../packages/contracts/interactive-control.ts';
 import type { ControlDriverRegistrationV1, ControlTargetIdentityV1, InteractiveGrantV1, TargetObservationV1 } from '../packages/contracts/interactive-control.ts';
-import { HarnessError, type RuntimeAdapter, type Thread } from '../packages/contracts/index.ts';
+import type { RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
 import type { ToolOwner } from '../packages/contracts/tool-effects.ts';
 
-const codeOf = (fn: () => unknown): string | null => {
-  try { fn(); return null; } catch (error) { return error instanceof HarnessError ? error.code : 'UNEXPECTED'; }
-};
 const cleanup: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -40,11 +36,8 @@ const grant = (target: ControlTargetIdentityV1, issuedAtMs = 1_000_000): Interac
 const observation = (target: ControlTargetIdentityV1, observedAtMs: number, geo = geometry): TargetObservationV1 => ({ observationId: `o-${observedAtMs}`, target, geometry: geo, observedAtMs });
 
 function serviceFixture() {
-  const root = mkdtempSync(join(tmpdir(), 'm16-d-'));
-  const store = new Store(join(root, 'data'));
   const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime, {});
-  cleanup.push(async () => { try { await service.dispose(); } catch { /* closed */ } try { store.close(); } catch { /* closed */ } rmSync(root, { recursive: true, force: true }); });
+  const { store, service } = serviceTestFixture('m16-d-', { runtime, serviceOptions: {}, storePath: root => join(root, 'data'), removeRoot: true, ignoreServiceDisposeError: true, ignoreStoreCloseError: true, cleanup });
   const thread: Thread = { id: 'thread-1', title: 'T', projectName: null, createdAt: '2026-11-16T00:00:00Z', updatedAt: '2026-11-16T00:00:00Z', status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: null };
   store.internal('fixture', thread.id, () => { store.put('thread', thread.id, thread.id, thread); });
   return { store, service, thread };
@@ -171,7 +164,7 @@ it('M16-D05 stop with a hung model drops all queued old-generation input', async
 it('M16-D06 real-platform acceptance stays BLOCKED without an approved installed driver', () => {
   // This machine has no registered M16 driver (D02): the capability verdict
   // is BLOCKED and the acceptance matrix is NOT_RUN, not simulated.
-  expect(controlCapability({ flagEnabled: true, registration: null, platformSupported: process.platform === 'win32' })).toEqual({ state: 'BLOCKED', reason: 'DRIVER_UNAVAILABLE' });
+  expect(controlCapability({ flagEnabled: true, registration: null, platformSupported: process.platform === 'win32' })).toEqual({ state: 'BLOCKED', reason: process.platform === 'win32' ? 'DRIVER_UNAVAILABLE' : 'PLATFORM_UNSUPPORTED' });
   expect(controlCapability({ flagEnabled: false, registration: registration(), platformSupported: true }).state).toBe('BLOCKED');
 });
 
@@ -209,6 +202,14 @@ function attachTestTargetChooser(service: Service, candidates: ControlDriverOper
   return adapter;
 }
 
+async function requestSelectedDesktop(service: Service, threadId: string, id: string, extra: Record<string, unknown> = {}) {
+  const receipt = await service.command({ id, type: 'control.request', threadId, payload: { mode: 'SELECTED_DESKTOP_APPLICATION', observe: true, ...extra } });
+  return (receipt.result as { consent: { consentId: string } }).consent.consentId;
+}
+function grantSelectedDesktop(service: Service, threadId: string, id: string, consentId: string, target: ControlTargetIdentityV1 = app) {
+  return service.command({ id, type: 'control.grant', threadId, payload: { consentId, target } });
+}
+
 it('M16 lists candidate targets only for the pending consent mode', async () => {
   const { service, thread } = serviceFixture();
   const candidates = vi.fn<ControlDriverOperations['candidates']>().mockResolvedValue([{ target: app, title: 'Fixture app' }]);
@@ -229,26 +230,17 @@ it('M16 lists candidate targets only for the pending consent mode', async () => 
 it('M16 grants only a target offered for the exact current consent', async () => {
   const { service, store, thread } = serviceFixture();
   attachTestTargetChooser(service, async () => [{ target: app, title: 'Fixture app' }]);
-  const payload = { mode: 'SELECTED_DESKTOP_APPLICATION', observe: true };
-  const request = async (id: string) => {
-    const receipt = await service.command({ id, type: 'control.request', threadId: thread.id, payload });
-    return (receipt.result as { consent: { consentId: string } }).consent.consentId;
-  };
-  const approve = (id: string, consentId: string, target = app) => service.command({
-    id, type: 'control.grant', threadId: thread.id, payload: { consentId, target },
-  });
-
-  const original = await request('target-request');
-  await expect(approve('before-offer', original)).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
+  const original = await requestSelectedDesktop(service, thread.id, 'target-request');
+  await expect(grantSelectedDesktop(service, thread.id, 'before-offer', original)).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
   await service.controlTargets(thread.id, 'SELECTED_DESKTOP_APPLICATION');
-  await expect(approve('unknown-target', original, { ...app, creationIdentity: 'different-window' }))
+  await expect(grantSelectedDesktop(service, thread.id, 'unknown-target', original, { ...app, creationIdentity: 'different-window' }))
     .rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
-  const replacement = await request('replacement-request');
-  await expect(approve('superseded-offer', original)).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
-  await expect(approve('stale-offer', replacement)).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
+  const replacement = await requestSelectedDesktop(service, thread.id, 'replacement-request');
+  await expect(grantSelectedDesktop(service, thread.id, 'superseded-offer', original)).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
+  await expect(grantSelectedDesktop(service, thread.id, 'stale-offer', replacement)).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
   expect(store.all('interactiveGrant', thread.id)).toHaveLength(0);
   await service.controlTargets(thread.id, 'SELECTED_DESKTOP_APPLICATION');
-  await approve('offered-target', replacement);
+  await grantSelectedDesktop(service, thread.id, 'offered-target', replacement);
   expect(store.all('interactiveGrant', thread.id)).toHaveLength(1);
 });
 
@@ -258,6 +250,7 @@ it.each([
   { change: 'archives the thread', code: 'NOT_FOUND' },
   { change: 'archives and restores the thread', code: 'CAPABILITY_DENIED' },
   { change: 'reattaches the same driver', code: 'CAPABILITY_DENIED' },
+  { change: 'disposes the service', code: 'CANCELLED_RUN' },
 ])('M16 discards an in-flight target list when the user $change', async ({ change, code }) => {
   const { service, thread } = serviceFixture();
   type CandidateList = Awaited<ReturnType<ControlDriverOperations['candidates']>>;
@@ -271,7 +264,9 @@ it.each([
 
   const listing = service.controlTargets(thread.id, 'SELECTED_DESKTOP_APPLICATION');
   expect(candidates).toHaveBeenCalledExactlyOnceWith('SELECTED_DESKTOP_APPLICATION');
-  if (change === 'reattaches the same driver') {
+  if (change === 'disposes the service') {
+    await service.dispose();
+  } else if (change === 'reattaches the same driver') {
     service.detachControlDriver();
     service.attachControlDriver(adapter, []);
   } else if (change.startsWith('archives')) {
@@ -295,11 +290,7 @@ it('M16 refuses to enumerate or grant after the consent owner scope changes', as
   const { service, store, thread } = serviceFixture();
   const candidates = vi.fn<ControlDriverOperations['candidates']>().mockResolvedValue([{ target: app, title: 'Fixture app' }]);
   attachTestTargetChooser(service, candidates);
-  const receipt = await service.command({
-    id: 'old-scope', type: 'control.request', threadId: thread.id,
-    payload: { mode: 'SELECTED_DESKTOP_APPLICATION', observe: true },
-  });
-  const { consent } = receipt.result as { consent: { consentId: string } };
+  const consentId = await requestSelectedDesktop(service, thread.id, 'old-scope');
   await service.controlTargets(thread.id, 'SELECTED_DESKTOP_APPLICATION');
   store.internal('fixture.scope', thread.id, () => {
     store.put('thread', thread.id, thread.id, { ...thread, epoch: thread.epoch + 1, accountId: 'other-scope' });
@@ -307,20 +298,14 @@ it('M16 refuses to enumerate or grant after the consent owner scope changes', as
 
   await expect(service.controlTargets(thread.id, 'SELECTED_DESKTOP_APPLICATION')).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
   expect(candidates).toHaveBeenCalledExactlyOnceWith('SELECTED_DESKTOP_APPLICATION');
-  await expect(service.command({
-    id: 'stale-scope', type: 'control.grant', threadId: thread.id,
-    payload: { consentId: consent.consentId, target: app },
-  })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
+  await expect(grantSelectedDesktop(service, thread.id, 'stale-scope', consentId)).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
 });
 
 it('M16 shares a single target snapshot across concurrent requests for the same consent', async () => {
   const { service, thread } = serviceFixture();
   const candidates = vi.fn<ControlDriverOperations['candidates']>().mockResolvedValue([{ target: app, title: 'Fixture app' }]);
   attachTestTargetChooser(service, candidates);
-  await service.command({
-    id: 'shared-chooser', type: 'control.request', threadId: thread.id,
-    payload: { mode: 'SELECTED_DESKTOP_APPLICATION', observe: true },
-  });
+  await requestSelectedDesktop(service, thread.id, 'shared-chooser');
 
   const lists = await Promise.all([
     service.controlTargets(thread.id, 'SELECTED_DESKTOP_APPLICATION'),
@@ -343,11 +328,7 @@ it('M16 releases stale offers and retains only the chosen window until Stop', as
     .mockResolvedValueOnce([{ target: app, title: 'Previous fixture window' }])
     .mockResolvedValue([{ target: unused, title: 'Unselected window' }, { target: chosen, title: 'Selected window' }]);
   const release = vi.spyOn(attachTestTargetChooser(service, candidates), 'cancelInput');
-  const started = await service.command({
-    id: 'owned-chooser', type: 'control.request', threadId: thread.id,
-    payload: { mode: 'SELECTED_DESKTOP_APPLICATION', observe: true },
-  });
-  const { consent } = started.result as { consent: { consentId: string } };
+  const consentId = await requestSelectedDesktop(service, thread.id, 'owned-chooser');
 
   await service.controlTargets(thread.id, 'SELECTED_DESKTOP_APPLICATION');
   let settleRelease!: () => void;
@@ -361,10 +342,7 @@ it('M16 releases stale offers and retains only the chosen window until Stop', as
   expect(release).toHaveBeenCalledExactlyOnceWith(app);
   settleRelease();
   await refreshed;
-  await service.command({
-    id: 'owned-chooser-approve', type: 'control.grant', threadId: thread.id,
-    payload: { consentId: consent.consentId, target: chosen },
-  });
+  await grantSelectedDesktop(service, thread.id, 'owned-chooser-approve', consentId, chosen);
   expect(release.mock.calls).toEqual([[app], [unused]]);
   await service.command({ id: 'owned-chooser-stop', type: 'control.stop', threadId: thread.id, payload: {} });
   expect(release.mock.calls).toEqual([[app], [unused], [chosen]]);
@@ -375,10 +353,7 @@ it('M16 releases an abandoned native offer at its expiry', async () => {
   const release = vi.spyOn(attachTestTargetChooser(service, async () => [{ target: app, title: 'Fixture' }]), 'cancelInput');
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
-    await service.command({
-      id: 'abandoned-chooser', type: 'control.request', threadId: thread.id,
-      payload: { mode: 'SELECTED_DESKTOP_APPLICATION', observe: true },
-    });
+    await requestSelectedDesktop(service, thread.id, 'abandoned-chooser');
     await service.controlTargets(thread.id, 'SELECTED_DESKTOP_APPLICATION');
     expect(release).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(CONTROL_GRANT_TTL_MS);
@@ -389,19 +364,14 @@ it('M16 releases an abandoned native offer at its expiry', async () => {
 it('M16 revokes control on archive and hides stale persisted grants on restart', async () => {
   const { service, store, thread } = serviceFixture();
   attachTestTargetChooser(service, async () => [{ target: app, title: 'Fixture app' }]);
-  const payload = { mode: 'SELECTED_DESKTOP_APPLICATION', observe: true };
   const oldGrant = { ...grant(app, Date.now()), capturePermission: true };
   store.internal('fixture.old-session', thread.id, () => {
     store.put('interactiveGrant', oldGrant.grantId, thread.id, oldGrant);
   });
-  const receipt = await service.command({ id: 'replacement-control', type: 'control.request', threadId: thread.id, payload });
-  const { consent } = receipt.result as { consent: { consentId: string } };
+  const consentId = await requestSelectedDesktop(service, thread.id, 'replacement-control');
   expect(service.controlConsent.surfaceModel(thread.id).state).toBe('consent');
   await service.controlTargets(thread.id, 'SELECTED_DESKTOP_APPLICATION');
-  const issued = await service.command({
-    id: 'approve-replacement', type: 'control.grant', threadId: thread.id,
-    payload: { consentId: consent.consentId, target: app },
-  });
+  const issued = await grantSelectedDesktop(service, thread.id, 'approve-replacement', consentId);
   const active = (issued.result as { grant: InteractiveGrantV1 }).grant;
   await service.command({ id: 'archive-with-grant', type: 'thread.archive', threadId: thread.id, payload: {} });
   await service.command({ id: 'restore-without-grant', type: 'thread.restore', threadId: thread.id, payload: {} });
@@ -423,16 +393,9 @@ it('M16 drops captures and input admitted under a replaced grant', async () => {
   driver.dispatch = vi.fn(async () => ({ receipt: 'sent' }));
 
   const issue = async (suffix: string, observe: boolean) => {
-    const request = await service.command({
-      id: 'request-' + suffix, type: 'control.request', threadId: thread.id,
-      payload: { mode: 'SELECTED_DESKTOP_APPLICATION', observe, operations: ['CLICK'] },
-    });
-    const { consent } = request.result as { consent: { consentId: string } };
+    const consentId = await requestSelectedDesktop(service, thread.id, 'request-' + suffix, { observe, operations: ['CLICK'] });
     await service.controlTargets(thread.id, 'SELECTED_DESKTOP_APPLICATION');
-    await service.command({
-      id: 'grant-' + suffix, type: 'control.grant', threadId: thread.id,
-      payload: { consentId: consent.consentId, target: app },
-    });
+    await grantSelectedDesktop(service, thread.id, 'grant-' + suffix, consentId);
   };
   await issue('old-scope', true);
   const results = Promise.allSettled([
@@ -454,6 +417,78 @@ it('M16 drops captures and input admitted under a replaced grant', async () => {
   ]);
   expect(store.all('controlCapture', thread.id)).toHaveLength(0);
   expect(driver.dispatch).not.toHaveBeenCalled();
+});
+
+async function grantFixtureControl(service: Service, threadId: string) {
+  const consentId = await requestSelectedDesktop(service, threadId, 'disposal-request', { operations: ['CLICK'] });
+  await service.controlTargets(threadId, 'SELECTED_DESKTOP_APPLICATION');
+  await grantSelectedDesktop(service, threadId, 'disposal-grant', consentId);
+}
+
+it('M16 service disposal cancels input waiting for the dispatch rate limit', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    const { service, store, thread } = serviceFixture();
+    const driver = attachTestTargetChooser(service, async () => [{ target: app, title: 'Fixture app' }]);
+    driver.dispatch = vi.fn(async () => ({ receipt: 'sent' }));
+    const release = vi.spyOn(driver, 'cancelInput');
+    await grantFixtureControl(service, thread.id);
+    await expect(service.controlAction(thread.id, { action: 'CLICK' })).resolves.toMatchObject({ outcome: 'DISPATCHED' });
+
+    const queued = service.controlAction(thread.id, { action: 'CLICK' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(driver.dispatch).toHaveBeenCalledTimes(1);
+    const closing = service.dispose();
+    await vi.advanceTimersByTimeAsync(200);
+
+    await expect(queued).resolves.toMatchObject({ outcome: 'CANCELLED' });
+    await closing;
+    expect(driver.dispatch).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledExactlyOnceWith(app);
+    expect(store.all<{ outcome: string }>('controlAction', thread.id).map(row => row.outcome)).toEqual(['DISPATCHED', 'CANCELLED']);
+    expect(service.controlConsent.activeGrant(thread.id)).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
+it('M16 service disposal drops a capture that completes during shutdown', async () => {
+  const { service, store, thread } = serviceFixture();
+  const driver = attachTestTargetChooser(service, async () => [{ target: app, title: 'Fixture app' }]);
+  type Capture = Awaited<ReturnType<ControlDriverOperations['capture']>>;
+  let finishCapture!: (result: Capture) => void;
+  driver.capture = vi.fn(() => new Promise<Capture>(resolve => { finishCapture = resolve; }));
+  const release = vi.spyOn(driver, 'cancelInput');
+  await grantFixtureControl(service, thread.id);
+
+  const capturing = Promise.allSettled([service.controlCapture(thread.id)]);
+  const closing = service.dispose();
+  finishCapture({ data: Buffer.from([1, 2, 3]), width: 1, height: 1, mimeType: 'image/png' });
+
+  expect(await capturing).toMatchObject([{ status: 'rejected', reason: { code: 'CAPABILITY_DENIED' } }]);
+  await closing;
+  expect(store.all('controlCapture', thread.id)).toHaveLength(0);
+  expect(release).toHaveBeenCalledExactlyOnceWith(app);
+});
+
+it('M16 service disposal rejects new control admission and driver reattachment', async () => {
+  const { service, thread } = serviceFixture();
+  const candidates = vi.fn<ControlDriverOperations['candidates']>().mockResolvedValue([{ target: app, title: 'Fixture app' }]);
+  const driver = attachTestTargetChooser(service, candidates);
+  await requestSelectedDesktop(service, thread.id, 'disposal-pending-request');
+  let finishClosing!: () => void;
+  vi.spyOn(service.runtime, 'dispose').mockImplementationOnce(() => new Promise<void>(resolve => { finishClosing = resolve; }));
+  const closing = service.dispose();
+  try {
+    const denied = await Promise.allSettled([
+      service.controlTargets(thread.id, 'SELECTED_DESKTOP_APPLICATION'),
+      service.controlCapture(thread.id),
+      service.controlObserve(thread.id),
+      service.controlAction(thread.id, { action: 'CLICK' }),
+    ]);
+    expect(denied).toMatchObject(Array.from({ length: 4 }, () => ({ status: 'rejected', reason: { code: 'CANCELLED_RUN' } })));
+    expect(candidates).not.toHaveBeenCalled();
+    expect(codeOf(() => service.attachControlDriver(driver, []))).toBe('CANCELLED_RUN');
+    expect(service.controlRuntime.driverAttached()).toBe(false);
+  } finally { finishClosing(); await closing; }
 });
 
 it('M16 honors the consent origin allowlist for new grants and persisted captures', () => {
@@ -485,4 +520,16 @@ it('M16-G02 flags are registered default-off and never in UI preferences', async
   expect(registeredCapabilityFlags()).toMatchObject({ 'control.consentedBrowserV1': false, 'control.selectedDesktopV1': false });
   expect(capabilityEnabled('control.consentedBrowserV1')).toBe(false);
   expect(capabilityEnabled('control.selectedDesktopV1')).toBe(false);
+});
+
+it('bounds approved-driver target candidates before they become consent evidence', async () => {
+  const registry = new ControlDriverRegistry();
+  registry.register(registration('browser-tab'));
+  __setCapabilityFlagForTests('control.consentedBrowserV1', true);
+  const { store } = serviceFixture();
+  const host = new BrowserConsentHost(store, { registry });
+  const target = { kind: 'BROWSER_TAB' as const, creationIdentity: 'tab-1', sessionIdentity: 'nav-1', origin: 'https://approved.example' };
+  await expect(host.listTargets('CONSENTED_EXISTING_TAB', () => Array.from({ length: 33 }, () => ({ target, title: 'Tab' })))).rejects.toThrow();
+  await expect(host.listTargets('CONSENTED_EXISTING_TAB', () => [{ target, title: 'Tab', foreign: true }])).rejects.toThrow();
+  await expect(host.listTargets('CONSENTED_EXISTING_TAB', () => [{ target, title: 'Tab' }])).resolves.toEqual([{ target, title: 'Tab' }]);
 });

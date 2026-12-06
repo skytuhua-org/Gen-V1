@@ -21,7 +21,7 @@ for(const mode of ['docked','detached'])test.describe(mode,()=>{
   await expect(page.getByRole('alert')).toHaveText('Synthetic bridge rejection');
   await page.evaluate(()=>window.browserActionFixture.finish(1,'success'));
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await expect(page.locator('.desktop-browser-toolbar header')).toHaveText(mode==='detached'?'Updated reading titleReturn to workspace':'Updated reading title');
+  await expect(page.locator('.desktop-browser-toolbar header strong')).toHaveText('Updated reading title');
   await expect(page.getByRole('textbox',{name:'Browser address'})).toHaveValue('https://draft.example/kept');
   expect(await page.evaluate(()=>window.browserActionFixture.state)).toEqual(before);
   expect(await page.evaluate(()=>window.browserActionFixture.actions.map(action=>action.command))).toEqual([{type:'reload'},{type:'reload'}]);

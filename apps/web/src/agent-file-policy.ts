@@ -24,14 +24,6 @@ export function admitAgentFileCandidate(rootRelativePath:string,deny:AgentFilePo
 	return !deny(rootRelativePath);
 }
 
-/** Reads both scopes through the authenticated host routes. `request` performs
- * the credentialed GET /api/agent-file-policy?scope=<scope> call. */
-export async function fetchAgentFilePolicy(projectId:string|null,request:(scope:string)=>Promise<{revision:number;rules:string[]}>):Promise<AgentFilePolicySnapshot> {
-	const global=await request('global');
-	const project=projectId?await request(`project:${projectId}`):{revision:0,rules:[]};
-	return {global:global.rules,project:project.rules,revision:`${global.revision}/${project.revision}`};
-}
-
 /** Offline fallback when the host route is unreachable: shipped defaults only. */
 export function agentFilePolicyDefaults():AgentFilePolicySnapshot {
 	return {global:[...AGENT_FILE_POLICY_DEFAULTS],project:[],revision:'0/0'};
