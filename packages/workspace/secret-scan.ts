@@ -5,12 +5,12 @@
 
 import { createHmac } from "node:crypto";
 
-export const SECRET_SCAN_RULES_VERSION = 1;
+const SECRET_SCAN_RULES_VERSION = 1;
 const LONG_LINE_LIMIT = 4096;
 export const SECRET_SCAN_FILE_CAP_BYTES = 1024 * 1024;
-export const SECRET_SCAN_TOTAL_CAP_BYTES = 16 * 1024 * 1024;
+const SECRET_SCAN_TOTAL_CAP_BYTES = 16 * 1024 * 1024;
 
-export interface SecretScanRule {
+interface SecretScanRule {
   id: string;
   label: string;
   confidence: "high" | "medium";
@@ -97,7 +97,7 @@ export function fingerprintFor(key: string | Buffer, ruleId: string, path: strin
   return createHmac("sha256", key).update(`${ruleId}\0${path}\0${value}`).digest("hex").slice(0, 32);
 }
 
-export interface SecretFindingV1 {
+interface SecretFindingV1 {
   id: string;
   ruleId: string;
   ruleLabel: string;
@@ -109,7 +109,7 @@ export interface SecretFindingV1 {
   commit?: { sha: string; subject: string };
 }
 
-export type SecretScanIncompleteReason =
+type SecretScanIncompleteReason =
   | "file-cap"
   | "total-cap"
   | "commit-cap"

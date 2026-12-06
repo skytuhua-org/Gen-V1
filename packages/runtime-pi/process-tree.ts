@@ -1,5 +1,6 @@
 import { execFile, type ChildProcess } from "node:child_process";
 import { HarnessError } from "../contracts/index.ts";
+import { windowsSystemTool } from "../capabilities/windows-system-tools.ts";
 
 /** Workers are process-group leaders on POSIX; Windows requires taskkill /T. */
 export async function terminateProcessTree(child: ChildProcess): Promise<void> {
@@ -9,7 +10,7 @@ export async function terminateProcessTree(child: ChildProcess): Promise<void> {
   child.once("exit", onExit);
   try {
     if (process.platform === "win32") {
-      const error = await new Promise<Error | null>(resolve => execFile("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, timeout: 5000 }, error => resolve(error)));
+      const error = await new Promise<Error | null>(resolve => execFile(windowsSystemTool("taskkill.exe"), ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, timeout: 5000 }, error => resolve(error)));
       if (error && child.exitCode === null && child.signalCode === null) {
         // The child may have exited between the initial check and taskkill, with
         // its exit event still pending delivery; give it a short grace before

@@ -16,3 +16,10 @@ it('keeps the exact prior label shape for read rows and other statuses',()=>{
   expect(threadRowLabel({...base,status:'working',runId:'r1'})).toBe('Workspace & settings Working');
   expect(threadRowLabel({...base,presentation:{order:0}})).toBe('Workspace & settings Ready');
 });
+
+it('appends " Pinned" to the row accessible name only for pinned threads',()=>{
+  const base = row(false);
+  expect(threadRowLabel({...base,presentation:{order:0,pinned:true}})).toBe('Workspace & settings Ready Pinned');
+  expect(threadRowLabel({...base,presentation:{order:0,unread:true,pinned:true}})).toBe('Workspace & settings Ready Unread Pinned');
+  expect(threadRowLabel(base)).toBe('Workspace & settings Ready');
+});

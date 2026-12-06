@@ -20,13 +20,14 @@ const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:
 snapshot.artifacts=[];
 const mode=new URLSearchParams(location.search).get('mode')??'working';
 const hash='a'.repeat(64),otherHash='b'.repeat(64);
-const checkpoint:FileCheckpoint={id:'chk-fixture',label:'Before a guarded file edit',createdAt:'2026-11-10T18:42:00Z',provenance:{kind:'guarded_write',operationId:'op-fixture'},revision:hash,fileCount:2,expiresAt:null};
+const checkpoint:FileCheckpoint={id:'chk-fixture',label:'Before a guarded file edit',createdAt:'2026-11-10T18:42:00Z',provenance:{kind:'guarded_write',operationId:'op-fixture'},revision:hash,fileCount:2,capturedCount:2,excludedCount:0,retention:'AVAILABLE',sourceCut:hash,expiresAt:null};
 const paths=['notes.txt','docs/info.md'];
 const calls:{kind:string;[key:string]:unknown}[]=[];window.__restoreCalls=calls;
 // The server returns the whole StoredRestorePlan for plan and apply; the
 // fixture mirrors that full shape so the client's strict reader is exercised.
 const storedPlan=(plan:{id:string;owner:CheckpointOwner;checkpointId:string;selected:string[];approvalId:string;state:string;conflicts?:string[]})=>({version:1,id:plan.id,checkpointId:plan.checkpointId,scope:plan.owner,currentRevision:hash,selectedPaths:[...plan.selected],beforeDigests:plan.selected.map(path=>({path,digest:otherHash})),targetDigests:plan.selected.map(path=>({path,digest:hash})),preRestoreCheckpointId:'chk-pre-1',approvalId:plan.approvalId,state:plan.state,conflicts:plan.conflicts??[],createdAt:'2026-11-10T18:50:00Z'});
 const adapter:FileCheckpointAdapter={available:true,
+ save:async()=>{throw Error('Save points are not part of this fixture.');},
  list:async(owner)=>({owner,items:[checkpoint],nextCursor:null}),
  detail:async(owner,cp)=>({owner,checkpoint:cp,files:paths.map(path=>({path,targetHash:hash,bytes:24,restorable:true,reason:null}))}),
  review:async(owner,cp,options)=>({owner,reviewId:'rev-fixture',checkpointRevision:cp.revision,expiresAt:'2099-01-01T00:00:00Z',files:options.paths.map(path=>({path,currentHash:otherHash,targetHash:hash,diff:'--- a/'+path+'\n+++ b/'+path+'\n@@ -1 +1 @@\n-edited\n+checkpoint-original',diffTruncated:false,status:'ready'}))}),

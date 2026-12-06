@@ -1,11 +1,12 @@
-import {useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode, type RefObject} from 'react';
+import { storageKeys, readString, readWorkspaceMode, writeString } from './local-store';
 import {Menu, PanelLeftOpen, X} from 'lucide-react';
 import {threadNavigationRevision,type ThreadNavigationRow} from '../../../packages/contracts/shell-read-models';
 import type {PanelBinding, WorkspacePreset} from '../../../packages/contracts/workspace';
 import {isSupportedWorkspacePreset} from '../../../packages/contracts/workspace';
 import {getPreferences} from '../../../packages/contracts/preferences';
 import {Modal} from '../../../packages/ui-shell/Modal';
-import {Toaster} from '../../../packages/ui-shell/Toast';
+import {toast,Toaster} from '../../../packages/ui-shell/Toast';
 import {notifyThreadArchived} from './archive-notification';
 import {TooltipLayer} from '../../../packages/ui-shell/Tooltip';
 import {ResizeHandle} from './WorkspacePanel';
@@ -15,21 +16,23 @@ import {detachedSurface, pendingSurface, useDesktop, useDesktopCloseGuard, useDe
 import {prepareEditorHandoff} from './editor-handoff';
 import {useModalRegion} from './focus';
 import {journalFlush} from './journal';
-import {hasPendingDocumentAssets} from './signature-assets';
+import {withTimeout} from './with-timeout';
 import {LoadingState, PendingStatus} from './LoadingState';
 import {SettingsSkeleton, WorkspaceSkeleton} from './ViewSkeletons';
 import {ShellSidebar} from './ShellSidebar';
 import {getShellNavigationItem} from './shell-read-api';
-import {focusSidebarSearch, matchesShortcut, readShellLayout, useShellLayout} from './shell-layout';
-import {chordFor} from './keyboard-bindings';
+import {focusSidebarSearch, matchesShortcut, editableShortcutTarget, readShellLayout, useShellLayout} from './shell-layout';
+import {ariaKeyShortcuts,chordFor,shortcutKeys} from './keyboard-bindings';
 import {useSidebarCollapse} from './sidebar-collapse';
 import {useShellNavigation} from './shell-navigation';
 import {useAppearance} from './useAppearance';
+import {createExplorerOpenHandler} from './explorer-open-project';
 import {useWorkspaceState} from './workspace-api';
 import {WorkspaceControls} from './WorkspaceControls';
 import {usePluginCatalog,usePluginCatalogNotice} from './PluginFrame';
 import type {ThreadHoverPRTarget} from './thread-hover/host';
 import type {ThreadHoverScope} from './thread-hover/facts';
+import type {LeaveGuardChannel} from './Settings';
 import './workspace-host.css';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
 
@@ -50,26 +53,24 @@ const prepare = async () => {await journalFlush(); await prepareEditorHandoff();
 
 type CompactSettingsComponent = typeof import('./CompactSettings').CompactSettings;
 let loadedCompactSettings: CompactSettingsComponent | undefined;
-function CompactSettingsContent(props: ComponentProps<CompactSettingsComponent>) {
+const SETTINGS_LOAD_ERROR = "Settings didn't load. Check your connection and try again.";
+function CompactSettingsContent({headingRef, ...props}: ComponentProps<CompactSettingsComponent> & {headingRef?: RefObject<HTMLHeadingElement | null>}) {
   const [Settings, setSettings] = useState(() => loadedCompactSettings), [error, setError] = useState(''), [reloading, setReloading] = useState(false);
-  const alive = useRef(true);
-  useLayoutEffect(() => {alive.current = true; return () => {alive.current = false;};}, []);
+  const read = useRef<AbortController | null>(null);
+  const load = useCallback(() => {
+    const controller = new AbortController();
+    read.current = controller;
+    setReloading(true);
+    void withTimeout(import('./CompactSettings'), 8_000, controller.signal).then(module => {loadedCompactSettings = module.CompactSettings; if (!controller.signal.aborted) setSettings(() => module.CompactSettings);}).catch(cause => {if (!controller.signal.aborted) {setError(SETTINGS_LOAD_ERROR); setReloading(false); if (cause instanceof Error && cause.message === 'settings-load-timeout') controller.abort();}}).finally(() => {if (!controller.signal.aborted) setReloading(false);});
+  }, []);
   useEffect(() => {
     if (Settings) return;
-    let active = true;
-    void import('./CompactSettings').then(module => {loadedCompactSettings = module.CompactSettings; if (active) setSettings(() => module.CompactSettings);}).catch(() => {if (active) setError('Settings could not load.');});
-    return () => {active = false;};
-  }, [Settings]);
-  const reload = async () => {
-    setReloading(true);
-    try {
-      if (hasPendingDocumentAssets()) {setError('Wait for the signature mark to finish saving, or clear it before reloading.'); return;}
-      await prepare();
-      if (alive.current) window.location.reload();
-    } catch (cause) {if (alive.current) setError(`Drafts could not be saved. ${message(cause)} Keep this window open and retry.`);}
-    finally {if (alive.current) setReloading(false);}
-  };
-  return Settings ? <Settings {...props}/> : error ? <ErrorState message={error} retryLabel="Reload to retry" busy={reloading} onRetry={() => void reload()}/> : <LoadingState pending hasContent={false} label="Opening settings…" skeleton={<SettingsSkeleton/>} className="view-loading-state"/>;
+    load();
+    return () => {read.current?.abort();};
+  }, [Settings, load]);
+  const retry = () => {setError(''); load();};
+  useEffect(() => {if (error) headingRef?.current?.focus({preventScroll: true});}, [error, headingRef]);
+  return Settings ? <Settings {...props} headingRef={headingRef}/> : error ? <ErrorState message={error} retryLabel="Reload settings" busy={reloading} onRetry={retry}><p style={{fontSize: '12px', color: 'var(--muted)'}}>If this keeps happening, reload the app.</p></ErrorState> : <LoadingState pending hasContent={false} label="Opening settings…" skeleton={<SettingsSkeleton/>} className="view-loading-state"/>;
 }
 
 /** Resolve the main window's canonical workspace before mounting a conversation owner. */
@@ -95,7 +96,7 @@ export function WorkspaceHost({conversation}: {conversation: (host: Conversation
   const preset = workspace.envelope?.state.canvases.find(canvas => canvas.id === activeCanvasId)?.preset;
   // Retired presets (T05/R12) resolve to a supported Workspace before any host mounts; stored records are never rewritten.
   // Explicit retained-canvas restoration keeps rendering the saved record through the retained renderer (legacy compatibility).
-  const retainedCanvasMode = (() => {try {const saved = localStorage.getItem('harness:workspace-mode:v3') ?? localStorage.getItem('harness:workspace-mode:v2'); return saved === 'retained-canvas';} catch {return false;}})();
+  const retainedCanvasMode = readWorkspaceMode() === 'retained-canvas';
   const retiredActive = Boolean(preset && !isSupportedWorkspacePreset(preset) && !retainedCanvasMode);
   const monitored = preset === 'all-agents' && Boolean(settings);
   useLayoutEffect(() => {if (!monitored) return; void controller.start(); return () => controller.pause();}, [monitored, controller]);
@@ -115,7 +116,7 @@ export function WorkspaceHost({conversation}: {conversation: (host: Conversation
       let threadId = binding?.authority.kind === 'local' ? binding.threadId : undefined;
       if (!canvas && !binding && (next === 'research' || next === 'code-review')) {
         let id = selected.current;
-        if (!id) try {id = localStorage.getItem('harness:selected-thread') ?? undefined;} catch { /* The server still validates an unbound preset. */ }
+        if (!id) {id = readString(storageKeys.selectedThread) ?? undefined;/* The server still validates an unbound preset. */ }
         if (id) threadId = next === 'code-review' ? id : (await getShellNavigationItem(id)).id;
       }
       // Ordinary preset navigation carries a suitable current owner, or opens the owner picker.
@@ -146,7 +147,7 @@ export function WorkspaceHost({conversation}: {conversation: (host: Conversation
         selected.current=scope.threadId;changed=true;
         setIntent({id:++intentSequence.current,kind:'linked-pull-requests',review:{...target,threadId:scope.threadId,projectId:scope.projectId!}});
       },undefined,isCurrent);
-      if(isCurrent())try{localStorage.setItem('harness:selected-thread',scope.threadId);}catch{/* The explicit owner still reaches the mounted conversation. */}
+      if(isCurrent())writeString(storageKeys.selectedThread,scope.threadId);/* The explicit owner still reaches the mounted conversation. */
     }catch(cause){if(changed){selected.current=previous;setIntent(undefined);}if(alive.current)setError(message(cause));throw cause;}
   };
   const openConversation = async (id?: string, kind?: ConversationIntent, pluginTarget?: {pluginId: string; workspaceId: string}) => {
@@ -157,7 +158,7 @@ export function WorkspaceHost({conversation}: {conversation: (host: Conversation
         selected.current = id; changed = true;
         if (kind) setIntent({id: ++intentSequence.current, kind, ...pluginTarget}); else setIntent(undefined);
       });
-      if (id) try {localStorage.setItem('harness:selected-thread', id);} catch { /* The explicit owner still reaches the mounted conversation. */ }
+      if (id) writeString(storageKeys.selectedThread, id);/* The explicit owner still reaches the mounted conversation. */
     } catch (cause) {if (changed) {selected.current = previous; setIntent(undefined);} throw cause;}
   };
   const fail = (action: () => Promise<unknown>) => {void action().catch(cause => {if (alive.current) setError(message(cause));});};
@@ -220,6 +221,38 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
   const latestAttention = useRef(openConversation); latestAttention.current = openConversation;
   const latestFailure = useRef(fail); latestFailure.current = fail;
   useEffect(() => desktop?.bridge.onAttentionOpen?.(id => latestFailure.current(() => latestAttention.current(id))), [desktop?.bridge]);
+  const workspaceRef = useRef(workspace); workspaceRef.current = workspace;
+  const explorerHandlerRef = useRef<((path: string) => void) | null>(null);
+  if (!explorerHandlerRef.current) explorerHandlerRef.current = createExplorerOpenHandler(() => ({
+    projects: () => workspaceRef.current.envelope?.projects ?? null,
+    connect: (name, folder) => workspaceRef.current.send('workspace.project.connect', { name, path: folder }),
+    pendingThread: () => null,
+    createThread: async projectId => {
+      const receipt = await command('thread.create', { projectId });
+      const result = receipt.result as { id?: string; threadId?: string; thread?: { id?: string } } | null;
+      const id = result?.id ?? result?.threadId ?? result?.thread?.id;
+      if (!id) throw new Error('The new thread was not returned by the host.');
+      return id;
+    },
+    select: async threadId => {
+      // Shell navigation is projected after the write; retry briefly rather than
+      // dropping an otherwise valid Explorer arrival while All Agents owns the UI.
+      let failure: unknown;
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        try { await latestAttention.current(threadId); return; } catch (cause) { failure = cause; await new Promise(resolve => setTimeout(resolve, 120)); }
+      }
+      throw failure;
+    },
+    toast,
+  }));
+  // MonitorShell is the main-window owner exactly when ConversationWorkspace is
+  // unmounted (All Agents and monitor-only presets). Registering here keeps the
+  // single-consumer handshake alive without competing with the normal owner.
+  useEffect(() => {
+    const dispatch = explorerHandlerRef.current;
+    if (!workspace.envelope || desktop?.context.surface.kind !== 'main' || !dispatch || !desktop?.bridge.onOpenProjectRequest) return;
+    return desktop.bridge.onOpenProjectRequest(dispatch);
+  }, [desktop?.bridge, desktop?.context.surface.kind, workspace.envelope != null]);
   useModalRegion(sidebar, mobile && open, () => setOpen(false), 'input', scrim);
   useAppearance(preferences);
   useEffect(() => {const query = matchMedia('(max-width: 700px)'), update = () => setMobile(query.matches); query.addEventListener('change', update); return () => query.removeEventListener('change', update);}, []);
@@ -229,9 +262,10 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
   }, [settings.theme]);
   useLayoutEffect(() => {if (searchFocusRequest) focusSidebarSearch(searchRef.current);}, [searchFocusRequest]);
   const action = (kind: ConversationIntent) => fail(() => openConversation(undefined, kind));
-  const settingsInvoker = useRef<HTMLElement | null>(null);
+  const settingsInvoker = useRef<HTMLElement | null>(null), settingsHeading = useRef<HTMLHeadingElement | null>(null);
+  const settingsLeaveGuard = useRef<LeaveGuardChannel['current']>(null);
   const openSettings = (target?: string) => fail(async () => {settingsInvoker.current = document.activeElement as HTMLElement | null; setSettingsTarget(target); await prepare(); setSettingsOpen(true);});
-  const toggleShortcuts = () => {if (settingsOpen) {void closeSettings(); return;} if (!document.querySelector('dialog[open]')) void openSettings('keybindings');};
+  const toggleShortcuts = () => {if (settingsOpen) {closeSettingsGuarded(); return;} if (!document.querySelector('dialog[open]')) void openSettings('keybindings');};
 
   const stopFocused = () => {const card=(document.activeElement as HTMLElement|null)?.closest<HTMLElement>('[data-agent-id]');const agent=card?controller.getSnapshot().agents.find(item=>item.agentId===card.dataset.agentId):undefined;if(agent&&agent.status==='working')void composers.stop(agent);};
   const shortcuts = useRef({action, openSettings, stopFocused, toggleShortcuts, settingsOpen}); shortcuts.current = {action, openSettings, stopFocused, toggleShortcuts, settingsOpen};
@@ -239,11 +273,13 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
-      const editableTarget = (event.target as HTMLElement | null)?.closest?.('input,textarea,select,[contenteditable="true"]');
+      const editableTarget = editableShortcutTarget(event.target);
       if (!editableTarget && matchesShortcut(event, chordFor('show-shortcuts')) && shortcuts.current.settingsOpen) {
         event.preventDefault(); shortcuts.current.toggleShortcuts(); return;
       }
       if (document.querySelector('dialog[open]')) return;
+      const stopEscape = preferences.keybindings.stop === 'Escape' && matchesShortcut(event, 'Escape');
+      if (!stopEscape && !event.ctrlKey && !event.metaKey && !event.altKey && editableTarget) return;
       if (matchesShortcut(event, preferences.keybindings.openSettings)) {event.preventDefault(); shortcuts.current.openSettings();}
       else if (matchesShortcut(event, preferences.keybindings.newThread)) {event.preventDefault(); shortcuts.current.action('new-thread');}
       else if (matchesShortcut(event, preferences.keybindings.search)) {event.preventDefault(); setOpen(true); setLayout(value => ({...value, sidebarCollapsed: false})); setSearchFocusRequest(value => value + 1);}
@@ -263,7 +299,7 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
       element.isConnected && element.getClientRects().length > 0 &&
       !element.matches(':disabled') && !element.closest('[inert], [hidden], [aria-hidden="true"]');
     if (usable(invoker)) { invoker.focus({preventScroll: true}); return; }
-    for (const candidate of [sidebar.current?.querySelector<HTMLElement>('button[aria-label="Settings"]'), searchRef.current]) {
+    for (const candidate of [sidebar.current?.querySelector<HTMLElement>('button[aria-label="App controls"]'), searchRef.current]) {
       if (usable(candidate)) { candidate.focus({preventScroll: true}); return; }
     }
   };
@@ -282,6 +318,7 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
     const active = document.activeElement as HTMLElement | null;
     if (!active || active === document.body || !active.isConnected || !active.getClientRects().length || active.closest('[inert], [hidden], [aria-hidden="true"]')) restoreSettingsFocus();
   });
+  const closeSettingsGuarded = () => { const guard = settingsLeaveGuard.current; if (guard?.dirty()) { if (!guard.pending()) guard.confirm(closeSettings); } else closeSettings(); };
   const openBrowser = desktop?.context.surface.kind === 'main' ? async (url: string) => {
     const owner = desktop.context.windowId;
     await prepare();
@@ -331,16 +368,16 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
       </div>}/>
     {!mobile && !layout.sidebarCollapsed && <ResizeHandle label="Resize sidebar" value={layout.sidebarWidth} minimum={232} maximum={380} side="left" change={sidebarWidth => setLayout(value => ({...value, sidebarWidth}))}/>}
     <div className="workspace-layout-workarea workspace-host-main">
-      {(layout.sidebarCollapsed || mobile) && <button className="icon-button sidebar-recovery" aria-label={mobile ? 'Open navigation' : 'Open sidebar'} onClick={event => {prepareSidebarToggle(event); setLayout(value => ({...value, sidebarCollapsed: false})); if (mobile) setOpen(true); requestAnimationFrame(() => searchRef.current?.focus());}}>{mobile ? <Menu size={18}/> : <PanelLeftOpen size={17}/>}</button>}
+      {(layout.sidebarCollapsed || mobile) && <button className="icon-button sidebar-recovery" aria-label={mobile ? 'Open navigation' : 'Expand sidebar'} title={mobile ? 'Open navigation' : `Expand sidebar (${shortcutKeys(preferences.keybindings.toggleSidebar)})`} aria-keyshortcuts={ariaKeyShortcuts(['toggle-sidebar'],preferences.keybindings)} aria-expanded={mobile ? open : false} aria-controls="threads-nav" onClick={event => {prepareSidebarToggle(event); setLayout(value => ({...value, sidebarCollapsed: false})); if (mobile) setOpen(true); requestAnimationFrame(() => searchRef.current?.focus());}}>{mobile ? <Menu size={18}/> : <PanelLeftOpen size={17}/>}</button>}
       <WorkspaceControls envelope={workspace.envelope} send={workspace.send} prepare={prepare} panels={[]} title={panel => panel.kind}
         onChoosePreset={choosePreset} toolsVisible={false} pluginWorkspaces={pluginWorkspaces} onSelectPluginWorkspace={(pluginId,workspaceId)=>fail(()=>openConversation(undefined,'plugin-workspace',{pluginId,workspaceId}))} pluginCatalogError={pluginCatalogError} onRetryPluginCatalog={pluginCatalog.retry} addPanel={async () => {throw Error('Choose Workspace to open tools.');}} updatePanel={async () => {throw Error('Choose Workspace to arrange tools.');}}/>
       {error && <div className="workspace-error" role="status">{error}<button className="icon-button" aria-label="Dismiss error" onClick={dismissError}><X size={15}/></button></div>}
       <div className="workspace-host-content" inert={settingsOpen}><AgentsWorkspace controller={controller} composers={composers} hasConversations={Boolean(navigation.page?.items.length)} projects={workspace.envelope?.projects.filter(project => project.authority.kind === 'local')}
         preferences={{density: preferences.density === 'compact' ? 'compact' : 'comfortable', projectColors: preferences.projectColors}}
-        onOpenConversation={(id,kind) => fail(() => openConversation(id,kind))}/></div>
+        onOpenConversation={(id,kind) => fail(() => openConversation(id,kind))} onNewConversation={() => action('new-thread')} newThreadShortcut={preferences.keybindings.newThread}/></div>
     </div>
-    <Modal open={settingsOpen} title="Settings" className="settings-dialog" onClose={closeSettings}>
-      {settingsOpen && <CompactSettingsContent scopeKey="personal-main" initialSection={settingsTarget} close={closeSettings} addResource={() => action('resources')} openBrowser={openBrowser}/>}
+    <Modal open={settingsOpen} title="Settings" className="settings-dialog" onClose={closeSettingsGuarded} titleRef={settingsHeading}>
+      {settingsOpen && <CompactSettingsContent headingRef={settingsHeading} scopeKey="personal-main" initialSection={settingsTarget} close={closeSettings} addResource={() => action('resources')} openBrowser={openBrowser} leaveGuard={settingsLeaveGuard}/>}
     </Modal>
     <Modal open={Boolean(rename)} title="Rename thread" initialFocusRef={renameInput} onClose={() => {if (!mutationPending.current) setRename(undefined);}}><form onSubmit={event => {event.preventDefault(); if (rename && title.trim()) mutate(async () => {await command('thread.rename', {title: title.trim()}, rename.id); await navigation.refresh(); setRename(undefined);});}}>
       <label>Thread name<input ref={el => { renameInput.current = el; if (el && !renameSelected.current) { renameSelected.current = true; el.select(); } }} autoFocus disabled={mutationBusy} value={title} maxLength={180} onChange={event => setTitle(event.target.value)}/></label><button disabled={mutationBusy || !title.trim()}>Save name</button>

@@ -1,0 +1,83 @@
+
+Running 79 tests using 1 worker
+
+[1A[2K[1/79] tests\e2e\usage-context.spec.ts:67:1 › verification hides previous-owner evidence while the newly selected conversation loads
+[1A[2K[2/79] tests\e2e\usage-context.spec.ts:92:1 › verification rereads a revisited conversation before displaying its previous evidence
+[1A[2K[3/79] tests\e2e\usage-context.spec.ts:123:1 › verification refresh failure removes the current-success label and reports unavailable evidence
+[1A[2K[4/79] tests\e2e\usage-context.spec.ts:152:1 › verification does not overlap polling reads or replace newer evidence with an older response
+[1A[2K[5/79] tests\e2e\usage-context.spec.ts:196:1 › verification suppresses hidden polling and resumes once with normal visible pacing
+[1A[2K[6/79] tests\e2e\usage-context.spec.ts:233:1 › verification preserves current evidence and fences an in-flight read hidden before it settles
+[1A[2K[7/79] tests\e2e\usage-context.spec.ts:277:1 › verification does not color a historical pass green when freshness is indeterminate
+[1A[2K[8/79] tests\e2e\usage-context.spec.ts:324:1 › verification opens bounded retained logs as text and a screenshot at its captured viewport
+[1A[2K[9/79] tests\e2e\usage-context.spec.ts:388:1 › verification discards a late artifact read after another retained reference is selected
+[1A[2K[10/79] tests\e2e\usage-context.spec.ts:441:1 › verification reports an unavailable retained artifact without rendering its bytes
+[1A[2K[11/79] tests\e2e\usage-context.spec.ts:481:1 › verification check details preserve exact arguments, execution identities and historical outcome
+[1A[2K[12/79] tests\e2e\usage-context.spec.ts:538:1 › verification shows browser expected and observed fields with null exit and screenshot identities
+[1A[2K[13/79] tests\e2e\usage-context.spec.ts:599:1 › verification keeps one check bound to two requirements independently addressable
+[1A[2K[14/79] tests\e2e\usage-context.spec.ts:638:1 › verification expansion keeps the composer reachable in a short canvas
+[1A[2K[15/79] tests\e2e\usage-context.spec.ts:698:40 › verification stays inside a narrow window with keyboard scrolling and wrapped details in dark
+[1A[2K[16/79] tests\e2e\usage-context.spec.ts:698:40 › verification stays inside a narrow window with keyboard scrolling and wrapped details in light
+[1A[2K[17/79] tests\e2e\usage-context.spec.ts:757:1 › a token decrease after a command acknowledgement is not a compaction receipt
+[1A[2K[18/79] tests\e2e\usage-context.spec.ts:785:1 › a compaction error does not follow a different thread or session
+[1A[2K[19/79] tests\e2e\usage-context.spec.ts:819:1 › a late failure from a prior session cannot update the newly selected context
+[1A[2K[20/79] tests\e2e\usage-context.spec.ts:853:1 › context takes keyboard focus on reveal and protects IME Escape before restoring its trigger
+[1A[2K[21/79] tests\e2e\usage-context.spec.ts:872:1 › first reveal in a short window clears native caption chrome and all viewport edges
+[1A[2K[22/79] tests\e2e\usage-context.spec.ts:890:1 › Requests lists measured requests with stage timings, and absent fields stay unknown
+[1A[2K[23/79] tests\e2e\usage-context.spec.ts:921:40 › request outcomes keep fixed semantic colors in dark: completed green, failed red, cancelled neutral (T14/R17)
+[1A[2K[24/79] tests\e2e\usage-context.spec.ts:921:40 › request outcomes keep fixed semantic colors in light: completed green, failed red, cancelled neutral (T14/R17)
+[1A[2K[25/79] tests\e2e\usage-context.spec.ts:950:1 › Usage has separate Cost, Tokens and Limits with exact reported data and per-metric unknowns
+[1A[2K[26/79] tests\e2e\usage-context.spec.ts:976:1 › accepted receipt needs exact ownership; measured freed count is optional and reset on restart
+[1A[2K[27/79] tests\e2e\usage-context.spec.ts:995:1 › reported segments fit their capacity track without cumulative separator overflow
+[1A[2K[28/79] tests\e2e\usage-context.spec.ts:1008:1 › pending sweep is actual-pending only and stopped state is not accepted success
+[1A[2K[29/79] tests\e2e\usage-context.spec.ts:1026:1 › reported categories reveal token/share/subitems on focus after dwell; IME and nested Escape work
+[1A[2K[30/79] tests\e2e\usage-context.spec.ts:1060:1 › unknown and invalid category measurements never retain stale values
+[1A[2K[31/79] tests\e2e\usage-context.spec.ts:1075:1 › scope/provider filters remain in the owning modal and refresh preserves tab and selection
+[1A[2K[32/79] tests\e2e\usage-context.spec.ts:1123:1 › loading, empty, provider failure and refresh failure preserve honest per-metric state
+[1A[2K[33/79] tests\e2e\usage-context.spec.ts:1146:40 › overflow keeps header fixed, rows scroll, short/narrow dark
+[1A[2K[34/79] tests\e2e\usage-context.spec.ts:1146:40 › overflow keeps header fixed, rows scroll, short/narrow light
+[1A[2K[35/79] tests\e2e\usage-context.spec.ts:1176:40 › context category overflow and details stay reachable in dark
+[1A[2K[36/79] tests\e2e\usage-context.spec.ts:1176:40 › context category overflow and details stay reachable in light
+[1A[2K[37/79] tests\e2e\usage-context.spec.ts:1211:1 › accepted transition uses reference timing; reduced motion suppresses travel and sweep
+[1A[2K[38/79] tests\e2e\usage-context.spec.ts:1239:1 › optional summary keeps whole-header disclosure and opens the same Usage through its independent body action
+[1A[2K[39/79] tests\e2e\usage-context.spec.ts:1263:1 › invalidating a receipt ends accepted motion immediately and after its timer deadline
+[1A[2K[40/79] tests\e2e\usage-context.spec.ts:1283:1 › last request shows observed broker bytes, then drops them on a new epoch
+[1A[2K[41/79] tests\e2e\usage-context.spec.ts:1321:1 › shows bounded read-only relevance candidates without claiming native history was compacted
+[1A[2K[42/79] tests\e2e\usage-context.spec.ts:1349:1 › compaction details expose retained references and separate byte measurements from unavailable cost
+[1A[2K[43/79] tests\e2e\usage-context.spec.ts:1378:1 › compaction details keep absent estimates and measurements unavailable
+[1A[2K[44/79] tests\e2e\usage-context.spec.ts:1401:1 › compaction details keep a recovered candidate without a receipt unconfirmed
+[1A[2K[45/79] tests\e2e\usage-context.spec.ts:1419:1 › compaction details page long retained-reference lists without hiding their remaining count
+[1A[2K[46/79] tests\e2e\usage-context.spec.ts:1454:1 › compaction history stays visible after maintenance advances the epoch without reviving old request bytes
+[1A[2K[47/79] tests\e2e\usage-context.spec.ts:1500:78 › compaction history rejects cached project ownership across close and reopen
+[1A[2K[48/79] tests\e2e\usage-context.spec.ts:1500:78 › compaction history rejects cached workspace ownership across close and reopen
+[1A[2K[49/79] tests\e2e\usage-context.spec.ts:1500:78 › compaction history rejects cached model ownership across close and reopen
+[1A[2K[50/79] tests\e2e\usage-context.spec.ts:1500:78 › compaction history rejects cached account ownership across close and reopen
+[1A[2K[51/79] tests\e2e\usage-context.spec.ts:1500:78 › compaction history rejects cached session ownership across close and reopen
+[1A[2K[52/79] tests\e2e\usage-context.spec.ts:1533:1 › compaction history rejects an owner change while the inspector has never been opened
+[1A[2K[53/79] tests\e2e\usage-context.spec.ts:1552:1 › compaction history uses the selected host usage row when request observation is disabled
+[1A[2K[54/79] tests\e2e\usage-context.spec.ts:1580:64 › compaction history without observations rejects no-usage-owner
+[1A[2K[55/79] tests\e2e\usage-context.spec.ts:1580:64 › compaction history without observations rejects foreign-usage-owner
+[1A[2K[56/79] tests\e2e\usage-context.spec.ts:1593:1 › a selected host usage row never overrides a conflicting request witness
+[1A[2K[57/79] tests\e2e\usage-context.spec.ts:1607:1 › shows admitted instruction revisions, overlap precedence and refused directives in the existing Sources tab
+[1A[2K[58/79] tests\e2e\usage-context.spec.ts:1630:1 › distinguishes incremental native source metadata from the opaque provider request
+[1A[2K[59/79] tests\e2e\usage-context.spec.ts:1657:1 › reports unavailable native source metadata without claiming a reconstructed context
+[1A[2K[60/79] tests\e2e\usage-context.spec.ts:1675:1 › shows actual next-inference bytes while keeping provider input, cache and context reports separate
+[1A[2K[61/79] tests\e2e\usage-context.spec.ts:1697:1 › shows a blocked byte admission even when no provider request was dispatched
+[1A[2K[62/79] tests\e2e\usage-context.spec.ts:1719:1 › Requests can filter measured providers even when no usage report exists
+[1A[2K[63/79] tests\e2e\usage-context.spec.ts:1820:1 › compaction model costs show failed observations, reported zero and unknown without a total
+[1A[2K[64/79] tests\e2e\usage-context.spec.ts:1859:1 › compaction model costs page older observations with the exact owned request cursor
+[1A[2K[65/79] tests\e2e\usage-context.spec.ts:1890:1 › compaction model costs reject an older page that repeats an already displayed request
+[1A[2K[66/79] tests\e2e\usage-context.spec.ts:1911:1 › compaction model costs keep missing measurements unknown and clear retained rows after a denied refresh
+[1A[2K[67/79] tests\e2e\usage-context.spec.ts:1947:88 › compaction model costs discard pending project responses across owner changes
+[1A[2K[68/79] tests\e2e\usage-context.spec.ts:1947:88 › compaction model costs discard pending workspace responses across owner changes
+[1A[2K[69/79] tests\e2e\usage-context.spec.ts:1947:88 › compaction model costs discard pending model responses across owner changes
+[1A[2K[70/79] tests\e2e\usage-context.spec.ts:1947:88 › compaction model costs discard pending account responses across owner changes
+[1A[2K[71/79] tests\e2e\usage-context.spec.ts:1947:88 › compaction model costs discard pending session responses across owner changes
+[1A[2K[72/79] tests\e2e\usage-context.spec.ts:1947:88 › compaction model costs discard pending thread responses across owner changes
+[1A[2K[73/79] tests\e2e\usage-context.spec.ts:1976:1 › compaction model costs reread after close and maintenance epoch advance without accepting a late response
+[1A[2K[74/79] tests\e2e\usage-context.spec.ts:2014:129 › compaction model costs reject foreign thread response data
+[1A[2K[75/79] tests\e2e\usage-context.spec.ts:2014:129 › compaction model costs reject foreign candidate response data
+[1A[2K[76/79] tests\e2e\usage-context.spec.ts:2014:129 › compaction model costs reject foreign account response data
+[1A[2K[77/79] tests\e2e\usage-context.spec.ts:2014:129 › compaction model costs reject future epoch response data
+[1A[2K[78/79] tests\e2e\usage-context.spec.ts:2014:129 › compaction model costs reject duplicate response data
+[1A[2K[79/79] tests\e2e\usage-context.spec.ts:2014:129 › compaction model costs reject negative cost response data
+[1A[2K  79 passed (2.7m)

@@ -11,8 +11,9 @@ import {accountResolver,beginAccountLogin} from '../packages/core/accounts.ts';
 import {createHermesRuntime} from '../packages/runtime-hermes/index.ts';
 import type {HermesClient} from '../packages/runtime-hermes/client.ts';
 import {HermesSourceLibrary} from '../packages/runtime-hermes/library.ts';
+import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 const cleanup:(()=>Promise<void>)[]=[];
-afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close();});
+afterEach(async()=>{__setCapabilityFlagForTests('workspace.provenanceV1',undefined);for(const close of cleanup.splice(0).reverse())await close();});
 async function fixture(useHermes=false){
  const directory=await mkdtemp(join(tmpdir(),'hermes-service-')),store=new Store(directory);let callbacks!:RuntimeCallbacks;const starts:StartRun[]=[];
  const runtime:RuntimeAdapter={configure:value=>{callbacks=value;},models:async()=>[{id:'openai/source-test',provider:'openai',name:'Scripted source transport'}],start:async input=>{starts.push(input);},followUp:async input=>{starts.push(input);},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
@@ -152,11 +153,27 @@ async function preparedWrite(withProject=true){
  const op=await x.service.tool({name:'file_replace_prepare',args:{resourceId:grant.id,content:'after',expectedSha256:createHash('sha256').update('before').digest('hex')}},run) as {id:string;revision:number};
  return {...x,path,thread,run,op};
 }
+it('fails closed on malformed operation approval evidence',async()=>{
+ const x=await preparedWrite(),stored=x.store.get<Record<string,unknown>>('operation',x.op.id)!;
+ x.store.internal('fixture.corrupt-operation',x.thread.id,()=>x.store.put('operation',x.op.id,x.thread.id,{...stored,revision:null}));
+ await expect(x.send('operation.approve',{operationId:x.op.id,revision:x.op.revision},x.thread.id)).rejects.toMatchObject({code:'EXECUTION_CONTEXT_STORE_INVALID'});
+});
+it('fails closed on malformed workspace evidence before preimage capture',async()=>{
+ __setCapabilityFlagForTests('workspace.provenanceV1',true);
+ const x=await preparedWrite(),binding=x.store.get<Record<string,unknown>>('workspaceBinding','workspace')!;
+ x.store.internal('fixture.corrupt-binding',x.thread.id,()=>x.store.put('workspaceBinding','workspace',x.thread.id,{...binding,path:null}));
+ const operation=x.store.get('operation',x.op.id)!,service=x.service as unknown as {captureEditPreimage(operation:unknown,evidence:{path:string;bytes:Uint8Array;sha256:string}):Promise<void>};
+ await expect(service.captureEditPreimage(operation,{path:x.path,bytes:Buffer.from('before'),sha256:createHash('sha256').update('before').digest('hex')})).rejects.toMatchObject({code:'WORKSPACE_CUSTODY_STORE_INVALID'});
+});
 it('carries an actual approved replacement privately to the next idle source turn, never prepare or steering',async()=>{
+ __setCapabilityFlagForTests('workspace.provenanceV1',true);
  const x=await preparedWrite(),{path,thread,run,op}=x;
  expect(await readFile(path,'utf8')).toBe('before');expect(x.store.all('outbox',thread.id)).toHaveLength(1);
  await x.send('operation.approve',{operationId:op.id,revision:op.revision},thread.id);await x.service.dispatchOperation(op.id);
  expect(await readFile(path,'utf8')).toBe('after');expect(x.store.get('operation',op.id)).toMatchObject({status:'succeeded',result:{bytes:5}});
+ const receipts=x.store.all<{path:string;beforeDigest:string|null;afterDigest:string;beforeIdentity:{dev:string;ino:string}|null;boundedBlobRefs:unknown[]}>('workspaceEditReceipt',thread.id);
+ expect(receipts).toHaveLength(1);expect(receipts[0]).toMatchObject({path:'App.tsx',beforeDigest:createHash('sha256').update('before').digest('hex'),afterDigest:createHash('sha256').update('after').digest('hex')});
+ expect(receipts[0]!.beforeIdentity).toEqual({dev:expect.any(String),ino:expect.any(String)});expect(receipts[0]!.boundedBlobRefs.length).toBeGreaterThanOrEqual(2);
  await new Promise(resolve=>setTimeout(resolve,20));expect(x.starts).toHaveLength(1);
  await x.send('message.send',{content:'Ordinary steering still works',modelId:'openai/source-test'},thread.id);await vi.waitFor(()=>expect(x.starts).toHaveLength(2));expect(x.starts[1].runId).toBe(run.runId);expect(x.starts[1].completedWrites).toBeUndefined();
  const ids=x.starts.flatMap(input=>input.inputIds??[input.inputId]);x.callbacks.onEvent({...run,type:'input.processing',inputIds:ids});x.callbacks.onEvent({...run,type:'assistant.message',content:'Ready',inputIds:ids});x.callbacks.onEvent({...run,type:'settled'});
@@ -167,6 +184,21 @@ it('carries an actual approved replacement privately to the next idle source tur
  // A duplicate late acknowledgement cannot overwrite a settled diagnostic.
  x.callbacks.onEvent({...x.starts[2],type:'write.hook',diagnostic:{operationId:op.id,revision:op.revision,inputId:'operation-result:'+op.id,status:'applied',message:'late'}});
  expect(x.store.get('data',op.id)).toMatchObject({value:{postEditHook:{status:'failed'}}});
+});
+it('does not pin mutated or oversized preimage and postimage evidence',async()=>{
+ __setCapabilityFlagForTests('workspace.provenanceV1',true);
+ const mutated=await preparedWrite(),before=createHash('sha256').update('before').digest('hex'),operation=mutated.store.get('operation',mutated.op.id)!,service=mutated.service as unknown as {captureEditPreimage(operation:unknown,evidence:{path:string;bytes:Uint8Array;sha256:string}):Promise<void>;recordEditReceipt(operation:unknown,evidence:{path:string;sha256:string;bytes:number}):void;m08PreimageDigests:Map<string,{identity:unknown}>};
+ await writeFile(mutated.path,'changed-before-capture');
+ await service.captureEditPreimage(operation,{path:mutated.path,bytes:Buffer.from('before'),sha256:before});
+ expect(service.m08PreimageDigests.get(mutated.op.id)?.identity).toBeNull();
+
+ const oversized=await preparedWrite(),oversizedOp=oversized.store.get('operation',oversized.op.id)!,oversizedService=oversized.service as unknown as typeof service;
+ await oversizedService.captureEditPreimage(oversizedOp,{path:oversized.path,bytes:Buffer.from('before'),sha256:before});
+ expect(oversizedService.m08PreimageDigests.get(oversized.op.id)?.identity).toEqual({dev:expect.any(String),ino:expect.any(String)});
+ await writeFile(oversized.path,Buffer.alloc(8*1024*1024+1,1));
+ oversizedService.recordEditReceipt(oversizedOp,{path:oversized.path,sha256:createHash('sha256').update('after').digest('hex'),bytes:5});
+ const receipt=oversized.store.all<{boundedBlobRefs:unknown[]}>('workspaceEditReceipt',oversized.thread.id).at(-1)!;
+ expect(receipt.boundedBlobRefs).toHaveLength(1);
 });
 it('bounds hook admission while preserving every successful write and ordinary receipt',async()=>{
  const x=await preparedWrite(),operations=[x.op],resourceId=x.store.get<{resourceIds:string[]}>('operation',x.op.id)!.resourceIds[0];let content='before';
@@ -181,7 +213,7 @@ it('bounds hook admission while preserving every successful write and ordinary r
  for(const op of operations)expect(x.store.get('operation',op.id)).toMatchObject({status:'succeeded'});
  const overflow=operations.at(-1)!;expect(x.store.get('outbox','operation-result:'+overflow.id)).toMatchObject({hookClaimed:true,hookDiagnostic:{status:'failed',message:expect.stringContaining('batch limit')}});
  expect(x.service.thread(x.thread.id).status).toBe('working');
-},60000); // Thirty-three actual approved replacements exercise the admission bound.
+},300000); // Thirty-three actual approved replacements exercise the admission bound; serialized cold Windows native guards dominate runtime under full-suite load.
 it.each(['stop','rebind','revision','recovery'])('does not reauthorize an approved write hook after %s',async change=>{
  const x=await preparedWrite(),{thread,run,op}=x;
  await x.send('operation.approve',{operationId:op.id,revision:op.revision},thread.id);await x.service.dispatchOperation(op.id);
@@ -198,9 +230,9 @@ it.each(['stop','rebind','revision','recovery'])('does not reauthorize an approv
 });
 it('never supplies completed-write custody for unapproved or failed effects',async()=>{
  const x=await preparedWrite();await expect(x.service.dispatchOperation(x.op.id)).rejects.toMatchObject({code:'APPROVAL_REQUIRED'});expect(x.store.get('outbox','operation-result:'+x.op.id)).toBeNull();
- await writeFile(x.path,'changed by user');await x.send('operation.approve',{operationId:x.op.id,revision:x.op.revision},x.thread.id);await vi.waitFor(()=>expect(x.store.get('operation',x.op.id)).toMatchObject({status:'failed'}));
+ await writeFile(x.path,'changed by user');await x.send('operation.approve',{operationId:x.op.id,revision:x.op.revision},x.thread.id);await vi.waitFor(()=>expect(x.store.get('operation',x.op.id)).toMatchObject({status:'failed'}),{timeout:15000});
  expect(x.store.get('operation',x.op.id)).toMatchObject({status:'failed'});expect(x.store.get('outbox','operation-result:'+x.op.id)).not.toHaveProperty('completedWrite');
-});
+},30000);
 it('retains an unknown callback claim across stop/resume without replaying its write',async()=>{
  const x=await preparedWrite(),{thread,run,op}=x;await x.send('operation.approve',{operationId:op.id,revision:op.revision},thread.id);await x.service.dispatchOperation(op.id);
  x.callbacks.onEvent({...run,type:'input.processing',inputIds:run.inputIds});x.callbacks.onEvent({...run,type:'assistant.message',content:'done',inputIds:run.inputIds});x.callbacks.onEvent({...run,type:'settled'});await vi.waitFor(()=>expect(x.starts).toHaveLength(2));

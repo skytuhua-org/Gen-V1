@@ -1,0 +1,119 @@
+{
+  "schemaVersion": 1,
+  "purpose": "Start and custody record for real elapsed installed retention; not completion evidence.",
+  "createdAt": "2026-12-01T10:13:00Z",
+  "worker": "devin-a-cloud-m05-7f31a2",
+  "baseBranch": "agent/m05-v3",
+  "evidenceHead": "c0090068a",
+  "deletedAt": "2026-12-01T09:54:35.648Z",
+  "retentionDays": 7,
+  "eligibleAfter": "2026-12-08T09:54:35.648Z",
+  "itemId": "10743c17-b27b-4ca7-ae1b-5730aaa2f649",
+  "deletionRevision": 3,
+  "purgeStatusAtStart": "PENDING",
+  "sourceExclusion": {
+    "ownerThreadId": "installed-memory-thread",
+    "sourceKind": "MESSAGE",
+    "sourceId": "installed-memory-source-forget",
+    "sourceRevision": "7be6e451a4ca0d6d601f79913a45e44bbdf6f7f8797305c5049154afd9a66a85",
+    "capturedSeq": 11,
+    "digest": "6cfb671cd79688bf24b8e51973e17efa16e4b34c607c5512a8f20d7538a2f977",
+    "observedStatus": "REPORTED"
+  },
+  "affectedDerivedArtifacts": [
+    "memory-index:b49bad740ce16a2d65fc69bc98ce650e2ea94eef273e59d12b8c382a910a1db8"
+  ],
+  "seed": {
+    "evidenceRoot": {
+      "path": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-e-6ba04e57aafc\\enabled-memory",
+      "dev": "918798797",
+      "ino": "1688849861790596"
+    },
+    "profile": {
+      "path": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-e-6ba04e57aafc\\enabled-memory\\host",
+      "dev": "918798797",
+      "ino": "1688849861790962"
+    },
+    "project": {
+      "path": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-e-6ba04e57aafc\\enabled-memory\\memory-project",
+      "dev": "918798797",
+      "ino": "1407374885080318"
+    },
+    "profileId": "8b5d095d28c7982d0c8d56934a0d34af37bde5eeb42086f964c68879684ac1a2",
+    "projectIdentity": "68be3144cf0a5ee73897f412b41619cae7000c6114d37df26838a295eb2da2dc",
+    "projectId": "installed-memory-project",
+    "threadId": "installed-memory-thread",
+    "items": {
+      "edit": {
+        "id": "bc2cc3ed-193a-48d2-b9fb-32dd185ce835",
+        "revision": 2,
+        "source": {
+          "ownerThreadId": "installed-memory-thread",
+          "sourceKind": "MESSAGE",
+          "sourceId": "installed-memory-source-edit",
+          "sourceRevision": "8986338e65e94f0ec598ffaf43439e373a5cf043c2c1b716b36bdca6b989ac09",
+          "capturedSeq": 4,
+          "digest": "1cd9f1584c8176f2a0ff5d2e40c1eec62a41c430793ddbbc5be06b6d5b4d2c9a",
+          "observedStatus": "REPORTED"
+        }
+      },
+      "accept": {
+        "id": "df50e051-630f-49b5-823b-d3b8e8846e9e",
+        "revision": 1,
+        "source": {
+          "ownerThreadId": "installed-memory-thread",
+          "sourceKind": "MESSAGE",
+          "sourceId": "installed-memory-source-accept",
+          "sourceRevision": "e59c4fa0dc9e307d376295cf4f0eb647a04a3bda105dd207e5e96c03d2c36de4",
+          "capturedSeq": 7,
+          "digest": "70b5714584f1bd5886f48e9eb15693ebc6fcea5c62c09ea305c616eb00a4b1ea",
+          "observedStatus": "REPORTED"
+        }
+      },
+      "reject": {
+        "id": "43a57c7b-e676-4ac3-90aa-c7f11a3147fd",
+        "revision": 1,
+        "source": {
+          "ownerThreadId": "installed-memory-thread",
+          "sourceKind": "MESSAGE",
+          "sourceId": "installed-memory-source-reject",
+          "sourceRevision": "bb9bf286bac67a703f9e803bba3a5346394e0196439e9af3ce95f5444364a7e3",
+          "capturedSeq": 9,
+          "digest": "4f9f7cb66fc380d8802ba930dfee0febb30f7cfb313780a058fa1a36b020f77e",
+          "observedStatus": "REPORTED"
+        }
+      },
+      "forget": {
+        "id": "10743c17-b27b-4ca7-ae1b-5730aaa2f649",
+        "revision": 2,
+        "source": {
+          "ownerThreadId": "installed-memory-thread",
+          "sourceKind": "MESSAGE",
+          "sourceId": "installed-memory-source-forget",
+          "sourceRevision": "7be6e451a4ca0d6d601f79913a45e44bbdf6f7f8797305c5049154afd9a66a85",
+          "capturedSeq": 11,
+          "digest": "6cfb671cd79688bf24b8e51973e17efa16e4b34c607c5512a8f20d7538a2f977",
+          "observedStatus": "REPORTED"
+        }
+      }
+    }
+  },
+  "preservedFixture": "C:/m05-elapsed-retention-fixture",
+  "originalEvidence": "C:/Users/Administrator/repos/Gen-V1-m05/.harness-e-6ba04e57aafc/enabled-memory",
+  "installer": {
+    "path": "C:/Users/Administrator/repos/Gen-V1-m05/.harness-installed-package-close-fix/desktop-release-0.6.5/Gen-V1-Setup-0.6.5-win-x64.exe",
+    "sha256": "716a1d4276b65bff4f86d9db44737b03bf9f478c6ef36a2b602efd87d28ec65c",
+    "bytes": 480296795
+  },
+  "verifierReceipt": {
+    "path": "C:/Users/Administrator/repos/Gen-V1-m05/.harness-e-6ba04e57aafc/verification.json",
+    "sha256": "4fe495ed9c1844b5bc539f264dd25828371dc692ed305718b8089946b6369451"
+  },
+  "requiredFutureProof": [
+    "after eligibleAfter, restart the same installed build against the preserved profile",
+    "prove immediate no-recall remains true",
+    "observe retained-fence purge completion or explain reader blockage",
+    "replay permitted old backup bytes and prove no resurrection",
+    "preserve tombstones/source messages and byte-absence evidence"
+  ]
+}
