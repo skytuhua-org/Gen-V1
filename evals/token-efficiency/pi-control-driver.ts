@@ -521,24 +521,32 @@ async function runPiSlot(options: {
   }
 }
 
-function numericCost(row: Pick<Row, 'usage'>): number | null {
+export function numericCost(row: Pick<Row, 'usage'>): number | null {
   if (!row.usage?.length) return null;
   let sum = 0;
   let measured = 0;
+  let uncertain = false;
   for (const attempt of row.usage as { attemptScope?: string; dispatch?: string; cost?: { derived?: number | null; derivedCurrency?: string | null } }[]) {
-    if (attempt.attemptScope !== 'physical_attempt' || attempt.dispatch !== 'dispatched') continue;
+    if (attempt.attemptScope !== 'physical_attempt' || attempt.dispatch !== 'dispatched') {
+      if (attempt.dispatch === 'dispatch_uncertain') uncertain = true;
+      continue;
+    }
     measured++;
     if (typeof attempt.cost?.derived !== 'number' || attempt.cost.derivedCurrency !== 'USD') return null;
     sum += attempt.cost.derived;
   }
+  if (uncertain) return null;
   return measured ? sum : null;
 }
 
-function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
+export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
   const total = { attempts: 0, inputTokens: 0, outputTokens: 0, unresolvedCoverage: 0, unknown: false };
   for (const row of rows) for (const attempt of (row.usage ?? []) as { attemptScope?: string; dispatch?: string; normalized?: { logicalInput?: number | null; totalOutput?: number | null } }[]) {
     if (attempt.attemptScope !== 'physical_attempt' || attempt.dispatch !== 'dispatched') {
-      if (attempt.dispatch === 'dispatch_uncertain') total.unresolvedCoverage++;
+      if (attempt.dispatch === 'dispatch_uncertain') {
+        total.unresolvedCoverage++;
+        total.unknown = true;
+      }
       continue;
     }
     total.attempts++;
