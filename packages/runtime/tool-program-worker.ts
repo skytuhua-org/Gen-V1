@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
+import { sha256Hex as hash } from '../core/hash.ts';
 import {
   DEFAULT_PROGRAM_LIMITS, programLimitsSchema,
   type ProgramBackendProof, type ProgramExecutionRequest, type ProgramExecutor, type ProgramToolDelivery,
@@ -42,7 +42,6 @@ class JavaScriptProgramError extends Error {
   }
 }
 function fail(code: string, message: string): never { throw new JavaScriptProgramError(code, message); }
-function hash(value: Uint8Array | string): string { return createHash('sha256').update(value).digest('hex'); }
 async function readOpenedBounded(path: string | URL, maxBytes: number): Promise<Buffer> {
   const handle = await open(path, 'r');
   try {
