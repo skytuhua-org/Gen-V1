@@ -399,20 +399,7 @@ export class DurableWakeupScheduler {
   /** The skipped ledger can be large. Limit lease reads before decoding rows. */
   private expiredOccurrences(stamp: number, limit: number): SchedulerRow[] {
     if (limit <= 0) return [];
-    const cursor = this.expiredCursor;
-    const query = this.store.db.prepare(`
-      SELECT occurrence.id, occurrence.body, occurrence.rowid AS rowId FROM entities AS occurrence INDEXED BY wakeup_expired_claims
-      JOIN entities AS wakeup ON wakeup.kind = 'backgroundWakeup'
-        AND wakeup.id = ${sqlJson('occurrence.body', '$.wakeupId')}
-      WHERE occurrence.kind = 'backgroundOccurrence'
-        AND ${sqlJson('occurrence.body', '$.state')} = 'CLAIMED'
-        AND ${sqlJson('occurrence.body', '$.leaseExpiresAtMs')} <= ?
-        AND COALESCE(${sqlJson('wakeup.body', '$.paused')}, 0) = 0
-        AND ${sqlJson('wakeup.body', '$.state')} NOT IN ('CANCELLED', 'DELIVERED', 'BLOCKED')
-        ${cursor === null ? '' : 'AND occurrence.rowid > ?'}
-      ORDER BY occurrence.rowid LIMIT ?
-    `);
-    const rows = query.all(stamp, ...(cursor === null ? [] : [cursor]), limit) as SchedulerRow[];
+    const rows = this.store.expiredWakeupOccurrenceRows(stamp, limit, this.expiredCursor);
     this.expiredCursor = rows.length === limit ? rows[rows.length - 1]!.rowId : null;
     return rows;
   }

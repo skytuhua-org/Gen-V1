@@ -236,6 +236,22 @@ describe("M10-S01/T01 scheduler claims and restart", () => {
 
   });
 
+  it.each([{ state: null }, { paused: 1 }])("reports malformed due fields %j while delivering an independent wakeup", async invalid => {
+    const f = fixture();
+    const delivered: string[] = [];
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async item => {
+      delivered.push(item.wakeup.wakeupId);
+      return { status: "DELIVERED" };
+    } });
+    cleanups.push(() => scheduler.stop());
+    const due = { taskId: "task", trigger: { kind: "AT_UTC" as const, dueAtMs: f.now() } };
+    const bad = scheduler.register(command("background.wakeup.register"), { ...due, wakeupId: "bad" });
+    scheduler.register(command("background.wakeup.register"), { ...due, wakeupId: "good" });
+    f.store.internal("fixture.malformed-active", null, () => f.store.put("backgroundWakeup", bad.wakeupId, null, { ...bad, ...invalid }));
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(delivered).toEqual(["good"]);
+  });
+
   it("a full batch of malformed active rows cannot starve later wakeups or expired lease recovery", async () => {
     const f = fixture();
     const delivered: string[] = [];
