@@ -252,21 +252,27 @@ function trustedUrl(id:string){return trustedDesktopUrl(backendOrigin,id,launchT
 let quickAsk:ReturnType<typeof createQuickAskHost>|undefined;
 /** The quick-ask window registers a WindowRecord so the standard bridge (context/ready/state)
  * authorizes it, but it is filtered out of snapshot/captureLayout/remember so it never lands in the layout. */
-async function createQuickAskWindow():Promise<QuickAskWindow>{
+async function createQuickAskWindow(signal:AbortSignal):Promise<QuickAskWindow>{
  const id=randomUUID(),url=trustedUrl(id);
  const native=new BrowserWindow({width:640,height:72,show:false,frame:false,resizable:false,movable:true,minimizable:false,maximizable:false,fullscreenable:false,alwaysOnTop:true,skipTaskbar:true,title:'Quick ask',backgroundColor:'#0f0f0f',autoHideMenuBar:true,webPreferences:{preload,partition:'persist:harness',sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false,spellcheck:false}});
  native.setAlwaysOnTop(true,'floating');
  let resolveReady!:(value:DesktopWindowInfo)=>void,rejectReady!:(error:Error)=>void;const readyPromise=new Promise<DesktopWindowInfo>((accept,reject)=>{resolveReady=accept;rejectReady=reject;});void readyPromise.catch(()=>{});
- const record:WindowRecord={id,surface:{kind:'quick-ask'},window:native,url,ready:false,settled:false,visible:true,normalBounds:createNormalBounds({x:0,y:0,width:640,height:72}),resolveReady,rejectReady,readyPromise,readyTimer:setTimeout(()=>{if(!record.ready){record.settled=true;record.rejectReady(Error('The quick-ask window did not become ready.'));}},20000)};
+ const record:WindowRecord={id,surface:{kind:'quick-ask'},window:native,url,ready:false,settled:false,visible:false,normalBounds:createNormalBounds({x:0,y:0,width:640,height:72}),resolveReady,rejectReady,readyPromise,readyTimer:setTimeout(()=>{if(!record.ready){record.settled=true;record.rejectReady(Error('The quick-ask window did not become ready.'));}},20000)};
  windows.set(id,record);
  native.webContents.setWindowOpenHandler(()=>({action:'deny'}));native.webContents.on('will-attach-webview',event=>event.preventDefault());native.webContents.once('did-finish-load',()=>{if(!native.isDestroyed())native.webContents.setZoomFactor(appZoom);});watchZoomKeys(native.webContents,()=>record);
  native.webContents.on('will-navigate',(event,next)=>{if(next!==url)event.preventDefault();});native.webContents.on('will-redirect',(event,next)=>{if(next!==url)event.preventDefault();});
  native.webContents.session.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));native.webContents.session.setPermissionCheckHandler(()=>false);
- native.on('close',event=>{if(!quitting){event.preventDefault();native.hide();}});
- native.on('closed',()=>{clearTimeout(record.readyTimer);windows.delete(id);});
+ native.on('close',event=>{if(record.ready&&!quitting){event.preventDefault();native.hide();}});
+ native.on('closed',()=>{clearTimeout(record.readyTimer);windows.delete(id);if(!record.settled){record.settled=true;record.rejectReady(Error('The quick-ask window closed before it was ready.'));}});
  native.on('blur',()=>{if(!native.isDestroyed()&&!quitting)quickAsk?.hide();});
- await native.loadURL(url);
- return {window:native,webContents:native.webContents};
+ const abort=()=>{if(!native.isDestroyed())native.destroy();};
+ signal.addEventListener('abort',abort,{once:true});
+ try{
+  signal.throwIfAborted();
+  void native.loadURL(url).catch(()=>{if(!record.settled){record.settled=true;record.rejectReady(Error('The quick-ask window failed to load.'));}});
+  await readyPromise;
+  return {window:native,webContents:native.webContents};
+ }catch(error){abort();throw error;}finally{signal.removeEventListener('abort',abort);}
 }
 const quickAskCacheFile=()=>join(app.getPath('userData'),'quick-ask.json');
 async function readQuickAskCache():Promise<QuickAskConfig|null>{
