@@ -1,7 +1,7 @@
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 import {build} from 'esbuild';
 import {chromium, type Browser, type Page} from '@playwright/test';
-import {builtinOptions, commandPaletteHeight, commandToken, replaceCommandToken, skillBindingSchema} from '../apps/web/src/composer-commands';
+import {builtinCommands, builtinOptions, commandPaletteHeight, commandToken, replaceCommandToken, skillBindingSchema} from '../apps/web/src/composer-commands';
 
 it('finds slash commands at the caret after text without interpreting URLs or paths', () => {
   expect(commandToken('Please explain /', 16)).toEqual({start: 15, end: 16, query: ''});
@@ -17,6 +17,10 @@ it('replaces only the exact command token and preserves surrounding text and car
   const text = 'Before /mod after', token = commandToken(text, 11)!;
   expect(replaceCommandToken(text, token)).toEqual({text: 'Before after', caret: 7});
   expect(() => replaceCommandToken('changed', token)).toThrow();
+});
+it('offers the deferred /snippets builtin only when an onSnippets handoff exists', () => {
+  expect(builtinCommands(true).map(item => item.id)).toEqual(['model', 'plan', 'default', 'snippets']);
+  expect(builtinCommands(false).map(item => item.id)).toEqual(['model', 'plan', 'default']);
 });
 it('collapses exactly one doubled literal space when a mid-sentence token is replaced (#2306)', () => {
   const mid = commandToken('hi /mo there', 6)!;
