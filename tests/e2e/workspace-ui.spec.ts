@@ -90,7 +90,10 @@ test('picker remains unchanged without a project',async({page})=>{
  await expect(picker.getByRole('option',{name:'No project',exact:true})).toBeVisible();await expect(picker.getByRole('button',{name:'Add project',exact:true})).toBeEnabled();
 });
 test('overview exposes context read errors for its bound project',async({page})=>{
- await fixture(page,[],undefined,'workspace',snapshot=>{snapshot.threads[0].projectId='unreachable-project';});
+ await fixture(page,[],undefined,'workspace',snapshot=>{
+  snapshot.threads[0].projectId='unreachable-project';
+  snapshot.threads[0].sessionPath=null;
+ });
  await page.route('**/api/projects/*/context*',route=>route.fulfill({status:500,json:{error:{code:'INTERNAL',message:'Synthetic context read failed'}}}));
  await page.reload();
  await page.getByRole('button',{name:'Select project',exact:true}).click();

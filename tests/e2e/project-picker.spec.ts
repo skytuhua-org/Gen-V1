@@ -108,7 +108,7 @@ test('custom and palette overrides update the actual sidebar badge, survive relo
 
 test('the color editor distinguishes automatic from a stored override',async({page})=>{
  await page.getByRole('button',{name:'Open project picker',exact:true}).click();
- const color=page.getByRole('button',{name:'Color for Alpha',exact:true});
+ const color=page.getByRole('button',{name:'Change color for Alpha',exact:true});
  const panel=page.getByRole('group',{name:'Project color',exact:true});
  const input=panel.getByRole('textbox',{name:'Custom color'});
  const save=panel.getByRole('button',{name:'Save color',exact:true});
@@ -152,7 +152,7 @@ test('invalid custom data and host save failure retain the picker and previous b
 
 test('color validation error keeps the popover actions inside the fixed bounds', async ({ page }) => {
   await page.getByRole('button', { name: 'Open project picker', exact: true }).click();
-  await page.getByRole('button', { name: 'Color for Alpha' }).click();
+  await page.getByRole('button', { name: 'Change color for Alpha' }).click();
   const popover = page.locator('.ui-control-popup.project-picker-colors');
   const grid = popover.locator('.project-picker-color-grid');
   const footer = popover.locator('.project-picker-color-footer');
@@ -180,7 +180,7 @@ for (const width of [1280, 480]) test(`color popover stays inside the dialog car
   await page.setViewportSize({ width, height: 720 });
   await page.goto('/project-picker?last=1');
   await page.getByRole('button', { name: 'Open project picker', exact: true }).press('Enter');
-  await page.getByRole('button', { name: 'Color for Project 59' }).click();
+  await page.getByRole('button', { name: 'Change color for Project 59' }).click();
   const dialog = page.locator('.ui-modal.project-picker');
   const popover = page.getByRole('group', { name: 'Project color', exact: true });
   const dialogBox = await dialog.boundingBox(), popoverBox = await popover.boundingBox();
@@ -306,7 +306,7 @@ test('local project choices exclude legacy projects without a connected root', a
   const search=dialog.getByRole('combobox',{name:'Search projects'});
   const noProject=dialog.getByRole('option',{name:'No project',exact:true});
   await expect(dialog.getByRole('option')).toHaveText(['No project']);
-  await expect(dialog.getByRole('button',{name:/^Color for/})).toHaveCount(0);
+  await expect(dialog.getByRole('button',{name:/^Change color for /})).toHaveCount(0);
   await search.press('ArrowDown');
   await expect(search).toHaveAttribute('aria-activedescendant',(await noProject.getAttribute('id'))!);
   await page.screenshot({path:info.outputPath('connected-project-picker.png')});
@@ -322,7 +322,7 @@ test('local project choices exclude legacy projects without a connected root', a
 
   await page.goto('/project-picker?legacy=1');
   await opener.press('Enter');
-  await expect(dialog.getByRole('button',{name:'Color for Alpha',exact:true})).toBeEnabled();
+  await expect(dialog.getByRole('button',{name:'Change color for Alpha',exact:true})).toBeEnabled();
   await expect(dialog.getByRole('option',{name:'Unconnected legacy project'})).toHaveCount(0);
   await dialog.getByRole('option',{name:'Alpha',exact:true}).click();
   await expect(page.getByLabel('Created threads')).toHaveText('1');

@@ -2,6 +2,7 @@ import {test,expect,type Page} from '@playwright/test';
 import {mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {EMPTY_USAGE} from '../../packages/contracts';
+import {projectContextSchema} from '../../packages/contracts/workspace';
 import {PLANNING_PROVENANCE,planDataId} from '../../packages/contracts/planning';
 import {serveTaskFixture,taskFixture} from './task-interface-fixture';
 
@@ -127,6 +128,7 @@ if(captureDirectory)for(const mode of ['light','dark','narrow','narrow-compact']
 // --- Project picker overview (PR #1307 / issue #1297): picker-embedded overview acceptance ---
 const pickerCaptureDirectory=process.env.PROJECT_OVERVIEW_CAPTURE_DIR;
 const project={id:'overview-project',name:'Fieldwork',rootPath:'C:/Projects/fieldwork',authority:{kind:'local'} as const,createdAt:'2026-11-04T00:00:00Z'};
+const projectHead='a'.repeat(40);
 const projectSnapshot=()=>{
  const value=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Inspect the checkout calculation.'}}}});
  value.threads[0].projectId=project.id;value.threads[0].projectName=project.name;
@@ -137,7 +139,12 @@ const projectSnapshot=()=>{
 async function serveProject(page:Page,value=projectSnapshot()){
  const host=await serveTaskFixture(page,value);
  await page.route('**/api/workspace',route=>route.fulfill({json:{projects:[project,{...project,id:'other-project',name:'Other project',rootPath:'C:/Projects/other'}],state:{version:1,revision:0,activeCanvasId:'workspace',canvases:[{id:'workspace',name:'Workspace',preset:'workspace',version:1,panels:[],filter:'active',projectIds:[],viewport:{x:0,y:0,zoom:1}}],profiles:[],disabledKinds:[],integrations:{}}}}));
- await page.route('**/api/projects/*/context*',route=>route.fulfill({json:{project,threadId:'task-thread',machineName:'Local workspace',editor:{available:true,label:'VS Code'},branch:'main',head:'fixture-head',revision:'fixture-revision',changes:{added:18,removed:4,files:3},lineage:[],scripts:[{id:'test',name:'Run tests',command:'pnpm test'}],capabilities:{git:true,terminal:true,pullRequests:false}}}));
+ const context=projectContextSchema.parse({
+  project,threadId:'task-thread',machineName:'Local workspace',editor:{available:true,label:'VS Code'},
+  branch:'main',head:projectHead,revision:'fixture-revision',changes:{added:18,removed:4,files:3},
+  lineage:[],scripts:[{id:'test',name:'Run tests',command:'pnpm test'}],capabilities:{git:true,terminal:true,pullRequests:false},
+ });
+ await page.route('**/api/projects/*/context*',route=>route.fulfill({json:context}));
  return host;
 }
 
@@ -183,7 +190,7 @@ test('visible project actions preserve their payloads and recover after a failed
  await panel.getByRole('button',{name:'Run tests',exact:true}).click();await expect(panel.getByRole('button',{name:'Add script',exact:true})).toBeEnabled();
  await panel.getByRole('button',{name:'Add script',exact:true}).click();await panel.getByRole('textbox',{name:'Script name',exact:true}).fill('Check');await panel.getByRole('textbox',{name:'Command',exact:true}).fill('pnpm check');await panel.locator('form').getByRole('button',{name:'Add script',exact:true}).click();await expect(panel.getByRole('button',{name:'Commit',exact:true})).toBeEnabled();
  await panel.getByRole('button',{name:'Commit',exact:true}).click();await panel.getByRole('textbox',{name:'Commit message',exact:true}).fill('Review picker');await panel.getByRole('button',{name:'Commit changes',exact:true}).click();await expect(panel.getByRole('alert')).toContainText('Synthetic commit failure');
- expect(actions.map(({type,payload,threadId})=>({type,payload,threadId}))).toEqual([{type:'open-editor',payload:{},threadId:'task-thread'},{type:'run-script',payload:{scriptId:'test'},threadId:'task-thread'},{type:'add-script',payload:{name:'Check',command:'pnpm check'},threadId:'task-thread'},{type:'commit',payload:{message:'Review picker',expectedHead:'fixture-head',revision:'fixture-revision'},threadId:'task-thread'}]);
+ expect(actions.map(({type,payload,threadId})=>({type,payload,threadId}))).toEqual([{type:'open-editor',payload:{},threadId:'task-thread'},{type:'run-script',payload:{scriptId:'test',expectedThreadEpoch:0},threadId:'task-thread'},{type:'add-script',payload:{name:'Check',command:'pnpm check'},threadId:'task-thread'},{type:'commit',payload:{message:'Review picker',expectedHead:projectHead,revision:'fixture-revision'},threadId:'task-thread'}]);
  await expect(panel.getByRole('button',{name:'Commit changes',exact:true})).toBeEnabled();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeFocused();
 });
 
@@ -204,7 +211,7 @@ test('overview actions retain their bound project, report failures, and remain k
  await expect(plan.getByRole('button',{name:'main',exact:true})).toBeEnabled();await search.press('Shift+Tab');await expect(plan.getByRole('button',{name:'Project memory',exact:true})).toBeFocused();
  await plan.getByRole('button',{name:'main',exact:true}).click();await plan.getByRole('textbox',{name:'New branch',exact:true}).fill('review-picker');
  let action:unknown;await page.route('**/api/projects/*/actions',async route=>{action=route.request().postDataJSON();expect(new URL(route.request().url()).pathname).toBe('/api/projects/overview-project/actions');await route.fulfill({status:500,json:{error:{code:'INTERNAL',message:'Synthetic branch failure'}}});});
- await plan.getByRole('button',{name:'Create branch',exact:true}).click();await expect(plan.getByRole('alert')).toContainText('Synthetic branch failure');expect(action).toMatchObject({type:'branch',threadId:'task-thread',payload:{name:'review-picker',expectedHead:'fixture-head',revision:'fixture-revision'}});
+ await plan.getByRole('button',{name:'Create branch',exact:true}).click();await expect(plan.getByRole('alert')).toContainText('Synthetic branch failure');expect(action).toMatchObject({type:'branch',threadId:'task-thread',payload:{name:'review-picker',expectedHead:projectHead,revision:'fixture-revision'}});
  await expect(search).toBeEnabled();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeFocused();
  await showPickerOverview(page);await expect(plan.getByRole('button',{name:'Open full plan',exact:true})).toHaveCount(0);
  await plan.getByRole('button',{name:/^Uncommitted changes/}).click();await expect(page.getByRole('dialog',{name:'Select project',exact:true})).toBeHidden();await expect(page.locator('[data-split-view="diff:task-thread"]')).toBeVisible();
@@ -213,8 +220,12 @@ test('overview actions retain their bound project, report failures, and remain k
 test('narrow picker stays within the viewport and returns keyboard access to composer and Stop',async({page})=>{
  await page.setViewportSize({width:390,height:844});await page.emulateMedia({reducedMotion:'reduce'});const value=projectSnapshot();value.threads[0].status='working';value.threads[0].runId='fixture-run';await serveProject(page,value);await page.goto('/');await showPickerOverview(page);
  const picker=page.getByRole('dialog',{name:'Select project',exact:true}),bounds=(await picker.boundingBox())!;expect(bounds.x).toBeGreaterThanOrEqual(0);expect(bounds.y).toBeGreaterThanOrEqual(0);expect(bounds.x+bounds.width).toBeLessThanOrEqual(390);expect(bounds.y+bounds.height).toBeLessThanOrEqual(844);
- await expect(picker.getByRole('option',{name:project.name,exact:true})).toBeVisible();await picker.getByRole('button',{name:'Change color for Fieldwork',exact:true}).focus();await page.keyboard.press('Tab');await expect(picker.getByRole('button',{name:'Close dialog',exact:true})).toBeFocused();
- await page.keyboard.press('Escape');for(const name of ['Message','Stop agent']){const el=name==='Message'?page.getByRole('textbox',{name,exact:true}):page.getByRole('button',{name,exact:true});expect(await el.evaluate(node=>{const r=node.getBoundingClientRect();return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})).toBe(true);}expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
+ await expect(picker.getByRole('option',{name:project.name,exact:true})).toBeVisible();
+ await picker.getByRole('button',{name:'Add project',exact:true}).press('Tab');
+ await expect(picker.getByRole('button',{name:'Change color for Fieldwork',exact:true})).toBeFocused();
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeFocused();
+ for(const name of ['Message','Stop agent']){const el=name==='Message'?page.getByRole('textbox',{name,exact:true}):page.getByRole('button',{name,exact:true});expect(await el.evaluate(node=>{const r=node.getBoundingClientRect();return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})).toBe(true);}expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
 });
 if(pickerCaptureDirectory)for(const mode of ['light','dark','mobile']as const)test('capture project picker '+mode,async({page})=>{
  await page.setViewportSize(mode==='mobile'?{width:390,height:844}:{width:1440,height:900});const value=projectSnapshot();value.settings.theme=mode==='light'?'light':'dark';await serveProject(page,value);await page.goto('/');await showPickerOverview(page);
