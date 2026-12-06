@@ -159,12 +159,16 @@ function clusterBootstrap(rows: readonly { clusterId: string; largerTask: boolea
   const random = mulberry32(qualityProtocolV1.bootstrapSeed);
   const overall: number[] = [];
   const larger: number[] = [];
+  const largerSummaries = summaries.filter(row => row.largerTask);
   for (let iteration = 0; iteration < qualityProtocolV1.bootstrapResamples; iteration++) {
     const sample = Array.from({ length: summaries.length }, () => summaries[Math.floor(random() * summaries.length)]!);
     const overallMean = mean(sample.map(row => row.difference));
-    const largerMean = mean(sample.filter(row => row.largerTask).map(row => row.difference));
     if (overallMean !== null) overall.push(overallMean);
-    if (largerMean !== null) larger.push(largerMean);
+    if (largerSummaries.length) {
+      const largerSample = Array.from({ length: largerSummaries.length }, () => largerSummaries[Math.floor(random() * largerSummaries.length)]!);
+      const largerMean = mean(largerSample.map(row => row.difference));
+      if (largerMean !== null) larger.push(largerMean);
+    }
   }
   const interval = (values: number[], clusterCount: number) => {
     if (clusterCount < qualityProtocolV1.minimumClustersPerInterval) return null;
