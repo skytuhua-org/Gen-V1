@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { basename, relative, sep } from "node:path";
+import { z } from "zod";
 
 import {
   HarnessError,
@@ -20,6 +21,61 @@ import type { ManagedGitFamily } from "../capabilities/git-access.ts";
 import { threadData } from "./ui-admission.ts";
 
 type Lease = { id: string; threadId: string; clientId: string; fields: string[]; expiresAt: number };
+
+const id = z.string().min(1).max(500);
+const pathEvidence = z.string().min(1).max(32768).refine(value => !Array.from(value).some(character => character.charCodeAt(0) < 32));
+const identityEvidenceSchema = z.strictObject({ dev: z.string().regex(/^\d{1,20}$/), ino: z.string().regex(/^\d{1,20}$/) });
+const resourceGrantEvidenceSchema = z.looseObject({
+  id, threadId: id,
+  kind: z.enum(["project", "file", "database", "export", "attachment"]),
+  path: pathEvidence,
+  label: z.string(),
+  writable: z.boolean(),
+  createdAt: z.string().min(1).max(100),
+  identity: identityEvidenceSchema.optional(),
+});
+const leaseEvidenceSchema = z.strictObject({
+  id, threadId: id, clientId: z.string().min(1).max(200),
+  fields: z.array(z.string()),
+  expiresAt: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
+const artifactEvidenceSchema = z.looseObject({
+  id, threadId: id, stateId: id,
+  revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  kind: z.enum(["structured", "widget"]),
+  lifecycle: z.enum(["active", "archived"]),
+  placement: z.enum(["inline", "expanded"]),
+  pinned: z.boolean(),
+  widget: z.looseObject({
+    stateSchemaVersion: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    stateSchema: z.record(z.string(), z.unknown()),
+    eventSchema: z.record(z.string(), z.unknown()),
+  }).nullable(),
+});
+const userStateEvidenceSchema = z.looseObject({
+  id, threadId: id,
+  revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  schemaVersion: z.number().int().positive().max(1000000),
+  values: z.record(z.string(), z.unknown()),
+});
+const workspaceBindingEvidenceSchema = z.looseObject({ id, threadId: id, projectId: id, path: pathEvidence });
+const localWorkspaceProjectEvidenceSchema = z.looseObject({ authority: z.looseObject({ kind: z.literal("local") }) });
+
+function invalidServiceEvidence(): never {
+  throw new HarnessError("SERVICE_STORE_INVALID", "Durable service authority evidence is invalid.");
+}
+function checkedServiceEvidence<Schema extends z.ZodTypeAny>(schema: Schema, value: unknown): z.infer<Schema> {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidServiceEvidence();
+  return parsed.data;
+}
+function entityThreadId(store: Store, kind: string, entityId: string): string | null | undefined {
+  const row = store.db.prepare("SELECT thread_id AS threadId FROM entities WHERE kind=? AND id=?").get(kind, entityId) as { threadId: string | null } | undefined;
+  return row?.threadId;
+}
+function assertEntityCustody(store: Store, kind: string, entityId: string, threadId: string): void {
+  if (entityThreadId(store, kind, entityId) !== threadId) invalidServiceEvidence();
+}
 
 /** Cross-domain calls a `ServiceResources` needs back into `Service`. */
 export interface ServiceResourcesHost {
@@ -60,26 +116,42 @@ export class ServiceResources {
     if (host.hasGate(threadId)) throw new HarnessError("REQUEST_GATED", "A pending decision must be resolved before a new operation");
   }
 
-  artifact(threadId: string, id: unknown): ArtifactRecord {
-    const artifact = typeof id === "string" ? this.host.store.get<ArtifactRecord>("artifact", id) : null;
-    if (!artifact || artifact.threadId !== threadId) throw new HarnessError("NOT_FOUND", "Artifact is not available to this thread");
+  artifact(threadId: string, artifactId: unknown): ArtifactRecord {
+    const stored = typeof artifactId === "string" ? this.host.store.get<ArtifactRecord>("artifact", artifactId) : null;
+    if (!stored) throw new HarnessError("NOT_FOUND", "Artifact is not available to this thread");
+    const artifact = checkedServiceEvidence(artifactEvidenceSchema, stored) as unknown as ArtifactRecord;
+    if (artifact.id !== artifactId) invalidServiceEvidence();
+    if (artifact.threadId !== threadId) throw new HarnessError("NOT_FOUND", "Artifact is not available to this thread");
+    assertEntityCustody(this.host.store, "artifact", artifactId, artifact.threadId);
     return artifact;
   }
 
-  state(threadId: string, id: unknown): UserStateRecord {
-    const state = typeof id === "string" ? this.host.store.get<UserStateRecord>("userState", id) : null;
-    if (!state || state.threadId !== threadId) throw new HarnessError("NOT_FOUND", "State is not available to this thread");
+  state(threadId: string, stateId: unknown): UserStateRecord {
+    const stored = typeof stateId === "string" ? this.host.store.get<UserStateRecord>("userState", stateId) : null;
+    if (!stored) throw new HarnessError("NOT_FOUND", "State is not available to this thread");
+    const state = checkedServiceEvidence(userStateEvidenceSchema, stored) as unknown as UserStateRecord;
+    if (state.id !== stateId) invalidServiceEvidence();
+    if (state.threadId !== threadId) throw new HarnessError("NOT_FOUND", "State is not available to this thread");
+    assertEntityCustody(this.host.store, "userState", stateId, state.threadId);
     return state;
   }
 
   lease(stateId: string): Lease | null {
-    const lease = this.host.store.get<Lease>("lease", stateId);
-    return lease && lease.expiresAt > Date.now() ? lease : null;
+    const stored = this.host.store.get<Lease>("lease", stateId);
+    if (!stored) return null;
+    const lease = checkedServiceEvidence(leaseEvidenceSchema, stored) as Lease;
+    if (lease.id !== stateId) invalidServiceEvidence();
+    assertEntityCustody(this.host.store, "lease", stateId, lease.threadId);
+    return lease.expiresAt > Date.now() ? lease : null;
   }
 
-  async resolveResource(threadId: string, id: string, relativePath?: string, write = false): Promise<string> {
-    const grant = this.host.store.get<ResourceGrant>("resource", id);
-    if (!grant || grant.threadId !== threadId) throw new HarnessError("CAPABILITY_DENIED", "Resource is not granted to this thread");
+  async resolveResource(threadId: string, resourceId: string, relativePath?: string, write = false): Promise<string> {
+    const stored = this.host.store.get<ResourceGrant>("resource", resourceId);
+    if (!stored) throw new HarnessError("CAPABILITY_DENIED", "Resource is not granted to this thread");
+    const grant = checkedServiceEvidence(resourceGrantEvidenceSchema, stored) as unknown as ResourceGrant;
+    if (grant.id !== resourceId) invalidServiceEvidence();
+    if (grant.threadId !== threadId) throw new HarnessError("CAPABILITY_DENIED", "Resource is not granted to this thread");
+    assertEntityCustody(this.host.store, "resource", resourceId, grant.threadId);
     const candidate = await resolveGrant(grant, relativePath, write, this.host.store.dataDir);
     await this.assertAgentFilePolicy(threadId, grant, candidate);
     return candidate;
@@ -122,9 +194,14 @@ export class ServiceResources {
   writeOrigin(thread: Thread, authority?: RunContext): ApprovedWriteOrigin | undefined {
     const { host } = this;
     if (!host.approvedWriteHooks() || !authority || thread.sideParentId || thread.kind === "delegate" || !thread.sessionPath || !thread.modelId || !thread.projectId || !thread.workspaceId) return;
-    const binding = host.store.get<{ id: string; threadId: string; projectId: string; path: string }>("workspaceBinding", thread.workspaceId),
-      project = host.store.get<{ authority: { kind: string } }>("workspaceProject", thread.projectId);
-    if (binding?.id !== thread.workspaceId || binding.threadId !== thread.id || binding.projectId !== thread.projectId || project?.authority.kind !== "local") return;
+    const storedBinding = host.store.get<{ id: string; threadId: string; projectId: string; path: string }>("workspaceBinding", thread.workspaceId),
+      storedProject = host.store.get<{ authority: { kind: string } }>("workspaceProject", thread.projectId);
+    if (!storedBinding || !storedProject) return;
+    const binding = checkedServiceEvidence(workspaceBindingEvidenceSchema, storedBinding),
+      project = checkedServiceEvidence(localWorkspaceProjectEvidenceSchema, storedProject);
+    if (binding.id !== thread.workspaceId) invalidServiceEvidence();
+    if (entityThreadId(host.store, "workspaceProject", thread.projectId) !== null) invalidServiceEvidence();
+    if (binding.threadId !== thread.id || binding.projectId !== thread.projectId || project.authority.kind !== "local") return;
     return {
       ...authority,
       sessionPath: thread.sessionPath,

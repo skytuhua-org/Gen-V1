@@ -102,6 +102,13 @@ it.each(['claude-code','gemini-cli'])('denies native %s storage both directly an
   await expect(f.service.resolveResource(f.thread.id,parent.id,`storage/official/${provider}/home/synthetic-credential.json`,false)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
 });
 
+it("fails closed on malformed stored resource grant evidence", async () => {
+  const f = await fixture(), path = join(f.root, "note.txt"); await writeFile(path, "sentinel");
+  const grant = await f.grant(path);
+  f.store.internal("fixture.corrupt-resource", f.thread.id, () => f.store.put("resource", grant.id, f.thread.id, { ...grant, path: null }));
+  await expect(f.service.resolveResource(f.thread.id, grant.id)).rejects.toMatchObject({ code: "SERVICE_STORE_INVALID" });
+});
+
 it("denies a hardlink alias of a protected temporary file", async () => {
   const f = await fixture(), pi = join(f.store.dataDir, "pi"); await mkdir(pi);
   const secret = join(pi, "note.txt"), alias = join(f.root, "alias.txt");
