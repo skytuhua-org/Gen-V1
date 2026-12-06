@@ -11,7 +11,7 @@ function copyJson(value:unknown,label:string,rejectExternalLoaders:boolean,maxBy
   if(Array.isArray(item))return item.map(value=>copy(value,depth+1));
   if(item&&typeof item==='object'){
    const prototype=Object.getPrototypeOf(item);
-   if(prototype===Object.prototype||prototype===null)return Object.fromEntries(Object.entries(item).map(([key,value])=>[key,copy(value,depth+1)]));
+   if(prototype===Object.prototype)return Object.fromEntries(Object.entries(item).map(([key,value])=>[key,copy(value,depth+1)]));
   }
   throw Error(label+' requires inline JSON values');
  };
