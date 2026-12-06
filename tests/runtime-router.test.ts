@@ -25,6 +25,13 @@ function fixture(accounts?:RuntimeAccountResolver){
  return {runtime,pi,official,callbacks};
 }
 
+it('passes eval retry parity only into the Pi native adapter',()=>{
+ const pi=adapter(),official=adapter(),piFactory=vi.fn(()=>pi.runtime),officialFactory=vi.fn(()=>official.runtime);
+ createRuntime({dataDir:root,retryDisabled:true},{pi:piFactory,official:officialFactory});
+ expect(piFactory).toHaveBeenCalledWith({dataDir:root,retryDisabled:true});
+ expect(officialFactory).toHaveBeenCalledExactlyOnceWith({dataDir:root});
+});
+
 it('merges available runtime models without hiding a signed-in provider behind another auth failure',async()=>{
  const f=fixture();vi.mocked(f.pi.runtime.models).mockRejectedValue(Error('No Pi subscription'));vi.mocked(f.official.runtime.models).mockResolvedValue([{id:'gemini-cli/pro',provider:'gemini-cli',name:'Gemini Pro'}]);
  expect(await f.runtime.models()).toEqual([{id:'gemini-cli/pro',provider:'gemini-cli',name:'Gemini Pro'}]);

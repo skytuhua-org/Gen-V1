@@ -7,7 +7,8 @@ const sourceHash = 'a'.repeat(64), outputHash = 'b'.repeat(64);
 const operation: Operation = { id: 'export', threadId: 'thread', revision: 1, kind: 'pdf.export', description: 'Export agreement', args: { resourceId: 'input', exportResourceId: 'output', outputPath: 'signed.pdf' }, resourceIds: ['input', 'output'], preconditions: { sha256: sourceHash, outputSha256: outputHash }, approved: true, status: 'succeeded', result: { resourceId: 'output', path: 'signed.pdf', sha256: outputHash }, createdAt: '2026-10-30' };
 const grants: ResourceGrant[] = ['input', 'output'].map(id => ({ id, threadId: 'thread', kind: id === 'input' ? 'file' : 'export', path: 'C:/fixture/' + id, label: id, writable: id === 'output', createdAt: '2026-10-30' }));
 function admit(op: Operation = operation, resources = grants, previousResourceId?: string) {
-  const store = { get: (kind: string, id: string) => kind === 'operation' ? id === op.id ? op : undefined : resources.find(resource => resource.id === id) } as unknown as Store;
+  const lookup = (kind: string, id: string) => kind === 'operation' ? id === op.id ? op : undefined : resources.find(resource => resource.id === id);
+  const store = { get: lookup, db: { prepare: () => ({ get: (kind: string, id: string) => { const value = lookup(kind, id); return value ? { threadId: value.threadId, body: JSON.stringify(value) } : undefined; } }) } } as unknown as Store;
   const spec: SurfaceSpec = { root: 'pdf', elements: { pdf: { type: 'DocumentPreview', props: { resourceId: 'output', resourcePath: 'signed.pdf', exportOperationId: 'export' } } } };
   const previous = previousResourceId ? { bindings: {}, actions: {}, spec: { root: 'pdf', elements: { pdf: { type: 'DocumentPreview', props: { resourceId: previousResourceId, ...(previousResourceId === 'output' ? { resourcePath: 'signed.pdf' } : {}) } } } } } as unknown as ArtifactRecord : null;
   return admitArtifactContents(store, 'thread', {}, spec, previous);

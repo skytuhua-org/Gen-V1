@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-06T01:01:58.223Z",
+  "platform": {
+    "platform": "win32",
+    "release": "10.0.20348",
+    "version": "Windows Server 2022 Standard"
+  },
+  "supervisor": {
+    "adapterId": "windows-task-scheduler-v1",
+    "product": "Microsoft Windows Task Scheduler",
+    "service": "Schedule",
+    "schtasksPath": "<system32>/schtasks.exe",
+    "schtasksSha256": "1698c6135f494b35c3b5286dec0603e6f90523eccdd91039a7b6eb028e2ee2d2"
+  },
+  "node": {
+    "path": "<nodeExecutable>",
+    "sha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
+    "version": "v24.22.2"
+  },
+  "worker": {
+    "path": "<workerScript>",
+    "sha256": "6bac9a2173952f9726189b9c088922c47d675d8cb66316dee92a54b70f0d7eee"
+  },
+  "scenarios": [
+    {
+      "name": "reconnect-stop-teardown",
+      "workId": "345b9ff7-a07f-47e8-ac4d-84852ad6b4e7",
+      "job": {
+        "adapterId": "windows-task-scheduler-v1",
+        "jobName": "GenV1-M10-a9fa8534a31508ebce7b4626e73437d7",
+        "specDigest": "7ef673af6ab2f2f28575ed2111c406f1b700d9dae9d9459f88d86307aec4e38f",
+        "registeredAt": "2026-12-06T01:01:58.417Z"
+      },
+      "identityToken": "windows-task-scheduler:GenV1-M10-a9fa8534a31508ebce7b4626e73437d7:7ef673af6ab2f2f28575ed2111c406f1b700d9dae9d9459f88d86307aec4e38f:2656:2026-12-06T01:01:58.537Z",
+      "reconnectedSameIdentity": true,
+      "terminal": {
+        "exitCode": 1,
+        "termination": "CANCELLED"
+      },
+      "receipt": {
+        "specDigest": "7ef673af6ab2f2f28575ed2111c406f1b700d9dae9d9459f88d86307aec4e38f",
+        "workerPid": "<pid>",
+        "childPid": "<pid>",
+        "exitCode": 1,
+        "signal": null,
+        "termination": "CANCELLED",
+        "observedAt": "2026-12-06T01:01:58.820Z",
+        "stopAcknowledged": true
+      },
+      "status": {
+        "state": "exited",
+        "specDigest": "7ef673af6ab2f2f28575ed2111c406f1b700d9dae9d9459f88d86307aec4e38f",
+        "workerPid": "<pid>",
+        "childPid": "<pid>",
+        "startedAt": "2026-12-06T01:01:58.537Z",
+        "updatedAt": "2026-12-06T01:01:58.820Z",
+        "stopAcknowledged": true,
+        "exitCode": 1,
+        "termination": "CANCELLED"
+      },
+      "stdoutSha256": "189ff1ba60c91a5af861cef7023fd4a5e9c9c5566a583370fbf98b4d0d6d985c",
+      "stderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdoutBytes": 25,
+      "stderrBytes": 0,
+      "stdoutText": "service-evidence-started\n",
+      "unregistered": true,
+      "registrationAbsentAfterTeardown": true
+    },
+    {
+      "name": "task-scheduler-service-restart-fault-injection",
+      "serviceRestart": {
+        "stopCommandSucceeded": true,
+        "startCommandSucceeded": true,
+        "logSha256": "714055f192b036c4fea6f532b814400736c70d7ff1bd9919dc48cbc072ecdba5"
+      },
+      "job": {
+        "adapterId": "windows-task-scheduler-v1",
+        "jobName": "GenV1-M10-9668fede702e6ce97aebd563927d1965",
+        "specDigest": "31be20266561385654261e057aef211ff04fa589e9aabf6149ee3c8b1bbb8947",
+        "registeredAt": "2026-12-05T21:36:15.633Z"
+      },
+      "identityToken": "windows-task-scheduler:GenV1-M10-9668fede702e6ce97aebd563927d1965:31be20266561385654261e057aef211ff04fa589e9aabf6149ee3c8b1bbb8947:3028:2026-12-05T21:36:15.757Z",
+      "reconnectedSameIdentity": false,
+      "reconnectReturnedCustody": false,
+      "terminal": null,
+      "stopAcknowledged": false,
+      "receipt": null,
+      "status": {
+        "state": "running",
+        "specDigest": "31be20266561385654261e057aef211ff04fa589e9aabf6149ee3c8b1bbb8947",
+        "workerPid": "<pid>",
+        "childPid": "<pid>",
+        "startedAt": "2026-12-05T21:36:15.757Z",
+        "updatedAt": "2026-12-05T21:36:15.757Z",
+        "stopAcknowledged": false
+      },
+      "stdoutText": "restart-supervisor-started\n",
+      "stdoutBytes": 27,
+      "unregistered": false,
+      "cleanupDeleteSucceeded": true,
+      "registrationAbsentAfterTeardown": true,
+      "survivalProven": false,
+      "interpretation": "The Schedule service restart itself succeeded. The running job later had no terminal receipt and no fresh worker heartbeat/status evidence when reconciled after the resulting environment outage, so exact custody was not proven and reconnect/control is correctly refused. This is fail-closed evidence only; it does not prove worker survival across supervisor restart."
+    }
+  ]
+}

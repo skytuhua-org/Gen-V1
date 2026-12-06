@@ -18,6 +18,7 @@ Git read tools support ordinary local `.git` directories in v1. The helper holds
 | Tool | Exact arguments |
 | --- | --- |
 | repository_files | `{resourceId,path?,limit?:1..1000}` |
+| repository_search | `{resourceId,path?,query,caseSensitive?,maxMatches?:1..100}` |
 | repository_read | `{resourceId,path?}` |
 | repository_status | `{resourceId}` |
 | repository_diff | `{resourceId,path?,staged?}` |

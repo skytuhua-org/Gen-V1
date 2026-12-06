@@ -10,7 +10,7 @@ test('sidebar group folding retains its rows, becomes inert immediately and reve
  expect(await row.evaluate(node=>node.getBoundingClientRect().height)).toBeGreaterThan(0);
  await toggle.click();await expect(toggle).toHaveAttribute('aria-expanded','true');await expect(row).toBeVisible();expect(await row.evaluate((node,previous)=>node===previous,original)).toBe(true);
  const region=group.locator('.task-motion-region');await expect(region).toHaveAttribute('data-open','true');await host.publish();await expect(region).toHaveAttribute('data-open','true');
- await toggle.click();await expect(region).toHaveAttribute('data-open','false');await page.reload();await expect(toggle).toHaveAttribute('aria-expanded','false');await expect(row).toBeHidden();
+ await toggle.click();await expect(region).toHaveAttribute('data-open','false');await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('harness:shell-layout:v1')??'null')?.folded?.working)).toBe(true);await page.reload();await expect(toggle).toHaveAttribute('aria-expanded','false');await expect(row).toBeHidden();
 });
 
 for(const preference of ['reduced','disabled'] as const)test(`sidebar groups settle immediately with ${preference} shell motion`,async({page})=>{

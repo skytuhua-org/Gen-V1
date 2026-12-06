@@ -4,6 +4,11 @@ import {authenticated} from './api';
 export const isRetainedVerificationArtifact = (ref: string) => /^verification-artifact:[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(ref);
 type ArtifactState = {status: 'loading'} | {status: 'unavailable'} | {status: 'log'; text: string; truncated: boolean} | {status: 'image'; url: string; width: number; height: number};
 
+const sha256Hex=async(bytes:Uint8Array<ArrayBuffer>)=>{
+ if(!globalThis.crypto?.subtle)throw Error('Artifact digest verification is unavailable');
+ return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(value=>value.toString(16).padStart(2,'0')).join('');
+};
+
 async function boundedBytes(response: Response, limit: number): Promise<Uint8Array<ArrayBuffer>> {
   const length = response.headers.get('content-length') ?? '';
   const size = Number(length);
@@ -38,6 +43,8 @@ export function VerificationArtifact({threadId, artifactRef}: {threadId: string;
         const mime = response.headers.get('content-type');
         if (mime !== 'image/png' && mime !== 'text/plain; charset=utf-8') throw Error('Unsupported retained artifact');
         const bytes = await boundedBytes(response, mime === 'image/png' ? 8 * 1024 * 1024 : 64 * 1024);
+        const digest=response.headers.get('x-verification-artifact-sha256')??'';
+        if(!/^[a-f0-9]{64}$/.test(digest)||await sha256Hex(bytes)!==digest)throw Error('Retained artifact digest mismatch');
         if (controller.signal.aborted) return;
         if (mime === 'image/png') {
           const width = Number(response.headers.get('x-verification-viewport-width')), height = Number(response.headers.get('x-verification-viewport-height'));

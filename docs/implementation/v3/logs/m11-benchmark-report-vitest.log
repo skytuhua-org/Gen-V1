@@ -1,0 +1,19 @@
+
+ RUN  v5.1.1 <m11-worktree>
+
+fatal: path 'tests/contract.test.ts' does not exist in '4243fc9e9873171807535d02e9f84d8ea09a4f1f'
+fatal: path 'tests/contract.test.ts' exists on disk, but not in '4243fc9e9873171807535d02e9f84d8ea09a4f1f'
+fatal: path 'tests/contract.test.ts/case.ts' does not exist in '771e5cb408a186df07dabdaf5852fa03ca2606ae'
+fatal: path 'tests/no-second-contract.test.ts' does not exist in '771e5cb408a186df07dabdaf5852fa03ca2606ae'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: path 'tests/no-such-contract.test.ts' does not exist in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+warning: in the working copy of 'compatibility..snapshot.ts', LF will be replaced by CRLF the next time Git touches it
+
+ Test Files  2 passed (2)
+      Tests  50 passed | 3 skipped (53)
+   Start at  10:09:54
+   Duration  10.11s (tests 94%, import 5%, transform 1%)
+
