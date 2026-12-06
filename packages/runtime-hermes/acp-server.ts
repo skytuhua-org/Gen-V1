@@ -31,15 +31,49 @@ export function createHermesAcpServer(options:Options):{closed:Promise<void>;clo
  const session=(params:Record<string,unknown>)=>{if(!sessionId||params.sessionId!==sessionId)throw new RpcError(-32004,'Unknown model transport session.');return sessionId;};
  async function completion(id:string,text:string,abort:AbortController){
   try{
-   const response=await (options.fetch??fetch)(url,{method:'POST',redirect:'error',headers:{authorization:'Bearer '+options.jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:id,modelId:selected,prompt:text}),signal:abort.signal});
+   const response=await (options.fetch??fetch)(url,{method:'POST',redirect:'error',headers:{authorization:'Bearer '+options.jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:id,modelId:selected,prompt:text,stream:true}),signal:abort.signal});
    if(!response.ok)throw new RpcError(-32001,'The owned model broker rejected the request.');
-   const chunks:Uint8Array[]=[];let bytes=0;const reader=response.body?.getReader();if(!reader)throw new RpcError(-32001,'The model broker returned no response.');
-   try{while(true){const next=await reader.read();if(next.done)break;bytes+=next.value.byteLength;if(bytes>MODEL_ONLY_MAX_WIRE_BYTES){await reader.cancel();throw new RpcError(-32001,'The model broker response exceeded its bounded limit.');}chunks.push(next.value);}}finally{reader.releaseLock();}
-   const value:unknown=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-   if(!object(value)||typeof value.content!=='string'||Buffer.byteLength(value.content)>MODEL_ONLY_MAX_WIRE_BYTES)throw new RpcError(-32001,'The model broker returned an invalid text response.');
+   const reader=response.body?.getReader();if(!reader)throw new RpcError(-32001,'The model broker returned no response.');
+   if((response.headers.get('content-type')??'').includes('application/json')){
+    const chunks:Uint8Array[]=[];let bytes=0;
+    try{while(true){const next=await reader.read();if(next.done)break;bytes+=next.value.byteLength;if(bytes>MODEL_ONLY_MAX_WIRE_BYTES){await reader.cancel();throw new RpcError(-32001,'The model broker response exceeded its bounded limit.');}chunks.push(next.value);}}finally{reader.releaseLock();}
+    const value:unknown=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if(!object(value)||typeof value.content!=='string'||Buffer.byteLength(value.content)>MODEL_ONLY_MAX_WIRE_BYTES)throw new RpcError(-32001,'The model broker returned an invalid text response.');
+    if(abort.signal.aborted)return{stopReason:'cancelled'};
+    if(value.content)send({jsonrpc:'2.0',method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:value.content}}}});
+    const usage=measuredUsage(value.usage);return{stopReason:'end_turn',...(usage?{usage}:{})};
+   }
+   const utf8=new TextDecoder();let bytes=0,buffered='',streamed='',lastSequence=0,finalContent:string|undefined,finalUsage:unknown;
+   const publish=(text:string)=>{if(text&&!abort.signal.aborted)send({jsonrpc:'2.0',method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}}});};
+   const frame=(line:string)=>{
+    if(!line.trim())return;
+    const value:unknown=JSON.parse(line);
+    if(!object(value)||typeof value.type!=='string')throw new RpcError(-32001,'The model broker returned an invalid stream frame.');
+    if(value.type==='delta'){
+     if(!Number.isSafeInteger(value.sequence)||value.sequence!==lastSequence+1||typeof value.text!=='string'||Buffer.byteLength(value.text)>MODEL_ONLY_MAX_WIRE_BYTES)throw new RpcError(-32001,'The model broker returned an invalid delta frame.');
+     lastSequence=value.sequence;streamed+=value.text;if(Buffer.byteLength(streamed)>MODEL_ONLY_MAX_WIRE_BYTES)throw new RpcError(-32001,'The model broker stream exceeded its bounded limit.');
+     publish(value.text);return;
+    }
+    if(value.type==='final'){
+     if(finalContent!==undefined||typeof value.content!=='string'||Buffer.byteLength(value.content)>MODEL_ONLY_MAX_WIRE_BYTES)throw new RpcError(-32001,'The model broker returned an invalid final frame.');
+     if(lastSequence&&streamed!==value.content)throw new RpcError(-32001,'The model broker stream did not exactly match its final source output.');
+     finalContent=value.content;finalUsage=value.usage;if(!lastSequence)publish(value.content);return;
+    }
+    if(value.type==='error')throw new RpcError(-32001,'The owned model request could not finish.');
+    throw new RpcError(-32001,'The model broker returned an unknown stream frame.');
+   };
+   try{
+    while(true){
+     const next=await reader.read();if(next.done)break;
+     bytes+=next.value.byteLength;if(bytes>MODEL_ONLY_MAX_WIRE_BYTES){await reader.cancel();throw new RpcError(-32001,'The model broker response exceeded its bounded limit.');}
+     buffered+=utf8.decode(next.value,{stream:true});let newline:number;
+     while((newline=buffered.indexOf('\n'))>=0){const line=buffered.slice(0,newline);buffered=buffered.slice(newline+1);frame(line);}
+    }
+    buffered+=utf8.decode();if(buffered.trim())frame(buffered);
+   }finally{reader.releaseLock();}
+   if(finalContent===undefined)throw new RpcError(-32001,'The model broker ended before its final frame.');
    if(abort.signal.aborted)return{stopReason:'cancelled'};
-   if(value.content)send({jsonrpc:'2.0',method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:value.content}}}});
-   const usage=measuredUsage(value.usage);return{stopReason:'end_turn',...(usage?{usage}:{})};
+   const usage=measuredUsage(finalUsage);return{stopReason:'end_turn',...(usage?{usage}:{})};
   }catch(error){if(abort.signal.aborted)return{stopReason:'cancelled'};throw error;}
  }
  async function handle(message:RpcMessage):Promise<unknown>{

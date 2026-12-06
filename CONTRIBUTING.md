@@ -14,6 +14,7 @@ Gen V1 is a private Windows x64 beta. Coordinate source contributions with the m
 - Improve test coverage for a contract, coordinator or recovery path you understand.
 
 Use the matching [issue form](https://github.com/skytuhua-org/Gen-V1/issues/new/choose). Search existing issues first; a useful reproduction or clarification can help more than a duplicate report. For sensitive findings, follow [SECURITY.md](SECURITY.md) instead of posting details in an issue.
+Use the [issue-label guide](docs/issue-labels.md) to choose labels for your issue.
 
 ## Your first contribution
 
@@ -58,6 +59,8 @@ pnpm typecheck
 pnpm build
 pnpm test --maxWorkers=1
 ```
+
+Optional Git hooks run the same checks before code leaves your machine. Install [hk](https://hk.jdx.dev/getting_started) 2.13 or later, then run `hk install` once. Before each commit, `hk.pkl` lints and fixes the staged files with `bun lint` (about 0.6 s). Before each push, it runs `pnpm lint`, `pnpm typecheck` and the tests reachable from your changes since `origin/main`, the same commands CI runs on a pull request. CI runs the tests on Windows. Some tests fail on Linux even though they pass on CI's Windows runners; macOS is untested. So off Windows, a change that selects every test (configuration, scripts, CI files, docs or other non-code files) can fail the pre-push hook. Skip a hook once with `HK_SKIP_HOOK=pre-push git push`; CI and the merge queue still run every check.
 
 Every tracked Markdown file is link-checked except the provenance trees `docs/implementation` and `docs/review-evidence` and the retained upstream bytes under `third-party`. The check runs on every pull request that changes a `.md` file, so run it after moving, renaming or re-anchoring a target; add `--external` to request the remote URLs that scheduled runs probe:
 

@@ -1,5 +1,7 @@
 # Source and locked asset inventories use exact bytes on every checkout.
 * -text
+# Exact-byte checkouts can preserve CRLF; CR is part of that line ending.
+* whitespace=cr-at-eol
 third-party/hermes-agent/upstream/** -text
 third-party/hermes-agent/runtime-requirements.txt -text
 third-party/t3code/** -text
