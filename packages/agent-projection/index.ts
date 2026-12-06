@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { HarnessError, type Thread, type WorkspaceEvent } from '../contracts/index.ts';
+import { Sha256Hex } from '../contracts/hashing.ts';
 import { z } from 'zod';
 import { PLANNING_PROVENANCE, planDataId, AgentJobSchema, type AgentJob } from '../contracts/planning.ts';
 import {
@@ -18,7 +19,7 @@ const rootId = (id: string) => 'thread:' + id;
 const jobId = (parent: string, job: string) => `job:${encodeURIComponent(parent)}:${encodeURIComponent(job)}`;
 const agentJobsSchema = z.array(AgentJobSchema).max(24);
 const text = (value: string | undefined | null, size = 512) => value?.slice(0, size) ?? null;
-const sha256=z.string().regex(/^[a-f0-9]{64}$/);
+const sha256=Sha256Hex;
 const cursorSchema=z.strictObject({
  kind:z.enum(['inventory','history','content']),scope:sha256,
  position:z.union([z.string().min(1).max(1024),z.number().int().positive().max(Number.MAX_SAFE_INTEGER)]),
