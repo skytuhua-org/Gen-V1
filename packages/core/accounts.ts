@@ -59,12 +59,12 @@ function accountUseRow(store:Store,id:string):AccountUse|null{
  const found=entityRow(store,'accountUse',id);if(!found)return null;const row=checkedAccountState(accountUseSchema,found.value);if(row.id!==id)invalidAccountState();return row;
 }
 function storedAccountSettings(store:Store):Snapshot['settings']|null{
- const found=store.db.prepare('SELECT thread_id AS threadId FROM entities WHERE kind=? AND id=?').get('settings','global') as {threadId:string|null}|undefined;
+ const found=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('settings','global') as {threadId:string|null;body:string}|undefined;
  if(!found)return null;
  if(found.threadId!==null)invalidAccountState();
- const settings=store.get<Snapshot['settings']>('settings','global');
+ const settings=parseAccountJson(found.body);
  if(!accountSettingsSchema.safeParse(settings).success)invalidAccountState();
- return settings;
+ return settings as Snapshot['settings'];
 }
 const ownerAlive=(pid:number)=>{try{process.kill(pid,0);return true;}catch{return false;}};
 /** A lease still reads as held while its owner lives or its expiry window is
