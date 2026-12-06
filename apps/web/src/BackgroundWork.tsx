@@ -297,23 +297,17 @@ function refreshBackgroundWork(): Promise<void> {
   return flight ??= (async () => {
     state = { ...state, loading: true }; publish();
     try {
-      try {
-        const value = await authenticated(() => fetch('/api/background', { credentials: 'same-origin', cache: 'no-store', redirect: 'error' })).then(read<unknown>);
-        const parsed = backgroundViewResponseSchema.safeParse(value);
-        if (!parsed.success) {
-          state = { ...state, loading: false, error: 'The host returned an unexpected response.' }; publish();
-          return;
-        }
-        state = { data: parsed.data, loading: false, error: '', sequence: parsed.data.sequence }; publish();
-      } finally {
-        // Desktop subscribes and then refreshes. Retire the earlier snapshot
-        // request first so that refresh can see changes before registration.
-        flight = undefined;
+      const value = await authenticated(() => fetch('/api/background', { credentials: 'same-origin', cache: 'no-store', redirect: 'error' })).then(read<unknown>);
+      const parsed = backgroundViewResponseSchema.safeParse(value);
+      if (!parsed.success) {
+        state = { ...state, loading: false, error: 'The host returned an unexpected response.' }; publish();
+        return;
       }
+      state = { data: parsed.data, loading: false, error: '', sequence: parsed.data.sequence }; publish();
       connectEvents();
     } catch (cause) {
       state = { ...state, loading: false, error: cause instanceof Error ? cause.message : 'Background work could not load.' }; publish();
-    }
+    } finally { flight = undefined; }
   })();
 }
 let disconnectEvents: (() => void) | undefined;
@@ -321,7 +315,11 @@ const eventsChanged = () => { clearTimeout(timer); timer = setTimeout(() => void
 function connectEvents() {
   // A rejected snapshot has no trustworthy sequence; replaying events from zero can start a second refresh immediately.
   if (disconnectEvents || !listeners.size) return;
-  disconnectEvents = subscribe(state.sequence, eventsChanged, connected => { if (!connected) { state = { ...state, error: 'Background work is reconnecting…' }; publish(); } }, refreshBackgroundWork);
+  // Desktop resyncs as soon as it registers. Wait out the earlier snapshot
+  // so the new read can see changes that preceded registration.
+  const snapshot = flight;
+  const reconnect = () => snapshot && flight === snapshot ? snapshot.then(refreshBackgroundWork) : refreshBackgroundWork();
+  disconnectEvents = subscribe(state.sequence, eventsChanged, connected => { if (!connected) { state = { ...state, error: 'Background work is reconnecting…' }; publish(); } }, reconnect);
 }
 function listen(listener: () => void) {
   listeners.add(listener);
