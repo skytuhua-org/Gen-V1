@@ -2171,6 +2171,19 @@ describe("M10 v6 completeness regressions", () => {
     const release = await gate.acquire("background", null);
     release();
   });
+  it("cancels recurrent idle work waiting between confirmed occurrences", async () => {
+    const f = fixture({ idleExecutor: async () => ({ outcome: "SUCCEEDED", teardownConfirmed: true }) });
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    const idle = { projectId: "p1", profileId: "verify", intervalMs: 60_000 };
+    f.coordinator.configureIdle(command("background.idle.configure"), { ...idle, enabled: true });
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "idle", idle });
+    f.advance(60_000);
+    await f.coordinator.scheduler.tick();
+    await waitFor(() => f.coordinator.work(work.workId).state === "RUNNING" && !f.coordinator.permitHeld(work.workId));
+    const cancelled = f.coordinator.cancel(command("background.work.cancel"), work.workId);
+    expect(cancelled).toMatchObject({ state: "SETTLED", outcome: "CANCELLED" });
+    expect(f.store.get("backgroundWakeup", `${work.workId}:idle`)).toMatchObject({ state: "CANCELLED", nextDueAtMs: null });
+  });
   it("records idle executor failure instead of confirming the occurrence and still releases a vacuous permit", async () => {
     const gate = new ModelCapacity(1);
     const f = fixture({ gate, idleExecutor: async () => ({ outcome: "FAILED", teardownConfirmed: true, error: "source snapshot unavailable" }) });

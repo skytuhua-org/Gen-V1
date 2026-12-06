@@ -33,7 +33,7 @@ it('runs production idle review through the exact source-cut fork and confirms t
  const child:RuntimeAdapter={
   configure(value){callbacks=value;},
   models:async()=>[],
-  start:async input=>{starts.push(input);callbacks.onEvent({...input,type:'assistant.message',content:'advisory text'});callbacks.onEvent({...input,type:'settled'});},
+  start:async input=>{starts.push(input);callbacks.onEvent({...input,type:'model.observation',observation:{version:1,requestId:'request-1',owner:{threadId:input.threadId,runId:input.runId,epoch:input.epoch,sequence:1,inputIds:[input.inputId],phase:'background'},binding:{providerId:'openai',modelId:input.modelId,accountId:null},timings:{queued:1,acquired:2,runtimeReady:3,requestSent:4,firstProviderDelta:5,firstPublicDelta:6,settled:7,teardownConfirmed:8},usage:{inputTokens:10,outputTokens:2,cacheReadTokens:null,cacheWriteTokens:null,cost:null},usageConvention:'provider-reported',measurementSource:'test',outcome:'completed'}});callbacks.onEvent({...input,type:'assistant.message',content:'advisory text'});callbacks.onEvent({...input,type:'settled'});},
   followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{},
  };
  const fork={forkId:'fork-test',deadlineMs:Date.now()+1000,runtime:child,get teardownConfirmed(){return confirmed;},cancel:vi.fn(async()=>{}),dispose:vi.fn(async()=>{confirmed=true;})};
@@ -44,7 +44,7 @@ it('runs production idle review through the exact source-cut fork and confirms t
  const executor=createHermesIdleExecutor({store:f.store,runtime:f.runtime,executeTool,service:()=>({backgroundWork:{admitReviewFork:admission}})});
  const backgroundWork=work(f.thread),signal=new AbortController().signal;
  const result=await executor(backgroundWork,signal);
- expect(result).toMatchObject({outcome:'SUCCEEDED',teardownConfirmed:true,advisory:{kind:'idle-review',forkId:'fork-test',parentThreadId:f.thread.id,sourceCutDigest:'a'.repeat(64),content:'advisory text',historical:false}});
+ expect(result).toMatchObject({outcome:'SUCCEEDED',teardownConfirmed:true,advisory:{kind:'idle-review',forkId:'fork-test',parentThreadId:f.thread.id,sourceCutDigest:'a'.repeat(64),content:'advisory text',historical:false,modelEvidence:{budget:{maxCalls:2,maxTokens:16000},requestCount:1,inputTokens:10,outputTokens:2,totalTokens:12,requests:[{sequence:1,outcome:'completed',usage:{inputTokens:10,outputTokens:2},timings:{requestSent:4,teardownConfirmed:8}}]}}});
  expect(admission).toHaveBeenCalledWith({sourceCutDigest:'a'.repeat(64),sourceCut:{sessionPath:f.thread.sessionPath,messages:f.messages},toolList:IDLE_REVIEW_TOOL_LIST,auxiliaryBudget:{maxCalls:2,maxTokens:16000},parentThreadId:f.thread.id});
  expect(starts).toHaveLength(1);
  expect(starts[0]).toMatchObject({threadId:'fork-test',sessionPath:f.thread.sessionPath,modelId:f.thread.modelId,resources:[{...grant,writable:false}]});

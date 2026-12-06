@@ -558,10 +558,21 @@ export class BackgroundWorkCoordinator {
         queueMicrotask(() => { void this.stopCommand(work.workId).catch(() => {}); });
         return this.transition(work, work.state, { error: note }, note);
       }
-      // Running idle work receives cancellation but retains its permit until
-      // actual teardown; the executor observes the abort signal and settles.
-      this.idleControls.get(work.workId)?.abort();
-      return this.transition(work, work.state, { error: note }, note);
+      if (this.idleControls.has(work.workId)) {
+        // Actively executing idle work receives cancellation but retains its
+        // permit until actual teardown; the executor observes the abort.
+        this.idleControls.get(work.workId)?.abort();
+        return this.transition(work, work.state, { error: note }, note);
+      }
+      if (!work.idleProfileId) {
+        // A non-idle RUNNING record without owned local custody is ambiguous;
+        // never infer teardown from process disappearance.
+        return this.transition(work, work.state, { error: note }, note);
+      }
+      // Successful recurrent idle work remains RUNNING between occurrences
+      // after confirmed teardown has already released its permit. With no
+      // active executor there is no native teardown to await, so cancellation
+      // falls through to cancel future wakeups and settle immediately.
     }
     for (const wakeup of this.scheduler.allSchedules().filter(item => item.taskId === work.workId && item.state !== "CANCELLED"))
       this.scheduler.cancelRecord(wakeup.wakeupId);
