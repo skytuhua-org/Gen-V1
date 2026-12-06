@@ -3,6 +3,7 @@ import {panelBindingSchema} from '../../packages/contracts/workspace';
 import {splitWorkspaceLayoutSchema,type SplitWorkspaceLayout} from '../../packages/contracts/split-workspace';
 import type { ArtifactRecord, HostCommand, Snapshot, WorkspaceEvent } from '../../packages/contracts';
 import {applySplitWorkspaceCommand, createSplitWorkspaceLayout} from '../../packages/core/split-workspace-layout';
+import {getPreferences} from '../../packages/contracts/preferences.ts';
 
 export type TaskSpec = NonNullable<ArtifactRecord['spec']>;
 const now = '2026-10-29T23:00:00.000Z';
@@ -123,7 +124,7 @@ export async function serveTaskFixture(page: Page, snapshot: Snapshot, action?: 
     const command = route.request().postDataJSON() as HostCommand;
     if (command.type !== 'settings.update') commands.push(command);
     let result: unknown = {};
-    if (command.type === 'settings.update') snapshot.settings = {...snapshot.settings, ...command.payload, preferences: {...snapshot.settings.preferences, ...(command.payload.preferences as Record<string, unknown> | undefined)}};
+    if (command.type === 'settings.update') snapshot.settings = {...snapshot.settings, ...command.payload, preferences: getPreferences({preferences: {...snapshot.settings.preferences, ...(command.payload.preferences as Record<string, unknown> | undefined)}})};
     if (command.type === 'thread.mode') snapshot.threads[0].mode = command.payload.mode as typeof snapshot.threads[number]['mode'];
     if (command.type === 'state.save') { snapshot.userStates[0].values = command.payload.values as Record<string, unknown>; snapshot.userStates[0].revision++; result = snapshot.userStates[0]; }
     if (command.type === 'action.submit') {
