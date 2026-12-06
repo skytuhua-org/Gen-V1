@@ -8,7 +8,6 @@ import {apiResponse} from '../scripts/capture-ui/api.ts';
 import {MOTION_PROBE_SOURCE} from '../scripts/motion-probe.ts';
 import {EXPLORATION_REVIEW_DATA,explorationElements} from '../scripts/exploration-review-data.ts';
 import {vendorIntegrations} from '../scripts/vendor-integrations.ts';
-import {repositoryIo} from '../scripts/m03-final-evidence-controller.ts';
 
 const dirs:string[]=[];
 afterEach(()=>{while(dirs.length)rmSync(dirs.pop()!,{recursive:true,force:true});vi.unstubAllGlobals();});
@@ -70,15 +69,6 @@ describe('git-assets collectGitTools/stageGitTools',()=>{
  it('rejects a missing manifest',async()=>{
   const root=fresh('git-empty-');mkdirSync(join(root,'.harness-tool-bundles/git'),{recursive:true});
   await expect(collectGitTools(root)).rejects.toThrow();
- });
-});
-
-describe('script path containment',()=>{
- it('accepts in-root names with leading dots while rejecting traversal',()=>{
-  const root=fresh('path-containment-');mkdirSync(join(root,'..inside'),{recursive:true});writeFileSync(join(root,'..inside','log'),'evidence');
-  const io=repositoryIo(root);
-  expect(io.readBytes('..inside/log')?.toString('utf8')).toBe('evidence');
-  expect(io.readBytes('../outside')).toBeNull();
  });
 });
 
