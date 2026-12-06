@@ -1,0 +1,24 @@
+HARNESS_INSTALLED_VERIFY_ARGV=' + (@{executable='pnpm'; args=$verifyArgs} | ConvertTo-Json -Compress))[0m
+2026-12-02T18:24:05.2209933Z [36;1m& pnpm @verifyArgs[0m
+2026-12-02T18:24:05.2210255Z [36;1mif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }[0m
+2026-12-02T18:24:05.2246244Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-02T18:24:05.2246569Z env:
+2026-12-02T18:24:05.2246799Z   GIT_CONFIG_COUNT: 1
+2026-12-02T18:24:05.2247037Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-12-02T18:24:05.2247291Z   GIT_CONFIG_VALUE_0: true
+2026-12-02T18:24:05.2247615Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-12-02T18:24:05.2247950Z   npm_config_package_import_method: copy
+2026-12-02T18:24:05.2248306Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:24:05.2248708Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-12-02T18:24:05.2249114Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:24:05.2249515Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:24:05.2249877Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:24:05.2250315Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-12-02T18:24:05.2250810Z   HARNESS_INTEGRATION_WHEELS: D:\a\_temp\gen-packaging-wheels-b9ee1be6d48b4b9ba258f6abcff0ce9f
+2026-12-02T18:24:05.2251239Z   INSTALLED_SINGLE_INSTALL: true
+2026-12-02T18:24:05.2251481Z ##[endgroup]
+2026-12-02T18:24:06.4525211Z HARNESS_INSTALLED_VERIFY_ARGV={"args":["exec","tsx","scripts/m16-installed-identity.ts","D:\\a\\Gen-V1\\Gen-V1\\.harness-installed-package\\desktop-release-0.6.5\\Gen-V1-Setup-0.6.5-win-x64.exe","D:\\a\\Gen-V1\\Gen-V1\\.harness-installed-package\\desktop-release-0.6.5\\win-unpacked","--single-install-acceptance"],"executable":"pnpm"}
+2026-12-02T18:35:28.1185405Z {"directory":"D:\\a\\Gen-V1\\Gen-V1\\.harness-packaged-providers\\run-1796236523200-6c8fa8c0-c201-43c3-8106-39f14bdcbdf1","passed":true}
+2026-12-02T18:37:33.8500458Z {"directory":"D:\\a\\Gen-V1\\Gen-V1\\.harness-desktop-installed\\run-1796235885563-28d1a8c2-bf3e-4658-baee-c10ae7381321","passed":true}
+2026-12-02T18:37:33.8508229Z {"directory":"D:\\a\\Gen-V1\\Gen-V1\\.harness-desktop-installed\\run-1796235885563-28d1a8c2-bf3e-4658-baee-c10ae7381321","passed":true,"receipt":"m16-identity-receipt.json"}
+2026-12-02T18:37:34.0319641Z 
