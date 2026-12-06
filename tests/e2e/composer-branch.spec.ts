@@ -13,6 +13,13 @@ const list = (overrides: Record<string, unknown> = {}) => ({
   remote: [entry('origin/upstream-only', 'e')],
   truncated: false, ...overrides,
 });
+async function openFixture(page: Page) {
+  const path = encodeURI('/@fs/' + resolve('tests/e2e/composer-branch-fixture.tsx').replaceAll('\\', '/').replace(/^\//, ''));
+  await page.route('**/composer-branch-fixture?*', route => route.fulfill({ contentType: 'text/html', body: `<html data-theme="dark"><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${path}');</script></body></html>` }));
+  await page.goto('/composer-branch-fixture?mount=1');
+  // The first import builds the real toolbar module graph before React mounts.
+  await expect(chip(page)).toBeVisible({ timeout: 30_000 });
+}
 async function serveContext(page: Page, served: ReturnType<typeof list>) {
   await page.route('**/api/projects/*/context*', route => {
     const threadId = new URL(route.request().url()).searchParams.get('threadId');
@@ -26,7 +33,6 @@ async function serveContext(page: Page, served: ReturnType<typeof list>) {
   });
 }
 async function mount(page: Page, branches: ReturnType<typeof list> = list(), actions?: (route: Route, body: { type?: string; payload?: Record<string, unknown> }, served: ReturnType<typeof list>) => void) {
-  const path = encodeURI('/@fs/' + resolve('tests/e2e/composer-branch-fixture.tsx').replaceAll('\\', '/'));
   const served = JSON.parse(JSON.stringify(branches)) as ReturnType<typeof list>;
   await serveContext(page, served);
   const switchTo = (name: string, source: string) => {
@@ -45,14 +51,12 @@ async function mount(page: Page, branches: ReturnType<typeof list> = list(), act
     if (body.type === 'switch-branch' || body.type === 'create-branch') switchTo(String(name), String(body.payload?.source ?? 'local'));
     route.fulfill({ json: { commandId: body.id ?? 'c', result: {} } });
   });
-  await page.route('**/composer-branch-fixture?*', route => route.fulfill({ contentType: 'text/html', body: `<html data-theme="dark"><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${path}');</script></body></html>` }));
-  await page.goto('/composer-branch-fixture?mount=1');
+  await openFixture(page);
 }
 const chip = (page: Page) => page.getByRole('combobox', { name: /^Branch:/ });
 
 
 test('chip stays clickable after a failed branch load and retries', async ({ page }) => {
-  const path = encodeURI('/@fs/' + resolve('tests/e2e/composer-branch-fixture.tsx').replaceAll('\\', '/'));
   let failed = true;
   await serveContext(page, list());
   await page.route('**/api/bootstrap*', route => route.fulfill({ json: { csrfToken: 'fixture-token' } }));
@@ -60,8 +64,7 @@ test('chip stays clickable after a failed branch load and retries', async ({ pag
     if (failed) return route.fulfill({ status: 500, json: { code: 'HTTP_ERROR', message: 'boom' } });
     route.fulfill({ json: list() });
   });
-  await page.route('**/composer-branch-fixture?*', route => route.fulfill({ contentType: 'text/html', body: `<html data-theme="dark"><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${path}');</script></body></html>` }));
-  await page.goto('/composer-branch-fixture?mount=1');
+  await openFixture(page);
   const trigger = chip(page);
   await expect(trigger).toBeVisible();
   await trigger.click();
