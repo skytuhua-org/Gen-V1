@@ -72,6 +72,29 @@ it('fails closed for exact malformed planning rows while isolating unrelated dat
   expect(() => exact.open()).toThrow(expect.objectContaining({ code: 'AGENT_PROJECTION_STORE_INVALID' }));
 });
 
+it('accepts untimestamped canonical legacy planning evidence', () => {
+  const x = setup(); x.putThread(thread('parent'));
+  x.store.internal('fixture.untimestamped-plan', 'parent', () => x.store.put('data', 'plan:parent', 'parent', {
+    id: 'plan:parent', threadId: 'parent', revision: 1, provenance: 'harness:plan', value: {version: 1, title: 'Plan', steps: [], agents: [job('legacy')]},
+  }));
+  expect(x.open().inventory({}).items.find(item => item.jobId === 'legacy')).toMatchObject({metadata: 'legacy_job'});
+});
+
+it('fails closed when valid JSON evidence violates the durable plan or transcript shape', () => {
+  const malformedPlan = setup(); malformedPlan.putThread(thread('parent'));
+  malformedPlan.putPlan('parent', [job('live')]);
+  malformedPlan.store.internal('fixture.bad-plan', 'parent', () => malformedPlan.store.put('data', 'plan:parent', 'parent', {
+    id: 'plan:parent', threadId: 'parent', revision: 1, provenance: 'harness:plan', createdAt: date, value: {version: 1, title: 'Plan', steps: [], agents: [{}]},
+  }));
+  expect(() => malformedPlan.open()).toThrow(expect.objectContaining({code: 'AGENT_PROJECTION_STORE_INVALID'}));
+
+  const malformedMessage = setup(); malformedMessage.putThread(thread('parent')); malformedMessage.putMessage('parent', 'message', 'visible');
+  malformedMessage.store.internal('fixture.bad-message', 'parent', () => malformedMessage.store.put('message', 'message', 'parent', {
+    id: 'message', threadId: 'parent', role: 'assistant', createdAt: date, runId: 'run-parent', content: null,
+  }));
+  expect(() => malformedMessage.open().history({agentId: 'thread:parent'})).toThrow(expect.objectContaining({code: 'AGENT_PROJECTION_STORE_INVALID'}));
+});
+
 it('fails closed with controlled errors when exact transcript JSON is malformed', () => {
   const x = setup(); x.putThread(thread('parent')); x.putMessage('parent', 'message', 'visible');
   x.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='message' AND id='message'").run();
@@ -104,6 +127,12 @@ it('pages stable positions, binds cursors to filters, rejects tampering and resy
   expect(() => p.inventory({ limit: 101 })).toThrow();
   x.putThread(thread('new'));
   expect(() => p.inventory({ limit: 2, cursor: second.nextCursor! })).toThrow(/resync/i);
+});
+
+it('treats explicit false archive markers as unarchived legacy evidence', () => {
+  const x = setup(); x.putThread(thread('parent'));
+  x.store.internal('fixture.inactive-archive', 'parent', () => x.store.put('archivedThread', 'parent', 'parent', false));
+  expect(x.open().inventory({}).items.map(item => item.threadId)).toEqual(['parent']);
 });
 
 it('keeps archive opt-in, including archived descendants, and rejects unbound transcript authority', () => {
