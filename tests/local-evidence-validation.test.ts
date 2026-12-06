@@ -13,7 +13,7 @@ it('accepts the canonical package metadata version',()=>{
 });
 
 it('rejects malformed package metadata versions before plugin compatibility decisions',()=>{
- for(const value of [{version:''},{version:'0.6'},{version:'not-a-version'},{version:'01.2.3'},{version:'1.2.3-rc..1'},{version:'1.2.3-rc.01'},{version:'1.2.3+build..1'},{version:'1.2.3+'},{version:'0'.repeat(101)+'.0.0'},{},null,'0.6.5'])
+ for(const value of [{version:''},{version:'0.6'},{version:'not-a-version'},{version:'01.2.3'},{version:'1.2.3-rc..1'},{version:'1.2.3-rc.01'},{version:'1.2.3+build..1'},{version:'1.2.3+'},{version:'0'.repeat(101)+'.0.0'},{version:'9007199254740992.0.0'},{},null,'0.6.5'])
   expect(()=>parsePackageVersion(value)).toThrowError(expect.objectContaining({code:'PACKAGE_METADATA_INVALID'}));
 });
 

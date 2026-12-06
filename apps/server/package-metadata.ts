@@ -1,11 +1,12 @@
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { HarnessError } from "../../packages/contracts/index.ts";
+import { validGenVersion } from "../../packages/plugins/installation.ts";
 import { readBoundFile } from "../../packages/core/file-access.ts";
 
 const PACKAGE_METADATA_MAX_BYTES = 64 * 1024;
 const packageMetadataSchema = z.looseObject({
-  version: z.string().regex(/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/).max(100),
+  version: z.string().max(100).refine(validGenVersion),
 });
 
 /** Validate the one package-metadata field consumed by host/plugin compatibility paths. */
