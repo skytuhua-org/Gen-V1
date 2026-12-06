@@ -5,7 +5,7 @@ import { readBoundFile } from "../../packages/core/file-access.ts";
 
 const PACKAGE_METADATA_MAX_BYTES = 64 * 1024;
 const packageMetadataSchema = z.looseObject({
-  version: z.string().regex(/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/).max(100),
+  version: z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/).max(100),
 });
 
 /** Validate the one package-metadata field consumed by host/plugin compatibility paths. */

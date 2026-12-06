@@ -4,11 +4,12 @@ import {parsePackageVersion} from '../apps/server/package-metadata.ts';
 import {parsePathGuardManifestResponse} from '../packages/core/file-access.ts';
 
 const entry={path:'C:\work\file.txt',directory:false,dev:'123',ino:'456',size:12};
-const response=(entries=[entry])=>({id:'request-1',entries});
+const response=(entries:unknown[]=[entry])=>({id:'request-1',entries});
 
 it('accepts the canonical package metadata version',()=>{
  const metadata=JSON.parse(readFileSync('package.json','utf8')) as {version:string};
  expect(parsePackageVersion(metadata)).toBe(metadata.version);
+ expect(parsePackageVersion({version:'1.2.3-rc.1+build.5',extra:true})).toBe('1.2.3-rc.1+build.5');
 });
 
 it('rejects malformed package metadata versions before plugin compatibility decisions',()=>{
