@@ -50,6 +50,7 @@ class FixtureWindow extends EventEmitter {
   }
   isDestroyed() { return this.destroyed; }
   isMinimized() { return false; }
+  focus() {}
   isMaximized() { return false; }
   isFullScreen() { return false; }
   isAlwaysOnTop() { return false; }
@@ -486,4 +487,77 @@ it('keeps windows open after a veto and rejects stale approvals on a later retry
     await answerClose(fixture, window, true, requests[1]);
   }
   await finishQuit(fixture);
+});
+
+
+it.each([0, 1])('deduplicates simultaneous startup and detach requests when grant %i arrives first and recovers after failure or close', async firstGrant => {
+  const plugin = {kind: 'plugin', pluginId: 'example-plugin', scopeId: 'project', surfaceId: 'plan', resourceId: 'order-a'} as const;
+  const other = {...plugin, pluginId: 'second-plugin'};
+  const bounds = {x: 0, y: 0, width: 500, height: 500};
+  const layout = {version: 1, windows: [{kind: 'main'}, plugin].map(surface => ({surface, bounds, visible: true, alwaysOnTop: false}))};
+  const originalSend = Sidecar.prototype.send;
+  const grants: (() => void)[] = [];
+  let hold = true, allowed = true;
+  vi.spyOn(Sidecar.prototype, 'send').mockImplementation(function (this: Sidecar, message) {
+    if (message.type !== 'harness.plugin.validate') return originalSend.call(this, message);
+    const reply = () => this.emit('message', {...message, type: 'harness.plugin.validated', allowed});
+    if (hold) grants.push(reply);
+    else queueMicrotask(reply);
+  });
+
+  const fixture = await launch(layout);
+  const mainSend = fixture.window.webContents.send;
+  vi.spyOn(fixture.window.webContents, 'send').mockImplementation((channel, value) => {
+    mainSend(channel, value);
+    if (channel === channels.closeRequest) queueMicrotask(() => { void answerClose(fixture, fixture.window, true, String(value)); });
+  });
+  const same = fixture.invoke(channels.detach, plugin);
+  const distinct = fixture.invoke(channels.detach, other);
+  await flushMicrotasks(50);
+  // Startup and IPC now both hold an outstanding grant for the same canonical identity.
+  expect(grants).toHaveLength(2);
+  expect(fixture.windows).toHaveLength(1);
+  grants[firstGrant]!();
+  await flushMicrotasks(30);
+  const first = fixture.windows[1]!;
+  expect(first).toBeDefined();
+  const focus = vi.spyOn(first, 'focus');
+  grants[1 - firstGrant]!();
+  await flushMicrotasks(30);
+  expect(fixture.windows).toHaveLength(2);
+  expect(focus).toHaveBeenCalledOnce();
+  hold = false;
+  await fixture.invoke(channels.ready, undefined, first);
+  const one = await same as {id: string};
+  await flushMicrotasks(40);
+  const second = fixture.windows[2]!;
+  expect(second).toBeDefined();
+  await fixture.invoke(channels.ready, undefined, second);
+  const two = await distinct as {id: string};
+  expect(one.id).not.toBe(two.id);
+  expect(fixture.windows).toHaveLength(3);
+
+  allowed = false;
+  await expect(fixture.invoke(channels.detach, plugin)).rejects.toThrow('did not authorize');
+  expect(fixture.windows).toHaveLength(3);
+  allowed = true;
+  const stillOpen = await fixture.invoke(channels.detach, plugin);
+  expect(stillOpen).toMatchObject({id: one.id});
+  first.destroy();
+  const failed = deferred<FixtureWindow>();
+  desktop.loaded.mockImplementationOnce((window: FixtureWindow) => { failed.resolve(window); throw Error('synthetic navigation failure'); });
+  await expect(fixture.invoke(channels.detach, plugin)).rejects.toThrow('synthetic navigation failure');
+  expect((await failed.promise).isDestroyed()).toBe(true);
+  const interrupted = fixture.invoke(channels.detach, plugin);
+  await flushMicrotasks(40);
+  fixture.windows.at(-1)!.destroy();
+  await expect(interrupted).rejects.toThrow('closed before it was ready');
+  const retry = fixture.invoke(channels.detach, plugin);
+  await flushMicrotasks(40);
+  const replacement = fixture.windows.at(-1)!;
+  expect(replacement).not.toBe(second);
+  await fixture.invoke(channels.ready, undefined, replacement);
+  const reopened = await retry as {id: string};
+  expect(reopened.id).not.toBe(one.id);
+  expect(second.isDestroyed()).toBe(false);
 });
