@@ -2231,6 +2231,26 @@ describe("M10 v6 completeness regressions", () => {
     expect(f.store.all<{ workId: string }>("backgroundAdvisory").find(row => row.workId === work.workId)).toMatchObject({ invalidated: true, advisory: { kind: "idle-review" } });
   });
 
+
+  it("clears stale invalidation when a fresh recurrent review occurrence starts", async () => {
+    const f = fixture({ gate: new ModelCapacity(1), forkApi: () => { throw new Error("not needed"); }, idleExecutor: async () => ({ outcome: "SUCCEEDED", teardownConfirmed: true, advisory: { kind: "idle-review", content: "fresh" } }) });
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    const idle = { projectId: "p1", profileId: "verify", intervalMs: 60_000 };
+    f.coordinator.configureIdle(command("background.idle.configure"), { ...idle, enabled: true });
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "idle review", parentThreadId: f.owner.threadId, advisory: true, idle });
+    f.advance(60_000);
+    await f.coordinator.scheduler.tick();
+    await waitFor(() => !f.coordinator.permitHeld(work.workId) && !f.coordinator.scheduler.busy);
+    f.coordinator.noteForegroundAdmission(f.owner.threadId);
+    expect(f.coordinator.work(work.workId).invalidated).toBe(true);
+    f.advance(60_000);
+    await f.coordinator.scheduler.tick();
+    await waitFor(() => f.store.all<{ workId: string }>("backgroundAdvisory").filter(row => row.workId === work.workId).length === 2 && !f.coordinator.scheduler.busy);
+    const rows = f.store.all<{ workId: string; invalidated: boolean }>("backgroundAdvisory").filter(row => row.workId === work.workId);
+    expect(rows.at(-1)?.invalidated).toBe(false);
+    expect(f.coordinator.work(work.workId).invalidated).toBe(false);
+  });
+
   it("records idle executor failure instead of confirming the occurrence and still releases a vacuous permit", async () => {
     const gate = new ModelCapacity(1);
     const f = fixture({ gate, idleExecutor: async () => ({ outcome: "FAILED", teardownConfirmed: true, error: "source snapshot unavailable" }) });

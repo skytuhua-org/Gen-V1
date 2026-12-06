@@ -362,6 +362,7 @@ interface CommandSession {
   exited: boolean;
   exitReceipt: ExitReceipt | null;
   stopOutcome: "CANCELLED" | "FAILED" | null;
+  teardown: Promise<void> | null;
   /** One decoder per captured stream so multi-byte scalars split across
    * chunks are never replaced with U+FFFD. */
   decoders: TextDecoder[];
@@ -782,7 +783,7 @@ export class BackgroundWorkCoordinator {
     let exited = false;
     const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
     const session: CommandSession = {
-      workId, process: processHandle, launchControl, identity, output: "", start: 0, persistedBytes: 0, lastPersistAt: 0, exited: false, exitReceipt: null, stopOutcome: null,
+      workId, process: processHandle, launchControl, identity, output: "", start: 0, persistedBytes: 0, lastPersistAt: 0, exited: false, exitReceipt: null, stopOutcome: null, teardown: null,
       decoders: [new TextDecoder("utf-8", { ignoreBOM: true }), new TextDecoder("utf-8", { ignoreBOM: true })],
       outputCursor: 0,
       streamCursor: [0, 0],
@@ -865,6 +866,10 @@ export class BackgroundWorkCoordinator {
       let failure: unknown = null;
       try { terminal = await processHandle.wait(); }
       catch (error) { failure = error; }
+      if (session.stopOutcome && session.teardown) {
+        try { await session.teardown; }
+        catch (error) { failure ??= error; }
+      }
       exited = true;
       session.exited = true;
       try { await collectOutput(true); } catch (error) { failure ??= error; }
@@ -891,7 +896,7 @@ export class BackgroundWorkCoordinator {
         // The exact backend-owned wait receipt is direct process evidence even
         // when a short-lived process exits before an OS creation-token query.
         if (current.processIdentity && current.processIdentity.pid === identity.pid && current.processIdentity.creationToken === identity.creationToken) {
-          const outcome: BackgroundOutcome = session.stopOutcome ?? (terminal?.termination === "CANCELLED" ? "CANCELLED" : exitCode === 0 ? "SUCCEEDED" : "FAILED");
+          const outcome: BackgroundOutcome = terminal?.termination === "CANCELLED" ? "CANCELLED" : terminal?.termination === "TIMEOUT" ? "FAILED" : terminal?.termination === "NONE" && exitCode === 0 ? "SUCCEEDED" : session.stopOutcome ?? (exitCode === 0 ? "SUCCEEDED" : "FAILED");
           this.transition(current, "SETTLED", { outcome, settledAtMs: this.now(), error: outcome === "SUCCEEDED" ? null : outcome === "CANCELLED" ? "Cancelled before exit." : `Exited with code ${exitCode ?? "null"}${terminal?.termination && terminal.termination !== "NONE" ? ` (${terminal.termination})` : ""}` });
         } else {
           this.transition(current, "UNKNOWN", { error: "Exit receipt identity does not match the admitted process." });
@@ -1022,7 +1027,8 @@ export class BackgroundWorkCoordinator {
     }
     try {
       session.stopOutcome = stopOutcome;
-      await session.process.terminate();
+      session.teardown = session.process.terminate();
+      await session.teardown;
     } catch {
       this.markUnknown(workId, "Backend teardown was requested but not confirmed.");
       return { stopped: false, state: "UNKNOWN" };
@@ -1154,7 +1160,7 @@ export class BackgroundWorkCoordinator {
       }
       const running = this.store.internal("background.work.running", null, () => {
         const current = this.requireWork(work.workId);
-        return this.transition(current, "RUNNING", { startedAtMs: current.startedAtMs ?? this.now(), lastRunAtMs: this.now(), outcome: null, settledAtMs: null });
+        return this.transition(current, "RUNNING", { startedAtMs: current.startedAtMs ?? this.now(), lastRunAtMs: this.now(), outcome: null, settledAtMs: null, invalidated: false });
       }) as BackgroundWorkRecord;
       const execution = executeIdle(this.idleExecutor, running, control.signal);
       dispatched = true;

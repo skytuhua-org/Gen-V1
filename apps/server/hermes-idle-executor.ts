@@ -86,7 +86,7 @@ export function createHermesIdleExecutor(input: {
     const toolAbort = new AbortController();
     const toolTimer = setTimeout(() => toolAbort.abort(), Math.max(1, fork.deadlineMs - Date.now()));
     toolTimer.unref?.();
-    let content = '', failure: unknown;
+    let content = '', failure: unknown, interrupted = false;
     const modelObservations: ModelRequestObservationV1[] = [];
     const completion = new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(() => reject(new HarnessError('REVIEW_FORK_DEADLINE', 'The review fork exceeded its admitted deadline.')), Math.max(1, fork.deadlineMs - Date.now() + 250));
@@ -100,7 +100,7 @@ export function createHermesIdleExecutor(input: {
             if (parsed.success && parsed.data.owner.threadId === ctx.threadId && parsed.data.owner.runId === ctx.runId && parsed.data.owner.epoch === ctx.epoch) modelObservations.push(parsed.data);
           }
           if (event.type === 'error') failure = new HarnessError('HERMES_NATIVE_FAILED', 'The idle review model request failed.');
-          if (event.type === 'settled') { clearTimeout(timeout); resolve(); }
+          if (event.type === 'settled') { interrupted = event.aborted === true; clearTimeout(timeout); resolve(); }
         },
         onTool: async call => {
           if (!input.executeTool) throw new HarnessError('HERMES_TOOL_DENIED', 'Idle review tool execution is unavailable in this host.');
@@ -132,6 +132,7 @@ export function createHermesIdleExecutor(input: {
       });
       await completion;
       if (failure) throw failure;
+      if (interrupted) throw new HarnessError('HERMES_NATIVE_FAILED', 'The idle review model request was interrupted before completion.');
       // A native answer that completed before teardown is preserved even when
       // foreground cancellation wins job control; the coordinator stores it as
       // historical output rather than treating the completed inference as if it

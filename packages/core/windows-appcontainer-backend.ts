@@ -404,8 +404,8 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       if(revoked)backendError('APPROVAL_LAPSED','The AppContainer approval lapsed; the launch was terminated.',{pid});
       if(!final||final.state!=='EXITED'||final.pid!==pid||final.jobProcessesActive!==0)
         backendError('VERIFICATION_BACKEND_FAILED','The AppContainer launcher did not confirm workload exit and job emptiness.',{launcherExit});
-      if(signal.aborted||terminationRequested)return{exitCode:null,termination:'CANCELLED' as const};
       if(final.timedOut)return{exitCode:null,termination:'TIMEOUT' as const};
+      if(signal.aborted||terminationRequested)return{exitCode:null,termination:'CANCELLED' as const};
       return{exitCode:final.exitCode,termination:'NONE' as const};
     })();
     void wait.catch(()=>{});
@@ -415,7 +415,9 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
         // Kill the confined workload first so the launcher survives long enough
         // to publish its exact exit/job-empty receipt. Killing the launcher
         // remains only a fallback when the workload cannot be terminated.
-        if(processAlive(pid))await forceKill(pid);
+        const currentStatus=await readStatus(statusFile);
+        const alreadyExited=currentStatus?.state==='EXITED'&&currentStatus.pid===pid&&currentStatus.jobProcessesActive===0;
+        if(!alreadyExited&&processAlive(pid))await forceKill(pid);
         await Promise.race([run.exit.catch(()=>null),pause(15_000)]);
         if(run.child.exitCode===null&&run.child.signalCode===null&&launcherPid)await forceKill(launcherPid);
         await Promise.race([run.exit.catch(()=>null),pause(15_000)]);
