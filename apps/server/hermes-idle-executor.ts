@@ -43,11 +43,16 @@ export function createHermesIdleExecutor(input: {
 }): NonNullable<BackgroundWorkOptions['idleExecutor']> {
   return async (work, signal) => {
     const parentThreadId = work.parentThreadId ?? work.owner.threadId;
-    const parent = storedExecutionThread(input.store, parentThreadId);
-    if (signal.aborted) return { outcome: 'CANCELLED', teardownConfirmed: true, advisory: null };
     const unavailable = (error: string) => ({ outcome: 'FAILED' as const, teardownConfirmed: true, error, advisory: null });
+    let parent: ReturnType<typeof storedExecutionThread>, resources: ReturnType<typeof storedExecutionResources>;
+    try {
+      parent = storedExecutionThread(input.store, parentThreadId);
+      resources = parent ? storedExecutionResources(input.store, parentThreadId) : [];
+    } catch (cause) {
+      return unavailable(`Durable idle-review evidence is invalid: ${cause instanceof Error ? cause.message : String(cause)}`);
+    }
+    if (signal.aborted) return { outcome: 'CANCELLED', teardownConfirmed: true, advisory: null };
     if (!parent?.modelId || !parent.sessionPath) return unavailable('Idle review requires a parent native conversation.');
-    const resources = storedExecutionResources(input.store, parentThreadId);
     if (!input.runtime.nativeHistoryDigest) return unavailable('The pinned runtime cannot snapshot parent source history.');
     let snapshot: { sha256: string; messages: unknown[] } | null = null;
     try {

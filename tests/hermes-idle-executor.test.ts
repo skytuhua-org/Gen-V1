@@ -83,13 +83,13 @@ it('validates parent owner and resource evidence before allocating a review fork
  malformedParent.store.internal('fixture.bad-parent',malformedParent.thread.id,()=>malformedParent.store.put('thread',malformedParent.thread.id,malformedParent.thread.id,{...malformedParent.thread,modelId:42}));
  const admission=vi.fn();
  const first=createHermesIdleExecutor({store:malformedParent.store,runtime:malformedParent.runtime,service:()=>({backgroundWork:{admitReviewFork:admission}})});
- await expect(first(work(malformedParent.thread),new AbortController().signal)).rejects.toMatchObject({code:'EXECUTION_CONTEXT_STORE_INVALID'});
+ await expect(first(work(malformedParent.thread),new AbortController().signal)).resolves.toMatchObject({outcome:'FAILED',teardownConfirmed:true,advisory:null,error:expect.stringContaining('Durable idle-review evidence is invalid')});
  expect(admission).not.toHaveBeenCalled();
 
  const malformedGrant=await fixture(),grant:ResourceGrant={id:'grant-bad',threadId:malformedGrant.thread.id,kind:'project',path:'C:/project',label:'Project',writable:true,createdAt:new Date().toISOString()};
  malformedGrant.store.internal('fixture.bad-grant',malformedGrant.thread.id,()=>malformedGrant.store.put('resource',grant.id,malformedGrant.thread.id,{...grant,writable:'corrupt'}));
  const secondAdmission=vi.fn();
  const second=createHermesIdleExecutor({store:malformedGrant.store,runtime:malformedGrant.runtime,service:()=>({backgroundWork:{admitReviewFork:secondAdmission}})});
- await expect(second(work(malformedGrant.thread),new AbortController().signal)).rejects.toMatchObject({code:'EXECUTION_CONTEXT_STORE_INVALID'});
+ await expect(second(work(malformedGrant.thread),new AbortController().signal)).resolves.toMatchObject({outcome:'FAILED',teardownConfirmed:true,advisory:null,error:expect.stringContaining('Durable idle-review evidence is invalid')});
  expect(secondAdmission).not.toHaveBeenCalled();
 });
