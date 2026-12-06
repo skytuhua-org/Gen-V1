@@ -556,15 +556,24 @@
   }
  },
  "currentFollowupVerification": {
-  "updatedAt": "2026-12-06T20:04:20Z",
-  "source": "PR #3883 head edd9ff082a6112ac69e22d5e8a655942ba52c62b candidate evidence; final merged-source/package proof still pending",
-  "localValidation": "tests/background-work-v3.test.ts 136/136; tests/hermes-idle-executor.test.ts 6/6; tests/windows-appcontainer-backend.test.ts 20/20; typecheck/lint/build PASS; exact-head CI green; Devin Review 0 findings",
+  "updatedAt": "2026-12-06T21:38:25.476399Z",
+  "source": "PR #3883 head 6671e20403910524fb29bbd3df1b61b3458719c7 candidate evidence; final merged-source/package proof still pending",
+  "localValidation": "tests/background-work-v3.test.ts 136/136; tests/hermes-idle-executor.test.ts 6/6; tests/windows-appcontainer-backend.test.ts 20/20; typecheck/lint/build PASS; exact-head CI green; Devin Review 0 findings; candidate schema-v3 proof 39/39 PASS; trusted-install service close/reconnect/output/stop and controlled faults PASS; installed ordinary RUN close/reopen lifecycle PASS",
   "remainingExternalGates": [
    "PR #3789 and PR #3883 merge",
    "final merged-source/package reproof",
    "OS restart survival decision/proof",
    "Task Scheduler service restart survival decision/proof",
    "independent organizational approval if the self-signed waiver is insufficient"
-  ]
+  ],
+  "candidateNativeValidation": {
+   "proofEvidenceSha256": "66ff2a89d6e275f1d0eaf324afa2591da86e118f4f3bc2bdd993f1530d14bc5c",
+   "approvalStatementId": "ece744be-76ed-47dd-9bf4-8b6d43988e28",
+   "approvalSupersessionEpoch": 3,
+   "installerSha256": "e493efd9afa0877a57729eda22f2b44530bf952b5fcd6dcda384e9d8e757e421",
+   "serviceJob": "GenV1-M10-518f87d5f2c6c11bf351282ec60f07b7",
+   "controlledFaults": "abrupt payload termination, tampered immutable spec, and lost terminal receipt all PASS on the exact candidate trusted install",
+   "ordinaryRun": "exact AppContainer process identity/output custody, cancellation, graceful close/reopen, frozen heartbeat, no uncertain or active work"
+  }
  }
 }
