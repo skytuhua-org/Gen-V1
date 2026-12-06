@@ -2184,6 +2184,23 @@ describe("M10 v6 completeness regressions", () => {
     expect(cancelled).toMatchObject({ state: "SETTLED", outcome: "CANCELLED" });
     expect(f.store.get("backgroundWakeup", `${work.workId}:idle`)).toMatchObject({ state: "CANCELLED", nextDueAtMs: null });
   });
+  it("stores a late active idle review result as historical after a new parent turn", async () => {
+    let finish!: () => void;
+    const f = fixture({ gate: new ModelCapacity(1), forkApi: () => { throw new Error("not needed before executor completion"); }, idleExecutor: () => new Promise(resolve => { finish = () => resolve({ outcome: "SUCCEEDED", teardownConfirmed: true, advisory: { kind: "idle-review", content: "late" } }); }) });
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    const idle = { projectId: "p1", profileId: "verify", intervalMs: 60_000 };
+    f.coordinator.configureIdle(command("background.idle.configure"), { ...idle, enabled: true });
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "idle review", parentThreadId: f.owner.threadId, advisory: true, idle });
+    f.advance(60_000);
+    const ticking = f.coordinator.scheduler.tick();
+    await waitFor(() => f.coordinator.permitHeld(work.workId));
+    f.coordinator.noteForegroundAdmission(f.owner.threadId);
+    expect(f.coordinator.work(work.workId)).toMatchObject({ invalidated: true, error: "Cancellation requested by new foreground work." });
+    finish();
+    await ticking;
+    await waitFor(() => f.store.all<{ workId: string }>("backgroundAdvisory").some(row => row.workId === work.workId));
+    expect(f.store.all<{ workId: string }>("backgroundAdvisory").find(row => row.workId === work.workId)).toMatchObject({ invalidated: true, advisory: { kind: "idle-review" } });
+  });
   it("records idle executor failure instead of confirming the occurrence and still releases a vacuous permit", async () => {
     const gate = new ModelCapacity(1);
     const f = fixture({ gate, idleExecutor: async () => ({ outcome: "FAILED", teardownConfirmed: true, error: "source snapshot unavailable" }) });

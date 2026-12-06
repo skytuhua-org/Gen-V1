@@ -131,7 +131,11 @@ export function createHermesIdleExecutor(input: {
       });
       await completion;
       if (failure) throw failure;
-      outcome = signal.aborted ? 'CANCELLED' : 'SUCCEEDED';
+      // A native answer that completed before teardown is preserved even when
+      // foreground cancellation wins job control; the coordinator stores it as
+      // historical output rather than treating the completed inference as if it
+      // never happened.
+      outcome = 'SUCCEEDED';
     } catch (cause) {
       outcome = signal.aborted ? 'CANCELLED' : 'FAILED';
       error = cause instanceof Error ? cause.message : String(cause);

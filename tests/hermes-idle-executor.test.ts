@@ -56,6 +56,25 @@ it('runs production idle review through the exact source-cut fork and confirms t
  expect(fork.dispose).toHaveBeenCalledOnce();
 });
 
+it('preserves a native answer that completes while foreground cancellation is tearing down',async()=>{
+ const f=await fixture();
+ let callbacks!:RuntimeCallbacks;
+ const child:RuntimeAdapter={
+  configure(value){callbacks=value;},
+  models:async()=>[],
+  start:async input=>{controller.abort();callbacks.onEvent({...input,type:'assistant.message',content:'late advisory'});callbacks.onEvent({...input,type:'settled'});},
+  followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{},
+ };
+ let confirmed=false;const fork={forkId:'fork-test',deadlineMs:Date.now()+1000,runtime:child,get teardownConfirmed(){return confirmed;},cancel:vi.fn(async()=>{}),dispose:vi.fn(async()=>{confirmed=true;})};
+ const admission=vi.fn(()=>({status:'ADMITTED' as const,forkId:fork.forkId,fork}));
+ const executor=createHermesIdleExecutor({store:f.store,runtime:f.runtime,service:()=>({backgroundWork:{admitReviewFork:admission}})});
+ const controller=new AbortController();
+ const result=await executor(work(f.thread),controller.signal);
+ expect(result).toMatchObject({outcome:'SUCCEEDED',teardownConfirmed:true,advisory:{content:'late advisory'}});
+ expect(fork.cancel).toHaveBeenCalledOnce();
+ expect(fork.dispose).toHaveBeenCalledOnce();
+});
+
 it('fails honestly without allocating a fork when exact parent source custody is unavailable',async()=>{
  const f=await fixture();
  (f.runtime as {nativeHistoryDigest:ReturnType<typeof vi.fn>}).nativeHistoryDigest.mockResolvedValueOnce(null);
