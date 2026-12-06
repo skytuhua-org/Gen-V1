@@ -13,6 +13,7 @@ import {assertMemoryExtractionModel} from '../../packages/runtime/model-only.ts'
 import {hermesRequestScheduler} from '../../packages/runtime/request-scheduler.ts';
 import {hermesModelCapacity} from '../../packages/runtime/model-capacity.ts';
 import {evaluateExecution} from '../../packages/core/execution-policy.ts';
+import {WindowsTaskSchedulerSupervisor} from '../../packages/core/windows-task-scheduler-supervisor.ts';
 import type {ProjectTrustV1} from '../../packages/contracts/execution-profile.ts';
 import {GitHubAuth} from '../../packages/workspace/github-auth.ts';
 import {createIntegrationHost} from './integration-host.ts';
@@ -52,6 +53,12 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
  const packagedPython=fileURLToPath(new URL('../../hermes-python/python.exe',import.meta.url));
  integrations=createIntegrationHost({store,workspace:projects.workspace,runtime,nodeExecutable:process.execPath,...(existsSync(packagedPython)?{pythonExecutable:packagedPython}:{}),resolveProjectRoot:async(scope,thread,project)=>(await projects.binding(project.id,thread?.id??scope.threadId)).path,promptModules:effectOptions.promptModules===true});
  const backgroundAuth=new GitHubAuth(store.dataDir,networkProxyFetch);
+ const serviceSupervisor=(()=>{
+  if(process.env.HARNESS_SERVICE_SUPERVISOR!=='windows-task-scheduler-v1')return null;
+  const expected=process.env.HARNESS_WINDOWS_TASK_SCHEDULER_SHA256;
+  if(!/^[a-f0-9]{64}$/i.test(expected??''))throw new HarnessError('SUPERVISOR_CONFIG_INVALID','windows-task-scheduler-v1 requires HARNESS_WINDOWS_TASK_SCHEDULER_SHA256 for exact binary approval.');
+  return new WindowsTaskSchedulerSupervisor({jobsRoot:join(store.dataDir,'service-jobs'),expectedSchtasksSha256:expected});
+ })();
  service=new Service(store,runtime,{...effectOptions,approvedWriteHooks:true,agentWorkRoleProofs:{codeWorktree:managedChild.prove},agentWorkRoleHandlers:{codeWorktree:managedChild.handle},managedChildProfile:()=>managedChildExecutionProfile(managedChildOptions),managedChildLifecycle:{open:workId=>projects.openManagedChildWorkspace(workId),review:workId=>projects.reviewManagedChildWorkspace(workId),release:input=>projects.releaseManagedChildWorkspace(input)},background:{gate:hermesModelCapacity,
   // M03: the policy decides; without an operator-approved profile, trust and
   // installed backend the command stays HOLD_EXECUTION_PROFILE. No fallback.
@@ -71,7 +78,7 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
   },
   forkApi:request=>runtime.fork(request),
   idleExecutor:createHermesIdleExecutor({store,runtime,service:()=>service!,executeTool:(call,work,signal)=>service!.idleReviewTool(call,work.owner,signal)}),
-  intakeAuth:{token:()=>backgroundAuth.token()}},memoryExtractionTimeoutMs:memoryExtractionTimeout(),memoryExtractionAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.modelId);const permit=await hermesRequestScheduler.acquire(job.modelId.split('/')[0],job.access.accountId,signal,{requestClass:'background'});return permit.release;},memoryExtractionRuntimeFactory:job=>{assertMemoryExtractionModel(job.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'memory-extraction'});},contextAuxiliaryAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.approval.modelId);const permit=await hermesRequestScheduler.acquire(job.approval.modelId.split('/')[0],job.approval.accountId,signal,{requestClass:'background'});return permit.release;},contextAuxiliaryRuntimeFactory:job=>{assertMemoryExtractionModel(job.approval.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'context-auxiliary'});},source:{runtime,library},planningRuntimeFactory:()=>runtime.createTaskRuntime(),agentWorkRuntimeFactory:(work,spec)=>{const adapter=runtime.createTaskRuntime();
+  intakeAuth:{token:()=>backgroundAuth.token()},serviceSupervisor},memoryExtractionTimeoutMs:memoryExtractionTimeout(),memoryExtractionAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.modelId);const permit=await hermesRequestScheduler.acquire(job.modelId.split('/')[0],job.access.accountId,signal,{requestClass:'background'});return permit.release;},memoryExtractionRuntimeFactory:job=>{assertMemoryExtractionModel(job.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'memory-extraction'});},contextAuxiliaryAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.approval.modelId);const permit=await hermesRequestScheduler.acquire(job.approval.modelId.split('/')[0],job.approval.accountId,signal,{requestClass:'background'});return permit.release;},contextAuxiliaryRuntimeFactory:job=>{assertMemoryExtractionModel(job.approval.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'context-auxiliary'});},source:{runtime,library},planningRuntimeFactory:()=>runtime.createTaskRuntime(),agentWorkRuntimeFactory:(work,spec)=>{const adapter=runtime.createTaskRuntime();
     // Typed child over the task runtime: START opens the run, STEER/FOLLOW_UP
     // continue it; no demonstrated live-steer channel is claimed. ctx() is
     // read lazily so the minted child runId/epoch bind the native run.
