@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -6,6 +6,8 @@ import { packageQualityEvidence, type QualityEvidenceCase, type QualityEvidenceR
 
 const utf8 = new TextDecoder('utf8', { fatal: true, ignoreBOM: true });
 const artifactByteLimit = 262_144;
+
+const hashJson = (content: unknown) => createHash('sha256').update(JSON.stringify(content)).digest('hex');
 
 function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8'));
@@ -80,14 +82,32 @@ export function packageOfflineQualityEvidence(options: OfflineQualityPackagingOp
   if (existsSync(outDir)) throw new Error(`Output directory already exists: ${outDir}`);
   const manifest = readJson(join(root, 'manifest', 'manifest.json')) as {
     digest: string;
+    casesDigest: string;
+    fixturesDigest: string;
+    codingInputsDigest: string;
     slots: Parameters<typeof packageQualityEvidence>[0]['slots'];
     options: { config: { arms: { baseline: { commit: string }; candidate: { commit: string } } } };
   };
-  const frozenCases = (readJson(join(root, 'manifest', 'cases.json')) as { cases: Array<Omit<QualityEvidenceCase, 'fixtures'>> }).cases;
+  const { digest: manifestDigest, ...manifestBody } = manifest;
+  if (hashJson(manifestBody) !== manifestDigest) throw new Error('Frozen manifest self-digest mismatch');
+  const frozenCasesFile = readJson(join(root, 'manifest', 'cases.json')) as {
+    cases: Array<Omit<QualityEvidenceCase, 'fixtures'>>;
+    codingVerifierInputs: unknown;
+  };
   const frozenFixtures = readJson(join(root, 'manifest', 'fixtures.json')) as Array<{ id: string; files: Record<string, string> }>;
+  if (hashJson(frozenCasesFile.cases) !== manifest.casesDigest
+    || hashJson(frozenCasesFile.codingVerifierInputs) !== manifest.codingInputsDigest
+    || hashJson(frozenFixtures) !== manifest.fixturesDigest) {
+    throw new Error('Frozen manifest sidecars do not match their recorded digests');
+  }
+  const frozenCases = frozenCasesFile.cases;
   const fixtureFilesByCase = new Map(frozenFixtures.map(row => [row.id, row.files]));
   const cases = frozenCases.map(row => ({ ...row, fixtures: fixtureFilesByCase.get(row.id) })) as QualityEvidenceCase[];
   if (cases.some(row => !row.fixtures)) throw new Error('Missing frozen fixture entry');
+  const availableCategories = new Set(cases.map(row => row.category));
+  const unknownCategories = options.largerTaskCategories.filter((category, index) =>
+    !availableCategories.has(category) || options.largerTaskCategories.indexOf(category) !== index);
+  if (unknownCategories.length) throw new Error(`Unknown or duplicate larger-task categories: ${unknownCategories.join(', ')}`);
   const combined = readJson(join(root, 'pi-control', 'combined-rows.json')) as { manifestDigest: string; rows: QualityEvidenceRow[] };
   if (combined.manifestDigest !== manifest.digest) throw new Error('Combined rows do not match the frozen manifest digest');
   const artifactFiles = collectArtifactFiles(root, manifest.slots, combined.rows);

@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { packageOfflineQualityEvidence } from '../evals/token-efficiency/package-quality-evidence.ts';
 
 const hex = (value: string) => createHash('sha256').update(value).digest('hex');
+const hashJson = (value: unknown) => hex(JSON.stringify(value));
 const commit = 'a'.repeat(40);
 
 function writeJson(path: string, value: unknown): void {
@@ -36,12 +37,7 @@ function fixtureRoot() {
     usageCoverage: 'complete',
     elapsedMs: 100,
   });
-  writeJson(join(root, 'manifest', 'manifest.json'), {
-    digest: hex('manifest'),
-    slots,
-    options: { config: { arms: { baseline: { commit }, candidate: { commit } } } },
-  });
-  writeJson(join(root, 'manifest', 'cases.json'), {
+  const casesDocument = {
     cases: [{
       id: caseId,
       category: 'coding',
@@ -53,9 +49,21 @@ function fixtureRoot() {
         { channel: 'filesystem', key: 'changedPaths', expected: ['src/solve.mjs'], critical: true },
       ],
     }],
-  });
-  writeJson(join(root, 'manifest', 'fixtures.json'), [{ id: caseId, files: { 'src/solve.mjs': 'export const solve = () => false;\n' }, fileDigests: {} }]);
-  writeJson(join(root, 'pi-control', 'combined-rows.json'), { manifestDigest: hex('manifest'), rows: slots.map(row) });
+    codingVerifierInputs: [],
+  };
+  const fixturesDocument = [{ id: caseId, files: { 'src/solve.mjs': 'export const solve = () => false;' + String.fromCharCode(10) }, fileDigests: {} }];
+  const manifestBody = {
+    slots,
+    options: { config: { arms: { baseline: { commit }, candidate: { commit } } } },
+    casesDigest: hashJson(casesDocument.cases),
+    fixturesDigest: hashJson(fixturesDocument),
+    codingInputsDigest: hashJson(casesDocument.codingVerifierInputs),
+  };
+  const manifest = { ...manifestBody, digest: hashJson(manifestBody) };
+  writeJson(join(root, 'manifest', 'manifest.json'), manifest);
+  writeJson(join(root, 'manifest', 'cases.json'), casesDocument);
+  writeJson(join(root, 'manifest', 'fixtures.json'), fixturesDocument);
+  writeJson(join(root, 'pi-control', 'combined-rows.json'), { manifestDigest: manifest.digest, rows: slots.map(row) });
   for (const slot of slots) {
     const workspace = slot.arm === 'candidate'
       ? join(root, 'gen-v1.fixtures', 'candidate', slot.id)
@@ -113,6 +121,21 @@ describe('offline blind quality evidence packaging', () => {
     const candidate = slots.find(slot => slot.arm === 'candidate')!;
     rmSync(join(root, 'gen-v1.fixtures', 'candidate', candidate.id), { recursive: true, force: true });
     expect(() => packageOfflineQualityEvidence({ root, outDir: join(root, 'out'), largerTaskCategories: ['coding'], blindingKey: 'test-key' })).toThrow('Missing archived workspace');
+  });
+
+  it('rejects frozen sidecars that drifted from the manifest digests', () => {
+    const { root } = fixtureRoot();
+    const casesPath = join(root, 'manifest', 'cases.json');
+    const casesDocument = JSON.parse(readFileSync(casesPath, 'utf8'));
+    casesDocument.cases[0].turns[0] = 'Tampered instruction.';
+    writeFileSync(casesPath, JSON.stringify(casesDocument));
+    expect(() => packageOfflineQualityEvidence({ root, outDir: join(root, 'out'), largerTaskCategories: ['coding'], blindingKey: 'test-key' })).toThrow('sidecars');
+  });
+
+  it('rejects unknown or duplicate larger-task category declarations', () => {
+    const { root } = fixtureRoot();
+    expect(() => packageOfflineQualityEvidence({ root, outDir: join(root, 'typo'), largerTaskCategories: ['codding'], blindingKey: 'test-key' })).toThrow('Unknown or duplicate');
+    expect(() => packageOfflineQualityEvidence({ root, outDir: join(root, 'duplicate'), largerTaskCategories: ['coding', 'coding'], blindingKey: 'test-key' })).toThrow('Unknown or duplicate');
   });
 
   it('requires an explicit larger-task category declaration', () => {
