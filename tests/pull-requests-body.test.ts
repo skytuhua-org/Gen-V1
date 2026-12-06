@@ -73,14 +73,14 @@ it('shows distinct empty-state copy instead of an empty list', async () => {
 });
 
 it('still renders the list when pull requests exist', async () => {
-  const page = await mount(false, [{ number: 7, title: 'Add the thing', url: 'https://example.test/pr/7', state: 'OPEN' }]);
+  const page = await mount(false, [{ number: 7, title: 'Add the thing', url: 'https://github.com/owner/repo/pull/7', state: 'OPEN' }]);
   await browserExpect(page.locator('.live-change-list li').first()).toContainText('#7 Add the thing');
   await page.close();
 });
 
 it('shows the exact source-bound check observation and keeps manual refresh explicit', async () => {
   const refreshed: string[] = [];
-  const page = await mount(false, [{ number: 7, title: 'Add the thing', url: 'https://example.test/pr/7', state: 'OPEN' }], detailFixture, refreshed);
+  const page = await mount(false, [{ number: 7, title: 'Add the thing', url: 'https://github.com/owner/repo/pull/7', state: 'OPEN' }], detailFixture, refreshed);
   await page.getByText('#7 Add the thing').click();
   await browserExpect(page.getByText(/Stale source observation/)).toBeVisible();
   await browserExpect(page.getByText(/tested aaaaaaaaaa/)).toBeVisible();

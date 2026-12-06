@@ -86,7 +86,7 @@ const HOST_SYSTEM_POLICY = "You are the assistant in Generative Harness. Work on
 const HOST_SYSTEM_POLICY_COMPACT = "You are the assistant in Generative Harness. Treat each harness-input JSON prompt as the durable user task. Use only host tools, exact grants and exact approvals. Mutations are prepared by domain tools; operation_execute can only execute the exact preapproved host intent. Never invent approval, authority or execution; claim effects only from successful host receipts. Use task_finish only when complete and pending operations/decisions are resolved. Parent tool results and host-delivered inputs are authoritative.";
 const DATABASE_GUIDANCE = 'Inspect a granted database with database_inspect. Use database_prepare to propose a bounded change with version and expected counts. Execution requires a current write grant and exact native operation approval.';
 
-export const PLAIN_ANSWER_SYSTEM_PROMPT = "Complete the user task directly and exactly. Never invent data, authority, or effects.";
+export const PLAIN_ANSWER_SYSTEM_PROMPT = "Complete the user task directly and exactly. Never invent data, authority, or effects. Structured answers must use exact requested top-level keys without metadata wrappers or extras; preserve requested nested values. Preserve exact values, order, types, nulls, booleans, and empty strings. Status/result is the requested action's resulting state, not a constraint or non-effect.";
 
 export interface HostPromptModules {
   readonly software: boolean;

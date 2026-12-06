@@ -7,6 +7,7 @@ import {lstat,mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promise
 import {dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {HarnessError} from '../packages/contracts/index.ts';
+import {githubAuthCancelResponseSchema,githubAuthPollResponseSchema,githubDeviceFlowResponseSchema} from '../packages/contracts/github-auth.ts';
 import {GitHubAuth} from '../packages/workspace/github-auth.ts';
 import {GitHubTools} from '../packages/workspace/github.ts';
 import {Store} from '../packages/storage/store.ts';
@@ -241,7 +242,7 @@ async function authFixture(){
  const auth=new GitHubAuth(root,request as typeof fetch,codec);return{root,auth,request,advance:(ms:number)=>{now+=ms;}};
 }
 it.each(['cancel','replace','expire'] as const)('fences %s while a token request is in flight',async(change)=>{
- const{root,auth,request,advance}=await authFixture(),flow=await auth.start(),pending=deferred<Response>();advance(1001);request.mockImplementationOnce(()=>pending.promise);const poll=auth.poll(flow.id),rejected=expect(poll).rejects.toMatchObject({code:'GITHUB_AUTH_EXPIRED'});
+ const{root,auth,request,advance}=await authFixture(),flow=await auth.start();expect(githubDeviceFlowResponseSchema.safeParse(flow).success).toBe(true);const pending=deferred<Response>();advance(1001);request.mockImplementationOnce(()=>pending.promise);const poll=auth.poll(flow.id),rejected=expect(poll).rejects.toMatchObject({code:'GITHUB_AUTH_EXPIRED'});
  if(change==='cancel')await auth.cancel(flow.id);else if(change==='replace')await auth.start();else advance(60000);
  pending.resolve(new Response(JSON.stringify({access_token:'stale-profile-token'})));await rejected;await expect(lstat(join(root,'github','credentials.json'))).rejects.toMatchObject({code:'ENOENT'});
 });
@@ -258,8 +259,8 @@ it.each(['cancel','replace','expire'] as const)('fences %s during private creden
  expect(await readFile(join(root,'github','credentials.json'),'utf8')).toBe(prior);expect((await readdir(join(root,'github'))).filter(name=>name.endsWith('.tmp'))).toEqual([]);
 });
 it('serializes polling per flow and treats cancellation of an older flow as harmless',async()=>{
- const{auth,request,advance}=await authFixture(),old=await auth.start(),flow=await auth.start();await auth.cancel(old.id);const pending=deferred<Response>();advance(1001);request.mockImplementationOnce(()=>pending.promise);const first=auth.poll(flow.id);advance(1001);expect(await auth.poll(flow.id)).toEqual({status:'pending'});expect(request).toHaveBeenCalledTimes(3);
- pending.resolve(new Response(JSON.stringify({access_token:'current-profile-token'})));expect(await first).toEqual({status:'authenticated',login:'fixture-user'});
+ const{auth,request,advance}=await authFixture(),old=await auth.start(),flow=await auth.start();const cancelled=auth.cancel(old.id);expect(githubAuthCancelResponseSchema.safeParse(cancelled).success).toBe(true);expect(cancelled).toEqual({status:'cancelled'});const pending=deferred<Response>();advance(1001);request.mockImplementationOnce(()=>pending.promise);const first=auth.poll(flow.id);advance(1001);expect(await auth.poll(flow.id)).toEqual({status:'pending'});expect(request).toHaveBeenCalledTimes(3);
+ pending.resolve(new Response(JSON.stringify({access_token:'current-profile-token'})));const authenticated=await first;expect(githubAuthPollResponseSchema.safeParse(authenticated).success).toBe(true);expect(authenticated).toEqual({status:'authenticated',login:'fixture-user'});
 });
 
 it('reports denial without mislabelling it as a cancelled sign-in',async()=>{
@@ -267,7 +268,7 @@ it('reports denial without mislabelling it as a cancelled sign-in',async()=>{
 });
 
 it('reports a completed sign-in when credential commit wins the cancellation race',async()=>{
- const{auth,advance}=await authFixture(),flow=await auth.start();advance(1001);expect(await auth.poll(flow.id)).toEqual({status:'authenticated',login:'fixture-user'});expect(auth.cancel(flow.id)).toEqual({status:'authenticated',login:'fixture-user'});expect(await auth.token()).toBe('new-profile-token');
+ const{auth,advance}=await authFixture(),flow=await auth.start();advance(1001);const authenticated=await auth.poll(flow.id);expect(githubAuthPollResponseSchema.safeParse(authenticated).success).toBe(true);expect(authenticated).toEqual({status:'authenticated',login:'fixture-user'});const cancelled=auth.cancel(flow.id);expect(githubAuthCancelResponseSchema.safeParse(cancelled).success).toBe(true);expect(cancelled).toEqual({status:'authenticated',login:'fixture-user'});expect(await auth.token()).toBe('new-profile-token');
 });
 
 
