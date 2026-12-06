@@ -115,4 +115,6 @@ it('storeThreadAttachment keeps the upload layout and duplicate detection', asyn
   expect(same.created).toBe(false);
   await expect(storeThreadAttachment({ dataDir }, 't1', 'cmd-9', 'My File.png', jpeg())).rejects.toMatchObject({ code: 'DUPLICATE_COMMAND' });
   await expect(storeThreadAttachment({ dataDir }, 't1', 'cmd-10', 'big.png', Buffer.alloc(ATTACHMENT_MAX_BYTES + 1))).rejects.toThrowError(/20 MiB/);
+  await expect(storeThreadAttachment({ dataDir }, '../escape', 'cmd-11', 'x.png', png())).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  await expect(storeThreadAttachment({ dataDir }, 't1', '../escape', 'x.png', png())).rejects.toMatchObject({ code: 'INVALID_INPUT' });
 });

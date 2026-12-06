@@ -4,7 +4,7 @@
 // `wx` semantics, idempotent-by-id re-stores, and a DUPLICATE_COMMAND on byte drift.
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, resolve, sep } from "node:path";
 import { HarnessError, type ResourceGrant } from "../contracts/index.ts";
 
 export const ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024;
@@ -115,9 +115,12 @@ async function writeThreadAttachment(
   provenance?: ResourceGrant["provenance"],
 ): Promise<StoredAttachment> {
   if (data.length > ATTACHMENT_MAX_BYTES) throw new HarnessError("INVALID_INPUT", "Attachments are limited to 20 MiB");
-  const folder = join(store.dataDir, "attachments", threadId);
+  const root = resolve(store.dataDir, "attachments");
+  const folder = resolve(root, threadId);
+  if (!folder.startsWith(root + sep)) throw new HarnessError("INVALID_INPUT", "Invalid attachment thread path");
   await mkdir(folder, { recursive: true });
-  const path = join(folder, fileName);
+  const path = resolve(folder, fileName);
+  if (!path.startsWith(folder + sep)) throw new HarnessError("INVALID_INPUT", "Invalid attachment path");
   let created = true;
   try {
     await writeFile(path, data, { flag: "wx" });
