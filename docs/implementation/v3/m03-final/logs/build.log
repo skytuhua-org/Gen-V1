@@ -1,4 +1,4 @@
-{"argv":["pnpm","build"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-03T12:29:06.310Z","endedAt":"2026-12-03T12:29:16.886Z","gitHead":"71182dcd65d33795d9587a41d1b36859dda9cf80","worktreeClean":true}
+{"argv":["pnpm","build"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-05T23:23:22.085Z","endedAt":"2026-12-05T23:23:23.662Z","gitHead":"548f7bf1a36458edc5103af0aa12f00ffe5ccb76","worktreeClean":true}
 
 --- stdout ---
 
@@ -6,230 +6,245 @@
 > node scripts/build.mjs
 
 Plugin worker built: C:\m03-proof-run\dist\plugin-worker
-[36mvite v7.3.7 [32mbuilding client environment for production...[36m[39m
-[36mvite v7.3.7 [32mbuilding client environment for production...[36m[39m
+[36mvite v8.4.0 [32mbuilding client environment for production...[36m[39m
+[36mvite v8.4.0 [32mbuilding client environment for production...[36m[39m
 transforming...
 transforming...
-[32m✓[39m 2387 modules transformed.
+✓ 2525 modules transformed.
+✓ 2908 modules transformed.
+rendering chunks...
 rendering chunks...
 computing gzip size...
-[2mdist/plugin-runtime/[22m[32massets/pdf-draft.worker-BsXEv1s_.js  [39m[1m[2m  438.34 kB[22m[1m[22m
-[2mdist/plugin-runtime/[22m[35mruntime.css                          [39m[1m[2m1,092.00 kB[22m[1m[22m[2m │ gzip: 673.11 kB[22m
-[2mdist/plugin-runtime/[22m[36mruntime.js                           [39m[1m[33m3,066.78 kB[39m[22m[2m │ gzip: 993.98 kB[22m
-[32m✓ built in 5.98s[39m
-[32m✓[39m 2964 modules transformed.
-rendering chunks...
 computing gzip size...
-[2m../../dist/web/[22m[32mindex.html                                                  [39m[1m[2m    1.21 kB[22m[1m[22m[2m │ gzip:   0.60 kB[22m
-[2m../../dist/web/[22m[32massets/dancing-script-vietnamese-400-normal-lz8MlVep.woff2  [39m[1m[2m    4.94 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/dancing-script-vietnamese-400-normal-D2srOv8f.woff   [39m[1m[2m    6.72 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/inter-vietnamese-wght-normal-CBcvBZtf.woff2          [39m[1m[2m   10.25 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/inter-greek-ext-wght-normal-DlzME5K_.woff2           [39m[1m[2m   11.23 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/dancing-script-latin-ext-400-normal-C917Kz-3.woff2   [39m[1m[2m   13.56 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/dancing-script-latin-ext-400-normal-DaWfpMsu.woff    [39m[1m[2m   18.19 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/caveat-latin-ext-400-normal-D7hBUiug.woff2           [39m[1m[2m   18.60 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/inter-cyrillic-wght-normal-DqGufNeO.woff2            [39m[1m[2m   18.75 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/inter-greek-wght-normal-CkhJZR-_.woff2               [39m[1m[2m   19.00 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/dancing-script-latin-400-normal--YrtvvVF.woff2       [39m[1m[2m   23.82 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/caveat-latin-ext-400-normal-DtiRFvw0.woff            [39m[1m[2m   24.09 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/caveat-cyrillic-ext-400-normal-3iEGd-c5.woff2        [39m[1m[2m   24.23 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/inter-cyrillic-ext-wght-normal-BOeWTOD4.woff2        [39m[1m[2m   25.96 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/dancing-script-latin-400-normal-BY5FxJb0.woff        [39m[1m[2m   29.13 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/caveat-cyrillic-ext-400-normal-Cg0RnRQ5.woff         [39m[1m[2m   29.73 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/caveat-cyrillic-400-normal-9cDH9rLW.woff2            [39m[1m[2m   45.12 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/inter-latin-wght-normal-Dx4kXJAl.woff2               [39m[1m[2m   48.26 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/caveat-latin-400-normal-D6LQsQ_v.woff2               [39m[1m[2m   48.84 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/caveat-cyrillic-400-normal-CebvvJET.woff             [39m[1m[2m   53.10 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/caveat-latin-400-normal-BzhAQZkN.woff                [39m[1m[2m   60.11 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/inter-latin-ext-wght-normal-DO1Apj_S.woff2           [39m[1m[2m   85.07 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/pdf-draft.worker-BsXEv1s_.js                         [39m[1m[2m  438.34 kB[22m[1m[22m
-[2m../../dist/web/[22m[32massets/pdf.worker.min-B5Yc7dP4.mjs                          [39m[1m[2m1,327.59 kB[22m[1m[22m
-[2m../../dist/web/[22m[35massets/WorkbenchOutput-FD79mT73.css                         [39m[1m[2m    1.60 kB[22m[1m[22m[2m │ gzip:   0.61 kB[22m
-[2m../../dist/web/[22m[35massets/SignaturePad-DAcKZblR.css                            [39m[1m[2m    2.68 kB[22m[1m[22m[2m │ gzip:   0.65 kB[22m
-[2m../../dist/web/[22m[35massets/xterm-DDGTF8rc.css                                   [39m[1m[2m    3.62 kB[22m[1m[22m[2m │ gzip:   0.99 kB[22m
-[2m../../dist/web/[22m[35massets/ImageCompare-Bp0P4sal.css                            [39m[1m[2m    3.73 kB[22m[1m[22m[2m │ gzip:   1.21 kB[22m
-[2m../../dist/web/[22m[35massets/Settings-B3s_B-U-.css                                [39m[1m[2m    7.79 kB[22m[1m[22m[2m │ gzip:   1.94 kB[22m
-[2m../../dist/web/[22m[35massets/EverydayData-BVnSVXFG.css                            [39m[1m[2m    9.32 kB[22m[1m[22m[2m │ gzip:   2.21 kB[22m
-[2m../../dist/web/[22m[35massets/InteractionTools-Bwm9wonk.css                        [39m[1m[2m   13.76 kB[22m[1m[22m[2m │ gzip:   3.00 kB[22m
-[2m../../dist/web/[22m[35massets/ExplorationTools-E1zxAx8Y.css                        [39m[1m[2m   13.89 kB[22m[1m[22m[2m │ gzip:   3.11 kB[22m
-[2m../../dist/web/[22m[35massets/SoftwareDevelopment-EOK2wUqx.css                     [39m[1m[2m   14.24 kB[22m[1m[22m[2m │ gzip:   3.11 kB[22m
-[2m../../dist/web/[22m[35massets/WorkObjects-DeA8X0RR.css                             [39m[1m[2m   14.80 kB[22m[1m[22m[2m │ gzip:   3.28 kB[22m
-[2m../../dist/web/[22m[35massets/index-CLQ9vLgT.css                                   [39m[1m[2m   56.28 kB[22m[1m[22m[2m │ gzip:  12.17 kB[22m
-[2m../../dist/web/[22m[35massets/DesktopEntry-DUkkQA0P.css                            [39m[1m[2m  392.77 kB[22m[1m[22m[2m │ gzip:  65.76 kB[22m
-[2m../../dist/web/[22m[36massets/pdf.worker.min-BOrSNwfp.js                           [39m[1m[2m    0.07 kB[22m[1m[22m[2m │ gzip:   0.09 kB[22m
-[2m../../dist/web/[22m[36massets/database-CGQI8A7X.js                                 [39m[1m[2m    0.28 kB[22m[1m[22m[2m │ gzip:   0.23 kB[22m
-[2m../../dist/web/[22m[36massets/artifact-source-C0jFyVrF.js                          [39m[1m[2m    0.29 kB[22m[1m[22m[2m │ gzip:   0.22 kB[22m
-[2m../../dist/web/[22m[36massets/diff-DbItnlRl.js                                     [39m[1m[2m    0.31 kB[22m[1m[22m[2m │ gzip:   0.24 kB[22m
-[2m../../dist/web/[22m[36massets/focus-CprQGTQM.js                                    [39m[1m[2m    0.38 kB[22m[1m[22m[2m │ gzip:   0.26 kB[22m
-[2m../../dist/web/[22m[36massets/brainfuck-C4LP7Hcl.js                                [39m[1m[2m    0.61 kB[22m[1m[22m[2m │ gzip:   0.33 kB[22m
-[2m../../dist/web/[22m[36massets/properties-C78fOPTZ.js                               [39m[1m[2m    0.67 kB[22m[1m[22m[2m │ gzip:   0.35 kB[22m
-[2m../../dist/web/[22m[36massets/cmake-BQqOBYOt.js                                    [39m[1m[2m    0.78 kB[22m[1m[22m[2m │ gzip:   0.46 kB[22m
-[2m../../dist/web/[22m[36massets/asciiarmor-Df11BRmG.js                               [39m[1m[2m    0.79 kB[22m[1m[22m[2m │ gzip:   0.41 kB[22m
-[2m../../dist/web/[22m[36massets/http-DBlCnlav.js                                     [39m[1m[2m    0.85 kB[22m[1m[22m[2m │ gzip:   0.41 kB[22m
-[2m../../dist/web/[22m[36massets/protobuf-ChK-085T.js                                 [39m[1m[2m    0.86 kB[22m[1m[22m[2m │ gzip:   0.52 kB[22m
-[2m../../dist/web/[22m[36massets/solr-DehyRSwq.js                                     [39m[1m[2m    0.87 kB[22m[1m[22m[2m │ gzip:   0.46 kB[22m
-[2m../../dist/web/[22m[36massets/troff-wAsdV37c.js                                    [39m[1m[2m    0.96 kB[22m[1m[22m[2m │ gzip:   0.44 kB[22m
-[2m../../dist/web/[22m[36massets/spreadsheet-BCZA_wO0.js                              [39m[1m[2m    1.14 kB[22m[1m[22m[2m │ gzip:   0.54 kB[22m
-[2m../../dist/web/[22m[36massets/toml-Bm5Em-hy.js                                     [39m[1m[2m    1.14 kB[22m[1m[22m[2m │ gzip:   0.54 kB[22m
-[2m../../dist/web/[22m[36massets/addon-fit-DX4qG4td.js                                [39m[1m[2m    1.21 kB[22m[1m[22m[2m │ gzip:   0.51 kB[22m
-[2m../../dist/web/[22m[36massets/mbox-CNhZ1qSd.js                                     [39m[1m[2m    1.40 kB[22m[1m[22m[2m │ gzip:   0.66 kB[22m
-[2m../../dist/web/[22m[36massets/WorkbenchActivity-CAUxmgPw.js                        [39m[1m[2m    1.55 kB[22m[1m[22m[2m │ gzip:   0.87 kB[22m
-[2m../../dist/web/[22m[36massets/sieve-C3Gn_uJK.js                                    [39m[1m[2m    1.62 kB[22m[1m[22m[2m │ gzip:   0.77 kB[22m
-[2m../../dist/web/[22m[36massets/rpm-CTu-6PCP.js                                      [39m[1m[2m    1.62 kB[22m[1m[22m[2m │ gzip:   0.83 kB[22m
-[2m../../dist/web/[22m[36massets/factor-kuTfRLto.js                                   [39m[1m[2m    1.67 kB[22m[1m[22m[2m │ gzip:   0.61 kB[22m
-[2m../../dist/web/[22m[36massets/z80-Hz9HOZM7.js                                      [39m[1m[2m    1.75 kB[22m[1m[22m[2m │ gzip:   0.81 kB[22m
-[2m../../dist/web/[22m[36massets/eiffel-CnydiIhH.js                                   [39m[1m[2m    1.81 kB[22m[1m[22m[2m │ gzip:   0.92 kB[22m
-[2m../../dist/web/[22m[36massets/elm-vLlmbW-K.js                                      [39m[1m[2m    1.89 kB[22m[1m[22m[2m │ gzip:   0.82 kB[22m
-[2m../../dist/web/[22m[36massets/mathematica-DTrFuWx2.js                              [39m[1m[2m    1.92 kB[22m[1m[22m[2m │ gzip:   0.82 kB[22m
-[2m../../dist/web/[22m[36massets/dockerfile-BKs6k2Af.js                               [39m[1m[2m    1.95 kB[22m[1m[22m[2m │ gzip:   0.67 kB[22m
-[2m../../dist/web/[22m[36massets/turtle-B1tBg_DP.js                                   [39m[1m[2m    1.98 kB[22m[1m[22m[2m │ gzip:   0.90 kB[22m
-[2m../../dist/web/[22m[36massets/ebnf-CDyGwa7X.js                                     [39m[1m[2m    1.99 kB[22m[1m[22m[2m │ gzip:   0.81 kB[22m
-[2m../../dist/web/[22m[36massets/smalltalk-CnHTOXQT.js                                [39m[1m[2m    2.01 kB[22m[1m[22m[2m │ gzip:   0.85 kB[22m
-[2m../../dist/web/[22m[36massets/dtd-DF_7sFjM.js                                      [39m[1m[2m    2.06 kB[22m[1m[22m[2m │ gzip:   0.87 kB[22m
-[2m../../dist/web/[22m[36massets/mumps-BT43cFF4.js                                    [39m[1m[2m    2.07 kB[22m[1m[22m[2m │ gzip:   0.98 kB[22m
-[2m../../dist/web/[22m[36massets/fcl-Kvtd6kyn.js                                      [39m[1m[2m    2.08 kB[22m[1m[22m[2m │ gzip:   0.95 kB[22m
-[2m../../dist/web/[22m[36massets/ntriples-BfvgReVJ.js                                 [39m[1m[2m    2.10 kB[22m[1m[22m[2m │ gzip:   0.75 kB[22m
-[2m../../dist/web/[22m[36massets/yacas-BJ4BC0dw.js                                    [39m[1m[2m    2.15 kB[22m[1m[22m[2m │ gzip:   1.09 kB[22m
-[2m../../dist/web/[22m[36massets/simple-mode-GW_nhZxv.js                              [39m[1m[2m    2.28 kB[22m[1m[22m[2m │ gzip:   1.09 kB[22m
-[2m../../dist/web/[22m[36massets/apl-B4CMkyY2.js                                      [39m[1m[2m    2.30 kB[22m[1m[22m[2m │ gzip:   1.23 kB[22m
-[2m../../dist/web/[22m[36massets/pascal--L3eBynH.js                                   [39m[1m[2m    2.30 kB[22m[1m[22m[2m │ gzip:   1.19 kB[22m
-[2m../../dist/web/[22m[36massets/octave-Ck1zUtKM.js                                   [39m[1m[2m    2.31 kB[22m[1m[22m[2m │ gzip:   1.09 kB[22m
-[2m../../dist/web/[22m[36massets/commonlisp-DBKNyK5s.js                               [39m[1m[2m    2.32 kB[22m[1m[22m[2m │ gzip:   1.10 kB[22m
-[2m../../dist/web/[22m[36massets/tcl-DVfN8rqt.js                                      [39m[1m[2m    2.36 kB[22m[1m[22m[2m │ gzip:   1.23 kB[22m
-[2m../../dist/web/[22m[36massets/webidl-ZXfAyPTL.js                                   [39m[1m[2m    2.52 kB[22m[1m[22m[2m │ gzip:   1.26 kB[22m
-[2m../../dist/web/[22m[36massets/pig-CevX1Tat.js                                      [39m[1m[2m    2.53 kB[22m[1m[22m[2m │ gzip:   1.38 kB[22m
-[2m../../dist/web/[22m[36massets/index-Bgr3gIep.js                                    [39m[1m[2m    2.54 kB[22m[1m[22m[2m │ gzip:   1.57 kB[22m
-[2m../../dist/web/[22m[36massets/puppet-DMA9R1ak.js                                   [39m[1m[2m    2.54 kB[22m[1m[22m[2m │ gzip:   1.20 kB[22m
-[2m../../dist/web/[22m[36massets/forth-Ffai-XNe.js                                    [39m[1m[2m    2.54 kB[22m[1m[22m[2m │ gzip:   1.33 kB[22m
-[2m../../dist/web/[22m[36massets/shell-CjFT_Tl9.js                                    [39m[1m[2m    2.57 kB[22m[1m[22m[2m │ gzip:   1.21 kB[22m
-[2m../../dist/web/[22m[36massets/velocity-D8B20fx6.js                                 [39m[1m[2m    2.67 kB[22m[1m[22m[2m │ gzip:   1.11 kB[22m
-[2m../../dist/web/[22m[36massets/index-DU5xlGNu.js                                    [39m[1m[2m    2.75 kB[22m[1m[22m[2m │ gzip:   1.57 kB[22m
-[2m../../dist/web/[22m[36massets/tiddlywiki-DO-Gjzrf.js                               [39m[1m[2m    2.78 kB[22m[1m[22m[2m │ gzip:   1.07 kB[22m
-[2m../../dist/web/[22m[36massets/modelica-Dc1JOy9r.js                                 [39m[1m[2m    2.79 kB[22m[1m[22m[2m │ gzip:   1.29 kB[22m
-[2m../../dist/web/[22m[36massets/oz-BzwKVEFT.js                                       [39m[1m[2m    2.90 kB[22m[1m[22m[2m │ gzip:   1.28 kB[22m
-[2m../../dist/web/[22m[36massets/r-B6wPVr8A.js                                        [39m[1m[2m    2.94 kB[22m[1m[22m[2m │ gzip:   1.36 kB[22m
-[2m../../dist/web/[22m[36massets/stex-C3f8Ysf7.js                                     [39m[1m[2m    3.12 kB[22m[1m[22m[2m │ gzip:   1.20 kB[22m
-[2m../../dist/web/[22m[36massets/tiki-DGYXhP31.js                                     [39m[1m[2m    3.25 kB[22m[1m[22m[2m │ gzip:   1.26 kB[22m
-[2m../../dist/web/[22m[36massets/vhdl-lSbBsy5d.js                                     [39m[1m[2m    3.35 kB[22m[1m[22m[2m │ gzip:   1.51 kB[22m
-[2m../../dist/web/[22m[36massets/lua-VAEuO923.js                                      [39m[1m[2m    3.41 kB[22m[1m[22m[2m │ gzip:   1.43 kB[22m
-[2m../../dist/web/[22m[36massets/mscgen-BA5vi2Kp.js                                   [39m[1m[2m    3.51 kB[22m[1m[22m[2m │ gzip:   0.98 kB[22m
-[2m../../dist/web/[22m[36massets/sparql-DkYu6x3z.js                                   [39m[1m[2m    3.55 kB[22m[1m[22m[2m │ gzip:   1.63 kB[22m
-[2m../../dist/web/[22m[36massets/index-CQgHHVmX.js                                    [39m[1m[2m    3.55 kB[22m[1m[22m[2m │ gzip:   1.80 kB[22m
-[2m../../dist/web/[22m[36massets/cypher-C_CwsFkJ.js                                   [39m[1m[2m    3.56 kB[22m[1m[22m[2m │ gzip:   1.52 kB[22m
-[2m../../dist/web/[22m[36massets/d-pRatUO7H.js                                        [39m[1m[2m    3.72 kB[22m[1m[22m[2m │ gzip:   1.68 kB[22m
-[2m../../dist/web/[22m[36massets/CompactSettings-DnVYltD-.js                          [39m[1m[2m    3.73 kB[22m[1m[22m[2m │ gzip:   1.62 kB[22m
-[2m../../dist/web/[22m[36massets/coffeescript-S37ZYGWr.js                             [39m[1m[2m    3.87 kB[22m[1m[22m[2m │ gzip:   1.69 kB[22m
-[2m../../dist/web/[22m[36massets/vb-CmGdzxic.js                                       [39m[1m[2m    3.90 kB[22m[1m[22m[2m │ gzip:   1.79 kB[22m
-[2m../../dist/web/[22m[36massets/swift-BzpIVaGY.js                                    [39m[1m[2m    3.96 kB[22m[1m[22m[2m │ gzip:   1.79 kB[22m
-[2m../../dist/web/[22m[36massets/asn1-EdZsLKOL.js                                     [39m[1m[2m    3.98 kB[22m[1m[22m[2m │ gzip:   1.96 kB[22m
-[2m../../dist/web/[22m[36massets/q-pXgVlZs6.js                                        [39m[1m[2m    4.03 kB[22m[1m[22m[2m │ gzip:   1.67 kB[22m
-[2m../../dist/web/[22m[36massets/ttcn-cfg-B9xdYoR4.js                                 [39m[1m[2m    4.05 kB[22m[1m[22m[2m │ gzip:   1.71 kB[22m
-[2m../../dist/web/[22m[36massets/dylan-DwRh75JA.js                                    [39m[1m[2m    4.05 kB[22m[1m[22m[2m │ gzip:   1.65 kB[22m
-[2m../../dist/web/[22m[36massets/livescript-BwQOo05w.js                               [39m[1m[2m    4.09 kB[22m[1m[22m[2m │ gzip:   1.64 kB[22m
-[2m../../dist/web/[22m[36massets/groovy-D9Dt4D0W.js                                   [39m[1m[2m    4.14 kB[22m[1m[22m[2m │ gzip:   1.77 kB[22m
-[2m../../dist/web/[22m[36massets/haskell-Cw1EW3IL.js                                  [39m[1m[2m    4.17 kB[22m[1m[22m[2m │ gzip:   1.89 kB[22m
-[2m../../dist/web/[22m[36massets/asterisk-B-8jnY81.js                                 [39m[1m[2m    4.48 kB[22m[1m[22m[2m │ gzip:   1.78 kB[22m
-[2m../../dist/web/[22m[36massets/gas-Bneqetm1.js                                      [39m[1m[2m    4.57 kB[22m[1m[22m[2m │ gzip:   1.28 kB[22m
-[2m../../dist/web/[22m[36massets/fortran-DYz_wnZ1.js                                  [39m[1m[2m    4.65 kB[22m[1m[22m[2m │ gzip:   2.01 kB[22m
-[2m../../dist/web/[22m[36massets/mllike-CXdrOF99.js                                   [39m[1m[2m    4.79 kB[22m[1m[22m[2m │ gzip:   1.53 kB[22m
-[2m../../dist/web/[22m[36massets/ttcn-CfJYG6tj.js                                     [39m[1m[2m    4.80 kB[22m[1m[22m[2m │ gzip:   2.13 kB[22m
-[2m../../dist/web/[22m[36massets/ecl-Cabwm37j.js                                      [39m[1m[2m    5.13 kB[22m[1m[22m[2m │ gzip:   2.31 kB[22m
-[2m../../dist/web/[22m[36massets/crystal-SjHAIU92.js                                  [39m[1m[2m    5.13 kB[22m[1m[22m[2m │ gzip:   2.07 kB[22m
-[2m../../dist/web/[22m[36massets/index-CizGFfu7.js                                    [39m[1m[2m    5.21 kB[22m[1m[22m[2m │ gzip:   2.48 kB[22m
-[2m../../dist/web/[22m[36massets/ruby-BK5aLJev.js                                     [39m[1m[2m    5.21 kB[22m[1m[22m[2m │ gzip:   2.16 kB[22m
-[2m../../dist/web/[22m[36massets/julia-DuME0IfC.js                                    [39m[1m[2m    5.39 kB[22m[1m[22m[2m │ gzip:   2.14 kB[22m
-[2m../../dist/web/[22m[36massets/vbscript-BuJXcnF6.js                                 [39m[1m[2m    5.82 kB[22m[1m[22m[2m │ gzip:   2.57 kB[22m
-[2m../../dist/web/[22m[36massets/mirc-CjQqDB4T.js                                     [39m[1m[2m    5.92 kB[22m[1m[22m[2m │ gzip:   2.68 kB[22m
-[2m../../dist/web/[22m[36massets/cobol-CWcv1MsR.js                                    [39m[1m[2m    6.20 kB[22m[1m[22m[2m │ gzip:   2.96 kB[22m
-[2m../../dist/web/[22m[36massets/ImageCompare-CdS8XhHC.js                             [39m[1m[2m    6.34 kB[22m[1m[22m[2m │ gzip:   2.56 kB[22m
-[2m../../dist/web/[22m[36massets/scheme-C41bIUwD.js                                   [39m[1m[2m    6.37 kB[22m[1m[22m[2m │ gzip:   2.39 kB[22m
-[2m../../dist/web/[22m[36massets/python-BuPzkPfP.js                                   [39m[1m[2m    6.48 kB[22m[1m[22m[2m │ gzip:   2.73 kB[22m
-[2m../../dist/web/[22m[36massets/xquery-DzFWVndE.js                                   [39m[1m[2m    6.62 kB[22m[1m[22m[2m │ gzip:   2.56 kB[22m
-[2m../../dist/web/[22m[36massets/pug-DeIclll2.js                                      [39m[1m[2m    6.67 kB[22m[1m[22m[2m │ gzip:   1.94 kB[22m
-[2m../../dist/web/[22m[36massets/textile-CnDTJFAw.js                                  [39m[1m[2m    6.80 kB[22m[1m[22m[2m │ gzip:   2.44 kB[22m
-[2m../../dist/web/[22m[36massets/nsis-LY0VT_u5.js                                     [39m[1m[2m    7.06 kB[22m[1m[22m[2m │ gzip:   3.08 kB[22m
-[2m../../dist/web/[22m[36massets/WorkbenchOutput-DH6YvYhX.js                          [39m[1m[2m    7.23 kB[22m[1m[22m[2m │ gzip:   2.91 kB[22m
-[2m../../dist/web/[22m[36massets/nginx-DdIZxoE0.js                                    [39m[1m[2m    7.34 kB[22m[1m[22m[2m │ gzip:   2.72 kB[22m
-[2m../../dist/web/[22m[36massets/powershell-CFHJl5sT.js                               [39m[1m[2m    7.77 kB[22m[1m[22m[2m │ gzip:   3.33 kB[22m
-[2m../../dist/web/[22m[36massets/haxe-H-WmDvRZ.js                                     [39m[1m[2m    7.89 kB[22m[1m[22m[2m │ gzip:   2.95 kB[22m
-[2m../../dist/web/[22m[36massets/erlang-BNw1qcRV.js                                   [39m[1m[2m    8.10 kB[22m[1m[22m[2m │ gzip:   2.89 kB[22m
-[2m../../dist/web/[22m[36massets/verilog-C6RDOZhf.js                                  [39m[1m[2m    8.24 kB[22m[1m[22m[2m │ gzip:   3.52 kB[22m
-[2m../../dist/web/[22m[36massets/index-DFCqXCPf.js                                    [39m[1m[2m    8.37 kB[22m[1m[22m[2m │ gzip:   3.61 kB[22m
-[2m../../dist/web/[22m[36massets/sas-B4kiWyti.js                                      [39m[1m[2m    9.33 kB[22m[1m[22m[2m │ gzip:   4.11 kB[22m
-[2m../../dist/web/[22m[36massets/perl-CdXCOZ3F.js                                     [39m[1m[2m    9.75 kB[22m[1m[22m[2m │ gzip:   3.46 kB[22m
-[2m../../dist/web/[22m[36massets/gherkin-heZmZLOM.js                                  [39m[1m[2m   10.16 kB[22m[1m[22m[2m │ gzip:   5.09 kB[22m
-[2m../../dist/web/[22m[36massets/clojure-BMjYHr_A.js                                  [39m[1m[2m   10.82 kB[22m[1m[22m[2m │ gzip:   3.99 kB[22m
-[2m../../dist/web/[22m[36massets/idl-BEugSyMb.js                                      [39m[1m[2m   11.63 kB[22m[1m[22m[2m │ gzip:   4.52 kB[22m
-[2m../../dist/web/[22m[36massets/index-AFZoNXqx.js                                    [39m[1m[2m   12.83 kB[22m[1m[22m[2m │ gzip:   5.67 kB[22m
-[2m../../dist/web/[22m[36massets/SignaturePad-B6671A65.js                             [39m[1m[2m   12.84 kB[22m[1m[22m[2m │ gzip:   5.12 kB[22m
-[2m../../dist/web/[22m[36massets/index-CdE9FRpk.js                                    [39m[1m[2m   14.78 kB[22m[1m[22m[2m │ gzip:   6.01 kB[22m
-[2m../../dist/web/[22m[36massets/index-hPrIHV3D.js                                    [39m[1m[2m   16.43 kB[22m[1m[22m[2m │ gzip:   7.51 kB[22m
-[2m../../dist/web/[22m[36massets/WorkbenchPanelContent-DsCtGccl.js                    [39m[1m[2m   16.88 kB[22m[1m[22m[2m │ gzip:   5.77 kB[22m
-[2m../../dist/web/[22m[36massets/javascript-iXu5QeM3.js                               [39m[1m[2m   17.08 kB[22m[1m[22m[2m │ gzip:   5.75 kB[22m
-[2m../../dist/web/[22m[36massets/EverydayData-CZBIsAMm.js                             [39m[1m[2m   17.12 kB[22m[1m[22m[2m │ gzip:   6.04 kB[22m
-[2m../../dist/web/[22m[36massets/ProjectMemoryReview-CX0aF7qe.js                      [39m[1m[2m   17.82 kB[22m[1m[22m[2m │ gzip:   5.87 kB[22m
-[2m../../dist/web/[22m[36massets/index-DMqCV0Hl.js                                    [39m[1m[2m   21.07 kB[22m[1m[22m[2m │ gzip:   9.42 kB[22m
-[2m../../dist/web/[22m[36massets/index-DpoAg5jM.js                                    [39m[1m[2m   22.10 kB[22m[1m[22m[2m │ gzip:  10.21 kB[22m
-[2m../../dist/web/[22m[36massets/clike-B9uivgTg.js                                    [39m[1m[2m   22.30 kB[22m[1m[22m[2m │ gzip:   7.86 kB[22m
-[2m../../dist/web/[22m[36massets/ExplorationTools-BC3ndzSN.js                         [39m[1m[2m   22.41 kB[22m[1m[22m[2m │ gzip:   7.78 kB[22m
-[2m../../dist/web/[22m[36massets/InteractionTools-Do38azJ1.js                         [39m[1m[2m   22.65 kB[22m[1m[22m[2m │ gzip:   7.65 kB[22m
-[2m../../dist/web/[22m[36massets/index-QdOndeLL.js                                    [39m[1m[2m   23.17 kB[22m[1m[22m[2m │ gzip:  10.45 kB[22m
-[2m../../dist/web/[22m[36massets/CompareView-B2_65_O3.js                              [39m[1m[2m   23.89 kB[22m[1m[22m[2m │ gzip:   8.57 kB[22m
-[2m../../dist/web/[22m[36massets/SoftwareDevelopment-0b77bYx3.js                      [39m[1m[2m   24.82 kB[22m[1m[22m[2m │ gzip:   7.55 kB[22m
-[2m../../dist/web/[22m[36massets/stylus-B533Al4x.js                                   [39m[1m[2m   25.80 kB[22m[1m[22m[2m │ gzip:   8.60 kB[22m
-[2m../../dist/web/[22m[36massets/DocumentPreview-C0nUfbB2.js                          [39m[1m[2m   25.91 kB[22m[1m[22m[2m │ gzip:   9.79 kB[22m
-[2m../../dist/web/[22m[36massets/index-C9A3Vb_0.js                                    [39m[1m[2m   26.97 kB[22m[1m[22m[2m │ gzip:   8.93 kB[22m
-[2m../../dist/web/[22m[36massets/css-BnMrqG3P.js                                      [39m[1m[2m   27.13 kB[22m[1m[22m[2m │ gzip:   8.47 kB[22m
-[2m../../dist/web/[22m[36massets/WorkObjects-DRtnpREw.js                              [39m[1m[2m   28.27 kB[22m[1m[22m[2m │ gzip:   9.61 kB[22m
-[2m../../dist/web/[22m[36massets/index-nt3-Q_jE.js                                    [39m[1m[2m   28.37 kB[22m[1m[22m[2m │ gzip:  12.89 kB[22m
-[2m../../dist/web/[22m[36massets/index-BtjMVx6A.js                                    [39m[1m[2m   28.88 kB[22m[1m[22m[2m │ gzip:  11.76 kB[22m
-[2m../../dist/web/[22m[36massets/index-f42PgD47.js                                    [39m[1m[2m   30.95 kB[22m[1m[22m[2m │ gzip:  12.73 kB[22m
-[2m../../dist/web/[22m[36massets/addon-search-DCE88ROn.js                             [39m[1m[2m   31.10 kB[22m[1m[22m[2m │ gzip:   9.81 kB[22m
-[2m../../dist/web/[22m[36massets/index-7sxlE7U1.js                                    [39m[1m[2m   32.44 kB[22m[1m[22m[2m │ gzip:  13.14 kB[22m
-[2m../../dist/web/[22m[36massets/sql-D0XecflT.js                                      [39m[1m[2m   37.05 kB[22m[1m[22m[2m │ gzip:  10.94 kB[22m
-[2m../../dist/web/[22m[36massets/index-DDeRwi95.js                                    [39m[1m[2m   45.21 kB[22m[1m[22m[2m │ gzip:  15.68 kB[22m
-[2m../../dist/web/[22m[36massets/index-DZ990PCJ.js                                    [39m[1m[2m   45.25 kB[22m[1m[22m[2m │ gzip:  19.23 kB[22m
-[2m../../dist/web/[22m[36massets/index-XI_v2XRj.js                                    [39m[1m[2m   50.49 kB[22m[1m[22m[2m │ gzip:  20.01 kB[22m
-[2m../../dist/web/[22m[36massets/index-GwIskhWV.js                                    [39m[1m[2m   83.82 kB[22m[1m[22m[2m │ gzip:  30.43 kB[22m
-[2m../../dist/web/[22m[36massets/index-m0YJsQNe.js                                    [39m[1m[2m   87.13 kB[22m[1m[22m[2m │ gzip:  34.56 kB[22m
-[2m../../dist/web/[22m[36massets/CodeEditor-CRHLwCfV.js                               [39m[1m[2m   93.63 kB[22m[1m[22m[2m │ gzip:  29.59 kB[22m
-[2m../../dist/web/[22m[36massets/index-CBcHG69Y.js                                    [39m[1m[2m   98.42 kB[22m[1m[22m[2m │ gzip:  28.64 kB[22m
-[2m../../dist/web/[22m[36massets/index-BzGQJfue.js                                    [39m[1m[2m  104.03 kB[22m[1m[22m[2m │ gzip:  34.45 kB[22m
-[2m../../dist/web/[22m[36massets/Settings-Cyzb46HL.js                                 [39m[1m[2m  122.18 kB[22m[1m[22m[2m │ gzip:  37.24 kB[22m
-[2m../../dist/web/[22m[36massets/index-j5jGY0Tc.js                                    [39m[1m[2m  224.13 kB[22m[1m[22m[2m │ gzip:  70.10 kB[22m
-[2m../../dist/web/[22m[36massets/code-editor-theme-B0tJ9Bbg.js                        [39m[1m[2m  285.44 kB[22m[1m[22m[2m │ gzip:  93.55 kB[22m
-[2m../../dist/web/[22m[36massets/xterm-B-qIQCd3.js                                    [39m[1m[2m  329.31 kB[22m[1m[22m[2m │ gzip:  83.04 kB[22m
-[2m../../dist/web/[22m[36massets/pdf-DfwfQPLy.js                                      [39m[1m[33m  508.44 kB[39m[22m[2m │ gzip: 155.76 kB[22m
-[2m../../dist/web/[22m[36massets/DesktopEntry-BXo-Lw2q.js                             [39m[1m[33m1,581.58 kB[39m[22m[2m │ gzip: 490.11 kB[22m
-[32m✓ built in 9.78s[39m
+dist/web/index.html                                                      1.31 kB │ gzip:   0.63 kB
+dist/web/assets/dancing-script-vietnamese-400-normal-lz8MlVep.woff2      4.94 kB
+dist/web/assets/dancing-script-vietnamese-400-normal-D2srOv8f.woff       6.72 kB
+dist/web/assets/inter-vietnamese-wght-normal-CBcvBZtf.woff2             10.25 kB
+dist/web/assets/inter-greek-ext-wght-normal-DlzME5K_.woff2              11.23 kB
+dist/web/assets/dancing-script-latin-ext-400-normal-C917Kz-3.woff2      13.56 kB
+dist/web/assets/dancing-script-latin-ext-400-normal-DaWfpMsu.woff       18.18 kB
+dist/web/assets/caveat-latin-ext-400-normal-D7hBUiug.woff2              18.60 kB
+dist/web/assets/inter-cyrillic-wght-normal-DqGufNeO.woff2               18.74 kB
+dist/web/assets/inter-greek-wght-normal-CkhJZR-_.woff2                  18.99 kB
+dist/web/assets/dancing-script-latin-400-normal--YrtvvVF.woff2          23.81 kB
+dist/web/assets/caveat-latin-ext-400-normal-DtiRFvw0.woff               24.09 kB
+dist/web/assets/caveat-cyrillic-ext-400-normal-3iEGd-c5.woff2           24.22 kB
+dist/web/assets/inter-cyrillic-ext-wght-normal-BOeWTOD4.woff2           25.96 kB
+dist/web/assets/dancing-script-latin-400-normal-BY5FxJb0.woff           29.13 kB
+dist/web/assets/caveat-cyrillic-ext-400-normal-Cg0RnRQ5.woff            29.72 kB
+dist/web/assets/caveat-cyrillic-400-normal-9cDH9rLW.woff2               45.11 kB
+dist/web/assets/inter-latin-wght-normal-Dx4kXJAl.woff2                  48.25 kB
+dist/web/assets/caveat-latin-400-normal-D6LQsQ_v.woff2                  48.83 kB
+dist/web/assets/caveat-cyrillic-400-normal-CebvvJET.woff                53.09 kB
+dist/web/assets/caveat-latin-400-normal-BzhAQZkN.woff                   60.10 kB
+dist/web/assets/inter-latin-ext-wght-normal-DO1Apj_S.woff2              85.06 kB
+dist/web/assets/pdf-draft.worker-qGCSRsmG.js                           431.29 kB
+dist/web/assets/pdf.worker.min-B5Yc7dP4.mjs                          1,327.59 kB
+dist/web/assets/WorkbenchOutput-CYAUbgJf.css                             1.60 kB │ gzip:   0.60 kB
+dist/web/assets/SignaturePad-Du54tYeB.css                                2.57 kB │ gzip:   0.64 kB
+dist/web/assets/ImageCompare-DWn5ETri.css                                3.70 kB │ gzip:   1.20 kB
+dist/web/assets/xterm-BrP-ENHg.css                                       3.93 kB │ gzip:   1.01 kB
+dist/web/assets/Settings-CoMiV7O3.css                                    7.76 kB │ gzip:   1.94 kB
+dist/web/assets/EverydayData-DS_V7qMT.css                                9.31 kB │ gzip:   2.22 kB
+dist/web/assets/InteractionTools-BtSQSC00.css                           13.62 kB │ gzip:   2.97 kB
+dist/web/assets/SoftwareDevelopment-BLIr63XR.css                        14.18 kB │ gzip:   3.12 kB
+dist/web/assets/ExplorationTools-DFx2AHin.css                           14.41 kB │ gzip:   3.23 kB
+dist/web/assets/WorkObjects-CqKH346c.css                                15.35 kB │ gzip:   3.44 kB
+dist/web/assets/index-8zO5mTuT.css                                      69.22 kB │ gzip:  14.29 kB
+dist/web/assets/DesktopEntry-CgAS7Fbi.css                              411.79 kB │ gzip:  69.38 kB
+dist/web/assets/pdf.worker.min-B7U8ptvh.js                               0.06 kB │ gzip:   0.08 kB
+dist/web/assets/database-Br4ejIef.js                                     0.28 kB │ gzip:   0.22 kB
+dist/web/assets/artifact-source-CLxMH6Wy.js                              0.29 kB │ gzip:   0.22 kB
+dist/web/assets/diff-ChtP43wD.js                                         0.30 kB │ gzip:   0.23 kB
+dist/web/assets/focus-DzPpqsMd.js                                        0.37 kB │ gzip:   0.25 kB
+dist/web/assets/code-highlight-g-Ri-Ltr.js                               0.58 kB │ gzip:   0.34 kB
+dist/web/assets/brainfuck-D5EjA2JK.js                                    0.59 kB │ gzip:   0.32 kB
+dist/web/assets/properties-C357ku5U.js                                   0.66 kB │ gzip:   0.34 kB
+dist/web/assets/cmake-84nbDH0I.js                                        0.75 kB │ gzip:   0.45 kB
+dist/web/assets/asciiarmor-C_eisQCp.js                                   0.77 kB │ gzip:   0.40 kB
+dist/web/assets/protobuf-D1ij_kNL.js                                     0.80 kB │ gzip:   0.51 kB
+dist/web/assets/http-CLVgA2GD.js                                         0.84 kB │ gzip:   0.42 kB
+dist/web/assets/solr-B78wSQJQ.js                                         0.86 kB │ gzip:   0.45 kB
+dist/web/assets/troff-C2dAgh7P.js                                        0.95 kB │ gzip:   0.43 kB
+dist/web/assets/toml-BPTmHmyx.js                                         1.04 kB │ gzip:   0.53 kB
+dist/web/assets/spreadsheet-CTIncYxj.js                                  1.13 kB │ gzip:   0.53 kB
+dist/web/assets/addon-fit-DIOBYJe3.js                                    1.20 kB │ gzip:   0.49 kB
+dist/web/assets/mbox-BEMVcqjs.js                                         1.38 kB │ gzip:   0.65 kB
+dist/web/assets/rpm-gpDK5sbt.js                                          1.59 kB │ gzip:   0.81 kB
+dist/web/assets/sieve-tLWDfEkZ.js                                        1.61 kB │ gzip:   0.76 kB
+dist/web/assets/WorkbenchActivity-rsaD44Wk.js                            1.61 kB │ gzip:   0.88 kB
+dist/web/assets/factor-BUvVcdpO.js                                       1.66 kB │ gzip:   0.60 kB
+dist/web/assets/eiffel-BEjRio4Q.js                                       1.69 kB │ gzip:   0.90 kB
+dist/web/assets/z80-Co3PbHdE.js                                          1.75 kB │ gzip:   0.79 kB
+dist/web/assets/mumps-BSzj6Xyz.js                                        1.82 kB │ gzip:   0.95 kB
+dist/web/assets/elm-Cshzl8qu.js                                          1.86 kB │ gzip:   0.81 kB
+dist/web/assets/mathematica-u8YMmbU0.js                                  1.89 kB │ gzip:   0.80 kB
+dist/web/assets/dockerfile-BBTf49U5.js                                   1.90 kB │ gzip:   0.64 kB
+dist/web/assets/turtle-Cx3rYX2g.js                                       1.95 kB │ gzip:   0.89 kB
+dist/web/assets/ebnf-D4c0_ac3.js                                         1.97 kB │ gzip:   0.80 kB
+dist/web/assets/dist-BPYGRoUp.js                                         1.99 kB │ gzip:   1.26 kB
+dist/web/assets/smalltalk-BLp5-jwC.js                                    1.99 kB │ gzip:   0.85 kB
+dist/web/assets/fcl-ClOhbFR7.js                                          2.02 kB │ gzip:   0.95 kB
+dist/web/assets/ntriples-CzMBulkp.js                                     2.05 kB │ gzip:   0.72 kB
+dist/web/assets/dtd-DTF72YNO.js                                          2.09 kB │ gzip:   0.87 kB
+dist/web/assets/octave-D2Q8cUp1.js                                       2.10 kB │ gzip:   1.07 kB
+dist/web/assets/yacas-CXXgtw0p.js                                        2.14 kB │ gzip:   1.08 kB
+dist/web/assets/pascal-Dp_KdFgX.js                                       2.25 kB │ gzip:   1.17 kB
+dist/web/assets/code-editor-theme-O0GnZZMn.js                            2.25 kB │ gzip:   0.79 kB
+dist/web/assets/simple-mode-p_XYfdpN.js                                  2.26 kB │ gzip:   1.09 kB
+dist/web/assets/apl-gfMMiTNf.js                                          2.29 kB │ gzip:   1.22 kB
+dist/web/assets/commonlisp-DgAKBe0r.js                                   2.31 kB │ gzip:   1.09 kB
+dist/web/assets/tcl-BGfruO1u.js                                          2.35 kB │ gzip:   1.22 kB
+dist/web/assets/shell-DwuoZtxw.js                                        2.43 kB │ gzip:   1.20 kB
+dist/web/assets/webidl-D5jiJvOU.js                                       2.44 kB │ gzip:   1.24 kB
+dist/web/assets/pig-AF4Hwhju.js                                          2.51 kB │ gzip:   1.37 kB
+dist/web/assets/puppet-BZyAS7I4.js                                       2.51 kB │ gzip:   1.19 kB
+dist/web/assets/forth-COjfsNza.js                                        2.53 kB │ gzip:   1.30 kB
+dist/web/assets/dist-BP7aLgHf.js                                         2.60 kB │ gzip:   1.49 kB
+dist/web/assets/velocity-CqftRsjg.js                                     2.70 kB │ gzip:   1.11 kB
+dist/web/assets/tiddlywiki-VlUiK86J.js                                   2.76 kB │ gzip:   1.07 kB
+dist/web/assets/modelica-CqHI_q-D.js                                     2.79 kB │ gzip:   1.28 kB
+dist/web/assets/oz-BwTct_5T.js                                           2.88 kB │ gzip:   1.27 kB
+dist/web/assets/r-CxDmU1I4.js                                            2.92 kB │ gzip:   1.33 kB
+dist/web/assets/stex-DNzd62Q_.js                                         3.09 kB │ gzip:   1.17 kB
+dist/web/assets/lua-DPCEkfD_.js                                          3.12 kB │ gzip:   1.40 kB
+dist/web/assets/cypher-p9eYesGn.js                                       3.18 kB │ gzip:   1.49 kB
+dist/web/assets/tiki-CvUEFusT.js                                         3.21 kB │ gzip:   1.25 kB
+dist/web/assets/vhdl-kS471soi.js                                         3.31 kB │ gzip:   1.49 kB
+dist/web/assets/sparql-Dz-mlCAC.js                                       3.33 kB │ gzip:   1.59 kB
+dist/web/assets/dist-DFXmhOi7.js                                         3.35 kB │ gzip:   1.70 kB
+dist/web/assets/mscgen-qgSLujhx.js                                       3.49 kB │ gzip:   0.97 kB
+dist/web/assets/vb-BthdM_4N.js                                           3.65 kB │ gzip:   1.81 kB
+dist/web/assets/d-DWkQyNnU.js                                            3.69 kB │ gzip:   1.67 kB
+dist/web/assets/q-B9NhS7L_.js                                            3.69 kB │ gzip:   1.69 kB
+dist/web/assets/CompactSettings-tfMWPvcf.js                              3.75 kB │ gzip:   1.60 kB
+dist/web/assets/swift-DKB6_1j6.js                                        3.76 kB │ gzip:   1.81 kB
+dist/web/assets/coffeescript-De_zI4J0.js                                 3.84 kB │ gzip:   1.69 kB
+dist/web/assets/fortran-Bt6PBEDR.js                                      3.86 kB │ gzip:   1.93 kB
+dist/web/assets/asn1-DCl_8MCW.js                                         3.97 kB │ gzip:   1.95 kB
+dist/web/assets/dylan-S7ucR4pR.js                                        4.03 kB │ gzip:   1.62 kB
+dist/web/assets/asterisk-BEn0Cwpx.js                                     4.05 kB │ gzip:   1.73 kB
+dist/web/assets/livescript-BXxG0Yva.js                                   4.08 kB │ gzip:   1.62 kB
+dist/web/assets/ttcn-cfg-2b4Gb5sE.js                                     4.09 kB │ gzip:   1.72 kB
+dist/web/assets/groovy-CUrWKPia.js                                       4.11 kB │ gzip:   1.74 kB
+dist/web/assets/haskell-BRsoo5mP.js                                      4.15 kB │ gzip:   1.91 kB
+dist/web/assets/gas-BHEdbvp9.js                                          4.55 kB │ gzip:   1.27 kB
+dist/web/assets/mllike-B45xgp2S.js                                       4.82 kB │ gzip:   1.57 kB
+dist/web/assets/ttcn-PPSTk1ow.js                                         4.84 kB │ gzip:   2.14 kB
+dist/web/assets/dist-U3N8TlAr.js                                         4.96 kB │ gzip:   2.35 kB
+dist/web/assets/crystal-Bl6YKCG_.js                                      5.01 kB │ gzip:   2.10 kB
+dist/web/assets/ruby-ChfNwlCY.js                                         5.07 kB │ gzip:   2.15 kB
+dist/web/assets/ecl-BVIeWmwY.js                                          5.11 kB │ gzip:   2.30 kB
+dist/web/assets/julia-CQfgDRfP.js                                        5.26 kB │ gzip:   2.16 kB
+dist/web/assets/vbscript-D9f6rSsU.js                                     5.43 kB │ gzip:   2.56 kB
+dist/web/assets/mirc-C9zpzAZU.js                                         5.91 kB │ gzip:   2.70 kB
+dist/web/assets/xquery-BKJx4mf9.js                                       6.15 kB │ gzip:   2.57 kB
+dist/web/assets/cobol-bnG83MfR.js                                        6.18 kB │ gzip:   2.96 kB
+dist/web/assets/python-B_1Jd8HM.js                                       6.27 kB │ gzip:   2.67 kB
+dist/web/assets/scheme-D9qYN0V5.js                                       6.35 kB │ gzip:   2.37 kB
+dist/web/assets/ImageCompare-icSpd2hZ.js                                 6.47 kB │ gzip:   2.53 kB
+dist/web/assets/pug-BqCHZ5xT.js                                          6.61 kB │ gzip:   1.98 kB
+dist/web/assets/textile-C4jVoHG1.js                                      6.74 kB │ gzip:   2.44 kB
+dist/web/assets/nsis-BCeocq1i.js                                         7.06 kB │ gzip:   3.08 kB
+dist/web/assets/WorkbenchOutput-Cf8tdnjw.js                              7.31 kB │ gzip:   2.89 kB
+dist/web/assets/nginx-C-ORUuei.js                                        7.40 kB │ gzip:   2.73 kB
+dist/web/assets/powershell-D8WpQPaX.js                                   7.68 kB │ gzip:   3.28 kB
+dist/web/assets/erlang-DSpMhKmD.js                                       7.81 kB │ gzip:   2.90 kB
+dist/web/assets/haxe-DjVOVvNP.js                                         7.86 kB │ gzip:   2.94 kB
+dist/web/assets/verilog-BdtOf-4D.js                                      8.17 kB │ gzip:   3.47 kB
+dist/web/assets/dist-Dbwn2YeT.js                                         8.44 kB │ gzip:   3.58 kB
+dist/web/assets/sas-C2OyD2Y6.js                                          9.33 kB │ gzip:   4.11 kB
+dist/web/assets/clojure-BflJGmDX.js                                      9.40 kB │ gzip:   4.02 kB
+dist/web/assets/perl-BkSkiI9m.js                                         9.73 kB │ gzip:   3.50 kB
+dist/web/assets/idl-BUZw3wgd.js                                          9.82 kB │ gzip:   4.40 kB
+dist/web/assets/gherkin-oBAE_ms0.js                                     10.15 kB │ gzip:   5.09 kB
+dist/web/assets/dist-mOuZwdPp.js                                        11.57 kB │ gzip:   5.18 kB
+dist/web/assets/SignaturePad-CYoEjTAN.js                                12.93 kB │ gzip:   5.03 kB
+dist/web/assets/dist-1RmfiK_f.js                                        14.30 kB │ gzip:   5.76 kB
+dist/web/assets/dist-75vPkk03.js                                        16.22 kB │ gzip:   7.46 kB
+dist/web/assets/javascript-lS2r2ifg.js                                  16.96 kB │ gzip:   5.71 kB
+dist/web/assets/EverydayData-Dz3t7QdZ.js                                17.57 kB │ gzip:   5.93 kB
+dist/web/assets/WorkbenchPanelContent-zqdHW08e.js                       17.58 kB │ gzip:   5.69 kB
+dist/web/assets/ProjectMemoryReview-COwyZC41.js                         18.56 kB │ gzip:   5.83 kB
+dist/web/assets/dist-DgIQF-f-.js                                        19.57 kB │ gzip:   4.48 kB
+dist/web/assets/dist-CdY12WxP.js                                        20.72 kB │ gzip:   9.34 kB
+dist/web/assets/dist-B7bbKTZR.js                                        21.74 kB │ gzip:  10.11 kB
+dist/web/assets/clike-xvONpD0Z.js                                       22.04 kB │ gzip:   7.75 kB
+dist/web/assets/dist-gRs-Z1vl.js                                        22.95 kB │ gzip:  10.42 kB
+dist/web/assets/InteractionTools-DNNdHMEL.js                            23.01 kB │ gzip:   7.49 kB
+dist/web/assets/stylus-BOVgKnng.js                                      23.51 kB │ gzip:   8.55 kB
+dist/web/assets/CompareView-CWbcbrBw.js                                 23.76 kB │ gzip:   8.51 kB
+dist/web/assets/css-CnaYoQib.js                                         24.66 kB │ gzip:   8.25 kB
+dist/web/assets/DocumentPreview-BiZOy8_i.js                             25.55 kB │ gzip:   9.49 kB
+dist/web/assets/SoftwareDevelopment-C5RvAPm1.js                         26.11 kB │ gzip:   7.67 kB
+dist/web/assets/dist-DCrl-Ifv.js                                        26.79 kB │ gzip:  12.75 kB
+dist/web/assets/dist-DrIY3fvU.js                                        26.87 kB │ gzip:   8.79 kB
+dist/web/assets/ExplorationTools-CjIr2inY.js                            28.07 kB │ gzip:   9.02 kB
+dist/web/assets/dist-C2HC54Y8.js                                        28.08 kB │ gzip:   9.57 kB
+dist/web/assets/dist-chFiAtLJ.js                                        28.40 kB │ gzip:  11.53 kB
+dist/web/assets/dist-B99N9vq9.js                                        30.74 kB │ gzip:  12.72 kB
+dist/web/assets/addon-search-DwgCO53y.js                                31.75 kB │ gzip:   9.65 kB
+dist/web/assets/dist-DVd8TPB-.js                                        32.13 kB │ gzip:  13.00 kB
+dist/web/assets/WorkObjects-BZLojaf9.js                                 33.03 kB │ gzip:  10.43 kB
+dist/web/assets/sql-DuQMFDvy.js                                         36.83 kB │ gzip:  10.90 kB
+dist/web/assets/dist-DKkocBAa.js                                        44.57 kB │ gzip:  15.32 kB
+dist/web/assets/dist-BIBOYdPB.js                                        44.60 kB │ gzip:  19.33 kB
+dist/web/assets/CodeEditor-uQJ5nxNd.js                                  45.03 kB │ gzip:  14.82 kB
+dist/web/assets/dist-BBWgFwN_.js                                        50.34 kB │ gzip:  20.16 kB
+dist/web/assets/dist-DEWSLyC2.js                                        83.67 kB │ gzip:  30.65 kB
+dist/web/assets/dist-CJYh4-GO.js                                        84.49 kB │ gzip:  33.67 kB
+dist/web/assets/dist-oW28c3RB.js                                        98.17 kB │ gzip:  28.78 kB
+dist/web/assets/dist-nF7_eJ9F.js                                       103.89 kB │ gzip:  34.75 kB
+dist/web/assets/Settings-D0htvKUB.js                                   131.99 kB │ gzip:  38.67 kB
+dist/web/assets/index-CV-xKNq9.js                                      222.06 kB │ gzip:  69.76 kB
+dist/web/assets/dist-CMtK0cPp.js                                       281.79 kB │ gzip:  91.70 kB
+dist/web/assets/xterm-2Ri7-2Zo.js                                      330.72 kB │ gzip:  82.82 kB
+dist/web/assets/pdf-BtDmaPWW.js                                        500.13 kB │ gzip: 152.65 kB
+dist/web/assets/DesktopEntry-CE6IDvWq.js                             1,658.00 kB │ gzip: 496.64 kB
+
+[32m✓ built in 917ms[39m
+dist/plugin-runtime/assets/pdf-draft.worker-qGCSRsmG.js    431.29 kB
+dist/plugin-runtime/runtime.css                          1,109.73 kB │ gzip:   676.28 kB
+dist/plugin-runtime/runtime.js                           4,643.09 kB │ gzip: 1,557.41 kB
+
+[32m✓ built in 958ms[39m
 
 --- stderr ---
-[33mnode_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js (74:0): A comment
 
-"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
- * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
- * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
+[43m[30m WARN [39m[49m [36minlineDynamicImports[39m option is ignored because [36mcodeSplitting: false[39m is set.
 
-in "node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
-[33mnode_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js (400:0): A comment
-
-"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
-
-in "node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
-[33mnode_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js (74:0): A comment
-
-"/** Anchors a pattern source. The interpolation lives here rather than at the call site because
- * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it
- * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */"
-
-in "node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
-[33mnode_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js (400:0): A comment
-
-"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle."
-
-in "node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.[39m
-[33m
+[33m[plugin builtin:vite-reporter] 
 (!) Some chunks are larger than 500 kB after minification. Consider:
 - Using dynamic import() to code-split the application
-- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+[33m[EMPTY_IMPORT_META] `import.meta` may not be a valid syntax with the `iife` output format.
+    ╭─[ apps/web/src/pdf-draft.ts:34:115 ]
+    │
+ 34 │     const created = new Worker(new URL(/* @vite-ignore */ import.meta.ROLLDOWN_FILE_URL_qGHCDAbhq62t_Z5xrCqwPg, '' + import.meta.url), {
+    │                                                                                                                      ─────┬─────  
+    │                                                                                                                           ╰─────── This `import.meta` will be replaced with an empty object (`{}`) automatically. If this is desired, you can suppress this warning by adding `transform.define: { 'import.meta': {} }`. If `import.meta` needs to be kept as-is, you need to set the output format to `esm`.
+    │ 
+    │ Help: If you want to polyfill `import.meta.url` like Rollup does, check out the Document: https://rolldown.rs/in-depth/non-esm-output-formats#well-known-import-meta-properties
+────╯
+[39m
+[33m[EMPTY_IMPORT_META] `import.meta` may not be a valid syntax with the `iife` output format.
+       ╭─[ node_modules/.pnpm/pdfjs-dist@6.5.438/node_modules/pdfjs-dist/legacy/build/pdf.mjs:14242:70 ]
+       │
+ 14242 │     const require = process.getBuiltinModule("module").createRequire(import.meta.url);
+       │                                                                      ─────┬─────  
+       │                                                                           ╰─────── This `import.meta` will be replaced with an empty object (`{}`) automatically. If this is desired, you can suppress this warning by adding `transform.define: { 'import.meta': {} }`. If `import.meta` needs to be kept as-is, you need to set the output format to `esm`.
+       │ 
+       │ Help: If you want to polyfill `import.meta.url` like Rollup does, check out the Document: https://rolldown.rs/in-depth/non-esm-output-formats#well-known-import-meta-properties
+───────╯
+[39m
+[33m[EMPTY_IMPORT_META] `import.meta` may not be a valid syntax with the `iife` output format.
+       ╭─[ node_modules/.pnpm/pdfjs-dist@6.5.438/node_modules/pdfjs-dist/legacy/build/pdf.mjs:14281:70 ]
+       │
+ 14281 │     const require = process.getBuiltinModule("module").createRequire(import.meta.url);
+       │                                                                      ─────┬─────  
+       │                                                                           ╰─────── This `import.meta` will be replaced with an empty object (`{}`) automatically. If this is desired, you can suppress this warning by adding `transform.define: { 'import.meta': {} }`. If `import.meta` needs to be kept as-is, you need to set the output format to `esm`.
+       │ 
+       │ Help: If you want to polyfill `import.meta.url` like Rollup does, check out the Document: https://rolldown.rs/in-depth/non-esm-output-formats#well-known-import-meta-properties
+───────╯
+[39m
