@@ -86,7 +86,18 @@ export async function importDraftTransfer(text:string,input:ReferenceInput,signa
  const seen=new Set<string>();
  for(const row of value.entries){if(!record(row)||typeof row.key!=='string'||row.key.length>2048||seen.has(row.key)||!record(row.record)||typeof row.record.generation!=='string'||row.record.generation.length>128||!Number.isFinite(row.record.updatedAt)||!Object.hasOwn(row.record,'value')||!bounded(row.record.value))throw Error('The backup contains an invalid or duplicate draft.');seen.add(row.key);}
  const snapshot=await references(input,[...seen],signal),rows=value.entries as TransferRow[],results=new Map<string,TransferResult>();
- const localSources=(await journalEntries()).filter(row=>sourceKey(row.key));
+ // A successful send leaves cleared source metadata behind (no refs, no
+ // conflict). That inert record is not a draft in progress and must not block
+ // imports; anything else — real refs, conflicts, malformed values — stays
+ // guarded.
+ const inertSourceRecord=(row:{key:string;record:JournalRecord}):boolean=>{
+  if(!sourceKey(row.key))return false;
+  const value=row.record.value;
+  if(!value||typeof value!=='object'||Array.isArray(value))return false;
+  const refs=(value as{sourceRefs?:unknown}).sourceRefs;
+  return Array.isArray(refs)&&refs.length===0&&(value as{conflictState?:unknown}).conflictState==='NONE';
+ };
+ const localSources=(await journalEntries()).filter(row=>sourceKey(row.key)&&!inertSourceRecord(row));
  const finish=(group:TransferRow[],status:TransferResult['status'],reason?:string)=>{for(const row of group)results.set(row.key,{key:row.key,status,...(reason?{reason}:{})});};
  const groups=new Map<string,TransferRow[]>();
  for(const row of rows.filter(row=>sourceKey(row.key))){

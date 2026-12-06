@@ -106,6 +106,18 @@ it('retains chips-only backups when local source context exists for the conversa
  expect(journal.save).not.toHaveBeenCalled();expect(journal.saveMany).not.toHaveBeenCalled();
 });
 
+it('imports chips-only backups over cleared source metadata left by a send',async()=>{
+ // Regression: a successful NOW-mode send rewrites the source record with no
+ // refs and no conflict; that inert record is not a draft in progress.
+ const chip={version:1,id:'66666666-6666-4666-8666-666666666666',createdAt:'2026-01-01T00:00:00.000Z',text:'backup paste'};
+ const pastes=entry('draft-pastes:thread-1',[chip]);
+ const cleared={draftId:'11111111-1111-4111-8111-111111111111',logicalOwner:{threadId:'thread-1',projectId:null,workspaceId:null},revision:3,sourceRefs:[],sendMode:'NOW',conflictState:'NONE'};
+ journal.entries.mockResolvedValue([{key:'source-context:thread-1::',record:{value:cleared,generation:'gen-cleared',updatedAt:1}}]);
+ journal.read.mockResolvedValue(undefined);
+ const snap={threads:[{id:'thread-1'}],userStates:[],requests:[],skills:[]} as unknown as Snapshot;
+ expect(await importDraftTransfer(backup([pastes]),snap)).toEqual([{key:'draft-pastes:thread-1',status:'imported'}]);
+});
+
 it('retains local skill drafts and edits arriving during import',async()=>{
  journal.read.mockResolvedValueOnce({value:{...draft,content:'New local edit.'},generation:'new',updatedAt:2});
  expect((await importDraftTransfer(backup([entry()]),snapshot))[0].status).toBe('retained');expect(journal.save).not.toHaveBeenCalled();
