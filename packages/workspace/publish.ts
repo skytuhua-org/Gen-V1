@@ -4,6 +4,7 @@ import {
   PUBLISH_LIMITS,
   publishDraftV1Schema,
   publishRequestV1Schema,
+  publishOperationV1Schema,
   type PublishDraftV1,
   type PublishFile,
   type PublishOperationV1,
@@ -11,13 +12,46 @@ import {
 } from '../contracts/workspace-publish.ts';
 import { createdPullRequestResultSchema } from '../contracts/workspace-action-outcomes.ts';
 import { registeredCapabilityFlags, type CapabilityFlagKey } from '../core/capability-flags.ts';
-import { digest } from '../storage/store.ts';
+import { digest, type Store } from '../storage/store.ts';
 import { planDataId, PlanRecordSchema } from '../contracts/planning.ts';
 import type { ProjectTools } from './tools.ts';
 import type { GitHubTools } from './github.ts';
 import type { WorkspaceActionOutcomes } from './action-outcomes.ts';
+import { checkedWorkspaceCustodyState, storedWorkspaceCustodyThread } from './workspace-custody-state.ts';
 
 const kind = 'workspacePublish';
+const publishDataRecordSchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(), provenance: z.string().min(1), createdAt: z.string().min(1), value: z.unknown() });
+
+function invalidPublishState(): never {
+  throw new HarnessError('WORKSPACE_PUBLISH_STORE_INVALID', 'Durable workspace publish state is invalid.');
+}
+function publishJson(body: string): unknown {
+  try { return JSON.parse(body); } catch { invalidPublishState(); }
+}
+type PublishStoreRow = { id: string; threadId: string | null; value: unknown };
+function publishRows(store: Store, rowKind: string, threadId?: string): PublishStoreRow[] {
+  const rows = threadId === undefined
+    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(rowKind)
+    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(rowKind, threadId);
+  return (rows as { id: string; threadId: string | null; body: string }[]).map(row => ({ id: row.id, threadId: row.threadId, value: publishJson(row.body) }));
+}
+function publishRow(store: Store, rowKind: string, id: string): PublishStoreRow | null {
+  const row = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(rowKind, id) as { id: string; threadId: string | null; body: string } | undefined;
+  return row === undefined ? null : { id: row.id, threadId: row.threadId, value: publishJson(row.body) };
+}
+function checkedPublishOperation(value: unknown, id: string, custodyThreadId: string | null): PublishOperationV1 {
+  const parsed = publishOperationV1Schema.safeParse(value);
+  if (!parsed.success || parsed.data.id !== id || parsed.data.owner.threadId !== custodyThreadId) invalidPublishState();
+  return parsed.data;
+}
+function storedPublishOperation(store: Store, id: string): PublishOperationV1 | null {
+  const row = publishRow(store, kind, id);
+  return row === null ? null : checkedPublishOperation(row.value, id, row.threadId);
+}
+function storedPublishOperations(store: Store, threadId: string): PublishOperationV1[] {
+  return publishRows(store, kind, threadId).map(row => checkedPublishOperation(row.value, row.id, row.threadId));
+}
+
 const identifier = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
 const duplicate = () => new HarnessError('DUPLICATE_COMMAND', 'Command ID reused with different content');
 const step = (state: PublishStep['state'], extra: Partial<PublishStep> = {}): PublishStep => ({ state, at: new Date().toISOString(), ...extra });
@@ -78,15 +112,18 @@ export class PublishService {
   }
 
   private thread(projectId: string, threadId: string): Thread {
-    const thread = this.store.get<Thread>('thread', threadId);
+    const thread = storedWorkspaceCustodyThread(this.store, threadId);
     if (!thread || thread.id !== threadId || thread.projectId !== projectId || thread.kind === 'delegate')
       throw new HarnessError('NOT_FOUND', 'The publish thread is unavailable.');
     return thread;
   }
 
   private planSteps(threadId: string) {
-    const record = this.store.get<DataRecord>('data', planDataId(threadId));
-    const parsed = PlanRecordSchema.safeParse(record?.value);
+    const id = planDataId(threadId), row = publishRow(this.store, 'data', id);
+    if (!row) return [];
+    const record = checkedWorkspaceCustodyState(publishDataRecordSchema, row.value) as DataRecord;
+    if (record.id !== id || record.threadId !== threadId || row.threadId !== threadId) invalidPublishState();
+    const parsed = PlanRecordSchema.safeParse(record.value);
     return parsed.success ? parsed.data.steps : [];
   }
 
@@ -116,8 +153,7 @@ export class PublishService {
   async read(projectId: string, threadId: string): Promise<PublishOperationV1 | null> {
     this.requireEnabled();
     identifier.parse(projectId); identifier.parse(threadId);
-    const operations = this.store
-      .all<PublishOperationV1>('workspacePublish', threadId)
+    const operations = storedPublishOperations(this.store, threadId)
       .filter((item) => item.owner.projectId === projectId && item.owner.threadId === threadId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return operations[0] ?? null;
@@ -149,7 +185,7 @@ export class PublishService {
     const request = publishRequestV1Schema.parse(raw);
     // A duplicate request ID returns the same durable result; the working copy
     // legitimately moved on after a completed publish.
-    const existing = this.store.get<PublishOperationV1>(kind, request.id);
+    const existing = storedPublishOperation(this.store, request.id);
     if (existing) {
       if (existing.owner.projectId !== projectId || existing.owner.threadId !== request.threadId || digest(existing.request) !== digest(request)) throw duplicate();
       return existing;
@@ -164,7 +200,7 @@ export class PublishService {
       throw new HarnessError('REVISION_CHANGED', 'The reviewed file selection does not match the working copy.');
     // Persist the operation before the first write step.
     const admitted = this.store.internal('project.publish.started', request.threadId, () => {
-      const prior = this.store.get<PublishOperationV1>(kind, request.id);
+      const prior = storedPublishOperation(this.store, request.id);
       if (prior) {
         if (prior.owner.projectId !== projectId || prior.owner.threadId !== request.threadId || digest(prior.request) !== digest(request)) throw duplicate();
         return null;
@@ -179,7 +215,7 @@ export class PublishService {
       this.store.put(kind, operation.id, request.threadId, operation);
       return operation;
     });
-    const operation = (admitted ?? this.store.get<PublishOperationV1>(kind, request.id)) as PublishOperationV1;
+    const operation = (admitted ?? storedPublishOperation(this.store, request.id)) as PublishOperationV1;
     if (!admitted) return operation;
     return this.run(operation, status);
   }

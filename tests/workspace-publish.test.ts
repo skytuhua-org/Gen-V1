@@ -185,6 +185,24 @@ it('records a failed link step without hiding the confirmed pull request',async(
  expect(operation.result?.url).toBe(createdPull.url);
 });
 
+it('fails closed when durable publish evidence contradicts SQL custody',async()=>{
+ const{publish,store}=await runFixture();
+ const operation=await publish.execute('project',validRequest);
+ store.internal('fixture.foreign-publish-custody','foreign',()=>store.put('workspacePublish',operation.id,'foreign',operation));
+ await expect(publish.execute('project',validRequest)).rejects.toMatchObject({code:'WORKSPACE_PUBLISH_STORE_INVALID'});
+});
+it('fails closed when malformed publish evidence participates in a thread read',async()=>{
+ const{publish,store}=await serviceFixture();
+ store.internal('fixture.malformed-publish','thread',()=>store.put('workspacePublish','broken','thread',{id:'broken'}));
+ await expect(publish.read('project','thread')).rejects.toMatchObject({code:'WORKSPACE_PUBLISH_STORE_INVALID'});
+});
+it('does not incorporate foreign-custody plan evidence into the publish body',async()=>{
+ const{publish,store}=await serviceFixture();
+ const id=planDataId('thread'),record={id,threadId:'thread',revision:1,provenance:'plan',createdAt:'2026-01-01T00:00:00.000Z',value:{version:1,title:'Plan',agents:[],steps:[{id:'s1',title:'Foreign step',status:'completed',requirements:[]}]}};
+ store.internal('fixture.foreign-plan','foreign',()=>store.put('data',id,'foreign',record));
+ await expect(publish.draft('project','thread')).rejects.toMatchObject({code:'WORKSPACE_PUBLISH_STORE_INVALID'});
+});
+
 // T05 route plumbing
 async function routeFixture(){
  const root=await mkdtemp(join(tmpdir(),'gen-publish-route-')),store=new Store(join(root,'data')),service={store} as Service,app=Fastify();
