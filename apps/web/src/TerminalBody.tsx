@@ -190,7 +190,13 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    // with a trailing send so a drag cannot issue a request per frame.
    resizeThrottle=throttleLatest(150,()=>{if(!instance)return;const c=instance.cols,r=instance.rows;if(c===sentCols&&r===sentRows)return;sentCols=c;sentRows=r;void command({type:'resize',cols:c,rows:r}).catch(fail);});
    const canCapture=()=>ownerCurrent()&&latest.current.excerptComposer&&!latest.current.excerptComposer.readOnly&&latest.current.excerptComposer.projectId===projectId&&latest.current.excerptComposer.threadId===threadId;
-   instance.onSelectionChange(()=>{if(!canCapture()||!confirmedId||!threadId)return;const text=instance!.getSelection();setSelection(text?captureTerminalExcerpt({terminalId:confirmedId,projectId,threadId,selection:text}):null);});
+   // Search clears and reselects synchronously. xterm can omit a second change
+   // event when it restores the same range, so read the final selection.
+   instance.onSelectionChange(()=>queueMicrotask(()=>{
+    if(!canCapture()||!confirmedId||!threadId)return;
+    const text=instance!.getSelection();
+    setSelection(text?captureTerminalExcerpt({terminalId:confirmedId,projectId,threadId,selection:text}):null);
+   }));
    instance.attachCustomKeyEventHandler(event=>{
     if(!event.isComposing&&ownerCurrent()&&search&&event.key.toLowerCase()==='f'&&(event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey){if(event.type==='keydown'){event.preventDefault();event.stopPropagation();latest.current.openFind('terminal');}return false;}
     if(!canCapture()||event.isComposing)return true;
