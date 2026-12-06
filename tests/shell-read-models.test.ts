@@ -254,7 +254,7 @@ it('filters granted resources by owner thread and binds cursors to that scope', 
   expect(all.json()).toMatchObject({total: 2});
   const owned = await f.app.inject({url: '/api/shell/resources?threadId=empty', headers: f.headers});
   expect(owned.statusCode).toBe(200);
-  expect(owned.json()).toMatchObject({total: 1, items: [{id: 'grant', threadId: 'empty'}], nextCursor: null});
+  expect(owned.json()).toMatchObject({total: 1, items: [{id: 'grant', threadId: 'empty', threadTitle: 'Empty draft'}], nextCursor: null});
   const other = await f.app.inject({url: '/api/shell/resources?threadId=second', headers: f.headers});
   expect(other.json()).toMatchObject({total: 1, items: [{id: 'grant-second', threadId: 'second'}]});
   const missing = await f.app.inject({url: '/api/shell/resources?threadId=archived', headers: f.headers});
