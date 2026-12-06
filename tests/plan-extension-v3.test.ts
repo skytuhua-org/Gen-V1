@@ -250,6 +250,22 @@ it('returns no plan extension when the canonical record is stale, missing, or no
   }
 });
 
+it('accepts legacy task threads without projectName in agent work routes', async () => {
+  const f = fixture();
+  const saved = f.extensions.put(f.extension());
+  const legacy: Partial<Thread> = {
+    id: f.threadId, title: 'Task', createdAt: 'now', updatedAt: 'now', kind: 'main',
+    status: 'working', epoch: 1, runId: 'run', modelId: null, sessionPath: null,
+  };
+  f.store.internal('legacy task fixture', f.threadId, () => f.store.put('thread', f.threadId, f.threadId, legacy as Thread));
+  const app = Fastify();
+  cleanups.push(() => app.close());
+  registerAgentWorkRoutes(app, {store: f.store, planExtensions: f.extensions} as Service);
+  const response = await app.inject({url: '/api/agent-work/plan?taskId=' + f.threadId});
+  expect(response.statusCode).toBe(200);
+  expect(response.json()).toMatchObject({extension: true, planId: f.planId, weights: saved.weights});
+});
+
 it('agent work rows and output evidence expose reported outcome and per-ref freshness without calling it acceptance', async () => {
   const f = fixture();
   const now = new Date().toISOString(), workId = 'work-evidence-detail', outputRef = {id: `out:${workId}`, revision: 1};

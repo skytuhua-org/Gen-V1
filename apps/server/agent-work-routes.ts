@@ -27,7 +27,7 @@ function agentWorkReadRow(store: Store, kind: string, rowId: string): {threadId:
   return row === undefined ? null : {threadId: row.threadId, value: agentWorkReadJson(row.body)};
 }
 const routeThreadSchema = z.looseObject({
-  id: z.string().min(1), title: z.string(), projectId: z.string().optional(), projectName: z.string().nullable(), workspaceId: z.string().optional(),
+  id: z.string().min(1), title: z.string(), projectId: z.string().optional(), projectName: z.string().nullable().optional(), workspaceId: z.string().optional(),
   kind: z.enum(['main', 'side', 'delegate']).optional(), parentThreadId: z.string().optional(), sideParentId: z.string().optional(),
 });
 function storedRouteThread(store: Store, threadId: string): Thread | null {
