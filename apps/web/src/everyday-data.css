@@ -45,30 +45,34 @@
 .everyday-source-values tbody th,.everyday-source-values td {color:var(--text);}
 .everyday-empty {display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;padding:16px 0;}
 .everyday-unavailable {font-size:12px;color:var(--muted);padding:14px 0;}
-.everyday-difference-toggle {display:flex;align-items:center;gap:7px;font-size:11px;color:var(--muted);}
+.everyday-difference-toggle {display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);cursor:pointer;user-select:none;}
 .everyday-difference-toggle input {width:13px;height:13px;}
-.everyday-comparison {margin-top:12px;}
+.everyday-comparison {margin-top:6px;padding-top:10px;border-top:1px solid color-mix(in srgb,var(--border) 70%,transparent);}
+.everyday-comparison .everyday-heading {margin-bottom:8px;}
+.everyday-comparison .everyday-source {margin-top:8px;font-size:10px;}
 .everyday-comparison-scroll {overflow:auto;max-width:100%;overscroll-behavior:contain;scrollbar-width:thin;}
-.everyday-option-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:10px;}
-.everyday-option-card {display:flex;align-items:center;justify-content:flex-start;gap:9px;padding:11px 12px;min-width:0;border:1px solid var(--control-border);border-radius:10px;background:var(--surface);text-align:left;font-size:12px;line-height:1.5;}
-.everyday-option-card:hover:not([data-selected=true]) {background:var(--hover);}
-.everyday-option-card[data-selected=true] {border-color:var(--selection-border);background:var(--selection-bg);}
-.everyday-option-card:focus-visible {outline:2px solid var(--ui-focus-ring,#808080);outline-offset:3px;}
+.everyday-option-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:6px;}
+.everyday-option-card {display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:8px 11px;min-width:0;border:1px solid var(--border);border-radius:8px;background:var(--subtle);text-align:left;font-size:12px;line-height:1.35;transition:border-color var(--ui-motion-hover) var(--ui-ease-enter),background-color var(--ui-motion-hover) var(--ui-ease-enter);}
+@media(prefers-reduced-motion:reduce){.everyday-option-card{transition:none;}}
+.everyday-option-card:hover:not([data-selected=true]) {background:var(--hover);border-color:color-mix(in srgb,var(--control-border) 60%,var(--border));}
+.everyday-option-card[data-selected=true] {border-color:color-mix(in srgb,var(--accent) 65%,var(--border));background:color-mix(in srgb,var(--accent) 11%,var(--surface));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 22%,transparent);}
+.everyday-option-card:focus-visible {outline:2px solid var(--ui-focus-ring,#808080);outline-offset:2px;}
 .everyday-option-selector {display:flex;align-items:center;justify-content:center;height:15px;width:15px;flex:0 0 15px;border:1.5px solid var(--control-border);border-radius:50%;background:var(--surface);color:#fff;}
-.everyday-option-card[data-selected=true] .everyday-option-selector {border-color:var(--text);background:var(--accent);}
+.everyday-option-card[data-selected=true] .everyday-option-selector {border-color:var(--accent-solid,var(--accent));background:var(--accent-solid,var(--accent));}
 .everyday-option-text {min-width:0;}
-.everyday-option-text strong {display:block;font-weight:550;overflow-wrap:anywhere;}
-.everyday-option-text small {display:block;font-size:10px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere;}
-.everyday-diff {display:grid;margin-top:12px;border:1px solid var(--border);border-radius:8px;overflow:hidden;font-size:11px;line-height:1.5;}
-.everyday-diff-row {display:grid;grid-template-columns:subgrid;grid-column:1/-1;border-bottom:1px solid var(--border);}
+.everyday-option-text strong {display:block;font-weight:600;font-size:12px;color:var(--text);overflow-wrap:anywhere;}
+.everyday-option-text small {display:block;font-size:10px;color:var(--muted);margin-top:1px;overflow-wrap:anywhere;}
+.everyday-diff {display:grid;margin-top:8px;border:1px solid var(--border);border-radius:8px;overflow:hidden;font-size:11.5px;line-height:1.4;background:var(--surface);}
+.everyday-diff-row {display:grid;grid-template-columns:subgrid;grid-column:1/-1;border-bottom:1px solid color-mix(in srgb,var(--border) 70%,transparent);}
 .everyday-diff-row:last-child {border-bottom:0;}
-.everyday-diff-row>span {padding:8px 12px;min-width:0;overflow-wrap:anywhere;}
-.everyday-diff-row.is-head>span {font-size:10px;color:var(--muted);font-weight:400;padding:6px 12px;}
-.everyday-diff-label {color:var(--muted);font-size:10px;padding-top:9px;}
-.everyday-diff-label small {display:block;font-size:9px;margin-top:2px;}
-.everyday-diff-row .is-selected {background:var(--accent-soft);}
+.everyday-diff-row>span {padding:6px 10px;min-width:0;overflow-wrap:anywhere;color:color-mix(in srgb,var(--text) 86%,var(--muted));}
+.everyday-diff-row.is-head>span {font-size:10px;color:var(--muted);font-weight:550;padding:5px 10px;background:color-mix(in srgb,var(--subtle) 85%,var(--surface));}
+.everyday-diff-row.is-head .is-selected {color:var(--accent-fg,var(--accent));background:color-mix(in srgb,var(--accent) 13%,var(--surface));box-shadow:inset 0 2px 0 0 var(--accent);}
+.everyday-diff-label {color:var(--muted);font-size:9.5px;font-weight:550;text-transform:uppercase;letter-spacing:.04em;padding-top:7px;}
+.everyday-diff-label small {display:block;font-size:9px;text-transform:none;letter-spacing:0;margin-top:1px;}
+.everyday-diff-row .is-selected {background:color-mix(in srgb,var(--accent) 8%,var(--surface));color:var(--text);font-weight:500;}
 .everyday-diff-row .is-unavailable {color:var(--muted);font-size:10px;}
-.everyday-comparison-footer {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:17px;}
+.everyday-comparison-footer {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:12px;}
 .everyday-comparison-footer p {display:flex;align-items:center;gap:8px;font-size:11px;}
 .everyday-comparison-footer p>span {color:var(--muted);}
 .everyday-comparison-footer p>strong {font-weight:550;}
