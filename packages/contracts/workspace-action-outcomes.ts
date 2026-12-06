@@ -35,7 +35,7 @@ export const workspaceActionPayloadSchemas = {
   stage: z.strictObject({ ...local, paths }),
   unstage: z.strictObject({ ...local, paths }),
   discard: z.strictObject({ ...local, paths: z.array(z.string().min(1).max(1024)).length(1) }),
-  commit: z.strictObject({ ...local, message: text(4000).refine((value) => value.trim().length > 0) }),
+  commit: z.strictObject({ ...local, message: text(4000).refine((value) => value.trim().length > 0), secretApprovalId: identifier.optional() }),
   undo: z.strictObject({ ...local }),
   'review-pr': z.strictObject({
     repo: repo.optional(),
@@ -51,6 +51,7 @@ export const workspaceActionPayloadSchemas = {
     body: z.string().max(64000).refine(unicode).optional(),
     base: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9/_-]{0,150}$/).optional(),
     push: z.boolean().optional(),
+    secretApprovalId: identifier.optional(),
     head: oid,
     revision,
   }),
@@ -117,4 +118,4 @@ export interface WorkspaceActionOperation {
   payload: WorkspaceActionPayload;
 }
 export type WorkspaceActionOutcome = { state: 'confirmed' | 'not-applied' | 'uncertain' | 'revoked' };
-export type WorkspaceActionExecution = { state: 'confirmed'; receipt: CommandReceipt } | { state: 'not-applied' | 'uncertain' | 'revoked' };
+export type WorkspaceActionExecution = { state: 'confirmed'; receipt: CommandReceipt } | { state: 'not-applied' | 'uncertain' | 'revoked'; reason?: { code: string; message: string; details?: unknown } };

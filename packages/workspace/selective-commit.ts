@@ -1,3 +1,5 @@
+import {scanDiff} from './secret-scan.ts';
+import {capabilityEnabled} from '../core/capability-flags.ts';
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lstat, open, rename, rm, type FileHandle } from "node:fs/promises";
@@ -388,7 +390,7 @@ export class SelectiveCommitService {
   async commit(
     projectId: string,
     threadId: string,
-    input: { expectedHead: string; selectedHunks: SelectiveCommitHunk[]; message: string; approvalId: string; author?: { name: string; email: string }; scope?: CheckpointScope },
+    input: { expectedHead: string; selectedHunks: SelectiveCommitHunk[]; message: string; approvalId: string; secretApprovalId?: string; author?: { name: string; email: string }; scope?: CheckpointScope },
   ): Promise<SelectiveCommitResult> {
     const selected = selectiveCommitV1Schema.shape.selectedHunks.parse(input.selectedHunks);
     if (!selected.length) throw new HarnessError("INVALID_INPUT", "Select at least one hunk.");
@@ -423,6 +425,19 @@ export class SelectiveCommitService {
         const patch = section.header + section.hunks[hunk.index];
         if (sha256hex(patch) !== hunk.digest) throw new HarnessError("REVISION_CHANGED", `The hunk at ${hunk.path} changed. Refresh before committing.`);
         patchParts.push(patch);
+      }
+
+      // §3: scan the exact verified patch bytes after digest verification,
+      // before the patch file is written. Binding = expectedHead + sorted
+      // selected hunk digests.
+      const scanHost=this.projects.secretScanHost();
+      if(input.secretApprovalId!==undefined&&!capabilityEnabled('workspace.secretScanV1'))throw new HarnessError('CAPABILITY_DENIED','Secret scanning is not available on this host.');
+      if(scanHost.active()){
+       let scanResult;
+       try{scanResult=scanDiff(patchParts.join(''),{scope:'commit',fingerprintKey:scanHost.key()});}
+       catch(error){throw new HarnessError('SECRET_SCAN_FAILED','The secret check failed before anything was written.',{cause:String(error)});}
+       const hunkDigests=selected.map(hunk=>`${hunk.path}:${hunk.index}:${hunk.digest}`).sort().join('\n');
+       scanHost.enforce({projectId,threadId,scope:'commit',binding:{head:input.expectedHead,hunks:hunkDigests},result:scanResult,...(input.secretApprovalId!==undefined?{secretApprovalId:input.secretApprovalId}:{})});
       }
 
       const privateIndex = join(binding.gitDirectory, `gen-selective-${randomUUID()}.index`);

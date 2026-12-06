@@ -1,4 +1,6 @@
 import {execFile} from 'node:child_process';
+import {scanDiff} from './secret-scan.ts';
+import {capabilityEnabled} from '../core/capability-flags.ts';
 import { networkProxyFetch } from '../core/network-proxy-transport.ts';
 import {lstat,mkdir,mkdtemp,open} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -16,7 +18,6 @@ import {secureDirectory} from '../runtime-official/manifest.ts';
 import {readBoundFile,removeOwnedFile,withPathGuard} from '../core/file-access.ts';
 import {CODE_REVIEW_LIMITS,ComparisonFileRequestSchema,type CodeReviewComparison,type ComparisonPatch,type ComparisonRead,type PullRequestComparisonIdentity} from '../contracts/code-review.ts';
 import {CI_FAILURE_LIMITS,type CiFailedJob,type CiFailureReport} from '../contracts/ci-failures.ts';
-import {capabilityEnabled} from '../core/capability-flags.ts';
 import {ComparisonSnapshots,PullComparisonSchema,RemoteComparisonSchema,comparisonError,comparisonResult,normalizeChecks,remotePatch,reviewHash} from './code-review.ts';
 import {extractFailureExcerpt,isBlobMissing} from './ci-logs.ts';
 import type {RemoteAlertEvidence} from './dependency-normalize.ts';
@@ -227,6 +228,32 @@ export class GitHubTools{
    const token=await this.auth.token(),redactor=createSecretRedactor([token]);
    if(redactor.tracked===0)throw new HarnessError('GITHUB_CLI_TOKEN_REDACTION_UNSUPPORTED','The GitHub credential cannot be safely redacted from CLI output.');
    const helper='!'+quote(this.executable)+' auth git-credential',environment={...this.environment(),GH_TOKEN:token};
+   // §3: scan outgoing commits before any write. Outgoing = reachable from
+   // the pushed head and not on any remote ref; capped at 200 commits.
+   const scanHost=this.projects.secretScanHost();
+   if((input as {secretApprovalId?:string}).secretApprovalId!==undefined&&!capabilityEnabled('workspace.secretScanV1'))throw new HarnessError('CAPABILITY_DENIED','Secret scanning is not available on this host.');
+   if(scanHost.active()){
+    const binding={head:status.head,branch:status.branch??''};
+    try{
+     const outgoing=(await this.projects.git(path,['rev-list',status.head,'--not','--remotes'])).trim().split('\n').filter(Boolean).slice(0,201);
+     const commitCap=200,capped=outgoing.length>commitCap,scanShas=(capped?outgoing.slice(0,commitCap):outgoing).reverse();
+     const merged={version:1 as const,rulesVersion:1 as const,scope:'push' as const,findings:[] as import('./secret-scan.ts').SecretScanResultV1['findings'],skipped:[] as import('./secret-scan.ts').SecretScanResultV1['skipped'],incompleteReasons:new Set<string>()};
+     if(capped)merged.incompleteReasons.add('commit-cap');
+     for(const sha of scanShas){
+      const subject=(await this.projects.git(path,['log','-1','--format=%s',sha])).trim().slice(0,80),diff=await this.projects.git(path,['show','--full-index','--no-ext-diff','--no-textconv','--format=','--patch',sha]);
+      const part=scanDiff(diff,{scope:'push',fingerprintKey:scanHost.key(),commit:{sha,subject}});
+      merged.findings.push(...part.findings);
+      merged.skipped.push(...part.skipped);
+      if(part.incomplete!==false)for(const reason of part.incomplete.reasons)merged.incompleteReasons.add(reason);
+     }
+     merged.findings.sort((a,b)=>a.path.localeCompare(b.path)||a.line-b.line);
+     const scanResult:import('./secret-scan.ts').SecretScanResultV1={version:1,rulesVersion:1,scope:'push',findings:merged.findings,skipped:merged.skipped,incomplete:merged.incompleteReasons.size===0?false:{reasons:[...merged.incompleteReasons] as never}};
+     scanHost.enforce({projectId,threadId:threadId??'',scope:'push',binding,result:scanResult,...((input as {secretApprovalId?:string}).secretApprovalId!==undefined?{secretApprovalId:(input as {secretApprovalId?:string}).secretApprovalId!}:{})});
+    }catch(error){
+     if(error instanceof HarnessError&&(error.code==='SECRET_DETECTED'||error.code==='SECRET_APPROVAL_INVALID'||error.code==='SECRET_SCAN_FAILED'))throw error;
+     throw new HarnessError('SECRET_SCAN_FAILED','The secret check failed before anything was pushed.',{cause:String(error)});
+    }
+   }
    beforeWrite?.();
    try{redactor.redact(await this.projects.git(path,['-c','credential.https://github.com.helper='+helper,'push','--','https://github.com/'+repo+'.git',status.head+':refs/heads/'+status.branch],undefined,environment));}
    catch(error){throw redactCredentialError(error,redactor);}

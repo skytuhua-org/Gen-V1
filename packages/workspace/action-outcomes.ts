@@ -322,7 +322,13 @@ export class WorkspaceActionOutcomes {
         return { state: 'uncertain' };
       }
       if (refused) throw error;
-      return this.current(fence) ? { state: 'not-applied' } : { state: 'revoked' };
+      // R08/R16: secret-scan refusals surface their real code and masked
+      // details so the route can answer 409 with the finding sheet payload.
+      const secretReason = error instanceof HarnessError && (error.code === 'SECRET_DETECTED' || error.code === 'SECRET_APPROVAL_INVALID' || error.code === 'SECRET_SCAN_FAILED')
+        ? { code: error.code, message: error.message, details: error.details }
+        : undefined;
+      const state = this.current(fence) ? ('not-applied' as const) : ('revoked' as const);
+      return secretReason ? { state, reason: secretReason } : { state };
     }
   }
   /** Read only: no commands, retries, current diff inspection, or remote review searches. */
