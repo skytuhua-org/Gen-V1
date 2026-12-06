@@ -216,6 +216,11 @@ it('fails closed when global skill rows carry thread SQL custody',()=>{
  useFixture.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillUse',useKey);
  expect(()=>viewSkill(useFixture.store,'verified-workflow',{useId:'task-run'})).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
 
+ const maintenance=fixture();maintenance.create();const otherUseKey=`verified-workflow:${digest('other-use')}`;
+ maintenance.store.internal('fixture.foreign-use',null,()=>maintenance.store.put('skillUse',otherUseKey,null,{name:'verified-workflow',useId:'other-use'}));
+ maintenance.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillUse',otherUseKey);
+ expect(()=>maintenance.store.internal('test.foreign-use-scan',null,()=>viewSkill(maintenance.store,'verified-workflow',{useId:'new-use'}))).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+
  const history=fixture();history.create();history.change([{action:'patch',name:'verified-workflow',baseRevision:1,content:'Revision two.'}]);
  history.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillVersion','verified-workflow@1');
  expect(()=>viewSkill(history.store,'verified-workflow')).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
