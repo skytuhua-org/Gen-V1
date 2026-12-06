@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T14:56:28.990732Z",
+  "generatedAt": "2026-12-06T15:12:55Z",
   "platform": {
     "platform": "win32",
     "release": "10.0.20348",
@@ -146,6 +146,46 @@
         "userLogoff": false
       },
       "interpretation": "The admitting host process exited after service admission. A later same-user host composition reconnected to the exact worker/tree, observed byte output, stop request produced a terminal CANCELLED receipt, and the task registration was removed. This proves application-close custody only inside the owner interactive session; it does not prove logoff, OS restart, or supervisor-restart survival."
+    },
+    {
+      "name": "interactive-session-boundary",
+      "mode": "InteractiveToken",
+      "candidateOnly": true,
+      "candidateSource": "local branch devin/m10-task-scheduler-interactive; manually patched trusted install; final evidence must be regenerated from the merged product",
+      "accountBoundary": "non-administrator standard local user; same account as admitting host; no password stored in the task",
+      "job": {
+        "adapterId": "windows-task-scheduler-v1",
+        "jobName": "GenV1-M10-55fadadffa47b443301752f5bfb33552",
+        "specDigest": "12b00024629980c6caad470729cb4af7385cd882d7fe39fa791f443dd67b86a0",
+        "registeredAt": "2026-12-06T15:06:54.675Z"
+      },
+      "payloadObserved": "payload:3924",
+      "disconnect": {
+        "sessionStateAfter": "Disc",
+        "beforeHeartbeatMs": 1796569637853,
+        "beforeObservedAtMs": 1796569637868,
+        "afterHeartbeatMs": 1796569641665,
+        "afterObservedAtMs": 1796569641677,
+        "heartbeatAdvancedWhileDisconnected": true
+      },
+      "logoff": {
+        "beforeHeartbeatMs": 1796569649824,
+        "beforeObservedAtMs": 1796569649907,
+        "afterHeartbeatMs": 1796569649824,
+        "afterObservedAtMs": 1796569654644,
+        "sessionAbsentAfterLogoff": true,
+        "heartbeatAdvancedAfterLogoff": false,
+        "registrationObservedAfterLogoff": "Ready",
+        "reconnectReturnedCustody": false,
+        "manualRegistrationCleanupSucceeded": true
+      },
+      "survivalProven": {
+        "disconnectedButLoggedOn": true,
+        "userLogoff": false,
+        "supervisorRestart": false,
+        "osRestart": false
+      },
+      "interpretation": "A disconnected but still logged-on RDP session continued the exact confined worker heartbeat. Logging the user off stopped heartbeat advancement; no exact terminal receipt was produced, the task registration remained Ready, reconnect returned no custody, and the orphan registration was manually deleted. This is a negative boundary proof, not a termination-receipt or restart-survival proof."
     }
   ]
 }
