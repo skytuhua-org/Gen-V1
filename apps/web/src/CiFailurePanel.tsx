@@ -5,9 +5,9 @@
 import {Fragment,useCallback,useEffect,useRef,useState} from 'react';
 import {ChevronRight,Wrench} from 'lucide-react';
 import {ApiError,authenticated,command,getShellSettings,read} from './api.ts';
-import type {CiFailedJob,CiFailureReport,CiStoredFailure,CiStoredJob} from '../../../packages/contracts/ci-failures.ts';
+import {CiFailureReportV1,type CiFailedJob,type CiFailureReport,type CiStoredFailure,type CiStoredJob} from '../../../packages/contracts/ci-failures.ts';
 
-const get=<T,>(url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<T>);
+const get=(url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<unknown>).then(value=>{const parsed=CiFailureReportV1.safeParse(value);if(!parsed.success)throw new Error('The CI failure response is invalid.');return parsed.data;});
 const message=(error:unknown)=>error instanceof Error?error.message:'The failure report could not be loaded.';
 const actionsJobUrl=/^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/actions\/runs\/\d+\/job\/\d+$/;
 const isActionsCheckUrl=(repo:string,url:string|undefined)=>{const match=url?actionsJobUrl.exec(url):null;return !!match&&match[1].toLowerCase()===repo.toLowerCase();};
@@ -28,7 +28,7 @@ export function useCiFailureReport(base:string,query:URLSearchParams,number:numb
  useEffect(()=>{started.current=false;keyRef.current=key;setState({error:'',loading:false});},[key]);
  const load=useCallback((refresh=false)=>{if(started.current&&!refresh||number===null)return;started.current=true;const captured=keyRef.current;setState(current=>({...current,loading:true}));
   const params=new URLSearchParams(query);if(refresh)params.set('refresh','1');
-  void get<CiFailureReport>(`${base}/pull-requests/${number}/failures?${params}`).then(report=>{if(mounted.current&&keyRef.current===captured)setState({report,error:'',loading:false});}).catch(reason=>{if(mounted.current&&keyRef.current===captured)setState({error:message(reason),loading:false});});},[base,query,number]);
+  void get(`${base}/pull-requests/${number}/failures?${params}`).then(report=>{if(mounted.current&&keyRef.current===captured)setState({report,error:'',loading:false});}).catch(reason=>{if(mounted.current&&keyRef.current===captured)setState({error:message(reason),loading:false});});},[base,query,number]);
  return{...state,load};
 }
 

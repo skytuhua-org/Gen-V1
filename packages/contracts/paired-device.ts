@@ -89,6 +89,49 @@ export const deviceGrantV1Schema = z.strictObject({
 });
 export type DeviceGrantV1 = z.infer<typeof deviceGrantV1Schema>;
 
+const syncProjectListSchema = z.array(nonEmpty.max(200)).max(1000);
+
+/** Host management-surface read model. It intentionally omits verifier,
+ * device-token digest, user binding and approver session digest while retaining
+ * disclosure-safe fingerprint/scope state. */
+export const deviceSurfaceRowSchema = z.strictObject({
+  grantId: nonEmpty.max(200),
+  deviceId: nonEmpty.max(200),
+  label: z.string().max(160).nullable(),
+  fingerprint: z.string().max(200).nullable(),
+  scopes: z.array(deviceScopeSchema).min(1).max(3),
+  approvedProjects: syncProjectListSchema,
+  issuedAt: isoDate,
+  expiresAt: isoDate.nullable(),
+  revokedAt: isoDate.nullable(),
+  lastSeenAt: isoDate.nullable(),
+  grantGeneration: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  state: z.enum(['active', 'expired', 'revoked']),
+});
+export type DeviceSurfaceRow = z.infer<typeof deviceSurfaceRowSchema>;
+export const deviceSurfacePendingSchema = z.strictObject({
+  pairingId: nonEmpty.max(200),
+  deviceIdentity: deviceIdentityV1Schema.nullable(),
+  requestedScopes: z.array(deviceScopeSchema).max(3),
+  requestedProjects: syncProjectListSchema,
+  claimedAt: isoDate.nullable(),
+  expiresAt: isoDate,
+});
+export type DeviceSurfacePending = z.infer<typeof deviceSurfacePendingSchema>;
+export const deviceSurfaceSchema = z.strictObject({
+  devices: z.array(deviceSurfaceRowSchema).max(1000),
+  pending: z.array(deviceSurfacePendingSchema).max(PAIRING_MAX_PENDING),
+  readOnly: z.literal(true),
+  submitInputAvailable: z.boolean(),
+});
+export type DeviceSurface = z.infer<typeof deviceSurfaceSchema>;
+export const devicePairingChallengeResponseSchema = z.strictObject({
+  pairingId: nonEmpty.max(200),
+  challenge: z.string().length(PAIRING_CHALLENGE_BYTES * 2).regex(/^[0-9a-f]+$/),
+  expiresAt: isoDate,
+});
+export type DevicePairingChallengeResponse = z.infer<typeof devicePairingChallengeResponseSchema>;
+
 /** C02: the signed sync cursor payload. `owner` is the grant identity the
  * cursor was issued under; `filterDigest` commits the exact scope/project
  * filter; `snapshotUpperSeq` is the immutable upper source sequence of this

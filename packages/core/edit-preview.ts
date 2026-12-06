@@ -81,6 +81,7 @@ export class EditPreviewRegistry {
       finalArgumentsDigest: null, validated: false, targetFiles: [], state: "STREAMING_UNAPPLIED",
     };
     this.previews.set(preview.previewId, preview);
+    this.evictTerminalOverflow(owner);
     return this.view(preview);
   }
 
@@ -94,6 +95,20 @@ export class EditPreviewRegistry {
     let total = 0;
     for (const preview of this.previews.values()) if (preview.owner === owner && (preview.state === "STREAMING_UNAPPLIED" || preview.state === "READY_UNAPPLIED")) total += preview.bufferedBytes;
     return total;
+  }
+
+  /** Retain a bounded terminal history per owner. Newest insertion order is
+   * preserved; only terminal rows are evicted, never an open preview. */
+  private evictTerminalOverflow(owner: string): void {
+    const rows = [...this.previews.values()].filter(preview => preview.owner === owner);
+    let excess = rows.length - this.limits.previewHistoryPerOwner;
+    for (const preview of rows) {
+      if (excess <= 0) return;
+      if (preview.state === "APPLIED" || preview.state === "CONFLICT" || preview.state === "INVALID") {
+        this.previews.delete(preview.previewId);
+        excess--;
+      }
+    }
   }
 
   /** Inert argument bytes exist only while a preview can still be sealed. */
@@ -113,6 +128,7 @@ export class EditPreviewRegistry {
       || this.aggregate(owner) + bytes.length > this.limits.previewAggregateBytes) {
       preview.state = "INVALID";
       this.release(preview);
+      this.evictTerminalOverflow(owner);
       throw new HarnessError("RESOURCE_LIMIT", "The streamed edit preview exceeds its byte bound.");
     }
     preview.buffered.push(Buffer.from(bytes));
@@ -151,6 +167,7 @@ export class EditPreviewRegistry {
       // A failed final seal is terminal for this stream, not a partial result.
       preview.state = "INVALID";
       this.release(preview);
+      this.evictTerminalOverflow(owner);
       throw error;
     }
   }
@@ -165,6 +182,7 @@ export class EditPreviewRegistry {
     if (preview.finalArgumentsDigest !== finalArgumentsDigest) {
       preview.state = "INVALID";
       this.release(preview);
+      this.evictTerminalOverflow(owner);
       throw new HarnessError("PRECONDITION_FAILED", "The final tool arguments changed; rebuild the edit preview.");
     }
     preview.validated = true;
@@ -183,6 +201,7 @@ export class EditPreviewRegistry {
       throw new HarnessError("PRECONDITION_FAILED", "An edit preview cannot be applied before its final arguments are validated.");
     preview.state = outcome;
     this.release(preview);
+    this.evictTerminalOverflow(owner);
     return this.view(preview);
   }
 
