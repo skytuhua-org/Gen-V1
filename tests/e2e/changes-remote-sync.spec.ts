@@ -13,7 +13,7 @@ const sync = (over: Record<string, unknown> = {}) => ({
 });
 
 type Routed = { syncs: ReturnType<typeof sync>[]; posts: { type: string; payload: unknown }[]; gets: number };
-async function serve(page: Page, options: { syncs?: ReturnType<typeof sync>[]; actionStatus?: number; actionError?: { code: string; message: string; details?: unknown } } = {}): Promise<Routed> {
+async function serve(page: Page, options: { syncs?: ReturnType<typeof sync>[]; actionStatus?: number; actionError?: { code: string; message: string; details?: unknown }; malformedAction?: boolean } = {}): Promise<Routed> {
   const routed: Routed = { syncs: options.syncs ?? [sync()], posts: [], gets: 0 };
   await page.route(url => url.pathname === '/changes-remote-sync', route => route.fulfill({
     contentType: 'text/html', body: `<html data-theme="dark" data-native-titlebar="true"><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${encodeURI(fixture)}');</script></body></html>`,
@@ -27,7 +27,7 @@ async function serve(page: Page, options: { syncs?: ReturnType<typeof sync>[]; a
       expect(route.request().headers()['x-harness-csrf']).toBe('synthetic-csrf');
       routed.posts.push({ type: body.type, payload: body.payload });
       if (options.actionStatus && options.actionStatus >= 400) return route.fulfill({ status: options.actionStatus, json: { error: options.actionError } });
-      return route.fulfill({ json: { commandId: body.id, eventSeq: 50, result: { accepted: true } } });
+      return route.fulfill({ json: { commandId: body.id, eventSeq: 50, result: { operationId: body.id, operation: body.type, state: 'confirmed' }, ...(options.malformedAction ? { privateEvidence: 'forged' } : {}) } });
     }
     return route.abort();
   });
@@ -163,4 +163,12 @@ test('narrow container collapses button labels to icons', async ({ page }) => {
   await expect(chip(page)).toBeVisible();
   await expect(page.locator('.remote-sync-btn .remote-sync-label').first()).toBeHidden();
   await expect(fetchBtn(page)).toBeVisible();
+});
+
+test('malformed action receipts surface an error instead of claiming success', async ({ page }) => {
+  await serve(page, { malformedAction: true });
+  await page.goto('/changes-remote-sync');
+  await fetchBtn(page).click();
+  await expect(page.locator('.remote-sync-error')).toContainText('The Git sync action response is invalid.');
+  await expect(page.getByRole('status').filter({ hasText: 'Fetched origin.' })).toHaveCount(0);
 });

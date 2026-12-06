@@ -18,6 +18,7 @@ import {SplitWorkspaceRepository} from '../../packages/core/split-workspace.ts';
 import {WorkspaceActionOutcomes} from '../../packages/workspace/action-outcomes.ts';
 import {PublishService} from '../../packages/workspace/publish.ts';
 import {workspaceActionTypeSchema,workspaceActionOperationSchema} from '../../packages/contracts/workspace-action-outcomes.ts';
+import {projectPullRequestListResponseSchema} from '../../packages/contracts/workspace.ts';
 import {capabilityEnabled} from '../../packages/core/capability-flags.ts';
 import {EditJournal,workspaceOwnerScope} from '../../packages/workspace/edit-journal.ts';
 import {SelectiveCommitService} from '../../packages/workspace/selective-commit.ts';
@@ -208,10 +209,12 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   return manualEditSaveResponseV1.parse({sha256:result.sha256,bytes:result.bytes,checkpoint,...(checkpointId?{checkpointId}:{})});
  });
  app.get('/api/projects/:projectId/pull-requests',async request=>{
-  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,linked}=pullQuerySchema.parse(request.query);if(!linked)return github.list(projectId,threadId);
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,linked}=pullQuerySchema.parse(request.query);
+  const projectItem=(item:{number:number;[key:string]:unknown})=>({number:item.number,title:item.title,url:item.url,state:item.state});
+  if(!linked){const result=await github.list(projectId,threadId);return projectPullRequestListResponseSchema.parse({repo:result.repo,items:result.items.map(projectItem)});}
   await projects.binding(projectId,threadId);const{repo}=await github.repo(projectId,threadId);
   const saved=service.store.all<LinkedPullRequest>('linkedPullRequest').filter(value=>value.projectId===projectId&&(value.threadId??null)===(threadId??null)&&value.repo===repo).sort((a,b)=>(a.linkedAt??'').localeCompare(b.linkedAt??''));
-  return{repo,items:[...new Map(saved.map(value=>[value.item.number,value.item])).values()]};
+  return projectPullRequestListResponseSchema.parse({repo,items:[...new Map(saved.map(value=>[value.item.number,projectItem(value.item)])).values()]});
  });
  app.get('/api/projects/:projectId/pull-requests/:number',async request=>{const{projectId,number}=z.object({projectId:identifier,number:z.coerce.number().int().positive()}).parse(request.params),{threadId}=z.strictObject({threadId:identifier.optional(),path:z.string().max(1024).optional(),refresh:z.literal('1').optional()}).parse(request.query);return github.details(projectId,threadId,number,false);});
  // M18 CI failure evidence. The capability flag is enforced inside failedChecks.
