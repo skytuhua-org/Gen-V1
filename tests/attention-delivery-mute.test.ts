@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { Store } from '../packages/storage/store.ts';
 import { Service } from '../packages/core/service.ts';
 import { AttentionRepository } from '../packages/core/attention.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import { handleDesktopControl } from '../apps/server/desktop-controls.ts';
 import type { AttentionDelivery } from '../packages/contracts/attention.ts';
 import type { RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
@@ -36,9 +37,7 @@ async function desktopDelivery(attention: AttentionRepository) {
 
 describe('muted completions never reach the desktop notification delivery', () => {
   it('keeps a muted completion out of the mixed batch while siblings deliver', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'gen-delivery-mute-'));
-    const store = new Store(dir), service = new Service(store, runtime), attention = new AttentionRepository(store);
-    cleanups.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+    const { store, service } = serviceTestFixture('gen-delivery-mute-', { runtime, removeRoot: true, removeRootRetries: 20, removeRootRetryDelay: 100, cleanup: cleanups }), attention = new AttentionRepository(store);
     store.internal('fixture', null, () => { store.put('thread', 'muted', 'muted', thread('muted')); store.put('thread', 'loud', 'loud', thread('loud')); });
     attention.read();
     await service.command({ id: randomUUID(), type: 'thread.presentation', threadId: 'muted', payload: { completionAlertsMuted: true } });
@@ -50,9 +49,7 @@ describe('muted completions never reach the desktop notification delivery', () =
   });
 
   it('consumes the muted completion even when the claim overflow would drop it', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'gen-delivery-mute-'));
-    const store = new Store(dir), service = new Service(store, runtime), attention = new AttentionRepository(store);
-    cleanups.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+    const { store, service } = serviceTestFixture('gen-delivery-mute-', { runtime, removeRoot: true, removeRootRetries: 20, removeRootRetryDelay: 100, cleanup: cleanups }), attention = new AttentionRepository(store);
     store.internal('fixture', null, () => {
       store.put('thread', 'muted', 'muted', thread('muted'));
       for (let i = 0; i < 35; i++) store.put('thread', `loud-${i}`, `loud-${i}`, thread(`loud-${i}`));
@@ -73,10 +70,8 @@ describe('muted completions never reach the desktop notification delivery', () =
   });
 
   it('serializes opposing writes from a second renderer against the same store', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'gen-delivery-mute-'));
-    const store = new Store(dir), service = new Service(store, runtime);
+    const { store, service } = serviceTestFixture('gen-delivery-mute-', { runtime, removeRoot: true, removeRootRetries: 20, removeRootRetryDelay: 100, cleanup: cleanups });
     const rendererA = new AttentionRepository(store), rendererB = new AttentionRepository(store);
-    cleanups.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
     store.internal('fixture', 't1', () => store.put('thread', 't1', 't1', thread('t1')));
     rendererA.read(); rendererB.read();
     complete(store, 't1'); // pending completion, unclaimed

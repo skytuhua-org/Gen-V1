@@ -1,5 +1,5 @@
-import { afterEach, expect, it } from 'vitest';
-import { rmSync, renameSync, mkdirSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { renameSync, mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { registeredCapabilityFlags } from '../packages/core/capability-flags.ts';
 import { memoryFixture } from './project-memory-fixture.ts';
@@ -8,9 +8,7 @@ import { lexicalRecall } from '../packages/core/memory-retrieval.ts';
 import { digest } from '../packages/storage/store.ts';
 import { MemoryConsolidator } from '../packages/core/memory-consolidation.ts';
 
-const fixtures: Awaited<ReturnType<typeof memoryFixture>>[] = [];
-async function fixture() { const value = await memoryFixture(); fixtures.push(value); return value; }
-afterEach(() => { for (const f of fixtures.splice(0)) { f.store.close(); rmSync(f.root, { recursive: true, force: true }); } });
+const fixture = memoryFixture;
 
 it('registers only the two host-owned M05 capability flags, disabled by default', () => {
   const flags = registeredCapabilityFlags();
@@ -181,7 +179,6 @@ it('creates guarded memory indexes when malformed rows predate memory initializa
   const f = await memoryFixture(store => {
     store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('projectMemoryAuxiliaryUsage', 'preexisting-corruption', null, '{malformed');
   });
-  fixtures.push(f);
   expect(() => f.memory.usage(f.access)).toThrow(/stored project memory is invalid/i);
   expect(() => f.memory.usage(f.access)).not.toThrow(/malformed JSON/i);
 });

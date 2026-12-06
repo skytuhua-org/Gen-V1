@@ -16,6 +16,9 @@ export interface RequestContextSegmentV1 {
 }
 export interface RequestContextOwnerV1 { readonly threadId: string; readonly workspaceId: string }
 export interface RequestContextModelV1 { readonly modelId: string; readonly accountId: string | null }
+/** Maximum input identifiers carried by one admitted inference batch. */
+export const INPUT_BATCH_LIMIT = 4096;
+
 /** Host-only request admission. No source text, grant or renderer input is accepted here. */
 export interface InferenceAdmissionV1 {
   readonly ctx: { readonly threadId: string; readonly runId: string; readonly epoch: number };

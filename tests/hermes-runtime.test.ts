@@ -240,9 +240,16 @@ it('bounds app-owned Hermes session and input receipt recovery reads',async()=>{
   const file=join(sessions,createHash('sha256').update('thread').digest('hex')+'.json'),receipts=file+'.inputs.jsonl';
   const writeValid=async()=>{
    await writeFile(file,JSON.stringify({format:'hermes-source-session-v1',sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',sessionId:'thread',ownership:{threadId:'thread',accountId:null,sessionPath:file,sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7'},messages:[]}));
-   await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:['first']})+String.fromCharCode(10)+JSON.stringify({threadId:'thread',accountId:null,inputIds:['second']})+String.fromCharCode(10));
+   const batch=Array.from({length:65},(_,index)=>'batch-'+index);
+   await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:['first']})+String.fromCharCode(10)+JSON.stringify({threadId:'thread',accountId:null,inputIds:batch})+String.fromCharCode(10)+JSON.stringify({threadId:'thread',accountId:null,inputIds:['second']})+String.fromCharCode(10));
   };
-  await writeValid();expect(await f.runtime.history(file,null)).toEqual(['first','second']);
+  await writeValid();expect(await f.runtime.history(file,null)).toEqual(['first',...Array.from({length:65},(_,index)=>'batch-'+index),'second']);
+  await writeFile(file,'{');
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
+  await writeValid();await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:[]})+String.fromCharCode(10));
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
+  await writeValid();await writeFile(receipts,'{');
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
   await writeValid();let opened=unstableOpen(file,'growth');
   try{await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'RESOURCE_LIMIT'});}finally{restore(opened);}
   await writeValid();opened=unstableOpen(receipts,'short-read');

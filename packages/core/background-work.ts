@@ -1,7 +1,6 @@
 import {buildToolRegistry} from "./tool-authority.ts";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { z } from "zod";
 import { HarnessError, type HostCommand, type Thread } from "../contracts/index.ts";
@@ -11,6 +10,7 @@ import type { ApprovedLaunch, ExecutionBackend } from "./execution-policy.ts";
 import type { LaunchedProcess } from "./project-verification.ts";
 import { canonicalRootIdentity, type RootIdentity } from "./project-trust.ts";
 import { canonical } from "./security.ts";
+import { readLinuxProcTextSync } from "./linux-proc-file.ts";
 import type { ModelRequestGate } from "../runtime/model-capacity.ts";
 import { Store, digest } from "../storage/store.ts";
 import { validateJson } from "./widgets.ts";
@@ -260,7 +260,7 @@ function storedThread(store: Store, threadId: string): Thread | null {
 export function captureCreationToken(pid: number, platform: string = process.platform): string | null {
   if (platform === "linux") {
     try {
-      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const stat = readLinuxProcTextSync(`/proc/${pid}/stat`, 8 * 1024);
       const rest = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/);
       return rest[19] ?? null;
     } catch { return null; }

@@ -126,6 +126,7 @@ import {changeTerminalExcerpts,clearAcceptedExcerpts,editTerminalExcerpt,excerpt
 import type {TerminalExcerptComposer} from './TerminalBody';
 import {WorkspaceSurfaceBody, type ReviewRequest} from './WorkspaceSurfaceBody';
 import {CiMessageChip} from './CiFailurePanel';
+import {createExplorerOpenHandler} from './explorer-open-project';
 import {ProjectContextSurface} from './ProjectContextSurface';
 import {DesktopBrowserSlot,DesktopBrowserToolbar} from './DesktopBrowser';
 import {OperationProjectTrust, OperationProjectTrustStatus, type ProjectTrustReadiness} from './OperationProjectTrust';
@@ -1192,6 +1193,35 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     })().finally(() => { creationPending.current = null; setThreadCreating(false); });
     return creationPending.current;
   };
+  const explorerRevealRef = useRef(async (threadId: string) => { select(threadId); });
+  explorerRevealRef.current = async threadId => {
+    // Explorer requests must arrive at the conversation itself, not merely mutate
+    // selection underneath a retained/custom canvas that still owns the workarea.
+    if (canvasActive) {
+      setWorkspaceMode('chat');
+      if (activeCanvas?.preset !== 'workspace' && host?.choosePreset) await host.choosePreset('workspace');
+    }
+    select(threadId);
+  };
+  const workspaceStateRef = useRef(workspaceState); workspaceStateRef.current = workspaceState;
+  const explorerActionsRef = useRef({ createThread }); explorerActionsRef.current = { createThread };
+  const explorerHandlerRef = useRef<((path: string) => void) | null>(null);
+  if (!explorerHandlerRef.current) explorerHandlerRef.current = createExplorerOpenHandler(() => ({
+    projects: () => workspaceStateRef.current.envelope?.projects ?? null,
+    connect: (name, folder) => workspaceStateRef.current.send('workspace.project.connect', { name, path: folder }),
+    pendingThread: () => creationPending.current,
+    createThread: projectId => explorerActionsRef.current.createThread(undefined, projectId),
+    select: threadId => explorerRevealRef.current(threadId),
+    toast,
+  }));
+  // Only the main desktop window consumes Explorer open requests, and only once
+  // bootstrap finished and a workspace envelope exists; unsubscribing tells the
+  // main process the renderer is not ready again (T03 handshake).
+  useEffect(() => {
+    const dispatch = explorerHandlerRef.current;
+    if (embeddedThreadId || desktopSurface?.kind !== 'main' || !loaded || !workspaceEnvelope || !dispatch || !desktop?.bridge.onOpenProjectRequest) return;
+    return desktop.bridge.onOpenProjectRequest(dispatch);
+  }, [desktop?.bridge, desktopSurface?.kind, loaded, workspaceEnvelope != null, embeddedThreadId]);
   const ensureThread = async (prepare: PrepareThread) => {
     if (!thread) return createThread(prepare);
     await prepare(thread.id); return thread.id;

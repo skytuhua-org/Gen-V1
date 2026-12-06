@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Store } from '../packages/storage/store.ts';
 import { ProjectTools, discardUnboundWorktree, type WorkspaceBinding } from '../packages/workspace/tools.ts';
 import type { HostCommand, Thread } from '../packages/contracts/index.ts';
+import { projectContextSchema } from '../packages/contracts/workspace.ts';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); });
@@ -196,6 +197,25 @@ describe('ProjectTools files and context', () => {
     expect(typeof context.machineName).toBe('string');
     expect(typeof context.error).toBe('string');
     expect(context.threadRevision).toBeTruthy();
+  });
+  it('bounds large lineage and script evidence while preserving valid multiline commands', async () => {
+    const { tools, store, root } = fixture();
+    await tools.connect(connect('c1', { name: 'L', path: root }));
+    const projectId = store.all<{ id: string }>('workspaceProject')[0].id;
+    store.internal('fixture.large-context', null, () => {
+      store.put('thread', 'main-thread', null, thread({ id: 'main-thread', projectId }));
+      for (let index = 0; index < 1001; index++) store.put('thread', 'thread-' + index, null, thread({ id: 'thread-' + index, projectId }));
+      const embedded = 'echo tab\t and newline\n ' + 'x'.repeat(7950);
+      store.put('projectScript', 'script-000-long', null, { id: 'script-000-long', name: 'long', projectId, command: embedded });
+      for (let index = 0; index < 500; index++) store.put('projectScript', 'script-' + index, null, { id: 'script-' + index, name: 'script-' + index, projectId, command: 'echo ' + index });
+    });
+    const context = await tools.context(projectId, 'main-thread');
+    expect(context.lineage).toHaveLength(1000);
+    expect(context.scripts).toHaveLength(500);
+    expect(context.lineageTruncated).toBe(2);
+    expect(context.scriptsTruncated).toBe(1);
+    expect(context.scripts.some(script => script.id === 'script-000-long')).toBe(true);
+    expect(projectContextSchema.parse(context)).toBeTruthy();
   });
 });
 

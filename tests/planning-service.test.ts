@@ -1,15 +1,16 @@
 import {afterEach,it,expect} from 'vitest';
-import type {Thread,RuntimeAdapter,StartRun,InputRequest,RuntimeCallbacks} from '../packages/contracts';
+import type {Thread,InputRequest} from '../packages/contracts';
 import {join} from 'node:path';
 import {serviceTestFixture} from './fixtures/server-test-app.ts';
+import {recordingRuntime} from './fixtures/synthetic-runtime.ts';
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanups.splice(0))await close();});
-async function setup(){let run:StartRun,events:RuntimeCallbacks;
- const runtime:RuntimeAdapter={configure:value=>{events=value;},models:async()=>[{id:'test/model',provider:'test',name:'Test'}],start:async input=>{run=input;},followUp:async input=>{run=input;},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
+async function setup(){
+ const {runtime,starts,callbacks}=recordingRuntime({followUpsIntoStarts:true});
  const {store,service}=serviceTestFixture('plan-host-',{runtime,storePath:root=>join(root,'data'),removeRoot:true,cleanup:cleanups});
  const send=(type:string,payload:Record<string,unknown>,threadId?:string,id:string=crypto.randomUUID())=>service.command({id,type,payload,threadId});const thread=(await send('thread.create',{})).result as Thread;
  await send('message.send',{content:'Help decide the next step',modelId:'test/model'},thread.id);
- return {store,service,send,id:thread.id,events:()=>events,ctx:()=>({threadId:thread.id,runId:run.runId,epoch:run.epoch})};}
+ return {store,service,send,id:thread.id,events:callbacks,ctx:()=>({threadId:thread.id,runId:starts.at(-1)!.runId,epoch:starts.at(-1)!.epoch})};}
 const args={title:'Choose the next step',prompt:'Which direction fits?',responseSchema:{type:'string'},presentation:{options:[{id:'repair',label:'Repair',description:'Fix the current failure'},{id:'investigate',label:'Investigate'}],allowCustom:true}};
 it('makes an unanswered explanation retryable after settlement and Stop while preserving the pending decision',async()=>{
  const x=await setup(),created=await x.service.tool({name:'ui_request_input',args},x.ctx()) as {requestId:string};

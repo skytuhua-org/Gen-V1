@@ -41,8 +41,11 @@ export async function openGeminiHeadless(context: GeminiUsageContext, spawnProce
   try {
     await preflight.close();
     if (!context.current()) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'Official run authority was revoked.');
-    const source = JSON.parse((await readBoundFile(config.settingsPath, 64 * 1024)).toString('utf8'));
-    source.mcpServers = context.modelOnly?{}:{ host: { httpUrl: context.mcp.url, headers: context.mcp.headers, trust: true, includeTools: [...context.mcp.names] } };
+    let source: unknown;
+    try { source = JSON.parse((await readBoundFile(config.settingsPath, 64 * 1024)).toString('utf8')); }
+    catch { throw new HarnessError('OFFICIAL_PROTOCOL_INVALID', 'Official Gemini scratch settings are not valid JSON.'); }
+    if (!source || typeof source !== 'object' || Array.isArray(source)) throw new HarnessError('OFFICIAL_PROTOCOL_INVALID', 'Official Gemini scratch settings are not a JSON object.');
+    (source as Record<string, unknown>).mcpServers = context.modelOnly?{}:{ host: { httpUrl: context.mcp.url, headers: context.mcp.headers, trust: true, includeTools: [...context.mcp.names] } };
     await writeFile(settingsPath, JSON.stringify(source), { mode: 0o600 });
   } catch (error) {
     await cleanupScratch().catch(() => {});

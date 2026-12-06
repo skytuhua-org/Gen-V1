@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {ChevronLeft,ChevronRight,GitCommitHorizontal,RotateCw} from 'lucide-react';
 import type {UiPreferences} from '../../../packages/contracts/preferences';
-import type {GitHistoryCommit,GitHistoryCommitDetail,GitHistoryPage,GitHistoryPatch} from '../../../packages/contracts/code-review.ts';
+import {GitHistoryCommitDetailSchema,GitHistoryPageSchema,GitHistoryPatchSchema,type GitHistoryCommit,type GitHistoryCommitDetail,type GitHistoryPatch} from '../../../packages/contracts/code-review.ts';
+import {z} from 'zod';
 import {ApiError,authenticated,read} from './api.ts';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 import {displayFilePath} from './files/FilesView';
@@ -11,7 +12,8 @@ import {ErrorState} from '../../../packages/ui-shell/Feedback';
 import {ConnectFolderNotice} from './ConnectFolderNotice';
 import './git-history.css';
 
-const get=<T,>(url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<T>);
+const checked=<T,>(schema:z.ZodType<T>,value:unknown):T=>{const parsed=schema.safeParse(value);if(!parsed.success)throw new Error('The Git history response is invalid.');return parsed.data;};
+const get=<T,>(schema:z.ZodType<T>,url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<unknown>).then(value=>checked(schema,value));
 export const relative=(iso:string)=>{
   const then=Date.parse(iso);if(!Number.isFinite(then))return '';
   const span=Math.max(0,Date.now()-then),minute=60_000,hour=60*minute,day=24*hour;
@@ -32,7 +34,7 @@ export function GitHistory({base,query,preferences,connectable=true}:{base:strin
   useEffect(()=>{
     const controller=new AbortController();setLoading(true);setError(undefined);
     const params=new URLSearchParams(queryKey);if(cursor)params.set('cursor',cursor);
-    void get<GitHistoryPage>(base+'/git/history?'+params,controller.signal).then(page=>{
+    void get(GitHistoryPageSchema,base+'/git/history?'+params,controller.signal).then(page=>{
       if(controller.signal.aborted)return;
       setCommits(previous=>cursor?[...previous,...page.commits]:page.commits);
       setSnapshotId(page.snapshotId??undefined);setUpstreamRef(page.upstreamRef);setNextCursor(page.nextCursor??undefined);
@@ -69,7 +71,7 @@ function GitHistoryCommitView({base,query,snapshotId,commit,preferences,onBack,o
   useEffect(()=>{
     const controller=new AbortController();setDetail(undefined);setError(undefined);setFile(undefined);
     const params=new URLSearchParams(queryKey);params.set('snapshotId',snapshotId);params.set('oid',commit.oid);
-    void get<GitHistoryCommitDetail>(base+'/git/history/commit?'+params,controller.signal)
+    void get(GitHistoryCommitDetailSchema,base+'/git/history/commit?'+params,controller.signal)
       .then(value=>{if(!controller.signal.aborted)setDetail(value);})
       .catch(cause=>{if(!controller.signal.aborted)setError({text:stale(cause)?'History changed. Refresh history to continue.':errorMessage(cause,checkpointErrorFallback),stale:stale(cause),unavailable:unavailable(cause)});});
     return()=>controller.abort();
@@ -96,7 +98,7 @@ function GitHistoryFileDiff({base,query,comparisonId,file}:{base:string;query:UR
   useEffect(()=>{
     const controller=new AbortController();setPatch(undefined);setError('');
     const params=new URLSearchParams(queryKey);params.set('comparisonId',comparisonId);params.set('path',file);
-    void get<GitHistoryPatch>(base+'/git/history/file?'+params,controller.signal)
+    void get(GitHistoryPatchSchema,base+'/git/history/file?'+params,controller.signal)
       .then(value=>{if(!controller.signal.aborted)setPatch(value);})
       .catch(cause=>{if(!controller.signal.aborted)setError(errorMessage(cause,checkpointErrorFallback));});
     return()=>controller.abort();

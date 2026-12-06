@@ -19,13 +19,49 @@ import {CI_FAILURE_LIMITS,type CiFailedJob,type CiFailureReport} from '../contra
 import {capabilityEnabled} from '../core/capability-flags.ts';
 import {ComparisonSnapshots,PullComparisonSchema,RemoteComparisonSchema,comparisonError,comparisonResult,normalizeChecks,remotePatch,reviewHash} from './code-review.ts';
 import {extractFailureExcerpt,isBlobMissing} from './ci-logs.ts';
-import type {ComparisonCheck} from '../contracts/code-review.ts';
+import type {RemoteAlertEvidence} from './dependency-normalize.ts';
 
 const repository=z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),number=z.number().int().positive();
+const dependabotAlertRow=z.strictObject({
+  state:z.string(),
+  dependency:z.object({package:z.object({name:z.string().min(1).max(256),ecosystem:z.string().optional()}),manifest_path:z.string().max(1024).optional()}).optional(),
+  security_advisory:z.object({ghsa_id:z.string().min(1).max(128),cve_id:z.string().max(32).nullable().optional(),identifiers:z.array(z.object({type:z.string(),value:z.string().max(128)})).max(64).optional(),severity:z.string().optional()}),
+  security_vulnerability:z.object({vulnerable_version_range:z.string().max(512).optional(),first_patched_version:z.object({identifier:z.string().max(256)}).nullable().optional(),severity:z.string().optional()}).optional(),
+});
 const bodyText=z.string().max(64000).refine(value=>Buffer.from(value,'utf8').toString('utf8')===value,'Pull request text must be valid Unicode.');
 const quote=(path:string)=>"'"+path.replaceAll('\\','/').replaceAll("'","'\\''")+"'";
 const bundledGh=fileURLToPath(new URL('../../.harness-tool-bundles/gh/bin/gh.exe',import.meta.url));
-interface PullRequest{number:number;title:string;url:string;state:string;headRefOid:string;headRefName:string;isDraft:boolean}
+const githubOid=z.string().regex(/^[0-9a-f]{40}$/);
+const githubPrUrlPattern=/^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/([1-9][0-9]*)$/;
+const pullRequestState=z.enum(['OPEN','CLOSED','MERGED']);
+const pullRequestShape={
+ number,title:z.string().max(4096),url:z.string().max(4096).regex(githubPrUrlPattern),state:pullRequestState,
+ headRefOid:githubOid,headRefName:z.string().min(1).max(1024),isDraft:z.boolean(),
+};
+const pullRequestSchema=z.looseObject(pullRequestShape);
+const pullRequestListSchema=z.array(pullRequestSchema).max(50);
+const pullRequestFileSchema=z.looseObject({path:z.string().min(1).max(4096),additions:z.number().int().nonnegative(),deletions:z.number().int().nonnegative()});
+const pullRequestDetailsSchema=z.looseObject({
+ ...pullRequestShape,baseRefOid:githubOid,files:z.array(pullRequestFileSchema),statusCheckRollup:z.array(z.unknown()).nullable(),
+});
+const gitRefSchema=z.looseObject({object:z.looseObject({sha:githubOid})});
+const comparisonCheckSchema=z.strictObject({name:z.string().min(1).max(1024),status:z.enum(['pending','passed','failed','neutral','unknown'])});
+const isoTime=z.string().datetime();
+const prCheckObservationSchema=z.strictObject({
+ version:z.literal(1),repo:repository,number,headOid:githubOid,observedAt:isoTime,state:comparisonCheckSchema.shape.status,checks:z.array(comparisonCheckSchema),attempt:z.number().int().nonnegative(),nextEligibleAt:isoTime,item:pullRequestDetailsSchema,
+}).refine(record=>record.item.number===record.number&&record.item.headRefOid===record.headOid&&pullUrlNumber(record.item.url,record.repo)===record.number);
+function checkedGithubOutput<T>(schema:z.ZodType<T>,value:unknown):T{
+ const parsed=schema.safeParse(value);
+ if(!parsed.success)throw new HarnessError('GITHUB_CLI_OUTPUT_INVALID','The GitHub CLI returned output with an unexpected shape. Check the bundled gh tool and the repository state.');
+ return parsed.data;
+}
+function pullUrlNumber(url:string,repo:string):number|null{
+ const link=githubPrUrlPattern.exec(url);
+ return link&&link[1].toLowerCase()===repo.toLowerCase()?Number(link[2]):null;
+}
+function pullIdentity(item:{number:number;url:string},repo:string,expected?:number){
+ if((expected!==undefined&&item.number!==expected)||pullUrlNumber(item.url,repo)!==item.number)throw new HarnessError('GITHUB_CLI_OUTPUT_INVALID','The GitHub CLI returned output for a different pull request or repository.');
+}
 const checkJobUrl=/^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/actions\/runs\/(\d+)\/job\/(\d+)$/;
 /** Owner-keyed in-memory cache of CI failure reports (R06): TTL `cacheMs`, max 20
  * entries LRU, one report per owner+repository+pull request. */
@@ -65,7 +101,7 @@ function trimReport(report:CiFailureReport){
  * carrying the exact tested head, normalized check state, source time and the
  * next eligible provider read. Pending, unavailable and billing-blocked
  * provider states are never recorded as a pass. */
-interface PrCheckObservation{version:1;repo:string;number:number;headOid:string;observedAt:string;state:ComparisonCheck['status'];checks:ComparisonCheck[];attempt:number;nextEligibleAt:string;item:Record<string,unknown>;}
+type PrCheckObservation=z.infer<typeof prCheckObservationSchema>;
 function redactCredentialValue(value:unknown,redactor:ReturnType<typeof createSecretRedactor>):unknown{
  if(typeof value==='string')return redactor.redact(value).text;
  if(Array.isArray(value))return value.map(item=>redactCredentialValue(item,redactor));
@@ -131,7 +167,26 @@ export class GitHubTools{
   finally{try{if(identity)await removeOwnedFile(path,identity,signal);await removeOwnedFile(directory,directoryIdentity,signal,false,true);}catch{process.stderr.write('Gen V1 retained a private GitHub request input because cleanup could not be confirmed.\n');}}
  }
  async repo(projectId:string,threadId?:string){const{path}=await this.projects.binding(projectId,threadId),url=(await this.projects.git(path,['remote','get-url','origin'])).trim(),match=/^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(url);if(!match)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an origin remote hosted on github.com.');return{path,repo:repository.parse(match[1])};}
- async list(projectId:string,threadId?:string){const{path,repo}=await this.repo(projectId,threadId),items=this.parseOutput(await this.run(path,['pr','list','--repo',repo,'--state','all','--limit','50','--json','number,title,url,state,headRefOid,headRefName,isDraft'])) as PullRequest[];return{repo,items};}
+ async list(projectId:string,threadId?:string){const{path,repo}=await this.repo(projectId,threadId),items=checkedGithubOutput(pullRequestListSchema,this.parseOutput(await this.run(path,['pr','list','--repo',repo,'--state','all','--limit','50','--json','number,title,url,state,headRefOid,headRefName,isDraft'])));for(const item of items)pullIdentity(item,repo);return{repo,items};}
+ /** Bounded read of open Dependabot alerts for the bound GitHub origin (plan r1 T03). */
+ async dependabotAlerts(projectId:string,threadId?:string,expectedOrigin?:{owner:string;repo:string}):Promise<RemoteAlertEvidence[]>{
+  const{path,repo}=await this.repo(projectId,threadId),alerts:RemoteAlertEvidence[]=[],severityMap:Record<string,'low'|'medium'|'high'|'critical'>={low:'low',medium:'medium',moderate:'medium',high:'high',critical:'critical'};
+  if(expectedOrigin&&repo.toLowerCase()!==`${expectedOrigin.owner}/${expectedOrigin.repo}`.toLowerCase())throw new HarnessError('GITHUB_REPOSITORY_CHANGED','The repository origin changed after this dependency check was approved. Run a new check.');
+  for(let page=1;page<=5;page++){
+   let rows:z.infer<typeof dependabotAlertRow>[];
+   try{rows=z.array(dependabotAlertRow).parse(this.parseOutput(await this.run(path,['api',`repos/${repo}/dependabot/alerts?state=open&per_page=100&page=${page}`])));}
+   catch(error){if(error instanceof HarnessError&&error.code==='GITHUB_CLI_FAILED')throw new HarnessError('GITHUB_DEPENDABOT_UNAVAILABLE','Dependabot alerts are unavailable for this repository. The signed-in GitHub account needs Dependabot alerts read permission.');throw error;}
+   for(const row of rows){
+    if(row.state!=='open')continue;
+    const pkg=row.dependency?.package?.name;if(!pkg)continue;
+    const ids=new Set<string>([row.security_advisory.ghsa_id]);if(row.security_advisory.cve_id)ids.add(row.security_advisory.cve_id);for(const identifier of row.security_advisory.identifiers??[])if(identifier.value)ids.add(identifier.value);
+    const named=(row.security_vulnerability?.severity??row.security_advisory.severity??'').toLowerCase();
+    alerts.push({package:pkg,manifestPath:row.dependency?.manifest_path,advisoryIds:[...ids].slice(0,64),severity:severityMap[named]??'unknown',firstPatched:row.security_vulnerability?.first_patched_version?.identifier??null,vulnerableRange:row.security_vulnerability?.vulnerable_version_range,matchedOccurrence:false});
+   }
+   if(rows.length<100)break;
+  }
+  return alerts;
+ }
  /** Fetch into the private family on an explicit user click (R3): signed-in credential helper when available, anonymous otherwise. */
  async fetch(projectId:string,threadId:string|undefined,beforeWrite?:()=>void){
   const{repo}=await this.repo(projectId,threadId);
@@ -176,21 +231,21 @@ export class GitHubTools{
    try{redactor.redact(await this.projects.git(path,['-c','credential.https://github.com.helper='+helper,'push','--','https://github.com/'+repo+'.git',status.head+':refs/heads/'+status.branch],undefined,environment));}
    catch(error){throw redactCredentialError(error,redactor);}
   }
-  const remote=this.parseOutput(await this.run(path,['api',`repos/${repo}/git/ref/heads/${encodeURIComponent(status.branch)}`])) as {object?:{sha?:string}};if(remote.object?.sha!==status.head)throw new HarnessError('REVISION_CHANGED','The GitHub branch does not match the reviewed local commit. Push the reviewed branch first.');
+  const remote=checkedGithubOutput(gitRefSchema,this.parseOutput(await this.run(path,['api',`repos/${repo}/git/ref/heads/${encodeURIComponent(status.branch)}`])));if(remote.object.sha!==status.head)throw new HarnessError('REVISION_CHANGED','The GitHub branch does not match the reviewed local commit. Push the reviewed branch first.');
   const after=await this.projects.gitStatus(projectId,threadId);if(after.gitWrite!==true)throw new HarnessError('PROJECT_READ_ONLY','The working copy is no longer writable.');if(after.head!==status.head||after.revision!==status.revision)throw new HarnessError('REVISION_CHANGED','The working copy changed while preparing publication.');
-  beforeWrite?.();const result=await this.run(path,['pr','create','--repo',repo,'--draft','--title',title,'--body-file',bodyFile,'--base',base,'--head',status.branch]);created.url=result.trim();
+  beforeWrite?.();const result=await this.run(path,['pr','create','--repo',repo,'--draft','--title',title,'--body-file',bodyFile,'--base',base,'--head',status.branch]),createdUrl=checkedGithubOutput(z.string().trim().max(4096).regex(githubPrUrlPattern),result.trim());if(pullUrlNumber(createdUrl,repo)===null)throw new HarnessError('GITHUB_CLI_OUTPUT_INVALID','The GitHub CLI returned output for a different pull request or repository.');created.url=createdUrl;
   let createdHead:string;
-  try{createdHead=z.object({headRefOid:z.string().min(1).max(128)}).parse(this.parseOutput(await this.run(path,['pr','view',created.url,'--repo',repo,'--json','headRefOid']))).headRefOid;}
+  try{createdHead=z.object({headRefOid:githubOid}).parse(this.parseOutput(await this.run(path,['pr','view',created.url,'--repo',repo,'--json','headRefOid']))).headRefOid;}
   catch{throw new HarnessError('PR_VERIFICATION_FAILED',`The pull request was created, but its commit could not be verified. Inspect ${created.url} before retrying.`,created);}
   if(createdHead!==status.head)throw new HarnessError('REVISION_CHANGED',`The pull request was created at ${created.url}, but its commit differs from the reviewed commit. Inspect it before retrying.`,created);
   return created;
   });
  }
  // Status reads may use persisted observations; review effects require a fresh provider read.
- async details(projectId:string,threadId:string|undefined,pullNumber:number,fresh=false){const{path,repo}=await this.repo(projectId,threadId),status=await this.projects.gitStatus(projectId,threadId),observationId=createHash('sha256').update(`${repo}#${pullNumber}`).digest('hex'),stored=this.projects.store.get<PrCheckObservation>('prCheckObservation',observationId),current=stored?.version===1?stored:undefined,present=(record:PrCheckObservation,stale:boolean)=>({repo,item:record.item as {headRefOid?:string},head:status.head,revision:status.revision,canReview:!stale&&status.gitWrite===true&&record.headOid===status.head,checkObservation:{headOid:record.headOid,observedAt:record.observedAt,state:record.state,checks:record.checks,stale,attempt:record.attempt,nextEligibleAt:record.nextEligibleAt}});
+ async details(projectId:string,threadId:string|undefined,pullNumber:number,fresh=false){const{path,repo}=await this.repo(projectId,threadId),status=await this.projects.gitStatus(projectId,threadId),observationId=createHash('sha256').update(`${repo}#${pullNumber}`).digest('hex'),stored=this.projects.store.get<unknown>('prCheckObservation',observationId),storedParsed=stored===undefined?undefined:prCheckObservationSchema.safeParse(stored),current=storedParsed?.success?storedParsed.data:undefined,present=(record:PrCheckObservation,stale:boolean)=>({repo,item:record.item,head:status.head,revision:status.revision,canReview:!stale&&status.gitWrite===true&&record.headOid===status.head,checkObservation:{headOid:record.headOid,observedAt:record.observedAt,state:record.state,checks:record.checks,stale,attempt:record.attempt,nextEligibleAt:record.nextEligibleAt}});
   if(!fresh&&current&&current.nextEligibleAt>new Date().toISOString())return present(current,true);
-  let item:{headRefOid?:string;statusCheckRollup?:unknown[]};
-  try{item=this.parseOutput(await this.run(path,['pr','view',String(number.parse(pullNumber)),'--repo',repo,'--json','number,title,url,state,baseRefOid,headRefOid,headRefName,isDraft,files,reviews,statusCheckRollup'])) as typeof item;}
+  let item:z.infer<typeof pullRequestDetailsSchema>;
+  try{item=checkedGithubOutput(pullRequestDetailsSchema,this.parseOutput(await this.run(path,['pr','view',String(number.parse(pullNumber)),'--repo',repo,'--json','number,title,url,state,baseRefOid,headRefOid,headRefName,isDraft,files,statusCheckRollup'])));pullIdentity(item,repo,pullNumber);}
   catch(error){
    if(!fresh&&current){
     const attempt=current.attempt+1,delay=Math.min(GitHubTools.CHECK_BACKOFF_BASE_MS*2**attempt,GitHubTools.CHECK_BACKOFF_MAX_MS);
@@ -200,7 +255,7 @@ export class GitHubTools{
    }
    throw error;
   }
-  const checks=normalizeChecks(item.statusCheckRollup??null),observedAt=new Date().toISOString(),state=checks.length===0?'unknown':checks.some(check=>check.status==='failed')?'failed':checks.some(check=>check.status==='pending'||check.status==='unknown')?'pending':checks.every(check=>check.status==='neutral')?'neutral':checks.every(check=>check.status==='passed'||check.status==='neutral')?'passed':'pending',record:PrCheckObservation={version:1,repo,number:pullNumber,headOid:item.headRefOid??'',observedAt,state,checks,attempt:0,nextEligibleAt:new Date(Date.now()+GitHubTools.CHECK_BACKOFF_BASE_MS).toISOString(),item:item as Record<string,unknown>};
+  const checks=normalizeChecks(item.statusCheckRollup??null),observedAt=new Date().toISOString(),state=checks.length===0?'unknown':checks.some(check=>check.status==='failed')?'failed':checks.some(check=>check.status==='pending'||check.status==='unknown')?'pending':checks.every(check=>check.status==='neutral')?'neutral':checks.every(check=>check.status==='passed'||check.status==='neutral')?'passed':'pending',record:PrCheckObservation={version:1,repo,number:pullNumber,headOid:item.headRefOid,observedAt,state,checks,attempt:0,nextEligibleAt:new Date(Date.now()+GitHubTools.CHECK_BACKOFF_BASE_MS).toISOString(),item};
   this.projects.store.internal('github.check-observation',null,()=>this.projects.store.put('prCheckObservation',observationId,null,record));return present(record,false);}
  private async comparisonRepository(projectId:string,threadId?:string){
   const{path}=await this.projects.binding(projectId,threadId),origin=(await this.projects.gitReviewOrigin(projectId,threadId)).trim(),match=/^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(origin);
@@ -233,10 +288,10 @@ export class GitHubTools{
  async failedChecks(projectId:string,threadId:string|undefined,pullNumber:number,options:{refresh?:boolean}={}){
   if(!capabilityEnabled('workspace.ciFixV1'))throw new HarnessError('CAPABILITY_DENIED','CI failure evidence is disabled.');
   const selected=number.parse(pullNumber),details=await this.details(projectId,threadId,selected,true),{repo,head}=details,{path}=await this.projects.binding(projectId,threadId);
-  const item=details.item as {headRefOid?:string;statusCheckRollup?:unknown},headOid=z.string().min(1).max(64).parse(item.headRefOid??'');
+  const item=details.item,headOid=item.headRefOid;
   const owner=JSON.stringify([projectId,threadId??null,path,repo]);
   if(options.refresh!==true){const cached=this.failureReports.fresh(owner,repo,selected,headOid);if(cached)return cached;}
-  const rows=z.array(z.unknown()).max(1000).parse(item.statusCheckRollup??[]),checks=normalizeChecks(rows);
+  const rows=z.array(z.unknown()).parse(item.statusCheckRollup??[]),checks=normalizeChecks(rows);
   const failed=rows.map((row,index)=>({row,check:checks[index]!})).filter(entry=>entry.check.status==='failed');
   const jobs:CiFailedJob[]=[];let attempts=0,systemic=0;
   const redactor=createSecretRedactor([await this.auth.token()]);
@@ -287,6 +342,6 @@ export class GitHubTools{
  }
  async review(projectId:string,threadId:string|undefined,input:Record<string,unknown>){const pullNumber=number.parse(input.number),details=await this.details(projectId,threadId,pullNumber,true),{path}=await this.projects.binding(projectId,threadId),current=await this.projects.gitStatus(projectId,threadId);if(current.gitWrite!==true)throw new HarnessError('PROJECT_READ_ONLY','Pull request reviews require a writable managed working copy.');if(input.head!==details.head||input.revision!==details.revision||!details.canReview||current.head!==details.head||current.revision!==details.revision)throw new HarnessError('REVISION_CHANGED','The pull request and local reviewed revision must match exactly.');const event=z.enum(['APPROVE','REQUEST_CHANGES','COMMENT']).parse(input.event),body=bodyText.parse(input.body??''),target={url:`https://github.com/${details.repo}/pull/${pullNumber}`,head:details.head,revision:details.revision,repo:details.repo};return this.withInput(JSON.stringify({commit_id:details.head,event,body}),target,async file=>{
   const latest=await this.projects.gitStatus(projectId,threadId);if(latest.gitWrite!==true)throw new HarnessError('PROJECT_READ_ONLY','Pull request reviews require a writable managed working copy.');if(latest.head!==details.head||latest.revision!==details.revision)throw new HarnessError('REVISION_CHANGED','The pull request and local reviewed revision must match exactly.');
-  return this.parseOutput(await this.run(path,['api','--method','POST',`repos/${details.repo}/pulls/${pullNumber}/reviews`,'--input',file]));
+  return checkedGithubOutput(z.looseObject({id:z.number().int().positive()}),this.parseOutput(await this.run(path,['api','--method','POST',`repos/${details.repo}/pulls/${pullNumber}/reviews`,'--input',file])));
  });}
 }

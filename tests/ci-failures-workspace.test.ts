@@ -24,7 +24,7 @@ async function harness():Promise<Harness>{
  const github=new GitHubTools(projects,{} as TerminalHost);
  vi.spyOn(github.auth,'token').mockResolvedValue(TOKEN);
  const run=vi.fn(async(_path:string,args:string[])=>{
-  if(args[0]==='pr'&&args[1]==='view')return JSON.stringify({number:12,title:'Change',url:'https://github.com/example/fixture/pull/12',state:'OPEN',headRefOid:'a'.repeat(40),headRefName:'gen/work',isDraft:false,statusCheckRollup:rollup});
+  if(args[0]==='pr'&&args[1]==='view')return JSON.stringify({number:12,title:'Change',url:'https://github.com/example/fixture/pull/12',state:'OPEN',headRefOid:'a'.repeat(40),headRefName:'gen/work',isDraft:false,baseRefOid:'0'.repeat(40),files:[],reviews:[],statusCheckRollup:rollup});
   if(args[0]==='api'){
    const match=/actions\/jobs\/(\d+)$/.exec(args[1]??'');
    if(match)return JSON.stringify({name:`Job ${match[1]}`,workflow_name:'CI',steps:[{name:'Set up',conclusion:'success'},{name:'Run tests',conclusion:'failure'}]});
@@ -122,7 +122,7 @@ it('refetches when the pull request head changed',async()=>{
  await github.failedChecks('project','thread',12);
  const otherHead='b'.repeat(40);
  run.mockImplementation(async(_p:string,args:string[])=>{
-  if(args[0]==='pr'&&args[1]==='view')return JSON.stringify({number:12,headRefOid:otherHead,statusCheckRollup:[checkRun('Tests',101)]});
+  if(args[0]==='pr'&&args[1]==='view')return JSON.stringify({number:12,title:'Change',url:'https://github.com/example/fixture/pull/12',state:'OPEN',headRefOid:otherHead,headRefName:'gen/work',isDraft:false,baseRefOid:'0'.repeat(40),files:[],reviews:[],statusCheckRollup:[checkRun('Tests',101)]});
   if(args[0]==='api')return JSON.stringify({workflow_name:'CI',steps:[]});
   throw Error('Unexpected');
  });

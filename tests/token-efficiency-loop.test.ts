@@ -1,7 +1,7 @@
 import type { TSchema } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ArtifactRecord, RuntimeAdapter, RuntimeCallbacks, ToolCall } from '../packages/contracts/index.ts';
+import type { ArtifactRecord, ToolCall } from '../packages/contracts/index.ts';
 import type { AttemptUsageInputV1 } from '../packages/contracts/token-efficiency.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import {
@@ -12,6 +12,7 @@ import { UI_TOOLS } from '../packages/runtime-pi/tool-definitions.ts';
 import { digest } from '../packages/storage/store.ts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
 import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
 
 const hash = (digit: string) => digit.repeat(64);
 const scope: LoopScope = {
@@ -192,12 +193,7 @@ describe('private stale-revision observation at the owned Service tool boundary'
     __setCapabilityFlagForTests('context.compilerV1', true);
     __setCapabilityFlagForTests('tools.deferredV1', true);
     const observer = vi.fn<(fact: ToolLoopFact) => void>();
-    let callbacks!: RuntimeCallbacks;
-    const runtime: RuntimeAdapter = {
-      configure(value) { callbacks = value; },
-      models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {},
-      compact: async () => {}, history: async () => [], dispose: async () => {},
-    };
+    const { runtime, callbacks } = recordingRuntime({ models: [] });
     const audited = options.audited !== false;
     const { store, service } = serviceTestFixture('token-loop-', { runtime, serviceOptions: {
       toolEffectFlags: { 'audit.effectsV1': audited, 'security.authorityV1': audited },
@@ -216,10 +212,10 @@ describe('private stale-revision observation at the owned Service tool boundary'
       artifactId: original.artifactId, baseRevision: 1, spec, title: 'fixture proposed content',
       ...(invocationId && { commandId: invocationId }),
     } });
-    const model = (receipt: ToolCall) => callbacks.onTool(receipt, ctx);
+    const model = (receipt: ToolCall) => callbacks().onTool(receipt, ctx);
     const pi = (receipt: ToolCall, wireId: string) => routeToolCall({
       type: 'tool.call', requestId: 'request-' + wireId, toolCallId: wireId, ctx, name: receipt.name, args: receipt.args,
-    }, ctx, new Set(['ui_present']), callbacks.onTool);
+    }, ctx, new Set(['ui_present']), callbacks().onTool);
     return { store, service, ctx, observer, artifact, call, model, pi };
   }
 
