@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -40,7 +40,7 @@ describe("crash-safe migrations", () => {
     expect(currentVersion(db)).toBe(2);
     const backups = listBackups(d);
     expect(backups).toHaveLength(1);
-    expect(backups[0]).toMatch(/^harness-v1-pre-v2-\d{8}T\d{6}Z\.sqlite$/);
+    expect(backups[0]).toMatch(/^harness-v1-pre-v2-\d{8}T\d{9}Z\.sqlite$/);
     db.close();
     const backup = new DatabaseSync(join(d, "backups", backups[0]));
     expect(currentVersion(backup)).toBe(1);
@@ -116,6 +116,41 @@ describe("crash-safe migrations", () => {
     expect(currentVersion(db)).toBe(1);
     expect(listBackups(d)).toEqual([]);
     db.close();
+  });
+
+  it("creates distinct intact snapshots even within one millisecond", () => {
+    const d = dir();
+    const seeded = new Store(d);
+    seeded.close();
+    const db = database(d);
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 0, 1, 0, 0, 0, 25));
+      backupDatabaseSync(db, d, 2);
+      backupDatabaseSync(db, d, 2);
+    } finally { vi.useRealTimers(); }
+    const backups = listBackups(d);
+    expect(backups).toHaveLength(2);
+    expect(backups[0]).not.toBe(backups[1]);
+    for (const backup of backups) {
+      const probe = new DatabaseSync(join(d, "backups", backup), { readOnly: true });
+      expect(currentVersion(probe)).toBe(1);
+      probe.close();
+    }
+    db.close();
+  });
+
+  it("rejects a corrupt backup before replacing the live store", () => {
+    const d = dir();
+    const seeded = new Store(d);
+    seeded.internal("fixture", null, () => seeded.put("data", "kept", null, { id: "kept", revision: 1, value: "live" }));
+    seeded.close();
+    mkdirSync(join(d, "backups"), { recursive: true });
+    writeFileSync(join(d, "backups", "harness-v1-pre-v2-20260101T000000000Z.sqlite"), "not sqlite");
+    expect(() => restoreBackup(d, "harness-v1-pre-v2-20260101T000000000Z.sqlite")).toThrowError(expect.objectContaining({ code: "RESTORE_INVALID_BACKUP" }));
+    const reopened = new Store(d);
+    expect(reopened.get<{ value: string }>("data", "kept")?.value).toBe("live");
+    reopened.close();
   });
 
   it("keeps at most five backups", () => {

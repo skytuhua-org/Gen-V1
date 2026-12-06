@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { basename, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { HarnessError } from "../contracts/index.ts";
@@ -15,7 +16,7 @@ export interface Migration {
 const SCHEMA_VERSION = 1;
 
 const KEEP_BACKUPS = 5;
-const BACKUP_NAME = /^harness-v\d+-pre-v\d+-\d{8}T\d{6}Z\.sqlite$/;
+const BACKUP_NAME = /^harness-v\d+-pre-v\d+-\d{8}T\d{6}(?:\d{3})?Z(?:-\d+)?\.sqlite$/;
 
 export function currentVersion(db: DatabaseSync): number {
   const row = db.prepare("SELECT COALESCE(MAX(version), 0) AS v FROM migrations").get() as { v: number };
@@ -61,12 +62,19 @@ export function backupDatabaseSync(db: DatabaseSync, dataDir: string, toVersion:
   const backupsDir = join(dataDir, "backups");
   try {
     mkdirSync(backupsDir, { recursive: true });
-    // Fold the WAL into the main file first so the copy holds every committed byte.
-    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..+/, "Z");
-    const name = `harness-v${currentVersion(db)}-pre-v${toVersion}-${stamp}.sqlite`;
-    const target = join(backupsDir, name);
-    copyFileSync(join(dataDir, "harness.sqlite"), target);
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(".", "");
+    const base = `harness-v${currentVersion(db)}-pre-v${toVersion}-${stamp}`;
+    let sequence = 0, name = `${base}.sqlite`, target = join(backupsDir, name);
+    while (existsSync(target)) { sequence += 1; name = `${base}-${sequence}.sqlite`; target = join(backupsDir, name); }
+    const temporary = join(backupsDir, `.${name}.${randomUUID()}.tmp`);
+    try {
+      // VACUUM INTO is SQLite's consistent online snapshot; renaming the completed
+      // file keeps a process crash from publishing a partially copied backup.
+      db.exec(`VACUUM INTO '${temporary.replace(/'/g, "''")}'`);
+      renameSync(temporary, target);
+    } finally {
+      if (existsSync(temporary)) rmSync(temporary);
+    }
     const backups = readdirSync(backupsDir).filter(file => BACKUP_NAME.test(file)).sort();
     for (const stale of backups.slice(0, Math.max(0, backups.length - KEEP_BACKUPS))) rmSync(join(backupsDir, stale));
     return target;
@@ -92,8 +100,28 @@ export function restoreBackup(dataDir: string, backupFile: string): string {
     throw new HarnessError("RESTORE_INVALID_BACKUP", "Select a backup file inside the store backups directory.");
   }
   const target = join(dataDir, "harness.sqlite");
-  copyFileSync(source, target);
-  // A stale WAL must never replay over the restored file.
-  for (const suffix of ["-wal", "-shm"]) { const stray = target + suffix; if (existsSync(stray)) rmSync(stray); }
+  const temporary = join(dataDir, `.harness.sqlite.restore-${randomUUID()}.tmp`);
+  try {
+    copyFileSync(source, temporary);
+    let probe: DatabaseSync | undefined;
+    try {
+      probe = new DatabaseSync(temporary, { readOnly: true });
+      const checks = probe.prepare("PRAGMA quick_check").all() as { quick_check: string }[];
+      if (checks.length !== 1 || checks[0].quick_check !== "ok") throw new Error("backup integrity check failed");
+    } catch {
+      throw new HarnessError("RESTORE_INVALID_BACKUP", "The selected backup is not a readable intact SQLite store.");
+    } finally {
+      try { probe?.close(); } catch { /* Preserve the restore validation error. */ }
+    }
+    // Restore intentionally discards the current store. Remove stale WAL state
+    // before publishing the backup so it can never replay over the restored file.
+    for (const suffix of ["-wal", "-shm"]) { const stray = target + suffix; if (existsSync(stray)) rmSync(stray); }
+    renameSync(temporary, target);
+  } catch (error) {
+    if (existsSync(temporary)) rmSync(temporary);
+    if (error instanceof HarnessError) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    throw new HarnessError("RESTORE_FAILED", `Could not restore the selected backup: ${message}`, { cause: error });
+  }
   return target;
 }
