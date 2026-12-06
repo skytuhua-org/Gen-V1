@@ -60,6 +60,17 @@ const projectionThreadSchema = z.looseObject({
   mode: z.enum(['plan', 'build']).optional(), kind: z.enum(['main', 'side', 'delegate']).optional(), parentThreadId: z.string().optional(),
   jobId: z.string().optional(), projectId: z.string().optional(), workspaceId: z.string().optional(), sideParentId: z.string().optional(),
 });
+const projectionThreadScanSchema = z.looseObject({
+  id: z.string().min(1), kind: z.enum(['main', 'side', 'delegate']).optional(), sideParentId: z.string().optional(),
+  runId: z.string().nullable().optional(), projectId: z.string().nullable().optional(),
+});
+function scannedProjectionThread(store: Store, threadId: string): Thread | null {
+  const row = projectionRow(store, 'thread', threadId);
+  if (!row) return null;
+  const thread = checkedProjectionState(projectionThreadScanSchema, row.value) as unknown as Thread;
+  if (thread.id !== threadId || (row.threadId !== null && row.threadId !== threadId)) invalidProjectionState();
+  return thread;
+}
 function storedProjectionThread(store: Store, threadId: string): Thread | null {
   const row = projectionRow(store, 'thread', threadId);
   if (!row) return null;
@@ -79,7 +90,7 @@ const projectionDataSchema = z.looseObject({id: z.string().min(1), threadId: z.s
 const projectionMessageRowSchema = z.looseObject({
   row: z.number().int().positive(), id: z.string().min(1), threadId: z.string().min(1), role: z.enum(['user', 'assistant', 'activity']),
   createdAt: z.string(), runId: z.string().nullable(), content: z.string(), contentLength: z.number().int().nonnegative(),
-  contentIdentity: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+  contentIdentity: sha256.nullable(),
 });
 function checkedProjectionMessageRow(value: unknown): MessageRow {
   return checkedProjectionState(projectionMessageRowSchema, value) as unknown as MessageRow;
@@ -204,12 +215,14 @@ export class AgentProjection implements PersonalAgentInventory {
     return this.actions.get(threadId)!;
   }
   private readGroup(id: string): AgentSummary[] {
-    const parent = storedProjectionThread(this.store, id);
-    if (!parent || parent.kind === 'delegate' || parent.kind === 'side' || parent.sideParentId || !this.personal(parent)) return [];
-    const jobs = this.jobs(parent);
+    const scanned = scannedProjectionThread(this.store, id);
+    if (!scanned || scanned.kind === 'delegate' || scanned.kind === 'side' || scanned.sideParentId) return [];
+    const jobs = this.jobs(scanned);
     this.assertValidRows('message', { threadId: id });
-    const hasConversation = jobs.length || parent.runId || this.store.db.prepare(`SELECT 1 FROM entities WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND ${sqlJson('$.role')} IN ('user','assistant') AND length(trim(${sqlJson('$.content')}))>0 LIMIT 1`).get(id, id);
-    if (!jobs.length && !hasConversation && !parent.runId) return [];
+    const hasConversation = jobs.length || scanned.runId || this.store.db.prepare(`SELECT 1 FROM entities WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND ${sqlJson('$.role')} IN ('user','assistant') AND length(trim(${sqlJson('$.content')}))>0 LIMIT 1`).get(id, id);
+    if (!jobs.length && !hasConversation && !scanned.runId) return [];
+    const parent = storedProjectionThread(this.store, id);
+    if (!parent || !this.personal(parent)) return [];
     const project = parent.projectId ? storedProjectionProject(this.store, parent.projectId) : null;
     const archived = archivedProjectionThread(this.store, id);
     const base = { rootId: rootId(id), projectId: parent.projectId ?? null, projectName: text(project?.name ?? parent.projectName, 160), archived };
