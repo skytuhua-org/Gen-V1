@@ -364,9 +364,15 @@ export class ToolPrograms {
           throw diverged('The retained issued-call identities are inconsistent');
         const calls = new Map<string, NestedCallV1>();
         for (const key of journal.issuedCallKeys) {
-          const parsedCall = nestedCallV1Schema.safeParse(this.store.get('nestedCall', `${programId}:${key}`));
-          if (!parsedCall.success) throw diverged(`The retained identity for ${key} is invalid`);
-          const call = parsedCall.data;
+          const invocationId = `${programId}:${key}`;
+          let call: NestedCallV1;
+          try {
+            const row = toolProgramStoreRow(this.store, 'nestedCall', invocationId);
+            if (row === null) throw new Error('missing nested call');
+            call = checkedNestedCall(row.value, invocationId, row.threadId);
+          } catch {
+            throw diverged(`The retained identity for ${key} is invalid`);
+          }
           if (call.parentProgramId !== programId || call.invocationId !== `${programId}:${key}` || call.stableCallKey !== key
             || !sameOwner(call.owner, owner) || !program.allowedTools.includes(call.toolName)
             || call.definitionDigest !== privateProgram.definitions[call.toolName])
