@@ -68,6 +68,12 @@ it('rejects malformed findings and security finding evidence',()=>{
  const foreignSecurity=copy(); (foreignSecurity.verification.securityFindings.items[0] as Record<string,unknown>).foreign=true; reject(foreignSecurity);
 });
 
+it('accepts a bounded page with an explicit row omission count',()=>{
+ const bounded=copy();
+ bounded.verification.rowsOmitted=1;
+ accept(bounded);
+});
+
 it('rejects unbounded response collections',()=>{
  const rows=copy(); rows.verification.rows=Array.from({length:8193},()=>({...row})); reject(rows);
  const findings=copy(); findings.verification.findings.rows=Array.from({length:51},()=>({...findings.verification.findings.rows[0]})); reject(findings);

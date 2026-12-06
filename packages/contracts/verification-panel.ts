@@ -122,6 +122,7 @@ export const verificationPanelModelResponseSchema=z.strictObject({
   missing:z.array(z.string().min(1).max(500)).max(8192),
  }),
  rows:z.array(verificationPanelRowSchema).max(8192),
+ rowsOmitted:z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
  findings:z.strictObject({rows:z.array(verificationFindingRowSchema).max(50),omitted:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)}),
  securityFindings:z.strictObject({items:z.array(securityFindingViewSchema).max(50),truncated:z.boolean(),invalid:z.number().int().nonnegative().max(50)}).optional(),
 });

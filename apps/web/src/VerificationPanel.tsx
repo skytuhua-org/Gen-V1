@@ -252,6 +252,7 @@ function VerificationReadPanel({ threadId }: { threadId: string }) {
           ))}
         </tbody>
       </table></div>
+      {model.rowsOmitted ? <p role="status">{model.rowsOmitted} further verification row{model.rowsOmitted === 1 ? '' : 's'} omitted (the list is bounded).</p> : null}
       {expandedRow && <CheckDetails key={expanded} id={`${id}-details`} row={expandedRow} threadId={threadId} close={() => {setExpanded(null); opener.current?.focus();}} />}
       {findings && <Findings findings={findings} />}
     </section>
