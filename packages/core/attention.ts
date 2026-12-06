@@ -26,19 +26,37 @@ function checkedAttentionState<T>(schema:z.ZodType<T>,value:unknown):T{const par
 function parseAttentionJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidAttentionState();}}
 const word=(value:string,limit:number)=>value.replace(/\s+/g,' ').trim().slice(0,limit);
 const runtimeIntentSchema=z.looseObject({kind:z.string().min(1).optional()});
+function attentionEvidenceError(error:unknown):boolean{
+ return error instanceof HarnessError&&error.code==='ATTENTION_STORE_INVALID';
+}
 function storedAttentionInitialized(store:Store):boolean{
- const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('attentionMeta','initialized') as {threadId:string|null;body:string}|undefined;
- if(!row)return false;
- const marker=parseAttentionJson(row.body);
- if(row.threadId!==null||typeof marker!=='boolean')invalidAttentionState();
- return marker;
+ try{
+  const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('attentionMeta','initialized') as {threadId:string|null;body:string}|undefined;
+  if(!row)return false;
+  const marker=parseAttentionJson(row.body);
+  if(row.threadId!==null||typeof marker!=='boolean')invalidAttentionState();
+  return marker;
+ }catch(error){
+  // Initialization is suppression evidence for replaying existing Inbox items.
+  // If it cannot be trusted, err toward visibility rather than hiding attention
+  // or making host startup depend on a read-only projection row.
+  if(attentionEvidenceError(error))return true;
+  throw error;
+ }
 }
 function storedRuntimeIntent(store:Store,runId:string,threadId:string):{kind?:string}|null{
- const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('runtimeIntent',runId) as {threadId:string|null;body:string}|undefined;
- if(!row)return null;
- const intent=checkedAttentionState(runtimeIntentSchema,parseAttentionJson(row.body));
- if(row.threadId!==threadId)invalidAttentionState();
- return intent as {kind?:string};
+ try{
+  const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('runtimeIntent',runId) as {threadId:string|null;body:string}|undefined;
+  if(!row)return null;
+  const intent=checkedAttentionState(runtimeIntentSchema,parseAttentionJson(row.body));
+  if(row.threadId!==threadId)invalidAttentionState();
+  return intent as {kind?:string};
+ }catch(error){
+  // Runtime intent only suppresses completion/failure attention. Untrusted
+  // evidence cannot prove suppression, so treat it as absent.
+  if(attentionEvidenceError(error))return null;
+  throw error;
+ }
 }
 
 /** A durable read projection of the personal Store. No task, approval or scheduler authority. */

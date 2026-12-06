@@ -134,18 +134,30 @@ it('fails closed when the attention initialization marker has contradictory dura
   const {store, attention} = setup();
   attention.read();
   store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','attentionMeta','initialized');
-  expect(() => attention.read()).toThrowError(expect.objectContaining({code:'ATTENTION_STORE_INVALID'}));
+  expect(() => attention.read()).not.toThrow();
 });
 
-it('fails closed when a runtime-intent row has malformed evidence or contradictory custody', () => {
-  const {store, attention, thread} = setup();
-  const failure={threadId:thread.id,runId:'run-bad',epoch:1,projectId:thread.projectId ?? null,occurredAt:new Date().toISOString()};
-  store.internal('fixture.failure-and-intent',thread.id,()=>{
-    store.put('runFailure',failure.runId,thread.id,failure);
-    store.put('runtimeIntent',failure.runId,thread.id,{kind:42});
+it('refuses malformed or cross-custody runtime-intent evidence as suppression', () => {
+  const malformed = setup();
+  const failure={threadId:malformed.thread.id,runId:'run-bad',epoch:1,projectId:malformed.thread.projectId ?? null,occurredAt:new Date().toISOString()};
+  malformed.store.internal('fixture.failure-and-intent',malformed.thread.id,()=>{
+    malformed.store.put('runFailure',failure.runId,malformed.thread.id,failure);
+    malformed.store.put('runtimeIntent',failure.runId,malformed.thread.id,{kind:42});
   });
-  expect(() => attention.read()).toThrowError(expect.objectContaining({code:'ATTENTION_STORE_INVALID'}));
-  store.internal('fixture.valid-intent',thread.id,()=>store.put('runtimeIntent',failure.runId,thread.id,{kind:'compaction',previousStatus:'working'}));
-  store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','runtimeIntent',failure.runId);
-  expect(() => attention.read()).toThrowError(expect.objectContaining({code:'ATTENTION_STORE_INVALID'}));
+  expect(malformed.attention.read().items.some(item=>item.kind==='thread-failed')).toBe(true);
+
+  const suppressed = setup();
+  suppressed.store.internal('fixture.valid-compaction',suppressed.thread.id,()=>{
+    suppressed.store.put('runFailure',failure.runId,suppressed.thread.id,{...failure,threadId:suppressed.thread.id,projectId:suppressed.thread.projectId ?? null});
+    suppressed.store.put('runtimeIntent',failure.runId,suppressed.thread.id,{kind:'compaction',previousStatus:'working'});
+  });
+  expect(suppressed.attention.read().items.some(item=>item.kind==='thread-failed')).toBe(false);
+
+  const foreign = setup();
+  foreign.store.internal('fixture.foreign-compaction',foreign.thread.id,()=>{
+    foreign.store.put('runFailure',failure.runId,foreign.thread.id,{...failure,threadId:foreign.thread.id,projectId:foreign.thread.projectId ?? null});
+    foreign.store.put('runtimeIntent',failure.runId,foreign.thread.id,{kind:'compaction',previousStatus:'working'});
+  });
+  foreign.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','runtimeIntent',failure.runId);
+  expect(foreign.attention.read().items.some(item=>item.kind==='thread-failed')).toBe(true);
 });
