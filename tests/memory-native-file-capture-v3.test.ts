@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ResourceGrant } from '../packages/contracts/index.ts';
 import { memoryScope, type MemorySourceSnapshot } from '../packages/contracts/project-memory.ts';
@@ -12,19 +12,11 @@ import { memoryFixture } from './project-memory-fixture.ts';
 const content = 'Use explicit transactions for project persistence.\nUTF-8 evidence: café, 東京.\n';
 const bytes = Buffer.from(content, 'utf8');
 const sourceDigest = createHash('sha256').update(bytes).digest('hex');
-const fixtures: Awaited<ReturnType<typeof memoryFixture>>[] = [];
-
-afterEach(() => {
-  for (const fixture of fixtures.splice(0)) {
-    fixture.store.close();
-    rmSync(fixture.root, { recursive: true, force: true, maxRetries: 5 });
-  }
-});
 
 async function nativeFileFixture() {
   // This helper explicitly enables only its disposable ProjectMemory instance
   // and opts in its source thread. It does not change the host flag registry.
-  const fixture = await memoryFixture(); fixtures.push(fixture);
+  const fixture = await memoryFixture();
   const selectedPath = join(fixture.path, 'constraints-café.txt');
   writeFileSync(selectedPath, bytes, { flag: 'wx' });
   const path = realpathSync.native(selectedPath), physical = statSync(path, { bigint: true });

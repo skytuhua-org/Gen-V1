@@ -227,6 +227,14 @@ describe('thread switching bindings (#1598 T01)', () => {
     expect(findChordConflict('Alt+7', 'threadSidebar3')).toBeNull();
     expect(findChordConflict('Ctrl+K', 'threadSidebar3')).toBe('Search threads');
   });
+  it('detects alt-only and unmodified chord overlaps (#3502)', () => {
+    expect(findChordConflict('Alt+ArrowDown', 'threadSidebar3')).toBe('Next prompt');
+    expect(findChordConflict('Alt+ArrowUp', 'threadSidebar3')).toBe('Previous prompt');
+    expect(findChordConflict('Alt+ArrowDown', 'search')).toBe('Next prompt');
+    expect(findChordConflict('Ctrl+Alt+ArrowDown', 'threadSidebar3')).toBeNull();
+    expect(findChordConflict('ArrowDown', 'threadSidebar3')).toBe('Next prompt from history');
+    expect(findChordConflict('Shift+Alt+ArrowDown', 'threadSidebar3')).toBeNull();
+  });
 });
 
 describe('isReservedChord', () => {

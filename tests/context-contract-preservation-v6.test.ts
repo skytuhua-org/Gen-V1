@@ -8,6 +8,7 @@ import { previewCompaction } from '../packages/core/context-compaction.ts';
 import { M04_FLAG_KEYS, capabilityEnabled, __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import { createHermesRuntime, type HermesRuntimeOptions, type HermesSourceClient } from '../packages/runtime-hermes/index.ts';
 import type { RuntimeAdapter, RuntimeCallbacks, RuntimeEvent, StartRun } from '../packages/contracts/index.ts';
+import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
 
 const owner = { threadId: 'thread-v6', workspaceId: 'workspace-v6', accountId: 'account-v6' };
 
@@ -211,14 +212,7 @@ it('D01: replays an identical prepared send once and rejects prompt or owner mut
   const { Store } = await import('../packages/storage/store.ts');
   const { mkdtempSync, rmSync } = await import('node:fs');
   const base = mkdtempSync(join(tmpdir(), 'm04-d01-')), store = new Store(join(base, 'profile'));
-  const starts: StartRun[] = [], followUps: StartRun[] = [];
-  const runtime: RuntimeAdapter = {
-    configure() {},
-    models: vi.fn(async () => [{ id: 'test/model', provider: 'test', name: 'Fixture' }]),
-    start: vi.fn(async (input: StartRun) => { starts.push(input); }),
-    followUp: vi.fn(async (input: StartRun) => { followUps.push(input); }),
-    cancel: vi.fn(async () => {}), compact: vi.fn(async () => {}), history: vi.fn(async () => []), dispose: vi.fn(async () => {}),
-  };
+  const { runtime, starts, followUps } = recordingRuntime({ modelName: 'Fixture' });
   const service = new Service(store, runtime, { requestContextEnabled: true });
   try {
     const send = (type: string, payload: Record<string, unknown> = {}, threadId?: string, id: string = crypto.randomUUID()) => service.command({ id, type, threadId, payload });

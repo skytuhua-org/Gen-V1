@@ -10,7 +10,8 @@ import { createPiRuntime } from '../packages/runtime-pi/index.ts';
 import { dispatchInput } from '../packages/runtime-pi/delivery.ts';
 import { EventNormalizer } from '../packages/runtime-pi/events.ts';
 import { openTaskSession, taskPaths } from '../packages/runtime-pi/session.ts';
-import type { ArtifactRecord, InputRequest, Operation, RunContext, RuntimeAdapter, RuntimeCallbacks, StartRun, TaskMemory, Thread, UserStateRecord } from '../packages/contracts/index.ts';
+import type { ArtifactRecord, InputRequest, Operation, RunContext, RuntimeAdapter, StartRun, TaskMemory, Thread, UserStateRecord } from '../packages/contracts/index.ts';
+import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -19,16 +20,9 @@ afterEach(async () => {
 });
 
 function capturingRuntime(history: RuntimeAdapter['history'] = async () => []) {
-  let callbacks: RuntimeCallbacks;
-  const starts: StartRun[] = [], followUps: StartRun[] = [];
-  const adapter: RuntimeAdapter = {
-    configure: value => { callbacks = value; },
-    models: async () => [{ id: 'test/model', provider: 'test', name: 'Scripted test runtime' }],
-    start: async input => { starts.push(input); },
-    followUp: async input => { followUps.push(input); },
-    cancel: async () => {}, compact: async () => {}, history, dispose: async () => {},
-  };
-  return { adapter, starts, followUps, emit: (ctx: RunContext, type: string, values: Record<string, unknown> = {}) => callbacks.onEvent({ ...ctx, type, ...values }) };
+  const { runtime: adapter, starts, followUps, callbacks } = recordingRuntime({ modelName: 'Scripted test runtime' });
+  adapter.history = history;
+  return { adapter, starts, followUps, emit: (ctx: RunContext, type: string, values: Record<string, unknown> = {}) => callbacks().onEvent({ ...ctx, type, ...values }) };
 }
 
 async function fixture({ nativeHistory = false } = {}) {

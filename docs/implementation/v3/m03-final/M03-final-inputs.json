@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "kind": "M03_FINAL_EVIDENCE_INPUTS",
-  "bundleId": "M03-final-windows-appcontainer-71182dcd8",
-  "baseSha": "71182dcd65d33795d9587a41d1b36859dda9cf80",
+  "bundleId": "M03-final-windows-appcontainer-548f7bf1",
+  "baseSha": "548f7bf1a36458edc5103af0aa12f00ffe5ccb76",
   "platform": "Windows Server 2022 10.0.20348; win32; x64",
   "osRelease": "10.0.20348",
   "nodeVersion": "v24.22.2",
@@ -10,11 +10,11 @@
   "sourceLockPath": "docs/implementation/v3/M03-source-lock-final.json",
   "nativeProof": {
     "path": "docs/implementation/v3/m03-windows-appcontainer-native-proof.json",
-    "sha256": "788221888eaecc4f130a72fb27c4e47ada767a69cf49395a09ff19534092829f"
+    "sha256": "6e890ac8d88e66644f6fcb492644d5cf5257b9383aaac98659b68a65356f21b4"
   },
   "packagedProof": {
     "path": "docs/implementation/v3/m03-windows-appcontainer-packaged-proof.json",
-    "sha256": "96ae2904abee61f83b23ec2cbfb0d8cd49f6152bb1489ef42836a05682c94ced"
+    "sha256": "51ca3a6ba026c1b09b5d103462ac36b9776945ca54b12bc83b879f0ae09668d5"
   },
   "launcherPath": "docs/implementation/v3/m03-final/gen-appcontainer-launcher.exe",
   "receipts": [
@@ -31,13 +31,13 @@
         ],
         "cwdIdentity": "C:\\m03-proof-run",
         "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
-        "startedAt": "2026-12-03T10:54:43.129Z",
-        "endedAt": "2026-12-03T11:01:50.817Z",
+        "startedAt": "2026-12-05T22:18:51.230Z",
+        "endedAt": "2026-12-05T22:24:44.500Z",
         "exitCode": 0,
         "termination": "NONE",
         "status": "PASS",
         "boundedLogRef": "docs/implementation/v3/m03-final/logs/native-proof.log",
-        "logDigest": "d25eef48309a1cfcc3f6e7170f38236ed93769003aec3ac97a33a66226abaa47"
+        "logDigest": "14dae15457432936de703b0691d6d476c84611eefb6b5f42c9ebee11f20918df"
       }
     },
     {
@@ -51,17 +51,17 @@
           "scripts/prove-windows-appcontainer-packaged.ts",
           "drive",
           "--resources",
-          "C:\\Users\\Administrator\\m03-final-package-r5\\desktop-release-0.6.5\\win-unpacked\\resources",
+          "C:\\Users\\Administrator\\m03-final-package-548f7bf1\\desktop-release-0.6.5\\win-unpacked\\resources",
           "--installer",
           "C:\\m03-installer\\Gen-V1-Setup-0.6.5-win-x64.exe",
           "--run",
           "C:\\m03-packaged-final-run",
           "--out",
-          "C:\\m03-final-evidence\\m03-windows-appcontainer-packaged-proof.json",
+          "C:\\m03-final-evidence-548f7bf1\\m03-windows-appcontainer-packaged-proof.json",
           "--bind",
-          "C:\\m03-final-evidence\\packaged-bind-final.json",
+          "C:\\m03-final-evidence-548f7bf1\\packaged-bind-final.json",
           "--native-proof",
-          "C:\\m03-final-evidence\\m03-windows-appcontainer-native-proof.json",
+          "C:\\m03-final-evidence-548f7bf1\\m03-windows-appcontainer-native-proof.json",
           "--trusted-layout",
           "1",
           "--lifecycle",
@@ -71,13 +71,13 @@
         ],
         "cwdIdentity": "C:\\m03-proof-run",
         "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
-        "startedAt": "2026-12-03T11:01:50.965Z",
-        "endedAt": "2026-12-03T11:47:02.989Z",
+        "startedAt": "2026-12-05T22:24:44.633Z",
+        "endedAt": "2026-12-05T23:05:55.657Z",
         "exitCode": 0,
         "termination": "NONE",
         "status": "PASS",
         "boundedLogRef": "docs/implementation/v3/m03-final/logs/packaged-proof.log",
-        "logDigest": "a8475cd7baf1dd8fb3876ee0236ef5e1c9e9169f5d1d3b3ba4e9ecf1af38fcc6"
+        "logDigest": "dbc2211370731ac8dfa8d9a40a90a6748dbb10f39bb558e7055b86994aa9af2d"
       }
     },
     {
@@ -96,13 +96,13 @@
         ],
         "cwdIdentity": "C:\\m03-proof-run",
         "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
-        "startedAt": "2026-12-03T12:36:26.646Z",
-        "endedAt": "2026-12-03T12:36:59.535Z",
+        "startedAt": "2026-12-05T23:05:55.869Z",
+        "endedAt": "2026-12-05T23:06:28.471Z",
         "exitCode": 0,
         "termination": "NONE",
         "status": "PASS",
         "boundedLogRef": "docs/implementation/v3/m03-final/logs/wiring.log",
-        "logDigest": "0d44a21263ca28e3377b0925d65018f43194a175803e8d9f80085157f2432b9c"
+        "logDigest": "0a36ea79f7fa266b8d97bf76c47d27bca4859e083d98a026883bf25ad971afb2"
       }
     },
     {
@@ -115,13 +115,13 @@
         ],
         "cwdIdentity": "C:\\m03-proof-run",
         "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
-        "startedAt": "2026-12-03T12:36:59.670Z",
-        "endedAt": "2026-12-03T12:37:00.062Z",
+        "startedAt": "2026-12-05T23:06:28.594Z",
+        "endedAt": "2026-12-05T23:06:28.956Z",
         "exitCode": 0,
         "termination": "NONE",
         "status": "PASS",
         "boundedLogRef": "docs/implementation/v3/m03-final/logs/build-widgets.log",
-        "logDigest": "12e54020cf8f2620274a86e2d88f9a46c891ec28627053d26ad241519a0e4153"
+        "logDigest": "ceb51acdef826cd07c505eced2c5809396a19ff0e2a179bd8f5e7498158464d8"
       }
     },
     {
@@ -134,13 +134,13 @@
         ],
         "cwdIdentity": "C:\\m03-proof-run",
         "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
-        "startedAt": "2026-12-03T12:37:00.200Z",
-        "endedAt": "2026-12-03T12:37:00.597Z",
+        "startedAt": "2026-12-05T23:06:29.082Z",
+        "endedAt": "2026-12-05T23:06:29.505Z",
         "exitCode": 0,
         "termination": "NONE",
         "status": "PASS",
         "boundedLogRef": "docs/implementation/v3/m03-final/logs/build-credential-lease.log",
-        "logDigest": "aa4305d5ad7f9e542322ee1140c6dd7362542094bfda501a752f4a2d46a1098b"
+        "logDigest": "c299c393f7ecba54fa915bfc19a75829cdc6d2b4cf4c0711e09d2c41a28dd908"
       }
     },
     {
@@ -162,13 +162,13 @@
         ],
         "cwdIdentity": "C:\\m03-proof-run",
         "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
-        "startedAt": "2026-12-03T12:37:00.725Z",
-        "endedAt": "2026-12-03T12:37:20.491Z",
+        "startedAt": "2026-12-05T23:06:29.637Z",
+        "endedAt": "2026-12-05T23:06:48.604Z",
         "exitCode": 0,
         "termination": "NONE",
         "status": "PASS",
         "boundedLogRef": "docs/implementation/v3/m03-final/logs/focused-m03-vitest.log",
-        "logDigest": "6d652de2358706179bec8b33e5d0fd59ad61f15d743ba8a90a8f15a6d4b18b43"
+        "logDigest": "bcb309af516defd8d1938e8dbb5eeefdf6b6c1384a7a29999e3548a12e9af65d"
       }
     },
     {
@@ -181,13 +181,13 @@
         ],
         "cwdIdentity": "C:\\m03-proof-run",
         "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
-        "startedAt": "2026-12-03T12:37:20.618Z",
-        "endedAt": "2026-12-03T12:37:22.143Z",
+        "startedAt": "2026-12-05T23:06:48.736Z",
+        "endedAt": "2026-12-05T23:06:50.520Z",
         "exitCode": 0,
         "termination": "NONE",
         "status": "PASS",
         "boundedLogRef": "docs/implementation/v3/m03-final/logs/typecheck.log",
-        "logDigest": "a8c6ac4b6939169fde37f4aec3d71d76bcd7b94bfc750375365c594c4623375e"
+        "logDigest": "42f60fd87083d060ec993ecf2d5652717565fb8aee0943571638f47585386203"
       }
     },
     {
@@ -200,13 +200,13 @@
         ],
         "cwdIdentity": "C:\\m03-proof-run",
         "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
-        "startedAt": "2026-12-03T12:37:22.270Z",
-        "endedAt": "2026-12-03T12:37:49.098Z",
+        "startedAt": "2026-12-05T23:06:50.675Z",
+        "endedAt": "2026-12-05T23:07:21.721Z",
         "exitCode": 0,
         "termination": "NONE",
         "status": "PASS",
         "boundedLogRef": "docs/implementation/v3/m03-final/logs/lint.log",
-        "logDigest": "bd1194fe5d26257bcb29db2ffeeceaf1a48a12b9444403d96ae4f4401dc678ab"
+        "logDigest": "e0f777a431e47666b3363938b225d57411a9ca626f0c13579413ff2258a3cae7"
       }
     },
     {
@@ -220,13 +220,13 @@
         ],
         "cwdIdentity": "C:\\m03-proof-run",
         "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
-        "startedAt": "2026-12-03T11:52:36.054Z",
-        "endedAt": "2026-12-03T12:27:35.113Z",
+        "startedAt": "2026-12-05T23:07:21.875Z",
+        "endedAt": "2026-12-05T23:23:21.957Z",
         "exitCode": 0,
         "termination": "NONE",
         "status": "PASS",
         "boundedLogRef": "docs/implementation/v3/m03-final/logs/test.log",
-        "logDigest": "1072630a3b4f2cf1dfa91a7fab428b3b9f14e706dbe42f745dad2645acd1023e"
+        "logDigest": "fc869686a08d070b03b8ebe90a2ce8f829f9d029344185b777edb5d2c18bdd61"
       }
     },
     {
@@ -239,13 +239,13 @@
         ],
         "cwdIdentity": "C:\\m03-proof-run",
         "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
-        "startedAt": "2026-12-03T12:29:06.310Z",
-        "endedAt": "2026-12-03T12:29:16.886Z",
+        "startedAt": "2026-12-05T23:23:22.085Z",
+        "endedAt": "2026-12-05T23:23:23.662Z",
         "exitCode": 0,
         "termination": "NONE",
         "status": "PASS",
         "boundedLogRef": "docs/implementation/v3/m03-final/logs/build.log",
-        "logDigest": "3056b971947bbde9621de7bda87a468c41b5d7ba84e1bf542f57fa29ed9f3167"
+        "logDigest": "3d202446d3d0a81530ec4c9b5248858f7599b9d8a4c3a7d49bd578df44ba954d"
       }
     },
     {
@@ -258,13 +258,13 @@
         ],
         "cwdIdentity": "C:\\m03-proof-run",
         "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
-        "startedAt": "2026-12-03T10:23:04.150Z",
-        "endedAt": "2026-12-03T12:19:06.059Z",
-        "exitCode": 1,
+        "startedAt": "2026-12-05T23:44:25.066Z",
+        "endedAt": "2026-12-06T01:43:23.434Z",
+        "exitCode": 0,
         "termination": "NONE",
-        "status": "FAIL",
+        "status": "PASS",
         "boundedLogRef": "docs/implementation/v3/m03-final/logs/test-browser.log",
-        "logDigest": "b17b4ff7623ebeb1687c21597ea814d3b67ecbe45112d114f01f789f346cb80f"
+        "logDigest": "bbe052997d7fdff67e3a29d741789844cd54e80cb6efb72bf85522bb53352f20"
       }
     }
   ],

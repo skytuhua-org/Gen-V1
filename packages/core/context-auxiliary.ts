@@ -49,7 +49,9 @@ const validApproval = (approval: ContextAuxiliaryApproval | null): approval is C
     Number.isSafeInteger(approval.budgetCalls) && approval.budgetCalls > 0);
 
 const jsonObject = (text: string): Record<string, unknown> => {
-  const value = JSON.parse(text) as unknown;
+  let value: unknown;
+  try { value = JSON.parse(text); }
+  catch { throw new HarnessError('CONTEXT_AUXILIARY_OUTPUT_INVALID', 'The auxiliary model did not return a JSON object.'); }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HarnessError('CONTEXT_AUXILIARY_OUTPUT_INVALID', 'The auxiliary model did not return a JSON object.');
   return value as Record<string, unknown>;
 };

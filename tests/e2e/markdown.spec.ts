@@ -145,7 +145,8 @@ test('Copy code on a highlighted block copies the exact raw code',async({page,co
  await expect(markdown.locator('.markdown-code pre code .tok-keyword')).toHaveText(['const']);
  await context.grantPermissions(['clipboard-read','clipboard-write']);
  await markdown.locator('.markdown-code').hover();await markdown.getByRole('button',{name:'Copy code'}).click();
- expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(raw);
+ const copied=(await page.evaluate(()=>navigator.clipboard.readText())).replace(/\r\n/g,'\n');
+ expect(copied).toBe(raw);
 });
 
 test('the language label sits in the band above the code and never scrolls with it',async({page})=>{

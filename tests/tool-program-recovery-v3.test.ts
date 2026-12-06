@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
+import type { Thread } from '../packages/contracts/index.ts';
 import type { NestedCallV1, ToolProgramV1 } from '../packages/contracts/tool-program.ts';
 import type { ToolEffectRecord, ToolOwner } from '../packages/contracts/tool-effects.ts';
 import { Service } from '../packages/core/service.ts';
@@ -14,6 +14,7 @@ import { Store, digest } from '../packages/storage/store.ts';
 import * as domain from '../packages/capabilities/index.ts';
 import { REPLAY_OWNER, m12Ledger, m12EffectAuthenticator, type CrashPoint, type ReplayFixtureState } from './fixtures/tool-program-replay-harness-v3.ts';
 import { assertCrashDeath } from './fixtures/tool-program-crash-death-v3.ts';
+import { mockedRecordingRuntime } from './fixtures/synthetic-runtime.ts';
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -63,10 +64,7 @@ async function crashed(point: CrashPoint) {
     call: { name: 'repository_read', args: { invocationId: `${programId}:call:63` } },
     owner: REPLAY_OWNER, definition: authority.require('repository_read'), parentInvocationId: `${programId}:attempt:1`,
   });
-  const runtime: RuntimeAdapter = {
-    configure: vi.fn(), models: vi.fn(async () => []), start: vi.fn(async () => {}), followUp: vi.fn(async () => {}),
-    cancel: vi.fn(async () => {}), compact: vi.fn(async () => {}), history: vi.fn(async () => []), dispose: vi.fn(async () => {}),
-  };
+  const { runtime } = mockedRecordingRuntime({ models: [] });
   const executeRead = vi.spyOn(domain, 'handleDomainTool').mockRejectedValue(new Error('Recovery must not execute a tool'));
   // No M12 program flag overrides and no program executor: exercise actual
   // default-off program startup. The reopened store holds audit-mode receipts,

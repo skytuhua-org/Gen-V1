@@ -1,6 +1,6 @@
 import {afterEach, expect, it, vi} from 'vitest';
 import {createHash, randomUUID} from 'node:crypto';
-import {mkdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {mkdirSync, statSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import type {ResourceGrant, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
 import {PROJECT_MEMORY_LIMITS, type MemorySourceSnapshot} from '../packages/contracts/project-memory.ts';
@@ -9,6 +9,7 @@ import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts'
 import {Service, type ServiceOptions} from '../packages/core/service.ts';
 import {digest} from '../packages/storage/store.ts';
 import {memoryFixture, useTestModelThreads} from './project-memory-fixture.ts';
+import {recordingRuntime} from './fixtures/synthetic-runtime.ts';
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const cleanups: (() => Promise<void>)[] = [];
@@ -23,18 +24,15 @@ async function fixture(options: ServiceOptions = {}) {
   __setCapabilityFlagForTests('memory.projectV1', true);
   __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true);
   const f = await memoryFixture(store => store.internal('fixture.accounts', null, () => useTestModelThreads(store)));
-  let callbacks!: RuntimeCallbacks;
-  const starts: StartRun[] = [];
-  const runtime: RuntimeAdapter = {configure(value) {callbacks = value;}, models: async () => [{id: 'test/model', name: 'Fixture', provider: 'test'}],
-    start: async input => {starts.push(input);}, followUp: async () => {}, compact: async () => {}, cancel: async () => {}, history: async () => [], dispose: async () => {}};
+  const {runtime, starts, callbacks} = recordingRuntime({modelName: 'Fixture'});
   const service = new Service(f.store, runtime, {requestContextEnabled: true, ...options});
-  cleanups.push(async () => {await service.dispose(); f.store.close(); rmSync(f.root, {recursive: true, force: true});});
+  cleanups.push(async () => {await service.dispose();});
   const owner = service.sourceWorkbench.owner('thread'), physical = statSync(f.path, {bigint: true});
   const grant: ResourceGrant = {id: 'selected-project', threadId: 'thread', kind: 'project', path: f.path, identity: {dev: String(physical.dev), ino: String(physical.ino)},
     label: 'Selected project', writable: false, createdAt: '2026-11-17T00:00:00.000Z'};
   f.store.internal('fixture.grant', 'thread', () => f.store.put('resource', grant.id, 'thread', grant));
   const access = () => service.projectMemory.currentAccess('project', 'thread');
-  return {...f, service, starts, callbacks: () => callbacks, grant, owner, access};
+  return {...f, service, starts, callbacks, grant, owner, access};
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 

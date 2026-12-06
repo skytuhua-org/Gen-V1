@@ -89,7 +89,7 @@ describe('desktop distribution custody',()=>{
  });
  it('executes a native Windows pnpm binary directly and JavaScript launchers through Node',()=>{expect(packageManagerInvocation('C:/tools/pnpm.exe','C:/node.exe',['install'])).toEqual({file:'C:/tools/pnpm.exe',args:['install']});expect(packageManagerInvocation('C:/tools/pnpm.cjs','C:/node.exe',['install'])).toEqual({file:'C:/node.exe',args:['C:/tools/pnpm.cjs','install']});});
  it('admits runtime source/helpers but excludes user data, tests and executable application content',()=>{
-  for(const path of ['apps/server/main.ts','packages/core/windows-path-guard.ps1','packages/capabilities/sqlite-worker.mjs','packages/runtime-pi/worker.ts'])expect(runtimeSourceAllowed(path)).toBe(true);
+  for(const path of ['apps/server/main.ts','packages/core/windows-path-guard.ps1','packages/core/windows-path-guard.cs','packages/capabilities/sqlite-worker.mjs','packages/runtime-pi/worker.ts'])expect(runtimeSourceAllowed(path)).toBe(true);
   for(const path of ['.env','pi/auth.json','.t3/userdata/session.json','tests/fixture.ts','packages/runtime-pi/auth.json','packages/../pi/auth.ts','packages/core/source.exe','apps/web/src/App.tsx'])expect(runtimeSourceAllowed(path)).toBe(false);
  });
  it('excludes every private plugin contract and host entry from public runtime inputs',()=>{

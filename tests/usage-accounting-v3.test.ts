@@ -53,6 +53,9 @@ it('runtimeUsageReport carries measured cache counts and unknowns stay Not repor
 it('observation schema rejects fabricated or unbounded records',()=>{
  const base={version:1 as const,requestId:'r',owner:{threadId:'t',runId:'r',epoch:1,sequence:1,inputIds:['i'],phase:'foreground' as const},binding:{providerId:'p',modelId:'m',accountId:null},timings:{queued:1,acquired:2,runtimeReady:3,requestSent:4,firstProviderDelta:5,firstPublicDelta:6,settled:7,teardownConfirmed:8},usage:{inputTokens:null,outputTokens:null,cacheReadTokens:null,cacheWriteTokens:null,cost:null},usageConvention:'unreported' as const,measurementSource:'test',outcome:'completed' as const};
  expect(modelRequestObservationV1Schema.parse(base)).toBeTruthy();
+ const admittedBatch=Array.from({length:4096},(_,index)=>'input-'+index);
+ expect(modelRequestObservationV1Schema.safeParse({...base,owner:{...base.owner,inputIds:admittedBatch}}).success).toBe(true);
+ expect(modelRequestObservationV1Schema.safeParse({...base,owner:{...base.owner,inputIds:[...admittedBatch,'overflow']}}).success).toBe(false);
  // Extra prompt/content fields are rejected: observations carry no payload.
  expect(modelRequestObservationV1Schema.safeParse({...base,prompt:'secret'}).success).toBe(false);
  expect(modelRequestObservationV1Schema.safeParse({...base,usage:{...base.usage,cacheReadTokens:-1}}).success).toBe(false);

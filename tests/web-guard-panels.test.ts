@@ -34,21 +34,31 @@ export const decideOperationProjectTrust=async(args)=>{window.decisions.push(arg
 export const revokeOperationProjectTrust=async(args)=>{window.revocations.push(args);return {};};
 `;
 
-const unavailableMode = { state: "unavailable", reason: "No approved driver", modes: [
-	{ mode: "FRESH_VERIFICATION_BROWSER", reason: "No driver" },
-	{ mode: "CONSENTED_EXISTING_TAB", reason: "No driver" },
-] };
-const consentModel = { state: "consent", modes: [], pendingConsent: {
-	mode: "CONSENTED_EXISTING_TAB", requestedObserve: true,
-	requestedOperations: ["click", "type"], allowedOrigins: ["https://example.test"],
-} };
-const activeModel = { state: "active", modes: [], expiryMs: 45_000, activeGrant: {
-	mode: "FRESH_VERIFICATION_BROWSER",
-	target: { kind: "BROWSER_TAB" },
-	capturePermission: true,
-	permittedOperations: ["click"],
-	allowedOrigins: ["https://example.test"],
-} };
+const controlOwner = { threadId: "t1", runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null };
+const controlTarget = { kind: "BROWSER_TAB", creationIdentity: "tab-1", sessionIdentity: "nav-1", origin: "https://example.test" };
+const controlModel = (overrides: Record<string, unknown> = {}) => ({
+	state: "unavailable", liveControlActive: false,
+	modes: [
+		{ mode: "FRESH_VERIFICATION_BROWSER", available: false, reason: "No driver" },
+		{ mode: "CONSENTED_EXISTING_TAB", available: false, reason: "No driver" },
+	],
+	permissions: { observe: false, interact: false }, expiryMs: null, activeGrant: null, pendingConsent: null,
+	stopAvailable: false, reason: "No approved driver", ...overrides,
+});
+const pendingConsent = {
+	consentId: "consent-1", owner: controlOwner, mode: "CONSENTED_EXISTING_TAB", requestedObserve: true,
+	requestedOperations: ["CLICK", "TYPE"], allowedOrigins: ["https://example.test"], state: "PENDING", reason: null,
+	createdAtMs: 1, resolvedAtMs: null,
+};
+const activeGrant = {
+	grantId: "grant-1", owner: controlOwner, deviceIdentity: { deviceId: "device-1", sessionId: "session-1" },
+	mode: "FRESH_VERIFICATION_BROWSER", target: controlTarget, capturePermission: true,
+	permittedOperations: ["CLICK"], allowedOrigins: ["https://example.test"], issuedAtMs: 1, expiresAtMs: 600001,
+	revocationGeneration: 0,
+};
+const unavailableMode = controlModel();
+const consentModel = controlModel({ state: "consent", pendingConsent, reason: null });
+const activeModel = controlModel({ state: "active", liveControlActive: true, expiryMs: 45_000, activeGrant, stopAvailable: true, reason: null });
 const trustView = (decision: string, enabled = true) => ({
 	enabled, reviewId: "rv-1", expiresAt: "2100-01-01T00:00:00.000Z",
 	current: { trustId: "trust-1", revision: 5, decision },
@@ -91,13 +101,13 @@ describe("web guard panels", () => {
 	};
 
 	it("consent: stays silent while control is unavailable without pending consent", async () => {
-		const page = await render({ controlResponse: { control: { ...unavailableMode, pendingConsent: null } }, controlModel: null, trustView: trustView("required", false) });
+		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: null } }, controlModel: null, trustView: trustView("required", false) });
 		await expect.poll(() => page.evaluate(() => (window as any).fetchUrls.length)).toBeGreaterThan(0);
 		await browserExpect(page.locator(".control-consent-panel")).toHaveCount(0);
 		await page.close();
 	});
 	it("consent: unavailable with pending consent lists per-mode reasons and disables Stop", async () => {
-		const page = await render({ controlResponse: { control: { ...unavailableMode, pendingConsent: consentModel.pendingConsent } }, controlModel: null, trustView: trustView("required", false) });
+		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: consentModel.pendingConsent } }, controlModel: null, trustView: trustView("required", false) });
 		const panel = page.locator(".control-consent-panel");
 		await browserExpect(panel).toContainText("Unavailable");
 		await browserExpect(panel).toContainText("Fresh verification browser: unavailable (No driver)");
@@ -105,11 +115,11 @@ describe("web guard panels", () => {
 		await page.close();
 	});
 	it("consent: pending consent names mode, observe/interact and origins; nothing to stop yet", async () => {
-		const page = await render({ controlResponse: { control: consentModel }, controlModel: null, trustView: trustView("required", false) });
+		const page = await render({ controlResponse: { seq: 1, control: consentModel }, controlModel: null, trustView: trustView("required", false) });
 		const panel = page.locator(".control-consent-panel");
 		await browserExpect(panel).toContainText("Needs permission");
 		await browserExpect(panel).toContainText("Consented existing tab");
-		await browserExpect(panel).toContainText("Observe: requested · Interact: click, type");
+		await browserExpect(panel).toContainText("Observe: requested · Interact: CLICK, TYPE");
 		await browserExpect(panel).toContainText("Origins: https://example.test");
 		// Consent state has no active control, so there is nothing to stop: the
 		// surface offers Approve (disabled until an explicit target is chosen,
@@ -120,23 +130,23 @@ describe("web guard panels", () => {
 		await page.close();
 	});
 	it("consent: an active grant shows the controlled target and Stop sends control.stop", async () => {
-		const page = await render({ controlResponse: { control: activeModel }, controlModel: activeModel, trustView: trustView("required", false) });
+		const page = await render({ controlResponse: { seq: 1, control: activeModel }, controlModel: activeModel, trustView: trustView("required", false) });
 		const panel = page.locator(".control-consent-panel");
 		await browserExpect(panel).toContainText("Controlled tab");
-		await browserExpect(panel).toContainText("Observe allowed · Interact click");
+		await browserExpect(panel).toContainText("Observe allowed · Interact CLICK");
 		await panel.getByRole("button", { name: "Stop" }).click();
 		await expect.poll(() => page.evaluate(() => (window as any).commands)).toEqual([{ type: "control.stop", payload: {}, threadId: "t1" }]);
 		await page.close();
 	});
 
 	it("project trust: a disabled review renders nothing", async () => {
-		const page = await render({ controlResponse: { control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("required", false) });
+		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("required", false) });
 		await expect.poll(() => page.evaluate(() => (window as any).readiness?.key)).toBe("k1");
 		await browserExpect(page.locator(".project-trust-summary")).toHaveCount(0);
 		await page.close();
 	});
 	it("project trust: a required review shows the label and enables approval only after the host checkbox", async () => {
-		const page = await render({ controlResponse: { control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("required") });
+		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("required") });
 		const panel = page.locator(".project-trust-summary");
 		await browserExpect(panel).toContainText("Project trust required");
 		await browserExpect(page.getByRole("button", { name: "Revoke project trust" })).toHaveCount(0);
@@ -154,7 +164,7 @@ describe("web guard panels", () => {
 		await page.close();
 	});
 	it("project trust: a trusted decision offers revoke with the recorded trust identity", async () => {
-		const page = await render({ controlResponse: { control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("trusted") });
+		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("trusted") });
 		const panel = page.locator(".project-trust-summary");
 		await browserExpect(panel).toContainText("Trusted reviewed bytes");
 		await expect.poll(() => page.evaluate(() => (window as any).readiness)).toEqual({ key: "k1", allowed: true });

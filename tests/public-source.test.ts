@@ -62,7 +62,7 @@ describe('reviewed public source allowlist',()=>{
     for(const path of ['../apps/server/main.ts','apps/server/../server/main.ts','./apps/server/main.ts','apps//server/main.ts','/apps/server/main.ts','C:/apps/server/main.ts','apps/server/main.ts:stream','apps/server/%2e%2e/main.ts'])expect(publicSourceAllowed(path),path).toBe(false);
   });
   it('preserves the current personal runtime and guarded host inputs by exact name',()=>{
-    for(const path of ['apps/server/main.ts','apps/server/desktop-controls.ts','apps/server/plugin-routes.ts','packages/runtime-hermes/task-pool.ts','packages/integrations/index.ts','packages/core/linux-path-guard.ts','packages/core/linux-path-guard.py','packages/core/windows-path-guard.ps1','packages/capabilities/sqlite-worker.mjs','packages/runtime-hermes/worker.py','packages/plugins/host.ts'])expect(publicRuntimeSourceAllowed(path),path).toBe(true);
+    for(const path of ['apps/server/main.ts','apps/server/desktop-controls.ts','apps/server/plugin-routes.ts','packages/runtime-hermes/task-pool.ts','packages/integrations/index.ts','packages/core/linux-path-guard.ts','packages/core/linux-path-guard.py','packages/core/windows-path-guard.ps1','packages/core/windows-path-guard.cs','packages/core/windows-service-worker.mjs','packages/core/windows-task-scheduler-supervisor.ts','packages/capabilities/sqlite-worker.mjs','packages/runtime-hermes/worker.py','packages/plugins/host.ts'])expect(publicRuntimeSourceAllowed(path),path).toBe(true);
     expect(publicSourceAllowed('apps/web/src/App.tsx')).toBe(true);
     expect(publicRuntimeSourceAllowed('apps/web/src/App.tsx')).toBe(false);
   });

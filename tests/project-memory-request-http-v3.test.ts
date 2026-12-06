@@ -1,11 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import type { ServiceOptions } from '../packages/core/service.ts';
+// memoryFixture cleanup must register before serverTestApp cleanup; Vitest runs hooks in reverse order.
+import { memoryFixture } from './project-memory-fixture.ts';
 import { serverTestApp } from './fixtures/server-test-app.ts';
+import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
+import type { ServiceOptions } from '../packages/core/service.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import { PROJECT_MEMORY_LIMITS, memoryPreparedRequestSchema, memoryScope, type MemoryPreparedRequest } from '../packages/contracts/project-memory.ts';
-import type { RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts/index.ts';
-import { memoryFixture } from './project-memory-fixture.ts';
+import type { StartRun, Thread } from '../packages/contracts/index.ts';
 
 // This fixture exercises real HTTP admission, Store and request custody with a
 // controlled RuntimeAdapter. It does not claim native terminal/provider evidence.
@@ -27,17 +29,10 @@ async function fixture(options: ServiceOptions = {}, excludedText = 'SQLite pers
   const excluded = f.accept(excludedText);
   const included = f.accept('SQLite persistence follows the included project decision.');
   __setCapabilityFlagForTests('memory.projectV1', true);
-  const starts: StartRun[] = [];
-  let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = {
-    configure(value) { callbacks = value; },
-    models: async () => [
-      { id: 'test/model', provider: 'test', name: 'Fixture model', thinkingLevels: ['high', 'low'] },
-      { id: 'test/other', provider: 'test', name: 'Other fixture model', thinkingLevels: ['high', 'low'] },
-    ],
-    start: async input => { starts.push(input); }, followUp: async input => { starts.push(input); },
-    cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
-  };
+  const { runtime, starts, callbacks } = recordingRuntime({ followUpsIntoStarts: true, models: [
+    { id: 'test/model', provider: 'test', name: 'Fixture model', thinkingLevels: ['high', 'low'] },
+    { id: 'test/other', provider: 'test', name: 'Other fixture model', thinkingLevels: ['high', 'low'] },
+  ] });
   const { app, service, host, headers } = await serverTestApp('project-memory-request-http-', {
     existingStore: f, runtime, serviceOptions: { requestContextEnabled: true, prepareWorkspace: async () => {}, ...options }, removeRoot: true,
   });
@@ -56,7 +51,7 @@ async function fixture(options: ServiceOptions = {}, excludedText = 'SQLite pers
     scope: prepared.scope, contextGeneration: prepared.contextGeneration, itemId: excluded.id, revision: excluded.revision,
   });
   const latest = (threadId = 'thread') => app.inject({ url: prefix + '/latest?threadId=' + threadId, headers });
-  const acceptInput = (input: StartRun) => callbacks.onEvent({ ...input, type: 'input.processing', inputIds: input.inputIds });
+  const acceptInput = (input: StartRun) => callbacks().onEvent({ ...input, type: 'input.processing', inputIds: input.inputIds });
   const forget = async () => {
     const access = await service.projectMemory.access('project', 'thread');
     return post('/api/projects/project/memory/actions', {
