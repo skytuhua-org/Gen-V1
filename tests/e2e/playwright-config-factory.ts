@@ -11,21 +11,29 @@ type OutputOptions = {
 };
 
 type WebServerOptions = {
-  viteConfig: string;
+  viteConfig?: string;
   port: number;
   externalEnv?: string;
   timeoutCommand?: boolean;
+  configLoader?: boolean;
+  includeHost?: boolean;
+  includePort?: boolean;
+  urlPath?: string;
+  command?: string;
+  serverTimeout?: number;
+  cwd?: string;
 };
 
 type E2eConfigOptions = {
   testMatch?: Config['testMatch'];
   projects?: Config['projects'];
+  grep?: Config['grep'];
   timeout?: number;
-  expectTimeout?: number;
+  expectTimeout?: number | null;
   output: OutputOptions;
   reporter?: Config['reporter'];
   use: Use;
-  webServer: WebServerOptions;
+  webServer?: WebServerOptions;
 };
 
 export function e2ePlaywrightConfig(options: E2eConfigOptions) {
@@ -34,21 +42,30 @@ export function e2ePlaywrightConfig(options: E2eConfigOptions) {
   const reporter: Config['reporter'] = output.jsonEnv
     ? [['list'], ['json', { outputFile: process.env[output.jsonEnv] ?? `${output.dir}/results.json` }]] as ReporterDescription[]
     : options.reporter;
-  const prefix = webServer.timeoutCommand && process.platform !== 'win32' ? 'exec timeout --kill-after=5s 300s ' : '';
+  const prefix = webServer?.timeoutCommand && process.platform !== 'win32' ? 'exec timeout --kill-after=5s 300s ' : '';
+  const server = webServer && {
+    command: webServer.command ?? `${prefix}${[
+      'pnpm exec vite',
+      webServer.viteConfig ? `--config tests/e2e/${webServer.viteConfig}.vite.config.ts` : '',
+      webServer.configLoader ? '--configLoader runner' : '',
+      webServer.includeHost === false ? '' : '--host 127.0.0.1',
+      webServer.includePort === false ? '' : `--port ${webServer.port} --strictPort`,
+    ].filter(Boolean).join(' ')}`,
+    cwd: webServer.cwd ?? resolve(import.meta.dirname, '../..'),
+    url: `http://127.0.0.1:${webServer.port}${webServer.urlPath ?? ''}`,
+    reuseExistingServer: false,
+    ...(webServer.serverTimeout ? { timeout: webServer.serverTimeout } : {}),
+  };
   return defineConfig({
     testDir: '.',
     ...(options.projects ? { projects: options.projects } : { testMatch: options.testMatch }),
+    ...(options.grep ? { grep: options.grep } : {}),
     workers: 1,
     timeout: options.timeout ?? 30_000,
-    expect: { timeout: options.expectTimeout ?? 3_500 },
+    ...(options.expectTimeout === null ? {} : { expect: { timeout: options.expectTimeout ?? 3_500 } }),
     outputDir,
     ...(reporter ? { reporter } : {}),
     use: options.use,
-    webServer: webServer.externalEnv && process.env[webServer.externalEnv] === '1' ? undefined : {
-      command: `${prefix}pnpm exec vite --config tests/e2e/${webServer.viteConfig}.vite.config.ts --host 127.0.0.1 --port ${webServer.port} --strictPort`,
-      cwd: resolve(import.meta.dirname, '../..'),
-      url: `http://127.0.0.1:${webServer.port}`,
-      reuseExistingServer: false,
-    },
+    ...(webServer ? { webServer: webServer.externalEnv && process.env[webServer.externalEnv] === '1' ? undefined : server } : {}),
   });
 }
