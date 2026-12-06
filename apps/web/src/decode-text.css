@@ -1,0 +1,4 @@
+.decode-text{position:relative}
+.decode-text[data-decoding=true] .decode-text-real{color:transparent}
+.decode-text-overlay{position:absolute;inset:0;overflow:hidden;pointer-events:none;color:inherit;white-space:inherit}
+.decode-text-overlay::before{content:attr(data-text)}

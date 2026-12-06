@@ -1,0 +1,6 @@
+
+Running 1 test using 1 worker
+
+  ok 1 tests\e2e\project-memory-host.spec.ts:801:1 › R10-M05 cancel controls do not mutate memory or discard the composer draft (55.8s)
+
+  1 passed (59.8s)

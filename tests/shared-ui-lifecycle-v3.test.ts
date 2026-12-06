@@ -137,7 +137,7 @@ it('consumes Enter and dismisses the palette when no command is active', () => {
   // position is the first useState: caret inside "/zz", focused so the token
   // opens the palette; "/zz" matches no builtin so `selected` is undefined.
   setup.stateOverride = [{ caret: 3, end: 3, focused: true, composing: false }];
-  ComposerCommands({ input: input as never, draft: '/zz', onDraft: () => {}, onModel: () => {}, onMode: () => {} });
+  ComposerCommands({ input: input as never, draft: '/zz', onDraft: () => {}, onModel: () => {}, onMode: () => {}, skills: [], onSkill: () => {} });
   const event = { key: 'Enter', preventDefault: vi.fn(), isComposing: false };
   const handled = setup.handle!.keyDown(event);
   expect(handled).toBe(true);

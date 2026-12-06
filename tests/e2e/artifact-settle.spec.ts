@@ -148,8 +148,16 @@ for (const recovered of [false, true]) test(`${recovered ? 'recovered' : 'genera
   await expect(page.locator('.artifact-restoring').getByRole('status', { includeHidden: true })).toHaveText('Restoring Task surface…');
   await expect(page.locator('.signature-well-tools button').first()).toBeEnabled();
   expect(uploads).toBe(0);
-  if (!recovered) expect(await page.evaluate(() => localStorage.getItem('harness:signature-assets:v1:task-thread:task-state'))).toBeNull();
+  if (!recovered) {
+    expect(await page.evaluate(() => localStorage.getItem('harness:signature-assets:v1:task-thread:task-state'))).toBeNull();
+    await expect(page.getByRole('button', { name: 'Use this signature', exact: true })).toHaveCount(0);
+  }
   await releaseArtifactJournal(page);
+  if (!recovered) {
+    const usePreview = page.getByRole('button', { name: 'Use this signature', exact: true });
+    await expect(usePreview).toBeVisible();
+    await usePreview.click();
+  }
   await expect.poll(() => uploads).toBe(1);
   await expect(page.getByRole('img', { name: 'Selected visual signature', exact: true })).toBeVisible();
 });
@@ -245,6 +253,16 @@ test('entrance resolves inherited panel tokens and the existing motion speed', a
     animation.play(); await animation.finished;
   });
   await expect(page.locator('.artifact')).toHaveAttribute('data-entry-phase', 'settled'); await settled(page);
+});
+
+for (const motionSpeed of [.75, 1, 1.25] as const) test(`artifact panel entrance applies real preference speed ${motionSpeed} exactly once`, async ({ page }) => {
+  await recordEntrances(page); await fixture(page, `?speed=${motionSpeed}`);
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--motion-speed'))).toBe(String(motionSpeed));
+  await publish(page);
+  const entry = (await records(page))[0];
+  expect(entry.duration).toBeCloseTo(220 / motionSpeed, 6);
+  expect(Number.parseFloat(entry.durationToken)).toBeCloseTo(220 / motionSpeed, 6);
+  await finish(page); await settled(page);
 });
 
 for (const width of [1024, 1440]) for (const policy of ['os-reduced', 'reduced', 'off'] as const) {
@@ -400,9 +418,9 @@ test('the conversation host animates a live publication once and keeps restored 
   const snapshot = taskFixture({ root: 'note', elements: { note: { type: 'Input', props: { label: 'Live note', stateKey: 'note' } } } }, {}, { note: 'Saved from the host' });
   const artifact = snapshot.artifacts[0]; snapshot.artifacts = [];
   const host = await serveTaskFixture(page, snapshot); await page.goto('/');
-  // Full-App cold start on the dev server can exceed the default 5s expect timeout
-  // while Vite transforms the module graph; the assertion itself is unchanged.
-  await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible({ timeout: 30_000 });
+  // The composer can mount before the embedded conversation applies its initial snapshot.
+  const conversation = page.locator('[data-split-view="thread:task-thread"]');
+  await expect(conversation.getByText(snapshot.messages[0].content, { exact: true })).toBeVisible({ timeout: 30_000 });
   snapshot.artifacts = [artifact]; await host.publish();
   await expect(page.getByRole('textbox', { name: 'Live note', exact: true })).toHaveValue('Saved from the host');
   expect(await records(page)).toHaveLength(1); expect((await records(page))[0].target).toBe('artifact-body');

@@ -1,0 +1,4 @@
+pnpm typecheck
+Result observed on Windows worktree at 2026-12-01T06:10Z: No type errors in 1,815 files; exit 0.
+pnpm build
+Result observed on Windows worktree at 2026-12-01T05:25Z: Vite production build completed successfully; exit 0.

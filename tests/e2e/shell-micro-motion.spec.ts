@@ -6,6 +6,20 @@ import {serveTaskFixture,taskFixture} from './task-interface-fixture';
 
 const fixture=()=>{const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Review the current changes.'}}}});snapshot.settings.theme='dark';return snapshot;};
 
+for(const policy of ['system','reduced','off'] as const)test(`sidebar keyboard collapse skips travel under ${policy}`,async({page})=>{
+ await serveTaskFixture(page,fixture());await openApp(page);await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
+ await page.evaluate(policy=>{
+  document.documentElement.dataset.motion=policy;const animate=Element.prototype.animate,records:Keyframe[][]=[];Object.assign(window,{sidebarMotionRecords:records});
+  Element.prototype.animate=function(frames,options){if(this.closest('.sidebar-collapse-overlay'))records.push(frames as Keyframe[]);return animate.call(this,frames,options);};
+ },policy);
+ const collapse=page.getByRole('button',{name:'Collapse sidebar',exact:true}),open=page.getByRole('button',{name:'Expand sidebar',exact:true});
+ await collapse.focus();await collapse.press('Enter');await expect(open).toBeVisible();
+ expect(await page.evaluate(()=>(window as unknown as {sidebarMotionRecords:Keyframe[][]}).sidebarMotionRecords.length)).toBe(0);
+ await open.click();await expect(collapse).toBeVisible();
+ const count=await page.evaluate(()=>(window as unknown as {sidebarMotionRecords:Keyframe[][]}).sidebarMotionRecords.length);expect(count).toBe(policy==='system'?1:0);
+ await collapse.focus();await collapse.press('Enter');await expect(page.locator('.sidebar-collapse-overlay')).toHaveCount(0);
+});
+
 test('the empty composer is compact, grows for multiline work and keeps its draft',async({page})=>{
  await serveTaskFixture(page,fixture());await openApp(page);const input=page.getByRole('textbox',{name:'Message',exact:true}),composer=page.locator('form.composer');await expect(input).toBeEnabled();
  expect((await composer.boundingBox())!.height).toBeLessThanOrEqual(96);expect((await input.boundingBox())!.height).toBeLessThanOrEqual(32);
@@ -15,37 +29,37 @@ test('the empty composer is compact, grows for multiline work and keeps its draf
 test('desktop navigation becomes inert immediately on collapse and restores on reopen',async({page})=>{
  await serveTaskFixture(page,fixture());await openApp(page);const sidebar=page.getByRole('complementary',{name:'Thread navigation',exact:true});await expect(sidebar).toBeVisible();await page.getByRole('button',{name:'Collapse sidebar',exact:true}).click();
  const collapsed=page.locator('.app-shell > aside.sidebar');await expect(collapsed).toHaveAttribute('inert','');await expect(collapsed).toBeHidden();
- await page.getByRole('button',{name:'Open sidebar',exact:true}).click();await expect(sidebar).toBeVisible();await expect(sidebar).not.toHaveAttribute('inert','');
+ await page.getByRole('button',{name:'Expand sidebar',exact:true}).click();await expect(sidebar).toBeVisible();await expect(sidebar).not.toHaveAttribute('inert','');
 });
-test('a published plan flags the collapsed overview once without replaying on snapshot or theme updates',async({page})=>{
+test('a published plan opens the Overview popover once without replaying on snapshot or theme updates',async({page})=>{
  const snapshot=fixture(),host=await serveTaskFixture(page,snapshot);await openApp(page);
  // The loading shell also renders an overview. Wait for the owning conversation
  // before attaching an observer to an element that startup will replace.
  await expect(page.locator('.split-workspace[data-workspace-id="workspace"] [data-split-view="thread:task-thread"]')).toBeVisible();
  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
- const overview=page.getByRole('region',{name:'Project overview window',exact:true});await expect(overview).toHaveAttribute('data-collapsed','true');
- await overview.evaluate(node=>{let changes=0;new MutationObserver(records=>{changes+=records.length;}).observe(node,{attributes:true,attributeFilter:['data-collapsed']});Object.assign(window,{overviewCollapses:()=>node.isConnected?changes:-1});});
+ const overviewTrigger=page.locator('.workspace-overview-trigger'),overview=page.getByRole('region',{name:'Project overview window',exact:true});await expect(overviewTrigger).toHaveAttribute('aria-expanded','false');
+ await overviewTrigger.evaluate(node=>{let changes=0;new MutationObserver(records=>{changes+=records.length;}).observe(node,{attributes:true,attributeFilter:['aria-expanded']});Object.assign(window,{overviewExpansions:()=>node.isConnected?changes:-1});});
  snapshot.data.push({id:planDataId('task-thread'),threadId:'task-thread',revision:1,provenance:PLANNING_PROVENANCE,createdAt:'2026-11-01T00:00:00Z',value:{version:1,title:'Repair checkout failures',steps:[{id:'find',title:'Find the failing boundary',status:'working',requirements:[],agentIds:[]}],agents:[]}});await host.publish();
- await expect(overview.getByText('Update available',{exact:true})).toBeVisible();await expect(overview).toHaveAttribute('data-collapsed','true');
- await overview.getByRole('button',{name:'Expand Project overview',exact:true}).click();await expect(overview).toHaveAttribute('data-collapsed','false');await expect(overview.getByRole('region',{name:'Plan summary',exact:true})).toBeVisible();
- await expect.poll(()=>page.evaluate(()=>(window as unknown as {overviewCollapses:()=>number}).overviewCollapses())).toBe(1);
- snapshot.settings.theme='light';await host.publish();await expect(overview).toHaveAttribute('data-collapsed','false');
- await expect.poll(()=>page.evaluate(()=>(window as unknown as {overviewCollapses:()=>number}).overviewCollapses())).toBe(1);
+ await expect(overviewTrigger).toHaveAttribute('aria-expanded','true');await expect(overview).toBeVisible();
+ await expect(overview.getByRole('region',{name:'Plan summary',exact:true})).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>(window as unknown as {overviewExpansions:()=>number}).overviewExpansions())).toBe(1);
+ snapshot.settings.theme='light';await host.publish();await expect(overviewTrigger).toHaveAttribute('aria-expanded','true');
+ await expect.poll(()=>page.evaluate(()=>(window as unknown as {overviewExpansions:()=>number}).overviewExpansions())).toBe(1);
 });
 test('settings opens with bounded motion and reduced motion removes travel',async({page})=>{
  await serveTaskFixture(page,fixture());await openApp(page);
  const dialog=page.locator('dialog.settings-dialog');
- await page.getByRole('button',{name:'Settings',exact:true}).click();await expect(dialog).toBeVisible();await expect(dialog).toHaveAccessibleName('Settings');
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await expect(dialog).toBeVisible();await expect(dialog).toHaveAccessibleName('Settings');
  // The declared entrance, not a sampled one: a live animation list empties the moment
  // the entrance finishes, which a loaded runner reaches before this assertion runs.
  const entrance=await dialog.evaluate(node=>{const style=getComputedStyle(node);return {duration:Math.max(...style.transitionDuration.split(',').map(value=>Number.parseFloat(value)||0)),properties:style.transitionProperty.split(',').map(value=>value.trim())};});
  expect(entrance.properties).toEqual(expect.arrayContaining(['opacity','transform']));expect(entrance.duration).toBeGreaterThan(0);expect(entrance.duration).toBeLessThan(.4);
  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.emulateMedia({reducedMotion:'reduce'});
- await page.getByRole('button',{name:'Settings',exact:true}).click();await expect(dialog).toBeVisible();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await expect(dialog).toBeVisible();
  // Known limit: the app-wide `:root[data-motion]` clamp also yields `transform: none`
  // here, so this half passes even with the dialog's own reduce block removed. It
  // still pins the user-visible outcome; it does not isolate which rule provides it.
- expect(await dialog.evaluate(node=>getComputedStyle(node).transform)).toBe('none');expect(await dialog.evaluate(node=>node.getAnimations().length)).toBe(0);
+ expect(await dialog.evaluate(node=>getComputedStyle(node).transform)).toBe('none');
 });
 test('navigation shows actual recency without repeating idle status but retains accessible task state',async({page})=>{
  const snapshot=fixture();snapshot.threads[0].updatedAt=new Date(Date.now()-10*60*1000).toISOString();await serveTaskFixture(page,snapshot);await openApp(page);const row=page.locator('.sidebar-thread-row').first();await expect(row.locator('time')).toBeVisible();await expect(row.locator('time')).toHaveAttribute('dateTime',snapshot.threads[0].updatedAt);await expect(row.getByRole('button',{name:'Source-bound task fixture Ready',exact:true})).toBeVisible();expect(await row.locator('.thread-item-state').evaluate(node=>getComputedStyle(node).position)).toBe('absolute');

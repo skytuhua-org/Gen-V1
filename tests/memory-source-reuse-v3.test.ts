@@ -1,5 +1,5 @@
-import {afterEach,expect,it,vi} from 'vitest';
-import {renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
+import {expect,it,vi} from 'vitest';
+import {renameSync,statSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {memoryFixture} from './project-memory-fixture.ts';
 import {digest} from '../packages/storage/store.ts';
@@ -9,9 +9,7 @@ import type {MemorySourceSnapshot} from '../packages/contracts/project-memory.ts
 // These fixtures exercise host capture/reuse custody with ordinary local reads.
 // They do not claim native namespace-guard or platform file-read validation.
 vi.mock('../packages/core/file-access.ts',async original=>({...await original<typeof import('../packages/core/file-access.ts')>(),withResourceGrant:async(grant:ResourceGrant,_profile:string,relative:string|undefined,_write:boolean,_signal:AbortSignal,action:(path:string)=>Promise<unknown>)=>action(relative?join(grant.path,relative):grant.path)}));
-const fixtures:Awaited<ReturnType<typeof memoryFixture>>[]=[];
-async function fixture(){const f=await memoryFixture();fixtures.push(f);return f;}
-afterEach(()=>{for(const f of fixtures.splice(0)){f.store.close();rmSync(f.root,{recursive:true,force:true});}});
+const fixture=memoryFixture;
 
 it('reuses the original immutable capture across unchanged settled-cut retries without extra source copies or events',async()=>{
  const f=await fixture();

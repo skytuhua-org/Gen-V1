@@ -1,20 +1,19 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { buildServer } from '../apps/server/server.ts';
-import { Service, type ServiceOptions } from '../packages/core/service.ts';
+// memoryFixture cleanup must register before serverTestApp cleanup; Vitest runs hooks in reverse order.
+import { memoryFixture } from './project-memory-fixture.ts';
+import { serverTestApp } from './fixtures/server-test-app.ts';
+import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
+import type { ServiceOptions } from '../packages/core/service.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import { PROJECT_MEMORY_LIMITS, memoryPreparedRequestSchema, memoryScope, type MemoryPreparedRequest } from '../packages/contracts/project-memory.ts';
-import type { RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts/index.ts';
-import { memoryFixture } from './project-memory-fixture.ts';
+import type { StartRun, Thread } from '../packages/contracts/index.ts';
 
 // This fixture exercises real HTTP admission, Store and request custody with a
 // controlled RuntimeAdapter. It does not claim native terminal/provider evidence.
 vi.mock('node-pty', () => ({ spawn: () => { throw Error('PTY is outside the memory request HTTP fixture'); } }));
 
-const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   __setCapabilityFlagForTests('memory.projectV1', undefined);
   vi.restoreAllMocks();
 });
@@ -30,23 +29,13 @@ async function fixture(options: ServiceOptions = {}, excludedText = 'SQLite pers
   const excluded = f.accept(excludedText);
   const included = f.accept('SQLite persistence follows the included project decision.');
   __setCapabilityFlagForTests('memory.projectV1', true);
-  const starts: StartRun[] = [];
-  let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = {
-    configure(value) { callbacks = value; },
-    models: async () => [
-      { id: 'test/model', provider: 'test', name: 'Fixture model', thinkingLevels: ['high', 'low'] },
-      { id: 'test/other', provider: 'test', name: 'Other fixture model', thinkingLevels: ['high', 'low'] },
-    ],
-    start: async input => { starts.push(input); }, followUp: async input => { starts.push(input); },
-    cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
-  };
-  const service = new Service(f.store, runtime, { requestContextEnabled: true, prepareWorkspace: async () => {}, ...options });
-  const app = await buildServer(service, { port: 4317, dev: false });
-  cleanups.push(async () => { await app.close(); await service.dispose(); f.store.close(); rmSync(f.root, { recursive: true, force: true }); });
-  const host = { host: '127.0.0.1:4317' };
-  const bootstrap = await app.inject({ url: '/api/bootstrap', headers: host });
-  const headers = { ...host, cookie: String(bootstrap.headers['set-cookie']).split(';')[0], 'x-harness-csrf': bootstrap.json().csrfToken };
+  const { runtime, starts, callbacks } = recordingRuntime({ followUpsIntoStarts: true, models: [
+    { id: 'test/model', provider: 'test', name: 'Fixture model', thinkingLevels: ['high', 'low'] },
+    { id: 'test/other', provider: 'test', name: 'Other fixture model', thinkingLevels: ['high', 'low'] },
+  ] });
+  const { app, service, host, headers } = await serverTestApp('project-memory-request-http-', {
+    existingStore: f, runtime, serviceOptions: { requestContextEnabled: true, prepareWorkspace: async () => {}, ...options }, removeRoot: true,
+  });
   const prefix = '/api/projects/project/memory/requests';
   const prompt = 'SQLite project persistence';
   const body = { threadId: 'thread', prompt, modelId: 'test/model', thinkingLevel: 'high' };
@@ -62,7 +51,7 @@ async function fixture(options: ServiceOptions = {}, excludedText = 'SQLite pers
     scope: prepared.scope, contextGeneration: prepared.contextGeneration, itemId: excluded.id, revision: excluded.revision,
   });
   const latest = (threadId = 'thread') => app.inject({ url: prefix + '/latest?threadId=' + threadId, headers });
-  const acceptInput = (input: StartRun) => callbacks.onEvent({ ...input, type: 'input.processing', inputIds: input.inputIds });
+  const acceptInput = (input: StartRun) => callbacks().onEvent({ ...input, type: 'input.processing', inputIds: input.inputIds });
   const forget = async () => {
     const access = await service.projectMemory.access('project', 'thread');
     return post('/api/projects/project/memory/actions', {
