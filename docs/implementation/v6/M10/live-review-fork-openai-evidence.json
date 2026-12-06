@@ -1,0 +1,166 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-06T18:42:53Z",
+  "candidateOnly": true,
+  "candidateSource": "branch devin/m10-task-scheduler-interactive head 3ec00f2ef67edd3b5e5a08dd46dfb0d32e28197c; regenerate after merge/final package if merged product content differs",
+  "credentialPath": "OpenAI OAuth account material stored locally in the host-approved Pi credential store; secret contents intentionally absent",
+  "modelId": "openai/gpt-5.6-luna",
+  "status": "PASS",
+  "checks": {
+    "parentNativeSession": true,
+    "successAdvisory": true,
+    "exactSourceCut": true,
+    "successNotUnknownOrFailed": true,
+    "successCancellationSettled": true,
+    "liveModelEvidence": true,
+    "preemptionCancelled": true,
+    "foregroundCompleted": true
+  },
+  "parent": {
+    "status": "ready",
+    "sessionPathPresent": true,
+    "modelId": "openai/gpt-5.6-luna",
+    "accountId": null,
+    "epoch": 1,
+    "runId": "a405012e-2c9c-45ca-a580-a47b3b2b9a5c",
+    "sentAtMs": 1796582222415,
+    "turnTiming": {
+      "runId": "a405012e-2c9c-45ca-a580-a47b3b2b9a5c",
+      "threadId": "c6837f44-8fe5-4d42-9ee2-27074b124a8f",
+      "startedAt": "2026-12-06T18:37:04.834Z",
+      "endedAt": "2026-12-06T18:37:11.163Z",
+      "outcome": "completed"
+    }
+  },
+  "successLane": {
+    "workId": "d2d3d4aa-2a12-48a6-8486-36dd78d04706",
+    "admittedState": "QUEUED",
+    "blockedReason": null,
+    "advisory": {
+      "forkId": "fork-dc2f001d3b7b-c181bab9-80e1-4ba2-9a6d-b4a599551a1c",
+      "parentThreadId": "c6837f44-8fe5-4d42-9ee2-27074b124a8f",
+      "sourceCutDigest": "dc2f001d3b7ba402e225642a1c222f8f5fb62c5875ae656d4ce1df094e457fb8",
+      "historical": false,
+      "contentLength": 454,
+      "contentPreview": "No action is needed. The latest request only asks to continue the read-only review fork; there is no concrete review target or unfinished work specified beyond the immutable source and granted repository resource.No action is needed. The read-only fork has no concrete review target or unfinished work beyond the immutable conversation source and granted repository. I did not inspect repository contents; any repository-specific risk remains unassessed.",
+      "modelEvidence": {
+        "budget": {
+          "maxCalls": 2,
+          "maxTokens": 16000
+        },
+        "requestCount": 2,
+        "inputTokens": 19829,
+        "outputTokens": 434,
+        "cacheReadTokens": null,
+        "cacheWriteTokens": null,
+        "totalTokens": 20263,
+        "requests": [
+          {
+            "sequence": 1,
+            "phase": "foreground",
+            "outcome": "completed",
+            "usage": {
+              "inputTokens": 9865,
+              "outputTokens": 268,
+              "cacheReadTokens": null,
+              "cacheWriteTokens": null,
+              "cost": null
+            },
+            "usageConvention": "provider-reported",
+            "timings": {
+              "queued": 1796582296827,
+              "acquired": 0.2275999999983469,
+              "runtimeReady": 0.3558000000048196,
+              "requestSent": 0.39359999999578577,
+              "firstProviderDelta": 7351.7215,
+              "firstPublicDelta": null,
+              "settled": 8998.510800000004,
+              "teardownConfirmed": 8998.607900000003
+            }
+          },
+          {
+            "sequence": 2,
+            "phase": "foreground",
+            "outcome": "completed",
+            "usage": {
+              "inputTokens": 9964,
+              "outputTokens": 166,
+              "cacheReadTokens": null,
+              "cacheWriteTokens": null,
+              "cost": null
+            },
+            "usageConvention": "provider-reported",
+            "timings": {
+              "queued": 1796582306312,
+              "acquired": 0.1561000000074273,
+              "runtimeReady": 0.2373000000079628,
+              "requestSent": 0.2684000000008382,
+              "firstProviderDelta": 5787.925499999998,
+              "firstPublicDelta": null,
+              "settled": 6481.512499999997,
+              "teardownConfirmed": 6481.616999999998
+            }
+          }
+        ]
+      }
+    },
+    "workAfter": {
+      "state": "RUNNING",
+      "outcome": null,
+      "error": null,
+      "invalidated": false
+    },
+    "occurrenceKey": "[\"d2d3d4aa-2a12-48a6-8486-36dd78d04706:idle\",1,1796582291406]",
+    "cancellation": {
+      "state": "SETTLED",
+      "outcome": "CANCELLED",
+      "error": null,
+      "settledAtMs": 1796582313264,
+      "wakeupState": "CANCELLED"
+    }
+  },
+  "preemptionLane": {
+    "workId": "0ef51075-28ee-413b-b4c4-d9841f9b7e65",
+    "admittedState": "QUEUED",
+    "blockedReason": null,
+    "runningObserved": {
+      "state": "RUNNING",
+      "startedAtMs": 1796582313809,
+      "lastRunAtMs": 1796582313809
+    },
+    "workAfter": {
+      "state": "SETTLED",
+      "outcome": "CANCELLED",
+      "error": "Cancellation requested by new foreground work.",
+      "settledAtMs": 1796582317255
+    },
+    "foregroundAfter": {
+      "status": "ready",
+      "runId": null,
+      "proofRunId": "ba8c65e8-60b3-4a60-915e-1a58c3ed35fe",
+      "sessionPathPresent": true,
+      "sentAtMs": 1796582314283,
+      "turnTiming": {
+        "runId": "ba8c65e8-60b3-4a60-915e-1a58c3ed35fe",
+        "threadId": "c6837f44-8fe5-4d42-9ee2-27074b124a8f",
+        "startedAt": "2026-12-06T18:38:34.361Z",
+        "endedAt": "2026-12-06T18:38:38.783Z",
+        "outcome": "completed"
+      }
+    }
+  },
+  "dispose": {
+    "service": true,
+    "store": true,
+    "profile": true
+  },
+  "limits": {
+    "forkDeadlineMs": 60000,
+    "maxCalls": 2,
+    "maxTokens": 16000,
+    "measuredTotalTokens": 20263,
+    "tokenEnforcementBoundary": "NOT_STRICTLY_PROVEN: token accounting is reconciled after provider response and blocks later admissions; with maxCalls=2 no later admission existed, so measured total exceeded the nominal token budget. Do not claim strict pre-dispatch token-cap enforcement.",
+    "historicalInvalidation": "NOT_LIVE_PROVEN in this lane; deterministic REVIEW invalidation coverage exists, but this live MAINTENANCE lane did not produce a late invalidated advisory.",
+    "toolDenials": "NOT_LIVE_PROVEN in this lane; no attempted mutable tool denial was exercised."
+  }
+}
