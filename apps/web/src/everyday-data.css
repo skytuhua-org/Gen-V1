@@ -51,7 +51,7 @@
 .everyday-comparison .everyday-heading {margin-bottom:8px;}
 .everyday-comparison-scroll {overflow:auto;max-width:100%;overscroll-behavior:contain;scrollbar-width:thin;}
 .everyday-option-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:6px;}
-.everyday-option-card {display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:8px 11px;min-width:0;border:1px solid var(--border);border-radius:7px;background:var(--surface);text-align:left;font-size:12px;line-height:1.35;transition:border-color var(--ui-motion-hover) var(--ui-ease-enter),background-color var(--ui-motion-hover) var(--ui-ease-enter);}
+.everyday-option-card {display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:8px 11px;min-width:0;border:1px solid var(--control-border);border-radius:7px;background:var(--surface);text-align:left;font-size:12px;line-height:1.35;transition:border-color var(--ui-motion-hover) var(--ui-ease-enter),background-color var(--ui-motion-hover) var(--ui-ease-enter);}
 @media(prefers-reduced-motion:reduce){.everyday-option-card{transition:none;}}
 .everyday-option-card:hover:not([data-selected=true]) {background:var(--subtle);border-color:var(--control-border);}
 .everyday-option-card[data-selected=true] {border-color:var(--text);background:var(--subtle);}
