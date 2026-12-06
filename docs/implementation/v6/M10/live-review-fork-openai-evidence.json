@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T18:54:37Z",
+  "generatedAt": "2026-12-06T19:00:58Z",
   "candidateOnly": true,
   "candidateSource": "branch devin/m10-task-scheduler-interactive head 3ec00f2ef67edd3b5e5a08dd46dfb0d32e28197c; regenerate after merge/final package if merged product content differs",
   "credentialPath": "OpenAI OAuth account material stored locally in the host-approved Pi credential store; secret contents intentionally absent",
@@ -160,7 +160,7 @@
     "maxTokens": 16000,
     "measuredTotalTokens": 20263,
     "tokenEnforcementBoundary": "NOT_STRICTLY_PROVEN: token accounting is reconciled after provider response and blocks later admissions; with maxCalls=2 no later admission existed, so measured total exceeded the nominal token budget. Do not claim strict pre-dispatch token-cap enforcement.",
-    "historicalInvalidation": "NOT_LIVE_PROVEN in this lane; deterministic REVIEW invalidation coverage exists, but this live MAINTENANCE lane did not produce a late invalidated advisory.",
+    "historicalInvalidation": "DETERMINISTIC PASS at 8a84ca48947963b26c74229a203ca3fd93ab90e8: a same-parent foreground turn invalidates active REVIEW idle work before cancellation and a late completed native advisory is stored invalidated/historical. The v2 live lane predates this repair and is not itself a live invalidation proof.",
     "toolDenials": "PASS for mutable ui_present, file_write and repository_write admission denial; all fail closed with INVALID_INPUT before fork allocation"
   },
   "toolDenialProof": {
@@ -183,5 +183,12 @@
       }
     },
     "scope": "production coordinator/fork admission validation on Windows source; no model spend required"
-  }
+  },
+  "followupRepairs": [
+    {
+      "commit": "8a84ca48947963b26c74229a203ca3fd93ab90e8",
+      "scope": "active idle REVIEW invalidation and late native advisory preservation",
+      "validation": "background-work-v3 129/129; hermes-idle-executor 4/4; typecheck PASS; lint PASS"
+    }
+  ]
 }
