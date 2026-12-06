@@ -156,19 +156,20 @@ function clusterSummaries(rows: readonly { clusterId: string; largerTask: boolea
 function clusterBootstrap(rows: readonly { clusterId: string; largerTask: boolean; difference: number }[]) {
   if (!rows.length) return { overall: null, largerTask: null };
   const summaries = clusterSummaries(rows);
-  const random = mulberry32(qualityProtocolV1.bootstrapSeed);
+  const largerSummaries = summaries.filter(row => row.largerTask);
   const overall: number[] = [];
   const larger: number[] = [];
-  const largerSummaries = summaries.filter(row => row.largerTask);
+  const overallRandom = mulberry32(qualityProtocolV1.bootstrapSeed);
   for (let iteration = 0; iteration < qualityProtocolV1.bootstrapResamples; iteration++) {
-    const sample = Array.from({ length: summaries.length }, () => summaries[Math.floor(random() * summaries.length)]!);
+    const sample = Array.from({ length: summaries.length }, () => summaries[Math.floor(overallRandom() * summaries.length)]!);
     const overallMean = mean(sample.map(row => row.difference));
     if (overallMean !== null) overall.push(overallMean);
-    if (largerSummaries.length) {
-      const largerSample = Array.from({ length: largerSummaries.length }, () => largerSummaries[Math.floor(random() * largerSummaries.length)]!);
-      const largerMean = mean(largerSample.map(row => row.difference));
-      if (largerMean !== null) larger.push(largerMean);
-    }
+  }
+  const largerRandom = mulberry32(qualityProtocolV1.bootstrapSeed + 1);
+  for (let iteration = 0; iteration < qualityProtocolV1.bootstrapResamples && largerSummaries.length; iteration++) {
+    const largerSample = Array.from({ length: largerSummaries.length }, () => largerSummaries[Math.floor(largerRandom() * largerSummaries.length)]!);
+    const largerMean = mean(largerSample.map(row => row.difference));
+    if (largerMean !== null) larger.push(largerMean);
   }
   const interval = (values: number[], clusterCount: number) => {
     if (clusterCount < qualityProtocolV1.minimumClustersPerInterval) return null;

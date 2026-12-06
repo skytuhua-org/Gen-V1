@@ -210,6 +210,14 @@ it('weights the point estimate by task cluster rather than repetition count', ()
   expect(report.summary.overall.pointDifference).toBe(4);
 });
 
+it('keeps the overall bootstrap independent of larger-task labels', () => {
+  const rows = [testCase('quality-stream-one', false), testCase('quality-stream-two', false), testCase('quality-stream-three', false)];
+  const relabeled = rows.map((row, index) => ({ ...row, largerTask: index !== 0 }));
+  const overallOnly = scoreQualityBatch(batchFor(rows));
+  const mixed = scoreQualityBatch(batchFor(relabeled));
+  expect(mixed.summary.overall.ci95).toEqual(overallOnly.summary.overall.ci95);
+});
+
 it('bootstraps the larger-task slice by resampling only larger-task clusters', () => {
   const smallRows = [testCase('quality-strat-small-one', false), testCase('quality-strat-small-two', false), testCase('quality-strat-small-three', false)];
   const largeRows = [testCase('quality-strat-large-one', true), testCase('quality-strat-large-two', true)];
