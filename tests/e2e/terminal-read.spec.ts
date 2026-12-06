@@ -344,12 +344,11 @@ for(const modifier of ['Control','Meta'])test(`${modifier}+F opens and refocuses
 });
 
 test('adding a Find match to the prompt stays available after search refresh and requires a click',async({page})=>{
- const excerpts:string[]=[];
- await page.exposeFunction('recordFindExcerpt',(text:string)=>{excerpts.push(text);});
  const api=await mount(page);
- await page.evaluate(()=>{
-  const record=(window as Window & {recordFindExcerpt:(text:string)=>Promise<void>}).recordFindExcerpt;
-  window.terminalFixture.update({excerptComposer:{projectId:'project-a',threadId:'thread-a',addExcerpt:excerpt=>record(excerpt.text)}});
+ const excerpts=await page.evaluateHandle(()=>{
+  const recorded:string[]=[];
+  window.terminalFixture.update({excerptComposer:{projectId:'project-a',threadId:'thread-a',addExcerpt:async excerpt=>{recorded.push(excerpt.text);}}});
+  return recorded;
  });
  await page.getByRole('button',{name:'Find in terminal',exact:true}).click();
  await page.locator('.terminal-find input').fill('before');
@@ -361,11 +360,11 @@ test('adding a Find match to the prompt stays available after search refresh and
   terminal.write('unrelated output\r\n');
  }));
  expect(await page.evaluate(()=>window.terminalFixture.instances[0].getSelection())).toBe('before');
- expect(excerpts).toEqual([]);
+ expect(await excerpts.jsonValue()).toEqual([]);
  const add=page.getByRole('button',{name:'Add selection to prompt'});
  await expect(add).toBeEnabled();
  await add.click();
- await expect.poll(()=>excerpts).toEqual(['before']);
+ await expect.poll(()=>excerpts.jsonValue()).toEqual(['before']);
  expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
 });
 
