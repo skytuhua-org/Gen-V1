@@ -243,9 +243,9 @@ function VerificationReadPanel({ threadId }: { threadId: string }) {
               <td>{row.details ? <button type="button" className="verification-check-trigger" aria-label={detailsLabel(row)} aria-expanded={expanded === rowKey(row, index)} aria-controls={`${id}-details`} onClick={event => {opener.current = event.currentTarget; setExpanded(previous => previous === rowKey(row, index) ? null : rowKey(row, index));}}><code>{row.check || row.checkId}</code></button> : <code>{row.check}</code>}{row.phase ? ` (${row.phase})` : ''}</td>
               <td><code>{row.sourceRevision}</code></td>
               <td><span className={outcomeClass(row.outcome, row.freshness)}>{row.outcome}</span></td>
-              <td>{row.freshness ?? '–'}</td>
-              <td>{row.verifier ?? '–'}</td>
-              <td>{row.evidence.length ? row.evidence.map((ref, i) => <div key={i}><code>{ref}</code></div>) : row.missing.join('; ') || '–'}</td>
+              <td>{row.freshness ?? '—'}</td>
+              <td>{row.verifier ?? '—'}</td>
+              <td>{row.evidence.length ? row.evidence.map((ref, i) => <div key={i}><code>{ref}</code></div>) : row.missing.join('; ') || '—'}</td>
             </tr>
           ))}
         </tbody>

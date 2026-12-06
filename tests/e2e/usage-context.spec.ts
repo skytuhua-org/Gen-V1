@@ -374,8 +374,8 @@ test('Requests lists measured requests with stage timings, and absent fields sta
   const queued = usage(page).locator('.usage-request-stages>li').filter({ hasText: 'Queued' }).first();
   await expect(queued).not.toContainText('ms');
   await expect(usage(page)).toContainText('gemini-cli/model'); await expect(usage(page)).toContainText('failed');
-  // Missing measurements render as '–' chips, never as invented zeros.
-  await expect(usage(page)).toContainText('–'); await expect(usage(page)).toContainText('Synthetic request failure.');
+  // Missing measurements render as '—' chips, never as invented zeros.
+  await expect(usage(page)).toContainText('—'); await expect(usage(page)).toContainText('Synthetic request failure.');
 });
 for (const theme of ['dark', 'light']) test(`request outcomes keep fixed semantic colors in ${theme}: completed green, failed red, cancelled neutral (T14/R17)`, async ({ page }) => {
   await page.goto('/usage-context?requests'); await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
@@ -774,7 +774,7 @@ test('compaction model costs show failed observations, reported zero and unknown
   await expect(costChip(page, 1)).toHaveText('0.125 (currency not reported)');
   await expect(costRegion(page).getByRole('region', {name: 'Model request 1', exact: true})).toContainText('failed');
   await expect(costChip(page, 2)).toHaveText('0 (currency not reported)');
-  await expect(costChip(page, 3)).toHaveText('–');
+  await expect(costChip(page, 3)).toHaveText('—');
   await expect(costRegion(page)).toContainText('Complete spend is unavailable.');
   await expect(costRegion(page)).toContainText('unreported or interrupted requests');
   await costChip(page, 1).scrollIntoViewIfNeeded();

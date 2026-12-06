@@ -1,7 +1,7 @@
 export type TableColumn = { key: string; label: string; type?: 'text' | 'number' };
 export type TableSort = { key: string; direction: 'ascending' | 'descending' } | null;
 export const tableObject = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-export const tableText = (value: unknown): string => value == null ? value === null ? 'NULL' : '–' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+export const tableText = (value: unknown): string => value == null ? value === null ? 'NULL' : '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
 // Reuse locale state across thousands of cells and comparisons in a large table.
 const numberFormatter = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 21 });
 const naturalOrder = new Intl.Collator(undefined, { numeric: true });

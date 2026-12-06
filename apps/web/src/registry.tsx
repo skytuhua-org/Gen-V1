@@ -41,7 +41,7 @@ import { Select as ShellSelect } from '../../../packages/ui-shell/Select';
 const string = (value: unknown, fallback = '') => typeof value === 'string' ? value : fallback;
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
 const obj = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-export const display = (value: unknown): string => value == null ? '–' : typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value);
+export const display = (value: unknown): string => value == null ? '—' : typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value);
 const fieldPath = (key: unknown) => `/values/${string(key).replace(/~/g, '~0').replace(/\//g, '~1')}`;
 
 function useField(props: Record<string, unknown>, bindings?: Record<string, string>) {
