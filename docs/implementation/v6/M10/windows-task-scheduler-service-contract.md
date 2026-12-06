@@ -1,6 +1,6 @@
 # Windows Task Scheduler service-lifetime contract
 
-Revision 1, 2026-12-05. This contract implements issue #575 for the declared Windows target only. It does not activate production service lifetime by itself.
+Revision 2, 2026-12-06. This contract implements issue #575 for the declared Windows target only. It does not activate production service lifetime by itself.
 
 ## Approved supervisor identity
 
