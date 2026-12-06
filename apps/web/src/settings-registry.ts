@@ -22,6 +22,7 @@ const PLATFORM_OVERRIDES: Record<string, SettingPlatform> = { 'start-at-sign-in'
 // list and search — until the host reports the flag on via shell-settings.
 export const FLAGGED_SETTINGS: Record<string, string> = {
   'image-generation': 'media.imageGenerationV1',
+  'secret-scan': 'workspace.secretScanV1',
 };
 
 export function settingVisible(item: { id: string }, flags: Readonly<Record<string, boolean | undefined>>): boolean {
