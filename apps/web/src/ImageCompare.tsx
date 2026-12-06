@@ -81,7 +81,7 @@ function ImagePair({ props, view, change }: { props: ImageCompareProps; view: Vi
   </>;
 }
 
-export function ImageCompare(props: ImageCompareProps) {
+function ImageCompare(props: ImageCompareProps) {
   const store = useStateStore(), title = useContext(ArtifactTitle), evidence = useDocumentEvidence();
   const parsed = IMAGE_COMPARE_SCHEMAS.ImageCompare.safeParse(props);
   if (!parsed.success) return <p className="error-text" role="status">Choose two granted images to compare.</p>;

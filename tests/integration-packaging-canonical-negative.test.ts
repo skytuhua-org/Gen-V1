@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it} from 'vitest';
-import {createHash} from 'node:crypto';
+import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {execFile} from 'node:child_process';
 import {appendFile, mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -22,7 +22,6 @@ const prefix = '.harness-integrations-python-deps/';
 const python = process.env.HARNESS_HERMES_PYTHON ?? 'python';
 const execute = promisify(execFile);
 const roots: string[] = [];
-const sha = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 const alpha = 'fixture_alpha-1.0.0.dist-info';
 const beta = 'fixture_beta-1.0.0.dist-info';
 const lockPath = (root: string) => join(root, 'third-party/integrations/PYTHON_LOCK.json');
@@ -153,6 +152,20 @@ describe('wheel-authenticated canonical Python packaging', () => {
       }
       expect(content).not.toContain('Scripts/'); expect(content).not.toContain('direct_url.json');
     }
+  });
+
+  it('rejects a malformed Python integration lock before projection', async () => {
+    const value = await fixture();
+    value.lock.files[0] = {...value.lock.files[0], sha256: 'not-a-sha256-digest'};
+    await writeFile(lockPath(value.root), JSON.stringify(value.lock, null, 2) + '\n');
+    await expect(collect(value)).rejects.toThrow(/invalid|sha256|lock/i);
+  });
+
+  it('rejects a malformed Node integration lock during packaged verification', async () => {
+    const host = await mkdtemp(join(tmpdir(), 'integration-node-lock-')); roots.push(host);
+    await mkdir(join(host, 'third-party/integrations'), {recursive: true});
+    await writeFile(join(host, 'third-party/integrations/NODE_LOCK.json'), JSON.stringify({version: 1, files: [{path: 'bad.js', bytes: -1, sha256: 'bad'}]}));
+    await expect(packaging.verifyIntegrationPayload(host, {files: [], bytes: 0, integrations: 0})).rejects.toThrow(/invalid|lock|bytes|sha256/i);
   });
 
   it('rejects an archive whose complete bytes do not match its pinned wheel hash', async () => {

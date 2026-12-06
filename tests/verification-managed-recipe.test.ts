@@ -113,3 +113,24 @@ it('an owned server that exits during a browser check cannot yield a successful 
   await f.started; await vi.advanceTimersByTimeAsync(2_000); const result = await pending;
   expect(result.outcome).toBe('FAIL'); expect(result.observations.some(value => value.detail?.includes('START process exited'))).toBe(true);
 });
+
+
+it('fails closed for a durable recipe whose storage key disagrees with its body', () => {
+  const f = fixture();
+  f.store.internal('fixture.corrupt-recipe-key', owner.threadId, () => f.store.put('verificationRecipe', f.recipe.recipeId, owner.threadId, {...f.recipe, recipeId: 'other-recipe'}));
+  expect(() => f.service.recipe(f.recipe.recipeId)).toThrowError(expect.objectContaining({code: 'VERIFICATION_STORE_INVALID'}));
+});
+
+it('fails closed for a durable recipe without thread custody', () => {
+  const f = fixture();
+  f.store.internal('fixture.corrupt-recipe-custody', owner.threadId, () => f.store.put('verificationRecipe', f.recipe.recipeId, null, f.recipe));
+  expect(() => f.service.recipe(f.recipe.recipeId)).toThrowError(expect.objectContaining({code: 'VERIFICATION_STORE_INVALID'}));
+});
+
+it('fails closed for a malformed durable recipe approval before use', () => {
+  const f = fixture();
+  const malformed = {approvalId: 'fixture-recipe-approval', operationId: 'fixture-op', actionCommitment: 'not-the-recipe-commitment', owner, targetPreconditions: [], issuedAt: 'not-a-time', expiresAt: 'not-a-time', remainingUses: -1, issuer: 'fixture'};
+  f.store.internal('fixture.corrupt-approval', owner.threadId, () => f.store.put('approval', 'fixture-recipe-approval', owner.threadId, malformed));
+  const changed = {...f.recipe, recipeId: 'replacement-recipe'};
+  expect(() => f.service.registerRecipe(changed, 'fixture-recipe-approval', owner)).toThrowError(expect.objectContaining({code: 'VERIFICATION_STORE_INVALID'}));
+});

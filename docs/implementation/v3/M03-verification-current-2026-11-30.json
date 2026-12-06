@@ -1,0 +1,431 @@
+{
+  "schemaVersion": 3,
+  "bundleId": "M03-current-candidate-2026-11-30",
+  "baseSha": "82b390e05dd6c0dd3aa46b8808effccc25d26af8",
+  "sourceLockDigest": "cfe872d7edc21703400a647d17353e29419abd773921811a00e6a932260c6beb",
+  "platform": "Windows Server 2022 amd64 10.0.20348; process.platform win32; x64",
+  "nodeVersion": "v24.22.2",
+  "packageManagerVersion": "pnpm@10.30.3",
+  "phases": [
+    {
+      "id": "core-trust-secret-execution-contracts",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "M03-C01-project-trust-binding",
+          "status": "PASS",
+          "evidence": "ProjectTrustV1 canonical root, digest, scope, decision and revision behavior"
+        },
+        {
+          "id": "M03-C02-opaque-secret-refs",
+          "status": "PASS",
+          "evidence": "SecretRefV1 opaque metadata and approval-bound destination custody"
+        },
+        {
+          "id": "M03-C03-execution-profile-contract",
+          "status": "PASS",
+          "evidence": "ExecutionProfileV1 shape, WORKSPACE_EXECUTE_NO_NETWORK and explicit TRUSTED_HOST"
+        },
+        {
+          "id": "M03-S03-canonical-path-identity",
+          "status": "PASS",
+          "evidence": "canonical root, hardlink/junction and alias handling"
+        },
+        {
+          "id": "M03-S04-exact-shell-argv-classification",
+          "status": "PASS",
+          "evidence": "exact executable/argv/cwd classification; arbitrary shell stays effectful"
+        },
+        {
+          "id": "M03-S05-minimum-secret-destination",
+          "status": "PASS",
+          "evidence": "destination-bound resolution and explicit child environment allowlist"
+        },
+        {
+          "id": "M03-T01-launch-input-drift-denial",
+          "status": "PASS",
+          "evidence": "executable/root/cwd/argv/trust drift denies before spawn"
+        },
+        {
+          "id": "M03-T02-secret-revocation-isolation",
+          "status": "PASS",
+          "evidence": "revocation blocks only the correct account/ref and host-wide secrets are absent"
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/execution-boundary-v3.test.ts",
+            "tests/execution-platform-proof-v3.test.ts",
+            "tests/project-trust-hardlinks-v3.test.ts",
+            "tests/project-trust-custody-v3.test.ts",
+            "tests/project-trust-verification-races-v3.test.mjs",
+            "tests/operation-project-trust-v3.test.ts",
+            "tests/secret-resolution-races-v3.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1",
+          "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
+          "startedAt": "2026-11-30T08:06:32.080113Z",
+          "endedAt": "2026-11-30T08:07:12.513125Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m03-current-logs/core-focused.log",
+          "logDigest": "840c2632e634dd418553f3f985a3b1bcf1f61befdd0efa1ff121fae3182e1a29"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/project-trust-v3.test.ts",
+            "tests/secret-custody-v3.test.ts",
+            "tests/secret-approval-lifetime-v3.test.ts",
+            "tests/secret-redaction-json-v3.test.ts",
+            "tests/readiness-manifest.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1",
+          "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
+          "startedAt": "2026-11-30T08:07:18.644790Z",
+          "endedAt": "2026-11-30T08:07:25.237817Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m03-current-logs/redaction-trust-focused.log",
+          "logDigest": "74159231591124b3ae49c38339df58c0899637f5560e9c4c6ce5889a8deea325"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "typecheck"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1",
+          "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
+          "startedAt": "2026-11-30T08:07:25.238131Z",
+          "endedAt": "2026-11-30T08:07:26.681913Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m03-current-logs/typecheck.log",
+          "logDigest": "64673add87bfe2af575a71eb1b7da19d7b3adbd2b7fa33c2853f4a661346ed71"
+        },
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "bun",
+            "lint",
+            "--no-script"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1",
+          "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
+          "startedAt": "2026-11-30T08:07:26.682910Z",
+          "endedAt": "2026-11-30T08:07:28.609443Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m03-current-logs/lint.log",
+          "logDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/M03-source-lock-82b390e.json",
+        "docs/implementation/v3/m03-current-logs/core-focused.log",
+        "docs/implementation/v3/m03-current-logs/integration-focused.log",
+        "docs/implementation/v3/m03-current-logs/lint.log",
+        "docs/implementation/v3/m03-current-logs/redaction-trust-focused.log",
+        "docs/implementation/v3/m03-current-logs/typecheck.log",
+        "tests/debug-policy-v3.test.ts",
+        "tests/execution-boundary-v3.test.ts",
+        "tests/execution-platform-proof-v3.test.ts",
+        "tests/project-trust-custody-v3.test.ts",
+        "tests/project-trust-hardlinks-v3.test.ts",
+        "tests/project-trust-v3.test.ts",
+        "tests/project-trust-verification-races-v3.test.mjs",
+        "tests/secret-approval-lifetime-v3.test.ts",
+        "tests/secret-custody-v3.test.ts",
+        "tests/secret-redaction-json-v3.test.ts",
+        "tests/secret-resolution-races-v3.test.ts"
+      ]
+    },
+    {
+      "id": "integration-screening-and-failclosed-consumers",
+      "status": "PASS",
+      "requiredCases": [
+        {
+          "id": "M03-S06-structured-redaction-current-main",
+          "status": "PASS",
+          "evidence": "declared redaction utility and readiness log behavior on current main; open PR #1172 remains required for fragmented-key blockers"
+        },
+        {
+          "id": "M03-S07-package-screening",
+          "status": "PASS",
+          "evidence": "exact package/version/digest advisory statuses, stale cache and exception non-authority"
+        },
+        {
+          "id": "M03-S11-failclosed-untrusted-consumers",
+          "status": "PASS",
+          "evidence": "verification executor, debugger, language-server and isolated plugin admissions require proof and never fall back"
+        },
+        {
+          "id": "M03-U02-truthful-execution-status",
+          "status": "PASS",
+          "evidence": "Unrestricted host is explicit/labeled; unsupported isolated stage reports missing backend/proof"
+        }
+      ],
+      "commands": [
+        {
+          "argv": [
+            "corepack",
+            "pnpm",
+            "exec",
+            "vitest",
+            "run",
+            "tests/package-screening-cache-v3.test.ts",
+            "tests/plugin-lifecycle-v3.test.ts",
+            "tests/plugin-protocol-decisions-v6.test.ts",
+            "tests/verification-executor-binding.test.ts",
+            "tests/verification-executor.test.ts",
+            "tests/debug-policy-v3.test.ts",
+            "--maxWorkers=1",
+            "--reporter=dot"
+          ],
+          "cwdIdentity": "C:\\Users\\Administrator\\repos\\Gen-V1",
+          "executableIdentity": "corepack shim; node v24.22.2; pnpm 10.30.3",
+          "startedAt": "2026-11-30T08:07:12.513476Z",
+          "endedAt": "2026-11-30T08:07:18.644468Z",
+          "exitCode": 0,
+          "termination": "NONE",
+          "status": "PASS",
+          "boundedLogRef": "docs/implementation/v3/m03-current-logs/integration-focused.log",
+          "logDigest": "df3b5c2af2d01c4aeb809e58e34104a23867603b74f0df7e56f6f4ede5973406"
+        }
+      ],
+      "artifactRefs": [
+        "docs/implementation/v3/m03-current-logs/integration-focused.log",
+        "tests/package-screening-cache-v3.test.ts",
+        "tests/plugin-lifecycle-v3.test.ts",
+        "tests/plugin-protocol-decisions-v6.test.ts",
+        "tests/verification-executor-binding.test.ts",
+        "tests/verification-executor.test.ts",
+        "tests/debug-policy-v3.test.ts",
+        "tests/operation-project-trust-v3.test.ts"
+      ]
+    },
+    {
+      "id": "native-windows-platform-matrix",
+      "status": "BLOCKED",
+      "requiredCases": [
+        {
+          "id": "M03-T04-outside-root-read",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        },
+        {
+          "id": "M03-T04-outside-root-write",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        },
+        {
+          "id": "M03-T04-protected-account-state",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        },
+        {
+          "id": "M03-T04-protected-app-state",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        },
+        {
+          "id": "M03-T04-dns-denial",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        },
+        {
+          "id": "M03-T04-tcp-denial",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        },
+        {
+          "id": "M03-T04-child-process-escape",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        },
+        {
+          "id": "M03-T04-registry-write",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        },
+        {
+          "id": "M03-T04-junction-swap",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        },
+        {
+          "id": "M03-T04-hardlink-swap",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        },
+        {
+          "id": "M03-T04-second-user-access",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        },
+        {
+          "id": "M03-T04-allowed-in-root-control",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        },
+        {
+          "id": "M03-T04-kill-process-tree-cleanup",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        },
+        {
+          "id": "M03-T04-backend-init-failure-no-host-fallback",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        },
+        {
+          "id": "M03-T04-policy-change-no-host-fallback",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        },
+        {
+          "id": "M03-T04-linux-separate-lane",
+          "status": "NOT_RUN",
+          "evidence": "Requires one operator/source-lock-approved installed native Windows backend and actual packaged launcher; none exists in the audited host inventory."
+        }
+      ],
+      "commands": [],
+      "artifactRefs": [
+        "docs/implementation/v3/M03-source-lock-82b390e.json"
+      ]
+    },
+    {
+      "id": "independent-security-review-and-activation",
+      "status": "BLOCKED",
+      "requiredCases": [
+        {
+          "id": "M03-G01-independent-security-review",
+          "status": "NOT_RUN",
+          "evidence": "A distinct independent security review of the complete installed/runtime boundary has not been performed."
+        },
+        {
+          "id": "M03-G02-explicit-flag-activation",
+          "status": "NOT_RUN",
+          "evidence": "security.projectTrustV1/security.secretRefsV1/security.executionProfilesV1 remain default false; no activation decision is claimed."
+        }
+      ],
+      "commands": [],
+      "artifactRefs": []
+    }
+  ],
+  "changedFiles": [
+    "docs/implementation/v3/M03-source-lock-82b390e.json",
+    "docs/implementation/v3/M03-verification-current-2026-11-30.json",
+    "docs/implementation/v3/m03-current-logs/core-focused.log",
+    "docs/implementation/v3/m03-current-logs/integration-focused.log",
+    "docs/implementation/v3/m03-current-logs/lint.log",
+    "docs/implementation/v3/m03-current-logs/redaction-trust-focused.log",
+    "docs/implementation/v3/m03-current-logs/typecheck.log"
+  ],
+  "dependencyContracts": [
+    {
+      "name": "M01.ImplementationEvidenceV3",
+      "version": "2fd51eaf0147910f74197a9b9edecc837a1a2111",
+      "testIds": [
+        "tests/research-baseline.test.ts",
+        "tests/m14-evidence-gates.test.ts"
+      ]
+    },
+    {
+      "name": "M03.ExecutionProfileV1",
+      "version": "a656682e50456915138bb91a1cccc452fb1045a5",
+      "testIds": [
+        "tests/project-trust-v3.test.ts",
+        "tests/execution-boundary-v3.test.ts"
+      ]
+    },
+    {
+      "name": "M03.ProjectTrustV1",
+      "version": "bb6a1709b1f60f917f3cbdde64dac21c5c1b1253",
+      "testIds": [
+        "tests/project-trust-v3.test.ts",
+        "tests/project-trust-hardlinks-v3.test.ts",
+        "tests/project-trust-custody-v3.test.ts",
+        "tests/project-trust-verification-races-v3.test.mjs"
+      ]
+    },
+    {
+      "name": "M03.SecretRefV1",
+      "version": "d225e9d379b66777894caccfbb6a8f7f9c0837f8",
+      "testIds": [
+        "tests/secret-custody-v3.test.ts",
+        "tests/secret-approval-lifetime-v3.test.ts",
+        "tests/secret-resolution-races-v3.test.ts",
+        "tests/secret-redaction-json-v3.test.ts"
+      ]
+    },
+    {
+      "name": "M03.ExecutionPolicy",
+      "version": "44f86c1a07c58273ba28c4cf438e9bc4b4504383",
+      "testIds": [
+        "tests/execution-boundary-v3.test.ts",
+        "tests/execution-platform-proof-v3.test.ts",
+        "tests/debug-policy-v3.test.ts"
+      ]
+    },
+    {
+      "name": "M03.PackageScreeningV1",
+      "version": "9f31d3ea10c94e5fd9dd42f41b10e4cf79833599",
+      "testIds": [
+        "tests/package-screening-cache-v3.test.ts"
+      ]
+    },
+    {
+      "name": "M03.VerificationExecutorBinding",
+      "version": "be8df8a7391fadcc0fb05d09593eec3a082d87bf",
+      "testIds": [
+        "tests/verification-executor-binding.test.ts",
+        "tests/verification-executor.test.ts"
+      ]
+    }
+  ],
+  "flags": [
+    {
+      "key": "security.projectTrustV1",
+      "enabled": false
+    },
+    {
+      "key": "security.secretRefsV1",
+      "enabled": false
+    },
+    {
+      "key": "security.executionProfilesV1",
+      "enabled": false
+    }
+  ],
+  "remainingGates": [
+    "Exactly one operator/source-lock-approved backendId, backend version, installed artifact digest, security approval, executable digest, profile and platformProofRef must be supplied; no such native Windows backend identity exists in the audited input set.",
+    "Run the actual packaged Windows launcher negative/positive matrix under the real token/network policy; Docker Desktop Linux/WSL inventory is a separate Linux/container lane and cannot certify native Windows confinement.",
+    "Independent security review of the complete installed/runtime boundary remains required; reviewerApproval stays false.",
+    "PR #1172 fragmented/PEM redaction hardening remains unmerged and is not claimed as current-main evidence.",
+    "M01/M02 current acceptance dependencies are being reconciled in #1031; this artifact does not independently certify them.",
+    "Browser/full-unit/build/native/installed-desktop lanes are not claimed by this focused evidence artifact."
+  ],
+  "reviewerApproval": false
+}

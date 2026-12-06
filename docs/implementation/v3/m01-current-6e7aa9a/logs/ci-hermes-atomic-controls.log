@@ -1,0 +1,26 @@
+##[group]Run python -I -S -B tests/hermes_atomic_controls.py -v
+2026-12-02T18:12:43.1872008Z [36;1mpython -I -S -B tests/hermes_atomic_controls.py -v[0m
+2026-12-02T18:12:43.1908129Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-02T18:12:43.1908528Z env:
+2026-12-02T18:12:43.1908810Z   GIT_CONFIG_COUNT: 1
+2026-12-02T18:12:43.1909076Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-12-02T18:12:43.1909368Z   GIT_CONFIG_VALUE_0: true
+2026-12-02T18:12:43.1909696Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-12-02T18:12:43.1910064Z   npm_config_package_import_method: copy
+2026-12-02T18:12:43.1910445Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:12:43.1910919Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-12-02T18:12:43.1911386Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:12:43.1911857Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:12:43.1912264Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-02T18:12:43.1912731Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-12-02T18:12:43.1913114Z ##[endgroup]
+2026-12-02T18:12:46.7291050Z test_failed_atomic_writer_leaves_all_controls_unchanged (__main__.AtomicControls.test_failed_atomic_writer_leaves_all_controls_unchanged) ... ok
+2026-12-02T18:12:46.7865416Z test_later_writer_failure_cannot_leave_half_a_protection_state (__main__.AtomicControls.test_later_writer_failure_cannot_leave_half_a_protection_state) ... ok
+2026-12-02T18:12:46.8593438Z test_legacy_metrics_are_preserved_once_without_resetting_later_source_use (__main__.AtomicControls.test_legacy_metrics_are_preserved_once_without_resetting_later_source_use) ... ok
+2026-12-02T18:12:46.9292339Z test_matching_existing_source_keeps_its_newer_activity (__main__.AtomicControls.test_matching_existing_source_keeps_its_newer_activity) ... ok
+2026-12-02T18:12:46.9318397Z 
+2026-12-02T18:12:46.9318897Z ----------------------------------------------------------------------
+2026-12-02T18:12:46.9319735Z Ran 4 tests in 3.265s
+2026-12-02T18:12:46.9319898Z 
+2026-12-02T18:12:46.9320012Z OK
+2026-12-02T18:12:47.2695965Z 

@@ -12,7 +12,7 @@ it.each([['first\nsecond'],['first\nsecond\n'],['first\n','next\n'],['first','']
  try{
   __setCapabilityFlagForTests('ui.sourceWorkbenchV1',true);
   const owner={threadId:'task',projectId:null,workspaceId:null},messages=contents.map((content,index)=>({id:`message-${index}`,content}));
-  store.internal('fixture',owner.threadId,()=>{store.put('thread',owner.threadId,owner.threadId,{id:owner.threadId,status:'ready',epoch:0,runId:null});for(const message of messages)store.put('message',message.id,owner.threadId,{...message,threadId:owner.threadId,role:'activity'});});
+  store.internal('fixture',owner.threadId,()=>{store.put('thread',owner.threadId,owner.threadId,{id:owner.threadId,title:'Task',projectName:null,createdAt:'2026-11-20T00:00:00Z',updatedAt:'2026-11-20T00:00:00Z',status:'ready',epoch:0,runId:null,modelId:null,sessionPath:null});for(const message of messages)store.put('message',message.id,owner.threadId,{...message,threadId:owner.threadId,role:'activity'});});
   const host=new SourceWorkbench(store).readOutput({logicalOwner:owner,messageIds:messages.map(message=>message.id),sourceRevision:createHash('sha256').update(JSON.stringify(messages)).digest('hex')});
   expect(activityOutputRows(messages)).toEqual(host.rows);
   expect(host.rows.map(row=>row.text).join('\n')+(host.trailingNewline?'\n':'')).toBe(contents.join('\n'));

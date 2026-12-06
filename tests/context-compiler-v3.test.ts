@@ -54,6 +54,29 @@ it('produces the same stable prefix and reads only an eligible appended tail', a
   expect(second.segments.slice(0, 2).map(source => source.sourceId)).toEqual(fixture.compiler.stablePrefix);
 });
 
+it('returns byte-identical output for repeated immutable cuts and ignores unmodelled noise', async () => {
+  const { compiler, takeReads } = await recorder();
+  const base = cut([1, 2, 3]);
+  const first = compiler.compile(base);
+  expect(takeReads()).toEqual([1, 2, 3]);
+  const second = compiler.compile(base);
+  expect(second).toEqual(first);
+  expect(JSON.stringify(second)).toBe(JSON.stringify(first));
+  const noisy = { ...base, generatedAt: '2026-12-03T00:00:00.000Z', randomNoise: 42, unrelatedUiState: { selectedTab: 'usage' } } as unknown as Cut;
+  expect(compiler.compile(noisy)).toEqual(first);
+  expect(takeReads()).toEqual([]);
+});
+
+it('does not let caller mutation after compilation rewrite retained evidence', async () => {
+  const { compiler } = await recorder();
+  const input = cut([1, 2]);
+  const before = compiler.compile(input);
+  const snapshot = JSON.stringify(before);
+  (input.sources[2] as unknown as { id: string }).id = 'mutated-message-1';
+  (input.owner as { threadId: string }).threadId = 'mutated-thread';
+  expect(JSON.stringify(before)).toBe(snapshot);
+});
+
 it('rebuilds after rewinding the same thread', async () => {
   const { compiler, takeReads } = await recorder();
   compiler.compile(cut(fixture.compiler.sourceCuts[1]!)); takeReads();
@@ -63,7 +86,9 @@ it('rebuilds after rewinding the same thread', async () => {
 });
 
 it.each([
+  ['a different thread', (old: Cut) => ({ ...old, owner: { ...old.owner, threadId: 'fixture-other-thread' } })],
   ['a different account', (old: Cut) => ({ ...old, modelBinding: { ...old.modelBinding, accountId: 'fixture-other-account' } })],
+  ['a different grant continuity', (old: Cut) => ({ ...old, grantDigest: 'fixture-other-grant' } as Cut)],
   ['a different model', (old: Cut) => ({ ...old, modelBinding: { ...old.modelBinding, modelId: 'fixture-other-model' } })],
   ['a changed workspace', (old: Cut) => ({ ...old, owner: { ...old.owner, workspaceId: 'fixture-other-workspace' } })],
   ['a new generation', (old: Cut) => ({ ...old, contextGeneration: 2 })],
