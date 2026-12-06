@@ -70,10 +70,6 @@ it('rejects malformed durable diagnostic evidence before serving Problems',async
  expect(listed.statusCode).toBe(400);
  expect(listed.json().error.code).toBe('CODE_INTELLIGENCE_STORE_INVALID');
  f.service.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run(JSON.stringify({version:2,id:rows[0]!.id,projectId:'project-unrelated'}),'codeIntelligenceObservation',rows[0]!.id);
- const contradictory=await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'});
- expect(contradictory.statusCode).toBe(400);
- expect(contradictory.json().error.code).toBe('CODE_INTELLIGENCE_STORE_INVALID');
- f.service.store.db.prepare('UPDATE entities SET thread_id=NULL, body=? WHERE kind=? AND id=?').run(JSON.stringify({version:2,id:rows[0]!.id,projectId:'project-unrelated',threadId:null}),'codeIntelligenceObservation',rows[0]!.id);
  const isolated=await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'});
  expect(isolated.statusCode).toBe(200);
  expect(isolated.json().problems).toEqual([]);

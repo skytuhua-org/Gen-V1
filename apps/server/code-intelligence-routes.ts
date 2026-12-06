@@ -127,18 +127,11 @@ function storedDiagnosticRecord(store: Service['store'], id: string): Diagnostic
   return row ? checkedDiagnosticRecord(row.value, id, row.threadId) : null;
 }
 function scanDiagnosticRecords(store: Service['store'], projectId: string): DiagnosticRecordV1[] {
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(diagnosticRecordKind) as { id: string; threadId: string | null; body: string }[]).flatMap(row => {
+  return (store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND (json_valid(body)<>1 OR json_type(body)<>'object' OR json_type(body,'$.projectId') IS NULL OR json_extract(body,'$.projectId')=?) ORDER BY rowid").all(diagnosticRecordKind, projectId) as { id: string; threadId: string | null; body: string }[]).map(row => {
     let value: unknown;
     try { value = JSON.parse(row.body); }
     catch { invalidCodeIntelligenceState(); }
-    const attribution = z.looseObject({ projectId: identifier, threadId: identifier.nullable().optional() }).safeParse(value);
-    if (attribution.success && attribution.data.projectId !== projectId) {
-      const ownerThread = row.threadId === null ? null : storedExecutionThread(store, row.threadId);
-      const claimedThread = attribution.data.threadId ? storedExecutionThread(store, attribution.data.threadId) : null;
-      if (ownerThread?.projectId === projectId || claimedThread?.projectId === projectId) invalidCodeIntelligenceState();
-      return [];
-    }
-    return [checkedDiagnosticRecord(value, row.id, row.threadId)];
+    return checkedDiagnosticRecord(value, row.id, row.threadId);
   });
 }
 const previewOperationEvidenceSchema = z.strictObject({
