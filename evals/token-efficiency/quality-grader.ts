@@ -135,6 +135,10 @@ ${canonicalJson(pkg.artifact)}
 `;
 }
 
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 const reviewerDigest = (index: 1 | 2 | 3, role: 'independent' | 'adjudicator') => sha256(`gen-v1-quality-reviewer-v1:${role}:${index}`);
 
 async function invokeParsed(invoker: GraderInvoker, pkg: BlindPackage, packageKey: string, role: 'independent' | 'adjudicator', reviewerIndex: 1 | 2 | 3, prompt: string): Promise<{ output: GraderOutput | null; receipt: GraderReceipt }> {
@@ -214,7 +218,7 @@ export async function gradeBlindQualityPackages(options: {
   maxPackages?: number;
   concurrency?: number;
 }): Promise<QualityGradingResult> {
-  const entries = Object.entries(options.blindPackages).sort(([left], [right]) => left.localeCompare(right));
+  const entries = Object.entries(options.blindPackages).sort(([left], [right]) => compareText(left, right));
   const selected = entries.slice(0, options.maxPackages ?? entries.length);
   const concurrency = Math.max(1, Math.min(16, Math.floor(options.concurrency ?? 1)));
   const graded: ({ scores: BlindQualityScore[]; receipts: GraderReceipt[] } | undefined)[] = new Array(selected.length);

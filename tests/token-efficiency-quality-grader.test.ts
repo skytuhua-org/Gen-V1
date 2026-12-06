@@ -66,6 +66,17 @@ describe('blind quality grader', () => {
     expect(result.receipts.map(receipt => `${receipt.packageKey}:${receipt.reviewerIndex}`)).toEqual(['p01', 'p02', 'p03', 'p04'].flatMap(key => [1, 2].map(index => `${key}/${key}-r1/1/A:${index}`)));
   });
 
+  it('selects packages with locale-independent deterministic ordering', async () => {
+    const lower = { ...pkg, caseId: 'a-case', pairId: 'a-pair' };
+    const upper = { ...pkg, caseId: 'Z-case', pairId: 'Z-pair' };
+    const result = await gradeBlindQualityPackages({
+      blindPackages: { 'a-case/a-pair/1/A': lower, 'Z-case/Z-pair/1/A': upper },
+      invoker: invoke([score(), score()]),
+      maxPackages: 1,
+    });
+    expect(result.receipts[0]!.packageKey).toBe('Z-case/Z-pair/1/A');
+  });
+
   it('invokes exactly one adjudicator after material disagreement', async () => {
     const calls: string[] = [];
     const invoker: GraderInvoker = async request => {
