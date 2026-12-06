@@ -5,7 +5,9 @@ import { open, readFile, stat, writeFile } from "node:fs/promises";
 import { userInfo, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
 import { HarnessError } from "../contracts/index.ts";
+import { Sha256Hex } from "../contracts/hashing.ts";
 import type { LaunchedProcess } from "./project-verification.ts";
 import type { OwnedCommandSpec } from "./background-work.ts";
 import { stableJson } from "./security.ts";
@@ -30,15 +32,39 @@ export interface WindowsTaskSchedulerSupervisorOptions {
   userIdentity?: string;
 }
 
-interface WorkerStatus {
-  state?: string;
-  specDigest?: string;
-  workerPid?: number;
-  childPid?: number | null;
-  startedAt?: string | null;
-  exitCode?: number | null;
-  termination?: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR";
-}
+const positiveSafeInteger = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const isoTimestamp = z.string().datetime();
+const workerTerminationSchema = z.enum(["NONE", "TIMEOUT", "CANCELLED", "SPAWN_ERROR"]);
+const workerStatusIdentity = {
+  specDigest: Sha256Hex,
+  workerPid: positiveSafeInteger,
+  childPid: positiveSafeInteger.nullable(),
+  updatedAt: isoTimestamp,
+  stopAcknowledged: z.boolean(),
+};
+export const windowsTaskSchedulerWorkerStatusSchema = z.discriminatedUnion("state", [
+  z.strictObject({ state: z.literal("prepared"), ...workerStatusIdentity, startedAt: isoTimestamp.nullable() }),
+  z.strictObject({ state: z.literal("running"), ...workerStatusIdentity, startedAt: isoTimestamp }),
+  z.strictObject({ state: z.literal("stopping"), ...workerStatusIdentity, startedAt: isoTimestamp }),
+  z.strictObject({
+    state: z.literal("exited"), ...workerStatusIdentity, startedAt: isoTimestamp.nullable(),
+    exitCode: z.number().int().min(0).max(4294967295).nullable(), termination: workerTerminationSchema,
+  }),
+]);
+export const windowsTaskSchedulerExitReceiptSchema = z.strictObject({
+  specDigest: Sha256Hex,
+  workerPid: positiveSafeInteger,
+  childPid: positiveSafeInteger.nullable(),
+  exitCode: z.number().int().min(0).max(4294967295).nullable(),
+  signal: z.string().max(64).nullable(),
+  termination: workerTerminationSchema,
+  observedAt: isoTimestamp,
+  stopAcknowledged: z.boolean(),
+  outputError: z.string().max(4096).optional(),
+  error: z.string().max(4096).optional(),
+});
+type WorkerStatus = z.infer<typeof windowsTaskSchedulerWorkerStatusSchema>;
+type WorkerExitReceipt = z.infer<typeof windowsTaskSchedulerExitReceiptSchema>;
 
 const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
 const iso = () => new Date().toISOString();
@@ -56,8 +82,11 @@ function writeJsonFile(path: string, value: unknown): void {
   renameSync(temporary, path);
 }
 
-async function readJson<T>(path: string): Promise<T | null> {
-  try { return JSON.parse(await readFile(path, "utf8")) as T; } catch { return null; }
+async function readJson<Schema extends z.ZodTypeAny>(path: string, schema: Schema): Promise<z.infer<Schema> | null> {
+  try {
+    const parsed = schema.safeParse(JSON.parse(await readFile(path, "utf8")));
+    return parsed.success ? parsed.data : null;
+  } catch { return null; }
 }
 
 async function readTail(path: string, maxBytes = OUTPUT_READ_BYTES): Promise<{ start: number; bytes: Buffer }> {
@@ -134,13 +163,10 @@ export class WindowsTaskSchedulerSupervisor {
   }
 
   async status(job: ServiceJobMetadataV1): Promise<WorkerStatus | null> {
-    const status = await readJson<WorkerStatus>(this.paths(job).statusPath);
-    if (!status || status.specDigest !== job.specDigest || typeof status.state !== "string" || !["prepared", "running", "stopping", "exited"].includes(status.state)) return null;
-    if (!Number.isSafeInteger(status.workerPid) || status.workerPid! <= 0) return null;
-    if (status.state !== "prepared" && typeof status.startedAt !== "string") return null;
-    if (status.childPid !== undefined && status.childPid !== null && (!Number.isSafeInteger(status.childPid) || status.childPid <= 0)) return null;
+    const status = await readJson(this.paths(job).statusPath, windowsTaskSchedulerWorkerStatusSchema);
+    if (!status || status.specDigest !== job.specDigest) return null;
     if (status.state !== "exited") {
-      const updatedAtMs = typeof (status as { updatedAt?: unknown }).updatedAt === "string" ? Date.parse((status as { updatedAt: string }).updatedAt) : Number.NaN;
+      const updatedAtMs = Date.parse(status.updatedAt);
       if (!Number.isFinite(updatedAtMs) || Date.now() - updatedAtMs > ACTIVE_STATUS_STALE_MS) return null;
     }
     return status;
@@ -259,13 +285,13 @@ export class WindowsTaskSchedulerSupervisor {
       for (;;) {
         const current = await status();
         if (current?.state === "exited") {
-          const receipt = await readJson<{ exitCode?: number | null; termination?: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" }>(paths.receiptPath);
+          const receipt: WorkerExitReceipt | null = await readJson(paths.receiptPath, windowsTaskSchedulerExitReceiptSchema);
           // The worker writes the receipt before the terminal status. A terminal
-          // status without that exact receipt is corrupt evidence, not success.
-          if (!receipt || (receipt.exitCode !== null && !Number.isSafeInteger(receipt.exitCode)) || !["NONE", "TIMEOUT", "CANCELLED", "SPAWN_ERROR"].includes(receipt.termination ?? "")) {
+          // status without that same-worker exact receipt is corrupt evidence, not success.
+          if (!receipt || receipt.specDigest !== job.specDigest || receipt.workerPid !== current.workerPid || receipt.childPid !== current.childPid) {
             throw new HarnessError("VERIFICATION_BACKEND_FAILED", "The service worker terminal receipt is missing or malformed.");
           }
-          return { exitCode: receipt.exitCode ?? null, termination: receipt.termination ?? "NONE" };
+          return { exitCode: receipt.exitCode, termination: receipt.termination };
         }
         await sleep(100);
       }
