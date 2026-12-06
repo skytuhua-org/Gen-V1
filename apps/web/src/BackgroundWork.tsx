@@ -297,17 +297,23 @@ function refreshBackgroundWork(): Promise<void> {
   return flight ??= (async () => {
     state = { ...state, loading: true }; publish();
     try {
-      const value = await authenticated(() => fetch('/api/background', { credentials: 'same-origin', cache: 'no-store', redirect: 'error' })).then(read<unknown>);
-      const parsed = backgroundViewResponseSchema.safeParse(value);
-      if (!parsed.success) {
-        state = { ...state, loading: false, error: 'The host returned an unexpected response.' }; publish();
-        return;
+      try {
+        const value = await authenticated(() => fetch('/api/background', { credentials: 'same-origin', cache: 'no-store', redirect: 'error' })).then(read<unknown>);
+        const parsed = backgroundViewResponseSchema.safeParse(value);
+        if (!parsed.success) {
+          state = { ...state, loading: false, error: 'The host returned an unexpected response.' }; publish();
+          return;
+        }
+        state = { data: parsed.data, loading: false, error: '', sequence: parsed.data.sequence }; publish();
+      } finally {
+        // Desktop subscribes and then refreshes. Retire the earlier snapshot
+        // request first so that refresh can see changes before registration.
+        flight = undefined;
       }
-      state = { data: parsed.data, loading: false, error: '', sequence: parsed.data.sequence }; publish();
       connectEvents();
     } catch (cause) {
       state = { ...state, loading: false, error: cause instanceof Error ? cause.message : 'Background work could not load.' }; publish();
-    } finally { flight = undefined; }
+    }
   })();
 }
 let disconnectEvents: (() => void) | undefined;
