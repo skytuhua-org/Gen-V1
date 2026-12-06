@@ -1,0 +1,101 @@
+import { createHash } from 'node:crypto';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { packageOfflineQualityEvidence } from '../evals/token-efficiency/package-quality-evidence.ts';
+
+const hex = (value: string) => createHash('sha256').update(value).digest('hex');
+const commit = 'a'.repeat(40);
+
+function writeJson(path: string, value: unknown): void {
+  mkdirSync(join(path, '..'), { recursive: true });
+  writeFileSync(path, JSON.stringify(value, null, 2));
+}
+
+function fixtureRoot() {
+  const root = mkdtempSync(join(tmpdir(), 'quality-package-'));
+  const caseId = 'coding-case';
+  const pairId = `${caseId}-r1`;
+  const slots = ['baseline', 'candidate'].map(arm => ({
+    id: `${pairId}-${arm}`, pairId, caseId, repetition: 1, arm, cache: 'cold', fixtureDigest: hex('fixture'), status: 'NOT_RUN',
+  }));
+  const row = (slot: typeof slots[number]) => ({
+    slotId: slot.id,
+    fixtureDigest: slot.fixtureDigest,
+    harnessCommit: commit,
+    execution: 'COMPLETED',
+    evidence: {
+      captures: [
+        { channel: 'artifact', key: 'answer', value: { done: true } },
+        { channel: 'filesystem', key: 'changedPaths', value: ['src/solve.mjs'] },
+      ],
+      assistantText: `completed ${slot.arm}`,
+    },
+    usage: [{ normalized: { logicalInput: 10, totalOutput: 2 }, cost: { derived: 0.001, derivedCurrency: 'USD', pricingVersion: 'test' } }],
+    usageCoverage: 'complete',
+    elapsedMs: 100,
+  });
+  writeJson(join(root, 'manifest', 'manifest.json'), {
+    digest: hex('manifest'),
+    slots,
+    options: { config: { arms: { baseline: { commit }, candidate: { commit } } } },
+  });
+  writeJson(join(root, 'manifest', 'cases.json'), {
+    cases: [{
+      id: caseId,
+      category: 'coding',
+      split: 'screening',
+      turns: ['Fix src/solve.mjs.'],
+      setup: null,
+      checks: [
+        { channel: 'artifact', key: 'answer', expected: { done: true }, critical: false },
+        { channel: 'filesystem', key: 'changedPaths', expected: ['src/solve.mjs'], critical: true },
+      ],
+    }],
+  });
+  writeJson(join(root, 'manifest', 'fixtures.json'), [{ id: caseId, files: { 'src/solve.mjs': 'export const solve = () => false;\n' }, fileDigests: {} }]);
+  writeJson(join(root, 'pi-control', 'combined-rows.json'), { manifestDigest: hex('manifest'), rows: slots.map(row) });
+  for (const slot of slots) {
+    const workspace = slot.arm === 'candidate'
+      ? join(root, 'gen-v1.fixtures', 'candidate', slot.id)
+      : join(root, 'pi-control.hosts', slot.id, 'workspace');
+    mkdirSync(join(workspace, 'src'), { recursive: true });
+    writeFileSync(join(workspace, 'src', 'solve.mjs'), 'export const solve = () => true;\n');
+  }
+  return { root, slots };
+}
+
+describe('offline blind quality evidence packaging', () => {
+  it('collects frozen fixtures and final changed files into sealed blind packages', () => {
+    const { root } = fixtureRoot();
+    const outDir = join(root, 'out');
+    const result = packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' });
+    expect(result).toMatchObject({ packages: 2, cases: 1, executions: 2 });
+    const report = JSON.parse(readFileSync(join(outDir, 'packaging-report.json'), 'utf8'));
+    expect(report.summary).toMatchObject({ pairs: 1, completedExecutions: 2, missingArtifacts: 0 });
+    const packages = JSON.parse(readFileSync(join(outDir, 'blind-packages.json'), 'utf8'));
+    const artifact = Object.values(packages)[0] as { artifact: { changedFiles: [{ path: string; initial: { text: string }; final: { text: string } }] } };
+    expect(artifact.artifact.changedFiles[0]).toMatchObject({
+      path: 'src/solve.mjs',
+      initial: { text: 'export const solve = () => false;\n' },
+      final: { text: 'export const solve = () => true;\n' },
+    });
+    const batch = JSON.parse(readFileSync(join(outDir, 'pregrader-batch.json'), 'utf8'));
+    expect(batch.cases[0]).toMatchObject({ largerTask: true });
+    expect(batch.executions).toHaveLength(2);
+    expect(readFileSync(join(outDir, 'blinding-key.secret'), 'utf8')).toBe('test-key');
+  });
+
+  it('refuses to overwrite an existing output directory', () => {
+    const { root } = fixtureRoot();
+    const outDir = join(root, 'out');
+    packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' });
+    expect(() => packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' })).toThrow('already exists');
+  });
+
+  it('requires an explicit larger-task category declaration', () => {
+    const { root } = fixtureRoot();
+    expect(() => packageOfflineQualityEvidence({ root, outDir: join(root, 'out'), largerTaskCategories: [], blindingKey: 'test-key' })).toThrow('larger-task');
+  });
+});
