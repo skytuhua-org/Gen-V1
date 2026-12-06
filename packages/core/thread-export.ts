@@ -17,35 +17,35 @@ const exportThreadSchema = z.looseObject({
   thinkingLevel: z.string().max(200).nullable().optional(),
 });
 const exportMessageSchema = z.looseObject({
-  id, threadId: id, role: z.enum(['user', 'assistant', 'activity']), content: z.string(), createdAt: stamp,
+  id, threadId: id.optional(), role: z.enum(['user', 'assistant', 'activity']), content: z.string(), createdAt: stamp,
   runId: z.string().max(500).nullable(), sourceRefs: sourceRefsV1Schema.optional(),
 });
 const exportDataVersionSchema = z.looseObject({
-  id, threadId: id, revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), value: z.unknown(), provenance: z.string(), createdAt: stamp,
+  id, threadId: id.optional(), revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), value: z.unknown(), provenance: z.string(), createdAt: stamp,
 });
 const exportOperationSchema = z.looseObject({
-  id, threadId: id, revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), kind: z.string().min(1).max(200),
+  id, threadId: id.optional(), revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), kind: z.string().min(1).max(200),
   description: z.string().max(10000), args: z.record(z.string(), z.unknown()), status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']),
   approved: z.boolean(), result: z.unknown().optional(), error: z.string().optional(), createdAt: stamp,
 });
 const exportRequestSchema = z.looseObject({
-  id, threadId: id, title: z.string().min(1).max(1000), prompt: z.string().max(10000),
+  id, threadId: id.optional(), title: z.string().min(1).max(1000), prompt: z.string().max(10000),
   status: z.enum(['pending', 'accepted', 'withdrawn', 'superseded']), response: z.unknown().optional(),
 });
 const exportArtifactSchema = z.looseObject({
-  id, threadId: id, title: z.string().max(1000), purpose: z.string(), kind: z.enum(['structured', 'widget']),
+  id, threadId: id.optional(), title: z.string().max(1000), purpose: z.string(), kind: z.enum(['structured', 'widget']),
 });
 const exportResourceSchema = z.looseObject({
-  id, threadId: id, kind: z.enum(['project', 'file', 'database', 'export', 'attachment']), label: z.string(), path: z.string().min(1).max(32768),
+  id, threadId: id.optional(), kind: z.enum(['project', 'file', 'database', 'export', 'attachment']), label: z.string(), path: z.string().min(1).max(32768),
 });
 const effectState = z.enum(['PREPARED', 'DISPATCHED', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'DENIED', 'UNKNOWN_EXTERNAL_OUTCOME']);
 const exportToolEffectSchema = z.looseObject({
-  threadId: id, toolId: z.string().min(1).max(500), state: effectState, publicRedactedSummary: z.string(),
+  threadId: id.optional(), toolId: z.string().min(1).max(500), state: effectState, publicRedactedSummary: z.string(),
   transitions: z.array(z.looseObject({from: effectState.nullable(), to: effectState, at: stamp})).max(200),
   outcome: z.looseObject({value: z.unknown().optional(), error: z.string().optional()}).optional(),
 });
 const exportMemorySchema = z.looseObject({
-  id, threadId: id, key: z.string().max(500), content: z.string(), revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  id, threadId: id.optional(), key: z.string().max(500), content: z.string(), revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   author: z.enum(['user', 'agent']), updatedAt: stamp,
 });
 const exportChildThreadSchema = z.looseObject({id, title: z.string().max(1000), status: taskStatus});

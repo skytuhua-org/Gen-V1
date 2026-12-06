@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import type {Message, Thread} from '../packages/contracts/index.ts';
+import type {Message, Operation, Thread} from '../packages/contracts/index.ts';
 import {serverTestApp} from './fixtures/server-test-app.ts';
 
 async function fixture(messages = 4) {
@@ -60,6 +60,30 @@ describe('thread markdown export route', () => {
     const response = await f.app.inject({url: path, headers: f.headers});
     expect(response.statusCode).toBe(200);
     expect(response.body).toContain('### Artifact');
+  });
+
+  it('exports canonical rows whose owner exists only in SQL custody', async () => {
+    const f = await fixture(1);
+    const message = f.store.get<Message>('message', 'm-0')!;
+    f.store.internal('fixture.omit-redundant-owners', 'export-me', () => {
+      const { threadId: _messageThread, ...messageWithoutOwner } = message;
+      const operation = f.store.get<Operation>('operation', 'op-1')!;
+      const { threadId: _operationThread, ...operationWithoutOwner } = operation;
+      f.store.put('message', 'm-0', 'export-me', messageWithoutOwner);
+      f.store.put('operation', 'op-1', 'export-me', operationWithoutOwner);
+    });
+    const response = await f.app.inject({url: path, headers: f.headers});
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain('Stored body 0');
+    expect(response.body).toContain('Ran tests');
+  });
+
+  it('rejects contradictory redundant owner fields', async () => {
+    const f = await fixture(1);
+    const message = f.store.get<Message>('message', 'm-0')!;
+    f.store.internal('fixture.contradictory-owner', 'export-me', () => f.store.put('message', 'm-0', 'export-me', { ...message, threadId: 'other-thread' }));
+    const response = await f.app.inject({url: path, headers: f.headers});
+    expect(response.statusCode).toBe(500);
   });
 
   it('fails closed when durable message evidence is malformed', async () => {
