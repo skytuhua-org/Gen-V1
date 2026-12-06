@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Sha256Hex } from "./hashing.ts";
 
 /** M02 execution-ledger contracts: one authority, a recoverable ToolEffect
  * ledger and single-use approvals. Append-only transitions are retained on the
@@ -127,7 +128,7 @@ export const toolEffectApprovalResponseSchema = z.strictObject({
 export const toolEffectContextResponseSchema = z.strictObject({
   authority: z.literal('personal'),
   threadId: responseId,
-  scopeKey: z.string().regex(/^[a-f0-9]{64}$/),
+  scopeKey: Sha256Hex,
   sequence: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   coverage: z.array(z.string().min(1).max(2048)).max(32),
   freshness: observationFreshnessSchema,
