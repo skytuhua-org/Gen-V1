@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFile,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {chromium,expect,type Browser,type Page} from '@playwright/test';
+import {snapshotServed} from '../tests/e2e/app-ready.ts';
 import {serveTaskFixture,taskFixture} from '../tests/e2e/task-interface-fixture.ts';
 import {createWorkspaceCanvas} from '../packages/core/workspace-layout.ts';
 import {planDataId,PLANNING_PROVENANCE,type PlanRecord} from '../packages/contracts/planning.ts';
@@ -56,9 +57,19 @@ async function open(page:Page,theme:'dark'|'light',withPlan=false){
  await page.route('**/api/skills/**',route=>route.fulfill({json:decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop()??'')==='verify-release'?detail:{...detail,skill:{...skill,name:'trace-retry-budget'}}}));
  await page.route('**/api/workspace',route=>route.fulfill({json:{projects,state:{version:1,revision:0,activeCanvasId:'main',canvases:[createWorkspaceCanvas('workspace','Workspace','main')],profiles:[],disabledKinds:[],integrations:{}}}}));
  await page.route('**/api/projects/*/context?*',route=>{const id=new URL(route.request().url()).pathname.split('/')[3];return route.fulfill({json:{project:projects.find(p=>p.id===id)??projects[0],threadId:'task-thread',machineName:'Sample machine',editor:{available:false,label:'Editor'},branch:null,head:null,changes:{added:null,removed:null,files:null},lineage:[],scripts:[],capabilities:{git:false,terminal:false,pullRequests:false}}});});
+ const served=snapshotServed(page);
  await page.goto('/');
+ await served;
+ const navigation=page.getByRole('button',{name:'Open navigation',exact:true});
+ if(await navigation.isVisible())await navigation.click();
+ await page.getByRole('button',{name:'Investigate payment retries Ready',exact:true}).click();
  await expect(page).toHaveTitle('Gen V1');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
- await expect(page.locator('[data-artifact-id="task-surface"]')).toBeVisible();await expect(page.getByText('Checkout latency',{exact:true})).toBeVisible();await page.evaluate(()=>document.fonts.ready);
+ const artifact=page.locator('[data-artifact-id="task-surface"]');
+ await expect(artifact.locator('.trace-stat-total')).toHaveText('620 ms');
+ await expect(artifact.getByRole('radio',{name:/^Single attempt/})).toBeVisible();
+ await expect(artifact.getByRole('table',{name:'Compare options'})).toBeVisible();
+ await expect(artifact.getByText('Source',{exact:true})).toHaveCount(0);
+ await page.evaluate(()=>document.fonts.ready);
 }
 const [port]=await verificationPorts(),origin=`http://127.0.0.1:${port}`;
 const server=spawn(process.execPath,[join(root,'node_modules/vite/bin/vite.js'),'--host','127.0.0.1','--port',String(port),'--strictPort'],{cwd:root,env:{...process.env,GEN_E2E:'1'},windowsHide:true,stdio:'ignore',detached:process.platform!=='win32'});let browser:Browser|undefined;
@@ -78,7 +89,7 @@ try{
  await run('workspace-light.png',desktop,'light',async()=>{});
  await run('models.png',desktop,'dark',async page=>{await page.getByRole('combobox',{name:'Model',exact:true}).click();await expect(page.getByRole('listbox',{name:'Available models',exact:true})).toBeVisible();});
  await run('projects.png',desktop,'dark',async page=>{await page.locator('.composer').getByRole('button',{name:'Select project'}).click();await expect(page.getByRole('dialog',{name:'Select project'})).toBeVisible();});
- await run('plan-context.png',desktop,'dark',async page=>{const overview=page.getByRole('button',{name:'Collapse Project overview',exact:true});if(await overview.isVisible())await overview.click();await expect(page.getByRole('button',{name:'Expand Project overview',exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'Task plan: Checkout retry investigation',exact:true})).toBeVisible();},true);
+ await run('plan-context.png',desktop,'dark',async page=>{const overview=page.getByRole('button',{name:'Collapse Project overview',exact:true});if(await overview.isVisible())await overview.click();await expect(page.getByRole('button',{name:'Expand Project overview',exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'Task plan: Checkout retry investigation',exact:true})).toBeVisible();await expect(page.getByText('signal is aborted without reason',{exact:true})).toHaveCount(0);},true);
  await run('skills.png',desktop,'dark',async page=>{await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Skills & Integrations',exact:true}).click();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(page.getByRole('textbox',{name:'Instructions for verify-release',exact:true})).toHaveValue(detail.content);await page.getByRole('heading',{name:'Saved skills',exact:true}).evaluate(element=>element.scrollIntoView({block:'start'}));});
  await run('narrow.png',{width:390,height:844},'dark',async()=>{});
 }finally{
