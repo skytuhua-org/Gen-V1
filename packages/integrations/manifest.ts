@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {sha256Hex} from '../core/hash.ts';
+import {Sha256Hex} from '../contracts/hashing.ts';
 import {lstat,open} from 'node:fs/promises';
 import {relative,resolve} from 'node:path';
 import type {IntegrationId,IntegrationStatus} from '../contracts/integrations.ts';
@@ -18,7 +19,7 @@ const text=(max=200)=>z.string().min(1).max(max);
 const unique=(values:readonly string[])=>new Set(values).size===values.length;
 const capabilityList=z.array(text()).max(64).refine(unique);
 const integrationFileSchema=z.strictObject({
- path:text(4096),bytes:z.number().int().min(0).max(64*1024*1024),sha256:z.string().regex(/^[a-f0-9]{64}$/),source:text(2048),
+ path:text(4096),bytes:z.number().int().min(0).max(64*1024*1024),sha256:Sha256Hex,source:text(2048),
  gitBlob:z.string().regex(/^[a-f0-9]{40}$/).optional(),use:z.enum(['upstream-validator','reference-example']).optional(),
 });
 const integrationRuntimeSchema=z.strictObject({
