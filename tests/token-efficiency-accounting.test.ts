@@ -156,6 +156,7 @@ it('verifies whole-task coverage only when the independent dispatch census and r
   try {
     const receipt: AttemptUsageInputV1 = {
       ...sample, version: 1, taskKey: input.threadId, requestId: 'm11-request', parentAttemptId: null,
+      phase: 'learning',
       owner: { threadId: input.threadId, runId: input.runId, epoch: input.epoch },
       binding: { providerId: 'openai', modelId: input.modelId, accountId: input.accountId ?? null, configDigest: 'c'.repeat(64) },
       reportedCurrency: null, pricing: null, estimate: null,
