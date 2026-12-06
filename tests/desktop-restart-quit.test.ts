@@ -9,7 +9,7 @@ import { LOGIN_ITEM_ARG } from '../apps/desktop/login-item.ts';
 import { deferred } from './fixtures/deferred.ts';
 
 const desktop = vi.hoisted(() => ({
-  appOn: vi.fn(), appExit: vi.fn(), handle: vi.fn(), loaded: vi.fn(),
+  shortcut: vi.fn(), appOn: vi.fn(), appExit: vi.fn(), handle: vi.fn(), loaded: vi.fn(),
   spawn: vi.fn(), events: vi.fn(), proxy: vi.fn(), attentionStop: vi.fn(),
 }));
 vi.mock('node:child_process', async original => ({
@@ -24,6 +24,7 @@ vi.mock('../apps/desktop/attention-popups.ts', () => ({
 class FixtureWindow extends EventEmitter {
   private static nextId = 0;
   private destroyed = false;
+  private visible = false;
   readonly initialBounds: { x: number; y: number; width: number; height: number };
   private bounds: FixtureWindow['initialBounds'];
   constructor(options: { x: number; y: number; width: number; height: number }) {
@@ -50,6 +51,8 @@ class FixtureWindow extends EventEmitter {
   }
   isDestroyed() { return this.destroyed; }
   isMinimized() { return false; }
+  restore() {}
+  showInactive() { this.visible = true; }
   isMaximized() { return false; }
   isFullScreen() { return false; }
   isAlwaysOnTop() { return false; }
@@ -61,8 +64,13 @@ class FixtureWindow extends EventEmitter {
     this.emit('move');
   }
   getContentSize() { return [900, 700]; }
-  show() {}
-  hide() {}
+  setAlwaysOnTop() {}
+  setBounds(bounds: FixtureWindow['initialBounds']) { this.bounds = bounds; }
+  static getFocusedWindow() { return null; }
+  focus() {}
+  isVisible() { return this.visible; }
+  show() { this.visible = true; }
+  hide() { this.visible = false; }
   destroy() { this.destroyed = true; this.emit('closed'); }
 }
 
@@ -90,7 +98,8 @@ vi.mock('electron', () => {
       on: desktop.appOn, whenReady: async () => {}, exit: desktop.appExit,
     },
     BrowserWindow: FixtureWindow, ipcMain: { handle: desktop.handle }, powerMonitor: { on() {} },
-    screen: { getAllDisplays: () => [display], getPrimaryDisplay: () => display, on() {} },
+    globalShortcut: { register: desktop.shortcut, unregister() {} },
+    screen: { getDisplayNearestPoint: () => display, getCursorScreenPoint: () => ({x: 0, y: 0}), getAllDisplays: () => [display], getPrimaryDisplay: () => display, on() {} },
     Menu: { setApplicationMenu() {}, buildFromTemplate() {} },
     nativeImage: { createFromDataURL: () => ({ addRepresentation() {} }) },
     Tray: class { on() {} setToolTip() {} setContextMenu() {} destroy() {} },
@@ -486,4 +495,69 @@ it('keeps windows open after a veto and rejects stale approvals on a later retry
     await answerClose(fixture, window, true, requests[1]);
   }
   await finishQuit(fixture);
+});
+
+
+it('restores only workspace windows from the tray and keeps the Quick Ask shortcut independent', async () => {
+  const templates = vi.spyOn((await import('electron')).Menu, 'buildFromTemplate');
+  const fixture = await launch();
+  const main = fixture.window;
+  const usage = await fixture.openUsageWindow('tray-fixture');
+  const items = templates.mock.calls.flatMap(([items]) => items);
+  const restoreWorkspace = items.find(item => item.label === 'Restore Workspace')!.click as () => void;
+  desktop.shortcut.mockReturnValue(true);
+  await fixture.invoke(channels.quickAskConfig, {enabled: true, shortcut: 'Alt+Space'});
+  const toggle = desktop.shortcut.mock.calls[0]![1] as () => void;
+  toggle();
+  const quickAsk = fixture.windows.at(-1)!;
+  await fixture.invoke(channels.ready, undefined, quickAsk);
+  await flushMicrotasks();
+  expect(quickAsk.isVisible()).toBe(true);
+
+  const minimized = new Set<FixtureWindow>();
+  for (const window of [main, usage]) {
+    vi.spyOn(window, 'isMinimized').mockImplementation(() => minimized.has(window));
+    vi.spyOn(window, 'restore').mockImplementation(() => { minimized.delete(window); });
+    const showInactive = window.showInactive.bind(window);
+    vi.spyOn(window, 'showInactive').mockImplementation(() => { minimized.delete(window); showInactive(); });
+    const show = window.show.bind(window);
+    vi.spyOn(window, 'show').mockImplementation(() => { quickAsk.emit('blur'); show(); });
+  }
+  const focus = vi.spyOn(main, 'focus');
+  const askShow = vi.spyOn(quickAsk, 'show');
+  const askFocus = vi.spyOn(quickAsk, 'focus');
+  for (const quickVisible of [true, false]) {
+    for (const window of [main, usage]) { minimized.add(window); window.hide(); }
+    restoreWorkspace();
+    await flushMicrotasks();
+    expect([main.isVisible(), usage.isVisible()]).toEqual([true, true]);
+    expect(minimized.size).toBe(0);
+    expect(quickAsk.isVisible()).toBe(quickVisible);
+    expect(askShow).not.toHaveBeenCalled();
+    expect(askFocus).not.toHaveBeenCalled();
+    if (quickVisible) {
+      expect(focus).not.toHaveBeenCalled();
+      toggle();
+      await flushMicrotasks();
+      expect(quickAsk.isVisible()).toBe(false);
+    } else expect(focus).toHaveBeenCalledOnce();
+  }
+
+  toggle();
+  await flushMicrotasks();
+  expect(quickAsk.isVisible()).toBe(true);
+  expect(askFocus).toHaveBeenCalledOnce();
+  expect(fixture.windows.at(-1)).toBe(quickAsk);
+
+  main.destroy();
+  restoreWorkspace();
+  await flushMicrotasks();
+  const recreated = fixture.windows.at(-1)!;
+  expect(recreated).not.toBe(quickAsk);
+  const initialShow = vi.spyOn(recreated, 'show');
+  await fixture.invoke(channels.ready, undefined, recreated);
+  await flushMicrotasks();
+  expect(initialShow).not.toHaveBeenCalled();
+  expect(recreated.isVisible()).toBe(true);
+  expect(quickAsk.isVisible()).toBe(true);
 });

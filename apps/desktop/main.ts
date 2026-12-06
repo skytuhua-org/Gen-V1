@@ -202,7 +202,7 @@ function loseBrowserOwner(record:WindowRecord){
  });
  if(failures)console.warn('Native browser cleanup could not complete for',failures,'view(s).');
 }
-async function openSurface(raw:unknown,sourceBounds?:DesktopBounds):Promise<DesktopWindowInfo>{
+async function openSurface(raw:unknown,sourceBounds?:DesktopBounds,showWhenReady=true):Promise<DesktopWindowInfo>{
  if(quitting||quitPending)throw Error('The application is closing.');
  const surface=parseDesktopSurface(raw);if(!desktopSurfaceAllowed(surface))throw Error('This surface belongs to a different workspace authority.');
  if(surface.kind==='plugin'&&(await backendRequest('harness.plugin.validate',{surface})).allowed!==true)throw Error('The plug-in host did not authorize this window.');
@@ -216,7 +216,7 @@ async function openSurface(raw:unknown,sourceBounds?:DesktopBounds):Promise<Desk
  native.webContents.once('did-finish-load',()=>{if(!native.isDestroyed())native.webContents.setZoomFactor(appZoom);});watchZoomKeys(native.webContents,()=>record);native.webContents.on('zoom-changed',(_event,direction)=>zoom(direction,record));
  let resolveReady!:(value:DesktopWindowInfo)=>void,rejectReady!:(error:Error)=>void;
  const readyPromise=new Promise<DesktopWindowInfo>((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});void readyPromise.catch(()=>{});
- const record:WindowRecord={id,surface,window:native,url,ready:false,settled:false,visible:previous?.visible!==false&&!(hiddenLaunch&&restoringLayout),launchHidden:hiddenLaunch&&restoringLayout||undefined,normalBounds:createNormalBounds(bounds),placement:placement??captureDesktopPlacement(bounds,all),appliedBounds:bounds,monitorRescued:!!placement&&!all.some(display=>display.id===placement.displayId),resolveReady,rejectReady,readyPromise,readyTimer:setTimeout(()=>{if(record.ready)return;if(surface.kind==='main')startupDiagnostic('main-deadline');record.settled=true;record.rejectReady(Error('The detached window did not become ready. Your original view remains available.'));loseBrowserOwner(record);native.destroy();},20000)};
+ const record:WindowRecord={id,surface,window:native,url,ready:false,settled:false,visible:showWhenReady&&previous?.visible!==false&&!(hiddenLaunch&&restoringLayout),launchHidden:hiddenLaunch&&restoringLayout||undefined,normalBounds:createNormalBounds(bounds),placement:placement??captureDesktopPlacement(bounds,all),appliedBounds:bounds,monitorRescued:!!placement&&!all.some(display=>display.id===placement.displayId),resolveReady,rejectReady,readyPromise,readyTimer:setTimeout(()=>{if(record.ready)return;if(surface.kind==='main')startupDiagnostic('main-deadline');record.settled=true;record.rejectReady(Error('The detached window did not become ready. Your original view remains available.'));loseBrowserOwner(record);native.destroy();},20000)};
  windows.set(id,record);broadcast();
  native.webContents.setWindowOpenHandler(details=>githubDevicePopup(details,{surface,expectedUrl:url.split('#')[0]!,currentUrl:native.webContents.mainFrame.url.split('#')[0]!},()=>shell.openExternal(GITHUB_DEVICE_URL,{activate:true})));native.webContents.on('will-attach-webview',event=>event.preventDefault());
  native.webContents.on('will-navigate',(event,next)=>{if(next!==url)event.preventDefault();});native.webContents.on('will-redirect',(event,next)=>{if(next!==url)event.preventDefault();});
@@ -287,11 +287,27 @@ function backendRequest(type:'harness.stopAll'|'harness.layout.save'|'harness.pl
  if(!child?.connected||child.exitCode!==null||child.signalCode)return Promise.reject(Error('The local backend is unavailable. Restore the workspace and retry.'));
  return new Promise((resolve,reject)=>{const finish=(error?:Error,value?:Record<string,unknown>)=>{clearTimeout(timer);child.removeListener('message',receive);child.removeListener('exit',exited);child.removeListener('disconnect',exited);if(error)reject(error);else resolve(value!);};const receive=(raw:unknown)=>{if(!raw||typeof raw!=='object'||Array.isArray(raw))return;const value=raw as Record<string,unknown>;if(value.type===reply&&value.token===token&&value.requestId===requestId){if(value.error)finish(Error(String(value.error).slice(0,500)));else finish(undefined,value);}};const exited=()=>finish(Error('The local backend disconnected before acknowledging the action.'));const timer=setTimeout(()=>finish(Error('The local backend did not acknowledge the action. Restore the workspace and retry.')),15000);child.on('message',receive);child.once('exit',exited);child.once('disconnect',exited);try{child.send({type,token,requestId,...extra},error=>{if(error)finish(error);});}catch(error){finish(error instanceof Error?error:Error(String(error)));}});
 }
+async function restoreWorkspaceFromTray(){
+ const main=mainWindowRecord();
+ if(main)await main.readyPromise;
+ else await openSurface({kind:'main'},undefined,false);
+ const keepQuickAskFocus=quickAsk?.visible();
+ for(const record of windows.values()){
+  if(record.surface.kind==='quick-ask'||record.window.isDestroyed())continue;
+  delete record.launchHidden;record.visible=true;
+  // Showing a workspace window normally dismisses the open Quick Ask through its native blur handler.
+  if(keepQuickAskFocus)record.window.showInactive();
+  else{if(record.window.isMinimized())record.window.restore();record.window.show();}
+  remember(record);
+ }
+ if(!keepQuickAskFocus)mainWindowRecord()?.window.focus();
+ broadcast();
+}
 function installTray(){
  const icon=nativeImage.createFromDataURL(trayMark16);icon.addRepresentation({scaleFactor:2,dataURL:trayMark32});
  tray=new Tray(icon);tray.setToolTip('Gen V1 — tasks keep running when windows are hidden');
  const report=(cause:unknown)=>{layoutError=String(cause instanceof Error?cause.message:cause).slice(0,500);broadcast();if(!testData)void dialog.showMessageBox({type:'error',title:'Gen V1',message:layoutError,buttons:['Close']});};
- tray.on('double-click',()=>void mainWindow().catch(report));tray.setContextMenu(Menu.buildFromTemplate([{label:'Restore Workspace',click:()=>{void (async()=>{await mainWindow();for(const record of windows.values()){delete record.launchHidden;record.visible=true;if(record.window.isMinimized())record.window.restore();record.window.show();remember(record);}broadcast();})().catch(report);}},{label:'Stop running tasks',enabled:true,click:()=>{void backendRequest('harness.stopAll').then(value=>{if(Array.isArray(value.errors)&&value.errors.length)throw Error(value.errors.map(String).join('\n'));}).catch(report);}},{type:'separator'},{label:'Quit Gen V1',click:()=>app.quit()}]));
+ tray.on('double-click',()=>void mainWindow().catch(report));tray.setContextMenu(Menu.buildFromTemplate([{label:'Restore Workspace',click:()=>{void restoreWorkspaceFromTray().catch(report);}},{label:'Stop running tasks',enabled:true,click:()=>{void backendRequest('harness.stopAll').then(value=>{if(Array.isArray(value.errors)&&value.errors.length)throw Error(value.errors.map(String).join('\n'));}).catch(report);}},{type:'separator'},{label:'Quit Gen V1',click:()=>app.quit()}]));
 }
 async function applyLayout(raw:DesktopLayout){
  const next=parseDesktopLayout(raw);if(next.windows.some(entry=>!desktopSurfaceAllowed(entry.surface)))throw Error('A profile cannot transfer another workspace authority.');const before=structuredClone(saved),wasRestoring=restoringLayout;restoringLayout=true;
