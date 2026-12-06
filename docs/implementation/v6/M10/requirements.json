@@ -100,12 +100,15 @@
    "id": "M10-S03",
    "disposition": "PRESERVE_EXISTING",
    "sourcePaths": [
-    "packages/core/background-work.ts"
+    "packages/core/background-work.ts",
+    "packages/core/windows-task-scheduler-supervisor.ts",
+    "packages/core/windows-service-worker.mjs"
    ],
    "testIds": [
-    "tests/background-work-v3.test.ts"
+    "tests/background-work-v3.test.ts",
+    "tests/windows-appcontainer-backend.test.ts"
    ],
-   "reason": "Host loss marks RUN-lifetime commands UNKNOWN until an exact owned-process exit/teardown receipt; APPROVED_SERVICE admission blocked with HOLD_SUPERVISOR because no installed supervisor has target-platform PASS evidence. No supervisor selected or installed. Session-5 post-merge: disposition IMPLEMENT->PRESERVE_EXISTING; code inspected present on cut 4aef753e and covered by tests/background-work-v3.test.ts (43/43 PASS)."
+   "reason": "Host loss marks ordinary RUN-lifetime commands UNKNOWN until exact owned-process exit/teardown receipt. APPROVED_SERVICE remains closed unless jobs.serviceLifetimeV1 is enabled and the host composes a proven supervisor; windows-task-scheduler-v1 now has candidate installed close/reconnect/output/stop/fault evidence on the approved AppContainer lane. OS restart, Task Scheduler service restart, logoff, and cross-account survival remain unproven and are not claimed."
   },
   {
    "id": "M10-S04",
@@ -146,16 +149,18 @@
   },
   {
    "id": "M10-S07",
-   "disposition": "BLOCKED",
+   "disposition": "PRESERVE_EXISTING",
    "sourcePaths": [
     "packages/core/background-work.ts",
     "packages/runtime-hermes/task-pool.ts",
     "packages/runtime-hermes/client.ts"
    ],
    "testIds": [
-    "tests/background-work-v3.test.ts"
+    "tests/background-work-v3.test.ts",
+    "tests/hermes-idle-executor.test.ts",
+    "docs/implementation/v6/M10/live-review-fork-openai-evidence.json"
    ],
-   "reason": "HOLD_FORK_API: the pinned Hermes wrapper exposes no callable fork API. Review fork admission returns UNSUPPORTED_FORK; auxiliary budget absence blocks. A new parent turn invalidates actionable fork output (tested) while late results remain historical. Live fork execution is not claimed. Session-5 post-merge: hold unchanged; UNSUPPORTED_FORK path verified on cut 4aef753e."
+   "reason": "The pinned Hermes wrapper exposes a callable fork API and production idle review admits only with a pinned source cut, registered read-only tools, and explicit auxiliary budget. OpenAI OAuth live evidence proves one real advisory within maxCalls=2/maxTokens=16000, mutable-tool admission denial, exact source-cut custody, cancellation/teardown, and live REVIEW invalidation. Budget enforcement is admission plus reconciled measured spend, not a provider-imposed pre-dispatch hard cap; late successful content preservation is proven deterministically and not overclaimed from the live race."
   },
   {
    "id": "M10-S08",
@@ -266,7 +271,7 @@
    "testIds": [
     "tests/e2e/background-work.spec.ts"
    ],
-   "reason": "Close warning states work stops with the app because no proven service supervisor exists; no laptop-sleep execution promise. Session-5 post-merge: disposition IMPLEMENT->PRESERVE_EXISTING; code inspected present on cut 4aef753e and covered by tests/e2e/background-work.spec.ts drawer suite (see receipts) + vitest coverage."
+   "reason": "Close warning distinguishes ordinary RUN work from proven service custody: without a proven supervisor it states that background work stops when Gen closes and laptop sleep never runs work; with a proven supervisor it states only that proven service work is kept running after close. No logoff, OS-restart, supervisor-restart, or laptop-sleep execution promise is made."
   },
   {
    "id": "M10-T01",
@@ -347,7 +352,7 @@
     "tests/background-work-v3.test.ts",
     "tests/external-intake-v3.test.ts"
    ],
-   "reason": "Contracts and ordinary owned RUN jobs pass independently of an OS service; APPROVED_SERVICE and idle/source forks unavailable until demonstrated; external approval never inferred from repository write access. Session-5 post-merge: disposition IMPLEMENT->PRESERVE_EXISTING; code inspected present on cut 4aef753e and covered by tests/background-work-v3.test.ts + capability-flags inspection."
+   "reason": "Contracts and ordinary owned RUN jobs pass independently of an OS service. APPROVED_SERVICE and idle/source forks remain default-off and unavailable unless their demonstrated supervisor/fork gates are composed; external approval is never inferred from repository write access. Candidate native evidence now exists for the Windows AppContainer/Task Scheduler lane and bounded OpenAI review fork lane, while final merged-source/package proof remains required."
   },
   {
    "id": "M10-G02",
@@ -549,5 +554,17 @@
    "receiptsDir": "docs/implementation/v6/M10/logs-pm/ci-installed-lane/default-off/",
    "artifactZipSha256": "f54484ce95d8bc63c2c8176f"
   }
+ },
+ "currentFollowupVerification": {
+  "updatedAt": "2026-12-06T20:04:20Z",
+  "source": "PR #3883 head edd9ff082a6112ac69e22d5e8a655942ba52c62b candidate evidence; final merged-source/package proof still pending",
+  "localValidation": "tests/background-work-v3.test.ts 136/136; tests/hermes-idle-executor.test.ts 6/6; tests/windows-appcontainer-backend.test.ts 20/20; typecheck/lint/build PASS; exact-head CI green; Devin Review 0 findings",
+  "remainingExternalGates": [
+   "PR #3789 and PR #3883 merge",
+   "final merged-source/package reproof",
+   "OS restart survival decision/proof",
+   "Task Scheduler service restart survival decision/proof",
+   "independent organizational approval if the self-signed waiver is insufficient"
+  ]
  }
 }
