@@ -72,6 +72,7 @@
 .settings-records>.settings-empty-card { margin-top:8px;padding:24px 16px;border:1px dashed var(--border);border-radius:8px;text-align:center;color:var(--muted);font-size:13px;line-height:1.5; }
 .grant-row { position:relative;transition:opacity 150ms var(--ui-ease-enter),transform 150ms var(--ui-ease-enter); }
 .grant-row .grant-main { display:flex;flex-direction:column;gap:4px;flex:1;min-width:0; }
+.grant-row .grant-owners { max-width:40ch;overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
 .grant-row .grant-count { font-size:10px;color:var(--muted);margin-left:6px;font-weight:400; }
 .grant-row>.ui-action-trigger { position:absolute;right:0;top:8px;width:28px;height:28px;color:var(--muted); }
 .grant-row>.ui-action-trigger:hover:not(:disabled) { color:var(--text); }
