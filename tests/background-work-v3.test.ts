@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { drainFixtureCleanups } from "./fixtures/store-fixture-cleanup.ts";
 import { createHash, randomUUID } from "node:crypto";
 import * as childProcess from "node:child_process";
 import { Store } from "../packages/storage/store.ts";
@@ -44,11 +45,29 @@ vi.mock("../packages/core/file-access.ts", async importOriginal => {
   } satisfies typeof actual;
 });
 
-const cleanups: (() => void | Promise<void>)[] = [];
+type FixtureCleanup = () => void | Promise<void>;
+const cleanups: FixtureCleanup[] = [];
+
+// Register each resource as it is acquired, before later setup can throw.
+// The cleanup stack unwinds the coordinator, the current Store, then its root.
+function temporaryStore(prefix: string) {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), prefix));
+  cleanups.push(() => rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }));
+  let active: Store | undefined;
+  cleanups.push(() => active?.close());
+  function openStore() {
+    active?.close();
+    active = undefined;
+    active = new Store(join(root, "state"));
+    return active;
+  }
+  return { root, openStore };
+}
+
 afterEach(async () => {
   for (const key of ["jobs.backgroundV1", "jobs.serviceLifetimeV1", "jobs.idleReviewV1", "integrations.intakeV1", "context.compilerV1", "tools.deferredV1"] as const) __setCapabilityFlagForTests(key, undefined);
   vi.restoreAllMocks();
-  while (cleanups.length) await cleanups.pop()!();
+  await drainFixtureCleanups(cleanups);
 });
 
 const M10_FLAGS = ["jobs.backgroundV1", "jobs.serviceLifetimeV1", "jobs.idleReviewV1", "integrations.intakeV1"] as const;
@@ -107,8 +126,8 @@ async function allowObserved({ spec }: { spec: { executable: string; argv: strin
 
 
 function fixture(options: { idleExecutor?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["idleExecutor"]; gate?: ModelCapacity; executionGate?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["executionGate"]; enqueueFollowUp?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["enqueueFollowUp"]; forkApi?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["forkApi"]; publishOutput?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["publishOutput"]; serviceSupervisor?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["serviceSupervisor"]; realClock?: boolean } = {}) {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-background-"));
-  const store = new Store(join(root, "state"));
+  const { root, openStore } = temporaryStore("m10-background-");
+  const store = openStore();
   let clock = 1_700_000_000_000;
   const now = options.realClock ? () => Date.now() : () => clock;
   const advance = (ms: number) => { clock += ms; };
@@ -123,12 +142,46 @@ function fixture(options: { idleExecutor?: ConstructorParameters<typeof Backgrou
     return record;
   });
   const coordinator = new BackgroundWorkCoordinator({ store, now, gate: options.gate, idleExecutor: options.idleExecutor, executionGate: options.executionGate, enqueueFollowUp: options.enqueueFollowUp, forkApi: options.forkApi, publishOutput, serviceSupervisor: options.serviceSupervisor });
+  cleanups.push(() => coordinator.dispose());
   const thread: Thread = { id: "thread-1", title: "Owner", projectName: null, createdAt: new Date(clock).toISOString(), updatedAt: new Date(clock).toISOString(), status: "ready", epoch: 0, runId: null, modelId: null, sessionPath: null };
   store.internal("fixture.thread", thread.id, () => store.put("thread", thread.id, thread.id, thread));
-  cleanups.push(() => { coordinator.dispose(); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
   const owner = { threadId: thread.id, runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null };
   return { root, store, coordinator, now, advance, owner, thread };
 }
+
+it("cleans temporary storage after background fixture setup fails", async () => {
+  const stores: Store[] = [];
+  vi.spyOn(Store.prototype, "internal").mockImplementationOnce(function (this: Store) {
+    stores.push(this);
+    throw new Error("fixture setup failed");
+  });
+  const start = cleanups.length;
+  expect(() => fixture()).toThrow("fixture setup failed");
+  const store = stores[0];
+  const root = dirname(store.dataDir);
+  try {
+    await drainFixtureCleanups(cleanups.splice(start));
+    expect(existsSync(root)).toBe(false);
+    expect(() => store.snapshot()).toThrow();
+  } finally {
+    if (existsSync(root)) {
+      try { store.close(); } finally { rmSync(root, { recursive: true, force: true }); }
+    }
+  }
+});
+
+it("finishes background fixture cleanup after a disposal error without disturbing another fixture", async () => {
+  const survivor = fixture();
+  const start = cleanups.length;
+  const failed = fixture();
+  const error = new Error("fixture teardown failed");
+  cleanups.push(() => { throw error; });
+  await expect(drainFixtureCleanups(cleanups.splice(start))).rejects.toMatchObject({ errors: [error] });
+  expect(() => failed.store.snapshot()).toThrow();
+  expect(existsSync(failed.root)).toBe(false);
+  expect(survivor.store.snapshot().threads).toHaveLength(1);
+  expect(existsSync(survivor.root)).toBe(true);
+});
 
 const command = (type: string, payload: Record<string, unknown> = {}, threadId?: string) => ({ id: randomUUID(), type, payload, ...(threadId ? { threadId } : {}) });
 
@@ -771,21 +824,18 @@ describe("M10-S07/G01 fork and service gates", () => {
   });
 
   const serviceRecoveryFixture = (prefix: string) => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), prefix));
-    const state = join(root, "state"), jobs = join(root, "jobs");
+    const { root, openStore } = temporaryStore(prefix);
+    const jobs = join(root, "jobs");
     const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
     const thread: Thread = { id: "thread-1", title: "Owner", projectName: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), status: "ready", epoch: 0, runId: null, modelId: null, sessionPath: null };
     const owner = { threadId: thread.id, runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null };
-    let store = new Store(state);
+    let store = openStore();
     let coordinator: BackgroundWorkCoordinator | null = null;
     let work: BackgroundWorkRecord | null = null;
-    const cleanup = async () => {
+    cleanups.push(() => coordinator?.dispose());
+    cleanups.push(async () => {
       if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request"));
-      try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
-      try { store.close(); } catch { /* already closed in the simulated crash path */ }
-      rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
-    };
-    cleanups.push(cleanup);
+    });
     enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
     const connect = (executionGate: typeof allowObserved = allowObserved) => {
       coordinator = new BackgroundWorkCoordinator({ store, executionGate, serviceSupervisor: supervisor });
@@ -808,8 +858,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       archiveOwner: () => store.internal("fixture.owner-revoked", thread.id, () => store.put("archivedThread", thread.id, null, true)),
       loseHost: (executionGate: typeof allowObserved = allowObserved) => {
         (coordinator as unknown as { sessions: Map<string, unknown> }).sessions.clear();
-        store.close();
-        store = new Store(state);
+        store = openStore();
         const reopened = connect(executionGate);
         reopened.recover();
         return reopened;
@@ -1984,6 +2033,87 @@ describe("M10 v6 completeness regressions", () => {
     const release = await gate.acquire("background", null);
     release();
   });
+  async function startIdle(f: ReturnType<typeof fixture>) {
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    const idle = { projectId: "p1", profileId: "verify", intervalMs: 60_000 };
+    f.coordinator.configureIdle(command("background.idle.configure"), { ...idle, enabled: true });
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "idle", idle });
+    f.advance(60_000);
+    await f.coordinator.scheduler.tick();
+    return work;
+  }
+
+  it.each(["throw", "reject"] as const)("settles idle executor %s with exact capacity custody", async failure => {
+    const gate = new ModelCapacity(1);
+    const f = fixture({ gate, idleExecutor: () => {
+      if (failure === "throw") throw new Error("Synthetic invocation failure");
+      return Promise.reject(new Error("Synthetic executor rejection"));
+    } });
+    const work = await startIdle(f);
+    await waitFor(() => !f.coordinator.scheduler.busy);
+    if (failure === "throw") {
+      expect(f.coordinator.work(work.workId)).toMatchObject({ state: "SETTLED", outcome: "FAILED" });
+      expect(f.coordinator.permitHeld(work.workId)).toBe(false);
+    } else {
+      expect(f.coordinator.work(work.workId)).toMatchObject({ state: "UNKNOWN", outcome: null });
+      expect(f.coordinator.permitHeld(work.workId)).toBe(true);
+      const signal = AbortSignal.timeout(50);
+      await expect(gate.acquire("background", null, signal)).rejects.toMatchObject({ code: "MODEL_REQUEST_CANCELLED" });
+      f.coordinator.confirmTeardown(work.workId);
+    }
+    const release = await gate.acquire("background", null, AbortSignal.timeout(1_000));
+    f.coordinator.confirmTeardown(work.workId);
+    await expect(gate.acquire("background", null, AbortSignal.timeout(50))).rejects.toMatchObject({ code: "MODEL_REQUEST_CANCELLED" });
+    release();
+  });
+
+  it("ignores a late idle rejection after confirmed terminal settlement", async () => {
+    const gate = new ModelCapacity(1);
+    let reject!: (error: Error) => void;
+    const f = fixture({ gate, idleExecutor: () => new Promise((_resolve, rejectExecution) => { reject = rejectExecution; }) });
+    const work = await startIdle(f);
+    await waitFor(() => typeof reject === "function");
+    f.coordinator.settle(work.workId, "CANCELLED", "Confirmed by owner");
+    const replacement = await gate.acquire("background", null, AbortSignal.timeout(1_000));
+    reject(new Error("Late rejection"));
+    await waitFor(() => !f.coordinator.scheduler.busy);
+    expect(f.coordinator.work(work.workId)).toMatchObject({ state: "SETTLED", outcome: "CANCELLED", error: "Confirmed by owner" });
+    expect(f.coordinator.permitHeld(work.workId)).toBe(false);
+    await expect(gate.acquire("background", null, AbortSignal.timeout(50))).rejects.toMatchObject({ code: "MODEL_REQUEST_CANCELLED" });
+    replacement();
+  });
+
+  it("does not dispatch a cancelled idle execution after waiting for capacity", async () => {
+    const gate = new ModelCapacity(1);
+    const release = await gate.acquire("background", null);
+    const executor = vi.fn(async () => ({ outcome: "SUCCEEDED" as const, teardownConfirmed: true }));
+    const f = fixture({ gate, idleExecutor: executor });
+    const work = await startIdle(f);
+    f.coordinator.cancel(command("background.work.cancel"), work.workId);
+    release();
+    await waitFor(() => !f.coordinator.scheduler.busy);
+    expect(executor).not.toHaveBeenCalled();
+    expect(f.coordinator.work(work.workId)).toMatchObject({ state: "SETTLED", outcome: "CANCELLED" });
+    expect(f.coordinator.permitHeld(work.workId)).toBe(false);
+  });
+
+  it.each([true, false])("honors idle teardown confirmation %s if persisting the result fails", async confirmed => {
+    const gate = new ModelCapacity(1);
+    const f = fixture({ gate, idleExecutor: async () => ({ outcome: "FAILED", teardownConfirmed: confirmed }) });
+    const internal = f.store.internal.bind(f.store);
+    vi.spyOn(f.store, "internal").mockImplementation((type, threadId, apply) => {
+      if (type === "background.idle.settled") throw new Error("Synthetic settlement write failure");
+      return internal(type, threadId, apply);
+    });
+    const work = await startIdle(f);
+    await waitFor(() => !f.coordinator.scheduler.busy);
+    expect(f.store.get("backgroundWakeup", `${work.workId}:idle`)).toMatchObject({ state: "BLOCKED", blockedReason: "DELIVERY_FAILED" });
+    expect(f.coordinator.permitHeld(work.workId)).toBe(!confirmed);
+    if (!confirmed) f.coordinator.confirmTeardown(work.workId);
+    const release = await gate.acquire("background", null, AbortSignal.timeout(1_000));
+    release();
+  });
+
   it("records idle executor failure instead of confirming the occurrence and still releases a vacuous permit", async () => {
     const gate = new ModelCapacity(1);
     const f = fixture({ gate, idleExecutor: async () => ({ outcome: "FAILED", teardownConfirmed: true, error: "source snapshot unavailable" }) });
