@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isApiErrorCode, type ApiErrorCode } from '../../../packages/contracts/errors.ts';
+import { toApiErrorCode, type ApiErrorCode } from '../../../packages/contracts/errors.ts';
 import { recoveryMessage } from './error-recovery.ts';
 import type { CommandReceipt, HostCommand, Message, ModelInfo, Snapshot, WorkspaceEvent } from '../../../packages/contracts';
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
@@ -11,7 +11,7 @@ export class ApiError extends Error {
   public readonly code: ApiErrorCode;
   constructor(code: string, message: string, public details?: unknown, public retryAfterMs?: number) {
     super(message);
-    this.code = isApiErrorCode(code) ? code : 'HTTP_ERROR';
+    this.code = toApiErrorCode(code);
   }
 
   get recovery(): string { return recoveryMessage(this.code); }
