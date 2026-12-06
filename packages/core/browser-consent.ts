@@ -5,6 +5,8 @@ import { HarnessError } from '../contracts/index.ts';
 import type { ToolOwner } from '../contracts/tool-effects.ts';
 import {
   CONTROL_GRANT_TTL_MS,
+  CONTROL_TARGET_CANDIDATES_MAX,
+  controlTargetCandidateV1Schema,
   consentRequestV1Schema,
   controlDriverRegistrationV1Schema,
   interactiveGrantV1Schema,
@@ -297,7 +299,7 @@ export class BrowserConsentHost {
    * mode — no auto-attach, no unrelated window/profile enumeration. */
   listTargets(mode: ControlMode, enumerate: (registration: ControlDriverRegistrationV1) => ControlTargetCandidateV1[] | Promise<ControlTargetCandidateV1[]>): Promise<ControlTargetCandidateV1[]> {
     if (!capabilityEnabled(flagFor(mode))) throw new HarnessError('CAPABILITY_DENIED', 'This control capability is disabled on this host.');
-    return Promise.resolve(enumerate(this.deps.registry.resolve(mode)));
+    return Promise.resolve(enumerate(this.deps.registry.resolve(mode))).then(candidates => z.array(controlTargetCandidateV1Schema).max(CONTROL_TARGET_CANDIDATES_MAX).parse(candidates));
   }
 
   /** G/U01-U03: the surface the production UI binds to. Disabled presents the
