@@ -1,3 +1,5 @@
+import {scanDiff} from '../../packages/workspace/secret-scan.ts';
+import {secretScanPreflightRequestSchema,secretApprovalRequestSchema} from '../../packages/contracts/workspace-secret-scan.ts';
 import type {FastifyInstance} from 'fastify';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
@@ -264,6 +266,51 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   return checkpoints.create({owner,root,paths,label:input.label??'Manual save point',provenance:{kind:'user_savepoint',operationId:'save-'+randomUUID()}});
  });
  const selectiveCommits=new SelectiveCommitService(projects,new EditJournal(service.store));
+ // §4: secret-scan preflight + approval routes (issue #1331 T05).
+ app.post('/api/projects/:projectId/secret-scan',{bodyLimit:64*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  if(!capabilityEnabled('workspace.secretScanV1'))throw new HarnessError('CAPABILITY_DENIED','Secret scanning is not available on this host.');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=secretScanPreflightRequestSchema.parse(request.body),scanHost=projects.secretScanHost();
+  if(!scanHost.active())throw new HarnessError('CAPABILITY_DENIED','Secret checks are turned off in settings.');
+  const status=await projects.gitStatus(projectId,input.threadId);
+  if(input.scope==='commit'){
+   if(input.revision!==undefined&&input.revision!==status.revision)throw new HarnessError('REVISION_CHANGED','The worktree changed. Refresh before running the check.');
+   let result;
+   try{result=scanDiff(status.stagedDiff,{scope:'commit',fingerprintKey:scanHost.key()});}
+   catch(error){throw new HarnessError('SECRET_SCAN_FAILED','The secret check failed.',{cause:String(error)});}
+   const scanId=scanHost.record({projectId,threadId:input.threadId,scope:'commit',binding:{revision:status.revision},result});
+   return{scanId,result};
+  }
+  if(input.head!==undefined&&input.head!==status.head)throw new HarnessError('REVISION_CHANGED','The worktree changed. Refresh before running the check.');
+  const{path}=await projects.binding(projectId,input.threadId);
+  try{
+   const outgoing=(await projects.git(path,['rev-list',status.head,'--not','--remotes'])).trim().split('\n').filter(Boolean).slice(0,201);
+   const commitCap=200,capped=outgoing.length>commitCap,scanShas=(capped?outgoing.slice(0,commitCap):outgoing).reverse();
+   const merged={findings:[] as import('../../packages/workspace/secret-scan.ts').SecretScanResultV1['findings'],skipped:[] as import('../../packages/workspace/secret-scan.ts').SecretScanResultV1['skipped'],incompleteReasons:new Set<string>()};
+   if(capped)merged.incompleteReasons.add('commit-cap');
+   for(const sha of scanShas){
+    const diff=await projects.git(path,['show','--full-index','--no-ext-diff','--no-textconv','--format=','--patch',sha]);
+    const part=scanDiff(diff,{scope:'push',fingerprintKey:scanHost.key(),commit:{sha}});
+    merged.findings.push(...part.findings);
+    merged.skipped.push(...part.skipped);
+    if(part.incomplete!==false)for(const reason of part.incomplete.reasons)merged.incompleteReasons.add(reason);
+   }
+   merged.findings.sort((a,b)=>a.path.localeCompare(b.path)||a.line-b.line);
+   const result:import('../../packages/workspace/secret-scan.ts').SecretScanResultV1={version:1,rulesVersion:1,scope:'push',findings:merged.findings,skipped:merged.skipped,incomplete:merged.incompleteReasons.size===0?false:{reasons:[...merged.incompleteReasons] as never}};
+   const scanId=scanHost.record({projectId,threadId:input.threadId,scope:'push',binding:{head:status.head,branch:status.branch??''},result});
+   return{scanId,result};
+  }catch(error){
+   if(error instanceof HarnessError)throw error;
+   throw new HarnessError('SECRET_SCAN_FAILED','The secret check failed.',{cause:String(error)});
+  }
+ });
+ app.post('/api/projects/:projectId/secret-scan/approve',{bodyLimit:64*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  if(!capabilityEnabled('workspace.secretScanV1'))throw new HarnessError('CAPABILITY_DENIED','Secret scanning is not available on this host.');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=secretApprovalRequestSchema.parse(request.body);
+  return projects.secretScanHost().approve({projectId,threadId:input.threadId,scanId:input.scanId,fingerprints:input.fingerprints,acknowledgedHigh:input.acknowledgedHigh});
+ });
+
  app.post('/api/projects/:projectId/selective/preview',{bodyLimit:64*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
   if(!capabilityEnabled('workspace.provenanceV1'))throw new HarnessError('CAPABILITY_DENIED','Selective commit is disabled.');
@@ -289,13 +336,13 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   reply.header('Cache-Control','no-store');
   if(!capabilityEnabled('workspace.provenanceV1'))throw new HarnessError('CAPABILITY_DENIED','Selective commit is disabled.');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),input=checkpointBody.extend({
-   expectedHead:z.string().regex(/^[0-9a-f]{40}$/),approvalId:identifier,message:z.string().trim().min(1).max(4000),
+   expectedHead:z.string().regex(/^[0-9a-f]{40}$/),approvalId:identifier,secretApprovalId:identifier.optional(),message:z.string().trim().min(1).max(4000),
    selectedHunks:z.array(z.strictObject({path:z.string().min(1).max(1024),index:z.number().int().nonnegative(),digest:Sha256Hex})).min(1).max(2000),
   }).parse(request.body);
   const threadId=input.threadId??input.owner.threadId??undefined;
   if(!threadId)throw new HarnessError('INVALID_INPUT','Choose the owning conversation before committing.');
   const{owner}=await checkpointOwner(projectId,threadId);admitOwner(owner,input.owner);
-  return selectiveCommits.commit(projectId,threadId,{expectedHead:input.expectedHead,selectedHunks:input.selectedHunks,message:input.message,approvalId:input.approvalId,scope:owner});
+  return selectiveCommits.commit(projectId,threadId,{expectedHead:input.expectedHead,selectedHunks:input.selectedHunks,message:input.message,approvalId:input.approvalId,...(input.secretApprovalId!==undefined?{secretApprovalId:input.secretApprovalId}:{}),scope:owner});
  });
  app.post('/api/projects/:projectId/checkpoints/list',{bodyLimit:64*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
@@ -348,6 +395,11 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
    const outcome=await actionOutcomes.execute(projectId,input);
    if(outcome.state==='confirmed')return outcome.receipt;
    reply.code(outcome.state==='revoked'?403:409);
+   // Secret-scan refusals carry their real code and masked details (R08/R16).
+   if((outcome as {reason?:{code:string;message:string;details?:unknown}}).reason){
+    const reason=(outcome as {reason:{code:string;message:string;details?:unknown}}).reason;
+    return{...outcome,error:{code:reason.code,message:reason.message,details:{state:outcome.state,operationId:input.id,...(typeof reason.details==='object'&&reason.details!==null?reason.details as object:{})}}};
+   }
    const code=outcome.state==='revoked'?'CAPABILITY_DENIED':outcome.state==='not-applied'?'REVISION_CHANGED':'ACTION_UNCERTAIN';
    const message=outcome.state==='revoked'?'Project access changed. Refresh before acting.':outcome.state==='not-applied'?'The reviewed changes are out of date. Refresh before acting.':'The outcome is uncertain. Inspect the original action before retrying.';
    return{...outcome,error:{code,message,details:{state:outcome.state,operationId:input.id}}};
