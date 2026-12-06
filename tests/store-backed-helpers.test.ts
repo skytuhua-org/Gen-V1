@@ -241,6 +241,7 @@ describe('searchSessions', () => {
     store.db.prepare("UPDATE entities SET thread_id='foreign-thread' WHERE kind='message' AND id='foreign-custody'").run();
     store.db.prepare("UPDATE entities SET body='not json' WHERE kind='message' AND id='bad-json'").run();
     expect(searchSessions(store, { query: 'fox' }).matches.map(row => row.messageId)).toEqual(['m1']);
+    expect(searchSessions(store, { query: 'fox', limit: 1 }).matches.map(row => row.messageId)).toEqual(['m1']);
     expect(store.get<Message>('message', 'm1')?.content).toBe('valid fox evidence');
   });
 
@@ -280,6 +281,8 @@ describe('learningReviewPrompt', () => {
       store.put('message', 'wrong-message-id', 'thread-a', message('other-message-id', 'wrong identity review evidence', 'user'));
       store.put('message', 'bad-message-json', 'thread-a', message('bad-message-json', 'placeholder', 'user'));
       store.put('operation', 'o1', 'thread-a', { id: 'o1', threadId: 'thread-a', kind: 'write', status: 'succeeded', description: 'valid operation evidence' });
+      for (let i = 0; i < 20; i++) store.put('message', 'crowd-message-' + i, 'thread-a', message('crowd-message-' + i, 'crowd out review evidence', 'user', 'foreign-thread'));
+      for (let i = 0; i < 12; i++) store.put('operation', 'crowd-operation-' + i, 'thread-a', { id: 'crowd-operation-' + i, threadId: 'foreign-thread', kind: 'write', status: 'succeeded', description: 'crowd out operation evidence' });
       store.put('operation', 'wrong-operation-owner', 'thread-a', { id: 'wrong-operation-owner', threadId: 'foreign-thread', kind: 'write', status: 'succeeded', description: 'wrong owner operation evidence' });
       store.put('operation', 'wrong-operation-id', 'thread-a', { id: 'other-operation-id', threadId: 'thread-a', kind: 'write', status: 'succeeded', description: 'wrong identity operation evidence' });
       store.put('operation', 'bad-operation-shape', 'thread-a', { id: 'bad-operation-shape', kind: 'write', description: 'nonconforming operation evidence' });
@@ -295,6 +298,8 @@ describe('learningReviewPrompt', () => {
     expect(prompt).not.toContain('wrong identity review evidence');
     expect(prompt).not.toContain('wrong owner operation evidence');
     expect(prompt).not.toContain('wrong identity operation evidence');
+    expect(prompt).not.toContain('crowd out review evidence');
+    expect(prompt).not.toContain('crowd out operation evidence');
     expect(store.get<Message>('message', 'm1')?.content).toBe('valid review evidence');
   });
   it('drops oldest messages until the packet fits the byte budget', () => {
