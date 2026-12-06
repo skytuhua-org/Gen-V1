@@ -3,6 +3,7 @@ import { HarnessError, type ResourceGrant } from '../contracts/index.ts';
 import type { DomainContext } from '../capabilities/index.ts';
 import { digest, type Store } from '../storage/store.ts';
 import { withResourceGrant } from './file-access.ts';
+import { storedAuthorityResource } from './authority-entity-state.ts';
 
 const SOURCE_LIMIT = 32;
 type Identity = { root: string; target: string; dev: string; ino: string; directory: boolean };
@@ -18,7 +19,7 @@ export function createContextResultLineage(options: { store: Store; threadId: st
   const current = (source?: Pick<Source, 'grant' | 'grantDigest'>) => {
     if (options.signal.aborted) throw stale();
     options.assertCurrent();
-    const grant = source && options.store.get<ResourceGrant>('resource', source.grant.id);
+    const grant = source && storedAuthorityResource(options.store, source.grant.id);
     if (source && (!grant || grant.threadId !== options.threadId || digest(grant) !== source.grantDigest)) throw stale();
   };
   const identity = async (grant: ResourceGrant, path: string): Promise<Identity> => {
@@ -33,7 +34,7 @@ export function createContextResultLineage(options: { store: Store; threadId: st
     wrap(context: DomainContext): DomainContext {
       return { ...context, withResource: async <T>(id: string, relativePath: string | undefined, write: boolean, action: (path: string) => Promise<T>) => {
         observed = true; current();
-        const grant = options.store.get<ResourceGrant>('resource', id);
+        const grant = storedAuthorityResource(options.store, id);
         if (!grant || grant.threadId !== options.threadId || !context.withResource) throw stale();
         const captured = { grant: structuredClone(grant), grantDigest: digest(grant) };
         // Write-capable or excessive reads cannot mint retained read authority.

@@ -1,6 +1,5 @@
 import {createHash} from 'node:crypto';
 import {writeSync} from 'node:fs';
-import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {WorkerFrameDecoder,encodeWorkerFrame} from './isolated-host.ts';
@@ -11,6 +10,7 @@ import {
 } from '../contracts/plugin-worker.ts';
 import type {PluginHostInstance,PluginHostModule,PluginManifest} from './contracts.ts';
 import {pluginManifestSchema} from './contracts.ts';
+import {readBoundFile} from '../core/file-access.ts';
 
 // M13 worker entrypoint. Launched by the host as a separate owned process on
 // private pipes: node --import tsx packages/plugins/worker-entry.ts <packageDir>
@@ -32,10 +32,10 @@ if(!packageDir||!dataDir)fail('INVALID_INPUT','The isolated extension launch is 
 const main=async()=>{
  // The package digest is recomputed here: a worker never trusts the HELLO
  // claim, it must equal the pinned inventory on disk.
- const inventory=await readFile(join(packageDir,'plugin-files.json'));
+ const inventory=await readBoundFile(join(packageDir,'plugin-files.json'),1024*1024);
  const packageDigest=createHash('sha256').update(inventory).digest('hex');
- const manifest:PluginManifest=pluginManifestSchema.parse(JSON.parse((await readFile(join(packageDir,'plugin.json'))).toString('utf8')));
- const declaration=isolatedDeclarationSchema.parse(JSON.parse((await readFile(join(packageDir,'isolated.json'))).toString('utf8')));
+ const manifest:PluginManifest=pluginManifestSchema.parse(JSON.parse((await readBoundFile(join(packageDir,'plugin.json'),256*1024)).toString('utf8')));
+ const declaration=isolatedDeclarationSchema.parse(JSON.parse((await readBoundFile(join(packageDir,'isolated.json'),64*1024)).toString('utf8')));
  if(declaration.pluginId!==manifest.id)fail('PROTOCOL_VIOLATION','The isolated declaration does not match the package.');
 
  let helloSeen=false,instance:PluginHostInstance|undefined;

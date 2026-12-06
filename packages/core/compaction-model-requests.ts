@@ -1,15 +1,18 @@
 import {z} from 'zod';
-import {HarnessError, type Thread} from '../contracts/index.ts';
+import { Sha256Hex } from '../contracts/hashing.ts';
+import {HarnessError} from '../contracts/index.ts';
 import {MODEL_REQUEST_OBSERVATION_LIMIT, modelRequestObservationV1Schema, type ModelRequestObservationV1} from '../contracts/model-request.ts';
 import {Store, compactionOwnerKey, digest, type CompactionAttemptRecord} from '../storage/store.ts';
+import { checkedCompactionAttempt, checkedExecutionThread, parseExecutionJson } from './execution-context-state.ts';
 
 const identity = z.string().min(1).max(200);
 const context = modelRequestObservationV1Schema.shape.owner.pick({threadId: true, runId: true, epoch: true});
 const admission = context.extend({accountId: modelRequestObservationV1Schema.shape.binding.shape.accountId});
-const storedObservation = z.strictObject({id: identity.max(240), candidateId: identity, ownerKey: z.string().regex(/^[a-f0-9]{64}$/), ctx: context, value: modelRequestObservationV1Schema});
+const storedObservation = z.strictObject({id: identity.max(240), candidateId: identity, ownerKey: Sha256Hex, ctx: context, value: modelRequestObservationV1Schema});
 const unavailable = () => new HarnessError('COMPACTION_USAGE_UNAVAILABLE', 'The retained compaction measurements could not be verified.');
 const missing = () => new HarnessError('NOT_FOUND', 'Compaction history unavailable for the selected thread.');
 type Row = {row: number; id: string; body: string};
+const sqlJson = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_extract(${column},'${path}') END`;
 
 /** A read of retained observations, never a complete bill or proof of provider dispatch. */
 export function readCompactionModelRequests(store: Store, threadId: string, candidateId: string, beforeRequestId?: string): ModelRequestObservationV1[] {
@@ -20,11 +23,11 @@ export function readCompactionModelRequests(store: Store, threadId: string, cand
   try {
     const sequence = store.sequence;
     const threadRow = store.db.prepare("SELECT body FROM entities WHERE kind='thread' AND id=? AND thread_id=id").get(threadId) as {body: string} | undefined;
-    const thread = threadRow ? JSON.parse(threadRow.body) as Thread : undefined;
+    const thread = threadRow ? checkedExecutionThread(parseExecutionJson(threadRow.body)) : undefined;
     if (!thread || thread.id !== threadId || !thread.modelId || !thread.sessionPath || store.get('archivedThread', threadId)) throw missing();
     const ownerKey = compactionOwnerKey(thread, thread.modelId, thread.accountId ?? null);
     const attemptRow = store.db.prepare("SELECT body FROM entities WHERE kind='compactionAttempt' AND id=? AND thread_id=?").get(candidateId, threadId) as {body: string} | undefined;
-    const attempt = attemptRow ? JSON.parse(attemptRow.body) as CompactionAttemptRecord : undefined, binding = attempt?.metadata?.binding;
+    const attempt = attemptRow ? checkedCompactionAttempt<CompactionAttemptRecord>(parseExecutionJson(attemptRow.body)) : undefined, binding = attempt?.metadata?.binding;
     if (!attempt || attempt.id !== candidateId || attempt.threadId !== threadId || attempt.ownerKey !== ownerKey ||
       attempt.metadata?.version !== 1 || attempt.metadata.candidateId !== candidateId || !binding || !attempt.candidate?.binding ||
       binding.modelId !== thread.modelId || binding.accountId !== (thread.accountId ?? null) ||
@@ -33,17 +36,17 @@ export function readCompactionModelRequests(store: Store, threadId: string, cand
 
     // The run.compact transaction already retained the host-minted context.
     // Generation is a source revision and must never stand in for its epoch.
-    const witnesses = store.db.prepare(`SELECT e.seq,e.payload,r.id,r.body FROM events e JOIN receipts r ON json_extract(r.body,'$.eventSeq')=e.seq
-      WHERE e.type='run.compact' AND e.thread_id=? AND json_extract(e.payload,'$.result.runId')=? ORDER BY e.seq LIMIT 2`)
+    const witnesses = store.db.prepare(`SELECT e.seq,e.payload,r.id,r.body FROM events e JOIN receipts r ON ${sqlJson('r.body','$.eventSeq')}=e.seq
+      WHERE e.type='run.compact' AND e.thread_id=? AND json_valid(e.payload) AND json_valid(r.body) AND ${sqlJson('e.payload','$.result.runId')}=? ORDER BY e.seq LIMIT 2`)
       .all(threadId, 'compaction:' + candidateId) as {seq: number; payload: string; id: string; body: string}[];
     if (witnesses.length !== 1) throw unavailable();
-    const witness = witnesses[0], event = JSON.parse(witness.payload), receipt = JSON.parse(witness.body), admitted = admission.safeParse(event?.result), receipted = admission.safeParse(receipt?.result);
+    const witness = witnesses[0], event = parseExecutionJson(witness.payload) as {result?: unknown}, receipt = parseExecutionJson(witness.body) as {result?: unknown; commandId?: unknown; eventSeq?: unknown}, admitted = admission.safeParse(event?.result), receipted = admission.safeParse(receipt?.result);
     if (!admitted.success || !receipted.success || admitted.data.threadId !== threadId || admitted.data.runId !== 'compaction:' + candidateId ||
       admitted.data.accountId !== binding.accountId || !Number.isSafeInteger(thread.epoch) || admitted.data.epoch > thread.epoch ||
       receipt?.commandId !== witness.id || receipt.eventSeq !== witness.seq || digest(receipt.result) !== digest(event.result)) throw unavailable();
     const ctx = context.parse({threadId: admitted.data.threadId, runId: admitted.data.runId, epoch: admitted.data.epoch});
     const checked = (row: Row): ModelRequestObservationV1 => {
-      const parsed = storedObservation.safeParse(JSON.parse(row.body));
+      const parsed = storedObservation.safeParse(parseExecutionJson(row.body));
       if (!parsed.success) throw unavailable();
       const item = parsed.data, value = item.value;
       if (row.id !== item.id || item.id !== 'compactionModelRequest:' + value.requestId || item.candidateId !== candidateId || item.ownerKey !== ownerKey ||
@@ -51,7 +54,8 @@ export function readCompactionModelRequests(store: Store, threadId: string, cand
         value.binding.modelId !== binding.modelId || value.binding.accountId !== binding.accountId || value.binding.providerId !== binding.modelId.split('/')[0]) throw unavailable();
       return value;
     };
-    const where = "kind='compactionModelRequest' AND thread_id=? AND json_extract(body,'$.candidateId')=? AND json_extract(body,'$.ownerKey')=?";
+    const where = `kind='compactionModelRequest' AND thread_id=? AND json_valid(body) AND ${sqlJson('body','$.candidateId')}=? AND ${sqlJson('body','$.ownerKey')}=?`;
+    if (store.db.prepare("SELECT 1 FROM entities WHERE kind='compactionModelRequest' AND thread_id=? AND NOT json_valid(body) LIMIT 1").get(threadId)) throw unavailable();
     let before = Number.MAX_SAFE_INTEGER;
     if (beforeRequestId !== undefined) {
       const cursor = store.db.prepare(`SELECT rowid AS row,id,body FROM entities WHERE ${where} AND id=?`).get(threadId, candidateId, ownerKey, 'compactionModelRequest:' + beforeRequestId) as Row | undefined;

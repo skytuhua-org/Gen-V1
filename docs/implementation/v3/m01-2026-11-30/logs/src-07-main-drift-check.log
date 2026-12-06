@@ -1,0 +1,9 @@
+argv: ["C:/Program Files/Git/cmd/git.exe", "diff", "--quiet", "c2b36463d17d3b211111a37ad38ef83f45611379..origin/main", "--", "tests/baseline-workloads-v3.test.ts", "tests/fixtures/offline-benchmark-receipt.ts", "docs/implementation/v3/M01-verification.json", "docs/implementation/v3/m01-2026-11-30"]
+cwd: C:/Users/Administrator/repos/Gen-V1-m01-current
+executable: C:/Program Files/Git/cmd/git.exe
+status: PASS
+termination: NONE
+exitCode: 0
+--- stdout ---
+
+--- stderr ---

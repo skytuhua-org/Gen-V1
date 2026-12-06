@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Operation, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts/index.ts';
+import type { Operation, Thread } from '../packages/contracts/index.ts';
 import type { ApprovalV1, ToolEffectRecord } from '../packages/contracts/tool-effects.ts';
 import { Service } from '../packages/core/service.ts';
 import { buildToolRegistry, ToolAuthority } from '../packages/core/tool-authority.ts';
@@ -11,6 +11,7 @@ import { createToolEffectFlags, ToolEffectLedger } from '../packages/core/tool-e
 import { Store } from '../packages/storage/store.ts';
 import * as domain from '../packages/capabilities/index.ts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
+import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -24,15 +25,7 @@ async function fixture() {
   const flags = { 'audit.effectsV1': true, 'security.authorityV1': true } as const;
   const authenticator = testEffectAuthenticator();
   const ledger = new ToolEffectLedger(store, new ToolAuthority(buildToolRegistry()), createToolEffectFlags(flags), authenticator);
-  let callbacks!: RuntimeCallbacks;
-  const starts: StartRun[] = [];
-  const runtime: RuntimeAdapter = {
-    configure: value => { callbacks = value; },
-    models: async () => [{ id: 'test/model', provider: 'test', name: 'Test' }],
-    start: async input => { starts.push(input); },
-    followUp: async () => {}, cancel: async () => {}, compact: async () => {},
-    history: async () => [], dispose: async () => {},
-  };
+  const { runtime, starts, callbacks } = recordingRuntime();
   const service = new Service(store, runtime, { toolEffectFlags: flags, toolEffectAuthenticator: authenticator });
   const command = (type: string, threadId?: string, payload: Record<string, unknown> = {}) =>
     service.command({ id: crypto.randomUUID(), type, threadId, payload });
@@ -46,7 +39,7 @@ async function fixture() {
     return value;
   };
   cleanups.push(async () => { await service.dispose(); store.close(); await rm(root, { recursive: true, force: true }); });
-  return { store, ledger, service, command, first, second, operation, starts, authenticator, get callbacks() { return callbacks; } };
+  return { store, ledger, service, command, first, second, operation, starts, authenticator, get callbacks() { return callbacks(); } };
 }
 
 it.each(['different-run', null])('rejects approval from a different run owner (%s) with the same epoch', async runId => {
