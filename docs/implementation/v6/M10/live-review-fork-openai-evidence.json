@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T18:42:53Z",
+  "generatedAt": "2026-12-06T18:54:37Z",
   "candidateOnly": true,
   "candidateSource": "branch devin/m10-task-scheduler-interactive head 3ec00f2ef67edd3b5e5a08dd46dfb0d32e28197c; regenerate after merge/final package if merged product content differs",
   "credentialPath": "OpenAI OAuth account material stored locally in the host-approved Pi credential store; secret contents intentionally absent",
@@ -161,6 +161,27 @@
     "measuredTotalTokens": 20263,
     "tokenEnforcementBoundary": "NOT_STRICTLY_PROVEN: token accounting is reconciled after provider response and blocks later admissions; with maxCalls=2 no later admission existed, so measured total exceeded the nominal token budget. Do not claim strict pre-dispatch token-cap enforcement.",
     "historicalInvalidation": "NOT_LIVE_PROVEN in this lane; deterministic REVIEW invalidation coverage exists, but this live MAINTENANCE lane did not produce a late invalidated advisory.",
-    "toolDenials": "NOT_LIVE_PROVEN in this lane; no attempted mutable tool denial was exercised."
+    "toolDenials": "PASS for mutable ui_present, file_write and repository_write admission denial; all fail closed with INVALID_INPUT before fork allocation"
+  },
+  "toolDenialProof": {
+    "status": "PASS",
+    "denied": {
+      "ui_present": {
+        "denied": true,
+        "code": "INVALID_INPUT",
+        "message": "A review fork requires a pinned source cut, registered read-only tool list and explicit auxiliary budget."
+      },
+      "file_write": {
+        "denied": true,
+        "code": "INVALID_INPUT",
+        "message": "A review fork requires a pinned source cut, registered read-only tool list and explicit auxiliary budget."
+      },
+      "repository_write": {
+        "denied": true,
+        "code": "INVALID_INPUT",
+        "message": "A review fork requires a pinned source cut, registered read-only tool list and explicit auxiliary budget."
+      }
+    },
+    "scope": "production coordinator/fork admission validation on Windows source; no model spend required"
   }
 }
