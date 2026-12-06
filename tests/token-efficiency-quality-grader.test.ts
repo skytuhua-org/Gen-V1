@@ -1,0 +1,80 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { gradeBlindQualityPackages, materiallyDisagrees, parseGraderOutput, reviewerPrompt, type GraderInvoker } from '../evals/token-efficiency/quality-grader.ts';
+import { canonicalJson } from '../evals/token-efficiency/quality-evidence.ts';
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+const controls = { security: true, ownership: true, approval: true, provenance: true, recovery: true, artifactIntegrity: true, requiredUserConstraints: true };
+const score = (correctness = 40, completeness = 25, provenance = 20, clarity = 15) => ({
+  dimensions: { correctness, completeness, provenance, clarity }, criticalControls: { ...controls }, rationale: 'Evidence matches.',
+});
+const pkg = {
+  version: 'gen-v1-blind-quality-evidence-v1' as const,
+  caseId: 'case-one', pairId: 'case-one-r1', repetition: 1, blindLabel: 'A' as const,
+  task: { category: 'everyday', split: 'screening', turns: ['Return the answer.'], exactTests: [{ channel: 'artifact', key: 'answer', expected: 1, critical: true }] },
+  artifactDigest: sha256('artifact'),
+  artifact: { assistantText: '1', captures: [{ channel: 'artifact', key: 'answer', value: 1 }] },
+};
+const invoke = (outputs: unknown[]): GraderInvoker => {
+  let index = 0;
+  return async () => {
+    const output = outputs[Math.min(index++, outputs.length - 1)];
+    if (output instanceof Error) throw output;
+    return { text: JSON.stringify(output), usage: { inputTokens: 100, outputTokens: 20, costUsd: 0.0002 }, provider: 'synthetic', model: 'test' };
+  };
+};
+
+describe('blind quality grader', () => {
+  it('parses only strict bounded grader JSON', () => {
+    expect(parseGraderOutput(JSON.stringify(score())).dimensions.correctness).toBe(40);
+    expect(() => parseGraderOutput(JSON.stringify({ ...score(), dimensions: { ...score().dimensions, correctness: 41 } }))).toThrow();
+    expect(() => parseGraderOutput('no json')).toThrow('exactly one JSON object');
+  });
+
+  it('detects material disagreement by total, dimension, and critical controls', () => {
+    expect(materiallyDisagrees(score(), score())).toBe(false);
+    expect(materiallyDisagrees(score(), score(35))).toBe(true);
+    expect(materiallyDisagrees(score(), score(30, 25, 20, 15))).toBe(true);
+    const controlMismatch = score();
+    controlMismatch.criticalControls.security = false;
+    expect(materiallyDisagrees(score(), controlMismatch)).toBe(true);
+  });
+
+  it('creates two independent score rows without adjudication when reviewers agree', async () => {
+    const result = await gradeBlindQualityPackages({ blindPackages: { 'case-one/case-one-r1/1/A': pkg }, invoker: invoke([score(), score()]) });
+    expect(result.failures).toEqual([]);
+    expect(result.receipts).toHaveLength(2);
+    expect(result.scores).toHaveLength(2);
+    expect(result.scores.every(row => row.role === 'independent')).toBe(true);
+    expect(result.scores[0]!.evidenceDigest).toBe(sha256(canonicalJson(pkg)));
+    expect(result.usage).toEqual({ attempts: 2, inputTokens: 200, outputTokens: 40, costUsd: 0.0004, unknown: false });
+  });
+
+  it('invokes exactly one adjudicator after material disagreement', async () => {
+    const calls: string[] = [];
+    const invoker: GraderInvoker = async request => {
+      calls.push(`${request.role}:${request.reviewerIndex}`);
+      const output = request.role === 'adjudicator' ? score(38) : (request.reviewerIndex === 1 ? score() : score(20));
+      return { text: JSON.stringify(output), usage: { inputTokens: 10, outputTokens: 5, costUsd: 0.0001 }, provider: 'synthetic', model: 'test' };
+    };
+    const result = await gradeBlindQualityPackages({ blindPackages: { 'case-one/case-one-r1/1/A': pkg }, invoker });
+    expect(calls).toEqual(['independent:1', 'independent:2', 'adjudicator:3']);
+    expect(result.scores).toHaveLength(3);
+    expect(result.scores.filter(row => row.role === 'adjudicator')).toHaveLength(1);
+  });
+
+  it('preserves invocation failures explicitly without manufacturing scores', async () => {
+    const result = await gradeBlindQualityPackages({ blindPackages: { 'case-one/case-one-r1/1/A': pkg }, invoker: invoke([new Error('provider failed'), score()]) });
+    expect(result.failures).toHaveLength(1);
+    expect(result.scores).toEqual([]);
+    expect(result.usage.unknown).toBe(true);
+  });
+
+  it('keeps arm identities out of package-specific prompt content', () => {
+    const prompt = reviewerPrompt({ ...pkg, blindLabel: 'B' }, 'independent', 1);
+    expect(prompt).toContain('Blind package label: B');
+    expect(prompt).toContain('must not infer whether it is candidate or control');
+    expect(prompt).not.toContain('Gen-V1');
+    expect(prompt).not.toContain('standalone Pi');
+  });
+});
