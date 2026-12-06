@@ -3,10 +3,10 @@ import {DesktopProvider} from '../../apps/web/src/desktop-context';
 import {DesktopBrowserDock,DesktopBrowserSurface} from '../../apps/web/src/DesktopBrowser';
 import type {DesktopBridge,DesktopBrowserCommand,DesktopContext,DesktopState} from '../../packages/desktop-contract';
 
-declare global {interface Window {findCalls:DesktopBrowserCommand[];pushState:(state:DesktopState)=>void;findDetach:boolean}}
+declare global {interface Window {findCalls:DesktopBrowserCommand[];pushFindState:(state:DesktopState)=>void;findDetach:boolean}}
 window.findCalls=[];window.findDetach=new URLSearchParams(location.search).has('detached');
 let emit:(state:DesktopState)=>void=()=>{};
-window.pushState=state=>emit(state);
+window.pushFindState=state=>emit(state);
 const stateBase={url:'https://reading.example/page',title:'Synthetic reading page',canGoBack:true,canGoForward:false,loading:false};
 const bridge={
  browser:async(command:DesktopBrowserCommand)=>{

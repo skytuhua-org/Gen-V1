@@ -4,7 +4,8 @@ import {copyFile,lstat,mkdir,readFile,readdir,writeFile} from 'node:fs/promises'
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
-import {dependencyFile,ordinaryFile,payloadPath,readManifest,sha256,verifyDefinition,type IntegrationFile} from '../packages/integrations/manifest.ts';
+import {z} from 'zod';
+import {dependencyFile,ordinaryFile,payloadPath,readManifest,installedIntegrationFiles,sha256,verifyDefinition,type IntegrationFile} from '../packages/integrations/manifest.ts';
 
 interface LockedFile {path:string;bytes:number;sha256:string}
 interface Distribution {name:string;version:string;wheelSha256?:string;sourceUrl?:string}
@@ -15,6 +16,13 @@ interface CanonicalPythonReceipt {version:2;mode:'wheel-canonical-record-v2';sou
 interface CanonicalPythonProjection {files:PayloadFile[];bytes:number;receipt:CanonicalPythonReceipt;inputDiagnosis:unknown}
 export interface IntegrationPayload {files:PayloadFile[];bytes:number;integrations:number;pythonProjection?:CanonicalPythonReceipt;pythonInputDiagnosis?:unknown}
 const MAX_BYTES=1024*1024*1024,MAX_FILES=20000;
+const sha256Hex=z.string().regex(/^[a-f0-9]{64}$/);
+const lockedFileSchema=z.strictObject({path:z.string().min(1).max(4096),bytes:z.number().int().nonnegative(),sha256:sha256Hex});
+const distributionSchema=z.strictObject({name:z.string().min(1).max(200),version:z.string().min(1).max(200),wheelSha256:sha256Hex.optional(),sourceUrl:z.string().max(4096).optional()});
+const pythonLockSchema=z.strictObject({version:z.literal(1),python:z.literal('3.14'),requirements:z.array(z.string().min(1).max(500)).max(100),distributions:z.array(distributionSchema).max(1024),files:z.array(lockedFileSchema).max(MAX_FILES),bytes:z.number().int().nonnegative()});
+const nodeLockSchema=z.strictObject({version:z.literal(1),node:z.string().min(1).max(100).optional(),files:z.array(lockedFileSchema).max(MAX_FILES)});
+const parsePythonLock=(bytes:Buffer):PythonLock=>pythonLockSchema.parse(JSON.parse(bytes.toString('utf8')));
+const parseNodeLock=(bytes:Buffer)=>nodeLockSchema.parse(JSON.parse(bytes.toString('utf8')));
 const normalize=(name:string)=>name.toLowerCase().replace(/[-_.]+/g,'-');
 async function walk(root:string,prefix:string,omitInstallArtifacts=true):Promise<LockedFile[]>{
  const result:LockedFile[]=[];let bytes=0;
@@ -33,7 +41,7 @@ async function walk(root:string,prefix:string,omitInstallArtifacts=true):Promise
 export async function collectCanonicalPythonPayload(root:string,options:CanonicalPythonOptions):Promise<CanonicalPythonProjection>{
  root=resolve(root);
  if(!options.wheelDirectory||!options.pythonExecutable)throw Error('Canonical Python packaging requires explicit wheels and an interpreter');
- const lockBytes=await ordinaryFile(join(root,'third-party/integrations/PYTHON_LOCK.json'),8*1024*1024),lock=JSON.parse(lockBytes.toString()) as PythonLock;
+ const lockBytes=await ordinaryFile(join(root,'third-party/integrations/PYTHON_LOCK.json'),8*1024*1024),lock=parsePythonLock(lockBytes);
  const helper=fileURLToPath(new URL('./integration_python_projection.py',import.meta.url));
  const result=await promisify(execFile)(options.pythonExecutable,['-I','-S','-B',helper,'--root',root,'--wheel-directory',resolve(options.wheelDirectory)],{windowsHide:true,timeout:120000,maxBuffer:16*1024*1024});
  const projection=JSON.parse(result.stdout) as CanonicalPythonProjection;
@@ -76,8 +84,8 @@ async function lockIntegrationDependencies(root:string,pipReport?:string){
 export async function collectIntegrationPayload(root:string,options:{canonicalPython?:CanonicalPythonOptions}={}):Promise<IntegrationPayload>{
  root=resolve(root);const manifest=await readManifest(root),payload:IntegrationPayload={files:[],bytes:0,integrations:manifest.integrations.length};
  const add=async(file:LockedFile|IntegrationFile)=>{const data=await ordinaryFile(payloadPath(root,file.path));if(data.length!==file.bytes||sha256(data)!==file.sha256)throw Error('Integration custody checksum mismatch: '+file.path);payload.bytes+=data.length;if(payload.bytes>MAX_BYTES||payload.files.length>=MAX_FILES)throw Error('Integration payload exceeds packaging budget');payload.files.push({path:file.path,bytes:data.length,sha256:file.sha256,source:payloadPath(root,file.path)});};
- for(const item of manifest.integrations){await verifyDefinition(root,item);for(const file of item.files)await add(file);}
- const python=JSON.parse((await ordinaryFile(join(root,'third-party/integrations/PYTHON_LOCK.json'),8*1024*1024)).toString()) as PythonLock;
+ for(const item of manifest.integrations){await verifyDefinition(root,item,{includeUpstream:true});for(const file of installedIntegrationFiles(item))await add(file);}
+ const python=parsePythonLock(await ordinaryFile(join(root,'third-party/integrations/PYTHON_LOCK.json'),8*1024*1024));
  if(python.version!==1||python.python!=='3.14'||python.files.length>MAX_FILES)throw Error('Invalid integration Python lock');
  if(options.canonicalPython){
   const projection=await collectCanonicalPythonPayload(root,options.canonicalPython);
@@ -108,7 +116,7 @@ export async function verifyIntegrationPayload(host:string,payload:IntegrationPa
   const actual=await walk(resolve(host,'.harness-integrations-python-deps'),'.harness-integrations-python-deps',false),expected=new Map(payload.pythonProjection.files.map(file=>[file.path,file]));
   if(actual.length!==expected.size||actual.some(file=>JSON.stringify(file)!==JSON.stringify(expected.get(file.path))))throw Error('Packaged canonical Python file set differs from its exact projection');
  }
- const lock=JSON.parse((await ordinaryFile(resolve(host,'third-party/integrations/NODE_LOCK.json'))).toString()) as {version:number;files:LockedFile[]};if(lock.version!==1)throw Error('Invalid integration Node lock');for(const file of lock.files)if(sha256(await dependencyFile(payloadPath(host,file.path)))!==file.sha256)throw Error('Packaged Node integration changed: '+file.path);
+ const lock=parseNodeLock(await ordinaryFile(resolve(host,'third-party/integrations/NODE_LOCK.json')));for(const file of lock.files)if(sha256(await dependencyFile(payloadPath(host,file.path)))!==file.sha256)throw Error('Packaged Node integration changed: '+file.path);
 }
 export async function verifyRelocatedIntegrations(host:string){
  const python=resolve(host,'hermes-python/python.exe'),entry=resolve(host,'packages/integrations/python-entry.py'),env={...process.env,PYTHON_MANAGER_AUTOMATIC_INSTALL:'false',PYTHONDONTWRITEBYTECODE:'1'};
