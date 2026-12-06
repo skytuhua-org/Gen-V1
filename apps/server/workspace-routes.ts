@@ -93,7 +93,24 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   if(!op||op.threadId!==input.threadId||op.kind!=='integration.dependency.scan'||!op.approved||!['prepared','running','succeeded','failed','cancelled','unknown'].includes(op.status))throw new HarnessError('APPROVAL_REQUIRED','Approve this prepared check first');
   if((op.args as{owner?:{projectId?:string}}).owner?.projectId!==projectId)throw new HarnessError('CAPABILITY_DENIED','The check belongs to another project.');
   if(op.status!=='prepared')return op;
-  return service.dispatchOperation(op.id);
+  void service.dispatchOperation(op.id).catch(()=>{});
+  return {...op,status:'running'};
+ });
+ app.get('/api/projects/:projectId/dependency-check/scan/status',async request=>{
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,operationId}=querySchema.extend({operationId:identifier}).parse(request.query);
+  if(!depEnabled())throw new HarnessError('CAPABILITY_DENIED','Dependency check is disabled.');
+  const op=service.store.get<Operation>('operation',operationId);
+  if(!op||op.threadId!==threadId||op.kind!=='integration.dependency.scan')throw new HarnessError('NOT_FOUND','Dependency check not found');
+  if((op.args as{owner?:{projectId?:string}}).owner?.projectId!==projectId)throw new HarnessError('CAPABILITY_DENIED','The check belongs to another project.');
+  return{id:op.id,status:op.status,...(op.error?{error:op.error}:{})};
+ });
+ app.post('/api/projects/:projectId/dependency-check/scan/cancel',{bodyLimit:64*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=z.strictObject({threadId:identifier,operationId:identifier}).parse(request.body);
+  if(!depEnabled())throw new HarnessError('CAPABILITY_DENIED','Dependency check is disabled.');
+  const op=depScan!.cancel(input.operationId,input.threadId);
+  if((op.args as{owner?:{projectId?:string}}).owner?.projectId!==projectId)throw new HarnessError('CAPABILITY_DENIED','The check belongs to another project.');
+  return op;
  });
  app.get('/api/projects/:projectId/dependency-check/result',async request=>{
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,...q}=querySchema.extend({scanId:identifier.optional(),cursor:z.string().max(64).optional()}).parse(request.query);
