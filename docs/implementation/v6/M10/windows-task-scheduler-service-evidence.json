@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T15:12:55Z",
+  "generatedAt": "2026-12-06T15:18:15Z",
   "platform": {
     "platform": "win32",
     "release": "10.0.20348",
@@ -111,7 +111,7 @@
       "name": "production-composition-close-reconnect-output",
       "mode": "InteractiveToken",
       "candidateOnly": true,
-      "candidateSource": "local branch devin/m10-task-scheduler-interactive; final evidence must be regenerated if the merged source differs",
+      "candidateSource": "exact candidate package built from local branch devin/m10-task-scheduler-interactive; final evidence must be regenerated if the merged source differs",
       "accountBoundary": "non-administrator standard local user; same account as admitting host; no password stored in the task",
       "composition": {
         "status": "COMPOSED",
@@ -119,33 +119,39 @@
       },
       "job": {
         "adapterId": "windows-task-scheduler-v1",
-        "jobName": "GenV1-M10-b2361a3531ecfd3cfb5a67f6482a4621",
-        "specDigest": "d40502ee0446c73b2dd5303285d2c6b06b452737aaf95c27086846ddbc4fe829",
-        "registeredAt": "2026-12-06T14:50:59.041Z"
+        "jobName": "GenV1-M10-a4d14a3584c8831841a463419793ebdc",
+        "specDigest": "35580135a2957ca190e59d3a0bcf6d0c8b593690b7237cb8ff4c4ce1b858c158",
+        "registeredAt": "2026-12-06T15:17:05.804Z"
       },
-      "identityToken": "windows-task-scheduler:GenV1-M10-b2361a3531ecfd3cfb5a67f6482a4621:d40502ee0446c73b2dd5303285d2c6b06b452737aaf95c27086846ddbc4fe829:22604:2026-12-06T14:50:59.233Z",
+      "identityToken": "windows-task-scheduler:GenV1-M10-a4d14a3584c8831841a463419793ebdc:35580135a2957ca190e59d3a0bcf6d0c8b593690b7237cb8ff4c4ce1b858c158:21096:2026-12-06T15:17:05.986Z",
       "workerTree": [
-        22604,
-        23116
+        21096,
+        11516
       ],
       "hostCloseReopenReconnect": true,
       "reconnectedSameWorkerPid": true,
-      "stdoutText": "payload-output:20904\n",
-      "stderrText": "payload-error-output:20904\n",
-      "combinedOutputText": "payload-output:20904\npayload-error-output:20904\n",
+      "stdoutText": "payload-output:11544\n",
+      "stderrText": "payload-error-output:11544\n",
+      "combinedOutputText": "payload-output:11544\npayload-error-output:11544\n",
       "terminal": {
         "exitCode": 1,
         "termination": "CANCELLED"
       },
       "unregistered": true,
-      "payloadObserved": "payload:20904",
+      "payloadObserved": "payload:11544",
       "survivalProven": {
         "applicationClose": true,
         "supervisorRestart": false,
         "osRestart": false,
         "userLogoff": false
       },
-      "interpretation": "The admitting host process exited after service admission. A later same-user host composition reconnected to the exact worker/tree, observed byte output, stop request produced a terminal CANCELLED receipt, and the task registration was removed. This proves application-close custody only inside the owner interactive session; it does not prove logoff, OS restart, or supervisor-restart survival."
+      "interpretation": "The exact packaged candidate install composed through the production M03 approval path as a non-administrator. The admitting host process exited after service admission; a later same-user host composition reconnected to the exact worker/tree, observed byte output, stop produced a terminal CANCELLED receipt, and the task registration was removed. This proves application-close custody only inside the owner interactive session; it does not prove logoff, OS restart, or supervisor-restart survival.",
+      "package": {
+        "installerSha256": "2f36c1f635d8832c39875dc946904766faf2a3c888e323e4a68698a362a9aaf0",
+        "supervisorSha256": "42535edede04a7586f51bbbbb8c32970cf5d6b6e4d661ab409f661ba103cf35e",
+        "workerEntrySha256": "eb885a4d091fffba24fcf5dbe92df4abc3c86f5b68b9aa1405baa896ce211c67",
+        "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9"
+      }
     },
     {
       "name": "interactive-session-boundary",
