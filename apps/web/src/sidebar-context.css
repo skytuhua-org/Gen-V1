@@ -797,6 +797,26 @@
   min-width: 0;
 }
 
+.sidebar .thread-group-section .sidebar-section-edit-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0 8px;
+}
+
+.sidebar .thread-group-section .sidebar-section-edit-row > svg {
+  flex: 0 0 auto;
+  margin-top: 8px;
+}
+
+.sidebar .thread-group-section .sidebar-section-edit-row .sidebar-section-name {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
 .sidebar .thread-group-section h2 > button > span {
   min-width: 0;
   overflow: hidden;

@@ -49,6 +49,7 @@ function unregistered(binding: KeyboardBinding, text: string): string | null {
 const NATIVE_KEYS: Record<string, readonly string[]> = {
   'apps/web/src/App.tsx': ['enter', 'tab', 'arrowup', 'arrowdown'],
   'apps/web/src/ShellSidebar.tsx': ['escape', 'arrowdown', 'arrowup', 'home', 'end'],
+  'apps/web/src/SidebarSections.tsx': ['escape', 'enter'],
   'apps/web/src/TerminalBody.tsx': ['tab', 'enter', 'escape'],
   'apps/web/src/Settings.tsx': ['tab', ',', 'control', 'meta', 'alt', 'shift', 'backspace', 'delete', 'enter', ' '],
   'packages/ui-shell/Toast.tsx': ['escape'],

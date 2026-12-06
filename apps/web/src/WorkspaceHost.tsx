@@ -24,6 +24,7 @@ import {getShellNavigationItem} from './shell-read-api';
 import {focusSidebarSearch, matchesShortcut, editableShortcutTarget, readShellLayout, useShellLayout} from './shell-layout';
 import {ariaKeyShortcuts,chordFor,shortcutKeys} from './keyboard-bindings';
 import {useSidebarCollapse} from './sidebar-collapse';
+import {sidebarSectionCommandResult} from './sidebar-section-command';
 import {useShellNavigation} from './shell-navigation';
 import {useAppearance} from './useAppearance';
 import {createExplorerOpenHandler} from './explorer-open-project';
@@ -360,7 +361,7 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
       select={id => fail(() => openConversation(id))} create={() => action('new-thread')} settings={openSettings}
       onConnectProject={() => action('connect-project')} onOpenPullRequests={() => action('linked-pull-requests')} onOpenUsage={() => action('usage')}
       rename={row => {renameSelected.current = false; setRename(row); setTitle(row.title);}} archive={id => {const row = navigation.page?.items.find(value => value.id === id); if (row) {if (preferences.archiveConfirmation) setArchive(row); else archiveRow(row);}}} presentation={present}
-      sections={navigation.page?.sections} sectionCommand={async (type, payload) => {const result = await command(type, payload); await navigation.refresh(); return result;}}
+      sections={navigation.page?.sections} sectionCommand={(type, payload) => sidebarSectionCommandResult(command, navigation.refresh, type, payload)}
       ensureManualOrder={() => mutate(async () => {await command('settings.update', {preferences: {projectOrder: 'manual'}}); await refreshSettings(); fail(navigation.refresh);})}
       pageControls={<div className="workspace-host-navigation-page">
         {navigation.error && <ErrorState message={navigation.error} retryLabel="Retry threads" onRetry={() => fail(navigation.refresh)}/>}

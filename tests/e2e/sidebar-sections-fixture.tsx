@@ -42,11 +42,13 @@ function Fixture() {
   const [sections, setSections] = useState<SidebarSectionV1[] | undefined>(query.has('off') ? undefined : initialSections);
   const [search, setSearch] = useState('');
   const [layout, setLayout] = useState<ShellLayout>({sidebarCollapsed: false, sidebarWidth: 248, rightPanelOpen: false, rightPanelWidth: 520, activeTab: 'artifact', openTabs: ['artifact'], pinnedTabs: [], activeArtifactId: null, folded: {}});
+  const needle = search.trim().toLowerCase();
+  const visibleRows = needle ? rows.filter(item => `${item.title} ${item.projectName ?? ''}`.toLowerCase().includes(needle)) : rows;
   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId: null, requestOpenArtifact: () => {}, closeArtifact: () => {}, rightPanelOpen: false, activeTab: 'artifact', setActiveTab: () => {}}}>
     <div className="app-shell" data-theme="dark" style={{height: '100vh'}}>
       <ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout}
         preferences={{...DEFAULT_PREFERENCES, projectGrouping: false, showWorkingSection: false, panelAnimations: false}}
-        matching={rows} selectedId="thread-3" loaded creating={false} search={search} setSearch={setSearch} close={() => {}}
+        matching={visibleRows} selectedId="thread-3" loaded creating={false} search={search} setSearch={setSearch} close={() => {}}
         toggleCollapsed={() => setLayout(value => ({...value, sidebarCollapsed: !value.sidebarCollapsed}))}
         setFolded={(key, folded) => setLayout(value => ({...value, folded: {...value.folded, [key]: folded}}))}
         select={id => calls.push({select: id})} create={() => {}} settings={() => {}}

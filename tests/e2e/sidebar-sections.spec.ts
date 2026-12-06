@@ -136,6 +136,37 @@ test('Move up/down reorders sections through the host command', async ({page}) =
   expect(await calls(page)).toEqual([{command: 'sidebar.section.move', payload: {sectionId: 'sec_later', order: 0}}]);
 });
 
+test('section header keyboard rename and reorder work outside a nested button', async ({page}) => {
+  const later = page.getByRole('button', {name: 'Later, 0 threads', exact: true});
+  await later.focus();
+  await later.press('F2');
+  const field = page.getByRole('textbox', {name: 'Section name'});
+  await expect(field).toBeFocused();
+  await expect(page.locator('.thread-group-section h2 > button input')).toHaveCount(0);
+  await field.press('Escape');
+  const first = page.getByRole('button', {name: 'Reviews, 2 threads', exact: true});
+  await first.focus();
+  await first.press('Alt+ArrowUp');
+  expect(await calls(page)).toEqual([]);
+  const header = page.getByRole('button', {name: 'Later, 0 threads', exact: true});
+  await header.focus();
+  await header.press('Alt+ArrowUp');
+  expect(await calls(page)).toEqual([{command: 'sidebar.section.move', payload: {sectionId: 'sec_later', order: 0}}]);
+});
+
+test('searching renders only sections with matching rows', async ({page}) => {
+  const search = page.getByRole('textbox', {name: 'Search threads'});
+  await search.fill('parser');
+  const reviews = page.getByRole('button', {name: 'Reviews, 1 thread', exact: true});
+  await expect(reviews).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Later, 0 threads', exact: true})).toHaveCount(0);
+  await reviews.focus();
+  await reviews.press('Alt+ArrowDown');
+  expect(await calls(page)).toEqual([]);
+  await search.fill('no matching thread');
+  await expect(page.locator('.thread-group-section')).toHaveCount(0);
+});
+
 test('flag off renders the baseline sidebar with no section chrome', async ({page}) => {
   await goto(page, '?off');
   await expect(page.getByRole('button', {name: 'New section'})).toHaveCount(0);

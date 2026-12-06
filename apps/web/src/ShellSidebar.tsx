@@ -925,6 +925,7 @@ export function ShellSidebar({
         {sections && sections.map((section, index) => {
           const list: SidebarSection = `section:${section.id}`;
           const rows = sectionRows.get(section.id) ?? [];
+          if (locked && !rows.length) return null;
           const children = mergedRows(rows, list);
           const folded = layout.folded[list] ?? false;
           return (
@@ -937,7 +938,7 @@ export function ShellSidebar({
                 onRename={() => { setEditingSection(section.id); setSectionNameError(''); }}
                 onMove={delta => void moveSection(section, delta)}
                 onDelete={() => void deleteSection(section, false)}
-                canMoveUp={index > 0} canMoveDown={index < sections.length - 1}
+                canMoveUp={!locked && index > 0} canMoveDown={!locked && index < sections.length - 1}
                 editing={editingSection === section.id} nameError={sectionNameError}
                 onSubmitName={name => void submitSectionName(name, section.id)}
                 onCancelName={() => { setEditingSection(null); setSectionNameError(''); }}
