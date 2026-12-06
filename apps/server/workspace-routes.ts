@@ -285,8 +285,8 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
    const merged={findings:[] as import('../../packages/workspace/secret-scan.ts').SecretScanResultV1['findings'],skipped:[] as import('../../packages/workspace/secret-scan.ts').SecretScanResultV1['skipped'],incompleteReasons:new Set<string>()};
    if(capped)merged.incompleteReasons.add('commit-cap');
    for(const sha of scanShas){
-    const subject=(await projects.git(path,['log','-1','--format=%s',sha])).trim().slice(0,80),diff=await projects.git(path,['show','--full-index','--no-ext-diff','--no-textconv','--format=','--patch',sha]);
-    const part=scanDiff(diff,{scope:'push',fingerprintKey:scanHost.key(),commit:{sha,subject}});
+    const diff=await projects.git(path,['show','--full-index','--no-ext-diff','--no-textconv','--format=','--patch',sha]);
+    const part=scanDiff(diff,{scope:'push',fingerprintKey:scanHost.key(),commit:{sha}});
     merged.findings.push(...part.findings);
     merged.skipped.push(...part.skipped);
     if(part.incomplete!==false)for(const reason of part.incomplete.reasons)merged.incompleteReasons.add(reason);
@@ -332,13 +332,13 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   reply.header('Cache-Control','no-store');
   if(!capabilityEnabled('workspace.provenanceV1'))throw new HarnessError('CAPABILITY_DENIED','Selective commit is disabled.');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),input=checkpointBody.extend({
-   expectedHead:z.string().regex(/^[0-9a-f]{40}$/),approvalId:identifier,message:z.string().trim().min(1).max(4000),
+   expectedHead:z.string().regex(/^[0-9a-f]{40}$/),approvalId:identifier,secretApprovalId:identifier.optional(),message:z.string().trim().min(1).max(4000),
    selectedHunks:z.array(z.strictObject({path:z.string().min(1).max(1024),index:z.number().int().nonnegative(),digest:Sha256Hex})).min(1).max(2000),
   }).parse(request.body);
   const threadId=input.threadId??input.owner.threadId??undefined;
   if(!threadId)throw new HarnessError('INVALID_INPUT','Choose the owning conversation before committing.');
   const{owner}=await checkpointOwner(projectId,threadId);admitOwner(owner,input.owner);
-  return selectiveCommits.commit(projectId,threadId,{expectedHead:input.expectedHead,selectedHunks:input.selectedHunks,message:input.message,approvalId:input.approvalId,scope:owner});
+  return selectiveCommits.commit(projectId,threadId,{expectedHead:input.expectedHead,selectedHunks:input.selectedHunks,message:input.message,approvalId:input.approvalId,...(input.secretApprovalId!==undefined?{secretApprovalId:input.secretApprovalId}:{}),scope:owner});
  });
  app.post('/api/projects/:projectId/checkpoints/list',{bodyLimit:64*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');

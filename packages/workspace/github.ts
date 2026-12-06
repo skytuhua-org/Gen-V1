@@ -241,8 +241,8 @@ export class GitHubTools{
      const merged={version:1 as const,rulesVersion:1 as const,scope:'push' as const,findings:[] as import('./secret-scan.ts').SecretScanResultV1['findings'],skipped:[] as import('./secret-scan.ts').SecretScanResultV1['skipped'],incompleteReasons:new Set<string>()};
      if(capped)merged.incompleteReasons.add('commit-cap');
      for(const sha of scanShas){
-      const subject=(await this.projects.git(path,['log','-1','--format=%s',sha])).trim().slice(0,80),diff=await this.projects.git(path,['show','--full-index','--no-ext-diff','--no-textconv','--format=','--patch',sha]);
-      const part=scanDiff(diff,{scope:'push',fingerprintKey:scanHost.key(),commit:{sha,subject}});
+      const diff=await this.projects.git(path,['show','--full-index','--no-ext-diff','--no-textconv','--format=','--patch',sha]);
+      const part=scanDiff(diff,{scope:'push',fingerprintKey:scanHost.key(),commit:{sha}});
       merged.findings.push(...part.findings);
       merged.skipped.push(...part.skipped);
       if(part.incomplete!==false)for(const reason of part.incomplete.reasons)merged.incompleteReasons.add(reason);

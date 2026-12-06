@@ -20,7 +20,7 @@ export const secretFindingV1Schema = z.strictObject({
   line: z.number().int().positive().max(100000000),
   preview: z.string().max(32),
   fingerprint: z.string().regex(/^[0-9a-f]{32}$/),
-  commit: z.strictObject({ sha: z.string().regex(/^[a-f0-9]{40}$/), subject: z.string().max(80) }).optional(),
+  commit: z.strictObject({ sha: z.string().regex(/^[a-f0-9]{40}$/) }).optional(),
 });
 
 export const secretScanResultV1Schema = z.strictObject({
