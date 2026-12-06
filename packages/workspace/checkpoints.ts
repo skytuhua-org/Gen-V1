@@ -86,11 +86,22 @@ function checkpointEvidence(store: Store, checkpointId: string): StoredCheckpoin
   if (entry.id !== checkpointId || !validCustody(row.threadId, entry.scope.threadId)) invalidCheckpointState();
   return entry;
 }
-function checkpointEvidenceScan(store: Store): StoredCheckpoint[] {
-  return checkpointScanRows(store, CHECKPOINT_KIND).map(row => {
+function sameCheckpointScope(candidate: CheckpointScope, owner: CheckpointScope): boolean {
+  return candidate.projectId === owner.projectId && candidate.threadId === owner.threadId && candidate.workingCopyId === owner.workingCopyId && candidate.binding === owner.binding;
+}
+function checkpointEvidenceScan(store: Store, owner?: CheckpointScope): StoredCheckpoint[] {
+  return checkpointScanRows(store, CHECKPOINT_KIND).flatMap(row => {
+    if (owner) {
+      // SQL custody is authoritative when present. Null-custody legacy rows
+      // are classified only by their safely parsed owner fields; malformed or
+      // ownerless candidates still enter full validation and fail closed.
+      if (row.threadId !== null && row.threadId !== owner.threadId) return [];
+      const ownership = z.looseObject({ scope: checkpointScopeSchema }).safeParse(row.value);
+      if (ownership.success && !sameCheckpointScope(ownership.data.scope, owner)) return [];
+    }
     const entry = checkedCheckpointEvidence(storedCheckpointEvidenceSchema, row.value) as StoredCheckpoint;
     if (entry.id !== row.id || !validCustody(row.threadId, entry.scope.threadId)) invalidCheckpointState();
-    return entry;
+    return [entry];
   });
 }
 function restorePlanEvidence(store: Store, planId: string): StoredRestorePlan | null {
@@ -339,7 +350,7 @@ export class CheckpointService {
 
   private checkpoints(owner: CheckpointScope): StoredCheckpoint[] {
     const scope = checkpointScopeSchema.parse(owner);
-    return checkpointEvidenceScan(this.store)
+    return checkpointEvidenceScan(this.store, scope)
       .filter(
         (entry) =>
           entry.scope.projectId === scope.projectId &&

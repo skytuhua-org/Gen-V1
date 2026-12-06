@@ -32,6 +32,13 @@ function storedScanResult(store: Store, key: string, threadId: string | null): D
  if (!parsed.success || parsed.data.scopeKey !== key || (row.threadId !== null && row.threadId !== threadId)) invalidDependencyScanState();
  return parsed.data;
 }
+function storedScanResultForReplacement(store: Store, key: string, threadId: string | null): DependencyScanResult | null {
+ try { return storedScanResult(store, key, threadId); }
+ catch (error) {
+  if (error instanceof HarnessError && error.code === 'DEPENDENCY_SCAN_STORE_INVALID') return null;
+  throw error;
+ }
+}
 
 export interface DependencyScanBinding {
  root: string;
@@ -146,7 +153,7 @@ export class DependencyScanService {
   const finish = async (result: Omit<DependencyScanResult, 'scanId'> & {scanId: string}) => {
    assertCurrent();
    const parsed = dependencyScanResultSchema.parse(result);
-   const existing = storedScanResult(this.store, args.scopeKey, operation.threadId);
+   const existing = storedScanResultForReplacement(this.store, args.scopeKey, operation.threadId);
    if (existing && existing.checkedAt >= parsed.checkedAt && existing.scanId !== parsed.scanId) return parsed; // late result rejected
    this.store.internal('dependencyScan.accepted', operation.threadId, () => this.store.put(DEPENDENCY_SCAN_RESULT, args.scopeKey, operation.threadId, parsed));
    return parsed;
@@ -244,7 +251,7 @@ export class DependencyScanService {
 
  /** Mark the stored result stale (called when a new prepare observes a different basis). */
  markStale(scope: {projectId: string; threadId: string | null; workingCopyId: string | null; binding: unknown}, inputDigest: string): void {
-  const key = dependencyScopeKey(scope), result = storedScanResult(this.store, key, scope.threadId);
+  const key = dependencyScopeKey(scope), result = storedScanResultForReplacement(this.store, key, scope.threadId);
   if (result && result.inputDigest !== inputDigest && result.fresh)
    this.store.internal('dependencyScan.stale', scope.threadId, () => this.store.put(DEPENDENCY_SCAN_RESULT, key, scope.threadId, {...result, fresh: false, status: 'stale'}));
  }

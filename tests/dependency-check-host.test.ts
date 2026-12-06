@@ -177,6 +177,18 @@ describe('durable evidence validation', () => {
     await expect(scan.read(scope, {scanId: 's1'})).rejects.toMatchObject({code: 'DEPENDENCY_SCAN_STORE_INVALID'});
   });
 
+  it('allows an approved replacement scan to overwrite an invalid same-scope cached result', async () => {
+    await put('package.json', '{}'); await put('package-lock.json', publicLock());
+    const scope = ownerScope(), key = dependencyScopeKey(scope);
+    store.internal('fixture.invalid-cache', threadId, () => store.put(DEPENDENCY_SCAN_RESULT, key, threadId, {scanId: 'broken', status: 7, scopeKey: key}));
+    expect(() => scan.markStale(scope, 'f'.repeat(64))).not.toThrow();
+    const op = await approvedOp();
+    await scan.execute(op, ctxFor());
+    const page = await scan.read(scope, {scanId: op.id});
+    expect(page.scanId).toBe(op.id);
+    expect(page.status).toBe('complete');
+  });
+
   it('fails closed on malformed operation evidence before cancellation or execution', async () => {
     await put('package.json', '{}'); await put('package-lock.json', publicLock());
     const op = await approvedOp();

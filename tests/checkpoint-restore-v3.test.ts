@@ -80,6 +80,19 @@ it("reviews a checkpoint with bounded side-by-side diffs", async () => {
   expect(file.diff).toContain("+old");
 });
 
+it("does not let malformed foreign checkpoints block another owner's history", async () => {
+  const { project, service, owner, store } = await fixture();
+  await writeFile(join(project, "code.ts"), "old\n");
+  const checkpoint = await service.create({ owner, root: project, paths: ["code.ts"] });
+  const foreignOwner = checkpointScope({ projectId: "project", threadId: "foreign-thread", workingCopyId: "wc-foreign", binding: { path: project } });
+  store.internal("fixture.foreign-checkpoints", "foreign-thread", () => {
+    store.put("workspaceCheckpoint", "chk-foreign-corrupt", "foreign-thread", { ...checkpoint, id: "chk-foreign-corrupt", scope: foreignOwner, files: null });
+    store.put("workspaceCheckpoint", "chk-foreign-legacy", null, { ...checkpoint, id: "chk-foreign-legacy", scope: foreignOwner });
+  });
+  const list = await service.list(owner);
+  expect(list.items.map(item => item.id)).toEqual([checkpoint.id]);
+});
+
 it("fails closed on malformed durable checkpoint evidence before restore decisions", async () => {
   const { project, service, owner, store } = await fixture();
   await writeFile(join(project, "code.ts"), "old\n");
