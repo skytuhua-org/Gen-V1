@@ -80,6 +80,7 @@ const terminateTree = () => {
 };
 
 let startedAtIso = null;
+let lastHeartbeatMs = 0;
 try {
   child = spawn(spec.executable, spec.argv, {
     cwd: spec.cwd,
@@ -132,20 +133,19 @@ const poller = setInterval(() => {
     if (!stopRequested) {
       stopRequested = true;
       termination = 'CANCELLED';
-      writeJson(statusPath, {
-        state: 'stopping', specDigest: spec.specDigest, workerPid: process.pid, childPid: child?.pid ?? null,
-        startedAt: startedAtIso, updatedAt: now(), stopAcknowledged: false,
-      });
       terminateTree();
     }
-    return;
-  }
-  if (Number.isSafeInteger(deadlineMs) && Date.now() >= deadlineMs && termination === 'NONE') {
+  } else if (Number.isSafeInteger(deadlineMs) && Date.now() >= deadlineMs && termination === 'NONE') {
     termination = 'TIMEOUT';
+    terminateTree();
+  }
+  // A running/stopping row without a fresh heartbeat is stale evidence after
+  // a supervisor or OS boundary; never let it masquerade as a live process.
+  if (startedAtIso && Date.now() - lastHeartbeatMs >= 1_000) {
+    lastHeartbeatMs = Date.now();
     writeJson(statusPath, {
-      state: 'stopping', specDigest: spec.specDigest, workerPid: process.pid, childPid: child?.pid ?? null,
+      state: termination === 'NONE' ? 'running' : 'stopping', specDigest: spec.specDigest, workerPid: process.pid, childPid: child?.pid ?? null,
       startedAt: startedAtIso, updatedAt: now(), stopAcknowledged: false,
     });
-    terminateTree();
   }
 }, 100);

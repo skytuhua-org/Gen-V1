@@ -66,6 +66,42 @@
       "stdoutText": "service-evidence-started\n",
       "unregistered": true,
       "registrationAbsentAfterTeardown": true
+    },
+    {
+      "name": "task-scheduler-service-restart-fault-injection",
+      "serviceRestart": {
+        "stopCommandSucceeded": true,
+        "startCommandSucceeded": true,
+        "logSha256": "714055f192b036c4fea6f532b814400736c70d7ff1bd9919dc48cbc072ecdba5"
+      },
+      "job": {
+        "adapterId": "windows-task-scheduler-v1",
+        "jobName": "GenV1-M10-9668fede702e6ce97aebd563927d1965",
+        "specDigest": "31be20266561385654261e057aef211ff04fa589e9aabf6149ee3c8b1bbb8947",
+        "registeredAt": "2026-12-05T21:36:15.633Z"
+      },
+      "identityToken": "windows-task-scheduler:GenV1-M10-9668fede702e6ce97aebd563927d1965:31be20266561385654261e057aef211ff04fa589e9aabf6149ee3c8b1bbb8947:3028:2026-12-05T21:36:15.757Z",
+      "reconnectedSameIdentity": false,
+      "reconnectReturnedCustody": false,
+      "terminal": null,
+      "stopAcknowledged": false,
+      "receipt": null,
+      "status": {
+        "state": "running",
+        "specDigest": "31be20266561385654261e057aef211ff04fa589e9aabf6149ee3c8b1bbb8947",
+        "workerPid": "<pid>",
+        "childPid": "<pid>",
+        "startedAt": "2026-12-05T21:36:15.757Z",
+        "updatedAt": "2026-12-05T21:36:15.757Z",
+        "stopAcknowledged": false
+      },
+      "stdoutText": "restart-supervisor-started\n",
+      "stdoutBytes": 27,
+      "unregistered": false,
+      "cleanupDeleteSucceeded": true,
+      "registrationAbsentAfterTeardown": true,
+      "survivalProven": false,
+      "interpretation": "The Schedule service restart itself succeeded. The running job later had no terminal receipt and no fresh worker heartbeat/status evidence when reconciled after the resulting environment outage, so exact custody was not proven and reconnect/control is correctly refused. This is fail-closed evidence only; it does not prove worker survival across supervisor restart."
     }
   ]
 }

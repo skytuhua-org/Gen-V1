@@ -12,6 +12,7 @@ import { stableJson } from "./security.ts";
 
 export const WINDOWS_TASK_SCHEDULER_SUPERVISOR_ID = "windows-task-scheduler-v1";
 const OUTPUT_READ_BYTES = 1024 * 1024;
+const ACTIVE_STATUS_STALE_MS = 5_000;
 
 export interface ServiceJobMetadataV1 {
   adapterId: string;
@@ -138,6 +139,10 @@ export class WindowsTaskSchedulerSupervisor {
     if (!Number.isSafeInteger(status.workerPid) || status.workerPid! <= 0) return null;
     if (status.state !== "prepared" && typeof status.startedAt !== "string") return null;
     if (status.childPid !== undefined && status.childPid !== null && (!Number.isSafeInteger(status.childPid) || status.childPid <= 0)) return null;
+    if (status.state !== "exited") {
+      const updatedAtMs = typeof (status as { updatedAt?: unknown }).updatedAt === "string" ? Date.parse((status as { updatedAt: string }).updatedAt) : Number.NaN;
+      if (!Number.isFinite(updatedAtMs) || Date.now() - updatedAtMs > ACTIVE_STATUS_STALE_MS) return null;
+    }
     return status;
   }
 
@@ -252,8 +257,7 @@ export class WindowsTaskSchedulerSupervisor {
         await sleep(100);
       }
     };
-    const closed = wait().then(() => undefined);
-    void closed.catch(() => {});
+    let closed: Promise<void> | null = null;
     const instance = `${initialStatus?.workerPid ?? 0}:${initialStatus?.startedAt ?? "unstarted"}`;
     return {
       pid: initialStatus?.workerPid ?? 0,
@@ -278,7 +282,13 @@ export class WindowsTaskSchedulerSupervisor {
         const [stdout, stderr] = await Promise.all([readTail(paths.stdoutPath), readTail(paths.stderrPath)]);
         return { text: stdout.bytes.toString("utf8") + stderr.bytes.toString("utf8"), truncated: stdout.start > 0 || stderr.start > 0 };
       },
-      stdioClosed: closed,
+      // Lazily start the close observer: constructing/reconnecting a facade
+      // must not itself pin the host event loop with a repeating status timer.
+      get stdioClosed() {
+        closed ??= wait().then(() => undefined);
+        void closed.catch(() => {});
+        return closed;
+      },
       outputEvents: async () => {
         const [stdout, stderr] = await Promise.all([readTail(paths.stdoutPath), readTail(paths.stderrPath)]);
         const events: { stream: 0 | 1; bytes: Uint8Array }[] = [];

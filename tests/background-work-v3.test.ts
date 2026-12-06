@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -613,6 +613,30 @@ describe("M10-S07/G01 fork and service gates", () => {
       await launched.process.terminate();
       await launched.process.wait();
       expect(await supervisor.unregister(job)).toBe(true);
+    } finally {
+      if (job) await deleteServiceTask(job.jobName, join(jobs, job.jobName, "stop-request"));
+      rmSync(probe, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+    }
+  });
+
+  it.skipIf(process.platform !== "win32")("refuses service reconnect when the worker heartbeat is stale", async () => {
+    const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-stale-heartbeat-"));
+    const jobs = join(probe, "jobs");
+    const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
+    let job: Awaited<ReturnType<WindowsTaskSchedulerSupervisor["launch"]>>["job"] | null = null;
+    try {
+      const launched = await supervisor.launch({ workId: randomUUID(), deadlineMs: Date.now() + 30_000, spec: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},10000)"], cwd: probe } });
+      job = launched.job;
+      const statusPath = join(jobs, job.jobName, "status.json");
+      const stale = JSON.parse(readFileSync(statusPath, "utf8")) as { updatedAt?: string; workerPid?: number; childPid?: number | null };
+      // Controlled fault injection against the exact owned test processes: a
+      // dead worker must not be reinterpreted as live custody from a stale row.
+      childProcess.spawnSync(join(process.env.SystemRoot ?? "C:\Windows", "System32", "taskkill.exe"), ["/PID", String(stale.workerPid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      if (stale.childPid) childProcess.spawnSync(join(process.env.SystemRoot ?? "C:\Windows", "System32", "taskkill.exe"), ["/PID", String(stale.childPid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      stale.updatedAt = new Date(Date.now() - 60_000).toISOString();
+      writeFileSync(statusPath, `${JSON.stringify(stale, null, 2)}
+`);
+      expect(await new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs }).reconnect(job)).toBeNull();
     } finally {
       if (job) await deleteServiceTask(job.jobName, join(jobs, job.jobName, "stop-request"));
       rmSync(probe, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
