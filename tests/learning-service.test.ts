@@ -157,3 +157,13 @@ it('fails closed when unanswered detail evidence contradicts SQL custody',async(
  x.store.internal('fixture.contradictory-detail',run.threadId,()=>x.store.put('outbox','detail-input',run.threadId,{...input,threadId:'foreign-thread'}));
  await expect(x.send('run.stop',{},run.threadId)).rejects.toMatchObject({code:'LEARNING_STORE_INVALID'});
 });
+
+it('does not validate detail evidence that cannot belong to the ending run',async()=>{
+ const x=await fixture(),run=await x.start();
+ x.store.internal('fixture.queued-detail-evidence',run.threadId,()=>{
+  x.store.put('request','learning-request',run.threadId,{id:'learning-request',threadId:run.threadId,artifactId:null,revision:1,title:'Choose',prompt:'Choose an option',responseSchema:{},basis:[],status:'pending',detailRequests:[{id:'detail-input',kind:'explain',optionId:'focused',status:'pending'}]});
+  x.store.put('outbox','detail-input',run.threadId,{id:'detail-input',threadId:'foreign-thread',content:'Explain the focused option',status:'persisted',runId:null});
+ });
+ await x.send('run.stop',{},run.threadId);
+ expect(x.store.get<{detailRequests:{status:string}[]}>('request','learning-request')?.detailRequests[0].status).toBe('pending');
+});

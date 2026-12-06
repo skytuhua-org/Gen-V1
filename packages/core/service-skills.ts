@@ -109,17 +109,21 @@ const learningRequestSchema = z.looseObject({
   detailRequests: z.array(z.looseObject({ id: z.string().min(1), status: z.enum(["pending", "resolved", "failed"]) })).optional(),
 });
 const learningOutboxSchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), runId: z.string().nullable().optional(), status: z.string() });
-function storedLearningRequests(store: Store, threadId: string): InputRequest[] {
+function storedLearningPendingRequests(store: Store, threadId: string): InputRequest[] {
   const rows = store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid").all("request", threadId) as { id: string; threadId: string | null; body: string }[];
-  return rows.map((row) => {
-    const request = checkedLearningState(learningRequestSchema, learningJson(row.body)) as unknown as InputRequest;
+  return rows.flatMap((row) => {
+    const value = learningJson(row.body);
+    if (!value || typeof value !== "object" || Array.isArray(value)) invalidLearningState();
+    if ((value as { status?: unknown }).status !== "pending") return [];
+    const request = checkedLearningState(learningRequestSchema, value) as unknown as InputRequest;
     if (request.id !== row.id || request.threadId !== threadId || row.threadId !== threadId) invalidLearningState();
-    return request;
+    return [request];
   });
 }
-function storedLearningOutbox(store: Store, id: string, threadId: string): Outbox | null {
+function storedLearningRunOutbox(store: Store, id: string, threadId: string, runId: string): Outbox | null {
   const row = learningRow(store, "outbox", id);
   if (!row) return null;
+  if (!row.value || typeof row.value !== "object" || Array.isArray(row.value) || (row.value as { runId?: unknown }).runId !== runId) return null;
   const input = checkedLearningState(learningOutboxSchema, row.value) as unknown as Outbox;
   if (input.id !== id || input.threadId !== threadId || row.threadId !== threadId) invalidLearningState();
   return input;
@@ -286,12 +290,12 @@ export class ServiceSkills {
   /** Called inside the same transaction as terminal authority changes. */
   failUnansweredDetails(ctx: RunContext, error: string): void {
     const { host } = this;
-    for (const request of storedLearningRequests(host.store, ctx.threadId).filter((item) => item.status === "pending")) {
+    for (const request of storedLearningPendingRequests(host.store, ctx.threadId)) {
       let changed = false;
       const details = request.detailRequests?.map((detail) => {
         if (detail.status !== "pending") return detail;
-        const input = storedLearningOutbox(host.store, detail.id, ctx.threadId);
-        if (input?.runId !== ctx.runId) return detail;
+        const input = storedLearningRunOutbox(host.store, detail.id, ctx.threadId, ctx.runId);
+        if (!input) return detail;
         changed = true;
         return { ...detail, status: "failed" as const, error };
       });
