@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { packageQualityEvidence, type QualityEvidenceCase, type QualityEvidenceRow } from './quality-evidence.ts';
@@ -128,18 +128,23 @@ export function packageOfflineQualityEvidence(options: OfflineQualityPackagingOp
     taskRetries: 0,
   });
 
-  const temporary = `${outDir}.tmp-${process.pid}`;
-  if (existsSync(temporary)) throw new Error(`Temporary output directory already exists: ${temporary}`);
   mkdirSync(dirname(outDir), { recursive: true });
-  mkdirSync(temporary, { recursive: true });
+  mkdirSync(outDir, { mode: 0o700 });
   try {
-    writeFileSync(join(temporary, 'blinding-key.secret'), blindingKey, { mode: 0o600 });
-    writeFileSync(join(temporary, 'pregrader-batch.json'), `${JSON.stringify(packaged.batch, null, 2)}\n`);
-    writeFileSync(join(temporary, 'blind-packages.json'), `${JSON.stringify(packaged.blindPackages, null, 2)}\n`);
-    writeFileSync(join(temporary, 'packaging-report.json'), `${JSON.stringify({ summary: packaged.summary, redactions: packaged.redactions }, null, 2)}\n`);
-    renameSync(temporary, outDir);
+    const outputs = [
+      ['blinding-key.secret', blindingKey],
+      ['pregrader-batch.json', `${JSON.stringify(packaged.batch, null, 2)}\n`],
+      ['blind-packages.json', `${JSON.stringify(packaged.blindPackages, null, 2)}\n`],
+      ['packaging-report.json', `${JSON.stringify({ summary: packaged.summary, redactions: packaged.redactions }, null, 2)}\n`],
+    ] as const;
+    for (const [name, content] of outputs) {
+      const path = join(outDir, name);
+      writeFileSync(path, content, { mode: 0o600 });
+      chmodSync(path, 0o600);
+    }
+    chmodSync(outDir, 0o700);
   } catch (error) {
-    rmSync(temporary, { recursive: true, force: true });
+    rmSync(outDir, { recursive: true, force: true });
     throw error;
   }
   return {

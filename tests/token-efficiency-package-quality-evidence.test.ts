@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -93,6 +93,10 @@ describe('offline blind quality evidence packaging', () => {
     expect(batch.cases[0]).toMatchObject({ largerTask: true });
     expect(batch.executions).toHaveLength(2);
     expect(readFileSync(join(outDir, 'blinding-key.secret'), 'utf8')).toBe('test-key');
+    if (process.platform !== 'win32') {
+      expect(statSync(join(outDir, 'pregrader-batch.json')).mode & 0o077).toBe(0);
+      expect(statSync(outDir).mode & 0o077).toBe(0);
+    }
   });
 
   it('refuses to overwrite an existing output directory', () => {
