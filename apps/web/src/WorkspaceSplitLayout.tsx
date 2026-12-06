@@ -374,11 +374,24 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
  });
  useLayoutEffect(()=>{
   if(!Object.keys(leaving).length)return;
-  const done=()=>setLeaving({});
-  const running=[...root.current?.querySelectorAll('.split-surface[data-leaving]')??[]].flatMap(element=>element.getAnimations?.()??[]);
-  if(!running.length){done();return;}
   let cancelled=false;
-  void Promise.allSettled(running.map(animation=>animation.finished)).then(()=>{if(!cancelled)done();});
+  for(const element of root.current?.querySelectorAll<HTMLElement>('.split-surface[data-leaving]')??[]){
+   const id=element.dataset.leaving;
+   if(!id||!leaving[id])continue;
+   const done=()=>{
+    if(cancelled)return;
+    setLeaving(current=>{
+     if(current[id]!==leaving[id])return current;
+     const next={...current};
+     delete next[id];
+     return next;
+    });
+   };
+   // A paused or longer exit cannot retain another view's finished snapshot.
+   const running=element.getAnimations?.()??[];
+   if(running.length)void Promise.allSettled(running.map(animation=>animation.finished)).then(done);
+   else done();
+  }
   return()=>{cancelled=true;};
  },[leaving]);
  const overlay=drop?rects[drop.paneId]:undefined;
@@ -389,12 +402,13 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
   const source=[...root.current?.querySelectorAll<HTMLElement>('.split-surface')??[]].find(node=>node.dataset.splitView===viewId&&!node.hasAttribute('data-leaving')&&!element.contains(node));
   if(!source)return;
   const clone=source.cloneNode(true) as HTMLElement;
-  // The snapshot is display-only: strip anything tests or app logic could match
-  // against the live surface (scoped locators, ids, lifecycle flags).
-  for(const node of [clone,...clone.querySelectorAll<HTMLElement>('*')]){
+  // A snapshot is display-only. Embedded browsers stay with the retained live view.
+  for(const frame of clone.querySelectorAll('iframe'))frame.remove();
+  for(const node of clone.querySelectorAll('*')){
    node.removeAttribute('id');node.removeAttribute('data-split-view');node.removeAttribute('data-pane-id');node.removeAttribute('data-arrival');node.removeAttribute('data-leaving');node.removeAttribute('data-collapsing');node.removeAttribute('data-floating');
   }
-  element.appendChild(clone);
+  // The outer ghost owns the old placement. The real surface wrapper is already hidden.
+  element.append(...clone.childNodes);
  };
  const dropStyle=drop&&overlay?(()=>{
   const base=drop.outer?{left:0,top:topBar,width:size.width,height:size.height-topBar}:{left:overlay.left,top:overlay.top,width:overlay.width,height:overlay.height};
@@ -407,7 +421,7 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
  return <div ref={root} className={`split-workspace${narrow?' is-narrow':''} ${className}`} data-workspace-id={layout.id} data-dragging={dragging||undefined} aria-busy={busy} onPointerDownCapture={event=>{const paneId=(event.target as HTMLElement).closest<HTMLElement>('[data-split-view]')?.dataset.paneId??(event.target as HTMLElement).closest('.split-thread-header')?.closest<HTMLElement>('[data-split-pane]')?.dataset.splitPane;if(paneId&&paneId!==layout.focusedPaneId&&!busy)void send('pane.focus',{paneId},false);}} onFocusCapture={event=>{lastFocus.current=event.target as HTMLElement;}} onDragOver={dragOver} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setDrop(null);}} onDrop={dropView}>
   {errors.map(item=><p key={item.id} role="alert" className="split-layout-error">{item.text}<button onClick={()=>setErrors(list=>list.filter(entry=>entry.id!==item.id))}>Dismiss</button></p>)}
   <div className="split-tree">{narrow?renderPane(layout.focusedPaneId):renderNode(layout.root)}</div>
-  <div className="split-surface-plane">{viewPlacements.map(({view,paneId,floatRect,active,style,compact})=><div key={view.id} className={`split-surface${floatRect?' split-surface-float':''}`} data-split-view={view.id} data-pane-id={paneId} data-floating={floatRect?true:undefined} data-arrival={arrivals.has(view.id)||undefined} style={style} inert={!active} aria-hidden={!active}><PaneCompactContext.Provider value={compact}><ChatHeaderTargetContext.Provider value={active&&!floatRect&&paneId&&layout.panes[paneId]?.viewIds.length===1?headerTargets[paneId]??null:null}>{renderView(view,active)}</ChatHeaderTargetContext.Provider></PaneCompactContext.Provider>{floatRect&&<div className="split-float-header"><strong ref={node=>{if(floatMenu===view.id)floatGripAnchor.current=node;}} className="split-float-grip" role="button" tabIndex={0} aria-label={`Placement and move for ${title(view)}`} aria-haspopup="menu" aria-expanded={floatMenu===view.id} onPointerDown={event=>beginFloat(event,view.id,'move')} onPointerMove={moveFloat} onPointerUp={endFloat} onPointerCancel={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}} onLostPointerCapture={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}} onClick={()=>{if(floatDragged.current)return;setFloatMenu(current=>current===view.id?null:view.id);}} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();setFloatMenu(current=>current===view.id?null:view.id);}else keyFloat(event,view.id);}}>{title(view)}</strong></div>}{floatRect&&<button type="button" className="split-float-resize" aria-label={`Resize ${title(view)}`} title="Resize. Arrow keys adjust size; Shift for larger steps." onKeyDown={event=>keyFloatResize(event,view.id)} onPointerDown={event=>beginFloat(event,view.id,'resize')} onPointerMove={moveFloat} onPointerUp={endFloat} onPointerCancel={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}} onLostPointerCapture={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}}/>}</div>)}{Object.values(leaving).map(ghost=><div key={'leaving-'+ghost.view.id} className={`split-surface${ghost.floatRect?' split-surface-float':''}`} data-leaving style={ghost.style} inert aria-hidden ref={element=>cloneGhost(element,ghost.view.id)}/>)}</div>
+  <div className="split-surface-plane">{viewPlacements.map(({view,paneId,floatRect,active,style,compact})=><div key={view.id} className={`split-surface${floatRect?' split-surface-float':''}`} data-split-view={view.id} data-pane-id={paneId} data-floating={floatRect?true:undefined} data-arrival={arrivals.has(view.id)||undefined} style={style} inert={!active} aria-hidden={!active}><PaneCompactContext.Provider value={compact}><ChatHeaderTargetContext.Provider value={active&&!floatRect&&paneId&&layout.panes[paneId]?.viewIds.length===1?headerTargets[paneId]??null:null}>{renderView(view,active)}</ChatHeaderTargetContext.Provider></PaneCompactContext.Provider>{floatRect&&<div className="split-float-header"><strong ref={node=>{if(floatMenu===view.id)floatGripAnchor.current=node;}} className="split-float-grip" role="button" tabIndex={0} aria-label={`Placement and move for ${title(view)}`} aria-haspopup="menu" aria-expanded={floatMenu===view.id} onPointerDown={event=>beginFloat(event,view.id,'move')} onPointerMove={moveFloat} onPointerUp={endFloat} onPointerCancel={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}} onLostPointerCapture={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}} onClick={()=>{if(floatDragged.current)return;setFloatMenu(current=>current===view.id?null:view.id);}} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();setFloatMenu(current=>current===view.id?null:view.id);}else keyFloat(event,view.id);}}>{title(view)}</strong></div>}{floatRect&&<button type="button" className="split-float-resize" aria-label={`Resize ${title(view)}`} title="Resize. Arrow keys adjust size; Shift for larger steps." onKeyDown={event=>keyFloatResize(event,view.id)} onPointerDown={event=>beginFloat(event,view.id,'resize')} onPointerMove={moveFloat} onPointerUp={endFloat} onPointerCancel={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}} onLostPointerCapture={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}}/>}</div>)}{Object.values(leaving).map(ghost=><div key={'leaving-'+ghost.view.id} className={`split-surface${ghost.floatRect?' split-surface-float':''}`} data-leaving={ghost.view.id} style={ghost.style} inert aria-hidden ref={element=>cloneGhost(element,ghost.view.id)}/>)}</div>
   {drop&&dropStyle&&<div className={`split-drop-preview edge-${drop.edge}`} style={dropStyle}><span>{drop.joinFrom?'Join into this area':edgeLabel[drop.edge]}</span></div>}
   {floatMenu&&layout.views[floatMenu]&&(layout.parkedViewIds.includes(floatMenu)?onReturnFloat:onDetachView)&&<Popover anchor={floatGripAnchor} contentRef={floatMenuContent} initialFocus={floatMenuItem} open width={220} height={46} preferredSide="below" align="start" role="menu" aria-label={`Placement for ${title(layout.views[floatMenu]!)}`} className="ui-control-popup" onDismiss={()=>setFloatMenu(null)}><button ref={floatMenuItem} type="button" role="menuitem" className="ui-control-option" onClick={()=>{const view=layout.views[floatMenu];setFloatMenu(null);if(view){if(layout.parkedViewIds.includes(view.id))onReturnFloat?.(view);else void run(()=>Promise.resolve(onDetachView?.(view)),false);}}}>{layout.parkedViewIds.includes(floatMenu)?'Return to main':'Detach conversation'}</button></Popover>}
  </div>;
