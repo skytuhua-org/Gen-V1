@@ -17,8 +17,11 @@ const linuxGuardManifestEntrySchema=z.strictObject({
  size:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
 });
 /** Validate broker manifest entries before any path/custody evidence is frozen or interpreted. */
-export function parseLinuxGuardManifestEntries(value:unknown,root:string,tree:boolean):readonly GuardEntry[]|null{
- const parsed=z.array(linuxGuardManifestEntrySchema).max(100000).safeParse(value);
+export function linuxGuardManifestEntriesLimit(paths:readonly Pick<DirectoryPath,'tree'|'gitMetadataImport'>[]):number{
+ return paths.reduce((total,path)=>total+(path.tree?(path.gitMetadataImport?100000:10000):0),0);
+}
+export function parseLinuxGuardManifestEntries(value:unknown,root:string,tree:boolean,entriesLimit:number):readonly GuardEntry[]|null{
+ const parsed=z.array(linuxGuardManifestEntrySchema).max(entriesLimit).safeParse(value);
  if(!parsed.success||(!tree&&parsed.data.length))return null;
  for(const entry of parsed.data)if(entry.path.includes('\0')||!posix.isAbsolute(entry.path)||posix.normalize(entry.path)!==entry.path||!within(root,entry.path))return null;
  return Object.freeze(parsed.data.map(entry=>Object.freeze(entry)));
@@ -122,9 +125,9 @@ function connect(){return broker??=(async()=>{
    let manifest:readonly GuardEntry[]|undefined;
    try{
     await kernelBoundary(root,value.paths as DirectoryPath[]);
-    const tree=(value.paths as DirectoryPath[]).some(path=>path.tree),metadataImport=(value.paths as DirectoryPath[]).some(path=>path.gitMetadataImport);
-    const entries=parseLinuxGuardManifestEntries(reply.entries,root,tree);
-    if(entries===null||entries.length>(metadataImport?100000:10000))throw denied();
+    const paths=value.paths as DirectoryPath[],tree=paths.some(path=>path.tree);
+    const entries=parseLinuxGuardManifestEntries(reply.entries,root,tree,linuxGuardManifestEntriesLimit(paths));
+    if(entries===null)throw denied();
     manifest=entries;
    }catch(error){
     // The broker has already installed this acquisition when post-reply
