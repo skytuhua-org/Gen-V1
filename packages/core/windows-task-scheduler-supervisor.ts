@@ -146,7 +146,11 @@ export class WindowsTaskSchedulerSupervisor {
     return status;
   }
 
-  async launch(input: { workId: string; spec: OwnedCommandSpec; deadlineMs: number }): Promise<{ job: ServiceJobMetadataV1; process: LaunchedProcess }> {
+  async launch(input: {
+    workId: string; spec: OwnedCommandSpec; deadlineMs: number;
+    onJobRegistered?: (job: ServiceJobMetadataV1) => void;
+    assertCurrent?: () => void;
+  }): Promise<{ job: ServiceJobMetadataV1; process: LaunchedProcess }> {
     if (!this.proven) throw new HarnessError("HOLD_SUPERVISOR", "The approved Windows Task Scheduler identity is unavailable.");
     const jobName = this.jobName(input.workId);
     const registeredAt = iso();
@@ -187,23 +191,32 @@ export class WindowsTaskSchedulerSupervisor {
     const job: ServiceJobMetadataV1 = { ...provisional, specDigest, registeredAt: iso() };
     if (!this.userIdentity) throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", "The exact local service account identity is unavailable.");
     const action = `${quoteArg(paths.workerPath)} ${quoteArg(paths.specPath)}`;
-    const taskXml = `<?xml version="1.0" encoding="UTF-16"?>\n<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n  <RegistrationInfo><Author>Gen-V1 M10 service supervisor</Author><Description>Exact owned background service job ${escapeXml(jobName)}</Description></RegistrationInfo>\n  <Triggers><TimeTrigger><StartBoundary>2000-01-01T00:00:00</StartBoundary><Enabled>true</Enabled></TimeTrigger></Triggers>\n  <Principals><Principal id="Author"><UserId>${escapeXml(this.userIdentity)}</UserId><LogonType>S4U</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden><RunOnlyIfIdle>false</RunOnlyIfIdle><WakeToRun>false</WakeToRun><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>7</Priority></Settings>\n  <Actions Context="Author"><Exec><Command>${escapeXml(this.nodeExecutable)}</Command><Arguments>${escapeXml(action)}</Arguments></Exec></Actions>\n</Task>\n`;
+    const taskXml = `<?xml version="1.0" encoding="UTF-16"?>\n<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n  <RegistrationInfo><Author>Gen-V1 M10 service supervisor</Author><Description>Exact owned background service job ${escapeXml(jobName)}</Description></RegistrationInfo>\n  <Principals><Principal id="Author"><UserId>${escapeXml(this.userIdentity)}</UserId><LogonType>S4U</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden><RunOnlyIfIdle>false</RunOnlyIfIdle><WakeToRun>false</WakeToRun><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>7</Priority></Settings>\n  <Actions Context="Author"><Exec><Command>${escapeXml(this.nodeExecutable)}</Command><Arguments>${escapeXml(action)}</Arguments></Exec></Actions>\n</Task>\n`;
     writeFileSync(paths.xmlPath, `\ufeff${taskXml}`, "utf16le");
+    // The durable owner records the exact job mapping before the external
+    // scheduler publication boundary. A cancellation or store failure here
+    // must prevent registration rather than create an unrecoverable task.
+    input.onJobRegistered?.(job);
+    input.assertCurrent?.();
     // XML principal S4U gives same-user non-interactive custody without a
     // password prompt or an interactive-desktop dependency.
     const created = this.runSchtasks(["/Create", "/TN", jobName, "/XML", paths.xmlPath]);
     if (!created.ok) throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", `Task Scheduler registration failed: ${created.stderr || created.stdout || `exit ${created.status}`}`);
-    const run = this.runSchtasks(["/Run", "/TN", jobName]);
-    if (!run.ok) {
-      this.runSchtasks(["/Delete", "/TN", jobName, "/F"], 5_000);
-      throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", `Task Scheduler start failed: ${run.stderr || run.stdout || `exit ${run.status}`}`);
-    }
-    const started = await this.waitForStatus(job, ["running", "stopping", "exited"], 10_000);
-    if (!started) {
+    try {
+      input.assertCurrent?.();
+      const run = this.runSchtasks(["/Run", "/TN", jobName]);
+      if (!run.ok) throw new HarnessError("CLEANUP_FAILED", `Task Scheduler start outcome is uncertain: ${run.stderr || run.stdout || `exit ${run.status}`}`);
+      const started = await this.waitForStatus(job, ["running", "stopping", "exited"], 10_000);
+      if (!started) throw new HarnessError("CLEANUP_FAILED", "Task Scheduler accepted the job but the owned worker did not acknowledge start.");
+      return { job, process: this.processFacade(job, started) };
+    } catch (error) {
       this.runSchtasks(["/End", "/TN", jobName], 5_000);
-      throw new HarnessError("CLEANUP_FAILED", "Task Scheduler accepted the job but the owned worker did not acknowledge start.");
+      const deleted = this.runSchtasks(["/Delete", "/TN", jobName, "/F"], 5_000);
+      const absent = !this.runSchtasks(["/Query", "/TN", jobName], 5_000).ok;
+      if (!deleted.ok && !absent)
+        throw new HarnessError("CLEANUP_FAILED", `Task Scheduler launch admission changed, but its registration could not be removed: ${deleted.stderr || deleted.stdout || `exit ${deleted.status}`}`);
+      throw error;
     }
-    return { job, process: this.processFacade(job, started) };
   }
 
   async reconnect(job: ServiceJobMetadataV1): Promise<LaunchedProcess | null> {

@@ -7,7 +7,7 @@ import * as childProcess from "node:child_process";
 import { Store } from "../packages/storage/store.ts";
 import { Service } from "../packages/core/service.ts";
 import { BackgroundWorkCoordinator, captureCreationToken, verifyProcessIdentity, type BackgroundWorkRecord } from "../packages/core/background-work.ts";
-import { WindowsTaskSchedulerSupervisor } from "../packages/core/windows-task-scheduler-supervisor.ts";
+import { WindowsTaskSchedulerSupervisor, type ServiceJobMetadataV1 as SchedulerServiceJobMetadataV1 } from "../packages/core/windows-task-scheduler-supervisor.ts";
 import { DurableWakeupScheduler } from "../packages/core/durable-wakeups.ts";
 import { ModelCapacity } from "../packages/runtime/model-capacity.ts";
 import { __setCapabilityFlagForTests, registeredCapabilityFlags } from "../packages/core/capability-flags.ts";
@@ -61,6 +61,14 @@ function directObservedBackend() {
     backendId: "direct-test-backend", platform: process.platform, installed: true, approved: true,
     proof: { platformProofRef: "direct-test-proof", platform: process.platform, status: "PASS" as const, recordedAt: new Date().toISOString() },
     launch: async () => { throw new Error("M10 requires observed launch custody"); },
+    // Test-only backend preparation: the production AppContainer backend does
+    // not expose durable service execution until it can preserve confinement.
+    prepareServiceLaunch: async (request: ApprovedLaunch & { environment: Readonly<Record<string, string>> }) => ({
+      executable: request.executable,
+      argv: [...request.argv],
+      cwd: request.cwd,
+      environment: { ...request.environment },
+    }),
     launchObserved: async (request: ApprovedLaunch & { environment: Readonly<Record<string, string>> }) => {
       const child = childProcess.spawn(request.executable, request.argv, { cwd: request.cwd, env: { ...process.env, ...request.environment }, shell: false, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
       let text = "";
@@ -580,6 +588,95 @@ describe("M10-S07/G01 fork and service gates", () => {
     const f = fixture();
     enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
     expect(() => f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "review service", lifetime: "APPROVED_SERVICE" })).toThrowError(expect.objectContaining({ code: "INVALID_INPUT" }));
+  });
+
+  it("keeps APPROVED_SERVICE blocked when the backend lacks durable service execution preparation", async () => {
+    const gate = async (request: Parameters<typeof allowObserved>[0]) => {
+      const decision = await allowObserved(request);
+      const backend = { ...decision.backend };
+      delete (backend as Partial<typeof backend>).prepareServiceLaunch;
+      return { ...decision, backend };
+    };
+    const launch = vi.fn(async () => { throw new Error("must not publish"); });
+    const f = fixture({ executionGate: gate, serviceSupervisor: { proven: true, launch, reconnect: async () => null, unregister: async () => true } });
+    enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "service", lifetime: "APPROVED_SERVICE", command: { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" } });
+    const started = await f.coordinator.startCommand(work.workId);
+    expect(started.state).toBe("BLOCKED");
+    expect(started.blockedReason).toBe(BACKGROUND_HOLD_REASONS.supervisor);
+    expect(started.error).toContain("durable service execution plan");
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it("does not let direct start bypass a disabled service-lifetime capability", async () => {
+    const launch = vi.fn(async () => { throw new Error("must not publish"); });
+    const f = fixture({ executionGate: allowObserved, serviceSupervisor: { proven: true, launch, reconnect: async () => null, unregister: async () => true } });
+    enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "service", lifetime: "APPROVED_SERVICE", command: { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" } });
+    __setCapabilityFlagForTests("jobs.serviceLifetimeV1", false);
+    await expect(f.coordinator.startCommand(work.workId)).rejects.toThrowError(expect.objectContaining({ code: "BACKGROUND_DISABLED" }));
+    expect(launch).not.toHaveBeenCalled();
+  });
+
+  it("does not resurrect cancelled service work after worker acknowledgment", async () => {
+    let releaseLaunch!: () => void;
+    const launchGate = new Promise<void>(resolve => { releaseLaunch = resolve; });
+    let terminated = 0, unregistered = 0;
+    const job = { adapterId: "controlled-service-test", jobName: "controlled-job", specDigest: "1".repeat(64), registeredAt: new Date().toISOString() };
+    const processHandle = {
+      pid: 424242,
+      identityToken: "controlled-service-test:controlled-job:instance",
+      tree: async () => [424242],
+      wait: async () => ({ exitCode: null, termination: "NONE" as const }),
+      terminate: async () => { terminated += 1; },
+      log: async () => ({ text: "", truncated: false }),
+    };
+    const supervisor = {
+      proven: true,
+      launch: async (input: { onJobRegistered?: (job: SchedulerServiceJobMetadataV1) => void; assertCurrent?: () => void }) => {
+        input.onJobRegistered?.(job);
+        input.assertCurrent?.();
+        await launchGate;
+        return { job, process: processHandle };
+      },
+      reconnect: async () => null,
+      unregister: async () => { unregistered += 1; return true; },
+    };
+    const f = fixture({ executionGate: allowObserved, serviceSupervisor: supervisor });
+    enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "service", lifetime: "APPROVED_SERVICE", command: { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" } });
+    const starting = f.coordinator.startCommand(work.workId);
+    await waitFor(() => f.coordinator.work(work.workId).launchAdmission?.serviceJob?.jobName === job.jobName);
+    expect(f.coordinator.work(work.workId).state).toBe("QUEUED");
+    f.coordinator.cancel(command("background.work.cancel"), work.workId);
+    releaseLaunch();
+    const finished = await starting;
+    expect(finished.state).toBe("SETTLED");
+    expect(finished.outcome).toBe("CANCELLED");
+    expect(terminated).toBe(1);
+    expect(unregistered).toBe(1);
+  });
+
+  it("marks an interrupted registered service launch UNKNOWN instead of replaying it", () => {
+    const f = fixture({ executionGate: allowObserved, serviceSupervisor: { proven: true, launch: async () => { throw new Error("unused"); }, reconnect: async () => null, unregister: async () => true } });
+    enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
+    const commandSpec = { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" };
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "service", lifetime: "APPROVED_SERVICE", command: commandSpec });
+    f.store.internal("fixture.interrupted-service-registration", null, () => {
+      f.store.put("backgroundWork", work.workId, f.owner.threadId, {
+        ...work,
+        launchAdmission: {
+          backendId: "direct-test-backend", backendConfigurationDigest: null, platformProofRef: "direct-test-proof",
+          profileId: "direct-test-profile", profileVersion: 1, executableSha256: "0".repeat(64), argv: commandSpec.argv, cwd: commandSpec.cwd,
+          admittedAt: new Date(f.now()).toISOString(),
+          serviceJob: { adapterId: "controlled-service-test", jobName: "interrupted-job", specDigest: "1".repeat(64), registeredAt: new Date(f.now()).toISOString() },
+        },
+      });
+    });
+    f.coordinator.recover();
+    const recovered = f.coordinator.work(work.workId);
+    expect(recovered.state).toBe("UNKNOWN");
+    expect(recovered.error).toContain("before exact process custody");
   });
   it.skipIf(process.platform !== "win32")("does not prove Task Scheduler with a mismatched binary digest", () => {
     const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-digest-"));

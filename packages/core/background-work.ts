@@ -44,7 +44,9 @@ export interface BackgroundWorkRecord extends BackgroundWorkV1 {
   error: string | null;
   launchAdmission?: {
     backendId: string; backendConfigurationDigest: string | null; platformProofRef: string | null;
-    profileId: string; profileVersion: number; executableSha256: string; argv: string[]; cwd: string; admittedAt: string; serviceJob?: ServiceJobMetadataV1;
+    profileId: string; profileVersion: number; executableSha256: string; argv: string[]; cwd: string;
+    readRoots?: string[]; writeRoots?: string[]; networkPolicy?: ApprovedLaunch["networkPolicy"]; secretRefs?: string[];
+    admittedAt: string; serviceJob?: ServiceJobMetadataV1;
   };
   createdAt: string;
   updatedAt: string;
@@ -54,10 +56,18 @@ export interface BackgroundWorkRecord extends BackgroundWorkV1 {
 export interface OwnedCommandSpec { executable: string; argv: string[]; cwd: string; environment?: Record<string, string> }
 export interface ExitReceipt { pid: number; creationToken: string | null; exitCode: number | null; signal: string | null; observedAt: string }
 interface IdleExecutionResult { outcome: BackgroundOutcome; teardownConfirmed: boolean; advisory?: unknown; error?: string }
-type ObservedBackend = ExecutionBackend & { launchObserved?: (request: ApprovedLaunch & {
-  environment: Readonly<Record<string, string>>; timeoutMs: number; rootIdentities: readonly RootIdentity[];
-  executableIdentity: { dev: string; ino: string }; signal: AbortSignal; assertCurrent: () => void;
-}) => Promise<LaunchedProcess> };
+type ObservedBackend = ExecutionBackend & {
+  launchObserved?: (request: ApprovedLaunch & {
+    environment: Readonly<Record<string, string>>; timeoutMs: number; rootIdentities: readonly RootIdentity[];
+    executableIdentity: { dev: string; ino: string }; signal: AbortSignal; assertCurrent: () => void;
+  }) => Promise<LaunchedProcess>;
+  /** A backend-approved durable service execution plan. Without this exact
+   * preparation the supervisor must never run the admitted payload directly:
+   * Task Scheduler custody alone is not filesystem/network confinement. */
+  prepareServiceLaunch?: (request: ApprovedLaunch & {
+    workId: string; environment: Readonly<Record<string, string>>; timeoutMs: number; assertCurrent: () => void;
+  }) => Promise<OwnedCommandSpec>;
+};
 type ExecutionGateDecision = { allowed: true; launch: ApprovedLaunch; backend: ObservedBackend } | { allowed: false; reason: string };
 
 export interface ServiceJobMetadataV1 {
@@ -65,7 +75,13 @@ export interface ServiceJobMetadataV1 {
 }
 export interface ServiceSupervisorAdapter {
   readonly proven: boolean;
-  launch(input: { workId: string; spec: OwnedCommandSpec; deadlineMs: number }): Promise<{ job: ServiceJobMetadataV1; process: LaunchedProcess }>;
+  launch(input: {
+    workId: string; spec: OwnedCommandSpec; deadlineMs: number;
+    /** Persisted before external publication; throwing aborts registration. */
+    onJobRegistered?: (job: ServiceJobMetadataV1) => void;
+    /** Revalidated immediately before publication/start boundaries. */
+    assertCurrent?: () => void;
+  }): Promise<{ job: ServiceJobMetadataV1; process: LaunchedProcess }>;
   reconnect(job: ServiceJobMetadataV1): Promise<LaunchedProcess | null>;
   /** Remove the terminal service registration when the adapter can prove it owns it. */
   unregister?(job: ServiceJobMetadataV1): Promise<boolean>;
@@ -140,7 +156,13 @@ const backgroundWorkRecordSchema = backgroundWorkV1Schema.extend({
   launchAdmission: z.strictObject({
     backendId: z.string().min(1), backendConfigurationDigest: z.string().nullable(), platformProofRef: z.string().nullable(),
     profileId: z.string().min(1), profileVersion: z.number().int().positive(), executableSha256: Sha256Hex,
-    argv: z.array(z.string()), cwd: z.string().min(1), admittedAt: durableStamp,
+    argv: z.array(z.string()), cwd: z.string().min(1),
+    readRoots: z.array(z.string()).max(64).optional(), writeRoots: z.array(z.string()).max(64).optional(),
+    networkPolicy: z.discriminatedUnion("mode", [
+      z.strictObject({ mode: z.literal("none") }),
+      z.strictObject({ mode: z.literal("allowlist"), origins: z.array(z.string().max(2048)).min(1).max(256) }),
+    ]).optional(),
+    secretRefs: z.array(z.string()).max(64).optional(), admittedAt: durableStamp,
     serviceJob: z.strictObject({ adapterId: z.string().min(1), jobName: z.string().min(1), specDigest: Sha256Hex, registeredAt: durableStamp }).optional(),
   }).optional(),
   createdAt: durableStamp, updatedAt: durableStamp,
@@ -546,7 +568,7 @@ export class BackgroundWorkCoordinator {
   async startCommand(workId: string): Promise<BackgroundWorkRecord> {
     const work = this.requireWork(workId);
     if (work.kind !== "COMMAND" || !work.command) throw new HarnessError("INVALID_INPUT", "This work is not an owned command.");
-    if (work.lifetime === "APPROVED_SERVICE" && !this.serviceSupervisor?.proven) throw new HarnessError("BACKGROUND_DISABLED", "Only RUN-lifetime commands are supported without a proven supervisor.");
+    if (work.lifetime === "APPROVED_SERVICE" && (!this.isEnabled("jobs.serviceLifetimeV1") || !this.serviceSupervisor?.proven)) throw new HarnessError("BACKGROUND_DISABLED", "Only RUN-lifetime commands are supported without an enabled proven supervisor.");
     if (!this.executionGate) {
       return this.store.internal("background.work.blocked", null, () => this.transition(this.requireWork(workId), "BLOCKED", { blockedReason: BACKGROUND_HOLD_REASONS.executionProfile })) as BackgroundWorkRecord;
     }
@@ -607,6 +629,10 @@ export class BackgroundWorkCoordinator {
       executableSha256: admission.launch.executableSha256,
       argv: [...admission.launch.argv],
       cwd: admission.launch.cwd,
+      readRoots: [...admission.launch.readRoots],
+      writeRoots: [...admission.launch.writeRoots],
+      networkPolicy: admission.launch.networkPolicy.mode === "none" ? { mode: "none" } : { mode: "allowlist", origins: [...admission.launch.networkPolicy.origins] },
+      secretRefs: [...admission.launch.secretRefs],
       admittedAt: iso(this.now()),
       ...(serviceJob ? { serviceJob } : {}),
     });
@@ -614,20 +640,42 @@ export class BackgroundWorkCoordinator {
       if (!this.serviceSupervisor?.proven) {
         return this.store.internal("background.work.blocked", null, () => this.transition(work, "BLOCKED", { blockedReason: BACKGROUND_HOLD_REASONS.supervisor })) as BackgroundWorkRecord;
       }
+      if (typeof backend.prepareServiceLaunch !== "function") {
+        return this.store.internal("background.work.blocked", null, () => this.transition(work, "BLOCKED", { blockedReason: BACKGROUND_HOLD_REASONS.supervisor, error: "The admitted backend does not expose an approved durable service execution plan." })) as BackgroundWorkRecord;
+      }
       const launchControl = new AbortController();
+      const assertCurrent = () => {
+        const current = storedWork(this.store, workId);
+        if (!current || current.state === "SETTLED" || current.state === "UNKNOWN" || this.draining)
+          throw new HarnessError("CANCELLED", "The background admission changed before service publication.");
+      };
       try {
+        const serviceSpec = await backend.prepareServiceLaunch({
+          ...admission.launch,
+          workId,
+          environment: Object.freeze({ ...(spec.environment ?? {}) }),
+          timeoutMs: Math.max(1_000, work.deadlineMs - this.now()),
+          assertCurrent,
+        });
+        let registeredAdmission: NonNullable<BackgroundWorkRecord["launchAdmission"]> | null = null;
         const service = await this.serviceSupervisor.launch({
           workId,
-          spec: {
-            executable: admission.launch.executable,
-            argv: [...admission.launch.argv],
-            cwd: admission.launch.cwd,
-            ...(spec.environment ? { environment: spec.environment } : {}),
-          },
+          spec: serviceSpec,
           deadlineMs: work.deadlineMs,
+          assertCurrent,
+          onJobRegistered: job => {
+            registeredAdmission = admissionRecord(job);
+            this.store.internal("background.servicejob.registered", null, () => {
+              const current = this.requireWork(workId);
+              if (current.state === "SETTLED" || current.state === "UNKNOWN" || this.draining)
+                throw new HarnessError("CANCELLED", "The background admission changed before service publication.");
+              this.transition(current, current.state, { launchAdmission: registeredAdmission! }, "The exact service job mapping is durable before external publication.");
+            });
+          },
         });
-        return this.attachCommandProcess(workId, service.process, launchControl, admissionRecord(service.job));
+        return this.attachCommandProcess(workId, service.process, launchControl, registeredAdmission ?? admissionRecord(service.job));
       } catch (error) {
+        if (error instanceof HarnessError && error.code === "CANCELLED") return this.requireWork(workId);
         const uncertain = error instanceof HarnessError && error.code === "CLEANUP_FAILED";
         return this.store.internal(uncertain ? "background.work.unknown" : "background.work.failed", null, () => this.transition(this.requireWork(workId), uncertain ? "UNKNOWN" : "SETTLED", uncertain ? { error: error instanceof Error ? error.message : String(error) } : { outcome: "FAILED", settledAtMs: this.now(), error: error instanceof Error ? error.message : String(error) })) as BackgroundWorkRecord;
       }
@@ -670,6 +718,21 @@ export class BackgroundWorkCoordinator {
     if (!Number.isSafeInteger(processHandle.pid) || processHandle.pid <= 0) {
       try { await processHandle.terminate(); } catch { /* teardown failure remains below */ }
       return this.store.internal("background.work.unknown", null, () => this.transition(this.requireWork(workId), "UNKNOWN", { error: "The backend did not return positive owned-process identity." })) as BackgroundWorkRecord;
+    }
+    const beforeAttach = this.requireWork(workId);
+    const serviceReconnect = beforeAttach.state === "RUNNING" && beforeAttach.lifetime === "APPROVED_SERVICE"
+      && beforeAttach.launchAdmission?.serviceJob?.jobName === launchAdmission.serviceJob?.jobName
+      && beforeAttach.launchAdmission?.serviceJob?.specDigest === launchAdmission.serviceJob?.specDigest;
+    if (beforeAttach.state === "SETTLED" || beforeAttach.state === "UNKNOWN" || (beforeAttach.state === "RUNNING" && !serviceReconnect) || this.draining || this.sessions.has(workId)) {
+      let teardownFailure: string | null = null;
+      try { await processHandle.terminate(); } catch (error) { teardownFailure = error instanceof Error ? error.message : String(error); }
+      if (!teardownFailure && launchAdmission.serviceJob && this.serviceSupervisor?.unregister) {
+        try {
+          if (!(await this.serviceSupervisor.unregister(launchAdmission.serviceJob))) teardownFailure = "The unadopted service task registration could not be removed.";
+        } catch (error) { teardownFailure = error instanceof Error ? error.message : String(error); }
+      }
+      if (teardownFailure) return this.markUnknown(workId, teardownFailure);
+      return this.requireWork(workId);
     }
     const identity: ProcessIdentityV1 = {
       pid: processHandle.pid,
@@ -1253,7 +1316,13 @@ export class BackgroundWorkCoordinator {
   // ---- recovery, shutdown and rollback ----
 
   private async recoverServiceProcesses(): Promise<void> {
-    if (!this.serviceSupervisor?.proven) return;
+    const available = this.isEnabled("jobs.serviceLifetimeV1") && this.serviceSupervisor?.proven === true;
+    if (!available) {
+      for (const work of storedWorks(this.store))
+        if (work.state === "RUNNING" && work.kind === "COMMAND" && work.lifetime === "APPROVED_SERVICE" && work.launchAdmission?.serviceJob && !storedExitReceipt(this.store, work.workId))
+          this.markUnknown(work.workId, "The enabled proven service supervisor is unavailable after restart.");
+      return;
+    }
     for (const work of storedWorks(this.store)) {
       const serviceJob = work.launchAdmission?.serviceJob;
       if (work.state !== "RUNNING" || work.kind !== "COMMAND" || work.lifetime !== "APPROVED_SERVICE" || !serviceJob || storedExitReceipt(this.store, work.workId) || this.sessions.has(work.workId)) continue;
@@ -1277,7 +1346,12 @@ export class BackgroundWorkCoordinator {
           && decision.launch.profileVersion === admitted.profileVersion
           && decision.launch.executableSha256 === admitted.executableSha256
           && decision.launch.cwd === admitted.cwd
-          && JSON.stringify(decision.launch.argv) === JSON.stringify(admitted.argv);
+          && JSON.stringify(decision.launch.argv) === JSON.stringify(admitted.argv)
+          && JSON.stringify(decision.launch.readRoots) === JSON.stringify(admitted.readRoots)
+          && JSON.stringify(decision.launch.writeRoots) === JSON.stringify(admitted.writeRoots)
+          && JSON.stringify(decision.launch.networkPolicy) === JSON.stringify(admitted.networkPolicy)
+          && JSON.stringify(decision.launch.secretRefs) === JSON.stringify(admitted.secretRefs)
+          && typeof decision.backend.prepareServiceLaunch === "function";
         if (!sameLaunch) {
           this.markUnknown(work.workId, decision.allowed ? "The service execution proof or approved launch changed while the host was away." : `The service execution policy no longer admits the work (${decision.reason}).`);
           continue;
@@ -1303,7 +1377,12 @@ export class BackgroundWorkCoordinator {
     this.scheduler.recover();
     this.store.internal("background.work.recovered", null, () => {
       for (const work of storedWorks(this.store)) {
-        if (work.state === "QUEUED" && work.kind === "COMMAND" && work.effectId?.startsWith("operation:")) {
+        if (work.state === "QUEUED" && work.kind === "COMMAND" && work.lifetime === "APPROVED_SERVICE" && work.launchAdmission?.serviceJob) {
+          // The exact job mapping is durable before publication. If the host
+          // disappeared before process custody reached RUNNING, whether the
+          // service actually started is uncertain; never replay or control it.
+          this.transition(work, "UNKNOWN", { error: "The host interrupted service launch after registration but before exact process custody was recorded." });
+        } else if (work.state === "QUEUED" && work.kind === "COMMAND" && work.effectId?.startsWith("operation:")) {
           // A foreground handoff may commit its durable work row and then lose
           // the host before the original child is adopted. That row is proof
           // of interruption, never permission to spawn a replacement.
