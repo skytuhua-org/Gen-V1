@@ -1,7 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import type { HostCommand } from '../../packages/contracts';
-import { getPreferences, type UiPreferences } from '../../packages/contracts/preferences';
+import { unavailableIdentity } from '../../packages/contracts/authentication';
+import { getPreferences, PROJECT_PALETTE, type UiPreferences } from '../../packages/contracts/preferences';
 import { serveTaskFixture, taskFixture } from './task-interface-fixture';
 import {mkdir} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
@@ -118,11 +119,14 @@ async function openSettings(page: Page, theme: 'dark' | 'light' = 'dark', mutate
   });
   await page.route('**/api/workspace', route => route.fulfill({ json: { projects: [], state: { version: 1, revision: 0, activeCanvasId: 'workspace-default', canvases: [{ version: 1, id: 'workspace-default', name: 'Workspace', preset: 'workspace', viewport: { x: 0, y: 0, zoom: 1 }, panels: [], filter: 'active', projectIds: [] }], profiles: [], disabledKinds: [], integrations: {} } } }));
   await page.route('**/api/environment', route => route.fulfill({ json: { revision: 0, entries: [], secretStorageAvailable: false } }));
-  await page.goto('/');
+  await openApp(page);
+  const width = page.viewportSize()?.width ?? 1440;
+  if (width <= 700) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+  await page.getByRole('button', { name: 'Source-bound task fixture Ready', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await expect(composer).toBeEnabled();
   await composer.fill('Retain this conversation draft');
-  if ((page.viewportSize()?.width ?? 1440) < 760) await composer.press('Control+,');
+  if (width < 760) await composer.press('Control+,');
   else { await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click(); }
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
@@ -218,8 +222,77 @@ test('font sizes accept individual keystrokes and commit only bounded values',as
   await size.fill('');await size.pressSequentially('99');await expect(size).toHaveAttribute('aria-invalid','true');await size.press('Tab');await expect(size).toHaveValue('99');expect(commands.filter(command=>command.type==='settings.update')).toHaveLength(1);
 });
 
+test('provider, accent and project pickers each have one keyboard stop and move selection',async({page})=>{
+ const host=await openSettings(page,'dark',snapshot=>{
+   snapshot.threads[0].projectId='keyboard-project';
+   snapshot.threads[0].projectName='Keyboard project';
+   snapshot.settings.preferences={projectColors:{'["local","keyboard-project"]':'#123abc'}};
+ });
+ const {dialog,nav}=host;
+ const oneStop=(group:Locator)=>expect(group.locator('button[tabindex="0"]')).toHaveCount(1);
+ await nav.getByRole('tab',{name:'Models & Accounts',exact:true}).click();
+ const providers=dialog.getByRole('radiogroup',{name:'Subscription providers',exact:true});
+ await oneStop(providers);
+ const firstProvider=providers.getByRole('radio').first(),lastProvider=providers.getByRole('radio').last();
+ await providers.getByRole('radio',{checked:true}).focus();
+ await page.keyboard.press('End');
+ await expect(lastProvider).toBeFocused();await expect(lastProvider).toBeChecked();
+ await page.keyboard.press('ArrowRight');
+ await expect(firstProvider).toBeFocused();await expect(firstProvider).toBeChecked();
+ await page.keyboard.press('Tab');
+ expect(await providers.evaluate(node=>node.contains(document.activeElement))).toBe(false);
+
+ await nav.getByRole('tab',{name:'Appearance',exact:true}).click();
+ const accent=dialog.getByRole('radiogroup',{name:'Accent',exact:true});
+ await oneStop(accent);
+ const accentFirst=accent.getByRole('radio').first(),accentLast=accent.getByRole('radio').last();
+ await accent.getByRole('radio',{checked:true}).focus();
+ await page.keyboard.press('Home');
+ await expect(accentFirst).toBeFocused();await expect(accentFirst).toBeChecked();
+ await page.keyboard.press('ArrowUp');
+ await expect(accentLast).toBeFocused();await expect(accentLast).toBeChecked();
+ const swatchShadow = (swatch: Locator) => swatch.evaluate(node => getComputedStyle(node).boxShadow);
+ expect(await swatchShadow(accentLast)).not.toBe(await swatchShadow(accentFirst));
+
+ const project=dialog.getByRole('radiogroup',{name:'Keyboard project',exact:true});
+ await oneStop(project);
+ await expect(project.getByRole('radio',{checked:true})).toHaveCount(0);
+ let releaseSave!: () => void;
+ const saveGate = new Promise<void>(resolve => { releaseSave = resolve; });
+ let projectSaves = 0;
+ await page.route('**/api/commands', async route => {
+   const command = route.request().postDataJSON() as HostCommand;
+   if (command.type === 'settings.update' && (command.payload.preferences as Partial<UiPreferences>)?.projectColors) {
+     projectSaves++;
+     await saveGate;
+   }
+   await route.fallback();
+ });
+ const next=project.getByRole('radio').nth(1);
+ try {
+   await project.getByRole('radio').first().focus();
+   await page.keyboard.press('ArrowDown');
+   await expect(next).toHaveAttribute('aria-disabled', 'true');
+   await expect(next).toBeFocused();
+   await page.keyboard.press('ArrowDown');
+   await page.keyboard.press('Space');
+   await expect(next).toBeFocused();
+ } finally {
+   releaseSave();
+ }
+ await expect(next).toBeChecked();await expect(next).toBeFocused();
+ expect(projectSaves).toBe(1);
+ await expect.poll(()=>getPreferences(host.snapshot.settings).projectColors['["local","keyboard-project"]']).toBe(Object.values(PROJECT_PALETTE)[1]);
+ await oneStop(project);
+ await page.keyboard.press('Tab');
+ await expect(dialog.getByRole('textbox',{name:'Custom color for Keyboard project',exact:true})).toBeFocused();
+});
+
 test('saving a project color preserves the active appearance preview',async({page})=>{
-  const host=await openSettings(page);host.snapshot.threads[0].projectId='preview-project';host.snapshot.threads[0].projectName='Preview project';await host.publish();
+  const host=await openSettings(page,'dark',snapshot=>{
+    snapshot.threads[0].projectId='preview-project';
+    snapshot.threads[0].projectName='Preview project';
+  });
   await host.nav.getByRole('tab',{name:'Appearance',exact:true}).click();await host.dialog.getByRole('combobox',{name:'Density',exact:true}).click();await page.getByRole('option',{name:/^Touch/}).click();
   await host.dialog.getByRole('button',{name:'Preview',exact:true}).click();await expect(page.locator('html')).toHaveAttribute('data-density','touch');
   await host.dialog.getByRole('textbox',{name:'Custom color for Preview project',exact:true}).fill('#123abc');await host.dialog.getByRole('button',{name:'Save color',exact:true}).click();
@@ -316,12 +389,12 @@ test('search results navigate to the real target with reveal and focus; Escape c
 
 test('provider search selects its detail and repeats without probing unrelated providers',async({page})=>{
   const {dialog,search}=await openSettings(page),reads:string[]=[];
-  await page.route('**/api/account-auth?*',route=>{const providerId=new URL(route.request().url()).searchParams.get('providerId')!;reads.push(providerId);return route.fulfill({json:{providerId,accountId:null,state:'unknown',identity:{availability:'unavailable'},lastCheckedAt:null,localSignout:false,message:'Synthetic selected-provider status.'}});});
+  await page.route('**/api/account-auth?*',route=>{const providerId=new URL(route.request().url()).searchParams.get('providerId')!;reads.push(providerId);return route.fulfill({json:{providerId,accountId:null,state:'unknown',identity:unavailableIdentity(),lastCheckedAt:null,localSignout:false,message:'Synthetic selected-provider status.'}});});
   for(const provider of [{id:'gemini-cli',query:'Gemini'},{id:'cursor-sdk',query:'Cursor'},{id:'gemini-cli',query:'Gemini'}]){
     await search.fill(provider.query);await dialog.getByRole('button',{name:new RegExp('^'+provider.query)}).click();
     const target=dialog.locator(`[data-setting-id="provider-${provider.id}"]`);await expect(target).toBeVisible();
     await expect(target.locator('.connection-account-auth')).toHaveAttribute('data-state','unknown');await expect(target.locator('.connection-auth-summary strong')).toHaveText('Status unknown');await expect(dialog.locator('.connection-row')).toHaveCount(1);
-    await expect(dialog.getByRole('radiogroup',{name:'Provider'}).getByRole('radio',{name:provider.query,exact:true})).toHaveAttribute('aria-checked','true');
+    await expect(dialog.getByRole('radiogroup',{name:'Subscription providers'}).getByRole('radio',{name:provider.query,exact:true})).toBeChecked();
     await expect.poll(()=>target.evaluate(node=>node===document.activeElement||node.contains(document.activeElement))).toBe(true);
   }
   expect(reads).toEqual(['gemini-cli','cursor-sdk','gemini-cli']);
@@ -336,7 +409,7 @@ for(const provider of [{query:'OpenCode runtime',id:'opencode',name:/^OpenCode r
 test('provider radio group supports roving keyboard selection (#2743 T01/T03)',async({page})=>{
   const {dialog,nav}=await openSettings(page);
   await nav.getByRole('tab',{name:'Models & Accounts',exact:true}).click();
-  const group=dialog.getByRole('radiogroup',{name:'Provider',exact:true}),radios=group.getByRole('radio');
+  const group=dialog.getByRole('radiogroup',{name:'Subscription providers',exact:true}),radios=group.getByRole('radio');
   await expect(radios).toHaveCount(12);
   await expect(radios.first()).toHaveAttribute('aria-checked','true');
   await expect(radios.first()).toHaveAttribute('tabindex','0');
