@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { gradeBlindQualityPackages, materiallyDisagrees, parseGraderOutput, parseResponsesStream, reviewerPrompt, type GraderInvoker } from '../evals/token-efficiency/quality-grader.ts';
+import { gradeBlindQualityPackages, materiallyDisagrees, parseGraderOutput, parseResponsesStream, reviewerPrompt, terraGraderCostUsd, type GraderInvoker } from '../evals/token-efficiency/quality-grader.ts';
 import { canonicalJson } from '../evals/token-efficiency/quality-evidence.ts';
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -70,6 +70,20 @@ describe('blind quality grader', () => {
     expect(result.usage.unknown).toBe(true);
   });
 
+
+
+  it('preserves metered usage when a reviewer response is invalid', async () => {
+    const invoker: GraderInvoker = async () => ({ text: 'not json', usage: { inputTokens: 100, outputTokens: 20, costUsd: 0.0002 }, provider: 'synthetic', model: 'test' });
+    const result = await gradeBlindQualityPackages({ blindPackages: { 'case-one/case-one-r1/1/A': pkg }, invoker });
+    expect(result.failures).toHaveLength(2);
+    expect(result.scores).toEqual([]);
+    expect(result.receipts.every(receipt => receipt.responseDigest !== null && receipt.provider === 'synthetic')).toBe(true);
+    expect(result.usage).toEqual({ attempts: 2, inputTokens: 200, outputTokens: 40, costUsd: 0.0004, unknown: false });
+  });
+
+  it('uses documented Terra cache-write pricing in derived grading cost', () => {
+    expect(terraGraderCostUsd(100, 5, 20, 10)).toBeCloseTo(0.0001185);
+  });
 
   it('parses completed OpenAI response streams without trusting incomplete streams', () => {
     const output = score();

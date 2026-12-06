@@ -143,8 +143,19 @@ async function invokeParsed(invoker: GraderInvoker, pkg: BlindPackage, packageKe
     packageKey, blindLabel: pkg.blindLabel, role, reviewerIndex,
     reviewerDigest: reviewerDigest(reviewerIndex, role), promptDigest: sha256(prompt), evidenceDigest,
   };
+  let result: GraderInvocationResult;
   try {
-    const result = await invoker({ prompt, role, reviewerIndex, packageKey });
+    result = await invoker({ prompt, role, reviewerIndex, packageKey });
+  } catch (error) {
+    return {
+      output: null,
+      receipt: {
+        ...base, responseDigest: null, ok: false, error: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500),
+        usage: { inputTokens: null, outputTokens: null, costUsd: null }, provider: null, model: null,
+      },
+    };
+  }
+  try {
     const output = parseGraderOutput(result.text);
     return {
       output,
@@ -157,8 +168,8 @@ async function invokeParsed(invoker: GraderInvoker, pkg: BlindPackage, packageKe
     return {
       output: null,
       receipt: {
-        ...base, responseDigest: null, ok: false, error: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500),
-        usage: { inputTokens: null, outputTokens: null, costUsd: null }, provider: null, model: null,
+        ...base, responseDigest: sha256(result.text), ok: false, error: error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500),
+        usage: result.usage, provider: result.provider, model: result.model,
       },
     };
   }
@@ -222,6 +233,11 @@ export async function gradeBlindQualityPackages(options: {
       unknown,
     },
   };
+}
+
+export function terraGraderCostUsd(input: number, output: number, cacheRead: number, cacheWrite: number): number {
+  const uncached = input - cacheRead;
+  return (uncached * 1 + cacheRead * 0.05 + cacheWrite * 1.25 + output * 5) / 1_000_000;
 }
 
 function responseText(json: any): string {
@@ -293,7 +309,8 @@ export function createOpenAiGraderInvoker(options: { authFile: string; model?: s
     const output = typeof usage.output_tokens === 'number' ? usage.output_tokens : null;
     const inputDetails = usage.input_tokens_details ?? {};
     const cacheRead = typeof inputDetails.cached_tokens === 'number' ? inputDetails.cached_tokens : 0;
-    const cost = input === null || output === null ? null : ((input - cacheRead) * 1 + cacheRead * 0.05 + output * 5) / 1_000_000;
+    const cacheWrite = typeof inputDetails.cache_write_tokens === 'number' ? inputDetails.cache_write_tokens : 0;
+    const cost = input === null || output === null ? null : terraGraderCostUsd(input, output, cacheRead, cacheWrite);
     return { text: streamed.text, usage: { inputTokens: input, outputTokens: output, costUsd: cost }, provider: 'openai-oauth', model };
   };
 }
