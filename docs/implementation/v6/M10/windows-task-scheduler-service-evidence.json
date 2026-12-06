@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T01:01:58.223Z",
+  "generatedAt": "2026-12-06T14:56:28.990732Z",
   "platform": {
     "platform": "win32",
     "release": "10.0.20348",
@@ -11,7 +11,9 @@
     "product": "Microsoft Windows Task Scheduler",
     "service": "Schedule",
     "schtasksPath": "<system32>/schtasks.exe",
-    "schtasksSha256": "1698c6135f494b35c3b5286dec0603e6f90523eccdd91039a7b6eb028e2ee2d2"
+    "schtasksSha256": "1698c6135f494b35c3b5286dec0603e6f90523eccdd91039a7b6eb028e2ee2d2",
+    "logonType": "InteractiveToken",
+    "sessionBoundary": "owner's interactive Windows logon session; logoff/no-session is UNKNOWN"
   },
   "node": {
     "path": "<nodeExecutable>",
@@ -65,7 +67,8 @@
       "stderrBytes": 0,
       "stdoutText": "service-evidence-started\n",
       "unregistered": true,
-      "registrationAbsentAfterTeardown": true
+      "registrationAbsentAfterTeardown": true,
+      "mode": "historical-S4U-adapter-evidence"
     },
     {
       "name": "task-scheduler-service-restart-fault-injection",
@@ -101,7 +104,48 @@
       "cleanupDeleteSucceeded": true,
       "registrationAbsentAfterTeardown": true,
       "survivalProven": false,
-      "interpretation": "The Schedule service restart itself succeeded. The running job later had no terminal receipt and no fresh worker heartbeat/status evidence when reconciled after the resulting environment outage, so exact custody was not proven and reconnect/control is correctly refused. This is fail-closed evidence only; it does not prove worker survival across supervisor restart."
+      "interpretation": "The Schedule service restart itself succeeded. The running job later had no terminal receipt and no fresh worker heartbeat/status evidence when reconciled after the resulting environment outage, so exact custody was not proven and reconnect/control is correctly refused. This is fail-closed evidence only; it does not prove worker survival across supervisor restart.",
+      "mode": "historical-S4U-adapter-evidence"
+    },
+    {
+      "name": "production-composition-close-reconnect-output",
+      "mode": "InteractiveToken",
+      "candidateOnly": true,
+      "candidateSource": "local branch devin/m10-task-scheduler-interactive; final evidence must be regenerated if the merged source differs",
+      "accountBoundary": "non-administrator standard local user; same account as admitting host; no password stored in the task",
+      "composition": {
+        "status": "COMPOSED",
+        "audit": "RECORDED"
+      },
+      "job": {
+        "adapterId": "windows-task-scheduler-v1",
+        "jobName": "GenV1-M10-b2361a3531ecfd3cfb5a67f6482a4621",
+        "specDigest": "d40502ee0446c73b2dd5303285d2c6b06b452737aaf95c27086846ddbc4fe829",
+        "registeredAt": "2026-12-06T14:50:59.041Z"
+      },
+      "identityToken": "windows-task-scheduler:GenV1-M10-b2361a3531ecfd3cfb5a67f6482a4621:d40502ee0446c73b2dd5303285d2c6b06b452737aaf95c27086846ddbc4fe829:22604:2026-12-06T14:50:59.233Z",
+      "workerTree": [
+        22604,
+        23116
+      ],
+      "hostCloseReopenReconnect": true,
+      "reconnectedSameWorkerPid": true,
+      "stdoutText": "payload-output:20904\n",
+      "stderrText": "payload-error-output:20904\n",
+      "combinedOutputText": "payload-output:20904\npayload-error-output:20904\n",
+      "terminal": {
+        "exitCode": 1,
+        "termination": "CANCELLED"
+      },
+      "unregistered": true,
+      "payloadObserved": "payload:20904",
+      "survivalProven": {
+        "applicationClose": true,
+        "supervisorRestart": false,
+        "osRestart": false,
+        "userLogoff": false
+      },
+      "interpretation": "The admitting host process exited after service admission. A later same-user host composition reconnected to the exact worker/tree, observed byte output, stop request produced a terminal CANCELLED receipt, and the task registration was removed. This proves application-close custody only inside the owner interactive session; it does not prove logoff, OS restart, or supervisor-restart survival."
     }
   ]
 }
