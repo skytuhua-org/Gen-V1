@@ -131,6 +131,7 @@ const preparedSchema = z.strictObject({
 });
 const storedPreparedSchema = preparedSchema.extend({ consumed: z.unknown().optional() });
 const storedReceiptSchema = editReceiptV1Schema.extend({ journalId: z.string().min(1).max(200) });
+const ownedStateSchema = z.looseObject({ owner: z.unknown() });
 
 function invalidEditJournalState(): never {
   throw new HarnessError("EDIT_JOURNAL_STORE_INVALID", "Durable edit journal state is invalid.");
@@ -149,7 +150,9 @@ function storedReceiptRows(store: Store, scope: CheckpointScope): StoredReceipt[
   return durableStateRows(store, EDIT_JOURNAL_KIND, invalidEditJournalState).flatMap(row => {
     const parsed = storedReceiptSchema.safeParse(row.value);
     if (!parsed.success) {
-      if (row.threadId === scope.threadId) invalidEditJournalState();
+      const owned = ownedStateSchema.safeParse(row.value);
+      const owner = owned.success ? checkpointScopeSchema.safeParse(owned.data.owner) : null;
+      if (row.threadId === scope.threadId || (owner?.success && sameScope(owner.data, scope))) invalidEditJournalState();
       return [];
     }
     const receipt = parsed.data;
@@ -162,7 +165,9 @@ function storedPreparedRows(store: Store, scope: CheckpointScope): (PreparedEdit
   return durableStateRows(store, EDIT_JOURNAL_PREPARED_KIND, invalidEditJournalState).flatMap(row => {
     const parsed = storedPreparedSchema.safeParse(row.value);
     if (!parsed.success) {
-      if (row.threadId === scope.threadId) invalidEditJournalState();
+      const owned = ownedStateSchema.safeParse(row.value);
+      const owner = owned.success ? checkpointScopeSchema.safeParse(owned.data.owner) : null;
+      if (row.threadId === scope.threadId || (owner?.success && sameScope(owner.data, scope))) invalidEditJournalState();
       return [];
     }
     const marker = parsed.data;

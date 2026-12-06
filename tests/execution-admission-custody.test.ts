@@ -141,3 +141,13 @@ it('ignores unrelated malformed prepared residue while failing malformed residue
   });
   expect(() => journal.pendingPrepared(owner)).toThrow(expect.objectContaining({ code: 'EDIT_JOURNAL_STORE_INVALID' }));
 });
+
+it('rejects malformed foreign-custody residue that names the requested journal owner', async () => {
+  const { store, journal, owner } = await journalFixture();
+  store.internal('fixture.owner-malformed-receipt', 'foreign-thread', () => {
+    store.put('workspaceEditReceipt', 'owner-malformed-receipt', 'foreign-thread', { owner, malformed: true });
+    store.put('workspaceEditPrepared', 'owner-malformed|src/a.ts', 'foreign-thread', { owner, malformed: true });
+  });
+  expect(() => journal.receipts(owner)).toThrow(expect.objectContaining({ code: 'EDIT_JOURNAL_STORE_INVALID' }));
+  expect(() => journal.pendingPrepared(owner)).toThrow(expect.objectContaining({ code: 'EDIT_JOURNAL_STORE_INVALID' }));
+});
