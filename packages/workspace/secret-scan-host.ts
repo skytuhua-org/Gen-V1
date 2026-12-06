@@ -126,6 +126,7 @@ export class SecretScanHost {
         && approval.usedAt === undefined
         && Date.parse(approval.expiresAt) > Date.now()
         && approval.incomplete === (input.result.incomplete !== false)
+        && current.length === approval.fingerprints.length
         && current.every((fingerprint) => approval.fingerprints.includes(fingerprint));
       if (valid) {
         this.store.privateDiagnosticTransaction(() => this.store.put(APPROVAL_KIND, approval.approvalId, input.threadId, { ...approval, usedAt: now() }));

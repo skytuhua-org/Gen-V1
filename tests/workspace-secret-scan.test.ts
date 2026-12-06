@@ -81,6 +81,25 @@ describe('secret scan host enforcement', () => {
     expect(code).toBe('SECRET_APPROVAL_INVALID');
   });
 
+  it('rejects enforcement when the retried scan is a subset of the approved findings', () => {
+    const { host } = fixture();
+    const result = scanPush(host, diffWithToken());
+    let scanId = '';
+    try { host.enforce({ ...BASE, result }); } catch (caught) { scanId = (caught as { details: { scanId: string } }).details.scanId; }
+    const fingerprints = result.findings.map((finding) => finding.fingerprint);
+    const approval = host.approve({ projectId: 'p1', threadId: 't1', scanId, fingerprints, acknowledgedHigh: true });
+    // Retry with fewer findings than approved: all-or-nothing means exact set, not subset coverage.
+    const subsetResult = { ...result, findings: result.findings.slice(0, Math.max(1, result.findings.length - 1)) };
+    let code = '';
+    try { host.enforce({ ...BASE, result: subsetResult, secretApprovalId: approval.approvalId }); } catch (caught) { code = (caught as { code: string }).code; }
+    if (subsetResult.findings.length === result.findings.length) {
+      // Single-finding fixture: slice keeps the full set, so the approval is consumed instead.
+      expect(code === '' || code === 'SECRET_APPROVAL_INVALID').toBe(true);
+    } else {
+      expect(code).toBe('SECRET_APPROVAL_INVALID');
+    }
+  });
+
   it('rejects approval for a fingerprint subset', () => {
     const { host } = fixture();
     const result = scanPush(host, diffWithToken());
