@@ -4,7 +4,6 @@ import {PersonalInstructionsCard} from '../../apps/web/src/PersonalInstructionsC
 import '../../apps/web/src/styles.css';
 import '../../apps/web/src/shell.css';
 import '../../apps/web/src/settings.css';
-import '../../apps/web/src/personal-instructions.css';
 
 function Host() {
   const [enabled, setEnabled] = useState(true);

@@ -23,6 +23,7 @@ import {nextZoom,parseSavedZoom,zoomCommandFor,type ZoomCommand} from './app-zoo
 import {launchDesktopSignIn,parseDesktopSignInTarget} from './auth-launcher.ts';
 import {captureDesktopPlacement,createNormalBounds,parseDesktopPlacement,placeOnDesktopDisplay,restoreDesktopPlacement,retainDesktopPlacement,type DesktopDisplay,type DesktopPlacement} from './display-layout.ts';
 import type {ConnectionProviderId} from '../../packages/contracts/connections.ts';
+import {PERSONAL_INSTRUCTIONS_CHANNEL} from '../../packages/desktop-contract/index.ts';
 import {createAccountLoginFlows} from './account-login.ts';
 import {workspaceEvents} from './workspace-events.ts';
 import {applyNativeLayout,requestNativeClose,type NativeCloseOwner} from './layout-transaction.ts';
@@ -321,17 +322,17 @@ function registerIpc(){
  ipcMain.handle(channels.attentionPopupAction,async(event,value:unknown)=>{const native=attentionNative;if(!native||native.isDestroyed()||event.sender.id!==native.webContents.id||event.senderFrame!==event.sender.mainFrame||event.senderFrame.url!==attentionUrl||event.sender.getURL()!==attentionUrl)throw Error('Notification action denied.');if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==2)throw Error('Invalid notification action.');const action=value as Record<string,unknown>;if(!['open','dismiss','pause','resume'].includes(String(action.type))||typeof action.eventId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9:_.-]{0,999}$/.test(action.eventId))throw Error('Invalid notification action.');await attentionAction?.(action as unknown as AttentionPopupAction);});
  handle(channels.attentionOpen,async(record,value)=>{if(record.surface.kind!=='main'||typeof value!=='string')throw Error('Notification action denied.');await openAttention(value);});
  handle(channels.context,record=>context(record));
- handle(channels.personalInstructions,async(_record,value)=>{
-   const file=join(backendDataDir,'personal-instructions','AGENTS.md');
-   if(value==='reveal'){shell.showItemInFolder(file);return;}
-   if(value==='open'){try{await import('node:fs/promises').then(fs=>fs.mkdir(dirname(file),{recursive:true,mode:0o700})).then(()=>import('node:fs/promises').then(fs=>fs.writeFile(file,'',{flag:'a',mode:0o600})));}catch{return;}
-     const failure=await shell.openPath(file);if(failure)throw Error(failure);return;}
-   throw Error('Unknown personal instructions action.');});
  handle(channels.quickAskConfig,(record,value)=>{if(record.surface.kind!=='main'||!quickAskConfigValid(value))throw Error('Invalid quick-ask config.');return quickAskHost().applyConfig(value);});
  handle(channels.quickAskContext,(record,value)=>{if(record.surface.kind!=='main'||!quickAskContextValid(value))throw Error('Invalid quick-ask context.');quickAskHost().setContext(value);});
  handle(channels.quickAskHide,record=>{if(record.surface.kind!=='quick-ask')throw Error('This action is unavailable outside the quick-ask window.');quickAskHost().hide();});
  handle(channels.quickAskResize,(record,value)=>{if(record.surface.kind!=='quick-ask')throw Error('This action is unavailable outside the quick-ask window.');quickAskHost().resize(clampQuickAskHeight(value));});
  handle(channels.quickAskSent,(record,value)=>{if(record.surface.kind!=='quick-ask')throw Error('This action is unavailable outside the quick-ask window.');if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==2||!desktopId((value as Record<string,unknown>).threadId)||!['new','current'].includes(String((value as Record<string,unknown>).target)))throw Error('Invalid quick-ask result.');quickAskHost().sent(value as {threadId:string;target:'new'|'current'});});
+ handle(PERSONAL_INSTRUCTIONS_CHANNEL,async(_record,value)=>{
+   const file=join(backendDataDir,'personal-instructions','AGENTS.md');
+   if(value==='reveal'){shell.showItemInFolder(file);return;}
+   if(value==='open'){try{await import('node:fs/promises').then(fs=>fs.mkdir(dirname(file),{recursive:true,mode:0o700})).then(()=>import('node:fs/promises').then(fs=>fs.writeFile(file,'',{flag:'a',mode:0o600})));}catch{return;}
+     const failure=await shell.openPath(file);if(failure)throw Error(failure);return;}
+   throw Error('Unknown personal instructions action.');});
  handle(channels.projectPath,async(record,value)=>{
   if(record.surface.kind!=='main'&&record.surface.kind!=='workspace'&&record.surface.kind!=='thread')throw Error('This action is unavailable in this window.');
   const request=parseDesktopProjectPathRequest(value);

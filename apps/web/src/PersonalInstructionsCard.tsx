@@ -3,6 +3,8 @@ import {Check} from 'lucide-react';
 import {authenticated, command, read} from './api';
 import {PERSONAL_INSTRUCTIONS_MAX_BYTES, type PersonalInstructionsView} from '../../../packages/contracts/personal-instructions.ts';
 
+import './personal-instructions.css';
+
 const LIMIT = PERSONAL_INSTRUCTIONS_MAX_BYTES;
 const getView = (desktop: boolean) => authenticated(() => fetch(`/api/personal-instructions${desktop ? '?desktop=true' : ''}`, {credentials: 'same-origin', cache: 'no-store'})).then(read<PersonalInstructionsView>);
 const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
