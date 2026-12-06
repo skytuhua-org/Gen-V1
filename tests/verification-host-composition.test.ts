@@ -22,3 +22,14 @@ it.each([false, true])('production Hermes composition keeps verification authori
   await expect(service.prepareVerification(thread.id, proposal)).rejects.toMatchObject({code: configured ? 'FIXTURE_HOST_CAPABILITY' : 'VERIFICATION_BACKEND_UNAVAILABLE'});
   expect(executor.describe).toHaveBeenCalledTimes(configured ? 1 : 0); expect(executor.open).not.toHaveBeenCalled(); expect(store.all('operation')).toHaveLength(0);
 });
+
+it('production Hermes composition creates an automatic learning runtime without live inference', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'learning-composition-'));
+  const store = new Store(join(directory, 'state')), native: RuntimeAdapter = {configure: () => {}, models: async () => [], start: async () => {throw Error('No model inference in a composition test');}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
+  const service = createHermesService(store, native);
+  close.push(async () => {await service.dispose(); store.close(); rmSync(directory, {recursive: true, force: true});});
+  const learning = (service as unknown as {learning: {hooks: {factory(job: unknown): RuntimeAdapter | Promise<RuntimeAdapter>}}}).learning;
+  const adapter = await learning.hooks.factory({source: {threadId: 'source-thread', runId: 'source-run', epoch: 0}, modelId: 'openai/composition-learning', accountId: null, prompt: 'quoted source'});
+  expect(typeof adapter.start).toBe('function');
+  await adapter.dispose();
+});
