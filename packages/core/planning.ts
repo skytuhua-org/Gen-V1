@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {AgentFollowUpSchema,type AgentFollowUp,type AgentFollowUpTarget,type AgentInputTicket,type AgentInputStatus} from '../contracts/agent-input.ts';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { EMPTY_USAGE,HarnessError, type DataRecord,type HostCommand,type CommandReceipt,type Message, type ResourceGrant, type RunContext, type RuntimeAdapter, type RuntimeEvent,type RuntimeUsage, type StartRun, type Thread, type ToolCall } from '../contracts/index.ts';
 import {
   AgentProgressSchema, AgentUsageSchema, DelegateSchema, PlanRecordSchema, PlanUpdateSchema, PLANNING_PROVENANCE, planDataId,
@@ -12,6 +12,55 @@ import {accountResolver,assertAccountAvailable,modelProvider} from './accounts.t
 import {listSkills,viewSkill} from './skills.ts';
 import { canonicalPlanJobs, jobStepId, legacyStepStatus, projectPlanTimeline, stepState, type CanonicalPlanJobProvider, type PlanTimeline } from './plan-timeline.ts';
 import { storedAgentInput, storedAgentInputs, storedPlanningBatch, storedPlanningBatches, storedPlanningData, storedPlanningDataRows, storedPlanningResource, storedPlanningResources, storedPlanningThread, type PlanningBatch } from './plan-timeline.ts';
+
+function invalidPlanningEvidence(): never {
+  throw new HarnessError('PLANNING_STORE_INVALID', 'Durable planning evidence is invalid.');
+}
+function checkedPlanningEvidence<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidPlanningEvidence();
+  return parsed.data as T;
+}
+function planningEvidenceJson(body: string): unknown {
+  try { return JSON.parse(body); }
+  catch { invalidPlanningEvidence(); }
+}
+function planningEvidenceRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
+  return row === undefined ? null : {threadId: row.threadId, value: planningEvidenceJson(row.body)};
+}
+const nullableNumber = z.number().finite().nullable();
+const runtimeUsageEvidenceSchema = z.looseObject({
+  contextTokens: nullableNumber, contextWindow: nullableNumber, inputTokens: nullableNumber, outputTokens: nullableNumber,
+  cacheReadTokens: nullableNumber.optional(), cacheWriteTokens: nullableNumber.optional(), cost: nullableNumber,
+  activity: z.enum(['idle', 'running', 'compacting', 'retrying', 'queued', 'starting', 'generating', 'tool', 'cleanup']),
+  sessionPercent: nullableNumber, weeklyPercent: nullableNumber,
+});
+function storedPlanningUsage(store: Store, threadId: string): RuntimeUsage | null {
+  const row = planningEvidenceRow(store, 'usage', threadId);
+  if (!row) return null;
+  const envelope = checkedPlanningEvidence(z.looseObject({value: runtimeUsageEvidenceSchema}), row.value) as {value: RuntimeUsage};
+  if (row.threadId !== threadId) invalidPlanningEvidence();
+  return envelope.value;
+}
+const planningMessageSchema = z.looseObject({
+  id: z.string().min(1), threadId: z.string().min(1), role: z.enum(['user', 'assistant', 'activity']), content: z.string(), createdAt: z.string(), runId: z.string().nullable(),
+});
+function storedPlanningMessage(store: Store, id: string): Message | null {
+  const row = planningEvidenceRow(store, 'message', id);
+  if (!row) return null;
+  const message = checkedPlanningEvidence(planningMessageSchema, row.value) as unknown as Message;
+  if (message.id !== id || row.threadId !== message.threadId) invalidPlanningEvidence();
+  return message;
+}
+function archivedPlanningThread(store: Store, threadId: string): boolean {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('archivedThread', threadId) as {threadId: string | null; body: string} | undefined;
+  if (!row) return false;
+  const marker = planningEvidenceJson(row.body);
+  const legacyThreadMarker = marker !== null && typeof marker === 'object' && !Array.isArray(marker) && (marker as {id?: unknown}).id === threadId;
+  if ((marker !== true && !legacyThreadMarker) || (row.threadId !== null && row.threadId !== threadId)) invalidPlanningEvidence();
+  return true;
+}
 export { isNewerPlanSnapshot } from './plan-timeline.ts';
 
 export interface PlanningHooks {
@@ -89,7 +138,7 @@ export class PlanningCoordinator {
     if(!job||job.closed||!job.runtime||!job.input||!same(job.parent,parent)||!same(job.child,args.childRun))throw new HarnessError('STALE_AGENT_RUN','This agent is no longer accepting input for that run.');
     this.assert(parent,job.signal);this.assertChild(job);
     const thread=storedPlanningThread(this.hooks.store, parentThreadId),child=storedPlanningThread(this.hooks.store, job.child.threadId);
-    if(!thread||thread.kind==='delegate'||thread.sideParentId||this.hooks.store.get('archivedThread',parentThreadId)||this.hooks.store.get('archivedThread',job.child.threadId)||this.followUpBinding(thread)!==job.binding||!child||this.followUpBinding(child)!==job.binding)throw new HarnessError('CAPABILITY_DENIED','The agent owner or project binding changed.');
+    if(!thread||thread.kind==='delegate'||thread.sideParentId||archivedPlanningThread(this.hooks.store,parentThreadId)||archivedPlanningThread(this.hooks.store,job.child.threadId)||this.followUpBinding(thread)!==job.binding||!child||this.followUpBinding(child)!==job.binding)throw new HarnessError('CAPABILITY_DENIED','The agent owner or project binding changed.');
     const current=this.plan(parentThreadId).agents.find(item=>item.id===job.id);
     if(current?.status!=='working')throw new HarnessError('STALE_AGENT_RUN','This agent is no longer accepting input for that run.');
     assertAccountAvailable(this.hooks.store,modelProvider(job.input.modelId),job.input.accountId??null);
@@ -428,7 +477,7 @@ export class PlanningCoordinator {
       this.assertChild(job);const child=storedPlanningThread(this.hooks.store, job.child.threadId)!;
       if(event.type==='session'&&typeof event.sessionPath==='string')this.hooks.store.put('thread',child.id,child.id,{...child,sessionPath:event.sessionPath,updatedAt:now()});
       if(event.type==='usage'){
-        const previous=this.hooks.store.get<{value:RuntimeUsage}>('usage',child.id)?.value??EMPTY_USAGE;
+        const previous=storedPlanningUsage(this.hooks.store,child.id)??EMPTY_USAGE;
         this.hooks.store.put('usage',child.id,child.id,{id:child.id,value:{...previous,...(event.usage&&typeof event.usage==='object'?event.usage:{} )}});
       }
       if(['assistant.delta','assistant.message','activity','error'].includes(event.type)){
@@ -439,7 +488,7 @@ export class PlanningCoordinator {
           else if(job.assistantId)id=job.assistantId;
           else if(job.lastFinal?.content===content)id=job.lastFinal.id;
         }
-        const old=this.hooks.store.get<Message>('message',id);if(old&&old.threadId!==child.id)throw new HarnessError('INVALID_AGENT_MESSAGE','Child message belongs to another thread');
+        const old=storedPlanningMessage(this.hooks.store,id);if(old&&old.threadId!==child.id)throw new HarnessError('INVALID_AGENT_MESSAGE','Child message belongs to another thread');
         const message:Message={id,threadId:child.id,role:assistant?'assistant':'activity',content:event.type==='assistant.delta'?(old?.content??'')+content:content,runId:job.child.runId,createdAt:old?.createdAt??now()};
         this.hooks.store.put('message',id,child.id,message);
         if(event.type==='assistant.message'&&Array.isArray(event.inputIds))for(const ticket of this.jobInputs(job))if(ticket.status==='processing'&&event.inputIds.includes(ticket.id))this.putInput(ticket,'handled');

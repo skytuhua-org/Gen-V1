@@ -72,6 +72,21 @@ it('fails closed for exact malformed planning rows while isolating unrelated dat
   expect(() => exact.open()).toThrow(expect.objectContaining({ code: 'AGENT_PROJECTION_STORE_INVALID' }));
 });
 
+it('fails closed when valid JSON evidence violates the durable plan or transcript shape', () => {
+  const malformedPlan = setup(); malformedPlan.putThread(thread('parent'));
+  malformedPlan.putPlan('parent', [job('live')]);
+  malformedPlan.store.internal('fixture.bad-plan', 'parent', () => malformedPlan.store.put('data', 'plan:parent', 'parent', {
+    id: 'plan:parent', threadId: 'parent', revision: 1, provenance: 'harness:plan', createdAt: date, value: {version: 1, title: 'Plan', steps: [], agents: [{}]},
+  }));
+  expect(() => malformedPlan.open()).toThrow(expect.objectContaining({code: 'AGENT_PROJECTION_STORE_INVALID'}));
+
+  const malformedMessage = setup(); malformedMessage.putThread(thread('parent')); malformedMessage.putMessage('parent', 'message', 'visible');
+  malformedMessage.store.internal('fixture.bad-message', 'parent', () => malformedMessage.store.put('message', 'message', 'parent', {
+    id: 'message', threadId: 'parent', role: 'assistant', createdAt: date, runId: 'run-parent', content: null,
+  }));
+  expect(() => malformedMessage.open().history({agentId: 'thread:parent'})).toThrow(expect.objectContaining({code: 'AGENT_PROJECTION_STORE_INVALID'}));
+});
+
 it('fails closed with controlled errors when exact transcript JSON is malformed', () => {
   const x = setup(); x.putThread(thread('parent')); x.putMessage('parent', 'message', 'visible');
   x.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='message' AND id='message'").run();
