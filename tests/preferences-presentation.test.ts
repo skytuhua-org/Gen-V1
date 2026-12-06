@@ -10,6 +10,11 @@ describe('compact settings and unified context presentation', () => {
   it('offers scoped appearance choices with explicit Preview, Apply, Cancel and reset', () => {
     const html = renderToStaticMarkup(createElement(AppearanceSettings, { preferences: getPreferences({}), theme: 'dark', threads: [], busy: false, save: async () => true }));
     expect(html).toContain('aria-label="Interface accent"');
+    // #1931: swatch pickers are radio groups with roving tabindex, not aria-pressed buttons.
+    expect(html).toMatch(/role="radiogroup"[^>]*aria-label="Interface accent"/);
+    expect(html).toContain('role="radio"');
+    expect(html).not.toContain('aria-pressed');
+    expect(html).toMatch(/role="radio"[^>]*aria-checked="true"[^>]*tabindex="0"|tabindex="0"[^>]*aria-checked="true"/);
     expect(html).toContain('Custom accent');
     expect(html).not.toContain('Choose image');
     for (const label of ['Preview', 'Cancel', 'Apply', 'Reset appearance', 'Project colors']) expect(html).toContain(label);

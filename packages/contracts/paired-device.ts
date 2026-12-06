@@ -136,7 +136,7 @@ export type DevicePairingChallengeResponse = z.infer<typeof devicePairingChallen
  * cursor was issued under; `filterDigest` commits the exact scope/project
  * filter; `snapshotUpperSeq` is the immutable upper source sequence of this
  * snapshot cut and `afterSeq` the last scanned source sequence inside it. */
-const syncCursorV1Schema = z.strictObject({
+export const syncCursorV1Schema = z.strictObject({
   owner: nonEmpty,
   deviceGrantGeneration: z.number().int().positive(),
   filterDigest: Sha256Hex,
