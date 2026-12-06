@@ -1,6 +1,6 @@
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium, type Browser, type Page} from '@playwright/test';
+import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
+import type {Browser, Page} from '@playwright/test';
 
 const fixture = `
 import React, {useRef, useState} from 'react';
@@ -28,7 +28,7 @@ function Fixture() {
   element.dispatchEvent(new Event('input', {bubbles: true}));
   setDraft(value);
  });
- return <><textarea ref={input} aria-label="Message" onKeyDown={event => window.keyResults.push(commands.current?.keyDown(event))}/><ComposerCommands ref={commands} input={input} draft={draft} onDraft={setDraft} onModel={() => {}} onMode={() => {}}/></>;
+ return <><textarea ref={input} aria-label="Message" onKeyDown={event => window.keyResults.push(commands.current?.keyDown(event))}/><ComposerCommands ref={commands} input={input} draft={draft} onDraft={setDraft} onModel={() => {}} onMode={() => {}} skills={[]} onSkill={() => {}}/></>;
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);
 `;
@@ -37,16 +37,11 @@ type HarnessWindow = Window & {catalogMode: string; keyResults: boolean[]; type(
 
 describe('slash-command palette empty state', () => {
   let browser: Browser, script: string;
-  beforeAll(async () => {
-    script = (await build({stdin: {contents: fixture, resolveDir: process.cwd(), loader: 'tsx'}, loader: {'.css': 'empty'}, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', define: {'process.env.NODE_ENV': '"production"'}})).outputFiles[0]!.text;
-    browser = await chromium.launch({headless: true, ...(process.platform === 'win32' ? {channel: 'msedge'} : {})});
-  });
+  beforeAll(async () => { ({ browser, script } = await createBundledBrowser(fixture)); });
   afterAll(async () => {await browser?.close();});
 
   async function type(mode: string, draft: string): Promise<Page> {
-    const page = await browser.newPage();
-    await page.setContent('<div id="root"></div>');
-    await page.addScriptTag({content: script});
+    const page = await openBundledPage(browser, script);
     await page.evaluate(([m, d]) => {const w = window as unknown as HarnessWindow; w.catalogMode = m; w.type(d);}, [mode, draft]);
     return page;
   }

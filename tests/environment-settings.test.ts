@@ -1,5 +1,5 @@
 import {afterEach,describe,expect,it} from 'vitest';
-import {mkdtemp,readFile,rm,mkdir,writeFile} from 'node:fs/promises';
+import {link,mkdtemp,readFile,rm,mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {EnvironmentSettings,environmentName} from '../packages/core/environment-settings.ts';
@@ -14,6 +14,13 @@ describe('protected environment settings',()=>{
   const settings=new EnvironmentSettings(root,{protect:async()=> 'y'.repeat(65536),unprotect:async()=>''});
   await expect(settings.save({scope:'device',name:'NEXT_KEY',value:'test-value',secret:true,baseRevision:32})).rejects.toThrow('limit');
   expect((await settings.read()).revision).toBe(32);
+ });
+ it('rejects a hard-linked settings document through the opened-file boundary',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'gen-env-test-'));roots.push(root);const settings=new EnvironmentSettings(root,codec);
+  await settings.save({scope:'device',name:'EXAMPLE_API_KEY',value:'test-key',secret:true,baseRevision:0});
+  const file=join(root,'environment','values.json');
+  await link(file,join(root,'values-alias.json'));
+  await expect(settings.read()).rejects.toMatchObject({code:'ENVIRONMENT_UNAVAILABLE'});
  });
  it('stores only protected values, returns metadata, and applies exact project overrides',async()=>{
   const root=await mkdtemp(join(tmpdir(),'gen-env-test-'));roots.push(root);const settings=new EnvironmentSettings(root,codec);

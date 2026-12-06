@@ -1,6 +1,7 @@
+import {controlBridgeCacheCurrent,recordControlBridgeBuild} from '../scripts/build-windows-control-bridge.ts';
 import {describe,expect,it} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,rm,utimes,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {M16_BROWSER_SCENARIO_REVIEW,M16_CONTROL_ADDON_EXPORTS,assertM16CheckedOutSource,assertM16IdentityVerificationReceipt,assertM16ModuleLoadReceipt,m16BuildManifestIdentity,m16BuildReference,m16ModuleLoadEnvironment,m16RunReference,parseM16ModuleLoadOutput,readM16Owner} from '../scripts/m16-installed-identity.ts';
@@ -11,9 +12,9 @@ const exports=Object.fromEntries(M16_CONTROL_ADDON_EXPORTS.map(name=>[name,'func
 const moduleReceipt=parseM16ModuleLoadOutput(JSON.stringify({status:'LOADED',versions:{electron,node:'24.1.0',modules:'137',napi:'10',platform:'win32',arch:'x64'},exports,missing:[]}),electron);
 
 function receipt(){
- const first={kind:'m16-installed-identity',status:'PASS',sourceSha:source,fileIdentity:{executable:{name:'Gen V1.exe',bytes:1,sha256:sha},addon:{packageRelativePath:'resources/host/packages/core/windows-control-bridge.node',bytes:2,sha256:sha}},directModuleLoad:moduleReceipt,applicationProductionRegistration:{status:'NOT_OBSERVED'},runtimeRegistration:{status:'UNPROVED'},browserScenarioReview:M16_BROWSER_SCENARIO_REVIEW};
- const second={...first,directModuleLoad:{status:'NOT_RUN',dependency:'same installed runtime'}};
- return{passed:true,installedIntegration:{status:'bound'},launches:[{passed:true,verifiedOwner:true},{passed:true,verifiedOwner:true}],integrations:[{iteration:1,kind:'installed-verifier-integration',receipt:first},{iteration:2,kind:'installed-verifier-integration',receipt:second}],cleanup:{status:'uninstalled-owned-installation'}} as Record<string,unknown>;
+ const first={kind:'m16-installed-identity',status:'PASS',sourceSha:source,buildReference:'https://example.test/build',packageVersion:'1.2.3',iteration:1,fileIdentity:{executable:{name:'Gen V1.exe',bytes:1,sha256:sha},addon:{packageRelativePath:'resources/host/packages/core/windows-control-bridge.node',bytes:2,sha256:sha}},directModuleLoad:moduleReceipt,applicationProductionRegistration:{status:'NOT_OBSERVED'},runtimeRegistration:{status:'UNPROVED'},browserScenarioReview:M16_BROWSER_SCENARIO_REVIEW};
+ const second={...structuredClone(first),iteration:2,directModuleLoad:{status:'NOT_RUN',dependency:'same installed runtime'}};
+ return{passed:true,installedIntegration:{status:'bound',buildReference:'https://example.test/build'},launches:[{passed:true,verifiedOwner:true},{passed:true,verifiedOwner:true}],integrations:[{iteration:1,kind:'installed-verifier-integration',receipt:first},{iteration:2,kind:'installed-verifier-integration',receipt:second}],cleanup:{status:'uninstalled-owned-installation'}} as Record<string,unknown>;
 }
 
 describe('M16 hosted installed identity verification',()=>{
@@ -84,6 +85,18 @@ describe('M16 hosted installed identity verification',()=>{
   expect(()=>assertM16IdentityVerificationReceipt(dirty,electron)).toThrow(/clean up/);
  });
 
+ it.each([
+  ['a failed second callback',{status:'FAIL'}],
+  ['a different second source',{sourceSha:'e'.repeat(40)}],
+  ['a different second build',{buildReference:'https://example.test/other-build'}],
+  ['an incorrect inner iteration',{iteration:1}],
+  ['a different addon',{fileIdentity:{executable:{name:'Gen V1.exe',bytes:1,sha256:sha},addon:{packageRelativePath:'resources/host/packages/core/windows-control-bridge.node',bytes:2,sha256:'e'.repeat(64)}}}],
+ ])('refuses %s even if the second smoke is NOT_RUN',(_label,patch)=>{
+  const aggregate=receipt(),second=(aggregate.integrations as {receipt:Record<string,unknown>}[])[1]!.receipt;
+  Object.assign(second,patch);
+  expect(()=>assertM16IdentityVerificationReceipt(aggregate,electron)).toThrow(/callback/);
+ });
+
  it('records the browser scenario review without wiring flag, registration, capture or Stop',()=>{
   expect(M16_BROWSER_SCENARIO_REVIEW).toMatchObject({status:'NOT_WIRED',coverage:expect.arrayContaining(['consent-request-and-grant','bounded-selected-tab-capture','post-stop-capture-denied'])});
   expect(M16_BROWSER_SCENARIO_REVIEW.prerequisites).toEqual(expect.arrayContaining(['control-flag-activation','live-driver-registration','independent-stop']));
@@ -111,4 +124,25 @@ describe('M16 hosted installed identity verification',()=>{
   expect(step).not.toContain('--project-memory');
   expect(workflow).toContain('.harness-desktop-installed/run-*/m16-identity-receipt.json');
  });
+});
+
+
+it('requires a native bridge build to reflect ordinary source edits with an unchanged timestamp',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'control-bridge-freshness-'));
+ try{
+  const artifact=join(root,'bridge.node'),source=join(root,'bridge.cc'),builder=join(root,'build.ts'),cache=join(root,'cache');
+  const originalTime=new Date('2026-01-12T12:00:00Z'),builtTime=new Date('2026-01-12T12:01:00Z');
+  await Promise.all([writeFile(artifact,'synthetic build bytes, never loaded'),writeFile(source,'first source'),writeFile(builder,'local builder')]);
+  await Promise.all([utimes(artifact,builtTime,builtTime),utimes(source,originalTime,originalTime),utimes(builder,originalTime,originalTime)]);
+  await expect(controlBridgeCacheCurrent(artifact,source,builder,cache)).resolves.toBe(false);
+  await recordControlBridgeBuild(artifact,source,builder,cache);
+  await expect(controlBridgeCacheCurrent(artifact,source,builder,cache)).resolves.toBe(true);
+  await writeFile(source,'second source');
+  await utimes(source,originalTime,originalTime);
+  await expect(controlBridgeCacheCurrent(artifact,source,builder,cache)).resolves.toBe(false);
+  await recordControlBridgeBuild(artifact,source,builder,cache);
+  await expect(controlBridgeCacheCurrent(artifact,source,builder,cache)).resolves.toBe(true);
+  await writeFile(builder,'updated local builder');
+  await expect(controlBridgeCacheCurrent(artifact,source,builder,cache)).resolves.toBe(false);
+ }finally{await rm(root,{recursive:true,force:true});}
 });

@@ -17,7 +17,7 @@ export const isSupportedWorkspacePreset=(preset:WorkspacePreset):preset is Suppo
 export const workspacePanelKindSchema=z.enum(WORKSPACE_PANEL_KINDS);
 const workspaceAuthoritySchema=z.discriminatedUnion('kind',[z.strictObject({kind:z.literal('local')}),z.strictObject({kind:z.literal('plugin'),pluginId:pluginIdSchema,scopeId:pluginSurfaceSchema.shape.scopeId})]);
 export type WorkspaceAuthority=z.infer<typeof workspaceAuthoritySchema>;
-export const panelBindingSchema=z.strictObject({authority:workspaceAuthoritySchema,projectId:workspaceIdSchema.optional(),threadId:workspaceIdSchema.optional(),agentId:workspaceIdSchema.optional(),artifactId:workspaceIdSchema.optional(),resourceId:workspaceIdSchema.optional(),terminalId:workspaceIdSchema.optional(),browserId:workspaceIdSchema.optional(),liveProject:z.boolean().optional()});
+export const panelBindingSchema=z.strictObject({authority:workspaceAuthoritySchema,projectId:workspaceIdSchema.optional(),threadId:workspaceIdSchema.optional(),agentId:workspaceIdSchema.optional(),artifactId:workspaceIdSchema.optional(),resourceId:workspaceIdSchema.optional(),terminalId:workspaceIdSchema.optional(),browserId:workspaceIdSchema.optional(),liveProject:z.boolean().optional(),terminalAttachOnly:z.boolean().optional()});
 export type PanelBinding=z.infer<typeof panelBindingSchema>;
 const surfaceFields={id:workspaceIdSchema,kind:workspacePanelKindSchema,binding:panelBindingSchema};
 function validateBinding(value:{kind:WorkspacePanelKind;binding:PanelBinding},context:z.RefinementCtx){
@@ -40,7 +40,6 @@ export const canvasLayoutSchema=z.strictObject({version:z.literal(1),id:workspac
  const ids=new Set<string>();for(const panel of canvas.panels){if(ids.has(panel.id)||panel.canvasId!==canvas.id)context.addIssue({code:'custom',message:'Canvas panels need unique IDs and the correct canvas binding'});ids.add(panel.id);}
 });
 export type CanvasLayout=z.infer<typeof canvasLayoutSchema>;
-export type WorkspaceCanvas=CanvasLayout;
 export const nativeLayoutSchema=z.unknown().transform((value,context):DesktopLayout=>{try{return parseDesktopLayout(value);}catch{context.addIssue({code:'custom',message:'Invalid native window layout'});return z.NEVER;}});
 const layoutFields={canvases:z.array(canvasLayoutSchema).min(1).max(50),activeCanvasId:workspaceIdSchema,disabledKinds:z.array(workspacePanelKindSchema).max(WORKSPACE_PANEL_KINDS.length),integrations:integrationPreferencesSchema,nativeLayout:nativeLayoutSchema.optional()};
 function validateLayout(value:{canvases:CanvasLayout[];activeCanvasId:string;disabledKinds:WorkspacePanelKind[]},context:z.RefinementCtx){
@@ -57,5 +56,52 @@ export const workspaceEnvelopeSchema=z.object({state:workspaceStateSchema,projec
 export interface WorkspaceEnvelope {state:WorkspaceState;projects:ProjectSummary[]}
 export const workspaceCommandResultSchema=workspaceEnvelopeSchema.extend({connectedProjectId:workspaceIdSchema.optional()});
 export type WorkspaceCommandResult=WorkspaceEnvelope & {connectedProjectId?:string};
-export interface ProjectContext {project:ProjectSummary;workingCopy?:{id:string;path:string};threadRevision?:string;threadId?:string;machineName:string;editor:{available:boolean;label:string};branch:string|null;head:string|null;revision?:string;changes:{added:number|null;removed:number|null;files:number|null};lineage:{id:string;title:string;status:string;parentThreadId?:string;kind?:string}[];scripts:{id:string;name:string;command:string}[];capabilities:{git:boolean;gitWrite?:boolean;untrackedIncluded?:boolean;terminal:boolean;pullRequests:boolean};undo?:{eligible:boolean;reason?:string;head?:string;branch?:string;subject?:string};error?:string}
+const boundedText=(maximum:number)=>z.string().min(1).max(maximum).refine(value=>!/[\u0000-\u001f\u007f]/.test(value));
+const nullableCount=z.number().int().nonnegative().max(1_000_000_000).nullable();
+const projectScriptCommand=z.string().min(1).max(8000).refine(value=>value.trim()===value);
+const commitHash=z.string().regex(/^[0-9a-f]{40}$/i);
+export const projectContextSchema=z.strictObject({
+ project:projectSummarySchema,
+ workingCopy:z.strictObject({id:workspaceIdSchema,path:z.string().min(1).max(32768)}).optional(),
+ threadRevision:boundedText(500).optional(),
+ threadId:workspaceIdSchema.optional(),
+ machineName:boundedText(500),
+ editor:z.strictObject({available:z.boolean(),label:z.string().max(200)}),
+ branch:z.string().max(500).nullable(),
+ head:commitHash.nullable(),
+ revision:boundedText(500).optional(),
+ changes:z.strictObject({added:nullableCount,removed:nullableCount,files:nullableCount}),
+ lineage:z.array(z.strictObject({id:workspaceIdSchema,title:z.string().max(500),status:boundedText(100),parentThreadId:workspaceIdSchema.optional(),kind:boundedText(100).optional()})).max(1000),
+ scripts:z.array(z.strictObject({id:workspaceIdSchema,name:boundedText(200),command:projectScriptCommand})).max(500),
+ lineageTruncated:z.number().int().nonnegative().optional(),
+ scriptsTruncated:z.number().int().nonnegative().optional(),
+ capabilities:z.strictObject({git:z.boolean(),gitWrite:z.boolean().optional(),untrackedIncluded:z.boolean().optional(),terminal:z.boolean(),pullRequests:z.boolean()}),
+ undo:z.strictObject({eligible:z.boolean(),reason:z.string().max(1000).optional(),head:commitHash.optional(),branch:z.string().max(500).optional(),subject:z.string().max(1000).optional()}).optional(),
+ error:boundedText(2000).optional(),
+});
+export type ProjectContext=z.infer<typeof projectContextSchema>;
+export const projectPullRequestListResponseSchema=z.strictObject({
+ repo:z.string().max(200).regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
+ items:z.array(z.strictObject({
+  number:z.number().int().positive(),
+  title:z.string().max(4096),
+  url:z.string().max(4096).regex(/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*$/),
+  state:z.enum(['OPEN','CLOSED','MERGED']),
+ })).max(1000),
+}).refine(value=>new Set(value.items.map(item=>item.number)).size===value.items.length&&value.items.every(item=>item.url.toLowerCase()===`https://github.com/${value.repo.toLowerCase()}/pull/${item.number}`));
+export type ProjectPullRequestListResponse=z.infer<typeof projectPullRequestListResponseSchema>;
+export type ProjectScriptRunner='pnpm'|'npm'|'yarn';
+export const projectScriptRunnerSchema=z.enum(['pnpm','npm','yarn']);
+const projectScriptSuggestionSchema=z.strictObject({name:boundedText(200),body:z.string().max(8192),command:boundedText(2000)});
+export type ProjectScriptSuggestion=z.infer<typeof projectScriptSuggestionSchema>;
+export const projectScriptSuggestionsSchema=z.strictObject({
+ status:z.enum(['ok','missing','unreadable']),
+ reason:z.enum(['too-large','invalid-json','outside-working-copy','not-a-file']).optional(),
+ runner:projectScriptRunnerSchema,
+ runnerSource:z.enum(['packageManager','lockfile','default']),
+ multipleLockfiles:z.boolean(),
+ suggestions:z.array(projectScriptSuggestionSchema).max(500),
+ skipped:z.number().int().nonnegative().max(1_000_000),
+});
+export type ProjectScriptSuggestions=z.infer<typeof projectScriptSuggestionsSchema>;
 

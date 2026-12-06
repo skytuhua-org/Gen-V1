@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { build } from "esbuild";
 import { basename } from "node:path";
-import { chromium, expect as browserExpect, type Browser, type Page } from "@playwright/test";
+import { expect as browserExpect, type Browser, type Page } from "@playwright/test";
+import { createBundledBrowser, openBundledPage } from "./fixtures/bundled-browser.ts";
 
 // Renders the real PairedDevicesPanel in a browser DOM with only the ./api
 // boundary stubbed — same convention as web-guard-panels.test.ts (#1360).
@@ -25,14 +25,12 @@ const device = { grantId: 'g-1', deviceId: 'dev-9', label: 'Test laptop', finger
 const revokedDevice = { ...device, grantId: 'g-2', label: 'Old tablet', state: 'revoked', revokedAt: '2026-11-10T00:00:00.000Z' };
 const pendingEvidence = { pairingId: 'pair-1', deviceIdentity: { deviceId: 'dev-7', label: 'Phone', fingerprint: 'fp-777' }, requestedScopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'], requestedProjects: ['personal'], claimedAt: null, expiresAt: '2100-01-01T00:00:00.000Z' };
 const pendingTasks = { pairingId: 'pair-2', deviceIdentity: { deviceId: 'dev-8', label: 'Watch', fingerprint: null }, requestedScopes: ['VIEW_TASKS'], requestedProjects: [], claimedAt: null, expiresAt: '2100-01-01T00:00:00.000Z' };
+const pendingInput = { pairingId: 'pair-3', deviceIdentity: { deviceId: 'dev-10', label: 'Tablet', fingerprint: 'fp-10' }, requestedScopes: ['VIEW_TASKS', 'SUBMIT_INPUT'], requestedProjects: ['personal'], claimedAt: null, expiresAt: '2100-01-01T00:00:00.000Z' };
 
 describe("paired devices panel", () => {
 	let browser: Browser, script: string;
 	beforeAll(async () => {
-		script = (await build({
-			stdin: { contents: fixture, resolveDir: process.cwd(), loader: "tsx" },
-			bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic",
-			loader: { ".css": "empty" }, define: { "process.env.NODE_ENV": '"production"' },
+		({ browser, script } = await createBundledBrowser(fixture, {
 			plugins: [{
 				name: "stub-api-boundary",
 				setup(plugin) {
@@ -41,15 +39,13 @@ describe("paired devices panel", () => {
 					plugin.onLoad({ filter: /^api$/, namespace: "stub" }, () => ({ loader: "ts", contents: apiStub }));
 				},
 			}],
-		})).outputFiles[0]!.text;
-		browser = await chromium.launch({ headless: true, ...(process.platform === "win32" ? { channel: "msedge" } : {}) });
+		}));
 	});
 	afterAll(async () => { await browser?.close(); });
 	const render = async (seed: Record<string, unknown>): Promise<Page> => {
-		const page = await browser.newPage();
-		await page.setContent('<div id="root"></div>');
-		await page.evaluate((values) => Object.assign(window, { surface: { devices: [], pending: [], readOnly: true, submitInputAvailable: false }, postResponse: undefined }, values), seed);
-		await page.addScriptTag({ content: script });
+		const page = await openBundledPage(browser, script, {
+			beforeScript: page => page.evaluate((values) => Object.assign(window, { surface: { devices: [], pending: [], readOnly: true, submitInputAvailable: false }, postResponse: undefined }, values), seed),
+		});
 		await browserExpect(page.locator(".paired-devices")).toBeVisible();
 		return page;
 	};
@@ -102,11 +98,42 @@ describe("paired devices panel", () => {
 		await denyPage.close();
 	});
 
+	it("keeps submit-input approval disabled without host proof and enables only an exact explicit grant", async () => {
+		const closed = await render({ surface: { ...emptySurface, pending: [pendingInput] } });
+		await browserExpect(closed.getByText("Remote input is unavailable; approval fails closed")).toBeVisible();
+		await browserExpect(closed.getByRole("button", { name: "Approve requested access" })).toBeDisabled();
+		await closed.close();
+
+		const open = await render({ surface: { ...emptySurface, submitInputAvailable: true, pending: [pendingInput] } });
+		await browserExpect(open.getByText("Includes explicit remote input submission; exact operation approval only")).toBeVisible();
+		await open.getByRole("button", { name: "Approve requested access" }).click();
+		await expect.poll(() => posts(open)).toContainEqual(expect.objectContaining({
+			url: "/api/device-pairing/pair-3/confirm", method: "POST",
+			body: { scopes: ["VIEW_TASKS", "SUBMIT_INPUT"], projects: ["personal"] },
+		}));
+		await open.close();
+	});
+
+	it("rejects malformed surface evidence before rendering device authority", async () => {
+		const page = await render({ surface: { ...emptySurface, devices: [{ ...device, scopes: ["CONTROL_HOST"] }] } });
+		await browserExpect(page.getByText("The paired devices response is invalid.")).toBeVisible();
+		await browserExpect(page.getByText("Test laptop")).toHaveCount(0);
+		await page.close();
+	});
+
+	it("rejects a malformed pairing challenge before displaying it", async () => {
+		const page = await render({ postResponse: { pairingId: "pair-9", challenge: "short", expiresAt: "2100-01-01T00:00:00.000Z" } });
+		await page.getByRole("button", { name: "Pair a device" }).click();
+		await browserExpect(page.getByText("The pairing challenge response is invalid.")).toBeVisible();
+		await browserExpect(page.locator("[data-challenge]")).toHaveCount(0);
+		await page.close();
+	});
+
 	it("issues a pairing challenge and shows the one-time code", async () => {
-		const page = await render({ postResponse: { pairingId: "pair-9", challenge: "X7-K2", expiresAt: "2100-01-01T00:00:00.000Z" } });
+		const page = await render({ postResponse: { pairingId: "pair-9", challenge: "a".repeat(64), expiresAt: "2100-01-01T00:00:00.000Z" } });
 		await page.getByRole("button", { name: "Pair a device" }).click();
 		await expect.poll(() => posts(page)).toContainEqual(expect.objectContaining({ url: "/api/device-pairing/challenges", method: "POST" }));
-		await browserExpect(page.locator("[data-challenge]")).toHaveText("X7-K2");
+		await browserExpect(page.locator("[data-challenge]")).toHaveText("a".repeat(64));
 		await page.close();
 	});
 });

@@ -1,6 +1,5 @@
 import {deferred} from './fixtures/deferred.ts';
 import {afterEach, expect, it, vi} from 'vitest';
-import {rmSync} from 'node:fs';
 import type {RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
 import {MemoryExtractionCoordinator, type MemoryExtractionHooks, type MemoryExtractionJob} from '../packages/core/memory-extraction.ts';
 import type {ProjectMemoryHost} from '../packages/core/project-memory-host.ts';
@@ -16,18 +15,15 @@ vi.mock('../packages/workspace/terminal.ts', () => ({TerminalHost: class {async 
 
 type Admission = (job: Readonly<MemoryExtractionJob>, signal: AbortSignal) => Promise<() => void>;
 const source = {threadId: 'thread', runId: 'run', epoch: 1};
-const fixtures: Awaited<ReturnType<typeof memoryFixture>>[] = [];
 const turn = () => new Promise<void>(resolve => setImmediate(resolve));
 async function fixture(modelId = 'provider/model') {
   const f = await memoryFixture(store => store.internal('fixture-model', 'thread', () => store.put('thread', 'thread', 'thread', {...store.get<Thread>('thread', 'thread')!, modelId})));
-  fixtures.push(f);
   f.store.internal('fixture-settled', 'thread', () => f.store.put('outbox', 'input', 'thread', {id: 'input', threadId: 'thread', messageId: 'source', content: 'Use SQLite.', status: 'handled', runId: 'run'}));
   return {...f, modelId};
 }
 afterEach(() => {
   vi.restoreAllMocks();
   __setCapabilityFlagForTests('memory.projectV1', undefined);
-  for (const f of fixtures.splice(0)) {f.store.close(); rmSync(f.root, {recursive: true, force: true});}
 });
 function runtime(run: (input: StartRun, callbacks: RuntimeCallbacks) => void | Promise<void> = (input, callbacks) => {
   callbacks.onEvent({...input, type: 'assistant.message', content: '[]'}); callbacks.onEvent({...input, type: 'settled'});

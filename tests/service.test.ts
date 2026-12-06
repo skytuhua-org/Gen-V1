@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,7 +31,11 @@ describe("thread and UI integrity",()=>{
   const explicit=(await x.send('thread.create',{title:'  Workspace\r\n  & settings  '})).result as Thread;
   expect(explicit.title).toBe('Workspace & settings');
   const renamed=(await x.send('thread.rename',{title:' Review\t  notes '},explicit.id)).result as Thread;
+  await new Promise(resolve=>setTimeout(resolve,5));
+  const beforeRename=explicit.updatedAt;
   expect(renamed.title).toBe('Review notes');
+  expect(renamed.updatedAt).toBe(beforeRename);
+  expect(x.store.get<Thread>('thread',explicit.id)?.updatedAt).toBe(beforeRename);
  });
  it('never silently discards selected skill references before send admission is connected',async()=>{
   const x=await setup(),before=x.store.all('message',x.threadId);
@@ -182,5 +186,23 @@ describe("thread and UI integrity",()=>{
   x.store.internal("data.changed",x.threadId,()=>x.store.put("data",data.id,x.threadId,{...data,revision:2,value:{text:"New"}}));
   expect(x.store.snapshot().data.filter(d=>d.id===data.id).map(d=>d.revision).sort()).toEqual([1,2]);
   expect(x.store.get<ArtifactRecord>("artifact",p.artifactId)?.spec?.elements.main.props.text).toBe("Updated");
+ });
+ it("keeps hostile upload IDs inside attachment storage and bounds duplicate comparison",async()=>{
+  const x=await setup(),bytes=Buffer.from("same upload"),folder=join(x.store.dataDir,"attachments",x.threadId);mkdirSync(folder,{recursive:true});
+  const attempt=async(id:string,existing:Buffer)=>{
+   const path=join(folder,createHash("sha256").update(id).digest("hex")+"-note.txt");writeFileSync(path,existing);
+   return {path,outcome:await x.send("resource.upload",{name:"note.txt",base64:bytes.toString("base64")},x.threadId,id as ReturnType<typeof crypto.randomUUID>).then(result=>result.result as {path:string},error=>error as Error)};
+  };
+  const same=await attempt("../hostile-upload",bytes);expect(same.outcome).toMatchObject({path:same.path});expect(same.path).not.toContain("hostile-upload");
+  expect((await attempt("../oversized-upload",Buffer.alloc(20*1024*1024+1,1))).outcome).toMatchObject({code:"DUPLICATE_COMMAND"});
+  expect((await attempt("../different-upload",Buffer.from("different"))).outcome).toMatchObject({code:"DUPLICATE_COMMAND"});
+ });
+ it("pins replacement grants only to exact bounded postimage evidence",async()=>{
+  const x=await setup(),file=join(x.base,"replace-target.txt");writeFileSync(file,"after");
+  const grant=(await x.send("resource.grant",{path:file,kind:"file",writable:true},x.threadId)).result as {id:string};
+  const service=x.service as unknown as {replacementGrant(operation:unknown,result:unknown):Promise<{identity?:unknown}|null>},op={kind:"file.replace",threadId:x.threadId,args:{resourceId:grant.id}},result={sha256:createHash("sha256").update("after").digest("hex")};
+  expect(await service.replacementGrant(op,result)).toMatchObject({identity:{dev:expect.any(String),ino:expect.any(String)}});
+  writeFileSync(file,"changed");expect(await service.replacementGrant(op,result)).toBeNull();
+  writeFileSync(file,Buffer.alloc(8*1024*1024+1,1));expect(await service.replacementGrant(op,{sha256:createHash("sha256").update(readFileSync(file)).digest("hex")})).toBeNull();
  });
 });

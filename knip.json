@@ -1,8 +1,6 @@
 {
-  "$schema": "https://unpkg.com/knip@latest/schema.json",
+  "$schema": "https://unpkg.com/knip@6.49.0/schema.json",
   "entry": [
-    "apps/server/main.ts",
-    "apps/web/src/main.tsx",
     "apps/web/src/registry.tsx",
     "apps/web/src/plugin-runtime.tsx",
     "apps/desktop/main.ts",
@@ -28,6 +26,7 @@
     "tests/fixtures/**/*.ts",
     "tests/fixtures/**/*.mjs",
     "tests/host-fixture.ts",
+    "tests/workspace-tabstrip-surface-stub.tsx",
     "packages/widgets/receiver.ts",
     "packages/widgets/worker.ts"
   ],

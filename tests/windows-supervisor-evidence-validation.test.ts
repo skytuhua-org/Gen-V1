@@ -1,0 +1,78 @@
+import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {realpathSync} from 'node:fs';
+import {afterEach,expect,it} from 'vitest';
+import {windowsAppContainerLauncherStatusSchema} from '../packages/core/windows-appcontainer-backend.ts';
+import {WINDOWS_TASK_SCHEDULER_SUPERVISOR_ID,WindowsTaskSchedulerSupervisor,windowsTaskSchedulerExitReceiptSchema,windowsTaskSchedulerWorkerStatusSchema,type ServiceJobMetadataV1} from '../packages/core/windows-task-scheduler-supervisor.ts';
+
+const roots:string[]=[];
+afterEach(()=>{while(roots.length)rmSync(roots.pop()!,{recursive:true,force:true,maxRetries:5,retryDelay:100});});
+const root=()=>{const value=mkdtempSync(join(realpathSync(tmpdir()),'windows-evidence-'));roots.push(value);return value;};
+const now=()=>new Date().toISOString();
+const specDigest='a'.repeat(64);
+const job=(directory:string):ServiceJobMetadataV1=>({adapterId:WINDOWS_TASK_SCHEDULER_SUPERVISOR_ID,jobName:directory,specDigest,registeredAt:now()});
+const statusIdentity={specDigest,workerPid:1234,childPid:5678,updatedAt:now(),stopAcknowledged:false};
+const runningStatus={state:'running' as const,...statusIdentity,startedAt:now()};
+const exitedStatus={state:'exited' as const,...statusIdentity,startedAt:now(),exitCode:0,termination:'NONE' as const};
+const receipt={specDigest,workerPid:1234,childPid:5678,exitCode:0,signal:null,termination:'NONE' as const,observedAt:now(),stopAcknowledged:false};
+const sid='S-1-15-2-1-2-3-4-5-6-7';
+
+function schedulerFixture() {
+  const directory=root(), metadata=job('job'), supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:directory});
+  mkdirSync(join(directory,metadata.jobName),{recursive:true});
+  const write=(name:string,value:unknown)=>writeFileSync(join(directory,metadata.jobName,name),JSON.stringify(value));
+  return{supervisor,metadata,write};
+}
+
+it('accepts canonical scheduler and AppContainer status evidence',()=>{
+  expect(windowsTaskSchedulerWorkerStatusSchema.safeParse(runningStatus).success).toBe(true);
+  expect(windowsTaskSchedulerWorkerStatusSchema.safeParse(exitedStatus).success).toBe(true);
+  expect(windowsTaskSchedulerExitReceiptSchema.safeParse(receipt).success).toBe(true);
+  expect(windowsAppContainerLauncherStatusSchema.safeParse({state:'RUNNING',pid:1234,launcherPid:4321,appContainerSid:sid,lpac:true}).success).toBe(true);
+  expect(windowsAppContainerLauncherStatusSchema.safeParse({state:'EXITED',pid:1234,exitCode:0,timedOut:false,jobProcessesTotal:1,jobProcessesActive:0,appContainerSid:sid}).success).toBe(true);
+});
+
+it('rejects foreign or malformed AppContainer launcher status evidence',()=>{
+  const running={state:'RUNNING',pid:1234,launcherPid:4321,appContainerSid:sid,lpac:true};
+  expect(windowsAppContainerLauncherStatusSchema.safeParse({...running,foreign:true}).success).toBe(false);
+  expect(windowsAppContainerLauncherStatusSchema.safeParse({...running,lpac:undefined}).success).toBe(false);
+  expect(windowsAppContainerLauncherStatusSchema.safeParse({state:'EXITED',pid:1234,exitCode:0,timedOut:false,jobProcessesTotal:1,jobProcessesActive:-1,appContainerSid:sid}).success).toBe(false);
+  expect(windowsAppContainerLauncherStatusSchema.safeParse({state:'EXITED',pid:1234,exitCode:0,timedOut:false,jobProcessesTotal:1,jobProcessesActive:0,appContainerSid:'S-1-5-32-544'}).success).toBe(false);
+});
+
+it('accepts exact fresh scheduler status and rejects foreign or stale-shaped rows',async()=>{
+  const f=schedulerFixture();
+  f.write('status.json',runningStatus);
+  expect(await f.supervisor.status(f.metadata)).toMatchObject({state:'running',workerPid:1234});
+  f.write('status.json',{...runningStatus,foreign:true});
+  expect(await f.supervisor.status(f.metadata)).toBeNull();
+  const missingUpdatedAt=runningStatus as Partial<typeof runningStatus>;delete missingUpdatedAt.updatedAt;
+  f.write('status.json',missingUpdatedAt);
+  expect(await f.supervisor.status(f.metadata)).toBeNull();
+  f.write('status.json',{...runningStatus,specDigest:'b'.repeat(64)});
+  expect(await f.supervisor.status(f.metadata)).toBeNull();
+});
+
+it('accepts a spawn-error terminal status with no start timestamp',async()=>{
+  const f=schedulerFixture();
+  f.write('status.json',{...exitedStatus,startedAt:null,exitCode:null,termination:'SPAWN_ERROR'});
+  expect(await f.supervisor.status(f.metadata)).toMatchObject({state:'exited',termination:'SPAWN_ERROR',startedAt:null});
+});
+
+it('requires the terminal receipt to match the exact status worker and command digest',async()=>{
+  const f=schedulerFixture();
+  f.write('status.json',exitedStatus);
+  f.write('exit-receipt.json',receipt);
+  const host=f.supervisor as unknown as {processFacade(metadata:ServiceJobMetadataV1,status:unknown):{wait():Promise<{exitCode:number|null;termination:string}>}};
+  await expect(host.processFacade(f.metadata,exitedStatus).wait()).resolves.toEqual({exitCode:0,termination:'NONE'});
+  for(const replacement of [
+    {...receipt,specDigest:'b'.repeat(64)},
+    {...receipt,workerPid:9999},
+    {...receipt,childPid:9999},
+    {...receipt,foreign:true},
+  ]){
+    f.write('exit-receipt.json',replacement);
+    await expect(host.processFacade(f.metadata,exitedStatus).wait()).rejects.toThrowError(expect.objectContaining({code:'VERIFICATION_BACKEND_FAILED'}));
+  }
+});

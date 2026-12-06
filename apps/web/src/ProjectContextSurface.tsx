@@ -1,4 +1,4 @@
-import {lazy,Suspense,useEffect,useRef,useState} from 'react';
+import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react';
 import {displayThreadTitle} from './thread-title';
 import type {ProjectContext,WorkspaceAuthority} from '../../../packages/contracts/workspace.ts';
 import type {ModelInfo,Snapshot,Thread} from '../../../packages/contracts/index.ts';
@@ -8,7 +8,8 @@ import {command,getModels,getSnapshot} from './api';
 import {projectColorKey} from './project-colors';
 import {projectModelDefaultFor} from './project-model-defaults';
 import {ProjectContextCard} from './ProjectContextCard';
-import {useProjectContext} from './project-api';
+import {canConnectFolder} from './ConnectFolderNotice';
+import {loadScriptSuggestions,useProjectContext} from './project-api';
 import {PlanStatus} from './PlanStatus';
 import {selectPlanRecord} from './plan-visibility';
 import './project-memory.css';
@@ -19,12 +20,16 @@ export interface ProjectContextSurfaceProps {thread?:Thread;snapshot:Snapshot;pl
  workspaceProjects?:{id:string;authority:WorkspaceAuthority}[];modelDefaultsRequest?:number;}
 
 export function ProjectContextSurface({thread,snapshot,planOpen,onTogglePlan,fullPlanVisible=false,onShowChanges,onSelectThread,onConnect,onContext,onOpenDetailedPlan,defaultPlanOpen=false,composerChangesAvailable=false,refresh,workspaceProjects,modelDefaultsRequest}:ProjectContextSurfaceProps){
- const project=useProjectContext((thread as Thread&{projectId?:string}|undefined)?.projectId,thread?.id),[open,setOpen]=useState(defaultPlanOpen),[memoryOwner,setMemoryOwner]=useState(''),plan=selectPlanRecord(snapshot,thread?.id),memoryLauncher=useRef<HTMLButtonElement>(null);
+ const project=useProjectContext((thread as Thread&{projectId?:string}|undefined)?.projectId,thread?.id,undefined,thread?.epoch),[open,setOpen]=useState(defaultPlanOpen),[memoryOwner,setMemoryOwner]=useState(''),plan=selectPlanRecord(snapshot,thread?.id),memoryLauncher=useRef<HTMLButtonElement>(null);
+ const envelopeProject=thread?.projectId?workspaceProjects?.find(item=>item.id===thread.projectId):undefined;
  const memoryTarget=thread?.projectId&&(!thread.kind||thread.kind==='main')&&!thread.parentThreadId&&!thread.sideParentId&&!thread.jobId?{projectId:thread.projectId,threadId:thread.id,accountId:thread.accountId??null}:undefined;
- const memoryKey=memoryTarget?JSON.stringify(memoryTarget):'',localProject=project.context?.project.authority.kind==='local'&&project.context.project.id===thread?.projectId&&project.context.threadId===thread?.id;
+ const memoryKey=memoryTarget?JSON.stringify(memoryTarget):'';
+ // The memory review has its own owner-bound host admission. Do not make its
+ // launcher wait on unrelated Git/file details; the workspace envelope already
+ // carries the exact project authority needed for local-memory availability.
+ const envelopeLocal=envelopeProject?.authority.kind==='local',contextLocal=project.context?.project.authority.kind==='local'&&project.context.project.id===thread?.projectId&&project.context.threadId===thread?.id,localProject=envelopeProject?envelopeLocal:contextLocal;
  useEffect(()=>{setMemoryOwner('');},[memoryKey]);
  useEffect(()=>{onContext?.(project.context);},[onContext,project.context]);
- const envelopeProject=thread?.projectId?workspaceProjects?.find(item=>item.id===thread.projectId):undefined;
  const preferences=getPreferences(snapshot.settings ?? {});
  const modelDefault=envelopeProject?projectModelDefaultFor(preferences,envelopeProject.authority,envelopeProject.id):null;
  const saveModelDefault=envelopeProject?async(value:{modelId:string;thinkingLevel:string|null}|null)=>{
@@ -36,6 +41,7 @@ export function ProjectContextSurface({thread,snapshot,planOpen,onTogglePlan,ful
   if(value)next[key]=value;else delete next[key];
   await command('settings.update',{preferences:{projectModelDefaults:next}});await refresh?.();
  }:undefined;
- const loadDefaultCatalog=envelopeProject?async(signal:AbortSignal):Promise<ModelInfo[]>=>(await getModels(false,undefined,signal)).models:undefined;
- return <><ProjectContextCard key={JSON.stringify([thread?.id,thread?.projectId])} snapshot={snapshot} threadId={thread?.id} composerChangesAvailable={composerChangesAvailable} onOpenDetailedPlan={onOpenDetailedPlan} context={project.context} loading={project.loading} error={project.error} threadTitle={thread?displayThreadTitle(thread):undefined} onAction={project.action} onSelectThread={onSelectThread} onShowChanges={onShowChanges} onConnect={onConnect} plan={plan?<PlanStatus snapshot={snapshot} threadId={thread?.id}/>:undefined} planOpen={planOpen??open} fullPlanVisible={fullPlanVisible} onTogglePlan={onTogglePlan??(()=>setOpen(value=>!value))} modelDefault={modelDefault} onSaveModelDefault={saveModelDefault} loadDefaultCatalog={loadDefaultCatalog} modelDefaultOpen={modelDefaultsRequest}/>{memoryTarget&&<div className="project-memory-launcher"><button ref={memoryLauncher} type="button" disabled={!localProject||project.loading||Boolean(project.error)} onClick={()=>setMemoryOwner(memoryKey)}>Project memory</button></div>}{memoryTarget&&memoryOwner===memoryKey&&localProject&&<Suspense fallback={<p role="status">Opening project memory…</p>}><MemoryReview key={memoryKey} owner={memoryTarget} close={()=>{setMemoryOwner('');requestAnimationFrame(()=>memoryLauncher.current?.focus());}}/></Suspense>}</>;
+ const readDefaultCatalog=useCallback(async(signal:AbortSignal):Promise<ModelInfo[]>=>(await getModels(false,thread?.id,signal)).models,[thread?.id]);
+ const loadDefaultCatalog=envelopeProject?readDefaultCatalog:undefined;
+ return <><ProjectContextCard key={JSON.stringify([thread?.id,thread?.projectId])} snapshot={snapshot} threadId={thread?.id} composerChangesAvailable={composerChangesAvailable} onOpenDetailedPlan={onOpenDetailedPlan} context={project.context} loading={project.loading} error={project.error} threadTitle={thread?displayThreadTitle(thread):undefined} onAction={project.action} onSelectThread={onSelectThread} onShowChanges={onShowChanges} onConnect={onConnect} connectable={canConnectFolder(thread)} plan={plan?<PlanStatus snapshot={snapshot} threadId={thread?.id}/>:undefined} planOpen={planOpen??open} fullPlanVisible={fullPlanVisible} onTogglePlan={onTogglePlan??(()=>setOpen(value=>!value))} modelDefault={modelDefault} onSaveModelDefault={saveModelDefault} loadDefaultCatalog={loadDefaultCatalog} modelDefaultOpen={modelDefaultsRequest} loadSuggestions={loadScriptSuggestions}/>{memoryTarget&&<div className="project-memory-launcher"><button ref={memoryLauncher} type="button" disabled={!localProject} onClick={()=>setMemoryOwner(memoryKey)}>Project memory</button></div>}{memoryTarget&&memoryOwner===memoryKey&&localProject&&<Suspense fallback={<p role="status">Opening project memory…</p>}><MemoryReview key={memoryKey} owner={memoryTarget} close={()=>{setMemoryOwner('');requestAnimationFrame(()=>memoryLauncher.current?.focus());}}/></Suspense>}</>;
 }

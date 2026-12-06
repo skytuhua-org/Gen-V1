@@ -1,6 +1,6 @@
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium,expect as pwExpect,type Browser} from '@playwright/test';
+import {expect as pwExpect,type Browser} from '@playwright/test';
+import {createBundledBrowser,openBundledPage} from './fixtures/bundled-browser.ts';
 import {mapSelectedText} from '../apps/web/src/SourceSelectionActions';
 describe('M15 exact rendered selection mapping',()=>{
  it('uses UTF16 offsets across non-BMP text',()=>expect(mapSelectedText('A😀 selected text.','selected')).toEqual({start:4,end:12,text:'selected'}));
@@ -14,15 +14,12 @@ const fixture=`import React from 'react';import {createRoot} from 'react-dom/cli
 describe('source selection keyboard affordances',()=>{
  let browser:Browser,script:string;
  beforeAll(async()=>{
-  script=(await build({stdin:{contents:fixture,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}})).outputFiles[0]!.text;
-  browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})});
+  ({browser,script}=await createBundledBrowser(fixture));
  });
  afterAll(async()=>{await browser?.close();});
  it('exposes the keyboard contract, hint, active-range marker and live announcements',async()=>{
-  const page=await browser.newPage();
+  const page=await openBundledPage(browser,script,{html:'<body><div id="root"></div></body>'});
   try {
-   await page.setContent('<body><div id="root"></div></body>');
-   await page.addScriptTag({content:script});
    const source=page.locator('.source-selection-text'),hint=page.locator('.source-selection-hint'),region=page.locator('.source-selection > [role="status"]');
    await pwExpect(source).toHaveAttribute('aria-keyshortcuts','shift+ArrowRight control+a shift+f10');
    const describedBy=await source.getAttribute('aria-describedby');

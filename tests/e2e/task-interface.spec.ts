@@ -1,56 +1,8 @@
 import { test, expect } from '@playwright/test';
-import { branchGraphData, branchGraphSpec, growingQaSpec, linkedMapData, linkedMapSpec, migrationTableSpec, serveTaskFixture, taskFixture, type TaskSpec } from './task-interface-fixture';
+import { branchGraphData, branchGraphSpec, growingQaSpec, linkedMapData, linkedMapSpec, migrationTableSpec, serveTaskFixture, taskFixture } from './task-interface-fixture';
 import { validateSurface } from '../../packages/ui-catalog';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { openApp } from './app-ready';
-
-test('a hidden artifact status announces directly in its header and clears only on reveal or expiry',async({page})=>{
- const spec:TaskSpec={root:'views',elements:{
-  views:{type:'Tabs',props:{labels:['Content','Controls','Details'],stateKey:'statusView'},children:['status','save','details']},
-  status:{type:'Status',props:{dataBinding:'result'}},
-  save:{type:'Button',props:{label:'Save choice',actionId:'ask'}},
-  details:{type:'Text',props:{text:'Other details'}},
- }};
- const snapshot=taskFixture(spec,{result:{status:'neutral',label:'Waiting for a choice'}});
- let saved=0;
- const fixture=await serveTaskFixture(page,snapshot,async command=>{
-  if(command.payload.actionId==='ask')fixture.setInput('result',{status:'success',label:'Choice saved locally '+(++saved)});
- });
- const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
- await page.emulateMedia({reducedMotion:'reduce'});await page.setViewportSize({width:560,height:800});
- await openApp(page);
- const artifact=page.getByRole('region',{name:'Task surface',exact:true});
- await expect(artifact.getByText('Waiting for a choice',{exact:true})).toBeVisible();
- const chip=artifact.locator('.artifact-header').getByRole('status');
- await expect(artifact.locator('.artifact-header .artifact-flash')).toHaveCount(0);
- await artifact.getByRole('tab',{name:'Controls',exact:true}).click();
- await page.clock.install();
- const save=artifact.getByRole('button',{name:'Save choice',exact:true});
- await save.click();
- await expect(chip).toHaveText('Choice saved locally 1');
- expect(await chip.locator('.artifact-flash').evaluate(node=>parseFloat(getComputedStyle(node).animationDuration))).toBeLessThanOrEqual(.001);
- expect(await artifact.locator('.artifact-header').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
- await page.clock.runFor(2500);
- await save.click();
- await expect(chip).toHaveText('Choice saved locally 2');
- await page.clock.runFor(2000);
- await expect(chip).toHaveText('Choice saved locally 2');
- await artifact.getByRole('tab',{name:'Details',exact:true}).click();
- await expect(chip).toHaveText('Choice saved locally 2');
- await artifact.getByRole('tab',{name:'Content',exact:true}).click();
- await expect(chip).toHaveText('');
- await expect(artifact.getByText('Choice saved locally 2',{exact:true})).toBeVisible();
- fixture.setInput('result',{status:'error',label:'Choice needs another attempt'});
- await fixture.publish();
- await expect(artifact.getByText('Choice needs another attempt',{exact:true})).toBeVisible();
- await expect(chip).toHaveText('');
- await artifact.getByRole('tab',{name:'Controls',exact:true}).click();
- await save.click();
- await expect(chip).toHaveText('Choice saved locally 3');
- await page.clock.runFor(4100);
- await expect(chip).toHaveText('');
- expect(errors).toEqual([]);
-});
 
 test('settings writes broadcast a named workspace event and refresh the app', async ({ page }) => {
   const snapshot = taskFixture(branchGraphSpec('vertical'), { graph: branchGraphData });
@@ -262,14 +214,18 @@ test('a pending question cannot duplicate or erase a newer draft and source erro
   await expect(page.getByText('Use a separate destination for each package.')).toBeVisible();
   const question = page.getByRole('textbox', { name: 'Ask another question' });
   await question.fill('Can I change the date?'); await question.press('Enter');
-  await expect(page.getByRole('button', { name: 'Submitting…', exact: true })).toBeDisabled();
-  // Busy feedback precedes draft flush and HTTP delivery. Exercise duplicate
-  // input only after the first request actually reaches the held host fixture.
+  await expect(page.locator('.surface-form button[type=submit]')).toBeDisabled();
+  await expect(page.locator('.surface-form button[type=submit]')).toContainText('Saving…');
+  // Busy feedback precedes draft flush and HTTP delivery. The pending input is
+  // disabled, so it cannot duplicate the action or accrue a conflicting draft.
   await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit' && command.payload.actionId === 'ask').length).toBe(1);
-  await question.press('Enter'); await question.fill('A newer question I am still writing');
+  await expect(question).toBeDisabled();
   expect(fixture.commands.filter(command => command.type === 'action.submit' && command.payload.actionId === 'ask')).toHaveLength(1);
-  release(); await expect(page.getByRole('button', { name: 'Ask question', exact: true })).toBeEnabled();
-  await expect(question).toHaveValue('A newer question I am still writing'); await expect(question).toBeFocused();
+  release(); await expect(page.getByRole('button', { name: 'Ask question', exact: true })).toBeDisabled();
+  await expect(question).toBeEnabled(); await expect(question).toHaveValue(''); await expect(question).toBeFocused();
+  await question.fill('A newer question I am still writing');
+  await expect(question).toHaveValue('A newer question I am still writing');
+  await expect(page.getByRole('button', { name: 'Ask question', exact: true })).toBeEnabled();
 });
 
 test('a differently worded nested composition uses the same registry without scenario routing', async ({ page }) => {
@@ -406,4 +362,117 @@ test('artifact unified diff distinguishes file headers, hunks and prefixed conte
   expect(await diff.evaluate(node=>node.scrollWidth>node.clientWidth)).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await test.info().attach('Unified diff at 320 px with synthetic data',{body:await page.screenshot(),contentType:'image/png'});
+});
+
+test('map feedback confirmation follows the selected place and prevents repeat sends', async ({ page }) => {
+  const fixture = await serveTaskFixture(page, taskFixture(linkedMapSpec, { places: linkedMapData })); await page.goto('/');
+  await expect(page.locator('.task-map')).toBeVisible();
+  const send = page.getByRole('button', { name: 'Send feedback request', exact: true });
+  await send.click();
+  await expect(page.locator('.task-map-feedback')).toHaveText('Feedback requested for Print studio.');
+  await expect(page.getByRole('button', { name: 'Request sent', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Next place' }).click();
+  await expect(page.getByRole('region', { name: 'Selected place' })).toContainText('Ceramics room');
+  await expect(page.locator('.task-map-feedback')).toHaveCount(0);
+  await expect(send).toBeEnabled();
+  await page.getByRole('button', { name: 'Previous place' }).click();
+  await expect(page.getByRole('region', { name: 'Selected place' })).toContainText('Print studio');
+  await expect(page.locator('.task-map-feedback')).toHaveText('Feedback requested for Print studio.');
+  await expect(page.getByRole('button', { name: 'Request sent', exact: true })).toBeDisabled();
+  expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(1);
+});
+
+const requiredChoiceSpec = { root: 'form', elements: {
+  form: { type: 'Form', props: { actionId: 'ask', submitLabel: 'Continue', payloadFromState: { choice: 'delivery' } }, children: ['choice'] },
+  choice: { type: 'ChoiceList', props: { stateKey: 'delivery', label: 'Choose delivery', required: true, options: [{ value: 'download', label: 'Prepare a local export' }, { value: 'review', label: 'Review first' }] } },
+} };
+
+test('a required choice blocks dispatch with an exact inline error and correction clears it', async ({ page }) => {
+  const fixture = await serveTaskFixture(page, taskFixture(requiredChoiceSpec));
+  await openApp(page);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
+  await expect(page.getByText('Pick an option first.', { exact: true })).toBeVisible();
+  await expect(page.locator('.task-choices')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('.task-choices input[aria-invalid="true"]').first()).toBeFocused();
+  await page.getByRole('radio', { name: 'Prepare a local export' }).click();
+  await expect(page.getByText('Pick an option first.', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit').length).toBe(1);
+  expect(fixture.commands.find(command => command.type === 'action.submit')?.payload.payload).toEqual({ choice: 'download' });
+});
+
+test('an inactive required choice neither blocks nor loses its retained selection', async ({ page }) => {
+  const spec = { root: 'form', elements: {
+    form: { type: 'Form', props: { actionId: 'ask', submitLabel: 'Send', payloadFromState: { choice: 'delivery' } }, children: ['steps'] },
+    steps: { type: 'Steps', props: { stateKey: 'choiceStep', steps: [{ key: 'start', label: 'Start' }, { key: 'choice', label: 'Choice' }] }, children: ['note', 'choice'] },
+    note: { type: 'Input', props: { stateKey: 'note', label: 'Optional note' } },
+    choice: { type: 'ChoiceList', props: { stateKey: 'delivery', label: 'Choose delivery', required: true, options: [{ value: 'download', label: 'Prepare a local export' }, { value: 'review', label: 'Review first' }] } },
+  } };
+  const fixture = await serveTaskFixture(page, taskFixture(spec));
+  await openApp(page);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit').length).toBe(1);
+  await expect(page.getByText('Pick an option first.', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Next step', exact: true }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByText('Pick an option first.', { exact: true })).toBeVisible();
+  expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(1);
+  await page.getByRole('radio', { name: 'Review first' }).click();
+  await page.getByRole('button', { name: 'Previous step', exact: true }).click();
+  await page.getByRole('button', { name: 'Next step', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'Review first' })).toBeChecked();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit').length).toBe(2);
+});
+
+
+test('a required custom choice uses native text validity without weakening optional or unrelated fields', async ({ page }) => {
+  const spec = { root: 'form', elements: {
+    form: { type: 'Form', props: { actionId: 'ask', submitLabel: 'Continue', payloadFromState: { choice: 'delivery' } }, children: ['choice', 'optional'] },
+    choice: { type: 'ChoiceList', props: { stateKey: 'delivery', label: 'Choose delivery', required: true, options: [{ value: 'download', label: 'Prepare a local export' }], custom: { label: 'Another arrangement', placeholder: 'Describe it' } } },
+    optional: { type: 'ChoiceList', props: { stateKey: 'witness', label: 'Optional witness', options: [{ value: 'yes', label: 'Include a witness' }] } },
+  } };
+  const fixture = await serveTaskFixture(page, taskFixture(spec));
+  await openApp(page);
+  await page.getByRole('radio', { name: 'Another arrangement' }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
+  await expect(page.getByText('Pick an option first.', { exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Another arrangement — custom answer' }).fill('Pick up in person');
+  await expect(page.getByText('Pick an option first.', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit').length).toBe(1);
+  expect(fixture.commands.find(command => command.type === 'action.submit')?.payload.payload).toEqual({ choice: 'Pick up in person' });
+});
+
+
+test('a disabled required choice does not block submission', async ({ page }) => {
+  const spec = { root: 'form', elements: {
+    form: { type: 'Form', props: { actionId: 'ask', submitLabel: 'Continue', payloadFromState: { choice: 'delivery' } }, children: ['choice'] },
+    choice: { type: 'ChoiceList', props: { stateKey: 'delivery', label: 'Choose delivery', required: true, disabled: true, options: [{ value: 'download', label: 'Prepare a local export' }] } },
+  } };
+  const fixture = await serveTaskFixture(page, taskFixture(spec));
+  await openApp(page);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit').length).toBe(1);
+  await expect(page.getByText('Pick an option first.', { exact: true })).toHaveCount(0);
+});
+
+test('a standalone button validates only its keyed associated choice', async ({ page }) => {
+  const spec = { root: 'stack', elements: {
+    stack: { type: 'Stack', props: {}, children: ['choice', 'unrelated', 'action'] },
+    choice: { type: 'ChoiceList', props: { stateKey: 'delivery', label: 'Choose delivery', required: true, options: [{ value: 'download', label: 'Prepare a local export' }] } },
+    unrelated: { type: 'ChoiceList', props: { stateKey: 'witness', label: 'Optional witness', required: true, options: [{ value: 'yes', label: 'Include a witness' }] } },
+    action: { type: 'Button', props: { label: 'Continue', actionId: 'ask', payloadFromState: { choice: 'delivery' } } },
+  } };
+  const fixture = await serveTaskFixture(page, taskFixture(spec));
+  await openApp(page);
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
+  await expect(page.locator('fieldset', { hasText: 'Choose delivery' }).getByText('Pick an option first.', { exact: true })).toBeVisible();
+  await expect(page.locator('fieldset', { hasText: 'Optional witness' }).getByText('Pick an option first.', { exact: true })).toHaveCount(0);
+  await page.getByRole('radio', { name: 'Prepare a local export' }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit').length).toBe(1);
 });

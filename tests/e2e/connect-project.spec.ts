@@ -7,7 +7,8 @@ const p={id:'project-a',name:'Alpha',authority:{kind:'local'},rootPath:'C:/Synth
 const connected={...p,id:'project-connected',name:'New local project',rootPath:'/canonical/new-local'};
 type ConnectionFixture={mode:'empty'|'unprojected'|'bound';hold?:Promise<void>};
 
-async function host(page:Page,fixture?:ConnectionFixture){
+async function host(page:Page,fixture?:ConnectionFixture,platform='Linux x86_64'){
+  await page.addInitScript(value=>Object.defineProperty(navigator,'platform',{value}),platform);
   const s=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Synthetic project flow'}}}});
   s.artifacts=[];s.data=[];s.messages=[];s.userStates=[];
   const initial={...s.threads[0],sessionPath:null};
@@ -20,19 +21,19 @@ async function host(page:Page,fixture?:ConnectionFixture){
   await page.route('**/api/workspace',(r:Route)=>r.fulfill({json:workspace}));
   await page.route('**/api/workspace/commands',async(r:Route)=>{
     const c=r.request().postDataJSON();h.commands.push(c);
-    if(c.type!=='workspace.project.connect')return r.fulfill({json:{result:workspace}});
+    if(c.type!=='workspace.project.connect')return r.fulfill({json:{commandId:c.id,eventSeq:s.seq,result:workspace}});
     if(!fixture)return r.fulfill({status:500,json:{error:{code:'UNAVAILABLE',message:'The selected path is unavailable'}}});
     await fixture.hold;
     if(!workspace.projects.some(project=>project.id===connected.id))workspace.projects.push(connected);
     workspace.state.revision++;s.seq++;
     const owner=s.threads.find(thread=>thread.id===c.payload.threadId);
     if(owner){owner.projectId=connected.id;owner.projectName=connected.name;}
-    await r.fulfill({json:{result:{...workspace,connectedProjectId:connected.id}}});
+    await r.fulfill({json:{commandId:c.id,eventSeq:s.seq,result:{...workspace,connectedProjectId:connected.id}}});
     if(owner)await h.publish();
   });
   await page.route(/\/api\/projects\/[^/]+\/context(?:\?|$)/,r=>{
     const url=new URL(r.request().url()),threadId=url.searchParams.get('threadId'),project=workspace.projects.find(item=>url.pathname.split('/')[3]===item.id);
-    return r.fulfill(project?{json:{...projectContext,project,threadId,workingCopy:null}}:{status:404,json:{error:{code:'NOT_FOUND'}}});
+    return r.fulfill(project?{json:{...projectContext,project,threadId}}:{status:404,json:{error:{code:'NOT_FOUND'}}});
   });
   await page.route('**/api/commands',async(r:Route)=>{
     const c=r.request().postDataJSON();h.commands.push(c);s.seq++;
@@ -50,16 +51,16 @@ async function host(page:Page,fixture?:ConnectionFixture){
 
 async function openDialog(page:Page){
   await page.getByRole('button',{name:'Expand Project overview',exact:true}).click();
-  await page.locator('.project-context-card').getByRole('button',{name:'Connect project',exact:true}).click();
+  await page.locator('.project-context-card').getByRole('button',{name:'Connect this project to a local folder',exact:true}).click();
   return page.getByRole('dialog',{name:'Connect project',exact:true});
 }
 
-test('Connect project opens from Project overview with POSIX placeholder and name hint',async({page})=>{
+test('Connect project opens from Project overview with Linux placeholder and name hint',async({page})=>{
   await host(page);
   const dialog=await openDialog(page);
   await expect(dialog).toBeVisible();
   const folder=dialog.getByLabel('Local folder',{exact:true});
-  await expect(folder).toHaveAttribute('placeholder','/Users/you/Projects/my-project');
+  await expect(folder).toHaveAttribute('placeholder','/home/you/projects/my-project');
   const name=dialog.getByLabel('Project name',{exact:true});
   await expect(name).toHaveAttribute('aria-describedby','connect-project-name-hint');
   await expect(dialog.locator('#connect-project-name-hint')).toHaveText('Shown in the project picker · up to 100 characters');
@@ -105,11 +106,66 @@ test('Connect project failure reports the folder error with aria-invalid',async(
   await expect(error).toHaveText('Couldn\'t connect that folder: The selected path is unavailable');
   await expect(folder).toHaveAttribute('aria-invalid','true');
   await expect(folder).toBeFocused();
-  await expect(folder).toHaveAttribute('aria-describedby','connect-project-path-error');
+  await expect(folder).toHaveAttribute('aria-describedby','connect-project-path-hint connect-project-path-error');
   expect(h.commands.filter(c=>c.type==='workspace.project.connect')).toHaveLength(1);
   await folder.fill('/synthetic/gamma-fixed');
   await expect(error).toHaveCount(0);
   await expect(folder).toHaveAttribute('aria-invalid','false');
+});
+
+test('Connect project validates an absolute folder before submit',async({page})=>{
+  const h=await host(page);
+  const dialog=await openDialog(page);
+  const name=dialog.getByLabel('Project name',{exact:true});
+  const folder=dialog.getByLabel('Local folder',{exact:true});
+  const hint=dialog.locator('#connect-project-path-hint');
+  await expect(hint).toHaveText('Absolute path on the host machine');
+  await expect(hint).toHaveCSS('font-size','12px');
+  await expect(hint).toHaveCSS('margin-bottom','0px');
+  await expect(folder).toHaveAttribute('aria-describedby','connect-project-path-hint');
+  await expect(folder).toHaveAttribute('aria-invalid','false');
+  await name.fill('Gamma');
+  await folder.fill('foo');
+  await name.click();
+  const error=dialog.locator('#connect-project-path-error');
+  await expect(error).toHaveText('Enter an absolute folder path — it must start with / (or a drive letter on Windows).');
+  await expect(folder).toHaveAttribute('aria-invalid','true');
+  await expect(folder).toHaveAttribute('aria-describedby','connect-project-path-hint connect-project-path-error');
+  await dialog.getByRole('button',{name:'Connect project',exact:true}).click();
+  await expect(folder).toBeFocused();
+  await expect(dialog).toBeVisible();
+  expect(h.commands.filter(c=>c.type==='workspace.project.connect')).toHaveLength(0);
+});
+
+test('Connect project trims folder whitespace before submit',async({page})=>{
+  const h=await host(page,{mode:'unprojected'});
+  const dialog=await openDialog(page);
+  await dialog.getByLabel('Project name',{exact:true}).fill(connected.name);
+  await dialog.getByLabel('Local folder',{exact:true}).fill('  /local/新 project  ');
+  await dialog.getByRole('button',{name:'Connect project',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  expect(h.commands.find(command=>command.type==='workspace.project.connect')?.payload.path).toBe('/local/新 project');
+});
+
+test('Connect project uses the Windows placeholder and accepts a drive path on Windows',async({page})=>{
+  const h=await host(page,{mode:'unprojected'},'Win32');
+  const dialog=await openDialog(page);
+  const folder=dialog.getByLabel('Local folder',{exact:true});
+  await expect(folder).toHaveAttribute('placeholder','C:\\Projects\\My project');
+  await dialog.getByLabel('Project name',{exact:true}).fill(connected.name);
+  await folder.fill('C:\\Projects\\Gamma');
+  await dialog.getByRole('button',{name:'Connect project',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  expect(h.commands.find(command=>command.type==='workspace.project.connect')?.payload.path).toBe('C:\\Projects\\Gamma');
+});
+
+test('Connect project dialog explains a started-thread rejection before submit',async({page})=>{
+  const h=await host(page,{mode:'unprojected'});
+  const dialog=await openDialog(page);
+  await expect(dialog).not.toContainText('Connect a project before starting this thread.');
+  h.snapshot.threads[0].sessionPath='started-session';
+  await h.publish();
+  await expect(dialog.locator('.panel-note').filter({hasText:'Connect a project before starting this thread.'})).toBeVisible();
 });
 
 test('Connect project conversation-level failure stays form-level and off the folder field',async({page})=>{
@@ -118,7 +174,7 @@ test('Connect project conversation-level failure stays form-level and off the fo
   await page.route('**/api/workspace/commands',(r:Route)=>{
     const c=r.request().postDataJSON();
     if(c.type==='workspace.project.connect')return r.fulfill({status:409,json:{error:{code:'PROJECT_BUSY',message:'Connect a project before starting this thread.'}}});
-    return r.fulfill({json:{result:{state:{version:1,revision:2,activeCanvasId:'main',canvases:[],disabledKinds:[],integrations:{},profiles:[]},projects:[]}}});
+    return r.fulfill({json:{commandId:c.id,eventSeq:2,result:{state:{version:1,revision:2,activeCanvasId:'main',canvases:[],disabledKinds:[],integrations:{},profiles:[]},projects:[]}}});
   });
   const dialog=await openDialog(page);
   const name=dialog.getByLabel('Project name',{exact:true});
@@ -210,7 +266,7 @@ test('global Connect project keeps an already bound owner and offers the new pro
   await dialog.getByRole('button',{name:'Connect project',exact:true}).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('.composer').getByRole('button',{name:'Select project',exact:true})).toHaveText(p.name);
-  const notice=page.getByRole('region',{name:'Notifications'}).getByRole('status');
+  const notice=page.getByRole('region',{name:'Notifications'}).getByRole('status').filter({hasText:'Project connected'});
   await expect(notice).toContainText('Project connected');
   const select=notice.getByRole('button',{name:'Select project',exact:true});
   await expect(select).toBeFocused();
