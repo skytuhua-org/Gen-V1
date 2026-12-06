@@ -2,6 +2,8 @@ import {lstat} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
 import {homedir} from 'node:os';
 import {fileURLToPath} from 'node:url';
+import {z} from 'zod';
+import {HarnessError} from '../contracts/index.ts';
 import type {SkillSummary} from '../contracts/skills.ts';
 import type {Store} from '../storage/store.ts';
 import {readBoundFile,withPathGuard} from '../core/file-access.ts';
@@ -13,16 +15,53 @@ import {catalogFailure,captureSkillPackage,directoryCatalog,unavailableInventory
 import {catalogHash,catalogItem,catalogPackageByteLimit,deniedItem,personalScope,unavailable,type CatalogCustody,type CatalogInventory,type CatalogItem,type SkillCatalogCapabilityProvider} from './repository.ts';
 import {SkillCatalogRepository} from './repository.ts';
 
+function invalidHarnessSkillState():never{throw new HarnessError('SKILL_CATALOG_STORE_INVALID','Durable harness skill state is invalid.')}
+function harnessSkillJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidHarnessSkillState();}}
+function harnessSkillRows(store:Store,kind:string):{id:string;threadId:string|null;value:unknown}[]{
+ return (store.db.prepare('SELECT id,thread_id AS threadId,body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id:string;threadId:string|null;body:string}[]).map(row=>({id:row.id,threadId:row.threadId,value:harnessSkillJson(row.body)}));
+}
+function harnessSkillRow(store:Store,kind:string,id:string):{threadId:string|null;value:unknown}|null{
+ const row=store.db.prepare('SELECT thread_id AS threadId,body FROM entities WHERE kind=? AND id=?').get(kind,id) as {threadId:string|null;body:string}|undefined;
+ return row===undefined?null:{threadId:row.threadId,value:harnessSkillJson(row.body)};
+}
+const harnessSkillIdentity=z.string().min(1).max(200).regex(/^[^\u0000-\u001f\u007f-\u009f]+$/);
+const harnessSkillActorSchema=z.looseObject({kind:z.enum(['user','agent','curator']),threadId:harnessSkillIdentity.optional(),runId:harnessSkillIdentity.optional(),evidence:z.array(harnessSkillIdentity).max(8).optional()});
+const harnessSkillSummarySchema=z.looseObject({
+ name:harnessSkillIdentity,description:z.string(),category:z.string(),revision:z.number().int().positive(),state:z.enum(['active','stale','archived']),enabled:z.boolean(),protected:z.boolean(),
+ origin:z.enum(['user','agent']),managed:z.boolean(),author:z.enum(['user','agent','curator']),sourceThreadId:harnessSkillIdentity.optional(),sourceRunId:harnessSkillIdentity.optional(),
+ createdAt:z.string().min(1),updatedAt:z.string().min(1),lastUsedAt:z.string().min(1).nullable(),useCount:z.number().int().nonnegative(),patchCount:z.number().int().nonnegative(),migrationError:z.string().optional(),
+});
+const harnessSkillRecordSchema=harnessSkillSummarySchema.extend({content:z.string(),files:z.record(z.string(),z.string())});
+const harnessSkillVersionSchema=z.looseObject({revision:z.number().int().positive(),at:z.string().min(1),actor:harnessSkillActorSchema,action:z.string().min(1).max(200),skill:harnessSkillRecordSchema,sourceAvailability:z.enum(['retained','unavailable']).optional(),document:z.string().optional(),sourceId:z.string().optional()});
+function checkedHarnessSkillState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidHarnessSkillState();return parsed.data;}
+function checkedHarnessSkillSummary(row:{id:string;threadId:string|null;value:unknown}):SkillSummary{
+ const summary=checkedHarnessSkillState(harnessSkillSummarySchema,row.value) as SkillSummary;
+ if(summary.name!==row.id||row.threadId!==null)invalidHarnessSkillState();
+ return summary;
+}
+function checkedHarnessSkillVersion(row:{threadId:string|null;value:unknown},key:string):{skill:SkillSummary&{content:string;files:Record<string,string>};document?:string}{
+ const version=checkedHarnessSkillState(harnessSkillVersionSchema,row.value) as {revision:number;skill:SkillSummary&{content:string;files:Record<string,string>};document?:string},at=key.lastIndexOf('@'),name=key.slice(0,at),revision=Number(key.slice(at+1));
+ if(at<1||version.revision!==revision||version.skill.name!==name||row.threadId!==null)invalidHarnessSkillState();
+ return version;
+}
+function checkedHarnessSkillProjection(store:Store,name:string):unknown{
+ const row=harnessSkillRow(store,'hermesSkill',name);
+ if(row===null)return null;
+ if(row.threadId!==null)invalidHarnessSkillState();
+ return row.value;
+}
+
 export function harnessCatalog(store:Store):SkillCatalogCapabilityProvider{
  return{scope:personalScope,cacheRevision:()=>store.inTransaction?null:String(store.sequence),async read(){
   const source={id:'harness:library',kind:'harness' as const,label:'Harness',availability:{status:'available' as const}},items:CatalogItem[]=[];
-  for(const summary of store.all<SkillSummary>('skill')){
-   const saved=store.get<{skill:SkillSummary&{content:string;files:Record<string,string>};document?:string}>('skillVersion',`${summary.name}@${summary.revision}`);
-   if(!saved){items.push(deniedItem(source.id,summary.name,'missing'));continue;}
+  for(const row of harnessSkillRows(store,'skill')){
+   const summary=checkedHarnessSkillSummary(row),versionKey=`${summary.name}@${summary.revision}`,versionRow=harnessSkillRow(store,'skillVersion',versionKey);
+   if(!versionRow){items.push(deniedItem(source.id,summary.name,'missing'));continue;}
+   const saved=checkedHarnessSkillVersion(versionRow,versionKey);
    const document=saved.document??`---\nname: ${JSON.stringify(saved.skill.name)}\ndescription: ${JSON.stringify(saved.skill.description)}\n---\n\n${saved.skill.content}`;
    const files=[{path:'SKILL.md',bytes:Buffer.byteLength(document),digest:catalogHash(document)},...Object.entries(saved.skill.files).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([path,bytes])=>({path,bytes:Buffer.byteLength(bytes),digest:catalogHash(bytes)}))];
    if(files.reduce((total,file)=>total+file.bytes,0)>catalogPackageByteLimit){items.push(deniedItem(source.id,summary.name,'limit'));continue;}
-   const custody:CatalogCustody={kind:'harness',record:{name:summary.name,revision:summary.revision},binding:catalogHash({dataDir:store.dataDir,projection:store.get('hermesSkill',summary.name)}),files};
+   const custody:CatalogCustody={kind:'harness',record:{name:summary.name,revision:summary.revision},binding:catalogHash({dataDir:store.dataDir,projection:checkedHarnessSkillProjection(store,summary.name)}),files};
    items.push(catalogItem(source.id,summary.name,{name:summary.name,description:summary.description},custody,summary.enabled&&summary.state!=='archived'&&!summary.migrationError?{status:'available'}:unavailable('disabled')));
   }
   return{sources:[source],items};

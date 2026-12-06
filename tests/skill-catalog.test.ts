@@ -34,6 +34,14 @@ it('enumerates every page, keeps colliding names distinct, and exposes metadata 
  expect(await all(repo)).toEqual(entries);
 });
 
+it.each(['skill','skillVersion'] as const)('fails closed when harness %s evidence contradicts SQL custody',async(kind)=>{
+ const f=await fixture(),store=new Store(join(f.root,'data'));cleanups.push(async()=>store.close());
+ store.internal('test.seed',null,()=>applySkillOperations(store,[{action:'create',name:'procedure',baseRevision:0,description:'Procedure',content:'First'}],{kind:'user'}));
+ const key=kind==='skill'?'procedure':'procedure@1',saved=store.get<unknown>(kind,key);
+ store.internal('test.foreign-custody','foreign-thread',()=>store.put(kind,key,'foreign-thread',saved));
+ await expect(new SkillCatalogRepository([harnessCatalog(store)]).list()).rejects.toMatchObject({code:'SKILL_CATALOG_STORE_INVALID'});
+});
+
 it('pins exact bytes and supporting-file custody, rejecting edits even when size and display name stay equal',async()=>{
  const f=await fixture(),path=await f.skill('multi word name','A description','body','first');
  const first=(await f.repo.list()).skills[0];expect(first.files).toBe(2);expect(first.ref).toMatchObject({sourceId:'personal:test',digest:expect.stringMatching(/^[a-f0-9]{64}$/)});
