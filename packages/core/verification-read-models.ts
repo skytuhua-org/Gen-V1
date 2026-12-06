@@ -87,6 +87,8 @@ export interface VerificationPanelModel {
   staleBanner: boolean;
   summary: { verified: number; failed: number; unverified: number; blocked: number; missing: string[] };
   rows: VerificationPanelRow[];
+  /** Present only when historical evidence exceeded the bounded row page. */
+  rowsOmitted?: number;
   /** Bounded scoped findings for the current owner only. `omitted` counts
    * findings beyond the cap so the panel can say the list is truncated. */
   findings: { rows: VerificationFindingRow[]; omitted: number };
@@ -144,6 +146,7 @@ function checkDetails(obs: CheckObservationV1 | VisualObservationV1): Verificati
   };
 }
 
+const ROWS_CAP = 8192;
 const FINDINGS_CAP = 50;
 const FINDING_FILE_BYTES = 4 * 1024 * 1024;
 
@@ -352,5 +355,7 @@ export async function verificationPanelModel(store: Store, threadId: string, bas
     const {provenance, evidenceQuality, ...rest} = finding;
     return {...rest, evidenceQuality: evidenceQuality ?? 'UNVERIFIED', freshness, scopeAuthority: provenance ? 'HOST_RECORDED' : 'UNVERIFIED', executionId: provenance?.executionId ?? null};
   });
-  return { label: latest ? (recomputed?.label ?? latest.label) : null, staleBanner, summary: counts, rows, findings: findingRows(store, threadId, findingRoot), ...(allFindings.length ? {securityFindings: {items: securityItems, truncated: allFindings.length > FINDINGS_CAP, invalid: 0}} : {}) };
+  const rowsOmitted = Math.max(0, rows.length - ROWS_CAP);
+  const visibleRows = rowsOmitted ? rows.slice(0, ROWS_CAP) : rows;
+  return { label: latest ? (recomputed?.label ?? latest.label) : null, staleBanner, summary: counts, rows: visibleRows, ...(rowsOmitted ? {rowsOmitted} : {}), findings: findingRows(store, threadId, findingRoot), ...(allFindings.length ? {securityFindings: {items: securityItems, truncated: allFindings.length > FINDINGS_CAP, invalid: 0}} : {}) };
 }

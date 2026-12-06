@@ -18,10 +18,9 @@ import {
 // synchronous Store.internal callbacks — the host stays the sole SQLite writer
 // and no receipt writer ever awaits inside a projection callback. A structured
 // (approved) edit records a prepared marker before the write and the proven
-// receipt only after the write is confirmed; a shell window proves nothing
-// about which agent authored a line, so unattributed writes are recorded as
-// process-window evidence instead of guessing an author. Two agents editing
-// the same path keep independent receipts — the journal never merges them.
+// receipt only after the write is confirmed. Existing process-window and
+// unattributed receipts remain evidence, without proving who authored a line.
+// Two agents editing the same path keep independent receipts.
 
 const EDIT_JOURNAL_BLOB_MAX_BYTES = 8 * 1024 * 1024;
 function readFileSyncBounded(path: string, maxBytes: number): Buffer {
@@ -221,56 +220,6 @@ export class EditJournal {
         this.store.put(EDIT_JOURNAL_PREPARED_KIND, marker.invocationId + "|" + marker.path, marker.owner.threadId, { ...marker, consumed: receipt });
     });
     return receipt;
-  }
-
-  /** A process window observed a change without an attributable structured edit. */
-  recordProcessWindow(input: {
-    invocationId: string;
-    owner: CheckpointScope;
-    workspaceIdentity: string;
-    repositoryId: string;
-    path: string;
-    beforeDigest?: string | null;
-    afterDigest?: string | null;
-  }): EditReceiptV1 {
-    return this.append({
-      version: 1,
-      invocationId: input.invocationId,
-      owner: ownerParse(input.owner),
-      workspaceIdentity: input.workspaceIdentity,
-      repositoryId: input.repositoryId,
-      path: input.path,
-      beforeIdentity: null,
-      beforeDigest: input.beforeDigest ?? null,
-      afterDigest: input.afterDigest ?? null,
-      boundedBlobRefs: [],
-      attribution: "PROCESS_WINDOW_ONLY",
-      createdAt: new Date().toISOString(),
-    });
-  }
-
-  recordUnattributed(input: {
-    owner: CheckpointScope;
-    workspaceIdentity: string;
-    repositoryId: string;
-    path: string;
-    beforeDigest?: string | null;
-    afterDigest?: string | null;
-  }): EditReceiptV1 {
-    return this.append({
-      version: 1,
-      invocationId: "process:" + randomUUID(),
-      owner: ownerParse(input.owner),
-      workspaceIdentity: input.workspaceIdentity,
-      repositoryId: input.repositoryId,
-      path: input.path,
-      beforeIdentity: null,
-      beforeDigest: input.beforeDigest ?? null,
-      afterDigest: input.afterDigest ?? null,
-      boundedBlobRefs: [],
-      attribution: "UNATTRIBUTED",
-      createdAt: new Date().toISOString(),
-    });
   }
 
   private append(receipt: EditReceiptV1): EditReceiptV1 {

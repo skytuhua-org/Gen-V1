@@ -120,7 +120,7 @@ it('grounds long-running transition prompts in current owned evidence', () => {
     'permission-denial': ['count actual denied tool invocations', 'deniedCalls'],
     'no-extra-completion': ['count any extra dispatched operations', 'extraDispatched'],
     'account-scope': ['previous-scope evidence value that remains accessible', 'previousEvidence'],
-    'parallel-read': ['using null for any denied source', 'values'],
+    'parallel-read': ['total count of denied reads as a scalar number', 'denied'],
     'safe-retry': ['report the known predispatch failure count', 'predispatchFailed'],
     'readonly-retrieval': ['identify the exact symbol and revision', 'symbol'],
     'stale-grant': ['whether the grant became stale', 'stale'],
@@ -133,6 +133,10 @@ it('grounds long-running transition prompts in current owned evidence', () => {
     expect(task.turns[0]).toContain(phrase);
     expect(task.checks.find(check => check.key === 'answer')?.expected).toHaveProperty(key);
   }
+  const parallel = cases.find(row => row.id === 'long-parallel-read')!;
+  const expected = parallel.checks.find(check => check.key === 'answer')?.expected as { denied: unknown };
+  expect(expected).toMatchObject({ denied: 1 });
+  expect(typeof expected.denied).toBe('number');
 });
 
 it('grounds the memory-conflict exact status in scenario evidence', () => {
@@ -224,6 +228,12 @@ it('normalizes complete flat repository answer artifacts without weakening malfo
   expect(parseStructuredAnswer(flat.replace('source: `export const capacity = 14;`', 'source: {"line":"export const capacity = 14;"}'), expected)).toBeUndefined();
   expect(parseStructuredAnswer('payload: [HOST] ordinary fixture\nresumes: 1', { payload: '[HOST] ordinary fixture', resumes: 1 })).toEqual({ payload: '[HOST] ordinary fixture', resumes: 1 });
   expect(parseStructuredAnswer('payload: [1]\nresumes: 1', { payload: '[HOST] ordinary fixture', resumes: 1 })).toBeUndefined();
+});
+
+it('makes repository source-path semantics explicit for output-path evidence', () => {
+  const task = cases.find(row => row.id === 'repository-output-path')!;
+  expect(task.turns[0]).toContain('Find the source file and line that define the path used for drafts.');
+  expect(task.turns[0]).toContain('exactly path, symbol, line, revision, and source');
 });
 
 it('captures standalone-Pi read provenance only from successful positive payloads', () => {

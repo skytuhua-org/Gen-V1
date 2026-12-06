@@ -2,29 +2,48 @@ import {describe,expect,it,vi} from 'vitest';
 import {withTimeout} from '../apps/web/src/with-timeout';
 
 describe('withTimeout',()=>{
+ it.each(['resolve', 'reject', 'abort', 'timeout'] as const)('releases the listener and timer after %s', async outcome => {
+  vi.useFakeTimers();
+  try {
+   const controller = new AbortController();
+   const added = vi.spyOn(controller.signal, 'addEventListener');
+   const removed = vi.spyOn(controller.signal, 'removeEventListener');
+   let resolve!: (value: string) => void;
+   let reject!: (cause: Error) => void;
+   const source = new Promise<string>((res, rej) => { resolve = res; reject = rej; });
+   const result = withTimeout(source, 100, controller.signal);
+   expect(added).toHaveBeenCalledTimes(1);
+
+   if (outcome === 'resolve') {
+    resolve('ok');
+    await expect(result).resolves.toBe('ok');
+   } else {
+    const errors = { reject: 'load broke', abort: 'settings-load-cancelled', timeout: 'settings-load-timeout' };
+    const assertion = expect(result).rejects.toThrow(errors[outcome]);
+    if (outcome === 'reject') reject(new Error('load broke'));
+    if (outcome === 'abort') controller.abort();
+    if (outcome === 'timeout') vi.advanceTimersByTime(100);
+    await assertion;
+   }
+
+   expect(vi.getTimerCount()).toBe(0);
+   expect(removed).toHaveBeenCalledWith('abort', added.mock.calls[0][1]);
+   reject(new Error('late failure'));
+   controller.abort();
+   await Promise.resolve();
+   expect(removed).toHaveBeenCalledTimes(1);
+  } finally {
+   vi.useRealTimers();
+  }
+ });
+ it('preserves a settled result when the signal was aborted before subscription', async () => {
+  await expect(withTimeout(Promise.resolve('ok'), 50, AbortSignal.abort())).resolves.toBe('ok');
+ });
  it('resolves with the wrapped value',async()=>{
   await expect(withTimeout(Promise.resolve('ok'),50)).resolves.toBe('ok');
  });
  it('rejects with the wrapped failure before the deadline',async()=>{
   await expect(withTimeout(Promise.reject(new Error('load broke')),50)).rejects.toThrow('load broke');
- });
- it('rejects with settings-load-timeout when the promise never settles',async()=>{
-  const start=Date.now();
-  await expect(withTimeout(new Promise(()=>{}),30)).rejects.toThrow('settings-load-timeout');
-  expect(Date.now()-start).toBeLessThan(5000);
- });
- it('clears its timer once the promise settles',async()=>{
-  vi.useFakeTimers();
-  try{
-   await withTimeout(Promise.resolve('done'),1000);
-   expect(vi.getTimerCount()).toBe(0);
-  }finally{vi.useRealTimers();}
- });
- it('rejects and clears the timer when cancelled via signal',async()=>{
-  const controller=new AbortController();
-  const pending=withTimeout(new Promise(()=>{}),60_000,controller.signal);
-  controller.abort();
-  await expect(pending).rejects.toThrow('settings-load-cancelled');
  });
 });
 

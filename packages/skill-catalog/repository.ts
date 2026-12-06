@@ -1,7 +1,10 @@
 import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
+import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
-import {skillCatalogQuerySchema,skillReferenceSchema,type SkillAvailability,type SkillCatalogEntry,type SkillCatalogPage,type SkillCatalogQuery,type SkillCatalogScope,type SkillCatalogSource,type SkillReference} from '../contracts/skill-catalog.ts';
+import {Sha256Hex} from '../contracts/hashing.ts';
+import {skillCatalogEntrySchema,skillCatalogPageSchema,skillCatalogQuerySchema,skillCatalogSourceSchema,skillReferenceSchema,type SkillAvailability,type SkillCatalogEntry,type SkillCatalogPage,type SkillCatalogQuery,type SkillCatalogScope,type SkillCatalogSource,type SkillReference} from '../contracts/skill-catalog.ts';
 
+export const catalogPackageByteLimit=16*1024*1024;
 export const catalogHash=(value:unknown)=>createHash('sha256').update(typeof value==='string'||Buffer.isBuffer(value)?value:JSON.stringify(value)).digest('hex');
 export interface CatalogFileCustody {path:string;bytes:number;digest:string;identity?:{dev:string;ino:string}}
 export interface CatalogCustody {kind:'filesystem'|'harness';root?:string;path?:string;identity?:{dev:string;ino:string};files:CatalogFileCustody[];record?:{name:string;revision:number};binding:string}
@@ -22,9 +25,32 @@ export function catalogItem(sourceId:string,locatorKey:string,metadata:{name:str
  return{entry:{id,sourceId,...metadata,files:custody.files.length,availability,ref:availability.status==='available'?ref:null},custody};
 }
 export function deniedItem(sourceId:string,key:string,reason:Extract<SkillAvailability,{status:'unavailable'}>['reason']):CatalogItem{
- return{entry:{id:sourceId+':'+catalogHash(key),sourceId,name:key.split('/').at(-1)??key,description:'',files:0,availability:unavailable(reason),ref:null}};
+ const fallback=key.split('/').at(-1)??key;
+ return{entry:{id:sourceId+':'+catalogHash(key),sourceId,name:Array.from(fallback).slice(0,200).join('')||'Unavailable skill',description:'',files:0,availability:unavailable(reason),ref:null}};
 }
 const fail=(code:string,message:string):never=>{throw new HarnessError(code,message);};
+const hash=Sha256Hex;
+const custodyIdentitySchema=z.strictObject({dev:z.string().regex(/^\d{1,20}$/),ino:z.string().regex(/^\d{1,20}$/)});
+const catalogPathSchema=z.string().min(1).max(4096).refine(path=>!/[\x00-\x1f]/.test(path)&&!path.includes('\\')&&!path.startsWith('/')&&!/^[A-Za-z]:/.test(path)&&!path.split('/').some(part=>!part||part==='.'||part==='..'));
+const catalogFileCustodySchema=z.strictObject({path:catalogPathSchema,bytes:z.number().int().nonnegative().max(catalogPackageByteLimit),digest:hash,identity:custodyIdentitySchema.optional()});
+const catalogCustodySchema=z.strictObject({
+ kind:z.enum(['filesystem','harness']),root:z.string().min(1).max(4096).optional(),path:z.string().min(1).max(4096).optional(),identity:custodyIdentitySchema.optional(),
+ files:z.array(catalogFileCustodySchema).max(512),record:z.strictObject({name:z.string().min(1).max(200),revision:z.number().int().positive().max(Number.MAX_SAFE_INTEGER)}).optional(),binding:hash,
+}).superRefine((custody,ctx)=>{
+ if(custody.files.reduce((total,file)=>total+file.bytes,0)>catalogPackageByteLimit)ctx.addIssue({code:'custom',message:'The catalog custody exceeds its byte limit.'});
+ if(custody.kind==='filesystem'&&(!custody.root||!custody.path||!custody.identity))ctx.addIssue({code:'custom',message:'Filesystem custody requires its root identity.'});
+});
+const catalogItemSchema=z.strictObject({entry:skillCatalogEntrySchema,custody:catalogCustodySchema.optional()});
+const catalogInventorySchema=z.strictObject({sources:z.array(skillCatalogSourceSchema).max(512),items:z.array(catalogItemSchema).max(20000)});
+/** Validate provider inventory before any identity, cache revision, paging or reference decision. */
+export function validateCatalogInventory(value:unknown):CatalogInventory{
+ const parsed=catalogInventorySchema.safeParse(value);
+ if(!parsed.success)fail('INVALID_SKILL_CATALOG','Skill catalog inventory evidence is invalid.');
+ // Strict validation proves the shape; return the original object because custody hashes bind exact producer key order.
+ return value as CatalogInventory;
+}
+
+
 type ResolvedInventory=CatalogInventory&{revision:string};
 export class SkillCatalogRepository {
  private readonly secret=randomBytes(32);
@@ -34,11 +60,12 @@ export class SkillCatalogRepository {
  constructor(private readonly providers:readonly SkillCatalogCapabilityProvider[],readonly scope:SkillCatalogScope=personalScope,options:{inventoryTtlMs?:number;inventoryCacheSize?:number}={}){this.inventoryTtlMs=options.inventoryTtlMs??2000;this.inventoryCacheSize=options.inventoryCacheSize??8;}
  private async readProvider(provider:SkillCatalogCapabilityProvider,index:number,query:SkillCatalogQuery):Promise<CatalogInventory>{
   const revision=provider.cacheRevision?.(query);
-  if(typeof revision!=='string'||!(this.inventoryTtlMs>0&&this.inventoryCacheSize>0))return provider.read(query);
+  const read=async()=>validateCatalogInventory(await provider.read(query));
+  if(typeof revision!=='string'||!(this.inventoryTtlMs>0&&this.inventoryCacheSize>0))return read();
   const key=catalogHash({provider:index,scope:this.scope,query:query.query,threadId:query.threadId,projectId:query.projectId,limit:query.limit??50,revision}),now=Date.now();
   let cached=this.inventories.get(key);
   if(!cached||now-cached.at>=this.inventoryTtlMs){
-   cached={at:now,promise:provider.read(query)};this.inventories.delete(key);this.inventories.set(key,cached);
+   cached={at:now,promise:read()};this.inventories.delete(key);this.inventories.set(key,cached);
    while(this.inventories.size>this.inventoryCacheSize)this.inventories.delete(this.inventories.keys().next().value!);
   }
   try{
@@ -81,7 +108,7 @@ export class SkillCatalogRepository {
   for(const entry of matching.slice(offset,offset+limit)){const size=Buffer.byteLength(JSON.stringify(entry));if(bytes+size>192*1024)break;skills.push(entry);bytes+=size;}
   const next=offset+skills.length;let nextCursor:string|null=null;
   if(next<matching.length){if(!skills.length)fail('RESOURCE_LIMIT','A catalog entry exceeds the response limit.');const payload=Buffer.from(JSON.stringify({context,offset:next,revision:inventory.revision})).toString('base64url');nextCursor=payload+'.'+createHmac('sha256',this.secret).update(payload).digest('base64url');}
-  return{scope:this.scope,sources:inventory.sources,skills,inventoryRevision:inventory.revision,nextCursor};
+  return skillCatalogPageSchema.parse({scope:this.scope,sources:inventory.sources,skills,inventoryRevision:inventory.revision,nextCursor});
  }
  /** Freshness/custody inspection only. SKSEND must independently admit and materialize on Send. */
  async checkReference(input:SkillReference,context:SkillCatalogQuery={}):Promise<CatalogCustody>{

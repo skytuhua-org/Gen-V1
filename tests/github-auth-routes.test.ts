@@ -1,6 +1,7 @@
 import Fastify, {type FastifyInstance} from 'fastify';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {z} from 'zod';
+import { githubAuthCancelResponseSchema, githubAuthPollResponseSchema, githubDeviceFlowResponseSchema } from '../packages/contracts/github-auth.ts';
 import {registerGitHubAuthRoutes} from '../apps/server/github-auth-routes.ts';
 import type {GitHubAuth} from '../packages/workspace/github-auth.ts';
 
@@ -17,9 +18,9 @@ async function fixture() {
     return reply.code(malformed ? 400 : 500).send({error: {code: malformed ? 'INVALID_INPUT' : 'INTERNAL'}});
   });
   const auth = {
-    start: vi.fn(async () => ({flowId, userCode: 'ABCD-EFGH', verificationUri: 'https://github.example/login', expiresIn: 900, interval: 5})),
-    poll: vi.fn(async (id: string) => ({flowId: id, status: 'pending'})),
-    cancel: vi.fn(async (id: string) => ({flowId: id, cancelled: true})),
+    start: vi.fn(async () => ({id: flowId, userCode: 'ABCD-EFGH', url: 'https://github.com/login/device', expiresAt: 1_800_000_000_000, interval: 5000})),
+    poll: vi.fn(async () => ({status: 'pending' as const})),
+    cancel: vi.fn(async () => ({status: 'cancelled' as const})),
   };
   registerGitHubAuthRoutes(app, auth as unknown as GitHubAuth);
   await app.ready();
@@ -32,7 +33,8 @@ describe('github auth routes', () => {
     const response = await app.inject({method: 'POST', url: '/api/github/auth/start', payload: {}});
     expect(response.statusCode).toBe(200);
     expect(response.headers['cache-control']).toBe('no-store');
-    expect(response.json()).toMatchObject({flowId, userCode: 'ABCD-EFGH'});
+    expect(githubDeviceFlowResponseSchema.safeParse(response.json()).success).toBe(true);
+    expect(response.json()).toMatchObject({id: flowId, userCode: 'ABCD-EFGH'});
     expect(auth.start).toHaveBeenCalledOnce();
   });
 
@@ -62,7 +64,8 @@ describe('github auth routes', () => {
     const response = await app.inject({method: 'POST', url: '/api/github/auth/poll', payload: {flowId}});
     expect(response.statusCode).toBe(200);
     expect(response.headers['cache-control']).toBe('no-store');
-    expect(response.json()).toEqual({flowId, status: 'pending'});
+    expect(githubAuthPollResponseSchema.safeParse(response.json()).success).toBe(true);
+    expect(response.json()).toEqual({status: 'pending'});
     expect(auth.poll).toHaveBeenCalledWith(flowId);
   });
 
@@ -79,7 +82,8 @@ describe('github auth routes', () => {
     const response = await app.inject({method: 'POST', url: '/api/github/auth/cancel', payload: {flowId}});
     expect(response.statusCode).toBe(200);
     expect(response.headers['cache-control']).toBe('no-store');
-    expect(response.json()).toEqual({flowId, cancelled: true});
+    expect(githubAuthCancelResponseSchema.safeParse(response.json()).success).toBe(true);
+    expect(response.json()).toEqual({status: 'cancelled'});
     expect(auth.cancel).toHaveBeenCalledWith(flowId);
   });
 

@@ -27,4 +27,6 @@ function Fixture() {
 const desktop = new URLSearchParams(location.search).has('desktop');
 const context: DesktopContext = {windowId: 'settings-fixture', surface: {kind: 'main'}, windows: [], update: {state: 'idle', message: 'Up to date'}};
 const bridge = {onState: () => () => {}, onCloseRequested: () => () => {}} as unknown as DesktopBridge;
-createRoot(document.getElementById('root')!).render(desktop ? <DesktopProvider bridge={bridge} context={context}><Fixture/></DesktopProvider> : <Fixture/>);
+const rootHost=document.getElementById('root')! as HTMLElement&{__genRoot?:ReturnType<typeof createRoot>};
+if(!rootHost.__genRoot)rootHost.__genRoot=createRoot(rootHost);
+rootHost.__genRoot.render(desktop ? <DesktopProvider bridge={bridge} context={context}><Fixture/></DesktopProvider> : <Fixture/>);
