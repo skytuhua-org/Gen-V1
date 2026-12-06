@@ -722,6 +722,27 @@ describe("M10-S07/G01 fork and service gates", () => {
     }
   });
 
+  it.skipIf(process.platform !== "win32")("runs abandoned backend teardown when service admission changes before start", async () => {
+    const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-abandoned-teardown-"));
+    const jobs = join(probe, "jobs"), marker = join(probe, "teardown-marker.txt");
+    const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
+    try {
+      let checks = 0, jobName: string | null = null;
+      await expect(supervisor.launch({
+        workId: randomUUID(), deadlineMs: Date.now() + 30_000,
+        spec: {
+          executable: process.execPath, argv: ["-e", "setTimeout(()=>{},30000)"], cwd: probe,
+          teardown: { executable: process.execPath, argv: ["-e", "require('node:fs').writeFileSync(process.env.TEARDOWN_MARKER,'yes')"], cwd: probe, environment: { TEARDOWN_MARKER: marker }, timeoutMs: 5_000 },
+        },
+        onJobRegistered: job => { jobName = job.jobName; },
+        assertCurrent: () => { checks += 1; if (checks === 2) throw new Error("admission changed"); },
+      })).rejects.toThrow("admission changed");
+      expect(readFileSync(marker, "utf8")).toBe("yes");
+      expect(jobName).not.toBeNull();
+      expect(existsSync(join(jobs, jobName!))).toBe(false);
+    } finally { rmSync(probe, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); }
+  });
+
   it.skipIf(process.platform !== "win32")("refuses service reconnect when the exact worker runtime bytes change", async () => {
     const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-runtime-drift-"));
     const jobs = join(probe, "jobs");

@@ -245,8 +245,16 @@ export class WindowsTaskSchedulerSupervisor {
       this.runSchtasks(["/End", "/TN", jobName], 5_000);
       const deleted = this.runSchtasks(["/Delete", "/TN", jobName, "/F"], 5_000);
       const absent = !this.runSchtasks(["/Query", "/TN", jobName], 5_000).ok;
+      // Once scheduler publication outcome is uncertain the worker may also
+      // run teardown. The backend plan is idempotent; running it here as best
+      // effort is safer than leaving copied payload/environment staging when
+      // the worker never acknowledged start.
+      this.runAbandonedTeardown(input.spec);
       if (!deleted.ok && !absent)
         throw new HarnessError("CLEANUP_FAILED", `Task Scheduler launch admission changed, but its registration could not be removed: ${deleted.stderr || deleted.stdout || `exit ${deleted.status}`}`);
+      try { rmSync(paths.directory, { recursive: true, force: true }); } catch { /* handled by the existence check below */ }
+      if (existsSync(paths.directory))
+        throw new HarnessError("CLEANUP_FAILED", "Task Scheduler launch admission changed, but its local job custody directory could not be removed.");
       throw error;
     }
   }
