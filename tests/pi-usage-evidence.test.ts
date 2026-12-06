@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { observePiAttemptUsage, type PiAttemptUsage } from '../packages/runtime-pi/pi-usage-evidence.ts';
+import { completeExactPhysicalCoverage, observePiAttemptUsage, type PiAttemptUsage } from '../packages/runtime-pi/pi-usage-evidence.ts';
 
 const selected = {
   provider: 'openai',
@@ -80,4 +80,12 @@ it('treats cache writes as a subset of input when deriving cost', async () => {
   };
   const emitted = await measure({ events: [created, cachedCompletion] });
   expect(emitted.at(-1)?.pricing).toMatchObject({ amount: 0.000102, currency: 'USD' });
+});
+
+it('treats exact successful physical streams as complete without synthetic invocation rows', async () => {
+  const emitted = await measure({ events: [created, completed] });
+  expect(emitted.every(receipt => receipt.attemptScope === 'physical_attempt')).toBe(true);
+  expect(completeExactPhysicalCoverage(emitted, 0)).toBe(true);
+  expect(completeExactPhysicalCoverage(emitted, 1)).toBe(false);
+  expect(completeExactPhysicalCoverage([...emitted, { ...emitted[0]!, attemptId: 'unresolved', attemptScope: 'unresolved' }], 0)).toBe(false);
 });

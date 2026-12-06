@@ -12,6 +12,21 @@ export type PiAttemptUsage = Pick<AttemptUsageInputV1,
   'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'pricing' | 'measurementRef' | 'measurementCoverage'
 > & { providerId: string; modelId: string };
 
+/** Exact pinned-route coverage is complete when every emitted receipt is a
+ * physical attempt with exact coverage and each physical identity reaches a
+ * terminal outcome. Successful exact invocations intentionally omit synthetic
+ * invocation-boundary rows; unresolved rows therefore make coverage incomplete. */
+export function completeExactPhysicalCoverage(receipts: readonly PiAttemptUsage[], rejected: number): boolean {
+  if (rejected !== 0 || receipts.length === 0 || receipts.some(receipt => receipt.attemptScope !== 'physical_attempt' || receipt.measurementCoverage !== 'exact')) return false;
+  const terminal = new Set<string>();
+  const identities = new Set<string>();
+  for (const receipt of receipts) {
+    identities.add(receipt.attemptId);
+    if (receipt.outcome !== 'unknown') terminal.add(receipt.attemptId);
+  }
+  return [...identities].every(attemptId => terminal.has(attemptId));
+}
+
 const absentUsage: Readonly<Raw> = { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null, reportedCost: null };
 const maxResponseIdentities = 512;
 const object = (value: unknown): Record<string, unknown> | undefined =>
