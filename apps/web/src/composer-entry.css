@@ -10,3 +10,6 @@
 /* Reduced motion: the row snaps open/closed; the chips inside keep their own fade. */
 :root:is([data-motion=reduced],[data-motion=off]) .composer-attachment-band, .app-shell[data-panel-animations=false] .composer-attachment-band { transition:none!important; }
 @media (prefers-reduced-motion:reduce) { .composer-attachment-band { transition:none!important; } }
+.composer-attachment-item { display:flex; flex:0 0 auto; min-width:0; max-width:100%; overflow:hidden; transform-origin:center; }
+.composer-attachment-item[data-leaving] { pointer-events:none; }
+.composer-attachment-item>.resource-chip { animation:none; }

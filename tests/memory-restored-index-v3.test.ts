@@ -1,13 +1,11 @@
-import { afterEach, expect, it } from 'vitest';
-import { copyFileSync, rmSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { memoryFixture } from './project-memory-fixture.ts';
 import { Store } from '../packages/storage/store.ts';
 import { ProjectMemory } from '../packages/core/project-memory.ts';
 
-const fixtures: Awaited<ReturnType<typeof memoryFixture>>[] = [];
-afterEach(() => { for (const fixture of fixtures.splice(0)) { fixture.store.close(); rmSync(fixture.root, { recursive: true, force: true }); } });
-async function fixture() { const value = await memoryFixture(); fixtures.push(value); return value; }
+const fixture = memoryFixture;
 function index(f: Awaited<ReturnType<typeof fixture>>, refs: { itemId: string; revision: number }[]) {
   return { id: 'same-index', projectIdentity: f.access.projectIdentity, accountId: f.access.accountId, refs, valid: true };
 }

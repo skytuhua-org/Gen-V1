@@ -1,0 +1,17 @@
+
+> gen-v1@0.6.5 test:browser <repo>
+> node --import tsx scripts/test-browser.ts "--suite" "history-menu"
+
+Browser results: <repo>\test-results\browser\run-1796244326622-614696aa-a3bc-4cc1-852e-d4cd4af8ceef
+
+Browser suite: history-menu (1 spec files)
+
+Running 5 tests using 1 worker
+
+  ok 1 tests\e2e\history-menu.spec.ts:6:1 › the History menu omits Fork when the engine can never support it (7.0s)
+  ok 2 tests\e2e\history-menu.spec.ts:21:1 › the History menu shows an enabled Fork when the engine supports it (1.9s)
+  ok 3 tests\e2e\history-menu.spec.ts:32:1 › the History menu connects Restore files separately only when checkpoint restore is available (2.8s)
+  ok 4 tests\e2e\history-menu.spec.ts:47:1 › the History menu omits Restore files when checkpoint restore is unavailable (2.1s)
+  ok 5 tests\e2e\history-menu.spec.ts:58:1 › the History menu keeps full entries legible and restores trigger focus (4.0s)
+
+  5 passed (25.5s)
