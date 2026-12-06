@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { agentFilePolicyResponseSchema, agentFilePolicySaveResponseSchema } from '../packages/contracts/agent-file-policy.ts';
-import { projectFileResponseSchema, projectFolderResponseSchema } from '../packages/contracts/project-files.ts';
+import { PROJECT_ENTRY_PATH_MAX, projectFileResponseSchema, projectFolderResponseSchema } from '../packages/contracts/project-files.ts';
 
 const sha = 'a'.repeat(64);
 
@@ -19,6 +19,8 @@ describe('project file and protection response validation', () => {
     expect(projectFolderResponseSchema.safeParse({ path: '', bindingId: 'binding-1', entries: [{ ...entry, kind: 'symlink' }] }).success).toBe(false);
     expect(projectFolderResponseSchema.safeParse({ path: '', bindingId: 'binding-1', entries: [{ ...entry, hostPath: 'C:/private/src' }] }).success).toBe(false);
     expect(projectFolderResponseSchema.safeParse({ path: '', bindingId: 'binding-1', entries: Array.from({ length: 501 }, () => entry) }).success).toBe(false);
+    expect(projectFolderResponseSchema.safeParse({ path: '', entries: [{ ...entry, path: 'x'.repeat(PROJECT_ENTRY_PATH_MAX) }] }).success).toBe(true);
+    expect(projectFolderResponseSchema.safeParse({ path: '', entries: [{ ...entry, path: 'x'.repeat(PROJECT_ENTRY_PATH_MAX + 1) }] }).success).toBe(false);
   });
 
   it('accepts canonical file reads and rejects malformed digest or edit evidence', () => {

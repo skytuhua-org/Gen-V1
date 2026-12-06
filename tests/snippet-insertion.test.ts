@@ -3,7 +3,7 @@ import {build} from 'esbuild';
 import {chromium, type Browser, type Page} from '@playwright/test';
 import {createServer, type Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
-import {spliceSnippet} from '../apps/web/src/snippet-insertion';
+import {spliceSnippet, type SnippetCapture} from '../apps/web/src/snippet-insertion';
 
 // Pure splice: UTF-16 bounds, order and caret — no DOM needed.
 it('splices at start/middle/end and over a full or empty selection', () => {
@@ -18,11 +18,11 @@ it('rejects invalid ranges without mutating', () => {
 });
 
 declare const api: {
-  mount(): void; unmount(): void;
+  mount(): void; unmount(): void; ready: boolean;
   insert(body: string): unknown; undo(): {ok: boolean; error?: string};
   value(): string; selection(): [number, number]; edits(): string[]; clearEdits(): void;
   forceFallback(mode: boolean): void; setEditable(editable: boolean): void;
-  setSignature(signature: string): void; capture(): unknown; receipt(): unknown;
+  setSignature(signature: string): void; signature(): string; capture(): SnippetCapture | null; receipt(): unknown;
   chooseSnippets(): Promise<unknown>; snippetCalls(): unknown[];
   typeText(text: string): void; select(start: number, end: number, direction?: string): void;
 };
@@ -30,7 +30,7 @@ declare const api: {
 let browser: Browser, server: Server, origin: string;
 beforeAll(async () => {
   const bundle = await build({stdin: {resolveDir: process.cwd(), loader: 'tsx', contents: `
-    import React, {useRef, useState} from 'react';
+    import React, {useEffect, useRef, useState} from 'react';
     import {createRoot} from 'react-dom/client';
     import {ComposerCommands} from './apps/web/src/ComposerCommands.tsx';
     import {insertSnippet, undoInsertion, captureSelection} from './apps/web/src/snippet-insertion.ts';
@@ -42,9 +42,10 @@ beforeAll(async () => {
     function Harness(){
       const input = useRef(null), [draft, setDraft] = useState('before after'), [signature, setSignature] = useState('owner-a'), [edits] = [api.editsLog ??= []];
       const insertion = useSnippetInsertion({input, signature, editable: () => editable, onEdit: text => {edits.push(text); setDraft(text);}});
+      useEffect(() => {api.ready = true;}, []);
       api.capture = () => insertion.capture; api.receipt = () => insertion.receipt;
       api.insert = body => insertion.insert(body); api.undo = () => insertion.undo();
-      api.setSignature = setSignature;
+      api.setSignature = setSignature; api.signature = () => signature;
       const [calls] = [api.snippetCallsLog ??= []];
       api.chooseSnippets = async token => {calls.push(token);};
       return <><textarea ref={input} value={draft} onChange={event => setDraft(event.target.value)}/><ComposerCommands input={input} draft={draft} onDraft={setDraft} onModel={() => {}} onMode={() => {}} onSnippets={api.chooseSnippets}/></>;
@@ -70,11 +71,21 @@ beforeAll(async () => {
 });
 afterAll(async () => {await browser?.close(); await new Promise<void>(resolve => server?.close(() => resolve()));});
 
-const ready = async (): Promise<Page> => {const page = await browser.newPage(); await page.goto(origin); await page.evaluate('api.mount()'); await page.locator('textarea').waitFor(); return page;};
+const ready = async (): Promise<Page> => {
+  const page = await browser.newPage();
+  await page.goto(origin);
+  await page.evaluate('api.mount()');
+  await page.waitForFunction(() => api.ready);
+  return page;
+};
+async function selectRange(page: Page, start: number, end: number, direction = 'forward') {
+  await page.evaluate(({start, end, direction}) => api.select(start, end, direction), {start, end, direction});
+  await expect.poll(() => page.evaluate(() => api.capture())).toMatchObject({start, end, direction});
+}
 
 it('captures the remembered selection, inserts natively, fires exactly one owner edit and keeps a bounded undo receipt', async () => {
   const page = await ready();
-  await page.evaluate('api.select(0, 6)'); // select "before"
+  await selectRange(page, 0, 6); // select "before"
   const result = await page.evaluate('api.insert("start ")');
   expect(result).toMatchObject({ok: true, mode: 'native'});
   expect(await page.evaluate('api.value()')).toBe('start  after');
@@ -86,7 +97,8 @@ it('captures the remembered selection, inserts natively, fires exactly one owner
 });
 it('forced fallback splices, reports the caret and the receipt undo restores the captured range', async () => {
   const page = await ready();
-  await page.evaluate('api.select(7, 12); api.forceFallback(true)');
+  await selectRange(page, 7, 12);
+  await page.evaluate(() => api.forceFallback(true));
   const result = await page.evaluate('api.insert("🙂\\nmulti")');
   expect(result).toMatchObject({ok: true, mode: 'fallback'});
   expect(await page.evaluate('api.value()')).toBe('before 🙂\nmulti');
@@ -99,21 +111,31 @@ it('forced fallback splices, reports the caret and the receipt undo restores the
 });
 it('undo is invalidated by any later edit and by an owner change', async () => {
   const page = await ready();
-  await page.evaluate('api.select(12, 12); api.insert(" tail")');
-  await page.evaluate('api.typeText(" more")'); // later user edit
-  expect(await page.evaluate('api.undo()')).toMatchObject({ok: false});
-  await page.evaluate('api.select(0, 0); api.insert("x")');
-  await page.evaluate('api.setSignature("owner-b")');
-  expect(await page.evaluate('api.undo()')).toMatchObject({ok: false});
-  expect(await page.evaluate('api.capture()')).toBeNull();
+  await selectRange(page, 12, 12);
+  expect(await page.evaluate(() => api.insert(' tail'))).toMatchObject({ok: true});
+  await page.evaluate(() => api.typeText(' more')); // later user edit
+  expect(await page.evaluate(() => api.undo())).toMatchObject({ok: false});
+
+  await selectRange(page, 0, 0);
+  expect(await page.evaluate(() => api.insert('x'))).toMatchObject({ok: true});
+  await expect.poll(() => page.evaluate(() => api.receipt())).toMatchObject({signature: 'owner-a'});
+  await page.evaluate(() => api.setSignature('owner-b'));
+  await expect.poll(() => page.evaluate(() => api.signature())).toBe('owner-b');
+  await expect.poll(() => page.evaluate(() => api.receipt())).toBeNull();
+  expect(await page.evaluate(() => api.undo())).toMatchObject({ok: false});
+  // A newly captured selection is allowed, provided it belongs to the new owner.
+  expect(await page.evaluate(() => api.capture()?.signature)).not.toBe('owner-a');
   await page.close();
 });
 it('rejects stale text, read-only/disconnected elements and uneditable owners without writing', async () => {
   const page = await ready();
-  await page.evaluate('api.select(0, 6)');
-  // Drift the element value without an input event so the capture goes stale.
-  await page.evaluate('Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(document.querySelector("textarea"), "hacked")');
-  const stale = await page.evaluate('api.insert("x")');
+  await selectRange(page, 0, 6);
+  // Drift and attempt insertion before any queued selection event can capture the new text.
+  const stale = await page.evaluate(() => {
+    const valueSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    valueSetter.call(document.querySelector('textarea'), 'hacked');
+    return api.insert('x');
+  });
   expect(stale).toMatchObject({ok: false});
   await page.evaluate('api.setEditable(false)');
   const uneditable = await page.evaluate('api.select(0, 0); api.insert("x")');
@@ -137,7 +159,7 @@ it('hands the validated /snippets token to onSnippets while the literal token te
 });
 it('backward selection inserts at the same range and caret follows the body', async () => {
   const page = await ready();
-  await page.evaluate('api.select(0, 6, "backward")');
+  await selectRange(page, 0, 6, 'backward');
   expect(await page.evaluate('api.insert("B")')).toMatchObject({ok: true});
   expect(await page.evaluate('api.value()')).toBe('B after');
   await page.close();

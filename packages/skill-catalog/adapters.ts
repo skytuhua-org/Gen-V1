@@ -11,7 +11,7 @@ import {readManifest,payloadPath} from '../integrations/manifest.ts';
 import {readPluginIndex,verifyPluginPackage} from '../plugins/installation.ts';
 import {ProjectTools,type WorkspaceBinding} from '../workspace/tools.ts';
 import {catalogFailure,captureSkillPackage,directoryCatalog,unavailableInventory} from './filesystem.ts';
-import {catalogHash,catalogItem,deniedItem,personalScope,unavailable,type CatalogCustody,type CatalogInventory,type CatalogItem,type SkillCatalogCapabilityProvider} from './repository.ts';
+import {catalogHash,catalogItem,catalogPackageByteLimit,deniedItem,personalScope,unavailable,type CatalogCustody,type CatalogInventory,type CatalogItem,type SkillCatalogCapabilityProvider} from './repository.ts';
 import {SkillCatalogRepository} from './repository.ts';
 
 export function harnessCatalog(store:Store):SkillCatalogCapabilityProvider{
@@ -22,6 +22,7 @@ export function harnessCatalog(store:Store):SkillCatalogCapabilityProvider{
    if(!saved){items.push(deniedItem(source.id,summary.name,'missing'));continue;}
    const document=saved.document??`---\nname: ${JSON.stringify(saved.skill.name)}\ndescription: ${JSON.stringify(saved.skill.description)}\n---\n\n${saved.skill.content}`;
    const files=[{path:'SKILL.md',bytes:Buffer.byteLength(document),digest:catalogHash(document)},...Object.entries(saved.skill.files).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([path,bytes])=>({path,bytes:Buffer.byteLength(bytes),digest:catalogHash(bytes)}))];
+   if(files.reduce((total,file)=>total+file.bytes,0)>catalogPackageByteLimit){items.push(deniedItem(source.id,summary.name,'limit'));continue;}
    const custody:CatalogCustody={kind:'harness',record:{name:summary.name,revision:summary.revision},binding:catalogHash({dataDir:store.dataDir,projection:store.get('hermesSkill',summary.name)}),files};
    items.push(catalogItem(source.id,summary.name,{name:summary.name,description:summary.description},custody,summary.enabled&&summary.state!=='archived'&&!summary.migrationError?{status:'available'}:unavailable('disabled')));
   }

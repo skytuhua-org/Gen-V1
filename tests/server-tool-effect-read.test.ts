@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { serverTestApp } from './fixtures/server-test-app.ts';
+import {toolEffectContextResponseSchema} from '../packages/contracts/tool-effects.ts';
 
 async function fixture() {
   const {store, app, headers} = await serverTestApp('tool-effect-read-');
@@ -18,6 +19,7 @@ it('opens a no-store ledger context for an owned thread and 404s an unknown one'
   expect(context.headers['cache-control']).toBe('no-store');
   expect(context.json()).toMatchObject({ authority: 'personal', threadId: 'thread-1', freshness: 'CURRENT' });
   expect(context.json().scopeKey).toMatch(/^[a-f0-9]{64}$/);
+  expect(toolEffectContextResponseSchema.safeParse(context.json()).success).toBe(true);
 });
 
 it('validates the invocation page query and rejects forged scope keys and cursors', async () => {
