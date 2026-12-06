@@ -383,7 +383,8 @@ export class WorkspaceActionOutcomes {
       return this.current(fence) ? result : { state: 'revoked' };
     } catch (error) {
       // Provably pre-write refusals (auth negotiation fails before any ref update) may roll a 'started' marker back to not-applied and surface the real error code.
-      const refused = error instanceof HarnessError && (error.code === 'GITHUB_AUTH_REQUIRED' || command.type.startsWith('project.stash-') && preWriteRefusals.has(error.code));
+      const postWriteRunRace = error instanceof HarnessError && error.code === 'RUN_ACTIVE' && typeof error.details === 'object' && error.details !== null && (error.details as { writeStarted?: unknown }).writeStarted === true;
+      const refused = !postWriteRunRace && error instanceof HarnessError && (error.code === 'GITHUB_AUTH_REQUIRED' || command.type.startsWith('project.stash-') && preWriteRefusals.has(error.code));
       const stashRefusal = refused && command.type.startsWith('project.stash-') && error instanceof HarnessError
         ? { code: error.code, message: error.message, ...(error.details === undefined ? {} : { details: error.details }) }
         : undefined;

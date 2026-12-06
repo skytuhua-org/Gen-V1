@@ -592,7 +592,7 @@ export class ProjectTools{
     // the outcome uncertain rather than confirming or dropping the stash.
     if(runActive())throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.');
     beforeWrite?.();const result=await nativeGitResult(this.gitExecutable(),metadata,path,['stash','apply',ref],signal,{LC_ALL:'C'});
-    if(runActive())throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.');
+    if(runActive())throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.',{writeStarted:true});
     const fresh=await this.status(metadata,path,signal,managed);
     if(result.exitCode!==0){
      const unmerged=new Set(['DD','AU','UD','UA','DU','AA','UU']),conflicts=fresh.files.filter(file=>unmerged.has(file.index+file.worktree)).map(file=>file.path);

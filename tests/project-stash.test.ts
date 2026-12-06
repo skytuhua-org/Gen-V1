@@ -134,6 +134,20 @@ it('runs stash actions through the durable outcome layer with refusal codes inta
  expect(dropped.state).toBe('confirmed');expect((await tools.stashList(projectId,'one')).entries).toEqual([]);
 },120000);
 
+it('keeps a restore race uncertain in the durable outcome layer',async()=>{
+ const{store,tools,projectId,managed,git}=await stashFixture();
+ const outcomes=new WorkspaceActionOutcomes(tools,{} as never);
+ await writeFile(join(managed.path,'dirty.txt'),'x\n');git('stash','push','-q','-u','-m','race');
+ const list=await tools.stashList(projectId,'one'),fresh=await tools.gitStatus(projectId,'one');
+ stashApplyHook.current=()=>store.internal('fixture',null,()=>{const current=store.get<{status:string;runId:string|null}>('thread','one')!;store.put('thread','one','one',{...current,status:'working',runId:'run-during-restore'});});
+ let raced;
+ try{
+  raced=await outcomes.execute(projectId,{id:'stash-race-pop',type:'stash-pop',threadId:'one',payload:{revision:fresh.revision,expectedHead:fresh.head,oid:list.entries[0]!.oid,stashRevision:list.stashRevision}});
+ }finally{stashApplyHook.current=undefined;}
+ expect(raced.state).toBe('uncertain'); // the write may have landed, so this must not roll back to not-applied
+ expect((await tools.stashList(projectId,'one')).entries.map(entry=>entry.oid)).toContain(list.entries[0]!.oid);
+},60000);
+
 it('classifies interrupted stash writes from readback evidence',async()=>{
  const{store,tools,projectId,managed}=await stashFixture();
  const outcomes=new WorkspaceActionOutcomes(tools,{} as never);
