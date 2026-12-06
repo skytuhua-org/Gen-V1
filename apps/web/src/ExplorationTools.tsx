@@ -2,6 +2,7 @@ import {useContext,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type 
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowDown,CalendarDays,Check,ChevronRight,Filter,Plus,Search,Trash2} from 'lucide-react';
 import {EXPLORATION_SCHEMAS,EXPLORATION_DATA_SCHEMAS,boundedExplorationData,readAnnotationState,type AnnotationState,type ScheduleData} from '../../../packages/ui-catalog/exploration';
+import {imageLoadMessages} from './ArtifactImage';
 import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {useDocumentEvidence} from './document-evidence';
@@ -51,7 +52,7 @@ type AnnotatorProps={resourceId:string;alt:string;stateKey:string;title?:string;
 function AnnotationCanvas({p,value,read,change}:{p:AnnotatorProps;value:AnnotationState;read:()=>AnnotationState;change:(value:AnnotationState)=>void}){
  const [ready,setReady]=useState(false),[error,setError]=useState(''),[retry,setRetry]=useState(0),action=useTaskAction(),stage=useRef<HTMLDivElement>(null),note=useRef<HTMLDivElement>(null),pendingPin=useRef<{id:string;cause:Activation}|null>(null),selectCause=useRef<Activation|null>(null),previousSelected=useRef(value.selectedId);
  const selected=value.annotations.find(pin=>pin.id===value.selectedId),count=value.annotations.length;
- useEffect(()=>{if(ready||error)return;const timeout=setTimeout(()=>setError('The image is taking too long to load. Check access and retry.'),15000);return()=>clearTimeout(timeout);},[ready,error,retry]);
+ useEffect(()=>{if(ready||error)return;const timeout=setTimeout(()=>setError(imageLoadMessages.timeout),15000);return()=>clearTimeout(timeout);},[ready,error,retry]);
  // Consume the one-shot marker claim on the first render holding that pin; a
  // pointer selection accent fires once per deliberate click on a different pin.
  useLayoutEffect(()=>{
@@ -71,7 +72,7 @@ function AnnotationCanvas({p,value,read,change}:{p:AnnotatorProps;value:Annotati
  return <><div className="annotation-toolbar"><span>{count} {count===1?'pin':'pins'}</span><button type="button" className="secondary" disabled={!ready||count>=32} onClick={event=>add(.5,.5,activationOf(event.detail))}><Plus size={14}/>Add pin</button></div>
   <div className="annotation-layout"><div className="annotation-image-wrap"><div ref={stage} className="annotation-image" data-ready={ready}>
    <button type="button" className="annotation-image-button" aria-label="Add pin to image" disabled={!ready||count>=32} onClick={event=>{if(event.detail===0){add(.5,.5,'keyboard');return;}const bounds=event.currentTarget.getBoundingClientRect();if(bounds.width&&bounds.height)add((event.clientX-bounds.left)/bounds.width,(event.clientY-bounds.top)/bounds.height,'pointer');}}>
-   <img key={retry} src={`/api/resources/${encodeURIComponent(p.resourceId)}/content`} alt={p.alt} draggable={false} onLoad={event=>{if(!event.currentTarget.naturalWidth||!event.currentTarget.naturalHeight){setError('This resource is not a readable image.');return;}setError('');setReady(true);}} onError={()=>{setReady(false);setError('The image is unavailable. Check its grant and retry.');}}/>
+   <img key={retry} src={`/api/resources/${encodeURIComponent(p.resourceId)}/content`} alt={p.alt} draggable={false} onLoad={event=>{if(!event.currentTarget.naturalWidth||!event.currentTarget.naturalHeight){setError(imageLoadMessages.unreadable);return;}setError('');setReady(true);}} onError={()=>{setReady(false);setError(imageLoadMessages.unavailable);}}/>
    </button>
    {ready&&value.annotations.map((pin,index)=><button type="button" key={pin.id} data-pin-id={pin.id} className="annotation-pin" aria-label={`Pin ${index+1}`} aria-pressed={pin.id===value.selectedId} title={pin.text||`Pin ${index+1}`} style={{left:`${pin.x*100}%`,top:`${pin.y*100}%`}} onClick={event=>{event.stopPropagation();choose(pin.id,activationOf(event.detail));}} onKeyDown={move}><span className="annotation-pin-face" aria-hidden="true">{index+1}</span></button>)}
   </div>{!ready&&!error&&<p className="exploration-empty" role="status">Loading image…</p>}</div>
