@@ -216,6 +216,10 @@ it('fails closed when global skill rows carry thread SQL custody',()=>{
  useFixture.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillUse',useKey);
  expect(()=>viewSkill(useFixture.store,'verified-workflow',{useId:'task-run'})).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
 
+ const history=fixture();history.create();history.change([{action:'patch',name:'verified-workflow',baseRevision:1,content:'Revision two.'}]);
+ history.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillVersion','verified-workflow@1');
+ expect(()=>viewSkill(history.store,'verified-workflow')).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+
  const proposalFixture=fixture();proposalFixture.create();const staged=proposalFixture.change([{action:'patch',name:'verified-workflow',baseRevision:1,content:'Proposed.'}],agent,{requireApproval:true});
  proposalFixture.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillProposal',staged.proposalId!);
  expect(()=>listSkillProposals(proposalFixture.store)).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
