@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import {crc32, deflateSync} from 'node:zlib';
 const fixture = '/@fs/' + resolve('tests/e2e/usage-context-fixture.tsx').replaceAll('\\', '/');
@@ -166,6 +167,7 @@ const exactCheckDetails = () => ({
 
 const retainedRef = (tail: number) => `verification-artifact:00000000-0000-4000-8000-${String(tail).padStart(12, '0')}`;
 const retainedPath = (tail: number) => `**/api/threads/thread-one/verification/artifacts/${retainedRef(tail).slice('verification-artifact:'.length)}`;
+const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 function retainedImage() {
   const chunk = (name: string, data: Buffer) => {const bytes = Buffer.alloc(data.length + 12); bytes.writeUInt32BE(data.length); bytes.write(name, 4); data.copy(bytes, 8); bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4); return bytes;};
   const header = Buffer.alloc(13); header.writeUInt32BE(1); header.writeUInt32BE(1, 4); header[8] = 8; header[9] = 6;
@@ -174,8 +176,8 @@ function retainedImage() {
 test('verification opens bounded retained logs as text and a screenshot at its captured viewport', async ({page}) => {
   const model = verificationResult('Retained evidence').verification, text = 'Observed output\n<script>window.artifactExecuted=true</script>\n', image = retainedImage();
   await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {verification: {...model, rows: [{...model.rows[0], details: exactCheckDetails(), evidence: [retainedRef(1), retainedRef(2)]}]}}}));
-  await page.route(retainedPath(1), route => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': String(Buffer.byteLength(text)), 'x-verification-artifact-truncated': 'true'}, body: text}));
-  await page.route(retainedPath(2), route => route.fulfill({contentType: 'image/png', headers: {'content-length': String(image.length), 'x-verification-viewport-width': '1', 'x-verification-viewport-height': '1'}, body: image}));
+  await page.route(retainedPath(1), route => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': String(Buffer.byteLength(text)), 'x-verification-artifact-sha256': sha256(text), 'x-verification-artifact-truncated': 'true'}, body: text}));
+  await page.route(retainedPath(2), route => route.fulfill({contentType: 'image/png', headers: {'content-length': String(image.length), 'x-verification-artifact-sha256': sha256(image), 'x-verification-viewport-width': '1', 'x-verification-viewport-height': '1'}, body: image}));
   await page.goto('/usage-context?verification');
   await verification(page).getByRole('button', {name: 'Check details for check-one (Retained evidence)', exact: true}).click();
   const detail = verification(page).getByRole('region', {name: 'Check details for check-one (Retained evidence)', exact: true});
@@ -193,8 +195,8 @@ test('verification discards a late artifact read after another retained referenc
   const model = verificationResult('Switch evidence').verification;
   await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {verification: {...model, rows: [{...model.rows[0], details: exactCheckDetails(), evidence: [retainedRef(1), retainedRef(2)]}]}}}));
   let release: (() => Promise<void>) | undefined;
-  await page.route(retainedPath(1), route => {release = () => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': '16'}, body: 'Old private body'}).catch(() => {});});
-  await page.route(retainedPath(2), route => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': '17'}, body: 'Current log bytes'}));
+  await page.route(retainedPath(1), route => {release = () => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': '16', 'x-verification-artifact-sha256': sha256('Old private body')}, body: 'Old private body'}).catch(() => {});});
+  await page.route(retainedPath(2), route => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': '17', 'x-verification-artifact-sha256': sha256('Current log bytes')}, body: 'Current log bytes'}));
   await page.goto('/usage-context?verification');
   await verification(page).getByRole('button', {name: 'Check details for check-one (Switch evidence)', exact: true}).click();
   await expect.poll(() => Boolean(release)).toBe(true);
@@ -202,6 +204,17 @@ test('verification discards a late artifact read after another retained referenc
   await detail.getByRole('button', {name: 'Artifact 2', exact: true}).click();
   await expect(detail.getByLabel('Retained log', {exact: true})).toHaveText('Current log bytes');
   await release!(); await expect(detail).not.toContainText('Old private body');
+});
+
+test('verification rejects retained bytes whose digest does not match host metadata', async ({page}) => {
+  const model = verificationResult('Digest mismatch').verification, text = 'Do not render these bytes';
+  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {verification: {...model, rows: [{...model.rows[0], details: exactCheckDetails(), evidence: [retainedRef(1)]}]}}}));
+  await page.route(retainedPath(1), route => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': String(Buffer.byteLength(text)), 'x-verification-artifact-sha256': '0'.repeat(64)}, body: text}));
+  await page.goto('/usage-context?verification');
+  await verification(page).getByRole('button', {name: 'Check details for check-one (Digest mismatch)', exact: true}).click();
+  const detail = verification(page).getByRole('region', {name: 'Check details for check-one (Digest mismatch)', exact: true});
+  await expect(detail.getByRole('status')).toHaveText('Retained artifact unavailable.');
+  await expect(detail.getByLabel('Retained log', {exact: true})).toHaveCount(0);
 });
 
 test('verification reports an unavailable retained artifact without rendering its bytes', async ({page}) => {
