@@ -3,11 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { sha256Hex } from './hash.ts';
 import { dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
-import { HarnessError, type HostCommand, type Message, type ResourceGrant, type RunContext, type Thread } from '../contracts/index.ts';
-import type { ProjectSummary } from '../contracts/workspace.ts';
+import { HarnessError, type HostCommand, type Message, type RunContext, type Thread } from '../contracts/index.ts';
 import { PROJECT_MEMORY_LIMITS as LIMITS, memoryActionSchema, memoryItemV1Schema, memoryRecallV1Schema, memoryRevisionRefSchema, memorySourceRefV1Schema, memoryTombstoneV1Schema, memoryScope, type MemoryAccess, type MemoryAction, type MemoryExport, type MemoryForgetPreview, type MemoryItemV1, type MemoryMutationResult, type MemoryRecallV1, type MemorySourceDetail, type MemorySourceRefV1, type MemorySourceSnapshot, type MemoryTombstoneV1, type ProjectMemoryView, type StoredMemory } from '../contracts/project-memory.ts';
 import { digest, Store } from '../storage/store.ts';
-import { ProjectTools, type WorkspaceBinding } from '../workspace/tools.ts';
+import { ProjectTools } from '../workspace/tools.ts';
+import { storedAuthorityResource } from './authority-entity-state.ts';
+import { storedExecutionThread } from './execution-context-state.ts';
+import { storedWorkspaceBinding, storedWorkspaceProject, storedWorkspaceProjectRoot } from '../workspace/workspace-custody-state.ts';
 import { capabilityEnabled } from './capability-flags.ts';
 import { readBoundFile, withResourceGrant } from './file-access.ts';
 import { projectMemoryDeletionLedgerPath } from './security.ts';
@@ -278,9 +280,9 @@ export class ProjectMemory {
   }
   /** Synchronous attestation for an already admitted host lifecycle transaction. */
   currentAccess(projectId: string, threadId: string): MemoryAccess {
-    const project = this.store.get<ProjectSummary>('workspaceProject', projectId), thread = this.store.get<Thread>('thread', threadId), root = this.store.get<PhysicalRoot>('workspaceProjectRoot', projectId);
+    const project = storedWorkspaceProject(this.store, projectId), thread = storedExecutionThread(this.store, threadId), root = storedWorkspaceProjectRoot(this.store, projectId);
     if (!project || project.authority.kind !== 'local' || !thread || thread.projectId !== projectId || thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate' || this.store.get('archivedThread', threadId) || !root || !physicalMatches(root)) fail('The attested project or owning conversation changed.', 'CAPABILITY_DENIED');
-    const workspace = thread!.workspaceId ? this.store.get<WorkspaceBinding>('workspaceBinding', thread!.workspaceId) : null;
+    const workspace = thread!.workspaceId ? storedWorkspaceBinding(this.store, thread!.workspaceId) : null;
     if (thread!.workspaceId && (!workspace || workspace.threadId !== threadId || workspace.projectId !== projectId || !physicalMatches(workspace))) fail('The working copy changed.', 'CAPABILITY_DENIED');
     const projectIdentity = digest({ profileId: this.profileId, projectId, physical: root!.identity });
     return { profileId: this.profileId, projectId, projectIdentity, threadId, accountId: thread!.accountId ?? null,
@@ -298,7 +300,7 @@ export class ProjectMemory {
   }
   private requireEnabled(access: MemoryAccess): Config { this.assertAccess(access); const config = this.config(access); if (!this.enabled() || !config.enabled) fail('Project memory requires an explicit project opt-in and reviewed host activation.', 'MEMORY_DISABLED'); if (!this.fenceIdentity || digest(this.store.get('projectMemoryLedger', this.profileId)) !== digest(this.fenceIdentity)) fail('Project memory needs durable deletion-ledger enrollment.', 'MEMORY_DELETION_LEDGER'); return config; }
   private sourceThread(access: MemoryAccess, threadId: string): Thread {
-    const thread = this.store.get<Thread>('thread', threadId);
+    const thread = storedExecutionThread(this.store, threadId);
     if (!thread || thread.projectId !== access.projectId || (thread.accountId ?? null) !== access.accountId || thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate' || this.store.get('archivedThread', threadId) || !this.config(access).sourceThreadIds.includes(threadId)) fail('This source is outside the approved project and account scope.', 'MEMORY_SOURCE_DENIED');
     return thread!;
   }
@@ -346,7 +348,7 @@ export class ProjectMemory {
       const storedSource = this.store.get('projectMemorySource', digest(ref));
       const source = storedSource ? checkedStoredMemory(memorySourceSnapshotSchema, storedSource) : undefined;
       if (ref.sourceKind === 'FILE') {
-        const grant = source?.fileGrant && this.store.get<ResourceGrant>('resource', source.fileGrant.resourceId);
+        const grant = source?.fileGrant && storedAuthorityResource(this.store, source.fileGrant.resourceId);
         if (!grant || grant.threadId !== ref.ownerThreadId || !['project', 'file'].includes(grant.kind) || !grant.identity || !physicalMatches({path: grant.path, identity: grant.identity}, grant.kind === 'file' ? 'file' : 'directory') || digest(grant) !== source!.fileGrant!.grantDigest) return false;
       }
       return !!source && digest(source.ref) === digest(ref) && source.projectIdentity === access.projectIdentity && source.accountId === access.accountId && sha256Hex(source.content) === ref.digest;
@@ -386,11 +388,11 @@ export class ProjectMemory {
   }
   async captureFile(access: MemoryAccess, resourceId: string, relativePath?: string): Promise<MemorySourceRefV1> {
     this.requireEnabled(access); this.settled(access, access.threadId);
-    const resource = this.store.get<ResourceGrant>('resource', resourceId);
+    const resource = storedAuthorityResource(this.store, resourceId);
     if (!resource || resource.threadId !== access.threadId || !['project', 'file'].includes(resource.kind) || !resource.identity || !physicalMatches({path: resource.path, identity: resource.identity}, resource.kind === 'file' ? 'file' : 'directory')) fail('The source file needs a current physically bound owning resource grant.', 'MEMORY_SOURCE_DENIED');
     const bytes = await withResourceGrant(resource!, this.store.dataDir, relativePath, false, new AbortController().signal, path => readBoundFile(path, LIMITS.sourceBytes));
     this.assertAccess(access); this.settled(access, access.threadId);
-    if (digest(resource) !== digest(this.store.get('resource', resourceId))) fail('The file grant changed.', 'CAPABILITY_DENIED');
+    if (digest(resource) !== digest(storedAuthorityResource(this.store, resourceId))) fail('The file grant changed.', 'CAPABILITY_DENIED');
     let content: string; try { content = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { fail('Only UTF-8 source files can be retained.'); }
     const ref = memorySourceRefV1Schema.parse({ ownerThreadId: access.threadId, sourceKind: 'FILE', sourceId: `${resourceId}:${relativePath ?? ''}`, sourceRevision: sha256Hex(content!), capturedSeq: this.store.sequence, digest: sha256Hex(content!), observedStatus: 'OBSERVED' });
     return this.saveSource(access, { ref, projectIdentity: access.projectIdentity, accountId: access.accountId, content: content!, label: relativePath ?? resource!.label, fileGrant: { resourceId, grantDigest: digest(resource) } });
@@ -501,7 +503,7 @@ export class ProjectMemory {
         let captured: RetainedFileSource;
         try {captured = this.options.readFileSource(owner, selected);}
         catch (error) {if (error instanceof HarnessError && ['CAPABILITY_DENIED', 'SOURCE_UNAVAILABLE', 'STALE_SOURCE'].includes(error.code)) continue; throw error;}
-        const resource = this.store.get<ResourceGrant>('resource', captured.source.sourceId);
+        const resource = storedAuthorityResource(this.store, captured.source.sourceId);
         if (!resource || resource.threadId !== access.threadId || !['project', 'file'].includes(resource.kind) || !resource.identity || !physicalMatches({path: resource.path, identity: resource.identity}, resource.kind === 'file' ? 'file' : 'directory')) continue;
         const content = captured.text;
         if (!content.trim() || memoryContainsSecret(content) || Buffer.byteLength(content) > LIMITS.sourceBytes) continue;
@@ -616,7 +618,7 @@ export class ProjectMemory {
       const revisions = this.store.get<{ revisions: number[] }>('projectMemoryConflict', row.item.id)?.revisions ?? [];
       return { item: row.item, lastUsedAt: this.store.get<{ at: string }>('projectMemoryUsage', row.item.id)?.at ?? row.lastUsedAt, conflictRevisions: revisions.map(revision => { const stored = this.store.get('projectMemoryRevision', `${row.item.id}@${revision}`); return stored ? checkedStoredMemory(storedMemorySchema, stored).item : undefined; }).filter((item): item is MemoryItemV1 => !!item) };
     });
-    return { scope: memoryScope(access), projectName: this.store.get<ProjectSummary>('workspaceProject', access.projectId)!.name, available: this.enabled(), disabledReason: this.enabled() ? null : 'Project memory is disabled by this host. Existing records remain reviewable.', enabled: config.enabled, configRevision: config.revision, sourceThreadIds: config.sourceThreadIds,
+    return { scope: memoryScope(access), projectName: storedWorkspaceProject(this.store, access.projectId)!.name, available: this.enabled(), disabledReason: this.enabled() ? null : 'Project memory is disabled by this host. Existing records remain reviewable.', enabled: config.enabled, configRevision: config.revision, sourceThreadIds: config.sourceThreadIds,
       eligibleThreads: this.store.all<Thread>('thread').filter(thread => thread.projectId === access.projectId && (thread.accountId ?? null) === access.accountId && !thread.sideParentId && !['side', 'delegate'].includes(thread.kind ?? '') && !this.store.get('archivedThread', thread.id)).slice(0, 200).map(thread => ({ id: thread.id, title: thread.title.slice(0, 1000) })), items, tombstones: this.tombstones(access) };
   }
   source(access: MemoryAccess, itemId: string, revision: number, sourceDigest: string, selector?: MemorySourceRefV1): MemorySourceDetail {

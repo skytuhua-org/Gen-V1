@@ -117,6 +117,31 @@ it('allows disabling project memory after a selected source conversation becomes
 });
 
 
+it('fails closed on malformed project authority evidence before memory access', async () => {
+  const f = await fixture(), project = f.store.get<Record<string, unknown>>('workspaceProject', 'project')!;
+  f.store.internal('fixture.corrupt-project-authority', null, () => f.store.put('workspaceProject', 'project', null, { ...project, authority: null }));
+  expect(() => f.memory.currentAccess('project', 'thread')).toThrowError(expect.objectContaining({ code: 'WORKSPACE_CUSTODY_STORE_INVALID' }));
+});
+
+it('fails closed on malformed owning-thread evidence before memory access', async () => {
+  const f = await fixture(), thread = f.store.get<Record<string, unknown>>('thread', 'thread')!;
+  f.store.internal('fixture.corrupt-memory-thread', 'thread', () => f.store.put('thread', 'thread', 'thread', { ...thread, epoch: null }));
+  expect(() => f.memory.currentAccess('project', 'thread')).toThrowError(expect.objectContaining({ code: 'EXECUTION_CONTEXT_STORE_INVALID' }));
+});
+
+it('fails closed on malformed workspace evidence before memory access', async () => {
+  const f = await fixture(), thread = f.store.get<Record<string, unknown>>('thread', 'thread')!;
+  const physical = f.store.get<{ identity: { dev: string; ino: string } }>('workspaceProjectRoot', 'project')!.identity;
+  f.store.internal('fixture.workspace', 'thread', () => {
+    f.store.put('workspaceBinding', 'workspace', 'thread', { id: 'workspace', threadId: 'thread', projectId: 'project', path: f.path, identity: physical });
+    f.store.put('thread', 'thread', 'thread', { ...thread, workspaceId: 'workspace' });
+  });
+  await expect(f.memory.access('project', 'thread')).resolves.toMatchObject({ projectId: 'project' });
+  const binding = f.store.get<Record<string, unknown>>('workspaceBinding', 'workspace')!;
+  f.store.internal('fixture.corrupt-memory-workspace', 'thread', () => f.store.put('workspaceBinding', 'workspace', 'thread', { ...binding, path: null }));
+  expect(() => f.memory.currentAccess('project', 'thread')).toThrowError(expect.objectContaining({ code: 'WORKSPACE_CUSTODY_STORE_INVALID' }));
+});
+
 it('fails closed instead of trusting malformed stored project-memory rows', async () => {
   const f = await fixture(), item = f.accept();
   const row = f.store.get<Record<string, unknown>>('projectMemoryItem', item.id)!;
