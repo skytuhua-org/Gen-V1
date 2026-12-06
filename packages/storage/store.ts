@@ -32,8 +32,18 @@ function parseDurableJson(body: string, details: Record<string, unknown>): unkno
   try { return JSON.parse(body); }
   catch { invalidStoreJson(details); }
 }
-const sqliteJson = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_extract(${column},'${path}') END`;
+export const sqliteJson = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_extract(${column},'${path}') END`;
 const sqliteJsonType = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_type(${column},'${path}') END`;
+const wakeupDueTime = sqliteJson('body', '$.nextDueAtMs');
+// Exclude known inactive states; unrecognized values on an otherwise due row
+// must reach the scheduler's schema validation.
+const timedWakeup = `kind='backgroundWakeup' AND ${sqliteJson('body', '$.paused')} IS NOT 1
+  AND ${sqliteJson('body', '$.state')} NOT IN ('CANCELLED','DELIVERED','BLOCKED')
+  AND ${sqliteJson('body', '$.trigger.kind')} IS NOT 'HOST_EVENT'`;
+const invalidSchedulerJson = `kind IN ('backgroundWakeup','backgroundOccurrence','backgroundOccurrenceBackfill')
+  AND CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END=1`;
+export type SchedulerRow = { id: string; body: string; rowId: number };
+
 /** Joins an existing transaction; otherwise records one private host event atomically. */
 export function writeStoreEvent<T>(store: Store, type: string, apply: () => T): T {
   return store.inTransaction ? apply() : store.internal(type, null, apply) as T;
@@ -98,17 +108,31 @@ export class Store {
     }
   }
   private ensureWakeupIndexes(): void {
+    this.connection.exec(`
+      CREATE INDEX IF NOT EXISTS wakeup_due ON entities(${wakeupDueTime}) WHERE ${timedWakeup};
+      CREATE INDEX IF NOT EXISTS wakeup_invalid_json ON entities(kind) WHERE ${invalidSchedulerJson};
+    `);
     const existing = new Map((this.connection.prepare("SELECT name,sql FROM sqlite_master WHERE type='index' AND name IN ('wakeup_expired_claims','wakeup_backfill_turn')").all() as {name:string;sql:string}[]).map(row => [row.name, row.sql]));
     const replace = (name: string, create: string): void => {
-      if (existing.get(name)?.toLowerCase().includes('json_valid')) return;
-      this.connection.exec(`DROP INDEX IF EXISTS ${name}`);
-      this.connection.exec(create);
+      if (existing.get(name) === create) return;
+      // A concurrently ticking host must see either complete index definition.
+      // Initialization closes the connection (rolling back) if the DDL fails.
+      this.connection.exec(`BEGIN IMMEDIATE; DROP INDEX IF EXISTS ${name}; ${create}; COMMIT`);
     };
     // Scheduler queries pin these names with INDEXED BY. Narrower JSON-derived
     // predicates would make the partial indexes unusable there, so they stay
     // kind-local while the indexed extraction remains guarded.
-    replace('wakeup_expired_claims', `CREATE INDEX IF NOT EXISTS wakeup_expired_claims ON entities(${sqliteJson('body','$.leaseExpiresAtMs')}) WHERE kind='backgroundOccurrence'`);
-    replace('wakeup_backfill_turn', `CREATE INDEX IF NOT EXISTS wakeup_backfill_turn ON entities(${sqliteJson('body','$.turn')}) WHERE kind='backgroundOccurrenceBackfill'`);
+    replace('wakeup_expired_claims', `CREATE INDEX wakeup_expired_claims ON entities(${sqliteJson('body','$.state')},${sqliteJson('body','$.leaseExpiresAtMs')}) WHERE kind='backgroundOccurrence'`);
+    replace('wakeup_backfill_turn', `CREATE INDEX wakeup_backfill_turn ON entities(${sqliteJson('body','$.turn')}) WHERE kind='backgroundOccurrenceBackfill'`);
+  }
+  dueWakeupRows(stamp: number, limit: number, after: { dueAt: number; rowId: number } | null) {
+    const cursor = after ? `AND (${wakeupDueTime}, rowid) > (?, ?)` : '';
+    return this.db.prepare(`SELECT id, body, rowid AS rowId, ${wakeupDueTime} AS dueAt
+      FROM entities INDEXED BY wakeup_due WHERE ${timedWakeup} AND ${wakeupDueTime} <= ? ${cursor}
+      ORDER BY ${wakeupDueTime}, rowid LIMIT ?`).all(stamp, ...(after ? [after.dueAt, after.rowId] : []), limit) as (SchedulerRow & { dueAt: number })[];
+  }
+  hasInvalidSchedulerJson(): boolean {
+    return this.db.prepare(`SELECT 1 FROM entities INDEXED BY wakeup_invalid_json WHERE ${invalidSchedulerJson} LIMIT 1`).get() !== undefined;
   }
   private initialize(migrations: readonly Migration[]): { backupPath: string | null; statements: Store['statements'] } {
     this.connection.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");

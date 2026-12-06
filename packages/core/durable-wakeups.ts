@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { HarnessError, type HostCommand } from "../contracts/index.ts";
-import { Store } from "../storage/store.ts";
+import { Store, sqliteJson as sqlJson, type SchedulerRow } from "../storage/store.ts";
 import {
   BACKGROUND_HOST_EVENTS, BACKGROUND_SCHEDULER_LIMITS, occurrenceKeyForEvent, occurrenceKeyForTime,
   wakeupTriggerSchema, wakeupV1Schema, backgroundOccurrenceV1Schema,
@@ -79,7 +79,6 @@ function parseSchedulerJson(body: string): unknown {
   try { return JSON.parse(body); }
   catch { invalidSchedulerState(); }
 }
-const sqlJson = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_extract(${column},'${path}') END`;
 function checkedOccurrence(value: unknown): BackgroundOccurrenceV1 {
   const occurrence = parseSchedulerState(backgroundOccurrenceV1Schema, value);
   const canonicalKey = occurrence.hostEventId !== null && occurrence.scheduledDueAtMs === null
@@ -138,10 +137,10 @@ export class DurableWakeupScheduler {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private draining = false;
   private readonly inFlight = new Map<string, { wakeupId: string; promise: Promise<void> }>();
-  private assertValidSchedulerJson(kind: string): void {
-    const row = this.store.db.prepare("SELECT 1 AS found FROM entities WHERE kind=? AND CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1").get(kind);
-    if (row) invalidSchedulerState();
-  }
+  // Resume a full page on the next tick. A malformed or in-flight candidate
+  // may remain due across ticks; it must not permanently consume the budget.
+  private dueCursor: { dueAt: number; rowId: number } | null = null;
+  private expiredCursor: number | null = null;
   private entityRow(kind: string, id: string): { value: unknown } | null {
     const row = this.store.db.prepare("SELECT body FROM entities WHERE kind=? AND id=?").get(kind, id) as { body: string } | undefined;
     return row ? { value: parseSchedulerJson(row.body) } : null;
@@ -328,73 +327,81 @@ export class DurableWakeupScheduler {
     if (this.draining || !this.enabled()) return [];
     const stamp = this.now(), claimed: WakeupDelivery[] = [];
     let claimFailure: unknown;
-    const due = this.allWakeups()
-      .filter(wakeup => !wakeup.paused && wakeup.state !== "CANCELLED" && wakeup.state !== "DELIVERED" && wakeup.state !== "BLOCKED"
-        && wakeup.trigger.kind !== "HOST_EVENT" && wakeup.nextDueAtMs !== null && wakeup.nextDueAtMs <= stamp)
-      .sort((a, b) => (a.nextDueAtMs ?? 0) - (b.nextDueAtMs ?? 0))
-      .slice(0, this.limits.dueBatchLimit);
-    for (const wakeup of due) {
-      const trigger = wakeup.trigger;
-      if (trigger.kind === "AT_UTC") {
-        let delivery: WakeupDelivery | null = null;
-        try { delivery = this.claimOccurrence(wakeup.wakeupId, occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, trigger.dueAtMs), { scheduledDueAtMs: trigger.dueAtMs, hostEventId: null }); }
-        catch (error) { if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error; claimFailure ??= error; }
+    const due = this.store.dueWakeupRows(stamp, this.limits.dueBatchLimit, this.dueCursor);
+    for (const row of due) {
+      try {
+        const delivery = this.claimDueWakeup(row, stamp);
         if (delivery) claimed.push(delivery);
-        continue;
+      } catch (error) {
+        if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error;
+        claimFailure ??= error;
       }
-      if (trigger.kind !== "INTERVAL_UTC" || stamp < trigger.anchorMs) continue;
-      // D02/D03: due instants are anchor + k*interval. A forward jump admits
-      // only the latest missed occurrence; earlier missed occurrences are
-      // persisted as skipped, never burst-replayed. A backward jump cannot
-      // redeliver a consumed key.
-      const latestDue = anchoredDue(trigger.anchorMs, trigger.intervalMs, stamp, false);
-      if (latestDue === null) continue;
-      let delivery: WakeupDelivery | null = null;
-      try { delivery = this.claimOccurrence(wakeup.wakeupId, occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, latestDue), { scheduledDueAtMs: latestDue, hostEventId: null, intervalAnchor: trigger }); }
-      catch (error) { if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error; claimFailure ??= error; }
-      if (delivery) claimed.push(delivery);
     }
+    const last = due.at(-1);
+    this.dueCursor = last && due.length === this.limits.dueBatchLimit && claimed.length < due.length
+      ? { dueAt: last.dueAt, rowId: last.rowId } : null;
     for (const delivery of claimed) this.dispatch(delivery);
     // Reconcile expired claims within the same bounded inspection: a lease
     // expiry after an uncertain dispatch never authorizes a second submit.
     // S01: at most 50 due records inspected per tick, shared across new due
     // wakeups and expired claims needing reconciliation.
-    const expired = this.expiredOccurrences(stamp, this.limits.dueBatchLimit - due.length);
-    for (const occurrence of expired) {
-      const wakeup = this.getWakeup(occurrence.wakeupId);
-      if (!wakeup || wakeup.paused || wakeup.state === "CANCELLED" || wakeup.state === "DELIVERED" || wakeup.state === "BLOCKED") continue;
-      if (occurrence.dispatch !== "NOT_DISPATCHED") {
-        this.store.internal("background.occurrence.expired", null, () => {
-          const current = this.getOccurrence(occurrence.occurrenceKey);
-          if (!current || current.state !== "CLAIMED") return;
-          this.store.put("backgroundOccurrence", occurrence.occurrenceKey, null, { ...current, state: "UNKNOWN", leaseExpiresAtMs: null, updatedAt: iso(this.now()) });
-          const owner = this.getWakeup(occurrence.wakeupId);
-          if (owner?.state === "CLAIMED" && owner.occurrenceKey === occurrence.occurrenceKey) this.store.put("backgroundWakeup", owner.wakeupId, null, { ...owner, state: "PENDING", leaseExpiresAtMs: null, occurrenceKey: null, updatedAt: iso(this.now()) });
-        });
-        continue;
-      }
-      const trigger = wakeup.trigger;
-      let delivery: WakeupDelivery | null = null;
+    const remaining = this.limits.dueBatchLimit - due.length;
+    for (const row of this.expiredOccurrences(stamp, remaining)) {
       try {
-        delivery = this.claimOccurrence(wakeup.wakeupId, occurrence.occurrenceKey, {
-          scheduledDueAtMs: occurrence.scheduledDueAtMs, hostEventId: occurrence.hostEventId,
-          ...(trigger.kind === "INTERVAL_UTC" ? { intervalAnchor: trigger } : {}),
-        });
-      } catch (error) { if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error; claimFailure ??= error; }
-      if (delivery) { claimed.push(delivery); this.dispatch(delivery); }
+        const delivery = this.recoverExpiredOccurrence(row);
+        if (delivery) { claimed.push(delivery); this.dispatch(delivery); }
+      } catch (error) {
+        if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error;
+        claimFailure ??= error;
+      }
     }
     this.materializeSkippedRange();
+    if (this.store.hasInvalidSchedulerJson()) invalidSchedulerState();
     if (claimFailure) throw claimFailure;
     return claimed;
   }
 
+  private claimDueWakeup(row: SchedulerRow, stamp: number): WakeupDelivery | null {
+    const wakeup = parseSchedulerState(wakeupRecordSchema, parseSchedulerJson(row.body));
+    if (wakeup.wakeupId !== row.id) invalidSchedulerState();
+    const trigger = wakeup.trigger;
+    if (trigger.kind === "AT_UTC")
+      return this.claimOccurrence(wakeup.wakeupId, occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, trigger.dueAtMs), { scheduledDueAtMs: trigger.dueAtMs, hostEventId: null });
+    if (trigger.kind !== "INTERVAL_UTC" || stamp < trigger.anchorMs) return null;
+    // Admit only the latest anchored instant on a forward jump. Earlier
+    // missed slots are recorded as skipped; consumed keys cannot redeliver.
+    const latestDue = anchoredDue(trigger.anchorMs, trigger.intervalMs, stamp, false);
+    if (latestDue === null) return null;
+    return this.claimOccurrence(wakeup.wakeupId, occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, latestDue), { scheduledDueAtMs: latestDue, hostEventId: null, intervalAnchor: trigger });
+  }
+
+  private recoverExpiredOccurrence(row: SchedulerRow): WakeupDelivery | null {
+    const occurrence = checkedOccurrence(parseSchedulerJson(row.body));
+    if (occurrence.occurrenceKey !== row.id) invalidSchedulerState();
+    const wakeup = this.getWakeup(occurrence.wakeupId);
+    if (!wakeup || wakeup.paused || wakeup.state === "CANCELLED" || wakeup.state === "DELIVERED" || wakeup.state === "BLOCKED") return null;
+    if (occurrence.dispatch !== "NOT_DISPATCHED") {
+      this.store.internal("background.occurrence.expired", null, () => {
+        const current = this.getOccurrence(occurrence.occurrenceKey);
+        if (!current || current.state !== "CLAIMED") return;
+        this.store.put("backgroundOccurrence", occurrence.occurrenceKey, null, { ...current, state: "UNKNOWN", leaseExpiresAtMs: null, updatedAt: iso(this.now()) });
+        const owner = this.getWakeup(occurrence.wakeupId);
+        if (owner?.state === "CLAIMED" && owner.occurrenceKey === occurrence.occurrenceKey) this.store.put("backgroundWakeup", owner.wakeupId, null, { ...owner, state: "PENDING", leaseExpiresAtMs: null, occurrenceKey: null, updatedAt: iso(this.now()) });
+      });
+      return null;
+    }
+    return this.claimOccurrence(wakeup.wakeupId, occurrence.occurrenceKey, {
+      scheduledDueAtMs: occurrence.scheduledDueAtMs, hostEventId: occurrence.hostEventId,
+      ...(wakeup.trigger.kind === "INTERVAL_UTC" ? { intervalAnchor: wakeup.trigger } : {}),
+    });
+  }
+
   /** The skipped ledger can be large. Limit lease reads before decoding rows. */
-  private expiredOccurrences(stamp: number, limit: number): BackgroundOccurrenceV1[] {
+  private expiredOccurrences(stamp: number, limit: number): SchedulerRow[] {
     if (limit <= 0) return [];
-    this.assertValidSchedulerJson('backgroundOccurrence');
-    this.assertValidSchedulerJson('backgroundWakeup');
-    const rows = this.store.db.prepare(`
-      SELECT occurrence.id, occurrence.body FROM entities AS occurrence INDEXED BY wakeup_expired_claims
+    const cursor = this.expiredCursor;
+    const query = this.store.db.prepare(`
+      SELECT occurrence.id, occurrence.body, occurrence.rowid AS rowId FROM entities AS occurrence INDEXED BY wakeup_expired_claims
       JOIN entities AS wakeup ON wakeup.kind = 'backgroundWakeup'
         AND wakeup.id = ${sqlJson('occurrence.body', '$.wakeupId')}
       WHERE occurrence.kind = 'backgroundOccurrence'
@@ -402,18 +409,16 @@ export class DurableWakeupScheduler {
         AND ${sqlJson('occurrence.body', '$.leaseExpiresAtMs')} <= ?
         AND COALESCE(${sqlJson('wakeup.body', '$.paused')}, 0) = 0
         AND ${sqlJson('wakeup.body', '$.state')} NOT IN ('CANCELLED', 'DELIVERED', 'BLOCKED')
+        ${cursor === null ? '' : 'AND occurrence.rowid > ?'}
       ORDER BY occurrence.rowid LIMIT ?
-    `).all(stamp, limit) as { id: string; body: string }[];
-    return rows.map(row => {
-      const occurrence = checkedOccurrence(parseSchedulerJson(row.body));
-      if (occurrence.occurrenceKey !== row.id) invalidSchedulerState();
-      return occurrence;
-    });
+    `);
+    const rows = query.all(stamp, ...(cursor === null ? [] : [cursor]), limit) as SchedulerRow[];
+    this.expiredCursor = rows.length === limit ? rows[rows.length - 1]!.rowId : null;
+    return rows;
   }
 
   /** Materialize one bounded slice. The cursor and its rows share the transaction. */
   private materializeSkippedRange(): void {
-    this.assertValidSchedulerJson(SKIPPED_RANGE_KIND);
     const next = this.store.db.prepare(`
       SELECT id FROM entities INDEXED BY wakeup_backfill_turn WHERE kind = 'backgroundOccurrenceBackfill'
       ORDER BY ${sqlJson('body', '$.turn')}, rowid LIMIT 1
