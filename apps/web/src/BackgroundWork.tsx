@@ -52,7 +52,7 @@ function stateLabel(work: Work): string {
 function outcomeLabel(outcome: string | null): string {
   return outcome === 'SUCCEEDED' ? 'Succeeded' : outcome === 'FAILED' ? 'Failed' : outcome === 'CANCELLED' ? 'Cancelled' : '';
 }
-const when = (ms: number | null): string => ms === null ? '—' : new Date(ms).toLocaleString();
+const when = (ms: number | null): string => ms === null ? '–' : new Date(ms).toLocaleString();
 const elapsed = (work: Work): string => {
   const start = work.startedAtMs ?? Date.parse(work.createdAt);
   const end = work.settledAtMs ?? Date.now();

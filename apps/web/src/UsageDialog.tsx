@@ -115,17 +115,17 @@ export function ModelRequestDetails({request}: {request: ModelRequestObservation
         <ol className="usage-request-stages">
           {REQUEST_STAGES.map(([stage, label]) => <li key={stage} data-missing={request.timings[stage] === null ? true : undefined}>
             <span className="usage-request-chip-label">{label}</span>
-            <span className="usage-request-chip-value">{request.timings[stage] === null ? '—' : stageValue(stage, request.timings[stage])}</span>
+            <span className="usage-request-chip-value">{request.timings[stage] === null ? '–' : stageValue(stage, request.timings[stage])}</span>
           </li>)}
         </ol>
         <ul className="usage-request-metrics">
           {REQUEST_METRICS.map(([field, label]) => <li key={field}>
             <span className="usage-request-chip-label">{label}</span>
-            <span className="usage-request-chip-value">{request.usage[field] === null ? '—' : usageCount(request.usage[field])}</span>
+            <span className="usage-request-chip-value">{request.usage[field] === null ? '–' : usageCount(request.usage[field])}</span>
           </li>)}
           <li>
             <span className="usage-request-chip-label">Cost</span>
-            <span className="usage-request-chip-value">{request.usage.cost === null ? '—' : usageCost({ amount: request.usage.cost })}</span>
+            <span className="usage-request-chip-value">{request.usage.cost === null ? '–' : usageCost({ amount: request.usage.cost })}</span>
           </li>
         </ul>
         {request.error && <p className="usage-dialog-error">{request.error}</p>}
