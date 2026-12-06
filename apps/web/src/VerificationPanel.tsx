@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { VerificationFindingRow as FindingRow, VerificationPanelModel as Model, VerificationPanelRow as Row } from '../../../packages/core/verification-read-models';
+import { verificationPanelResponseSchema } from '../../../packages/contracts/verification-panel.ts';
 import { authenticated, command, read } from './api';
 import {VerificationArtifact, isRetainedVerificationArtifact} from './VerificationArtifact';
 
@@ -175,8 +176,9 @@ function VerificationReadPanel({ threadId }: { threadId: string }) {
         const response = await authenticated(() => fetch(`/api/threads/${encodeURIComponent(threadId)}/verification`, {
           credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
         }));
-        const body = await read<{verification: Model}>(response);
-        if (current()) setState({threadId, model: body.verification, unavailable: false});
+        const parsed = verificationPanelResponseSchema.safeParse(await read<unknown>(response));
+        if (!parsed.success) throw Error('The verification response is invalid.');
+        if (current()) setState({threadId, model: parsed.data.verification as Model, unavailable: false});
       } catch {
         if (current()) setState({threadId, model: null, unavailable: true});
       } finally {
