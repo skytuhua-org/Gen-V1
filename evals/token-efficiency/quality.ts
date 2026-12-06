@@ -216,17 +216,21 @@ function reviewerDecision(scores: readonly BlindQualityScore[], expectedEvidence
   };
 }
 
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 export function scoreQualityBatch(input: QualityBatchInput) {
-  const byKey = (left: { caseId: string; pairId: string; repetition: number }, right: { caseId: string; pairId: string; repetition: number }) => keyOf(left).localeCompare(keyOf(right));
+  const byKey = (left: { caseId: string; pairId: string; repetition: number }, right: { caseId: string; pairId: string; repetition: number }) => compareText(keyOf(left), keyOf(right));
   const cases = z.array(qualityCaseSchema).parse(input.cases).sort(byKey);
   const scores = z.array(blindQualityScoreSchema).parse(input.scores).sort((left, right) =>
-    byKey(left, right) || left.blindLabel.localeCompare(right.blindLabel) || left.role.localeCompare(right.role) || left.reviewerDigest.localeCompare(right.reviewerDigest));
+    byKey(left, right) || compareText(left.blindLabel, right.blindLabel) || compareText(left.role, right.role) || compareText(left.reviewerDigest, right.reviewerDigest));
   const mappings = z.array(sealedArmMappingSchema).parse(input.mappings).sort(byKey);
   const executionOrder = (row: QualityExecution) => [
     row.execution, row.elapsedMs ?? -1, row.grossTokens ?? -1, row.costUsd ?? -1, row.taskRetries, row.artifactDigest ?? '',
   ].join('|');
   const executions = z.array(qualityExecutionSchema).parse(input.executions).sort((left, right) =>
-    byKey(left, right) || left.arm.localeCompare(right.arm) || executionOrder(left).localeCompare(executionOrder(right)));
+    byKey(left, right) || compareText(left.arm, right.arm) || compareText(executionOrder(left), executionOrder(right)));
   const casesByKey = new Map(cases.map(row => [keyOf(row), row]));
   if (casesByKey.size !== cases.length) throw new Error('Duplicate quality case key');
   const clusterLargerTask = new Map<string, boolean>();

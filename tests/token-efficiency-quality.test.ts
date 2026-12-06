@@ -79,6 +79,12 @@ it('passes deterministic synthetic paired quality evidence with larger-task sepa
   expect(scoreQualityBatch(batchFor(rows)).reportDigest).toBe(report.reportDigest);
 });
 
+it('orders report rows with locale-independent deterministic ordering', () => {
+  const rows = [testCase('quality-a', false), testCase('quality-Z', false)];
+  const report = scoreQualityBatch(batchFor(rows));
+  expect(report.rows.map(row => row.caseId)).toEqual(['quality-Z', 'quality-a']);
+});
+
 it('uses the adjudicator resolution exactly when reviewer disagreement is material', () => {
   const row = testCase('quality-adjudicated', true);
   const scores = [
