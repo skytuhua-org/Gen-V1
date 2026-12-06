@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { artifactClarifiedTurn } from './answer-artifact.ts';
 import {
   qualityCaseSchema, sealedArmMappingSchema, qualityExecutionSchema,
   type QualityBatchInput, type QualityCase, type QualityExecution, type SealedArmMapping,
@@ -78,6 +79,9 @@ export const qualityEvidenceRowSchema = z.strictObject({
 export type QualityEvidenceRow = z.infer<typeof qualityEvidenceRowSchema>;
 
 export interface QualityEvidencePackagingInput {
+  manifestDigest: string;
+  rowsManifestDigest: string;
+  armCommits: { baseline: string; candidate: string };
   cases: readonly QualityEvidenceCase[];
   slots: readonly QualityEvidenceSlot[];
   rows: readonly QualityEvidenceRow[];
@@ -161,6 +165,8 @@ export function packageQualityEvidence(input: QualityEvidencePackagingInput) {
   const tasks = z.array(qualityEvidenceCaseSchema).parse(input.cases);
   const slots = z.array(qualityEvidenceSlotSchema).parse(input.slots);
   const rows = z.array(qualityEvidenceRowSchema).parse(input.rows);
+  if (input.manifestDigest !== input.rowsManifestDigest) throw new Error('Live rows do not match the selected manifest digest');
+  for (const [arm, commit] of Object.entries(input.armCommits)) if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error(`Invalid ${arm} commit`);
   if (!input.blindingKey) throw new Error('A non-empty blinding key is required');
   if (!Number.isInteger(input.taskRetries) || input.taskRetries < 0) throw new Error('taskRetries must be a nonnegative integer');
 
@@ -218,6 +224,7 @@ export function packageQualityEvidence(input: QualityEvidencePackagingInput) {
       const label = labelForArm[arm];
       const row = rowsBySlot.get(slot.id);
       if (row && row.fixtureDigest && row.fixtureDigest !== slot.fixtureDigest) throw new Error(`Fixture digest mismatch for ${slot.id}`);
+      if (row?.harnessCommit && row.harnessCommit !== input.armCommits[slot.arm]) throw new Error(`Harness commit mismatch for ${slot.id}`);
       const execution = executionFor(slot, row, input.taskRetries);
       const redacted: string[] = [];
       let artifact: unknown = null;
@@ -238,7 +245,7 @@ export function packageQualityEvidence(input: QualityEvidencePackagingInput) {
           task: {
             category: task.category,
             split: task.split,
-            turns: task.turns,
+            turns: task.turns.map((turn, index) => artifactClarifiedTurn(task, turn, index)),
             exactTests: task.checks,
           },
           artifactDigest,
@@ -272,7 +279,7 @@ export function packageQualityEvidence(input: QualityEvidencePackagingInput) {
   };
   return {
     batch,
-    blindPackages,
+    blindPackages: Object.fromEntries(Object.entries(blindPackages).sort(([left], [right]) => left.localeCompare(right))),
     redactions,
     summary: {
       pairs: batchCases.length,

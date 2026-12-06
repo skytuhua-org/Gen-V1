@@ -63,6 +63,9 @@ function row(slot: QualityEvidenceSlot, answer: string, input = 10, output = 5):
 
 function input(overrides: Partial<Parameters<typeof packageQualityEvidence>[0]> = {}) {
   return {
+    manifestDigest: hex('manifest'),
+    rowsManifestDigest: hex('manifest'),
+    armCommits: { baseline: 'a'.repeat(40), candidate: 'a'.repeat(40) },
     cases: [task()],
     slots: slots(),
     rows: [],
@@ -90,8 +93,10 @@ describe('blind quality evidence packaging', () => {
       blindLabel: string;
       artifactDigest: string;
       artifact: { assistantText: string };
+      task: { turns: string[] };
     };
     expect(blindPackage.blindLabel).toBe(candidateLabel);
+    expect(blindPackage.task.turns[0]).toContain('exactly these keys: package');
     expect(blindPackage.artifact.assistantText).toBe('[harness] answer: north');
     expect(mapping.packages[candidateLabel].artifactDigest).toBe(blindPackage.artifactDigest);
     expect(mapping.packages[candidateLabel].evidenceDigest).toMatch(/^[a-f0-9]{64}$/);
@@ -130,6 +135,8 @@ describe('blind quality evidence packaging', () => {
     expect(() => packageQualityEvidence(input({ rows: [{ ...firstRow, slotId: 'unknown' }] }))).toThrow('unknown slot');
     expect(() => packageQualityEvidence(input({ slots: [pairSlots[0]!] }))).toThrow('exactly one baseline and one candidate');
     expect(() => packageQualityEvidence(input({ rows: [{ ...firstRow, fixtureDigest: hex('wrong') }] }))).toThrow('Fixture digest mismatch');
+    expect(() => packageQualityEvidence(input({ rowsManifestDigest: hex('other') }))).toThrow('selected manifest digest');
+    expect(() => packageQualityEvidence(input({ rows: [{ ...firstRow, harnessCommit: 'b'.repeat(40) }] }))).toThrow('Harness commit mismatch');
   });
 
   it('is deterministic across input row ordering and preserves canonical artifact digests', () => {
@@ -139,6 +146,7 @@ describe('blind quality evidence packaging', () => {
     const left = packageQualityEvidence(input({ rows: [first, second] }));
     const right = packageQualityEvidence(input({ rows: [second, first] }));
     expect(right.batch).toEqual(left.batch);
+    expect(Object.keys(left.blindPackages)).toEqual([...Object.keys(left.blindPackages)].sort());
     expect(right.blindPackages).toEqual(left.blindPackages);
     const artifact = Object.values(left.blindPackages)[0] as { artifact: unknown; artifactDigest: string };
     expect(artifact.artifactDigest).toBe(createHash('sha256').update(canonicalJson(artifact.artifact)).digest('hex'));
