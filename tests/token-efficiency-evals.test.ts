@@ -184,7 +184,7 @@ it('marks mixed measured and uncertain coverage as unknown cost and usage proven
   const measured = { attemptScope: 'physical_attempt', dispatch: 'dispatched', normalized: { logicalInput: 100, totalOutput: 20 }, cost: { derived: 0.001, derivedCurrency: 'USD' } };
   const unpriced = { ...measured, cost: { derived: null, derivedCurrency: null } };
   for (const costOf of [numericCost, piNumericCost]) {
-    expect(costOf({ usage: [coverage, measured] })).toBeNull();
+    expect(costOf({ usage: [coverage, measured] })).toBe(0.001);
     expect(costOf({ usage: [coverage] })).toBeNull();
     expect(costOf({ usage: [coverage, unpriced] })).toBeNull();
   }

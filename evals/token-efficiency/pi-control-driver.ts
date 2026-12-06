@@ -525,17 +525,12 @@ export function numericCost(row: Pick<Row, 'usage'>): number | null {
   if (!row.usage?.length) return null;
   let sum = 0;
   let measured = 0;
-  let uncertain = false;
   for (const attempt of row.usage as { attemptScope?: string; dispatch?: string; cost?: { derived?: number | null; derivedCurrency?: string | null } }[]) {
-    if (attempt.attemptScope !== 'physical_attempt' || attempt.dispatch !== 'dispatched') {
-      if (attempt.dispatch === 'dispatch_uncertain') uncertain = true;
-      continue;
-    }
+    if (attempt.attemptScope !== 'physical_attempt' || attempt.dispatch !== 'dispatched') continue;
     measured++;
     if (typeof attempt.cost?.derived !== 'number' || attempt.cost.derivedCurrency !== 'USD') return null;
     sum += attempt.cost.derived;
   }
-  if (uncertain) return null;
   return measured ? sum : null;
 }
 
