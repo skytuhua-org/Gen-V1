@@ -698,6 +698,9 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect(registration.stdout).toContain("<LogonType>S4U</LogonType>");
       expect(registration.stdout).toContain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>");
       expect(registration.stdout).toContain("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>");
+      const statusPath = join(jobs, job!.jobName, "status.json");
+      const firstHeartbeat = (JSON.parse(readFileSync(statusPath, "utf8")) as { updatedAt?: string }).updatedAt;
+      await waitFor(() => (JSON.parse(readFileSync(statusPath, "utf8")) as { updatedAt?: string }).updatedAt !== firstHeartbeat);
       // Simulate loss of the host process memory without cancelling the external
       // worker, then reopen the durable Store as the next host incarnation.
       (coordinator as unknown as { sessions: Map<string, unknown> }).sessions.clear();
