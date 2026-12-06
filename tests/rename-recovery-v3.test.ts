@@ -90,6 +90,14 @@ async function singleRenameFixture() {
  return {root,journal,a,aText,ci,plan};
 }
 
+function editRenameJournal(journal:string,planId:string,edit:(recorded:{resolved:boolean;entries:{disposition:string}[]})=>void){
+ const journalPath=join(journal,'code-intelligence','rename',planId,'journal.json');
+ const recorded=JSON.parse(readFileSync(journalPath,'utf8'));
+ edit(recorded);
+ writeFileSync(journalPath,JSON.stringify(recorded));
+ return journalPath;
+}
+
 it('rename plan identifiers must have the format issued by the host',()=>{
  expect(renamePlanV1Schema.safeParse({
   version:1,planId:'draft-plan',workspaceIdentity:'ws-1',serverVersion:'rename-server-1',
@@ -114,7 +122,7 @@ it('rename plans reject resource operations and ungranted roots',async()=>{
  const ci=new CodeIntelligence(()=>adapter);
  disposables.push(ci);
  const text=readFileSync(file(root,'a.ts'),'utf8');
- // Resource operations (create/delete/move) are not a text edit — rejected.
+ // Resource operations (create/delete/move) are not a text edit â€” rejected.
  adapter.edit={documentChanges:[{kind:'create',uri:uri(file(root,'new.ts'))}]};
  await expect(ci.planRename(planInput(root,file(root,'a.ts'),text))).rejects.toThrowError(/resource operations/i);
  adapter.edit={documentChanges:[{kind:'rename',oldUri:uri(file(root,'a.ts')),newUri:uri(file(root,'c.ts'))}]};
@@ -127,18 +135,7 @@ it('rename plans reject resource operations and ungranted roots',async()=>{
 });
 
 it('a valid plan binds source versions and exact preimages for every target',async()=>{
- const root=tempDir('rename-root-');
- const a=file(root,'a.ts'),b=file(root,'b.ts');
- const aText='const alpha = 1;\n',bText='const alpha = 2;\n';
- writeFileSync(a,aText);writeFileSync(b,bText);
- const adapter=new RenameAdapter();
- adapter.edit={changes:{
-  [uri(a)]:[{range:{start:{line:0,character:6},end:{line:0,character:11}},newText:'beta2'}],
-  [uri(b)]:[{range:{start:{line:0,character:6},end:{line:0,character:11}},newText:'beta2'}],
- }};
- const ci=new CodeIntelligence(()=>adapter);
- disposables.push(ci);
- const plan=await ci.planRename(planInput(root,a,aText));
+ const {a,b,aText,bText,plan}=await renameFixture();
  expect(renamePlanV1Schema.parse(plan)).toEqual(plan);
  expect(plan.textEdits).toHaveLength(2);
  expect(plan.expectedBeforeDigests).toEqual([
@@ -176,10 +173,7 @@ it('post-crash reconcile restores only paths still matching the written postimag
  const {root,journal,a,b,aText,bText,ci,plan}=await renameFixture();
  await ci.applyRename({plan,approvalId:'approval-1',journalRoot:journal,grantedRoots:[root],signal:signal()});
  // Simulate a crash after writes but before journal resolution.
- const journalPath=join(journal,'code-intelligence','rename',plan.planId,'journal.json');
- const recorded=JSON.parse(readFileSync(journalPath,'utf8'));
- recorded.resolved=false;
- writeFileSync(journalPath,JSON.stringify(recorded));
+ editRenameJournal(journal,plan.planId,recorded=>{recorded.resolved=false;});
  // Recovery restores both files to their preimages (bytes still match postimage).
  const recovered=await ci.recoverRename({journalRoot:journal,planId:plan.planId,grantedRoots:[root],signal:signal()});
  expect(recovered.state).toBe('RECOVERED');
@@ -191,10 +185,7 @@ it('post-crash reconcile restores only paths still matching the written postimag
 it('an external edit of a renamed file stops recovery with PARTIAL_RECOVERY_REQUIRED',async()=>{
  const {root,journal,a,b,bText,ci,plan}=await renameFixture();
  await ci.applyRename({plan,approvalId:'approval-1',journalRoot:journal,grantedRoots:[root],signal:signal()});
- const journalPath=join(journal,'code-intelligence','rename',plan.planId,'journal.json');
- const recorded=JSON.parse(readFileSync(journalPath,'utf8'));
- recorded.resolved=false;
- writeFileSync(journalPath,JSON.stringify(recorded));
+ editRenameJournal(journal,plan.planId,recorded=>{recorded.resolved=false;});
  writeFileSync(a,'const beta2 = 1;\n// external edit\n'); // user changed it post-rename
  const result=await ci.recoverRename({journalRoot:journal,planId:plan.planId,grantedRoots:[root],signal:signal()});
  expect(result.state).toBe('PARTIAL_RECOVERY_REQUIRED');
@@ -241,16 +232,7 @@ it('a redirected target parent is rejected before apply stages content',async()=
 });
 
 it('a resolved recovery journal remains readable after workspace removal',async()=>{
- const root=tempDir('rename-root-');
- const journal=tempDir('rename-journal-');
- const target=file(root,'a.ts');
- const text='const alpha = 1;\n';
- writeFileSync(target,text);
- const adapter=new RenameAdapter();
- adapter.edit={changes:{[uri(target)]:[{range:{start:{line:0,character:6},end:{line:0,character:11}},newText:'beta2'}]}};
- const ci=new CodeIntelligence(()=>adapter);
- disposables.push(ci);
- const plan=await ci.planRename(planInput(root,target,text));
+ const {root,journal,ci,plan}=await singleRenameFixture();
  await ci.applyRename({plan,approvalId:'approval-1',journalRoot:journal,grantedRoots:[root],signal:signal()});
  const moved=root+'.moved';
  await renameWhenAvailable(root,moved);
@@ -261,16 +243,7 @@ it('a resolved recovery journal remains readable after workspace removal',async(
 });
 
 it('a deleted target keeps the stale-plan precondition',async()=>{
- const root=tempDir('rename-root-');
- const journal=tempDir('rename-journal-');
- const target=file(root,'a.ts');
- const text='const alpha = 1;\n';
- writeFileSync(target,text);
- const adapter=new RenameAdapter();
- adapter.edit={changes:{[uri(target)]:[{range:{start:{line:0,character:6},end:{line:0,character:11}},newText:'beta2'}]}};
- const ci=new CodeIntelligence(()=>adapter);
- disposables.push(ci);
- const plan=await ci.planRename(planInput(root,target,text));
+ const {root,journal,a:target,ci,plan}=await singleRenameFixture();
  unlinkSync(target);
  await expect(ci.applyRename({plan,approvalId:'approval-1',journalRoot:journal,grantedRoots:[root],signal:signal()})).rejects.toMatchObject({code:'PRECONDITION_FAILED'});
  expect(readdirSync(journal)).toEqual([]);
@@ -291,10 +264,7 @@ it('a redirected recovery parent conflicts before restoring content',async()=>{
  disposables.push(ci);
  const plan=await ci.planRename(planInput(root,target,text));
  await ci.applyRename({plan,approvalId:'approval-1',journalRoot:journal,grantedRoots:[root],signal:signal()});
- const journalPath=join(journal,'code-intelligence','rename',plan.planId,'journal.json');
- const recorded=JSON.parse(readFileSync(journalPath,'utf8'));
- recorded.resolved=false;
- writeFileSync(journalPath,JSON.stringify(recorded));
+ editRenameJournal(journal,plan.planId,recorded=>{recorded.resolved=false;});
  renameSync(directory,join(root,'original'));
  writeFileSync(join(outside,'a.ts'),postimage);
  symlinkSync(outside,directory,process.platform==='win32'?'junction':'dir');
@@ -331,10 +301,7 @@ it('an operational replacement failure leaves recovery available for earlier wri
 it('an operational restore failure preserves earlier progress for retry',async()=>{
  const {root,journal,a,b,aText,bText,aPost,bPost,ci,plan}=await renameFixture();
  await ci.applyRename({plan,approvalId:'approval-1',journalRoot:journal,grantedRoots:[root],signal:signal()});
- const journalPath=join(journal,'code-intelligence','rename',plan.planId,'journal.json');
- const recorded=JSON.parse(readFileSync(journalPath,'utf8'));
- recorded.resolved=false;
- writeFileSync(journalPath,JSON.stringify(recorded));
+ const journalPath=editRenameJournal(journal,plan.planId,recorded=>{recorded.resolved=false;});
  race.failReplace=destination=>destination===b;
  const interrupted=await ci.recoverRename({journalRoot:journal,planId:plan.planId,grantedRoots:[root],signal:signal()});
  expect(interrupted.state).toBe('PARTIAL_RECOVERY_REQUIRED');
@@ -371,10 +338,7 @@ it('a redirected recovery target does not block later workspace restores',async(
  disposables.push(ci);
  const plan=await ci.planRename(planInput(root,a,aText));
  await ci.applyRename({plan,approvalId:'approval-1',journalRoot:journal,grantedRoots:[root],signal:signal()});
- const journalPath=join(journal,'code-intelligence','rename',plan.planId,'journal.json');
- const recorded=JSON.parse(readFileSync(journalPath,'utf8'));
- recorded.resolved=false;
- writeFileSync(journalPath,JSON.stringify(recorded));
+ editRenameJournal(journal,plan.planId,recorded=>{recorded.resolved=false;});
  renameSync(directory,join(root,'original'));
  writeFileSync(join(outside,'a.ts'),aPost);
  symlinkSync(outside,directory,process.platform==='win32'?'junction':'dir');
@@ -417,10 +381,7 @@ it('an external write during recovery replacement is never overwritten',async()=
  const {root,journal,a,ci,plan}=await singleRenameFixture();
  const external='const beta2 = 1;\n// external edit\n';
  await ci.applyRename({plan,approvalId:'approval-1',journalRoot:journal,grantedRoots:[root],signal:signal()});
- const journalPath=join(journal,'code-intelligence','rename',plan.planId,'journal.json');
- const recorded=JSON.parse(readFileSync(journalPath,'utf8'));
- recorded.resolved=false;
- writeFileSync(journalPath,JSON.stringify(recorded));
+ const journalPath=editRenameJournal(journal,plan.planId,recorded=>{recorded.resolved=false;});
  race.beforeNative=destination=>{expect(destination).toBe(a);writeFileSync(a,external);};
  const result=await ci.recoverRename({journalRoot:journal,planId:plan.planId,grantedRoots:[root],signal:signal()});
  expect(result.state).toBe('PARTIAL_RECOVERY_REQUIRED');
@@ -442,10 +403,7 @@ it('a revoked workspace produces no write: apply re-validates granted roots',asy
 it('recovery refuses a journal that targets paths outside the granted roots',async()=>{
  const {root,journal,a,ci,plan}=await renameFixture();
  await ci.applyRename({plan,approvalId:'approval-1',journalRoot:journal,grantedRoots:[root],signal:signal()});
- const journalPath=join(journal,'code-intelligence','rename',plan.planId,'journal.json');
- const recorded=JSON.parse(readFileSync(journalPath,'utf8'));
- recorded.resolved=false;
- writeFileSync(journalPath,JSON.stringify(recorded));
+ editRenameJournal(journal,plan.planId,recorded=>{recorded.resolved=false;});
  // Another project's recovered grant never reaches this journal's files.
  const other=tempDir('rename-other-');
  await expect(ci.recoverRename({journalRoot:journal,planId:plan.planId,grantedRoots:[other],signal:signal()})).rejects.toThrowError(/granted roots|CAPABILITY/i);
@@ -455,10 +413,7 @@ it('recovery refuses a journal that targets paths outside the granted roots',asy
 it('a resolved journal with conflicts reports PARTIAL_RECOVERY_REQUIRED',async()=>{
  const {root,journal,ci,plan}=await singleRenameFixture();
  await ci.applyRename({plan,approvalId:'approval-1',journalRoot:journal,grantedRoots:[root],signal:signal()});
- const journalPath=join(journal,'code-intelligence','rename',plan.planId,'journal.json');
- const recorded=JSON.parse(readFileSync(journalPath,'utf8'));
- recorded.entries[0].disposition='Conflict';
- writeFileSync(journalPath,JSON.stringify(recorded));
+ editRenameJournal(journal,plan.planId,recorded=>{recorded.entries[0]!.disposition='Conflict';});
  const result=await ci.recoverRename({journalRoot:journal,planId:plan.planId,grantedRoots:[root],signal:signal()});
  expect(result.state).toBe('PARTIAL_RECOVERY_REQUIRED');
 });
@@ -467,11 +422,7 @@ it('a crash between postimage journal and apply completion still recovers the wr
  const {root,journal,a,aText,ci,plan}=await singleRenameFixture();
  await ci.applyRename({plan,approvalId:'approval-1',journalRoot:journal,grantedRoots:[root],signal:signal()});
  // Simulate the crash window: postimage durable, write landed, disposition never finalized.
- const journalPath=join(journal,'code-intelligence','rename',plan.planId,'journal.json');
- const recorded=JSON.parse(readFileSync(journalPath,'utf8'));
- recorded.resolved=false;
- recorded.entries[0].disposition='Unchanged';
- writeFileSync(journalPath,JSON.stringify(recorded));
+ editRenameJournal(journal,plan.planId,recorded=>{recorded.resolved=false;recorded.entries[0]!.disposition='Unchanged';});
  const recovered=await ci.recoverRename({journalRoot:journal,planId:plan.planId,grantedRoots:[root],signal:signal()});
  expect(recovered.entries).toEqual([{path:a,disposition:'Restored'}]);
  expect(readFileSync(a,'utf8')).toBe(aText);
@@ -510,10 +461,7 @@ it('rename exchanges positions in the negotiated encoding and canonicalizes rang
 it('recovery persists its dispositions: a resolved journal reconciles without re-processing',async()=>{
  const {root,journal,a,ci,plan}=await renameFixture();
  await ci.applyRename({plan,approvalId:'approval-1',journalRoot:journal,grantedRoots:[root],signal:signal()});
- const journalPath=join(journal,'code-intelligence','rename',plan.planId,'journal.json');
- const recorded=JSON.parse(readFileSync(journalPath,'utf8'));
- recorded.resolved=false;
- writeFileSync(journalPath,JSON.stringify(recorded));
+ const journalPath=editRenameJournal(journal,plan.planId,recorded=>{recorded.resolved=false;});
  const recovered=await ci.recoverRename({journalRoot:journal,planId:plan.planId,grantedRoots:[root],signal:signal()});
  expect(recovered.state).toBe('RECOVERED');
  // The recovery outcome is durable on disk, not only returned.
@@ -551,7 +499,7 @@ it('recovery reconciles durable dispositions without rewriting unchanged files',
  const persisted=JSON.parse(readFileSync(join(dir,'journal.json'),'utf8'));
  expect(persisted.resolved).toBe(true);
  expect(persisted.entries[0].disposition).toBe('Unchanged');
- // A second recovery reports the recorded outcome — it does not re-scan the leaf.
+ // A second recovery reports the recorded outcome â€” it does not re-scan the leaf.
  writeFileSync(a,'const alpha = 1;\n// post-recovery edit\n');
  const again=await ci.recoverRename({journalRoot:journal,planId,grantedRoots:[root],signal:signal()});
  expect(again.entries[0].disposition).toBe('Unchanged');
