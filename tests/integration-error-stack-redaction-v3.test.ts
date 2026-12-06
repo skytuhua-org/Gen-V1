@@ -18,6 +18,15 @@ function redactionHarness(secret: string) {
  return {redactor, sanitize};
 }
 
+function expectRedactionRejection({redactor, sanitize}: ReturnType<typeof redactionHarness>, value: unknown, exposed: string, depth?: number | null) {
+ let rejected: unknown;
+ try { sanitize.redactFailure({redactor}, value); } catch (error) { rejected = error; }
+ expect(rejected).toBeInstanceOf(Error);
+ expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
+ if (depth !== null) expect(depth === undefined ? inspect(rejected) : inspect(rejected, {depth})).not.toContain(exposed);
+ return rejected as Error;
+}
+
 it.each(['raw', 'base64'] as const)('redacts an already-materialized %s child error stack', form => {
  const secret = 'CONTEXT7_CREDENTIAL_STACK_FIXTURE_124';
  const exposed = form === 'raw' ? secret : Buffer.from(secret, 'utf8').toString('base64');
@@ -89,11 +98,7 @@ it.each([true, false])('redacts or blocks an immutable child cause (configurable
   expect(Object.getOwnPropertyDescriptor(inner, 'cause')?.value).toBe('child echoed [REDACTED]');
   expect(inspect(returned)).not.toContain(secret);
  }else{
-  let safelyRejected: unknown;
-  try{sanitize.redactFailure({redactor}, failure);}catch(error){safelyRejected=error;}
-  expect(safelyRejected).toBeInstanceOf(Error);
-  expect((safelyRejected as Error).message).toContain('could not be safely redacted');
-  expect(inspect(safelyRejected)).not.toContain(secret);
+  expectRedactionRejection({redactor, sanitize}, failure, secret);
  }
 });
 
@@ -109,11 +114,7 @@ it.each(['raw', 'base64'] as const)('blocks structured child Error.cause metadat
  // The real Node formatter prints even nested values in Error.cause.
  expect(inspect(failure, {depth: 6})).toContain(exposed);
  const {redactor, sanitize} = redactionHarness(secret);
- let rejected: unknown;
- try { sanitize.redactFailure({redactor}, failure); } catch (error) { rejected = error; }
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected)).not.toContain(exposed);
+ expectRedactionRejection({redactor, sanitize}, failure, exposed);
  expect(getterCalls).toBe(0);
 });
 it.each(['raw', 'base64'] as const)('redacts a non-Error child rejection (%s) before it can be surfaced', form => {
@@ -135,10 +136,7 @@ it('fails closed on a structured non-Error child rejection without inspecting ge
   enumerable:true,get(){getterCalls++;throw Error('untrusted getter must not run');},
  });
  const {redactor, sanitize} = redactionHarness(secret);
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},metadata);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
+ const rejected = expectRedactionRejection({redactor, sanitize}, metadata, secret, null);
  expect(String(rejected)).not.toContain(secret);
  expect(getterCalls).toBe(0);
 });
@@ -153,11 +151,7 @@ it.each(['raw', 'base64'] as const)('blocks structured child Error metadata befo
  failure.data=details;
  expect(inspect(failure,{depth:6})).toContain(exposed);
  const {redactor, sanitize} = redactionHarness(secret);
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},failure);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected,{depth:6})).not.toContain(exposed);
+ expectRedactionRejection({redactor, sanitize}, failure, exposed, 6);
  expect(getterCalls).toBe(0);
 });
 
@@ -181,11 +175,7 @@ it.each(['frozen', 'getter'] as const)('fails closed on unsafe own Error field (
   ?{get(){getterCalls++;return secret;},enumerable:true,configurable:true}
   :{value:'Child echoed '+secret,writable:false,configurable:false,enumerable:true});
  const {redactor, sanitize} = redactionHarness(secret);
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},failure);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected)).not.toContain(secret);
+ expectRedactionRejection({redactor, sanitize}, failure, secret);
  expect(getterCalls).toBe(0);
 });
 
@@ -196,11 +186,7 @@ it.each(['raw', 'base64'] as const)('fails closed on a credential-bearing Symbol
  // Node 22 util.inspect renders the Symbol description from Error.cause.
  expect(inspect(failure,{depth:6})).toContain(exposed);
  const {redactor, sanitize} = redactionHarness(secret);
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},failure);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected,{depth:6})).not.toContain(exposed);
+ expectRedactionRejection({redactor, sanitize}, failure, exposed, 6);
 });
 
 it.each(['number', 'bigint'] as const)('fails closed on a numeric credential in Error.cause (%s)', kind => {
@@ -210,11 +196,7 @@ it.each(['number', 'bigint'] as const)('fails closed on a numeric credential in 
  // Native Node rendering exposes both number and bigint causes verbatim.
  expect(inspect(failure,{depth:6})).toContain(secret);
  const {redactor, sanitize} = redactionHarness(secret);
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},failure);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected,{depth:6})).not.toContain(secret);
+ expectRedactionRejection({redactor, sanitize}, failure, secret, 6);
 });
 
 it.each(['raw', 'base64'] as const)('fails closed on credential-bearing child Error metadata keys (%s)', form => {
@@ -225,11 +207,7 @@ it.each(['raw', 'base64'] as const)('fails closed on credential-bearing child Er
  // Node prints own property names, even when their values are nonsecret.
  expect(inspect(failure,{depth:5})).toContain(exposed);
  const {redactor, sanitize} = redactionHarness(secret);
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},failure);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected,{depth:5})).not.toContain(exposed);
+ expectRedactionRejection({redactor, sanitize}, failure, exposed, 5);
 });
 
 it.each([
@@ -255,11 +233,7 @@ it.each([
  else expect(inspect(failure,{depth:5})).toContain(secret);
  const exposedReads=getterReads;
  const {redactor, sanitize} = redactionHarness(secret);
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},failure);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected,{depth:5})).not.toContain(secret);
+ expectRedactionRejection({redactor, sanitize}, failure, secret, 5);
  expect(getterReads).toBe(exposedReads);
 });
 
@@ -272,11 +246,7 @@ it('fails closed on an inherited custom Error inspection hook', () => {
  // Node invokes inherited hooks even when message, stack and cause are clean.
  expect(inspect(failure,{depth:5})).toContain(secret);
  const {redactor, sanitize} = redactionHarness(secret);
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},failure);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected,{depth:5})).not.toContain(secret);
+ expectRedactionRejection({redactor, sanitize}, failure, secret, 5);
 });
 it('preserves genuine Node stack accessors and safe diagnostics while redacting credentials', () => {
  const secret='CONTEXT7_NATIVE_ERROR_STACK_FIXTURE_181';
