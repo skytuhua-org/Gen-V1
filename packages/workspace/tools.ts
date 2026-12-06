@@ -623,7 +623,10 @@ export class ProjectTools{
      return{status:fresh,result:{restored:'conflicts',conflicts,dropped:false}};
     }
     let dropped=false;
-    if(input.type==='stash-pop'&&(await stashGit(['rev-parse','--verify',ref])).trim()===input.oid){await stashGit(['stash','drop',ref]);dropped=true;}
+    // A run admitted during the post-apply status read revokes the outcome
+    // fence: keep the backup entry rather than deleting it behind an
+    // uncertain restore.
+    if(input.type==='stash-pop'&&!runActive()&&(await stashGit(['rev-parse','--verify',ref])).trim()===input.oid){await stashGit(['stash','drop',ref]);dropped=true;}
     return{status:fresh,result:{restored:'clean',conflicts:[],dropped}};
    }
    else throw new HarnessError('INVALID_INPUT','Unknown Git action.');return this.status(metadata,path,signal,managed);

@@ -8,11 +8,15 @@ import {ProjectTools} from '../packages/workspace/tools.ts';
 import {WorkspaceActionOutcomes} from '../packages/workspace/action-outcomes.ts';
 
 const stashApplyHook=vi.hoisted(()=>({current:undefined as undefined|(()=>void)}));
+const stashStatusHook=vi.hoisted(()=>({current:undefined as undefined|(()=>void)}));
 vi.mock('../packages/workspace/git-storage.ts',async importOriginal=>{
  const actual=await importOriginal<typeof import('../packages/workspace/git-storage.ts')>();
  return{...actual,nativeGitResult:async(...args:Parameters<typeof actual.nativeGitResult>)=>{
   if(args[3][0]==='stash'&&args[3][1]==='apply')stashApplyHook.current?.();
   return actual.nativeGitResult(...args);
+ },nativeGit:async(...args:Parameters<typeof actual.nativeGit>)=>{
+  if(stashStatusHook.current){const hook=stashStatusHook.current;stashStatusHook.current=undefined;hook();}
+  return actual.nativeGit(...args);
  }};
 });
 
@@ -103,6 +107,21 @@ it('does not confirm or drop a restore when a run starts during the write',async
   await expect(tools.gitAction(projectId,'one',{type:'stash-pop',revision:fresh.revision,oid:list.entries[0]!.oid,stashRevision:list.stashRevision})).rejects.toMatchObject({code:'RUN_ACTIVE'});
  }finally{stashApplyHook.current=undefined;}
  expect((await tools.stashList(projectId,'one')).entries.map(entry=>entry.oid)).toContain(list.entries[0]!.oid); // never dropped without a confirmed clean restore
+},60000);
+it('keeps the backup entry when a run starts during the post-apply status read',async()=>{
+ const{store,tools,projectId,managed}=await stashFixture();
+ await writeFile(join(managed.path,'dirty.txt'),'x\n');const dirty=await tools.gitStatus(projectId,'one');
+ const pushed=await tools.gitAction(projectId,'one',{type:'stash-push',revision:dirty.revision,message:'race'});
+ const list=await tools.stashList(projectId,'one'),fresh=await tools.gitStatus(projectId,'one');
+ expect(pushed.result.created.oid).toBe(list.entries[0]!.oid);
+ // The write-time re-fence passes; the run starts only once the post-apply
+ // status read begins. The restore is real but the backup must survive.
+ stashApplyHook.current=()=>{stashStatusHook.current=()=>store.internal('fixture',null,()=>{const current=store.get<{status:string;runId:string|null}>('thread','one')!;store.put('thread','one','one',{...current,status:'working',runId:'run-during-read'});});};
+ try{
+  const popped=await tools.gitAction(projectId,'one',{type:'stash-pop',revision:fresh.revision,oid:list.entries[0]!.oid,stashRevision:list.stashRevision});
+  expect(popped.result).toEqual({restored:'clean',conflicts:[],dropped:false});
+ }finally{stashApplyHook.current=undefined;stashStatusHook.current=undefined;}
+ expect((await tools.stashList(projectId,'one')).entries.map(entry=>entry.oid)).toContain(list.entries[0]!.oid);
 },60000);
 it('keeps the entry and reports conflicts when apply does not merge cleanly',async()=>{
  const{tools,projectId,managed,git}=await stashFixture();
