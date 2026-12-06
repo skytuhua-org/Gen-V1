@@ -13,7 +13,7 @@ import {fileURLToPath} from 'node:url';
 import {DESKTOP_CHANNELS as channels,desktopId,desktopSurfaceKey,parseDesktopSurface,parseDesktopLayout,parseDesktopProjectPathRequest,parseDesktopLoginItemChange,parseDesktopWindowControl,type DesktopLayout,type DesktopLayoutEntry,type DesktopSurface,type DesktopWindowInfo,type DesktopContext,type DesktopState,type DesktopBrowserState,type QuickAskConfig} from '../../packages/desktop-contract/index.ts';
 import {createLoginItem,LOGIN_ITEM_ARG} from './login-item.ts';
 import {runProjectPath} from './project-path.ts';
-import {allowRemoteBrowserUrl,clampDesktopBounds,pluginDesktopChannelAllowed,pluginDesktopRequiresGrant,nativeTitlebarOptions,nativeTitlebarTheme,needsEditorHandoff,desktopSurfaceAllowed,isTrustedDesktopSender,parseBrowserCommand,remoteBrowserUrl,surfaceSize,trustedDesktopUrl,trustedDesktopSubframe,type DesktopBounds} from './window-policy.ts';
+import {allowRemoteBrowserUrl,clampDesktopBounds,pluginDesktopChannelAllowed,externalLinkUrl,pluginDesktopRequiresGrant,nativeTitlebarOptions,nativeTitlebarTheme,needsEditorHandoff,desktopSurfaceAllowed,isTrustedDesktopSender,parseBrowserCommand,remoteBrowserUrl,surfaceSize,trustedDesktopUrl,trustedDesktopSubframe,type DesktopBounds} from './window-policy.ts';
 import {createBrowserProxy,type BrowserProxy} from './browser-proxy.ts';
 import {createBackendStderrTail,createStartupOutputCapture,finishBackendStartup,nodeSidecarArguments,requestBackendShutdown,startupErrorDiagnostic,waitForBackendReady,writeStartupDiagnostic,type StartupDiagnostic,type StartupObservation} from './backend-policy.ts';
 import {releaseOwnedBrowsers,detachOwnedBrowser} from './browser-lifecycle.ts';
@@ -397,6 +397,7 @@ function registerIpc(){
   target.visible=true;delete target.launchHidden;if(target.window.isMinimized())target.window.restore();target.window.show();target.window.focus();remember(target);broadcast();
  });
  handle(channels.closeAnswer,(record,value)=>{if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid close acknowledgment');const answer=value as Record<string,unknown>,request=record.closeRequest;if(Object.keys(answer).length!==2||typeof answer.allow!=='boolean'||!request||answer.requestId!==request.id)throw Error('Stale close acknowledgment');clearTimeout(request.timer);request.resolve(answer.allow);});
+ handle(channels.openExternal,(_record,value)=>shell.openExternal(externalLinkUrl(value).href,{activate:true}));
  handle(channels.browser,async(record,raw)=>{
   const command=parseBrowserCommand(raw);
   if(command.type==='open')return handoff(async()=>{

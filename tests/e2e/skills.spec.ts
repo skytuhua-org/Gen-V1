@@ -120,6 +120,14 @@ test('pending legacy migration keeps saved instructions and supporting files rea
  await page.getByRole('button',{name:'View references/checks.md',exact:true}).click();
  await expect(page.getByText('Use the receipt hash as the source of truth.',{exact:true})).toBeVisible();
 });
+test('malformed skill detail responses fail closed instead of populating the editor',async({page})=>{
+ const x=await fixture(page);
+ await page.route('**/api/skills/verify-release*',route=>route.fulfill({json:{...detail(),content:null}}));
+ await x.open();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();
+ await expect(skillStatus(page,'The host returned an unexpected response.')).toBeVisible();
+ await expect(page.getByRole('textbox',{name:'Instructions for verify-release',exact:true})).toHaveCount(0);
+});
+
 test('inspect, edit, supporting files, flags and recoverable archive use current revisions',async({page})=>{
  const x=await fixture(page);await x.open();expect(x.reads).toBe(0);await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(page.getByRole('textbox',{name:'Instructions for verify-release',exact:true})).toHaveValue(detail().content);expect(x.reads).toBe(1);
  await page.getByRole('button',{name:'View references/checks.md',exact:true}).click();await expect(page.getByText('Use the receipt hash as the source of truth.',{exact:true})).toBeVisible();

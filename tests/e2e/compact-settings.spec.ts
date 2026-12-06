@@ -2,12 +2,13 @@ import {expect, test, type Page} from '@playwright/test';
 import {resolve} from 'node:path';
 import type {ShellSettingsReadModel, ThreadNavigationRow} from '../../packages/contracts/shell-read-models';
 import type {HostCommand} from '../../packages/contracts';
+import {DEFAULT_PREFERENCES, getPreferences} from '../../packages/contracts/preferences.ts';
 
-const thread = (id: string): ThreadNavigationRow => ({id, title: 'Archived ' + id, status: 'ready', projectName: 'Synthetic project', runId: null, createdAt: '2026-11-06', updatedAt: '2026-11-06'});
+const thread = (id: string): ThreadNavigationRow => ({id, title: 'Archived ' + id, status: 'ready', projectName: 'Synthetic project', runId: null, createdAt: '2026-11-06T00:00:00.000Z', updatedAt: '2026-11-06T00:00:00.000Z'});
 async function setup(page: Page, { archiveTotal=125, archiveListed=archiveTotal, desktop=false }: { archiveTotal?:number; archiveListed?:number; desktop?:boolean } = {}) {
   const grants = Array.from({length: 125}, (_, i) => ({id: 'r' + i, threadId: 'authorized-thread', kind: 'file' as const, label: 'Exact grant ' + i, path: 'C:/authorized/' + i, writable: false}));
   const archives = Array.from({length: archiveListed}, (_, i) => thread('a' + i));
-  const model: ShellSettingsReadModel = {sequence: 7, settings: {theme: 'dark', modelId: 'model-one', selectedAccounts: {openai: 'account-one'}}, accounts: [{id: 'account-one', providerId: 'openai', label: 'First account', enabled: true, createdAt: '2026-11-06', updatedAt: '2026-11-06'}, {id: 'account-two', providerId: 'openai', label: 'Second account', enabled: true, createdAt: '2026-11-06', updatedAt: '2026-11-06'}], skills: [{name: 'saved-skill', description: 'Synthetic saved skill', category: 'general', revision: 2, state: 'active', enabled: true, protected: false, origin: 'user', managed: true, author: 'user', createdAt: '', updatedAt: '', lastUsedAt: null, useCount: 4, patchCount: 1}], skillProposals: [], learning: {supported: true, status: 'idle', lastReview: null}, projects: [{id: 'project', name: 'Synthetic project'}], resources: grants.slice(0, 100), resourcePage: {total: 125, nextCursor: 'resource-100'}, counts: {threads: 205, archivedThreads: archiveTotal, artifacts: 37, resources: 125, uncertainOperations: 4}};
+  const model: ShellSettingsReadModel = {sequence: 7, settings: {theme: 'dark', modelId: 'model-one', selectedAccounts: {openai: 'account-one'}, preferences: DEFAULT_PREFERENCES}, accounts: [{id: 'account-one', providerId: 'openai', label: 'First account', enabled: true, createdAt: '2026-11-06T00:00:00.000Z', updatedAt: '2026-11-06T00:00:00.000Z'}, {id: 'account-two', providerId: 'openai', label: 'Second account', enabled: true, createdAt: '2026-11-06T00:00:00.000Z', updatedAt: '2026-11-06T00:00:00.000Z'}], skills: [{name: 'saved-skill', description: 'Synthetic saved skill', category: 'general', revision: 2, state: 'active', enabled: true, protected: false, origin: 'user', managed: true, author: 'user', createdAt: '2026-11-06T00:00:00.000Z', updatedAt: '2026-11-06T00:00:00.000Z', lastUsedAt: null, useCount: 4, patchCount: 1}], skillProposals: [], learning: {supported: true, status: 'idle', lastReview: null}, projects: [{id: 'project', name: 'Synthetic project'}], resources: grants.slice(0, 100), resourcePage: {total: 125, nextCursor: 'resource-100'}, counts: {threads: 205, archivedThreads: archiveTotal, artifacts: 37, resources: 125, uncertainOperations: 4}};
   const commands: HostCommand[] = [], reads: string[] = [];
   page.on('request', request => reads.push(new URL(request.url()).pathname + new URL(request.url()).search));
   await page.route('**/api/**', async route => {
@@ -20,7 +21,7 @@ async function setup(page: Page, { archiveTotal=125, archiveListed=archiveTotal,
     if (path === '/api/commands') {
       const command = route.request().postDataJSON() as HostCommand; commands.push(command);
       if (command.type === 'account.select') model.settings.selectedAccounts = {openai: command.payload.accountId as string};
-      if (command.type === 'settings.update') model.settings = {...model.settings, ...command.payload};
+      if (command.type === 'settings.update') model.settings = {...model.settings, ...command.payload, preferences: getPreferences({preferences: {...model.settings.preferences, ...(command.payload.preferences as Record<string, unknown> | undefined)}})};
       if (command.type === 'thread.restore') {archives.splice(archives.findIndex(row => row.id === command.threadId), 1); model.counts.archivedThreads--;}
       return route.fulfill({json: {commandId: command.id, seq: ++model.sequence, result: {}}});
     }
@@ -150,7 +151,7 @@ test('account defaults refresh the unbound model catalog and model selection kee
 });
 test('saved skill details use only the explicit endpoint when inspected', async ({page}) => {
   const host = await setup(page); let details = 0;
-  await page.route('**/api/skills/saved-skill*', route => {details++; return route.fulfill({json: {skill: host.model.skills[0], content: 'Exact saved instructions', files: [], versions: [], nextVersionOffset: null}});});
+  await page.route('**/api/skills/saved-skill*', route => {details++; return route.fulfill({json: {skill: {...host.model.skills[0], createdAt: '2026-11-06T00:00:00.000Z', updatedAt: '2026-11-06T00:00:00.000Z'}, content: 'Exact saved instructions', files: [], versions: [], nextVersionOffset: null}});});
   await host.open(); await host.nav.getByRole('tab', {name: 'Skills & Integrations', exact: true}).click(); expect(details).toBe(0);
   await host.dialog.getByRole('button', {name: 'Inspect saved-skill', exact: true}).click(); await expect(host.dialog.getByRole('textbox', {name: 'Instructions for saved-skill'})).toHaveValue('Exact saved instructions'); expect(details).toBe(1);
 });
@@ -158,6 +159,13 @@ test('failed loading is explicit and retry loads real settings', async ({page}) 
   const host = await setup(page); let fail = true; await page.route('**/api/shell/settings', route => fail ? route.fulfill({status: 503, json: {error: {message: 'Synthetic metadata failure'}}}) : route.fallback());
   await host.open(); await expect(host.dialog.getByRole('alert')).toContainText('Synthetic metadata failure'); expect(host.reads).not.toContain('/api/snapshot');
   fail = false; await host.dialog.getByRole('button', {name: 'Reload settings', exact: true}).click(); await expect(host.nav).toBeVisible();
+});
+test('malformed shell metadata fails closed instead of populating settings', async ({page}) => {
+  const host = await setup(page); let malformed = true;
+  await page.route('**/api/shell/settings', route => malformed ? route.fulfill({json: {...host.model, counts: {...host.model.counts, resources: -1}, operations: []}}) : route.fallback());
+  await host.open(); await expect(host.dialog.getByRole('alert')).toContainText('The shell metadata response is invalid.');
+  expect(host.dialog.getByText('Synthetic project', {exact: true})).toHaveCount(0);
+  malformed = false; await host.dialog.getByRole('button', {name: 'Reload settings', exact: true}).click(); await expect(host.nav).toBeVisible();
 });
 test('a changed scope aborts late metadata and the old result cannot replace the new scope', async ({page}) => {
   const host = await setup(page); let calls = 0, release!: () => void;
@@ -198,7 +206,7 @@ test('actual compact draft export preserves the signature guard and sends only e
   expect(JSON.stringify(requested)).not.toContain('Private local browser draft'); expect(host.reads).not.toContain('/api/snapshot');
 });
 test('the injected browser callback receives the accepted start page and closes Settings', async ({page}) => {
-  const host = await setup(page, {desktop: true}); host.model.settings.preferences = {browserStartUrl: 'https://example.com/accepted'};
+  const host = await setup(page, {desktop: true}); host.model.settings.preferences = {...DEFAULT_PREFERENCES, browserStartUrl: 'https://example.com/accepted'};
   await host.open(); await host.nav.getByRole('tab', {name: 'Browser', exact: true}).click();
   await host.dialog.getByRole('textbox', {name: 'Browser start page', exact: true}).fill('https://example.com/unsaved');
   await host.dialog.getByRole('button', {name: 'Open browser', exact: true}).click();
