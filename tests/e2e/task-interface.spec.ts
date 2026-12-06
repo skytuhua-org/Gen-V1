@@ -29,6 +29,7 @@ test('a hidden artifact status announces directly in its header and clears only 
  await expect(artifact.locator('.artifact-header .artifact-flash')).toHaveCount(0);
  await artifact.getByRole('tab',{name:'Controls',exact:true}).click();
  await page.clock.install();
+ await page.clock.pauseAt(new Date(Date.now()+1000));
  const save=artifact.getByRole('button',{name:'Save choice',exact:true});
  await save.click();
  await expect(chip).toHaveText('Choice saved locally 1');
