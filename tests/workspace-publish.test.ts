@@ -196,6 +196,13 @@ it('fails closed when malformed publish evidence participates in a thread read',
  store.internal('fixture.malformed-publish','thread',()=>store.put('workspacePublish','broken','thread',{id:'broken'}));
  await expect(publish.read('project','thread')).rejects.toMatchObject({code:'WORKSPACE_PUBLISH_STORE_INVALID'});
 });
+it('accepts canonical plan evidence without a legacy timestamp',async()=>{
+ const{publish,store}=await serviceFixture();
+ const id=planDataId('thread');
+ store.internal('fixture.legacy-plan',null,()=>store.put('data',id,'thread',{id,threadId:'thread',revision:1,provenance:'plan',value:{version:1,title:'Plan',agents:[],steps:[{id:'s1',title:'Legacy step',status:'completed',requirements:[]}]}}));
+ const draft=await publish.draft('project','thread');
+ expect(draft.body).toContain('completed: Legacy step');
+});
 it('does not incorporate foreign-custody plan evidence into the publish body',async()=>{
  const{publish,store}=await serviceFixture();
  const id=planDataId('thread'),record={id,threadId:'thread',revision:1,provenance:'plan',createdAt:'2026-01-01T00:00:00.000Z',value:{version:1,title:'Plan',agents:[],steps:[{id:'s1',title:'Foreign step',status:'completed',requirements:[]}]}};
