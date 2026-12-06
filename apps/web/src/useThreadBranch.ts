@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {useCallback,useLayoutEffect,useRef,useState} from 'react';
 import {ApiError,authenticated,csrfToken,read} from './api.ts';
 import type {BranchList} from '../../../packages/contracts/workspace-branches.ts';
 import type {WorkspaceActionExecution} from '../../../packages/contracts/workspace-action-outcomes.ts';
@@ -14,7 +14,7 @@ export function onWorkspaceChanged(listener:(detail:WorkspaceChangedDetail)=>voi
 }
 
 export interface BranchActionResult {state:WorkspaceActionExecution['state'];code?:string;message?:string}
-export function useThreadBranch(projectId?:string,threadId?:string){
+export function useThreadBranch(projectId:string|undefined,threadId:string|undefined,open:boolean){
  const [state,setState]=useState<{list:BranchList|null;loading:boolean;error:string}>({list:null,loading:false,error:''});
  const generation=useRef(0),pending=useRef<AbortController|null>(null),activeLoad=useRef<(()=>Promise<void>)|null>(null);
  const load=useCallback(async()=>{
@@ -28,15 +28,18 @@ export function useThreadBranch(projectId?:string,threadId?:string){
   }catch(reason){if(captured===generation.current&&!controller.signal.aborted)setState({list:null,loading:false,error:reason instanceof Error?reason.message:'Branch list could not be loaded.'});}
   finally{if(pending.current===controller)pending.current=null;}
  },[projectId,threadId]);
- useLayoutEffect(()=>{activeLoad.current=load;},[load]);
- useEffect(()=>{void load();return()=>{if(activeLoad.current===load)activeLoad.current=null;generation.current++;pending.current?.abort();pending.current=null;};},[load]);
+ useLayoutEffect(()=>{
+  if(!open){setState({list:null,loading:false,error:''});return;}
+  activeLoad.current=load;
+  void load();
+  return()=>{activeLoad.current=null;generation.current++;pending.current?.abort();pending.current=null;};
+ },[open,load]);
  const act=useCallback(async(type:'switch-branch'|'create-branch',payload:Record<string,unknown>):Promise<BranchActionResult>=>{
   if(!projectId)return{state:'not-applied',code:'NO_PROJECT',message:'No project is selected.'};
   try{
    // A confirmed outcome returns the bare command receipt; non-2xx carries {state,error{code,message,details{state}}}.
    await authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/actions`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify({id:crypto.randomUUID(),type,payload,...(threadId?{threadId}:{})})})).then(read);
    if(threadId)announceWorkspaceChanged(projectId,threadId);
-   if(activeLoad.current===load)await load();
    return{state:'confirmed'};
   }catch(reason){
    const code=reason instanceof ApiError?reason.code:'HTTP_ERROR',message=reason instanceof Error?reason.message:'The branch action could not finish.';

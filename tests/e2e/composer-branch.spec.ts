@@ -13,9 +13,22 @@ const list = (overrides: Record<string, unknown> = {}) => ({
   remote: [entry('origin/upstream-only', 'e')],
   truncated: false, ...overrides,
 });
+async function serveContext(page: Page, served: ReturnType<typeof list>) {
+  await page.route('**/api/projects/*/context*', route => {
+    const threadId = new URL(route.request().url()).searchParams.get('threadId');
+    return route.fulfill({ json: {
+      project: { id: 'fixture-project', name: 'Fixture project', authority: { kind: 'local' }, createdAt: new Date(now).toISOString() },
+      threadId, machineName: 'Fixture', editor: { available: false, label: 'None' },
+      branch: threadId === 'other-thread' ? 'next-owner' : served.current, head: served.head,
+      changes: { added: 0, removed: 0, files: served.dirty.tracked + served.dirty.untracked },
+      capabilities: { git: true, gitWrite: served.canSwitch, terminal: false, pullRequests: false }, lineage: [], scripts: [],
+    } });
+  });
+}
 async function mount(page: Page, branches: ReturnType<typeof list> = list(), actions?: (route: Route, body: { type?: string; payload?: Record<string, unknown> }, served: ReturnType<typeof list>) => void) {
   const path = encodeURI('/@fs/' + resolve('tests/e2e/composer-branch-fixture.tsx').replaceAll('\\', '/'));
   const served = JSON.parse(JSON.stringify(branches)) as ReturnType<typeof list>;
+  await serveContext(page, served);
   const switchTo = (name: string, source: string) => {
     const short = source === 'remote' ? name.slice(name.indexOf('/') + 1) : name;
     if (!served.local.some(e => e.name === short)) served.local.push(entry(short, 'f'));
@@ -41,6 +54,7 @@ const chip = (page: Page) => page.getByRole('combobox', { name: /^Branch:/ });
 test('chip stays clickable after a failed branch load and retries', async ({ page }) => {
   const path = encodeURI('/@fs/' + resolve('tests/e2e/composer-branch-fixture.tsx').replaceAll('\\', '/'));
   let failed = true;
+  await serveContext(page, list());
   await page.route('**/api/bootstrap*', route => route.fulfill({ json: { csrfToken: 'fixture-token' } }));
   await page.route('**/api/projects/*/branches*', route => {
     if (failed) return route.fulfill({ status: 500, json: { code: 'HTTP_ERROR', message: 'boom' } });
@@ -56,6 +70,65 @@ test('chip stays clickable after a failed branch load and retries', async ({ pag
   failed = false;
   await box.getByRole('button', { name: 'Check branch' }).click();
   await expect(box.getByRole('listbox').getByRole('option')).toHaveCount(4);
+});
+
+test('closed chip uses context for a detached head and dirty files', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.endsWith('/branches')) requests.push(request.url());
+  });
+  await mount(page, list({ current: '', detached: true, head: 'c'.repeat(40), dirty: { tracked: 0, untracked: 1 } }));
+  const trigger = chip(page);
+  await expect(trigger).toHaveAccessibleName('Branch: detached at ccccccc');
+  await expect(trigger).toContainText('uncommitted changes');
+  expect(requests).toHaveLength(0);
+});
+
+test('loads branches only on open and drops the previous thread selection', async ({ page }) => {
+  const gets: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.endsWith('/branches')) gets.push(request.url());
+  });
+  await mount(page);
+  const trigger = chip(page);
+  await expect(trigger).toHaveAccessibleName('Branch: main');
+  expect(gets).toHaveLength(0);
+  await trigger.click();
+  const search = page.getByRole('searchbox', { name: 'Search branches' });
+  await search.fill('feature/x');
+  await expect(page.getByRole('option')).toHaveCount(1);
+  expect(gets).toHaveLength(1);
+
+  await page.evaluate(() => (window as unknown as { composerBranchFixture: { setThreadId: (id: string) => void } }).composerBranchFixture.setThreadId('other-thread'));
+  await expect(trigger).toHaveAccessibleName('Branch: next-owner');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  expect(gets).toHaveLength(1);
+  await trigger.click();
+  await expect(search).toHaveValue('');
+  await expect(page.getByRole('option')).toHaveCount(4);
+  expect(gets).toHaveLength(2);
+  expect(new URL(gets[1]).searchParams.get('threadId')).toBe('other-thread');
+});
+
+test('keyboard distinguishes local and remote branches with the same display name', async ({ page }) => {
+  const name = 'origin/topic';
+  const branches = list();
+  branches.local.push(entry(name, 'a'));
+  branches.remote.push(entry(name, 'c'));
+  let sent: Record<string, unknown> | undefined;
+  await mount(page, branches, (route, body) => {
+    sent = body.payload;
+    return route.fulfill({ json: { commandId: 'c', result: {} } });
+  });
+  await chip(page).click();
+  const search = page.getByRole('searchbox', { name: 'Search branches' });
+  await search.fill(name);
+  await expect(page.getByRole('option')).toHaveCount(2);
+  await expect(search).toHaveAttribute('aria-activedescendant', /-local-origin\/topic$/);
+  await search.press('ArrowDown');
+  await expect(search).toHaveAttribute('aria-activedescendant', /-remote-origin\/topic$/);
+  await search.press('Enter');
+  await expect.poll(() => sent).toMatchObject({ branch: name, source: 'remote' });
 });
 
 test('chip lists current-first local and remote branches and switches cleanly', async ({ page }) => {

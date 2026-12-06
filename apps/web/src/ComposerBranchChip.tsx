@@ -4,13 +4,13 @@ import {isComposing} from '../../../packages/ui-shell/list-navigation';
 import {Check,ChevronDown,GitBranch,Search} from 'lucide-react';
 import type {BranchEntry} from '../../../packages/contracts/workspace-branches.ts';
 import type {ProjectContext} from '../../../packages/contracts/workspace.ts';
-import {useThreadBranch,type BranchActionResult} from './useThreadBranch.ts';
+import {onWorkspaceChanged,useThreadBranch,type BranchActionResult} from './useThreadBranch.ts';
 import './composer-branch.css';
 
 export interface ComposerBranchChipProps {
  projectId?:string;threadId?:string;context?:ProjectContext|null;
  working?:boolean;disabled?:boolean;
- onOpenChanges?:()=>void|Promise<void>;
+ onOpenChanges?:()=>void|Promise<void>;onRefreshContext?:()=>void;
 }
 const branchNameProblem=(name:string):string|null=>{
  if(!name||name.length>250)return 'Enter a branch name.';
@@ -36,26 +36,38 @@ const relativeTime=(value:string):string=>{
 };
 const matches=(entry:BranchEntry,query:string)=>entry.name.toLowerCase().includes(query);
 
-export function ComposerBranchChip({projectId,threadId,context,working=false,disabled=false,onOpenChanges}:ComposerBranchChipProps){
+type BranchSelection={name:string;source:'local'|'remote'};
+
+export function ComposerBranchChip(props:ComposerBranchChipProps){
+ if(!props.threadId||!props.projectId||!props.context?.capabilities.git)return null;
+ return <OwnedBranchChip key={JSON.stringify([props.projectId,props.threadId,props.context.workingCopy?.id])} {...props}/>;
+}
+
+function OwnedBranchChip({projectId,threadId,context,working=false,disabled=false,onOpenChanges,onRefreshContext}:ComposerBranchChipProps){
  const id=useId(),trigger=useRef<HTMLButtonElement>(null),popover=useRef<HTMLDivElement>(null),search=useRef<HTMLInputElement>(null),createInput=useRef<HTMLInputElement>(null);
- const {list,loading,error:loadError,reload,act}=useThreadBranch(projectId,threadId);
- const [open,setOpen]=useState(false),[present,setPresent]=useState(false),[query,setQuery]=useState(''),[active,setActive]=useState('');
+ const [open,setOpen]=useState(false),[present,setPresent]=useState(false),[query,setQuery]=useState(''),[active,setActive]=useState<BranchSelection|null>(null);
+ const {list,loading,error:loadError,reload,act}=useThreadBranch(projectId,threadId,open);
  const [confirming,setConfirming]=useState<{entry:BranchEntry;source:'local'|'remote'}|null>(null),[creating,setCreating]=useState(false),[name,setName]=useState('');
  const [pending,setPending]=useState<BranchEntry|null>(null),[notice,setNotice]=useState(''),[failure,setFailure]=useState<{code:string;message:string}|null>(null),[switched,setSwitched]=useState('');
  const wasWorking=useRef(working);
- const git=context?.capabilities.git===true,locked=disabled||working,canMutate=!locked&&Boolean(list?.canSwitch);
- const dirty=(list?.dirty.tracked??0)+(list?.dirty.untracked??0)>0;
+ const locked=disabled||working,canMutate=!locked&&Boolean(list?.canSwitch);
+ const dirty=list?list.dirty.tracked+list.dirty.untracked>0:(context?.changes.files??0)>0;
  const trimmed=query.trim().toLowerCase();
  const localEntries=(list?.local??[]).filter(entry=>matches(entry,trimmed)).toSorted((a,b)=>Number(b.current)-Number(a.current));
  const remoteEntries=(list?.remote??[]).filter(entry=>matches(entry,trimmed));
  const visible=[...localEntries.map(entry=>({entry,source:'local' as const})),...remoteEntries.map(entry=>({entry,source:'remote' as const}))];
- const activeItem=visible.find(item=>item.entry.name===active&&item.source==='local')??visible.find(item=>item.entry.name===active)??visible[0];
+ const activeItem=visible.find(item=>item.entry.name===active?.name&&item.source===active.source)??visible[0];
  const nameProblem=creating?branchNameProblem(name.trim()):null;
  useEffect(()=>{if(open||!present)return;const timeout=window.setTimeout(()=>setPresent(false),140);return()=>window.clearTimeout(timeout);},[open,present]);
- useEffect(()=>{if(working&&!wasWorking.current)close(false);if(wasWorking.current&&!working&&threadId)void reload();wasWorking.current=working;},[working,threadId,reload]);
- useEffect(()=>{if(!git)setOpen(false);},[git]);
+ useEffect(()=>{if(working&&!wasWorking.current)close(false);if(wasWorking.current&&!working)onRefreshContext?.();wasWorking.current=working;},[working,onRefreshContext]);
+ useEffect(()=>{
+  if(!onRefreshContext)return;
+  const off=onWorkspaceChanged(detail=>{if(detail.projectId===projectId&&detail.threadId===threadId)onRefreshContext();});
+  window.addEventListener('focus',onRefreshContext);
+  return()=>{off();window.removeEventListener('focus',onRefreshContext);};
+ },[projectId,threadId,onRefreshContext]);
  const close=(restoreFocus=false)=>{setOpen(false);setConfirming(null);setCreating(false);setFailure(null);if(restoreFocus)trigger.current?.focus();}
- const show=()=>{if(locked)return;setQuery('');setActive('');setConfirming(null);setCreating(false);setFailure(null);void reload();setPresent(true);setOpen(true);}
+ const show=()=>{if(locked)return;setQuery('');setActive(null);setConfirming(null);setCreating(false);setFailure(null);setPresent(true);setOpen(true);}
  const finish=async(result:BranchActionResult,label:string)=>{
   setPending(null);
   if(result.state==='confirmed'){setSwitched(label);setNotice('Switched to '+label);close(false);return;}
@@ -66,7 +78,7 @@ export function ComposerBranchChip({projectId,threadId,context,working=false,dis
   if(pending||!list||!canMutate)return;
   if(entry.current&&!bringChanges){close(true);return;}
   if(entry.occupiedBy==='other'){setFailure({code:'BRANCH_IN_USE',message:'"'+entry.name+'" is in use by another thread.'});return;}
-  if(dirty&&!bringChanges){setConfirming({entry,source});setActive(entry.name);return;}
+  if(dirty&&!bringChanges){setConfirming({entry,source});setActive({name:entry.name,source});return;}
   setPending(entry);setFailure(null);
   await finish(await act('switch-branch',{branch:entry.name,source,bringChanges,expectedHead:list.head,revision:list.revision}),entry.name);
  }
@@ -83,24 +95,24 @@ export function ComposerBranchChip({projectId,threadId,context,working=false,dis
   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();if(confirming||creating){setConfirming(null);setCreating(false);return;}close(true);return;}
   if(event.key==='ArrowDown'||event.key==='ArrowUp'){
    event.preventDefault();const index=visible.indexOf(activeItem),count=visible.length;if(!count)return;
-   const next=(index+(event.key==='ArrowDown'?1:-1)+count)%count;setActive(visible[next].entry.name);return;
+   const next=(index+(event.key==='ArrowDown'?1:-1)+count)%count;setActive({name:visible[next].entry.name,source:visible[next].source});return;
   }
   if(event.key==='Enter'){event.preventDefault();if(activeItem)void pick(activeItem.entry,activeItem.source);}
  }
- if(!git||!threadId)return null;
- const label=list?.current??(list?.detached?(list.head??'').slice(0,7):'…');
+ const detached=list?list.detached:!context?.branch&&Boolean(context?.head);
+ const label=detached?(list?.head??context?.head??'').slice(0,7):(list?.current??context?.branch??'…');
  const chipTitle=working?'Wait for the active run to finish':list?(list.canSwitch?`${label} · Switch branch`:`${label} · View branches`):'Load branches';
  return <>
-  <button ref={trigger} type="button" role="combobox" aria-label={'Branch: '+(list?.detached?'detached at '+label:label)} aria-expanded={open} aria-haspopup="dialog" aria-controls={open?id+'-branches':undefined} aria-disabled={locked} className="composer-context-chip composer-branch" title={chipTitle} onClick={()=>open?close(true):show()}>
+  <button ref={trigger} type="button" role="combobox" aria-label={'Branch: '+(detached?'detached at '+label:label)} aria-expanded={open} aria-haspopup="dialog" aria-controls={open?id+'-branches':undefined} aria-disabled={locked} className="composer-context-chip composer-branch" title={chipTitle} onClick={()=>open?close(true):show()}>
    <GitBranch size={12} className="composer-branch-glyph" aria-hidden="true" data-success={Boolean(switched)}/>
    {pending?<span className="composer-branch-ring" aria-hidden="true"/>:null}
-   <span className="composer-branch-name" data-detached={list?.detached||undefined} key={switched||label}>{label}</span>
+   <span className="composer-branch-name" data-detached={detached||undefined} key={switched||label}>{label}</span>
    {dirty&&<><span className="composer-branch-dirty" aria-hidden="true"/><span className="sr-only">uncommitted changes</span></>}
    <ChevronDown size={10} aria-hidden="true"/>
   </button>
   <span className="sr-only" role="status" aria-live="polite">{notice}</span>
   <Popover anchor={trigger} contentRef={popover} initialFocus={search} open={open&&!locked} present={present} width={360} height={420} onDismiss={()=>close()} preferredSide="above" id={id+'-branches'} role="dialog" aria-label="Branches" className="composer-branch-popover">
-   <div className="composer-branch-search"><Search size={14} aria-hidden="true"/><input ref={search} type="search" aria-label="Search branches" placeholder="Search branches…" value={query} autoComplete="off" spellCheck={false} aria-autocomplete="list" aria-controls={id+'-list'} aria-activedescendant={activeItem?id+'-'+activeItem.source+'-'+activeItem.entry.name:undefined} onChange={event=>{setQuery(event.target.value);setActive('');}} onKeyDown={navigate}/></div>
+   <div className="composer-branch-search"><Search size={14} aria-hidden="true"/><input ref={search} type="search" aria-label="Search branches" placeholder="Search branches…" value={query} autoComplete="off" spellCheck={false} aria-autocomplete="list" aria-controls={id+'-list'} aria-activedescendant={activeItem?id+'-'+activeItem.source+'-'+activeItem.entry.name:undefined} onChange={event=>{setQuery(event.target.value);setActive(null);}} onKeyDown={navigate}/></div>
    {confirming?
     <div className="composer-branch-confirm" role="alertdialog" aria-label="Uncommitted changes">
      <p>{`This working copy has uncommitted changes. Bring them to "${confirming.entry.name}"?`}</p>
@@ -112,9 +124,9 @@ export function ComposerBranchChip({projectId,threadId,context,working=false,dis
    <>
     <div id={id+'-list'} role="listbox" aria-label="Branches" aria-busy={Boolean(pending)||loading} className="composer-branch-list" tabIndex={-1}>
      {localEntries.length>0&&<div className="composer-branch-heading" aria-hidden="true">Local</div>}
-     {localEntries.map(entry=><BranchRow key={'l:'+entry.name} id={id+'-local-'+entry.name} entry={entry} activeItem={activeItem?.entry===entry} pending={pending?.name===entry.name} disabled={!canMutate} onPick={()=>void pick(entry,'local')}/>)}
+     {localEntries.map(entry=><BranchRow key={'l:'+entry.name} id={id+'-local-'+entry.name} entry={entry} activeItem={activeItem?.entry===entry} pending={pending===entry} disabled={!canMutate} onPick={()=>void pick(entry,'local')}/>)}
      {remoteEntries.length>0&&<div className="composer-branch-heading" aria-hidden="true">Remote</div>}
-     {remoteEntries.map(entry=><BranchRow key={'r:'+entry.name} id={id+'-remote-'+entry.name} entry={entry} activeItem={activeItem?.entry===entry} pending={pending?.name===entry.name} disabled={!canMutate} onPick={()=>void pick(entry,'remote')}/>)}
+     {remoteEntries.map(entry=><BranchRow key={'r:'+entry.name} id={id+'-remote-'+entry.name} entry={entry} activeItem={activeItem?.entry===entry} pending={pending===entry} disabled={!canMutate} onPick={()=>void pick(entry,'remote')}/>)}
      {!visible.length&&<p className="composer-branch-empty" role="status">No branches match "{query}".</p>}
     </div>
     {failure&&<div className="composer-branch-error" role="alert">{failure.message}{(failure.code==='BRANCH_CONFLICT'||failure.code==='DIRTY_TREE')&&onOpenChanges&&<button type="button" onClick={()=>{void onOpenChanges();close(false);}}>Open Changes</button>}{failure.code==='RUN_ACTIVE'&&<span className="composer-branch-note"> Wait for the active run to finish, then switch.</span>}</div>}
