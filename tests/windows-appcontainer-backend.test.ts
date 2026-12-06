@@ -106,6 +106,7 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     const live=readdirSync(ledger).find(name=>name.endsWith('.live'));
     expect(live).toBeTruthy();
     await launched.terminate();
+    await expect(launched.wait()).resolves.toEqual({exitCode:null,termination:'CANCELLED'});
     expect(existsSync(join(ledger,live!))).toBe(false);
     expect(readdirSync(ledger).filter(name=>name.startsWith(live!.slice(0,-5)))).toEqual([]);
   },60_000);
