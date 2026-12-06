@@ -1,12 +1,10 @@
-import { afterEach, expect, it } from 'vitest';
-import { rmSync } from 'node:fs';
+import { expect, it } from 'vitest';
 import { memoryFixture } from './project-memory-fixture.ts';
 import { checkpointBeforeCompaction } from '../packages/core/memory-consolidation.ts';
 import { lexicalRecall } from '../packages/core/memory-retrieval.ts';
 
-const fixtures: Awaited<ReturnType<typeof memoryFixture>>[] = [];
 async function fixture() {
-  const f = await memoryFixture(); fixtures.push(f);
+  const f = await memoryFixture();
   f.store.internal('fixture-settled-run', 'thread', () => {
     f.store.put('outbox', 'input', 'thread', {id: 'input', threadId: 'thread', messageId: 'source', content: 'Use SQLite for project persistence.', status: 'handled', runId: 'settled-run'});
     f.store.put('message', 'answer', 'thread', {id: 'answer', threadId: 'thread', role: 'assistant', content: 'The persistence decision is SQLite.', runId: 'settled-run', createdAt: new Date().toISOString()});
@@ -14,7 +12,6 @@ async function fixture() {
   });
   return f;
 }
-afterEach(() => { for (const f of fixtures.splice(0)) { f.store.close(); rmSync(f.root, {recursive: true, force: true}); } });
 const source = {threadId: 'thread', runId: 'settled-run', epoch: 1};
 
 it('builds a bounded exact settled-run cut, strips private grant metadata, and publishes only proposals once', async () => {

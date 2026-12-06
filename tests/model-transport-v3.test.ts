@@ -56,6 +56,27 @@ it('records dispatch before output emitted while the native start promise is pen
   expect(stages.indexOf('requestSent')).toBeLessThan(stages.indexOf('firstProviderDelta'));
  }finally{acknowledge();await b.close();}
 });
+it('streams exact provider deltas as ordered bounded frames without treating broker transport as public output',async()=>{
+ const n=native(),b=await createHermesBroker({input,createRuntime:()=>n.runtime});try{
+  b.expect({sequence:1,inputIds:['input'],phase:'foreground'});
+  const response=post(b,{sessionId:'acp',modelId:input.modelId,prompt:'opaque',stream:true});
+  await vi.waitFor(()=>expect(n.runtime.start).toHaveBeenCalled());
+  n.event('assistant.delta',{delta:'hel'});n.event('assistant.delta',{delta:'lo'});
+  n.event('assistant.message',{content:'hello'});n.event('usage',{usage:{inputTokens:2,outputTokens:1,cacheReadTokens:0}});n.event('settled');
+  const wire=await response;expect(wire.status).toBe(200);expect(wire.headers.get('content-type')).toContain('application/x-ndjson');
+  const frames=(await wire.text()).trim().split('\n').map(line=>JSON.parse(line));
+  expect(frames).toEqual([
+   {type:'delta',sequence:1,text:'hel'},
+   {type:'delta',sequence:2,text:'lo'},
+   {type:'final',content:'hello',usage:expect.objectContaining({inputTokens:2,outputTokens:1,cacheReadTokens:0})},
+  ]);
+  const observation=b.observation(1)!;
+  expect(observation.timings.firstProviderDelta).not.toBeNull();
+  // The broker carries raw source deltas. firstPublicDelta remains unknown here:
+  // only the downstream Hermes parser can approve public assistant text.
+  expect(observation.timings.firstPublicDelta).toBeNull();
+ }finally{await b.close();}
+});
 it('marks no firstPublicDelta when buffered output never publishes, and keeps absent usage unknown',async()=>{
  const n=native(),b=await createHermesBroker({input,createRuntime:()=>n.runtime});try{
   b.expect({sequence:1,inputIds:[],phase:'background_review'});
@@ -157,7 +178,7 @@ it('RequestMetrics finishes exactly once and first mark wins',()=>{
 it('adapter capabilities are asserted with reasons and proof, never inferred from a model name',()=>{
  const capabilities=hermesModelTransportCapabilities();
  expect(requestCapabilitiesV1Schema.parse(capabilities)).toBeTruthy();
- expect(capabilities.supportsPublicStreaming).toBe(false);expect(capabilities.reasons.supportsPublicStreaming).toBeTruthy();
+ expect(capabilities.supportsPublicStreaming).toBe(true);expect(capabilities.reasons.supportsPublicStreaming).toBeUndefined();
  expect(capabilities.supportsStatelessReuse).toBe(false);expect(capabilities.reasons.supportsStatelessReuse).toBeTruthy();
  expect(capabilities.supportsUsageCacheBreakdown).toBe(true);expect(capabilities.supportsNativeCompaction).toBe(true);expect(capabilities.supportsSteering).toBe(true);
  expect(capabilities.proofRef).toContain('tests/');

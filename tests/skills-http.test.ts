@@ -1,21 +1,13 @@
-import {afterEach,expect,it,vi} from 'vitest';
-import {mkdtemp,realpath,lstat,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join,resolve,sep} from 'node:path';
-import {buildServer} from '../apps/server/server.ts';
-import {Service} from '../packages/core/service.ts';
-import {Store} from '../packages/storage/store.ts';
+import {expect,it,vi} from 'vitest';
 import type {HostCommand,RuntimeAdapter,StartRun,Thread} from '../packages/contracts/index.ts';
+import {serverTestApp} from './fixtures/server-test-app.ts';
+import {skillDetailResponseSchema,skillProposalResponseSchema} from '../packages/contracts/skills.ts';
 
-const cleanups:(()=>Promise<void>)[]=[];
-afterEach(async()=>{for(const close of cleanups.splice(0).reverse())await close();});
 const operation={action:'create',name:'verify-http-receipt',baseRevision:0,description:'Check exact release receipts.',content:'UNIQUE-SKILL-BODY: compare Δ source hashes before accepting the release.'};
 async function fixture(){
- const temporaryRoot=await realpath(tmpdir()),directory=await mkdtemp(join(temporaryRoot,'harness-skills-http-')),starts:StartRun[]=[];
- const store=new Store(directory),runtime:RuntimeAdapter={configure:()=>{},models:async()=>[{id:'openai/http-fixture',provider:'openai',name:'Synthetic HTTP model'}],start:async input=>{starts.push(input);},followUp:async input=>{starts.push(input);},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
- const service=new Service(store,runtime);await service.recover();const app=await buildServer(service,{port:4317,dev:false});
- cleanups.push(async()=>{try{await app.close();await service.dispose();}finally{store.close();if(await realpath(directory)!==resolve(directory)||!resolve(directory).startsWith(temporaryRoot+sep)||(await lstat(directory)).isSymbolicLink())throw Error('Unsafe skills HTTP fixture cleanup');await rm(directory,{recursive:true,force:true,maxRetries:20,retryDelay:100});}});
- const host={host:'127.0.0.1:4317'},boot=await app.inject({url:'/api/bootstrap',headers:host}),headers={...host,cookie:String(boot.headers['set-cookie']).split(';')[0],'x-harness-csrf':boot.json().csrfToken as string};
+ const starts:StartRun[]=[];
+ const runtime:RuntimeAdapter={configure:()=>{},models:async()=>[{id:'openai/http-fixture',provider:'openai',name:'Synthetic HTTP model'}],start:async input=>{starts.push(input);},followUp:async input=>{starts.push(input);},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
+ const {app,store,service,host,headers}=await serverTestApp('harness-skills-http-',{runtime,recover:true,removeRoot:'guarded'});
  const command=(type:string,payload:Record<string,unknown>={},threadId?:string,id=crypto.randomUUID())=>app.inject({method:'POST',url:'/api/commands',headers,payload:{id,type,payload,...(threadId?{threadId}:{})} satisfies HostCommand});
  const start=async()=>{const created=await command('thread.create'),thread=created.json().result as Thread;expect((await command('message.send',{content:'Review this procedure.',modelId:'openai/http-fixture'},thread.id)).statusCode).toBe(200);await vi.waitFor(()=>expect(starts.at(-1)?.threadId).toBe(thread.id));return starts.at(-1)!;};
  return{app,store,service,host,headers,command,start,get:(url:string)=>app.inject({url,headers})};
@@ -24,11 +16,11 @@ async function fixture(){
 it('authenticates private skill/proposal reads, validates selectors and excludes bodies from snapshots',async()=>{
  const x=await fixture();expect((await x.command('skill.manage',{operations:[operation]})).statusCode).toBe(200);
  for(const url of ['/api/skills/'+operation.name,'/api/skill-proposals/not-public'])expect((await x.app.inject({url,headers:x.host})).statusCode).toBe(401);
- const detail=await x.get('/api/skills/'+operation.name);expect(detail.statusCode).toBe(200);expect(detail.headers['cache-control']).toBe('no-store');expect(detail.headers['content-type']).toContain('application/json');expect(detail.json()).toMatchObject({skill:{name:operation.name,revision:1},content:operation.content,document:expect.stringContaining('name: "verify-http-receipt"')});
+ const detail=await x.get('/api/skills/'+operation.name);expect(detail.statusCode).toBe(200);expect(detail.headers['cache-control']).toBe('no-store');expect(detail.headers['content-type']).toContain('application/json');expect(detail.json()).toMatchObject({skill:{name:operation.name,revision:1},content:operation.content,document:expect.stringContaining('name: "verify-http-receipt"')});expect(skillDetailResponseSchema.safeParse(detail.json()).success).toBe(true);
  for(const query of ['?revision=0','?revision=bad','?revision=1&revision=2','?path=..%2Fprivate','?path=C%3A%2Fprivate','?path=','?includeInactive=1','?unexpected=true'])expect((await x.get('/api/skills/'+operation.name+query)).statusCode,query).toBe(400);
  expect((await x.get('/api/skills/'+operation.name+'?revision=2')).statusCode).toBe(404);
  await x.command('settings.update',{preferences:{learningApproval:true}});const input=await x.start();const pending=await x.service.tool({name:'skill_manage',args:{operations:[{action:'patch',name:operation.name,baseRevision:1,content:'UNIQUE-PROPOSAL-BODY: pending user review only.'}]}},input) as {proposalId:string};
- const proposal=await x.get('/api/skill-proposals/'+pending.proposalId);expect(proposal.statusCode).toBe(200);expect(proposal.headers['cache-control']).toBe('no-store');expect(proposal.json()).toMatchObject({status:'pending',operations:[{content:'UNIQUE-PROPOSAL-BODY: pending user review only.'}]});
+ const proposal=await x.get('/api/skill-proposals/'+pending.proposalId);expect(proposal.statusCode).toBe(200);expect(proposal.headers['cache-control']).toBe('no-store');expect(proposal.json()).toMatchObject({status:'pending',operations:[{content:'UNIQUE-PROPOSAL-BODY: pending user review only.'}]});expect(skillProposalResponseSchema.safeParse(proposal.json()).success).toBe(true);
  const snapshot=(await x.get('/api/snapshot')).json();expect(snapshot.skills).toEqual([expect.objectContaining({name:operation.name,revision:1})]);expect(snapshot.skillProposals).toEqual([expect.objectContaining({id:pending.proposalId,status:'pending'})]);expect(JSON.stringify(snapshot.skills)).not.toContain('UNIQUE-SKILL-BODY');expect(JSON.stringify(snapshot.skillProposals)).not.toContain('UNIQUE-PROPOSAL-BODY');
  expect(x.store.snapshot().resources).toEqual([]);expect(x.store.snapshot().operations).toEqual([]);
 });
@@ -48,6 +40,6 @@ it('preserves a stale staged proposal for inspection and explicit rejection afte
  const x=await fixture();await x.command('skill.manage',{operations:[operation]});await x.command('settings.update',{preferences:{learningApproval:true}});const input=await x.start();
  const pending=await x.service.tool({name:'skill_manage',args:{operations:[{action:'patch',name:operation.name,baseRevision:1,content:'Pending model proposal.'}]}},input) as {proposalId:string};
  await x.command('skill.manage',{operations:[{action:'patch',name:operation.name,baseRevision:1,content:'Newer user-maintained procedure.'}]});const rejectedApproval=await x.command('skill.decide',{proposalId:pending.proposalId,approve:true});expect(rejectedApproval.statusCode).toBe(400);expect(rejectedApproval.json().error.code).toBe('STALE_SKILL');
- expect((await x.get('/api/skill-proposals/'+pending.proposalId)).json()).toMatchObject({status:'pending',operations:[{content:'Pending model proposal.'}]});expect((await x.get('/api/skills/'+operation.name)).json().content).toBe('Newer user-maintained procedure.');
+ const staleProposal=(await x.get('/api/skill-proposals/'+pending.proposalId)).json();expect(staleProposal).toMatchObject({status:'pending',operations:[{content:'Pending model proposal.'}]});expect(skillProposalResponseSchema.safeParse(staleProposal).success).toBe(true);expect((await x.get('/api/skills/'+operation.name)).json().content).toBe('Newer user-maintained procedure.');
  expect((await x.command('skill.decide',{proposalId:pending.proposalId,approve:false})).statusCode).toBe(200);expect((await x.get('/api/skill-proposals/'+pending.proposalId)).json().status).toBe('rejected');expect((await x.get('/api/snapshot')).json().skillProposals).toEqual([]);
 });

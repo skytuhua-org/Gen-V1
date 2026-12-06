@@ -1,0 +1,6 @@
+
+Running 1 test using 1 worker
+
+  ok 1 tests\e2e\project-memory-host.spec.ts:2114:1 › R10-M05 focus identity survives list updates and deleted actions use an owned fallback (30.3s)
+
+  1 passed (33.9s)

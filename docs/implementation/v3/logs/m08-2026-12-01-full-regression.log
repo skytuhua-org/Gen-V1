@@ -1,0 +1,4 @@
+pnpm test:no-lease --maxWorkers=2
+Observed on Windows worktree: did not produce a clean full-suite pass. Several long-running/environment-dependent suites failed or timed out; Linux CI on main independently fails the same git-history/git-sync/manual-edit/database/m05 families through the Linux path-guard boundary. This artifact therefore records the repository-wide regression gate as BLOCKED rather than PASS.
+pnpm test:browser
+Started locally at 2026-12-01T05:53Z. Root browser suite: 175 passed, 1 skipped. Later suites were still executing when evidence was captured; no false completion is claimed.

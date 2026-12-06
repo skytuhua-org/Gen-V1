@@ -2,11 +2,15 @@
 
 Last updated: 2026-11-16. The approved UX rebuild references and compact revisions supersede earlier canvas, density and motion directions. Implementation acceptance remains separate from reference approval.
 
-The supplied Phil Pitus videos are the behavioral and visual reference. The [T3-centered milestone](docs/t3-centered-milestone.md) updates the shell within the earlier [Frontend Rebuild and Recorded UI Review](docs/frontend-rebuild-plan.md), using T3 baseline `da8cc591dadd75819ae62961da4a882767efb145`. The same local React/Pi workspace runs in the browser and the native Windows Electron owner with one supervised Node backend. The canonical conversation plane opens one main conversation by default. Detached conversations float inside the application and can return to main or dock into directional splits. Existing native child recovery remains guarded.
+The supplied Phil Pitus videos are the behavioral and visual reference. The [T3-centered milestone](docs/archive/t3-centered-milestone.md) updates the shell within the earlier [Frontend Rebuild and Recorded UI Review](docs/archive/frontend-rebuild-plan.md), using T3 baseline `da8cc591dadd75819ae62961da4a882767efb145`. The same local React/Pi workspace runs in the browser and the native Windows Electron owner with one supervised Node backend. The canonical conversation plane opens one main conversation by default. Detached conversations float inside the application and can return to main or dock into directional splits. Existing native child recovery remains guarded.
 
 Use the latest user-supplied T3 screenshot as the palette authority: pure black workspace, near-black #0F0F0F task surfaces, neutral #1F1F1F selected surfaces and fine gray borders. Light mode uses neutral white/gray equivalents. Neutral project monograms identify stable typed project ownership; separate labelled status marks communicate source-backed activity. Keyboard focus uses neutral ink on the active control. Search never frames an entire section, and the composer has no focus glow. Background customization preserves opaque readable content surfaces. Meaningful graph/diff colors remain. Close-X marks are red. No dashboard metric grid.
 
 Dark is the primary theme for fresh profiles and review recordings; preserve saved Light/System choices and the original colors of documents and images.
+
+## Brand
+
+The Gen V1 mark is a G built from halftone dots, followed by dotted lettering in Electric purple (`#7C4DFF`). Use the frosted logo at 300px wide or more where SVG filters render, the flat logo for small or print use, and the solid G at 32px and below. See the [logo and brand assets](docs/public/brand/README.md).
 
 Current source defaults to Wide (760px); Comfortable (680px) and Full remain selectable (`apps/web/src/AppearanceSettings.tsx`, `apps/web/src/shell.css`, `packages/contracts/preferences.ts`). The active settings registry has 12 sections (`apps/web/src/Settings.tsx`); the older 21-section inventory is historical, not current navigation.
 
@@ -28,7 +32,7 @@ New detached native windows open on their source display, while saved surfaces r
 
 Text entry and Changes/Create PR share one row. Attachments add a row only while present; the other composer controls stay in a compact footer. Preserve IME, predictions, caret, drafts, focus, voice and immediate Send/Stop. Model selection commits explicitly, retains account pinning and locks during active runs. Context and provider usage remain distinct. Newly arriving prose may reveal by grapheme; copied code and restored history stay stable. Reduced motion shows new prose immediately. Private token fields bypass conversation, drafts and persisted artifacts, expire after one hour in host memory, and never imply a connected service.
 
-The reserved-rail recordings are historical review artifacts and are not included in this checkout. If you have the recording bundle, open its local `index.html` as described in the [recording handoff guide](docs/frontend-review-delivery.md). The guide distinguishes deterministic actual-app fixtures, real local operations and genuine Pi evidence. Synthetic captures of the current milestone show fixture behavior only. Final broad review, current packaging, live provider acceptance, physical display verification and user visual approval remain separate gates. Generated applications remain disabled and the full 36-run pilot is deferred.
+The reserved-rail recordings are historical review artifacts and are not included in this checkout. If you have the recording bundle, open its local `index.html` as described in the [recording handoff guide](docs/archive/frontend-review-delivery.md). The guide distinguishes deterministic actual-app fixtures, real local operations and genuine Pi evidence. Synthetic captures of the current milestone show fixture behavior only. Final broad review, current packaging, live provider acceptance, physical display verification and user visual approval remain separate gates. Generated applications remain disabled and the full 36-run pilot is deferred.
 
 
 ## Approved rebuild contracts
@@ -44,7 +48,7 @@ Side-by-side chat keeps at least 420px; tools stay between 280px and min(720px, 
 ### Spacing, color and compact surfaces
 
 - Shared tokens live in `packages/ui-shell/tokens.css`. Normal content inset is 16px, panels 12px, dialogs 24px, compact control text at least 8px. Intentional code/media edge-to-edge layouts declare their exception; badges use 2px vertical and 6px horizontal inset.
-- Navigation highlights have a 4px gap. Selected, hovered and keyboard-focused states are visually distinct. Compact/Comfortable/Touch controls use 32/36/44px minimum rows; long text can grow a row.
+- Navigation highlights have a 4px gap. Selected navigation uses a neutral fill only; hover and keyboard focus remain distinct. Compact/Comfortable/Touch controls use 32/36/44px minimum rows; long text can grow a row.
 - Keep dark black/near-black and neutral light equivalents from the established palette. Use stable project-color dots or monograms with editable palette/custom color; no decorative colored rails. Communicate status with text/icon as well as color.
 - Thread hover cards are 304px wide with 12px inset and 8px section gaps; keep the full 16px title. Show exact thread/working-copy/project/environment/branch/model/activity and linked PR facts only when known.
 - Context popovers are 328px wide with 12px inset and 34px information rows. On-demand category details are 220px. Conversation token capacity stays separate from provider quotas/reset times in Usage.

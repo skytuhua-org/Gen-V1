@@ -1,15 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BackgroundWorkView, type BackgroundViewData, type OutputPage } from '../../../apps/web/src/BackgroundWork';
 import '../../../apps/web/src/styles.css';
 
 type Mode = 'success' | 'reject' | 'stale';
 type Call = { type: string; id?: string; revision?: number; response?: unknown; modelId?: string; cursor?: number };
-declare global { interface Window { backgroundWork: { calls: Call[]; respondMode: Mode; declineMode: Mode; approveMode: Mode; refreshMode: 'success' | 'error' | 'empty' | 'loading'; outputMode: 'success' | 'reject' } } }
+declare global { interface Window { backgroundWork: { calls: Call[]; respondMode: Mode; declineMode: Mode; approveMode: Mode; refreshMode: 'success' | 'error' | 'empty' | 'loading'; holdRefresh?: Promise<void>; outputMode: 'success' | 'reject'; setData?: (updater: (current: BackgroundViewData | null) => BackgroundViewData | null) => void } } }
 window.backgroundWork = { calls: [], respondMode: 'success', declineMode: 'success', approveMode: 'success', refreshMode: 'success', outputMode: 'success' };
 
 const owner = (threadId: string) => ({ threadId, runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null });
-const base = { lifetime: 'RUN', outputRef: null, error: null, deadlineMs: 1_700_000_600_000, startedAtMs: 1_700_000_000_000, settledAtMs: null, createdAt: '2026-11-16T00:00:00Z', updatedAt: '2026-11-16T00:00:00Z', processIdentity: null };
+const base = { lifetime: 'RUN' as const, outputRef: null, error: null, deadlineMs: 1_700_000_600_000, startedAtMs: 1_700_000_000_000, settledAtMs: null, createdAt: '2026-11-16T00:00:00Z', updatedAt: '2026-11-16T00:00:00Z', processIdentity: null };
 const initial: BackgroundViewData = {
   sequence: 7,
   works: [
@@ -31,11 +31,12 @@ const initial: BackgroundViewData = {
     { requestId: 'req-1', owner: owner('thread-c'), questionRevision: 2, responseSchema: { type: 'object', properties: { answer: { type: 'string', title: 'Answer' } }, required: ['answer'] }, requiredAction: 'answer', deliveryState: 'PENDING', resumeBinding: { workId: 'w-human', threadId: 'thread-c' } },
     { requestId: 'req-2', owner: owner('thread-f'), questionRevision: 1, responseSchema: {}, requiredAction: 'credential', deliveryState: 'PENDING', resumeBinding: { workId: 'w-credential', threadId: 'thread-f' } },
   ],
+  idleOptIns: [],
   intake: {
     status: { enabled: true, available: true, config: { repositoryId: 1442565952, enabled: true, sourceInstallation: 'octocat' }, lastPollAt: '2026-11-16T00:01:00Z', lastError: null },
     records: [
       { intakeId: 'i-proposed', sourceInstallation: 'octocat', repositoryId: 1442565952, eventId: 'I_1', receivedAt: '2026-11-16T00:00:30Z', disposition: 'PROPOSED', rejectionReason: null, proposedTask: { title: 'Repair the export path', sourceUrl: 'https://github.com/skytuhua-org/Gen-V1/issues/7', issueNumber: 7 }, decision: null },
-      { intakeId: 'i-approved', sourceInstallation: 'octocat', repositoryId: 1442565952, eventId: 'I_2', receivedAt: '2026-11-16T00:00:20Z', disposition: 'APPROVED', rejectionReason: null, proposedTask: { title: 'Document the scheduler', sourceUrl: 'https://github.com/skytuhua-org/Gen-V1/issues/8', issueNumber: 8 }, decision: { threadId: 'thread-approved' } },
+      { intakeId: 'i-approved', sourceInstallation: 'octocat', repositoryId: 1442565952, eventId: 'I_2', receivedAt: '2026-11-16T00:00:20Z', disposition: 'APPROVED', rejectionReason: null, proposedTask: { title: 'Document the scheduler', sourceUrl: 'https://github.com/skytuhua-org/Gen-V1/issues/8', issueNumber: 8 }, decision: { commandId: 'command-approved', at: '2026-11-16T00:00:25Z', threadId: 'thread-approved' } },
       { intakeId: 'i-rejected', sourceInstallation: 'octocat', repositoryId: 1442565952, eventId: 'I_3', receivedAt: '2026-11-16T00:00:10Z', disposition: 'REJECTED', rejectionReason: 'WRONG_REPOSITORY', proposedTask: { title: 'Wrong repo', sourceUrl: 'https://github.com/other/repo/issues/1', issueNumber: 1 }, decision: null },
     ],
   },
@@ -47,6 +48,10 @@ function Fixture() {
   const [data, setData] = useState<BackgroundViewData | null>(initial);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    window.backgroundWork.setData = updater => setData(current => updater(current));
+    return () => { delete window.backgroundWork.setData; };
+  }, []);
   const result = (mode: Mode, message: string) => {
     if (mode === 'reject') return Promise.reject(new Error(message));
     if (mode === 'stale') return Promise.reject(new Error('This question revision is no longer pending.'));
@@ -56,9 +61,11 @@ function Fixture() {
     <BackgroundWorkView
       data={data} loading={loading} error={error}
       models={[{ id: 'test/model', provider: 'test', name: 'Test model' }]} defaultModelId={null}
-      onRefresh={() => {
+      onRefresh={async () => {
         window.backgroundWork.calls.push({ type: 'refresh' });
         const mode = window.backgroundWork.refreshMode;
+        const hold = window.backgroundWork.holdRefresh;
+        if (hold) { setLoading(true); await hold; setLoading(false); }
         if (mode === 'error') { setError('Background work is reconnecting…'); return; }
         setError('');
         if (mode === 'empty') { setData(empty); return; }
@@ -79,7 +86,7 @@ function Fixture() {
       onApprove={async (intakeId, modelId) => {
         window.backgroundWork.calls.push({ type: 'approve', id: intakeId, modelId });
         await result(window.backgroundWork.approveMode, 'The decision could not be recorded.');
-        setData(current => current && { ...current, intake: { ...current.intake, records: current.intake.records.map(record => record.intakeId === intakeId ? { ...record, disposition: 'APPROVED', decision: { threadId: 'thread-approved' } } : record) } });
+        setData(current => current && { ...current, intake: { ...current.intake, records: current.intake.records.map(record => record.intakeId === intakeId ? { ...record, disposition: 'APPROVED', decision: { commandId: 'command-approved', at: '2026-11-16T00:00:25Z', threadId: 'thread-approved' } } : record) } });
       }}
       onReject={async intakeId => {
         window.backgroundWork.calls.push({ type: 'reject', id: intakeId });
@@ -92,7 +99,7 @@ function Fixture() {
       loadOutput={async (workId, _threadId, cursor) => {
         window.backgroundWork.calls.push({ type: 'output', id: workId, cursor });
         if (window.backgroundWork.outputMode === 'reject') throw new Error('Output could not load.');
-        return { output: `line one\ncursor was ${String(cursor)}`, cursor: cursor + 9, exited: false, exitCode: null } satisfies OutputPage;
+        return { workId, output: `line one\ncursor was ${String(cursor)}`, start: 0, cursor: cursor + 9, exited: false, exitCode: null, truncated: false } satisfies OutputPage;
       }}
     />
   </div></main>;

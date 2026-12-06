@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { serverTestApp } from './fixtures/server-test-app.ts';
+import { ApiError, read } from '../apps/web/src/api.ts';
 import {
   API_ERROR_CODES,
   errorBodySchema,
@@ -57,4 +59,33 @@ describe('api error taxonomy (issue #1063)', () => {
     expect(err.name).toBe('HarnessError');
     expect(isApiErrorCode(err.code)).toBe(true);
   });
+});
+
+
+it('serializes typed host failures with the mapped status and preserves native request failures', async () => {
+  const { app, service, headers } = await serverTestApp('error-taxonomy-', { removeRoot: true });
+  const command = vi.spyOn(service, 'command');
+  const request = { method: 'POST' as const, url: '/api/commands', headers, payload: {id: 'fixture', type: 'thread.create', payload: {}} };
+  for (const code of ['AUTH_REQUIRED', 'NOT_FOUND', 'CAPABILITY_DENIED', 'EXPORT_TOO_LARGE', 'RATE_LIMITED', 'PLUGIN_UNAVAILABLE'] as const) {
+    command.mockRejectedValueOnce(new HarnessError(code, 'Fixture message', { fixture: true }));
+    const response = await app.inject(request);
+    expect(response.statusCode).toBe(statusForError(code));
+    expect(errorBodySchema.parse(response.json()).error).toEqual({ code, message: 'Fixture message', details: { fixture: true } });
+  }
+  command.mockRejectedValueOnce(Object.assign(new Error('Private text'), { statusCode: 422 }));
+  const native = await app.inject(request);
+  expect(native.statusCode).toBe(422);
+  expect(errorBodySchema.parse(native.json()).error.message).not.toContain('Private');
+  command.mockRejectedValueOnce(new HarnessError(toApiErrorCode('FUTURE_PROVIDER_CODE'), 'Private provider text', { private: true }));
+  const unknown = await app.inject(request);
+  expect(unknown.statusCode).toBe(500);
+  expect(errorBodySchema.parse(unknown.json()).error).toEqual({ code: 'HOST_ERROR', message: 'The host could not complete this request' });
+});
+
+it('provides typed recovery guidance without losing client retry metadata', async () => {
+  const body = { error: { code: 'RATE_LIMITED', message: 'Retry', details: { fixture: true } } };
+  const result = await read(Response.json(body, {status: 429, headers: {'Retry-After': '2'}})).catch(error => error);
+  expect(result).toBeInstanceOf(ApiError);
+  expect(result).toMatchObject({code: 'RATE_LIMITED', details: {fixture: true}, retryAfterMs: 2000});
+  expect(result).toMatchObject({recovery: expect.stringContaining('Wait a minute')});
 });

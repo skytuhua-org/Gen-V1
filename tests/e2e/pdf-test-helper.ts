@@ -1,26 +1,38 @@
 import type { Page } from '@playwright/test';
 
+type DraftWorkerRequest = { id: string; sourceBytes: number; backingBytes: number; keys: string[] };
+type DraftWorkerRecord = { worker: Worker; terminated: boolean; request?: DraftWorkerRequest; requests: DraftWorkerRequest[] };
+
+function draftWorkerObserver() {
+  const workers: DraftWorkerRecord[] = [];
+  Object.assign(window, { __draftWorkers: workers, __holdDraftRequests: false });
+  const NativeWorker = window.Worker;
+  window.Worker = class extends NativeWorker {
+    constructor(url: string | URL, options?: WorkerOptions) {
+      super(url, options);
+      if (!String(url).includes('pdf-draft.worker')) return;
+      const record: DraftWorkerRecord = { worker: this, terminated: false, request: undefined, requests: [] }; workers.push(record);
+      const terminate = this.terminate.bind(this), post = this.postMessage.bind(this);
+      this.terminate = () => { record.terminated = true; terminate(); };
+      this.postMessage = (data: unknown, transfer?: Transferable[] | StructuredSerializeOptions) => {
+        const request = data as { id: string; source: Uint8Array };
+        record.request = { id: request.id, sourceBytes: request.source.byteLength, backingBytes: request.source.buffer.byteLength, keys: Object.keys(request).sort() };
+        record.requests.push(record.request);
+        if ((window as unknown as { __holdDraftRequests?: boolean }).__holdDraftRequests) return;
+        post(data, Array.isArray(transfer) ? transfer : transfer?.transfer ?? []);
+      };
+    }
+  };
+}
+
 /** Observe real Worker ownership/termination without substituting a fake parser. */
 export async function observeDraftWorkers(page: Page) {
-  await page.evaluate(() => {
-    const workers: { worker: Worker; terminated: boolean; request?: { id: string; sourceBytes: number; backingBytes: number; keys: string[] } }[] = [];
-    Object.assign(window, { __draftWorkers: workers });
-    const NativeWorker = window.Worker;
-    window.Worker = class extends NativeWorker {
-      constructor(url: string | URL, options?: WorkerOptions) {
-        super(url, options);
-        if (!String(url).includes('pdf-draft.worker')) return;
-        const record = { worker: this, terminated: false, request: undefined as typeof workers[number]['request'] }; workers.push(record);
-        const terminate = this.terminate.bind(this), post = this.postMessage.bind(this);
-        this.terminate = () => { record.terminated = true; terminate(); };
-        this.postMessage = (data: unknown, transfer?: Transferable[] | StructuredSerializeOptions) => {
-          const request = data as { id: string; source: Uint8Array };
-          record.request = { id: request.id, sourceBytes: request.source.byteLength, backingBytes: request.source.buffer.byteLength, keys: Object.keys(request).sort() };
-          post(data, Array.isArray(transfer) ? transfer : transfer?.transfer ?? []);
-        };
-      }
-    };
-  });
+  await page.evaluate(draftWorkerObserver);
+}
+
+/** Install the observer before application code can create the shared draft worker. */
+export async function observeDraftWorkersBeforeLoad(page: Page) {
+  await page.addInitScript(draftWorkerObserver);
 }
 
 /** Tiny synthetic page trees only. Never load the exponential tree in Node/pdf-lib. */

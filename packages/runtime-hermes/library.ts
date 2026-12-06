@@ -1,4 +1,5 @@
-import {HarnessError, toApiErrorCode,type CommandReceipt,type HostCommand} from '../contracts/index.ts';
+import type { ApiErrorCode } from '../contracts/errors.ts';
+import {HarnessError,type CommandReceipt,type HostCommand} from '../contracts/index.ts';
 import type {SkillActor,SkillChangeResult,SkillDetail,SkillOperation,SkillProposal,SkillSummary,SkillVersionSummary} from '../contracts/skills.ts';
 import {digest,type Store} from '../storage/store.ts';
 
@@ -13,7 +14,9 @@ interface Version {revision:number;at:string;actor:SkillActor;action:string;skil
 interface Expected {documentHash:string|null;fileHashes:Record<string,string>;enabled:boolean;protected:boolean;state:string;tip:string|null}
 interface Projection {name:string;fingerprint:string;sourceId?:string;expected:Expected}
 interface Intent {hash:string;state:'prepared'|'uncertain';method:string;params:Record<string,unknown>;at:string}
-const failure=(message:string,code='INVALID_SKILL'):never=>{throw new HarnessError(toApiErrorCode(code),message);};
+const failure=(message:string,code: ApiErrorCode='INVALID_SKILL'):never=>{throw new HarnessError(code,message);};
+const invalidHermesProposalState=():never=>failure('Durable Hermes proposal state is invalid.','SKILL_STORE_INVALID');
+const proposalJson=(body:string):unknown=>{try{return JSON.parse(body);}catch{return invalidHermesProposalState();}};
 const checked=(value:unknown):Record<string,unknown>=>{
  if(!value||typeof value!=='object'||Array.isArray(value))return failure('Original Hermes returned an invalid write result.','HERMES_PROTOCOL');
  const result=value as Record<string,unknown>;
@@ -136,7 +139,7 @@ export class HermesSourceLibrary {
  }
  private pendingProjection(row:NativePending,id=row.id):SkillProposal{
   const raw=(Array.isArray(row.payload.operations)?row.payload.operations:[row.payload]) as Record<string,unknown>[];
-  const operations=raw.map(op=>({action:op.action,name:op.name,baseRevision:this.store.get<SkillSummary>('skill',String(op.name))?.revision??0,...(op.content===undefined?{}:{content:op.content}),...(op.file_path===undefined?{}:{path:op.file_path}),...(op.file_content===undefined?{}:{content:op.file_content}),...(op.old_string===undefined?{}:{oldText:op.old_string,newText:op.new_string})})) as SkillOperation[];
+  const operations=raw.map(op=>({action:op.action,name:op.name,baseRevision:this.store.get<SkillSummary>('skill',String(op.name))?.revision??0,...(op.action==='create'&&op.description===undefined?{description:''}:{}),...(op.description===undefined?{}:{description:op.description}),...(op.content===undefined?{}:{content:op.content}),...(op.file_path===undefined?{}:{path:op.file_path}),...(op.file_content===undefined?{}:{content:op.file_content}),...(op.old_string===undefined?{}:{oldText:op.old_string,newText:op.new_string})})) as SkillOperation[];
   return{id,createdAt:new Date(row.created_at*1000).toISOString(),status:'pending',actor:{kind:row.origin==='background_review'?'agent':'user'},targets:[...new Set(operations.map(op=>op.name))],operations};
  }
  private async migrateProposals(){
@@ -231,7 +234,8 @@ export class HermesSourceLibrary {
     return this.store.command(command,()=>{this.store.put('skillProposal',proposalId!,null,{...proposal!,status:'rejected',decidedAt:new Date().toISOString()});return{status:'rejected',changes:[],proposalId};});
    }
    if(p.approve){const revisions=new Map<string,number>();for(const op of proposal!.operations){const current=revisions.get(op.name)??this.store.get<SkillSummary>('skill',op.name)?.revision??0;if(op.baseRevision!==current)failure('A proposed skill changed. Inspect it before approving.','STALE_SKILL');revisions.set(op.name,current+1);}}
-   const sourceId=(this.store.db.prepare("SELECT id FROM entities WHERE kind=? AND json_extract(body,'$.id')=?").get('hermesProposal',proposalId) as {id:string}|undefined)?.id??proposalId;
+   const proposalRows=this.store.db.prepare('SELECT id, body FROM entities WHERE kind=? ORDER BY rowid').all('hermesProposal') as {id:string;body:string}[];
+   const sourceId=proposalRows.find(row=>{const value=proposalJson(row.body);return !!value&&typeof value==='object'&&!Array.isArray(value)&&(value as {id?:unknown}).id===proposalId;})?.id??proposalId;
    targets=proposal!.targets;method='skills.decide';params={id:sourceId,approve:p.approve};
   }else if(command.type==='learning.curate'){if(p.consolidate!==undefined&&typeof p.consolidate!=='boolean')failure('Choose an explicit curation mode.');method='skills.curate';params={dryRun:false,consolidate:p.consolidate===true};}
   else failure('Unknown source library command.','UNKNOWN_CAPABILITY');

@@ -1,48 +1,59 @@
+import {toApiErrorCode} from '../../packages/contracts/errors.ts';
+import {sendError} from './errors.ts';
 import type {FastifyInstance} from 'fastify';
-import {readFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {z} from 'zod';
+import {randomUUID} from 'node:crypto';
 import type {PluginRegistry} from '../../packages/plugins/host.ts';
 import type {IsolatedExtensionHost} from '../../packages/plugins/isolated-host.ts';
 import {pluginSurfaceSchema} from '../../packages/plugins/contracts.ts';
-import {toApiErrorCode} from '../../packages/contracts/errors.ts';
-import {sendError} from './errors.ts';
+import {readBoundFile} from '../../packages/core/file-access.ts';
 
 const requestSchema=z.strictObject({operation:z.string().regex(/^[a-z][a-zA-Z0-9_.-]{0,79}$/),input:z.unknown()});
 const unavailable='This plug-in is unavailable. Your saved work is retained.';
+const PLUGIN_RUNTIME_ASSET_MAX_BYTES=8*1024*1024;
 // The verified runtime resolves beside this module, never beside process.cwd().
 const assets=fileURLToPath(new URL('../..',import.meta.url));
 export function registerPluginRoutes(app:FastifyInstance,registry:PluginRegistry|undefined,origin:string,theme?:()=>string,error?:string,admit:()=>boolean=()=>true,isolated?:IsolatedExtensionHost) {
-  app.get('/api/plugins',async(_request,reply)=>{const extensions=isolated?.catalog(registry?.list()??[])??[];return reply.header('Cache-Control','no-store').send({plugins:registry?.list()??[],...(extensions.length?{extensions}:{}),...(theme?{theme:theme()}:{}),...(error?{error}:{})});});
+  const frameBootstraps=new Map<string,{pluginId:string;session:string;expires:number}>();
+  const bootstrapBody=z.strictObject({session:z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/),token:z.string().uuid()});
+  app.post<{Params:{id:string}}>('/api/plugins/:id/frame-bootstrap',{bodyLimit:1024},async(request,reply)=>{
+    const body=bootstrapBody.safeParse(request.body);if(!body.success)return sendError(reply, 'INVALID_INPUT', unavailable);
+    const item=frameBootstraps.get(body.data.token),now=Date.now();
+    for(const [key,value] of frameBootstraps)if(value.expires<now)frameBootstraps.delete(key);
+    if(!item||item.expires<now||item.pluginId!==request.params.id||item.session!==body.data.session)return sendError(reply, 'INVALID_BOOTSTRAP', unavailable, { status: 403 });
+    frameBootstraps.delete(body.data.token);return reply.send({ok:true});
+  });
+  app.get('/api/plugins',async(_request,reply)=>{const extensions=isolated?.catalog(registry?.list()??[])??[];return reply.header('Cache-Control','no-store').send({plugins:registry?.list()??[],...(extensions.length?{extensions}:{}),...(theme?{theme:theme()}:{}),...(error?{error:error.slice(0,1024)}:{})});});
   // Isolated-lane lifecycle actions. Holds surface as their recorded reason;
   // nothing here can enable the lane or bypass its admission gate.
   app.post<{Params:{id:string;action:string}}>('/api/plugins/:id/isolated/:action',{bodyLimit:64*1024},async(request,reply)=>{
-    if(!isolated||!admit())return sendError(reply,'UNAVAILABLE',unavailable);
+    if(!isolated||!admit())return sendError(reply, 'UNAVAILABLE', unavailable);
     const {id,action}=request.params;
     try{
       if(action==='enable')return reply.send({lease:await isolated.activate(id)});
       if(action==='disable')return reply.send({state:await isolated.disable(id)});
-      return sendError(reply,'INVALID_INPUT',unavailable);
+      return sendError(reply, 'INVALID_INPUT', unavailable);
     }catch(cause){
       const code=(cause as {code?:string}|null)?.code;
-      if(code==='NOT_FOUND')return sendError(reply,'NOT_FOUND',unavailable);
-      return sendError(reply,typeof code==='string'?toApiErrorCode(code):'UNAVAILABLE',unavailable,{status:503});
+      if(code==='NOT_FOUND')return sendError(reply, 'NOT_FOUND', unavailable);
+      return sendError(reply, typeof code==='string'?toApiErrorCode(code):'UNAVAILABLE', unavailable, { status: 503 });
     }
   });
   app.post<{Params:{id:string}}>('/api/plugins/:id/rpc',{bodyLimit:256*1024},async(request,reply)=>{
-    const body=requestSchema.safeParse(request.body);if(!body.success)return sendError(reply,'INVALID_INPUT','Invalid plug-in request.');
-    if(!registry)return sendError(reply,'NOT_FOUND',unavailable);
-    if(!admit())return sendError(reply,'HOST_CLOSING','Gen is closing. Saved work is retained.');
+    const body=requestSchema.safeParse(request.body);if(!body.success)return sendError(reply, 'INVALID_INPUT', 'Invalid plug-in request.');
+    if(!registry)return sendError(reply, 'NOT_FOUND', unavailable);
+    if(!admit())return sendError(reply, 'HOST_CLOSING', 'Gen is closing. Saved work is retained.');
     const controller=new AbortController(),abort=()=>controller.abort(),disconnected=()=>{if(!reply.raw.writableEnded)controller.abort();};request.raw.once('aborted',abort);reply.raw.once('close',disconnected);
     // Fastify treats returned strings as plain text. Preserve JSON primitives
     // so recovered text has the same wire type as objects, arrays and null.
     try{const result=await registry.dispatch(request.params.id,body.data.operation,body.data.input,controller.signal);return reply.type('application/json').send(JSON.stringify(result));}
     catch(cause){
      const detail=cause instanceof Error?cause.message:'';
-     if(detail==='The plug-in request is too large.')return sendError(reply,'RESOURCE_LIMIT',unavailable);
-     if(detail.startsWith('The plug-in request must contain')||detail==='This plug-in operation is unavailable.')return sendError(reply,'INVALID_INPUT',unavailable);
-     return sendError(reply,'PLUGIN_UNAVAILABLE',unavailable);
+     if(detail==='The plug-in request is too large.')return sendError(reply, 'RESOURCE_LIMIT', unavailable);
+     if(detail.startsWith('The plug-in request must contain')||detail==='This plug-in operation is unavailable.')return sendError(reply, 'INVALID_INPUT', unavailable);
+     return sendError(reply, 'PLUGIN_UNAVAILABLE', unavailable);
     }
     finally{request.raw.removeListener('aborted',abort);reply.raw.removeListener('close',disconnected);}
   });
@@ -57,8 +68,11 @@ export function registerPluginRoutes(app:FastifyInstance,registry:PluginRegistry
       if(parsed&&!parsed.success)return reply.code(400).send(unavailable);
       const surface=parsed?.success?parsed.data:undefined;
       if(surface&&!await registry.validateSurface(surface))return reply.code(403).send(unavailable);
+      const session=typeof query.session==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/.test(query.session)?query.session:'';
       const asset=await registry.readAsset(manifest.id,manifest.frontendEntry);
-      const runtime=`<meta name="gen-plugin-id" content="${manifest.id}"><link rel="stylesheet" href="/plugin-runtime/runtime.css"><script src="/plugin-runtime/runtime.js"></script>`;
+      const bootstrap=session?randomUUID():'',proof=bootstrap?`<meta name="gen-plugin-bootstrap" content="${bootstrap}">`:'';
+      if(bootstrap)frameBootstraps.set(bootstrap,{pluginId:manifest.id,session,expires:Date.now()+60_000});
+      const runtime=`<meta name="gen-plugin-id" content="${manifest.id}">${proof}<link rel="stylesheet" href="/plugin-runtime/runtime.css"><script src="/plugin-runtime/runtime.js"></script>`;
       const html=Buffer.from(asset.bytes).toString('utf8'),head=/<head(?:\s[^>]*)?>/i.exec(html);
       return reply.header('Content-Security-Policy',`sandbox allow-scripts; default-src 'none'; script-src ${origin}; style-src ${origin} 'unsafe-inline'; font-src ${origin} data:; img-src ${origin} data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`).header('Cache-Control','no-store').type('text/html; charset=utf-8').send(head?html.slice(0,head.index)+head[0]+runtime+html.slice(head.index+head[0].length):runtime+html);
     }catch{return reply.code(503).send(unavailable);}
@@ -68,10 +82,10 @@ export function registerPluginRoutes(app:FastifyInstance,registry:PluginRegistry
     try{const asset=await registry.readAsset(request.params.id,'frontend/'+path);return reply.header('Cache-Control','no-store').type(asset.contentType).send(Buffer.from(asset.bytes));}
     catch{return reply.code(404).send(unavailable);}
   });
-  app.get<{Params:{'*':string}}>('/plugin-runtime/*',async(request,reply)=>{
+  app.get<{Params:{'*':string}}>('/plugin-runtime/*',{config:{desktopRequestBudget:'plugin-runtime'}},async(request,reply)=>{
     const relative=request.params['*'];if(!/^(?:runtime\.(?:js|css)|assets\/[A-Za-z0-9_.-]+\.(?:woff2?|png))$/.test(relative))return reply.code(404).send(unavailable);
     const root=resolve(assets,'dist/plugin-runtime'),path=resolve(root,relative);if(!path.startsWith(root+sep))return reply.code(404).send(unavailable);
-    try{return reply.header('Cache-Control','no-cache').type(({'.js':'text/javascript','.css':'text/css','.woff':'font/woff','.woff2':'font/woff2','.png':'image/png'} as Record<string,string>)[extname(path)]).send(await readFile(path));}
+    try{return reply.header('Cache-Control','no-cache').type(({'.js':'text/javascript','.css':'text/css','.woff':'font/woff','.woff2':'font/woff2','.png':'image/png'} as Record<string,string>)[extname(path)]).send(await readBoundFile(path,PLUGIN_RUNTIME_ASSET_MAX_BYTES));}
     catch{return reply.code(503).send('The plug-in presentation runtime is unavailable.');}
   });
 }

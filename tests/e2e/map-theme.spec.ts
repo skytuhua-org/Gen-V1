@@ -33,3 +33,28 @@ test('a carousel that mounts when map data arrives begins observing viewport siz
  const carousel=page.getByLabel('Place carousel',{exact:true});await expect(carousel).toBeVisible();
  expect(await carousel.evaluate(node=>(window as unknown as {observedPlaceCarousels:WeakSet<Element>}).observedPlaceCarousels.has(node))).toBe(true);
 });
+
+test('style toggle exposes pressed state, distinct plan palettes, and announces the selection', async ({ page }) => {
+  const snapshot = taskFixture({ root: 'map', elements: { map: { type: 'MapView', props: { dataBinding: 'places', stateKey: 'place', themeStateKey: 'mapTheme', label: 'Places' } } } }, { places: { points: [{ id: 'one', label: 'One', x: 20, y: 40 }] } });
+  await serveTaskFixture(page, snapshot);
+  await page.goto('/');
+  const map = page.getByRole('region', { name: 'Places', exact: true });
+  await expect(map).toBeVisible({ timeout: 20000 });
+  const landFill = async () => map.locator('.map-land').first().evaluate(node => getComputedStyle(node).fill);
+  const paper = map.getByRole('button', { name: 'Paper', exact: true });
+  const terrain = map.getByRole('button', { name: 'Terrain', exact: true });
+  const night = map.getByRole('button', { name: 'Night', exact: true });
+  await paper.click();
+  await expect(paper).toHaveAttribute('aria-pressed', 'true');
+  await expect(terrain).toHaveAttribute('aria-pressed', 'false');
+  await expect(night).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(landFill).toBe('rgb(232, 228, 218)');
+  await terrain.click();
+  await expect(terrain).toHaveAttribute('aria-pressed', 'true');
+  await expect(paper).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(landFill).toBe('rgb(217, 207, 192)');
+  await night.click();
+  await expect(night).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(landFill).toBe('rgb(20, 23, 28)');
+  await expect(map.getByRole('status')).toContainText('Map style Night');
+});

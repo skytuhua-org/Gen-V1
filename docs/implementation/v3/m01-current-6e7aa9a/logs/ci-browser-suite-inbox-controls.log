@@ -1,0 +1,62 @@
+> gen-v1@0.6.5 test:browser D:\a\Gen-V1\Gen-V1
+2026-12-02T18:22:13.8510364Z > node --import tsx scripts/test-browser.ts "--suite" "inbox-controls"
+2026-12-02T18:22:13.8510758Z 
+2026-12-02T18:22:13.9752394Z Browser results: D:\a\Gen-V1\Gen-V1\test-results\browser\run-1796235733969-4a9b8cb3-5a5f-4884-9f0b-68ec82119e39
+2026-12-02T18:22:13.9762629Z 
+2026-12-02T18:22:13.9766203Z Browser suite: inbox-controls (1 spec files)
+2026-12-02T18:22:17.8667161Z 
+2026-12-02T18:22:17.8669978Z Running 48 tests using 1 worker
+2026-12-02T18:22:17.8671771Z 
+2026-12-02T18:22:19.8998769Z   ok  1 tests\e2e\inbox-controls.spec.ts:25:31 › short Inbox controls remain reachable at 280 pixels (1.3s)
+2026-12-02T18:22:20.7553831Z   ok  2 tests\e2e\inbox-controls.spec.ts:25:31 › short Inbox controls remain reachable at 1100 pixels (847ms)
+2026-12-02T18:22:22.8699156Z   ok  3 tests\e2e\inbox-controls.spec.ts:61:1 › the rendered Inbox is capped while search and unread use all 1000 results (2.1s)
+2026-12-02T18:22:25.8363915Z   ok  4 tests\e2e\inbox-controls.spec.ts:83:1 › the Inbox cap footer expands every item for the mount and resets on reload (3.0s)
+2026-12-02T18:22:27.3501627Z   ok  5 tests\e2e\inbox-controls.spec.ts:96:1 › an Inbox action failure reserves space below the list and reader (1.5s)
+2026-12-02T18:22:28.7542920Z   ok  6 tests\e2e\inbox-controls.spec.ts:115:1 › Inbox reconnect is polite and clears when the real client resynchronizes (1.4s)
+2026-12-02T18:22:29.4408589Z   ok  7 tests\e2e\inbox-controls.spec.ts:141:1 › filter keyboard owns its listbox without selecting or reading Inbox rows (678ms)
+2026-12-02T18:22:30.0134172Z   ok  8 tests\e2e\inbox-controls.spec.ts:165:34 › filter menu shows complete option labels at 296 pixels (564ms)
+2026-12-02T18:22:30.5898287Z   ok  9 tests\e2e\inbox-controls.spec.ts:165:34 › filter menu shows complete option labels at 1100 pixels (568ms)
+2026-12-02T18:22:31.2231735Z   ok 10 tests\e2e\inbox-controls.spec.ts:190:1 › arrow keys on a row read-toggle continue list navigation instead of trapping focus (624ms)
+2026-12-02T18:22:34.1569747Z   ok 11 tests\e2e\inbox-controls.spec.ts:204:1 › exclusive filters keep the reader honest to the visible list (2.9s)
+2026-12-02T18:22:35.2394432Z   ok 12 tests\e2e\inbox-controls.spec.ts:233:1 › Escape, outside click, focus departure and Tab dismiss without changing the filter (1.1s)
+2026-12-02T18:22:36.1893006Z   ok 13 tests\e2e\inbox-controls.spec.ts:247:1 › refresh succeeds through the supplied handler while retaining filter, selection and unread state (942ms)
+2026-12-02T18:22:37.0218570Z   ok 14 tests\e2e\inbox-controls.spec.ts:260:3 › refresh reject retains records and reports the existing failure (824ms)
+2026-12-02T18:22:37.8908087Z   ok 15 tests\e2e\inbox-controls.spec.ts:260:3 › refresh throw retains records and reports the existing failure (860ms)
+2026-12-02T18:22:38.7728718Z   ok 16 tests\e2e\inbox-controls.spec.ts:260:3 › refresh source-error retains records and reports the existing failure (872ms)
+2026-12-02T18:22:40.2391373Z   ok 17 tests\e2e\inbox-controls.spec.ts:270:1 › reading and failed canonical navigation never approve or falsely mark an unread item read (1.5s)
+2026-12-02T18:22:41.5706455Z   ok 18 tests\e2e\inbox-controls.spec.ts:284:1 › read-state rejection remains visible without changing read state or invoking navigation (1.3s)
+2026-12-02T18:22:43.3121233Z   ok 19 tests\e2e\inbox-controls.spec.ts:292:1 › narrow themed controls and popup fit without overflow and retain list/reader Escape ownership (1.7s)
+2026-12-02T18:22:43.9228635Z   ok 20 tests\e2e\inbox-controls.spec.ts:311:1 › Mark read settles immediately and the delayed automatic read does not double-write (602ms)
+2026-12-02T18:22:44.5073692Z   ok 21 tests\e2e\inbox-controls.spec.ts:323:1 › automatic read stays unwritten at 499ms and settles once at 500ms (576ms)
+2026-12-02T18:22:46.0551195Z   ok 22 tests\e2e\inbox-controls.spec.ts:337:1 › an automatic read in flight disables the reader action until it settles (1.5s)
+2026-12-02T18:22:46.7213758Z   ok 23 tests\e2e\inbox-controls.spec.ts:355:3 › successful refresh retry clears only its current failure (659ms)
+2026-12-02T18:22:47.3878880Z   ok 24 tests\e2e\inbox-controls.spec.ts:355:3 › successful unread retry clears only its current failure (657ms)
+2026-12-02T18:22:48.0566684Z   ok 25 tests\e2e\inbox-controls.spec.ts:355:3 › successful open retry clears only its current failure (660ms)
+2026-12-02T18:22:49.5717149Z   ok 26 tests\e2e\inbox-controls.spec.ts:365:3 › late success for item A cannot replace item B's current error (1.5s)
+2026-12-02T18:22:50.1065061Z   ok 27 tests\e2e\inbox-controls.spec.ts:377:3 › repeated activations during a refresh issue exactly one fetch (success) (525ms)
+2026-12-02T18:22:51.5725323Z   ok 28 tests\e2e\inbox-controls.spec.ts:365:3 › late reject for item A cannot replace item B's current error (1.5s)
+2026-12-02T18:22:52.1379765Z   ok 29 tests\e2e\inbox-controls.spec.ts:377:3 › repeated activations during a refresh issue exactly one fetch (reject) (556ms)
+2026-12-02T18:22:52.7724982Z   ok 30 tests\e2e\inbox-controls.spec.ts:395:1 › a deferred automatic read cannot clear a newer navigation failure (626ms)
+2026-12-02T18:22:53.4044966Z   ok 31 tests\e2e\inbox-controls.spec.ts:406:1 › reselecting an item observes its held read failure without another write (624ms)
+2026-12-02T18:22:53.9702186Z   ok 32 tests\e2e\inbox-controls.spec.ts:439:1 › wide Escape dismisses the reader to a full list and returns focus to the same row (557ms)
+2026-12-02T18:22:54.5384208Z   ok 33 tests\e2e\inbox-controls.spec.ts:450:1 › after explicit dismissal j traverses from the focused row instead of reselecting the first row (560ms)
+2026-12-02T18:22:55.1453007Z   ok 34 tests\e2e\inbox-controls.spec.ts:459:1 › explicit dismissal survives resize until the next explicit choose restores measured columns (595ms)
+2026-12-02T18:22:56.0568023Z   ok 35 tests\e2e\inbox-controls.spec.ts:469:1 › Escape ownership is limited to chosen reader dismissal and non-composing search clearing (903ms)
+2026-12-02T18:22:56.9469372Z   ok 36 tests\e2e\inbox-controls.spec.ts:511:1 › choose restores measured 860/892 container hysteresis after explicit dismissal (882ms)
+2026-12-02T18:22:57.5453653Z   ok 37 tests\e2e\inbox-controls.spec.ts:525:1 › newer Back cancels a pending choose-to-reader focus request (591ms)
+2026-12-02T18:22:58.2194829Z   ok 38 tests\e2e\inbox-controls.spec.ts:541:1 › a list mutation cancels a pending same-row return without stealing newer focus (665ms)
+2026-12-02T18:22:58.7883938Z   ok 39 tests\e2e\inbox-controls.spec.ts:556:1 › a newer focus intent fences a pending same-row return (561ms)
+2026-12-02T18:22:59.9886068Z   ok 40 tests\e2e\inbox-controls.spec.ts:568:1 › filtering out the open item clears the reader until it re-enters the list (1.2s)
+2026-12-02T18:23:00.8292301Z   ok 41 tests\e2e\inbox-controls.spec.ts:579:1 › single-column: a filtered-out open item does not linger when the pane narrows (832ms)
+2026-12-02T18:23:01.5600403Z   ok 42 tests\e2e\inbox-controls.spec.ts:590:1 › search and filter reset controls restore results and focus (721ms)
+2026-12-02T18:23:01.9401249Z   ok 43 tests\e2e\inbox-controls.spec.ts:619:1 › a genuinely empty Inbox offers search clear without a filter reset (372ms)
+2026-12-02T18:23:05.3060142Z   ok 44 tests\e2e\inbox-controls.spec.ts:626:1 › a successful refresh confirms Updated HH:MM then reverts to the unread count (3.4s)
+2026-12-02T18:23:08.6901020Z   ok 45 tests\e2e\inbox-controls.spec.ts:635:1 › a source-failed refresh reports Refresh failed briefly (3.4s)
+2026-12-02T18:23:10.1542758Z   ok 46 tests\e2e\inbox-controls.spec.ts:644:1 › ArrowRight routes into the reader, Escape and ArrowLeft return to the row without clearing it (1.5s)
+2026-12-02T18:23:10.7822631Z   ok 47 tests\e2e\inbox-controls.spec.ts:670:1 › ArrowRight is a no-op in single-column layouts and inside the search input (619ms)
+2026-12-02T18:23:11.2271286Z   ok 48 tests\e2e\inbox-controls.spec.ts:695:1 › list and reader scrollers expose a thin scrollbar instead of hiding it (436ms)
+2026-12-02T18:23:11.4340898Z 
+2026-12-02T18:23:11.4345482Z   48 passed (56.9s)
+2026-12-02T18:23:11.7757110Z 
+2026-12-02T18:23:11.7758118Z > gen-v1@0.6.5 test:browser D:\a\Gen-V1\Gen-V1
+2026-12-02T18:23:11.7758864Z 
