@@ -299,7 +299,7 @@ describe('push-path end-to-end wiring (canonical T05 matrix)', () => {
     const git = vi.fn(async (_path: string, args: string[]) => {
       gitCalls.push(args);
       if (args[0] === 'rev-list') return shas.join('\n') + '\n';
-      if (args[0] === 'log') return 'fixture subject\n';
+      if (args[0] === 'log') return 'SECRETSUBJ999 fixture subject\n';
       if (args[0] === 'show') return diffText;
       if (args.includes('push')) return '';
       return 'https://github.com/example/fixture.git';
@@ -332,6 +332,21 @@ describe('push-path end-to-end wiring (canonical T05 matrix)', () => {
     expect(JSON.stringify(scans)).not.toContain(SCAN_TOKEN);
     expect(JSON.stringify(scans)).not.toContain(scanGen(36));
     expect(JSON.stringify(failure)).not.toContain(SCAN_TOKEN);
+  });
+
+  it('never persists or returns raw commit subjects from push scans (maintainer review finding)', async () => {
+    __setCapabilityFlagForTests('workspace.secretScanV1', true as never);
+    const { github, store, input } = pushFixture(scanDiffWithToken());
+    let failure: { code?: string; details?: unknown } = {};
+    try { await github.create('project', 'thread', input); } catch (error) { failure = error as { code: string }; }
+    expect(failure.code).toBe('SECRET_DETECTED');
+    // The fixture's git log output carries the synthetic marker; scan metadata
+    // must not pick it up in the refusal payload or the persisted record.
+    expect(JSON.stringify(failure)).not.toContain('SECRETSUBJ999');
+    const scans = store.all('workspaceSecretScan');
+    expect(scans.length).toBe(1);
+    expect(JSON.stringify(scans)).not.toContain('SECRETSUBJ999');
+    expect(JSON.stringify(scans)).not.toContain('subject');
   });
 
   it('approve then retry with the approval id pushes successfully (single round trip)', async () => {
