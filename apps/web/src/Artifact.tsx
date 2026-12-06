@@ -1,10 +1,10 @@
 import {SecureArtifactProvider} from './secure-artifact-context';
 import {ArtifactDiffPrefs, ArtifactInline} from './task-context';
 import {getPreferences} from '../../../packages/contracts/preferences';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { StateProvider } from '@json-render/react';
 import {ArtifactPresentation} from './ArtifactPresentation';
-import { Archive, Check, CircleDot, LoaderCircle, TriangleAlert, Code2, Maximize2, Minimize2, Pin, X, PanelRightOpen } from 'lucide-react';
+import { Archive, Check, CircleDot, Info, LoaderCircle, TriangleAlert, Code2, Maximize2, Minimize2, Pin, X, PanelRightOpen } from 'lucide-react';
 import { validateSchema } from './schema-validator';
 import type { ArtifactRecord, Snapshot, UserStateRecord } from '../../../packages/contracts';
 import { ApiError, command } from './api';
@@ -17,11 +17,49 @@ import { useWorkspace } from './workspace-context';
 import { DocumentAssetProvider, hasPendingDocumentAssets } from './signature-assets';
 import { DocumentEvidenceProvider, type DocumentHandoffState } from './document-evidence';
 import { animateTask, useArtifactEntrance } from './task-motion';
+import {ARTIFACT_STATUS_FLASH, type ArtifactStatusFlash} from './task-status';
 import { readMotionPolicy } from './motion-policy';
 import { PendingStatus } from './LoadingState';
 import {SurfaceBoundary} from './SurfaceBoundary';
 import {useDesktop,useDesktopCloseGuard,useDetachedSurface,usePendingSurface} from './desktop-context';
 import {journalFlush} from './journal';
+
+function ArtifactStatusNotice({owner, enabled}: {owner: RefObject<HTMLElement | null>; enabled: boolean}) {
+  const [notice, setNotice] = useState<(ArtifactStatusFlash & {source: HTMLElement; sequence: number}) | null>(null);
+  const sequence = useRef(0);
+  useLayoutEffect(() => {
+    const root = owner.current;
+    if (!root || !enabled) { setNotice(null); return; }
+    const receive = (event: Event) => {
+      const source = event.target;
+      if (!(source instanceof HTMLElement) || source.closest('.artifact') !== root || root.closest('[hidden],[inert]')) return;
+      const detail = (event as CustomEvent<ArtifactStatusFlash>).detail;
+      setNotice({ ...detail, source, sequence: ++sequence.current });
+    };
+    root.addEventListener(ARTIFACT_STATUS_FLASH, receive);
+    return () => root.removeEventListener(ARTIFACT_STATUS_FLASH, receive);
+  }, [owner, enabled]);
+  useLayoutEffect(() => {
+    const root = owner.current;
+    if (!notice || !root) return;
+    const clear = () => setNotice(current => current === notice ? null : current);
+    const clearIfRevealed = () => {
+      if (!root.contains(notice.source) || !notice.source.closest('.task-tab-panel[hidden]')) clear();
+    };
+    clearIfRevealed();
+    const timeout = setTimeout(clear, 4000);
+    const observer = new MutationObserver(clearIfRevealed);
+    observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+    return () => { clearTimeout(timeout); observer.disconnect(); };
+  }, [owner, notice]);
+  const status = notice?.status;
+  const Icon = status === 'success' ? Check : status === 'error' ? TriangleAlert : status === 'running' || status === 'pending' ? LoaderCircle : Info;
+  return <span className="artifact-flash-live" role="status" aria-atomic="true">
+    {enabled && notice && <span key={notice.sequence} className={`artifact-flash status-${notice.status}`} title={notice.label}>
+      <Icon size={11} aria-hidden="true" className={Icon === LoaderCircle ? 'spinning' : undefined}/><span>{notice.label}</span>
+    </span>}
+  </span>;
+}
 
 export function ArtifactUndoRow({ artifact, focusUndo, refresh, onRestored, onExpired, announce }: { artifact: ArtifactRecord; focusUndo: boolean; refresh: (snapshot?: Snapshot) => Promise<void>; onRestored: (artifactId: string) => void; onExpired: (artifactId: string) => void; announce: (text: string) => void }) {
  const row = useRef<HTMLDivElement>(null), undo = useRef<HTMLButtonElement>(null), expired = useRef(false);
@@ -235,6 +273,7 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   const saveState = state.status === 'Saved' ? 'saved' : state.status.startsWith('Saving') ? 'saving' : state.status === 'Unsaved changes' || state.status.startsWith('Recovered draft') ? 'pending' : 'attention';
   return <ArtifactInline value={inline}><section ref={section} className={`artifact artifact-width-${artifact.presentation?.width ?? 'standard'} artifact-frame-${artifact.presentation?.frame ?? 'card'} ${expanded ? 'artifact-expanded' : ''} ${inWorkspace ? 'artifact-in-workspace' : ''} ${incoming.lifecycle === 'archived' ? 'artifact-archived' : ''}`} aria-label={artifact.title} role={expanded ? 'dialog' : undefined} aria-modal={expanded || undefined} data-artifact-id={artifact.id} data-artifact-inline={inline} data-artifact-measuring={!restored || undefined} data-artifact-pending={!ready || undefined} data-document-handoff={documentHandoff}>
     <header ref={chromeHeader} className="artifact-header"><span className="artifact-title"><strong>{artifact.title}</strong></span><div className="artifact-tools">
+      <ArtifactStatusNotice owner={section} enabled={ready && active && !editorHeld}/>
       
       {artifact.kind === 'structured' ? <button disabled={editorHeld || !ready} className={`save-state ${state.status === 'Saved' ? 'is-saved' : ''}`} data-save-state={saveState} title={state.status === 'Saved' ? 'Saved state · save now' : state.status} onClick={() => void state.flush().catch(error => setError(error.message))}>{saveState === 'saved' ? <Check size={12} aria-hidden="true"/> : saveState === 'saving' ? <LoaderCircle size={12} aria-hidden="true"/> : saveState === 'pending' ? <CircleDot size={12} aria-hidden="true"/> : <TriangleAlert size={12} aria-hidden="true"/>}<span>{state.status}</span></button> : <span className={`artifact-state ${widgetDirty ? 'is-dirty' : ''}`}>{widgetDirty ? 'Uncheckpointed edits' : 'Checkpointed state'}</span>}
       <div className="artifact-secondary-tools" inert={editorHeld || !ready}><button ref={sourceTrigger} className="icon-button" aria-label={sourceOpen ? 'Hide artifact source' : 'View artifact source'} aria-expanded={sourceOpen} aria-controls={`artifact-source-${artifact.id}`} title={sourceOpen ? 'Hide artifact source' : 'View artifact source'} onClick={toggleSource} onKeyDown={event => { if (sourceOpen && event.key === 'Tab' && !event.shiftKey) { event.preventDefault(); sourceClose.current?.focus(); } }}><Code2 size={14} /></button><button className={`icon-button ${incoming.pinned ? 'selected' : ''}`} aria-label={incoming.pinned ? 'Unpin artifact' : 'Pin artifact'} aria-pressed={incoming.pinned} title={incoming.pinned ? 'Unpin artifact' : 'Pin artifact'} onClick={() => void act('artifact.pin', { pinned: !incoming.pinned })}><Pin size={13} /></button><button className="icon-button" aria-label="Archive artifact" title="Archive artifact" onClick={() => void act('artifact.archive', {})}><Archive size={13} /></button></div>
