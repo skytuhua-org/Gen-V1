@@ -80,6 +80,24 @@ it("reviews a checkpoint with bounded side-by-side diffs", async () => {
   expect(file.diff).toContain("+old");
 });
 
+it("fails closed on malformed durable checkpoint evidence before restore decisions", async () => {
+  const { project, service, owner, store } = await fixture();
+  await writeFile(join(project, "code.ts"), "old\n");
+  const checkpoint = await service.create({ owner, root: project, paths: ["code.ts"] });
+  store.internal("fixture.corrupt-checkpoint", owner.threadId, () => store.put("workspaceCheckpoint", checkpoint.id, owner.threadId, { ...checkpoint, files: null }));
+  await expect(service.detail(owner, checkpoint.id)).rejects.toMatchObject({ code: "WORKSPACE_CHECKPOINT_STORE_INVALID" });
+});
+
+it("fails closed on malformed durable restore-plan evidence before any write", async () => {
+  const { project, service, owner, store } = await fixture();
+  await writeFile(join(project, "code.ts"), "old\n");
+  const checkpoint = await service.create({ owner, root: project, paths: ["code.ts"] });
+  const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["code.ts"], approvalId: "approval-corrupt" });
+  store.internal("fixture.corrupt-plan", owner.threadId, () => store.put("workspaceRestorePlan", plan.id, owner.threadId, { ...plan, selectedPaths: null }));
+  await expect(service.applyRestore(owner, { planId: plan.id, approvalId: "approval-corrupt", root: project })).rejects.toMatchObject({ code: "WORKSPACE_CHECKPOINT_STORE_INVALID" });
+  expect((await readFile(join(project, "code.ts"), "utf8"))).toBe("old\n");
+});
+
 it("restores selected paths exactly with a recorded pre-restore checkpoint", async () => {
   const { project, service, owner, store } = await fixture();
   await writeFile(join(project, "a.txt"), "a-old\n");

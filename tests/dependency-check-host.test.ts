@@ -163,6 +163,30 @@ describe('dispatch revalidation', () => {
     expect(store.get(DEPENDENCY_SCAN_RESULT, dependencyScopeKey(ownerScope()))).toBeNull();
   });
 });
+describe('durable evidence validation', () => {
+  it('fails closed on malformed stored scan results before freshness or paging decisions', async () => {
+    const scope = ownerScope(), key = dependencyScopeKey(scope);
+    store.internal('fixture.corrupt-scan', threadId, () => store.put(DEPENDENCY_SCAN_RESULT, key, threadId, {scanId: 's1', status: 7, scopeKey: key}));
+    await expect(scan.read(scope, {scanId: 's1'})).rejects.toMatchObject({code: 'DEPENDENCY_SCAN_STORE_INVALID'});
+  });
+
+  it('fails closed on mismatched scan-result custody before interpreting evidence', async () => {
+    const scope = ownerScope(), key = dependencyScopeKey(scope);
+    const result = {scanId: 's1', status: 'complete', checkedAt: '2026-11-21T00:00:00Z', scopeKey: key, inputDigest: 'd'.repeat(64), fresh: false, coverage: [], queriedCount: 1, findings: [], remoteAlerts: [], remoteAlertState: 'not_requested'};
+    store.internal('fixture.foreign-scan', 'thread-2', () => store.put(DEPENDENCY_SCAN_RESULT, key, 'thread-2', result));
+    await expect(scan.read(scope, {scanId: 's1'})).rejects.toMatchObject({code: 'DEPENDENCY_SCAN_STORE_INVALID'});
+  });
+
+  it('fails closed on malformed operation evidence before cancellation or execution', async () => {
+    await put('package.json', '{}'); await put('package-lock.json', publicLock());
+    const op = await approvedOp();
+    store.internal('fixture.corrupt-operation', threadId, () => store.put('operation', op.id, threadId, {...op, revision: null}));
+    expect(() => scan.cancel(op.id, threadId)).toThrowError(expect.objectContaining({code: 'EXECUTION_CONTEXT_STORE_INVALID'}));
+    await expect(scan.execute(op, ctxFor())).rejects.toMatchObject({code: 'EXECUTION_CONTEXT_STORE_INVALID'});
+    expect(sent).toHaveLength(0);
+  });
+});
+
 describe('accepted result semantics', () => {
   it('stores a normalized finding page scoped to this owner; no advisory prose or lockfile bytes', async () => {
     await put('package.json', '{}'); await put('package-lock.json', publicLock());
