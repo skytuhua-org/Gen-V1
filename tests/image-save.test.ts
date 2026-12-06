@@ -9,7 +9,7 @@ import type { ArtifactRecord, DataRecord, Operation, ResourceGrant, RuntimeAdapt
 import { handleDomainTool, executeDomainOperation, reconcileDomainOperation, type DomainContext } from '../packages/capabilities/index.ts';
 
 const cleanups: (() => Promise<void> | void)[] = [];
-afterEach(async () => { for (const c of cleanups.splice(0)) await c(); });
+afterEach(async () => { for (const c of cleanups.splice(0).reverse()) await c(); });
 const tempDir = () => { const d = mkdtempSync(join(tmpdir(), 'imgsave-')); cleanups.push(() => rmSync(d, { recursive: true, force: true })); return d; };
 
 const png = (w = 16, h = 8) => {
