@@ -155,36 +155,39 @@ export class DurableWakeupScheduler {
       });
   }
   private recoveryOccurrences(): BackgroundOccurrenceV1[] {
-    return (this.store.db.prepare("SELECT id, body FROM entities WHERE kind='backgroundOccurrence' ORDER BY rowid").all() as { id: string; body: string }[]).flatMap(row => {
+    return (this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='backgroundOccurrence' ORDER BY rowid").all() as { id: string; threadId: string | null; body: string }[]).flatMap(row => {
       let value: unknown;
       try { value = JSON.parse(row.body); } catch { return []; }
       if (!value || typeof value !== "object" || Array.isArray(value)) return [];
       const state = (value as { state?: unknown }).state;
       if (!["PENDING", "CLAIMED", "DELIVERED", "SKIPPED", "CANCELLED", "UNKNOWN"].includes(String(state))) return [];
       if (state !== "CLAIMED" || (value as { dispatch?: unknown }).dispatch !== "DISPATCHED_UNCONFIRMED") return [];
+      if (row.threadId !== null) invalidSchedulerState();
       const occurrence = checkedOccurrence(value);
       if (occurrence.occurrenceKey !== row.id) invalidSchedulerState();
       return [occurrence];
     });
   }
   private recoveryWakeups(): WakeupRecord[] {
-    return (this.store.db.prepare("SELECT id, body FROM entities WHERE kind='backgroundWakeup' ORDER BY rowid").all() as { id: string; body: string }[]).flatMap(row => {
+    return (this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='backgroundWakeup' ORDER BY rowid").all() as { id: string; threadId: string | null; body: string }[]).flatMap(row => {
       let value: unknown;
       try { value = JSON.parse(row.body); } catch { return []; }
       if (!value || typeof value !== "object" || Array.isArray(value)) return [];
       if ((value as { state?: unknown }).state !== "PENDING") return [];
+      if (row.threadId !== null) invalidSchedulerState();
       const wakeup = parseSchedulerState(wakeupRecordSchema, value);
       if (wakeup.wakeupId !== row.id) invalidSchedulerState();
       return [wakeup];
     });
   }
   private heldOccurrences(wakeupId: string): BackgroundOccurrenceV1[] {
-    return (this.store.db.prepare("SELECT id, body FROM entities WHERE kind='backgroundOccurrence' ORDER BY rowid").all() as { id: string; body: string }[]).flatMap(row => {
+    return (this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='backgroundOccurrence' ORDER BY rowid").all() as { id: string; threadId: string | null; body: string }[]).flatMap(row => {
       let value: unknown;
       try { value = JSON.parse(row.body); } catch { return []; }
       if (!value || typeof value !== "object" || Array.isArray(value)) return [];
       const candidate = value as { wakeupId?: unknown; state?: unknown; dispatch?: unknown };
       if (candidate.wakeupId !== wakeupId || candidate.state !== "PENDING" || candidate.dispatch !== "NOT_DISPATCHED") return [];
+      if (row.threadId !== null) invalidSchedulerState();
       const occurrence = checkedOccurrence(value);
       if (occurrence.occurrenceKey !== row.id) invalidSchedulerState();
       return [occurrence];
@@ -192,11 +195,12 @@ export class DurableWakeupScheduler {
   }
 
   private recoveryClaimedWakeup(wakeupId: string): WakeupRecord | null {
-    const row = this.store.db.prepare("SELECT body FROM entities WHERE kind='backgroundWakeup' AND id=?").get(wakeupId) as { body: string } | undefined;
+    const row = this.store.db.prepare("SELECT thread_id AS threadId, body FROM entities WHERE kind='backgroundWakeup' AND id=?").get(wakeupId) as { threadId: string | null; body: string } | undefined;
     if (!row) return null;
     let value: unknown;
     try { value = JSON.parse(row.body); } catch { return null; }
     if (!value || typeof value !== "object" || Array.isArray(value) || (value as { state?: unknown }).state !== "CLAIMED") return null;
+    if (row.threadId !== null) invalidSchedulerState();
     const wakeup = parseSchedulerState(wakeupRecordSchema, value);
     if (wakeup.wakeupId !== wakeupId) invalidSchedulerState();
     return wakeup;
@@ -210,10 +214,15 @@ export class DurableWakeupScheduler {
     return wakeup;
   }
   private allWakeups(): WakeupRecord[] {
-    return this.entityRows("backgroundWakeup").map(({ id, value }) => {
+    return (this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='backgroundWakeup' ORDER BY rowid").all() as { id: string; threadId: string | null; body: string }[]).flatMap(row => {
+      const value = parseSchedulerJson(row.body);
+      // Terminal wakeups cannot fire or be unblocked. As in restart recovery,
+      // their malformed residue must not strand unrelated healthy schedules.
+      if (value && typeof value === "object" && !Array.isArray(value) && ["CANCELLED", "DELIVERED"].includes(String((value as { state?: unknown }).state))) return [];
+      if (row.threadId !== null) invalidSchedulerState();
       const wakeup = parseSchedulerState(wakeupRecordSchema, value);
-      if (wakeup.wakeupId !== id) invalidSchedulerState();
-      return wakeup;
+      if (wakeup.wakeupId !== row.id) invalidSchedulerState();
+      return [wakeup];
     });
   }
   private getOccurrence(key: string): BackgroundOccurrenceV1 | null {
@@ -398,7 +407,7 @@ export class DurableWakeupScheduler {
     this.assertValidSchedulerJson('backgroundOccurrence');
     this.assertValidSchedulerJson('backgroundWakeup');
     const rows = this.store.db.prepare(`
-      SELECT occurrence.id, occurrence.body FROM entities AS occurrence INDEXED BY wakeup_expired_claims
+      SELECT occurrence.id, occurrence.thread_id AS occurrenceThreadId, occurrence.body, wakeup.thread_id AS wakeupThreadId FROM entities AS occurrence INDEXED BY wakeup_expired_claims
       JOIN entities AS wakeup ON wakeup.kind = 'backgroundWakeup'
         AND wakeup.id = ${sqlJson('occurrence.body', '$.wakeupId')}
       WHERE occurrence.kind = 'backgroundOccurrence'
@@ -407,8 +416,9 @@ export class DurableWakeupScheduler {
         AND COALESCE(${sqlJson('wakeup.body', '$.paused')}, 0) = 0
         AND ${sqlJson('wakeup.body', '$.state')} NOT IN ('CANCELLED', 'DELIVERED', 'BLOCKED')
       ORDER BY occurrence.rowid LIMIT ?
-    `).all(stamp, limit) as { id: string; body: string }[];
+    `).all(stamp, limit) as { id: string; occurrenceThreadId: string | null; wakeupThreadId: string | null; body: string }[];
     return rows.map(row => {
+      if (row.occurrenceThreadId !== null || row.wakeupThreadId !== null) invalidSchedulerState();
       const occurrence = checkedOccurrence(parseSchedulerJson(row.body));
       if (occurrence.occurrenceKey !== row.id) invalidSchedulerState();
       return occurrence;

@@ -2690,3 +2690,17 @@ it('fails closed when a global scheduler row carries contradictory SQL custody',
   f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','backgroundWakeup',wakeup.wakeupId);
   await expect(f.coordinator.scheduler.tick()).rejects.toMatchObject({ code: 'BACKGROUND_STORE_INVALID' });
 });
+
+
+it('does not let foreign-custody terminal wakeup residue strand healthy schedules', async () => {
+  const f = fixture();
+  enable('jobs.backgroundV1');
+  const delivered: string[] = [];
+  const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async delivery => { delivered.push(delivery.wakeup.wakeupId); return { status: 'DELIVERED' as const }; } });
+  cleanups.push(() => scheduler.stop());
+  const healthy = scheduler.register(command('background.wakeup.register'), { wakeupId: 'healthy-after-terminal-corruption', taskId: 'task-healthy', trigger: { kind: 'AT_UTC', dueAtMs: f.now() } });
+  f.store.internal('fixture.foreign-terminal-wakeup', 'foreign-thread', () => f.store.put('backgroundWakeup', 'cancelled-foreign', 'foreign-thread', { wakeupId: 'cancelled-foreign', state: 'CANCELLED' }));
+  await scheduler.tick();
+  await waitFor(() => delivered.includes(healthy.wakeupId));
+  expect(delivered).toEqual([healthy.wakeupId]);
+});
