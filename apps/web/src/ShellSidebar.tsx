@@ -69,6 +69,12 @@ export const threadStatus = (thread: Thread) =>
 export const threadRowLabel = (thread: Thread) =>
   `${displayThreadTitle(thread)} ${threadStatus(thread)}${thread.presentation?.unread ? ' Unread' : ''}${thread.presentation?.pinned ? ' Pinned' : ''}`;
 
+/** Display title capped for one-line screen-reader transition announcements (#2201). */
+export const announcementTitle = (thread: Thread) => {
+  const title = displayThreadTitle(thread);
+  return title.length > 60 ? `${title.slice(0, 57)}…` : title;
+};
+
 export type SidebarGroups = { pinned: Thread[]; working: Thread[]; settled: Thread[]; remaining: Thread[] };
 
 export const sidebarThreadGroups = (
@@ -177,7 +183,7 @@ export function ShellSidebar({
   onPlaceThread?: (thread: Thread) => void;
   onConnectProject?: () => void;
   detachNavigation?: () => void;
-  detachThread?: (thread: Thread) => void;
+  detachThread?: (thread: Thread) => Promise<boolean>;
   details?: Record<string, { branch?: string; provider?: string }>;
   hoverBlocked?: boolean;
   onOpenThreadPR?: (target:ThreadHoverPRTarget,scope:ThreadHoverScope)=>void;
@@ -207,6 +213,16 @@ export function ShellSidebar({
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [reorderNotice, setReorderNotice] = useState<string | undefined>();
   const reorderNoticeFrame = useRef<number>(0);
+  const [transitionNotice, setTransitionNotice] = useState('');
+  const transitionNoticeTimer = useRef<number>(0);
+  // Announces a user-triggered thread state transition in the persistent status
+  // region; resetting the text first so identical consecutive messages re-announce.
+  const announceTransition = (text: string) => {
+    window.clearTimeout(transitionNoticeTimer.current);
+    setTransitionNotice('');
+    transitionNoticeTimer.current = window.setTimeout(() => setTransitionNotice(text), 30);
+  };
+  useEffect(() => () => window.clearTimeout(transitionNoticeTimer.current), []);
   useEffect(() => {
     setReorderNotice(undefined);
     return () => cancelAnimationFrame(reorderNoticeFrame.current);
@@ -441,22 +457,22 @@ export function ShellSidebar({
         triggerTabIndex={focusedThreadId === item.id ? 0 : -1}
         items={[
           ...(onPlaceThread ? [{id: 'place', label: 'Place in workspace', icon: <PanelRight size={13} aria-hidden="true" />, shortcut: shortcutKeys('Alt+Enter'), onSelect: () => onPlaceThread(item)}] : []),
-          ...(detachThread ? [{id: 'detach', label: 'Detach thread', icon: <ExternalLink size={13} />, onSelect: () => detachThread(item)}] : []),
+          ...(detachThread ? [{id: 'detach', label: 'Detach thread', icon: <ExternalLink size={13} />, onSelect: async () => { if (await detachThread(item)) announceTransition(`"${announcementTitle(item)}" detached`); }}] : []),
           {id: 'rename', label: 'Rename thread', icon: <Pencil size={13} aria-hidden="true" />, onSelect: () => rename(item)},
           {id: 'move-up', label: 'Move up', icon: <ArrowUp size={13} aria-hidden="true" />, shortcut: 'Alt+↑', disabled: locked || reorderIndex <= 0,
             title: locked ? reorderDisabledTitle : undefined, onSelect: () => { reorder.move(item, -1); }},
           {id: 'move-down', label: 'Move down', icon: <ArrowDown size={13} aria-hidden="true" />, shortcut: 'Alt+↓', disabled: locked || reorderIndex < 0 || reorderIndex === reorderRows.length - 1,
             title: locked ? reorderDisabledTitle : undefined, onSelect: () => { reorder.move(item, 1); }},
           {id: 'pin', label: item.presentation?.pinned ? 'Unpin thread' : 'Pin thread', icon: <Pin size={13} />,
-            onSelect: () => presentation(item, {pinned: !item.presentation?.pinned})},
+            onSelect: async () => { const next = !item.presentation?.pinned; if (await presentation(item, {pinned: next})) announceTransition(`"${announcementTitle(item)}" ${next ? 'pinned' : 'unpinned'}`); }},
           {id: 'mute-completions', label: 'Mute completion alerts', icon: <BellOff size={13} />, checked: item.presentation?.completionAlertsMuted === true,
             title: 'Silence future completion banners and sounds. Failures and requests still follow notification settings.',
             onSelect: async () => { const next = !(item.presentation?.completionAlertsMuted === true); try { if (await presentation(item, {completionAlertsMuted: next})) toast(next ? `Future completion alerts muted for “${displayThreadTitle(item)}”. Failures and requests still follow notification settings.` : `Completion alerts unmuted for “${displayThreadTitle(item)}”. Earlier completions will not replay.`, {durationMs: 6000}); } catch { toast('Could not save completion alert preference. Try again.', {tone: 'error'}); } }},
           {id: 'unread', label: item.presentation?.unread ? 'Mark as read' : 'Mark as unread', icon: <Circle size={13} />,
-            onSelect: () => presentation(item, {unread: !item.presentation?.unread})},
+            onSelect: async () => { const next = !item.presentation?.unread; if (await presentation(item, {unread: next})) announceTransition(`"${announcementTitle(item)}" ${next ? 'marked unread' : 'marked read'}`); }},
           ...(canExportThreads ? [{id: 'export', label: 'Export as Markdown…', icon: <FileDown size={13} />, onSelect: () => exportThread(item)}] : []),
           {id: 'settle', label: item.presentation?.settled ? 'Return to inbox' : 'Settle thread', icon: <Check size={13} />,
-            onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread presentation could not save.', {tone: 'error'}); } }},
+            onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`, {silent: true}); announceTransition(next ? `"${announcementTitle(item)}" settled` : `"${announcementTitle(item)}" restored to working`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread presentation could not save.', {tone: 'error'}); } }},
           {id: 'archive', label: 'Archive thread', icon: <Archive size={13} />, disabled: Boolean(item.runId),
             title: item.runId ? 'Stop the task before archiving.' : undefined, onSelect: () => archive(item.id)},
         ]}/>
@@ -808,7 +824,7 @@ export function ShellSidebar({
       {/* Persistent live region: announcements must update an existing
           element — mounting a status region is missed by some screen readers. */}
       <div className="sr-only" role="status" aria-atomic="true">
-        {reorderNotice ?? searchStatus}
+        {reorderNotice ?? (transitionNotice || searchStatus)}
       </div>
       <div className="sidebar-search-meta" aria-hidden="true">{locked ? `${searchStatus} · Reordering paused` : searchStatus}</div>
       {filter !== 'all' && (
