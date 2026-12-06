@@ -24,7 +24,8 @@ export function catalogItem(sourceId:string,locatorKey:string,metadata:{name:str
  return{entry:{id,sourceId,...metadata,files:custody.files.length,availability,ref:availability.status==='available'?ref:null},custody};
 }
 export function deniedItem(sourceId:string,key:string,reason:Extract<SkillAvailability,{status:'unavailable'}>['reason']):CatalogItem{
- return{entry:{id:sourceId+':'+catalogHash(key),sourceId,name:key.split('/').at(-1)??key,description:'',files:0,availability:unavailable(reason),ref:null}};
+ const fallback=key.split('/').at(-1)??key;
+ return{entry:{id:sourceId+':'+catalogHash(key),sourceId,name:Array.from(fallback).slice(0,200).join('')||'Unavailable skill',description:'',files:0,availability:unavailable(reason),ref:null}};
 }
 const fail=(code:string,message:string):never=>{throw new HarnessError(code,message);};
 const hash=Sha256Hex;

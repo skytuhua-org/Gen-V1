@@ -1,6 +1,6 @@
 import {expect,it} from 'vitest';
 import {skillCatalogEntrySchema,skillCatalogPageSchema} from '../packages/contracts/skill-catalog.ts';
-import {catalogHash,catalogItem,personalScope,SkillCatalogRepository,validateCatalogInventory,type CatalogItem} from '../packages/skill-catalog/repository.ts';
+import {catalogHash,catalogItem,deniedItem,personalScope,SkillCatalogRepository,validateCatalogInventory,type CatalogItem} from '../packages/skill-catalog/repository.ts';
 
 const source={id:'source',kind:'harness' as const,label:'Harness',availability:{status:'available' as const}};
 const custody={kind:'harness' as const,binding:catalogHash('binding'),files:[{path:'SKILL.md',bytes:4,digest:catalogHash('body')}]};
@@ -11,6 +11,14 @@ it('accepts canonical skill catalog inventory evidence',()=>{
  const parsed=validateCatalogInventory(inventory());
  expect(parsed.items[0]?.entry.name).toBe('Procedure');
  expect(skillCatalogEntrySchema.safeParse(parsed.items[0]?.entry).success).toBe(true);
+});
+
+it('clamps unavailable fallback names at the catalog display boundary',()=>{
+ const valid=deniedItem('source','folder/'+'x'.repeat(200),'missing');
+ const long=deniedItem('source','folder/'+'x'.repeat(240),'missing');
+ expect(valid.entry.name).toHaveLength(200);
+ expect(long.entry.name).toHaveLength(200);
+ expect(skillCatalogEntrySchema.safeParse(long.entry).success).toBe(true);
 });
 
 it('rejects malformed or foreign catalog entries before paging or reference decisions',()=>{
