@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-05T21:31:41.969Z",
+  "generatedAt": "2026-12-06T01:01:58.223Z",
   "platform": {
     "platform": "win32",
     "release": "10.0.20348",
@@ -20,41 +20,41 @@
   },
   "worker": {
     "path": "<workerScript>",
-    "sha256": "1edad77ad34d0d36c912340e15c4ce06ef970b75ea3a64baeb9a6b6b9c64fb2d"
+    "sha256": "6bac9a2173952f9726189b9c088922c47d675d8cb66316dee92a54b70f0d7eee"
   },
   "scenarios": [
     {
       "name": "reconnect-stop-teardown",
-      "workId": "136be0f8-01f6-43ef-92de-54cde25a2f47",
+      "workId": "345b9ff7-a07f-47e8-ac4d-84852ad6b4e7",
       "job": {
         "adapterId": "windows-task-scheduler-v1",
-        "jobName": "GenV1-M10-42586c2a43920047aeed9a32edf9b44c",
-        "specDigest": "358f9652e03404f9593b53cd27960a033d7abe930fbc42e6ccf0bc5d2315454a",
-        "registeredAt": "2026-12-05T21:31:42.164Z"
+        "jobName": "GenV1-M10-a9fa8534a31508ebce7b4626e73437d7",
+        "specDigest": "7ef673af6ab2f2f28575ed2111c406f1b700d9dae9d9459f88d86307aec4e38f",
+        "registeredAt": "2026-12-06T01:01:58.417Z"
       },
-      "identityToken": "windows-task-scheduler:GenV1-M10-42586c2a43920047aeed9a32edf9b44c:358f9652e03404f9593b53cd27960a033d7abe930fbc42e6ccf0bc5d2315454a:2280:2026-12-05T21:31:42.284Z",
+      "identityToken": "windows-task-scheduler:GenV1-M10-a9fa8534a31508ebce7b4626e73437d7:7ef673af6ab2f2f28575ed2111c406f1b700d9dae9d9459f88d86307aec4e38f:2656:2026-12-06T01:01:58.537Z",
       "reconnectedSameIdentity": true,
       "terminal": {
         "exitCode": 1,
         "termination": "CANCELLED"
       },
       "receipt": {
-        "specDigest": "358f9652e03404f9593b53cd27960a033d7abe930fbc42e6ccf0bc5d2315454a",
+        "specDigest": "7ef673af6ab2f2f28575ed2111c406f1b700d9dae9d9459f88d86307aec4e38f",
         "workerPid": "<pid>",
         "childPid": "<pid>",
         "exitCode": 1,
         "signal": null,
         "termination": "CANCELLED",
-        "observedAt": "2026-12-05T21:31:42.559Z",
+        "observedAt": "2026-12-06T01:01:58.820Z",
         "stopAcknowledged": true
       },
       "status": {
         "state": "exited",
-        "specDigest": "358f9652e03404f9593b53cd27960a033d7abe930fbc42e6ccf0bc5d2315454a",
+        "specDigest": "7ef673af6ab2f2f28575ed2111c406f1b700d9dae9d9459f88d86307aec4e38f",
         "workerPid": "<pid>",
         "childPid": "<pid>",
-        "startedAt": "2026-12-05T21:31:42.284Z",
-        "updatedAt": "2026-12-05T21:31:42.559Z",
+        "startedAt": "2026-12-06T01:01:58.537Z",
+        "updatedAt": "2026-12-06T01:01:58.820Z",
         "stopAcknowledged": true,
         "exitCode": 1,
         "termination": "CANCELLED"
