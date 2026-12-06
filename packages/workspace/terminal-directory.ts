@@ -44,6 +44,9 @@ class TerminalDirectoryProofs{
   const expires=Number.parseInt(match[2]!,36);if(!Number.isSafeInteger(expires)||now>expires)return false;
   const expected=createHmac('sha256',this.key).update(this.payload(subject,expires)).digest();
   const supplied=Buffer.from(match[3]!,'base64url');
+  // Reject non-canonical trailing-bit encodings instead of letting base64
+  // normalization erase the tamper before the MAC comparison.
+  if(supplied.toString('base64url')!==match[3])return false;
   return expected.length===supplied.length&&timingSafeEqual(expected,supplied);
  }
 }
