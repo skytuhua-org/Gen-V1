@@ -37,6 +37,25 @@ test('comparison radios follow keyboard selection and disclosures leave selectio
  await team.focus();await page.keyboard.press('Home');await expect(starter).toBeFocused();await expect(starter).toBeChecked();
 });
 
+test('narrow six-option comparison keeps keyboard focus visible and Details readable',async({page})=>{
+ await page.setViewportSize({width:390,height:450});
+ const options=Array.from({length:6},(_,i)=>({...choices.options[0],id:`plan-${i+1}`,label:`Plan ${i+1}`,summary:'Includes priority support for the whole team.'}));
+ await open(page,'Comparison',{...choices,options});await page.goto('/');
+ const comparison=page.locator('.everyday-comparison');
+ const first=comparison.getByRole('radio',{name:/^Plan 1/}),last=comparison.getByRole('radio',{name:/^Plan 6/});
+ await first.focus();
+ await expect(last).not.toBeInViewport();
+ await first.press('End');
+ await expect(last).toBeFocused();await expect(last).toBeChecked();await expect(last).toBeInViewport({ratio:1});
+ await last.press('Home');await expect(first).toBeFocused();await expect(first).toBeInViewport({ratio:1});
+ const scroller=comparison.getByRole('region',{name:'Comparison details'});
+ const details=scroller.locator('details').last();await details.locator('summary').click();
+ await expect(details.locator('p')).toHaveText(options[5].summary);
+ expect(await details.locator('p').evaluate(node=>node.clientWidth)).toBeGreaterThanOrEqual(100);
+ expect(await scroller.evaluate(node=>node.scrollLeft)).toBeGreaterThan(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+});
+
 test('comparison retains complete decision facts at desktop and narrow widths',async({page})=>{
  const fact='Only if product accepts pending acknowledgement: durable handoff, idempotency, deduplication, status reconciliation and bounded Retry-After-aware retries.';
  await open(page,'Comparison',{...choices,options:choices.options.map(option=>({...option,values:{...option.values,region:fact}}))});

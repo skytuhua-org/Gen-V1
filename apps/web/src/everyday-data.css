@@ -59,6 +59,7 @@
 .everyday-difference-toggle input {width:13px;height:13px;}
 .everyday-comparison {margin-top:12px;}
 .everyday-comparison-scroll {overflow:auto;max-width:100%;overscroll-behavior:contain;scrollbar-width:thin;}
+.artifact[data-artifact-inline=true] .everyday-comparison .everyday-comparison-scroll {overflow:auto;}
 .everyday-option-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:10px;}
 .everyday-option-card {display:flex;align-items:center;justify-content:flex-start;gap:9px;padding:11px 12px;min-width:0;border:1px solid var(--control-border);border-radius:10px;background:var(--surface);text-align:left;font-size:12px;line-height:1.5;}
 .everyday-option-card:hover:not([data-selected=true]) {background:var(--hover);}
@@ -69,7 +70,7 @@
 .everyday-option-text {min-width:0;}
 .everyday-option-text strong {display:block;font-weight:550;overflow-wrap:anywhere;}
 .everyday-option-text small {display:block;font-size:10px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere;}
-.everyday-diff {display:grid;margin-top:12px;border:1px solid var(--border);border-radius:8px;overflow:hidden;font-size:11px;line-height:1.5;}
+.everyday-diff {display:grid;min-width:min-content;margin-top:12px;border:1px solid var(--border);border-radius:8px;overflow:hidden;font-size:11px;line-height:1.5;}
 .everyday-diff-row {display:grid;grid-template-columns:subgrid;grid-column:1/-1;border-bottom:1px solid var(--border);}
 .everyday-diff-row:last-child {border-bottom:0;}
 .everyday-diff-row>span {padding:8px 12px;min-width:0;overflow-wrap:anywhere;}
