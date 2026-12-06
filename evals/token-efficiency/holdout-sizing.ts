@@ -219,11 +219,20 @@ export function sizeFinalHoldout(rawInput: unknown) {
   return { ...body, sizingDigest: sha256(JSON.stringify(body)) };
 }
 
+export function assertDistinctSizingPaths(inputPath: string, outPath: string): void {
+  const normalize = (path: string) => {
+    const normalized = resolve(path).replaceAll('\\', '/');
+    return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+  };
+  if (normalize(inputPath) === normalize(outPath)) throw new Error('Sizing output must not overwrite the sealed input');
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   const inputPath = args[args.indexOf('--input') + 1];
   const outPath = args[args.indexOf('--out') + 1];
   if (!inputPath || !outPath) throw new Error('Usage: tsx evals/token-efficiency/holdout-sizing.ts --input FILE --out FILE');
+  assertDistinctSizingPaths(inputPath, outPath);
   const result = sizeFinalHoldout(JSON.parse(await readFile(resolve(inputPath), 'utf8')));
   await mkdir(dirname(resolve(outPath)), { recursive: true });
   await writeFile(resolve(outPath), JSON.stringify(result, null, 2) + '\n', 'utf8');

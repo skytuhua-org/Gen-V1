@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sizeFinalHoldout, standardHoldoutSizingAssumptions } from '../evals/token-efficiency/holdout-sizing.ts';
+import { assertDistinctSizingPaths, sizeFinalHoldout, standardHoldoutSizingAssumptions } from '../evals/token-efficiency/holdout-sizing.ts';
 
 const screeningDigest = 'a'.repeat(64);
 const assumptions = { ...standardHoldoutSizingAssumptions, largerTaskShare: 1 / 3 };
@@ -66,5 +66,10 @@ describe('final holdout sizing', () => {
       tokenClusters: [tokenClusters[0]!, tokenClusters[0]!, tokenClusters[1]!],
       qualityClusters,
     })).toThrow(/Duplicate token cluster/);
+  });
+
+  it('refuses to overwrite sealed sizing input', () => {
+    expect(() => assertDistinctSizingPaths('input.json', 'input.json')).toThrow(/must not overwrite/);
+    expect(() => assertDistinctSizingPaths('input.json', 'output.json')).not.toThrow();
   });
 });
