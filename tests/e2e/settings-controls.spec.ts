@@ -117,7 +117,7 @@ async function openSettings(page: Page, theme: 'dark' | 'light' = 'dark', mutate
     await route.fulfill({ json: { commandId: command.id, seq: snapshot.seq, result: {} } });
   });
   await page.route('**/api/workspace', route => route.fulfill({ json: { projects: [], state: { version: 1, revision: 0, activeCanvasId: 'workspace-default', canvases: [{ version: 1, id: 'workspace-default', name: 'Workspace', preset: 'workspace', viewport: { x: 0, y: 0, zoom: 1 }, panels: [], filter: 'active', projectIds: [] }], profiles: [], disabledKinds: [], integrations: {} } } }));
-  await page.route('**/api/environment', route => route.fulfill({ json: { revision: 0, entries: [], secretStorageAvailable: false } }));
+  await page.route('**/api/environment', route => route.fulfill({ json: { revision: 0, entries: [], secretStorageAvailable: false, appliesTo: 'new-project-terminals' } }));
   await page.goto('/');
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await expect(composer).toBeEnabled();
@@ -316,7 +316,7 @@ test('search results navigate to the real target with reveal and focus; Escape c
 
 test('provider search selects its detail and repeats without probing unrelated providers',async({page})=>{
   const {dialog,search}=await openSettings(page),reads:string[]=[];
-  await page.route('**/api/account-auth?*',route=>{const providerId=new URL(route.request().url()).searchParams.get('providerId')!;reads.push(providerId);return route.fulfill({json:{providerId,accountId:null,state:'unknown',identity:{availability:'unavailable'},lastCheckedAt:null,localSignout:false,message:'Synthetic selected-provider status.'}});});
+  await page.route('**/api/account-auth?*',route=>{const providerId=new URL(route.request().url()).searchParams.get('providerId')!;reads.push(providerId);return route.fulfill({json:{providerId,accountId:null,state:'unknown',identity:{availability:'unavailable',subject:null,email:null,organization:null,subscription:null},lastCheckedAt:null,localSignout:false,message:'Synthetic selected-provider status.'}});});
   for(const provider of [{id:'gemini-cli',query:'Gemini'},{id:'cursor-sdk',query:'Cursor'},{id:'gemini-cli',query:'Gemini'}]){
     await search.fill(provider.query);await dialog.getByRole('button',{name:new RegExp('^'+provider.query)}).click();
     const target=dialog.locator(`[data-setting-id="provider-${provider.id}"]`);await expect(target).toBeVisible();
@@ -449,12 +449,12 @@ test('preferences and supported environment actions remain usable after search r
   await nav.getByRole('tab', { name: 'Models & Accounts', exact: true }).click();
   await dialog.getByText('Environment variables and advanced runtime settings',{exact:true}).click();
   await expect(search).toHaveValue('');
-  const entry = { scope: 'device', name: 'EXAMPLE_VALUE', secret: false, updatedAt: '2026-11-05T00:00:00.000Z' };
+  const entry = { scope: 'device', name: 'EXAMPLE_VALUE', secret: false, configured: true, updatedAt: '2026-11-05T00:00:00.000Z' };
   const mutations: { method: string; payload: Record<string, unknown> }[] = [];
   await page.route('**/api/environment', async route => {
     const request = route.request();
     mutations.push({ method: request.method(), payload: request.postDataJSON() });
-    await route.fulfill({ json: { revision: mutations.length, entries: request.method() === 'PUT' ? [entry] : [], secretStorageAvailable: false } });
+    await route.fulfill({ json: { revision: mutations.length, entries: request.method() === 'PUT' ? [entry] : [], secretStorageAvailable: false, appliesTo: 'new-project-terminals' } });
   });
   await dialog.getByLabel('Store as a protected secret', { exact: true }).uncheck();
   await dialog.getByLabel('Variable name', { exact: true }).fill('EXAMPLE_VALUE');
