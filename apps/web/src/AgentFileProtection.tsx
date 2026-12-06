@@ -3,6 +3,7 @@ import {Lock} from 'lucide-react';
 import {Modal} from '../../../packages/ui-shell/Modal';
 import {Select} from '../../../packages/ui-shell/Select';
 import {authenticated,csrfToken,read} from './api';
+import {settingsOperation} from './settings-operations';
 import {parseAgentFilePolicyRules,AGENT_FILE_POLICY_DEFAULTS} from '../../../packages/contracts/agent-file-policy.ts';
 import './agent-file-protection.css';
 
@@ -39,7 +40,7 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
   const save=async(rulesText:string)=>{
     setWorking(true);setStatus('');setConflict(false);
     try{
-      const response=await putPolicy(scope,policy.revision,rulesText);
+      const response=await settingsOperation(()=>putPolicy(scope,policy.revision,rulesText));
       if(!response.ok){
         const failure=await response.json().catch(()=>({})) as {error?:{code?:string;message?:string}};
         if(failure.error?.code==='AGENT_FILE_POLICY_CHANGED'){setConflict(true);setStatus('These rules were changed in another window. Review the latest version before saving.');return false;}
@@ -69,14 +70,14 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
       <p>Deny rules keep matching files out of agent reads, listings, search and mentions.</p>
       <label className="field">Scope<Select aria-label="Rules scope" disabled={busy||working} value={scope} onValueChange={choose} options={scopes.map(({id,label})=>({value:id,label}))}/></label>
       {scope!=='global'&&<div className="afp-inherited"><h3>Inherited from all local projects</h3>{globalRules.length?<ul>{globalRules.map(rule=><li key={rule}><code>{rule}</code></li>)}</ul>:<p className="settings-empty">No default rules.</p>}</div>}
-      <label className="field afp-editor">Deny rules — one pattern per line<textarea ref={field} aria-describedby="afp-errors afp-hint" aria-invalid={errors.length>0} spellCheck={false} disabled={busy||working} value={draft} onChange={event=>setDraft(event.target.value)} placeholder={'.env\n.env.*\nsecrets/**\n*.pem'}/>
+      <label className="field afp-editor">Deny rules (one pattern per line)<textarea ref={field} data-setting-id="agent-file-deny-rules" aria-describedby="afp-errors afp-hint" aria-invalid={errors.length>0} spellCheck={false} disabled={busy||working} value={draft} onChange={event=>setDraft(event.target.value)} placeholder={'.env\n.env.*\nsecrets/**\n*.pem'}/>
       </label>
       {errors.length>0&&<ul id="afp-errors" className="afp-errors" role="alert">{errors.map(error=><li key={error.line}>Line {error.line}: {error.message}</li>)}</ul>}
       <p id="afp-hint" className="afp-footer">Blocks supported file tools, project search, and file references. It doesn't sandbox terminals or remove content already shared.</p>
       {conflict&&<p role="alert" className="afp-conflict">Save blocked by a newer revision.</p>}
       <div className="settings-inline-controls">
         {conflict?<button type="button" className="secondary" disabled={working} onClick={reload}>Reload</button>:<>
-          <button type="button" className="primary" disabled={busy||working||!dirty} onClick={submit}>Save rules</button>
+          <button type="button" className="primary" data-setting-id="agent-file-save-rules" disabled={busy||working||!dirty} onClick={submit}>Save rules</button>
           <button type="button" className="secondary" disabled={busy||working||!dirty} onClick={discard}>Discard changes</button>
           {scope==='global'&&<button type="button" className="quiet" disabled={busy||working} onClick={()=>{const text=AGENT_FILE_POLICY_DEFAULTS.join('\n');setDraft(text);void save(text);}}>Reset defaults</button>}
         </>}

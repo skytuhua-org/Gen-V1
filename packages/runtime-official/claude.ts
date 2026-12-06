@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import type { AccountInfo, Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { AccountInfo, Options, Query, SDKPartialAssistantMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { HarnessError } from '../contracts/index.ts';
+import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 import { hostSystemPrompt } from '../runtime-pi/tool-definitions.ts';
 import { officialRuntimeCommand, officialRuntimeEnvironment } from './environment.ts';
 import { asyncQueue, bounded, finite, textContent, type DriverContext, type OfficialDriver } from './internal.ts';
@@ -10,6 +11,80 @@ import {modelOnlySystemPrompt} from '../runtime/model-only.ts';
 import { bindOfficialIdentity, claudeIdentity } from './account-identity.ts';
 
 export type ClaudeSdk = Pick<typeof import('@anthropic-ai/claude-agent-sdk'), 'query'>;
+export type ClaudeAttemptUsage = Pick<AttemptUsageInputV1,
+  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'measurementRef'> & { wireUuid: string };
+
+type ClaudeStream = SDKPartialAssistantMessage['event'];
+type UsageFields = NonNullable<Extract<ClaudeStream, { type: 'message_delta' }>['usage']>;
+
+function rawClaudeUsage(usage: Partial<UsageFields> | undefined) {
+  const counter = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null;
+  return {
+    input: counter(usage?.input_tokens), output: counter(usage?.output_tokens),
+    cacheRead: counter(usage?.cache_read_input_tokens), cacheWrite: counter(usage?.cache_creation_input_tokens),
+    reasoning: counter(usage?.output_tokens_details?.thinking_tokens), reportedCost: null,
+  };
+}
+
+/** SDK 0.3.316 forwards Messages SSE here. Result usage is main-loop turn
+ * usage, and modelUsage / total_cost_usd are cumulative SDK estimates.
+ * Neither result field, nor api_retry, identifies a physical attempt. */
+function createClaudeUsageCapture(sink: (usage: ClaudeAttemptUsage) => void, phase: ClaudeAttemptUsage['phase']) {
+  const responses = new Set<string>();
+  let active: { responseId: string; evidence: ClaudeAttemptUsage; latest: ClaudeAttemptUsage['raw'] | null } | undefined;
+  let ambiguous = false;
+  const publish = (evidence: ClaudeAttemptUsage) => {
+    try { sink({ ...evidence, raw: { ...evidence.raw } }); } catch { /* An observer must never interrupt the native run. */ }
+  };
+  return {
+    reset() { active = undefined; ambiguous = false; },
+    frame(event: ClaudeStream, wireUuid: string) {
+      if (event.type === 'message_start') {
+        const responseId = event.message?.id;
+        if (ambiguous) return;
+        if (active) {
+          if (active.responseId !== responseId) { ambiguous = true; active = undefined; }
+          return;
+        }
+        // Keep all IDs until closure so a replay cannot count twice. At the
+        // bound, leave further usage unknown rather than evicting an ID.
+        if (typeof responseId !== 'string' || !responseId || responseId.length > 200 || responses.has(responseId) || responses.size >= 1024) return;
+        responses.add(responseId);
+        const usage = event.message.usage;
+        if (usage?.iterations?.length) return;
+        const evidence: ClaudeAttemptUsage = {
+          attemptId: randomUUID(), wireUuid, phase, attemptScope: 'physical_attempt', dispatch: 'dispatched',
+          outcome: 'unknown', source: 'sdk_per_request', format: 'anthropic-messages',
+          measurementRef: 'claude-agent-sdk@0.3.316:beta-messages-stream',
+          raw: { ...rawClaudeUsage(usage), output: null, reasoning: null },
+        };
+        active = { responseId, evidence, latest: null };
+        publish(evidence);
+      } else if (active && active.evidence.wireUuid === wireUuid) {
+        if (event.type === 'content_block_start' && event.content_block?.type === 'fallback') {
+          // The pinned Messages SDK can relabel the response to the fallback
+          // model. Its terminal counters cannot amend the original attempt.
+          active = undefined; ambiguous = true;
+        } else if (event.type === 'message_delta' && event.usage) {
+          if (event.usage.iterations?.length) { active = undefined; ambiguous = true; return; }
+          const latest = active.latest ?? active.evidence.raw;
+          const update = rawClaudeUsage(event.usage);
+          for (const key of ['input', 'output', 'cacheRead', 'cacheWrite', 'reasoning'] as const) {
+            const before = latest[key], after = update[key];
+            if (before !== null && after !== null && after < before) { active = undefined; ambiguous = true; return; }
+            update[key] ??= before;
+          }
+          active.latest = update;
+        } else if (event.type === 'message_stop') {
+          // Anthropic's BetaMessageStream finalizes this response on stop,
+          // independently of which optional usage counters were reported.
+          publish({ ...active.evidence, outcome: 'completed', raw: active.latest ?? active.evidence.raw });
+          active = undefined;
+        }
+      }
+    },
+  };
+}
 
 /** AccountInfo is metadata only. A new official process supplies it before every send. */
 export function assertClaudeSubscription(account: AccountInfo): void {
@@ -23,7 +98,7 @@ function claudeConnectionFailure(): HarnessError {
   return new HarnessError('OFFICIAL_PROCESS_IO_FAILED', 'The native Claude connection closed unexpectedly. Reconnect the provider and refresh models.');
 }
 
-export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId?: string): Promise<OfficialDriver> {
+export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId?: string, onAttemptUsage?: (usage: ClaudeAttemptUsage) => void): Promise<OfficialDriver> {
   const resuming = !!context.manifest.value.sessionId;
   if (!resuming) { context.manifest.value.sessionId = randomUUID(); await saveManifest(context.manifest); }
   if (!context.current()) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'Official run authority was revoked.');
@@ -41,6 +116,9 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
   let messageId = randomUUID();
   let emittedText = false;
   const pending = new Set<string>();
+  const usageCapture = onAttemptUsage && createClaudeUsageCapture(onAttemptUsage,
+    context.purpose === 'prediction' ? 'prediction' : context.purpose === 'memory-extraction' ? 'memory' : context.purpose ? 'unknown' : 'foreground');
+  let usageWireUuid: string | undefined;
   let compact: { boundary: boolean; resolve: () => void; reject: (error: Error) => void } | undefined;
   const allowed = new Set([...context.mcp.names].map(name => `mcp__host__${name}`));
   const authority = () => {
@@ -53,8 +131,8 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
     failed = error;
     rejectDriverFailure(error); input.close(); compact?.reject(error); compact = undefined;
     // A throwing observer must still allow settlement and teardown.
-    try { context.event('error', { message: error.message }); } catch {}
-    try { context.event('settled', { aborted: false }); } catch {}
+    try { context.event('error', { message: error.message }); } catch { /* Reporting the failure must not throw inside the error path. */ }
+    try { context.event('settled', { aborted: false }); } catch { /* Reporting settlement must not throw inside the error path. */ }
   };
   const permit = (name: string) => context.current() && !closed && !failed && allowed.has(name);
   const options: Options = {
@@ -155,8 +233,27 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
         // Error-result single UUIDs also label failed delivery and are not receipts.
         const uuids: string[] = frame.startup_failure_reason ? [] : Array.isArray(frame.user_message_uuids) ? frame.user_message_uuids.filter((id: unknown) => typeof id === 'string') : typeof frame.user_message_uuid === 'string' && (frame.type !== 'result' || (frame.subtype === 'success' && !frame.is_error)) ? [frame.user_message_uuid] : [];
         if (uuids.length) {
+          const candidate = usageCapture && uuids.length === 1 && (uuids[0] === usageWireUuid || pending.has(uuids[0]!)) ? uuids[0] : undefined;
           for (const uuid of uuids) { await context.observed(uuid); pending.delete(uuid); }
           turnIds = context.inputIds(uuids);
+          if (usageCapture) {
+            const next = candidate && turnIds.length ? candidate : undefined;
+            if (next !== usageWireUuid) usageCapture.reset();
+            usageWireUuid = next;
+          }
+        }
+        if (usageCapture && !closed && !failed && context.current()) {
+          if (message.type === 'result' || (message.type === 'system' && message.subtype === 'api_retry')
+            || (message.type === 'assistant' && message.error)) usageCapture.reset();
+          else if (usageWireUuid && !compact && message.type === 'stream_event' && message.parent_tool_use_id === null && message.event
+            && frame.session_id === context.manifest.value.sessionId) {
+            if (message.event.type === 'message_start' && !uuids.length && pending.size) {
+              // An unstamped start with another input in flight cannot bind its
+              // ID-less delta or stop to the earlier owned response.
+              usageWireUuid = undefined;
+              usageCapture.reset();
+            } else usageCapture.frame(message.event, usageWireUuid);
+          }
         }
         if (frame.type === 'user' && typeof frame.uuid === 'string' && !frame.isReplay) await context.observed(frame.uuid);
         if (frame.type === 'stream_event' && frame.event?.type === 'content_block_delta' && frame.event.delta?.type === 'text_delta') context.event('assistant.delta', { messageId, delta: frame.event.delta.text });
@@ -179,7 +276,7 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
           const usage = await bounded(Promise.resolve().then(() => query.getContextUsage({ detail: 'summary' })), 1000, 'Claude context usage was not available.').catch(() => undefined);
           if (closed || failed || !context.current()) continue;
           context.event('usage', { usage: { contextTokens: finite(usage?.totalTokens), contextWindow: finite(usage?.maxTokens), inputTokens: finite(frame.usage?.input_tokens), outputTokens: finite(frame.usage?.output_tokens), cost: null, sessionPercent: null, weeklyPercent: null, activity: pending.size || (frame.queued_turn_count ?? 0) > 0 ? 'running' : 'idle' } });
-          messageId = randomUUID(); emittedText = false; turnIds = [];
+          messageId = randomUUID(); emittedText = false; turnIds = []; usageWireUuid = undefined;
           if ((frame.queued_turn_count === 0 || frame.subtype !== 'success' || !pending.size) && !((frame.queued_turn_count ?? 0) > 0)) context.event('settled', { aborted: false });
         }
       }

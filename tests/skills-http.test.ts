@@ -1,21 +1,12 @@
-import {afterEach,expect,it,vi} from 'vitest';
-import {mkdtemp,realpath,lstat,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join,resolve,sep} from 'node:path';
-import {buildServer} from '../apps/server/server.ts';
-import {Service} from '../packages/core/service.ts';
-import {Store} from '../packages/storage/store.ts';
+import {expect,it,vi} from 'vitest';
 import type {HostCommand,RuntimeAdapter,StartRun,Thread} from '../packages/contracts/index.ts';
+import {serverTestApp} from './fixtures/server-test-app.ts';
 
-const cleanups:(()=>Promise<void>)[]=[];
-afterEach(async()=>{for(const close of cleanups.splice(0).reverse())await close();});
 const operation={action:'create',name:'verify-http-receipt',baseRevision:0,description:'Check exact release receipts.',content:'UNIQUE-SKILL-BODY: compare Δ source hashes before accepting the release.'};
 async function fixture(){
- const temporaryRoot=await realpath(tmpdir()),directory=await mkdtemp(join(temporaryRoot,'harness-skills-http-')),starts:StartRun[]=[];
- const store=new Store(directory),runtime:RuntimeAdapter={configure:()=>{},models:async()=>[{id:'openai/http-fixture',provider:'openai',name:'Synthetic HTTP model'}],start:async input=>{starts.push(input);},followUp:async input=>{starts.push(input);},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
- const service=new Service(store,runtime);await service.recover();const app=await buildServer(service,{port:4317,dev:false});
- cleanups.push(async()=>{try{await app.close();await service.dispose();}finally{store.close();if(await realpath(directory)!==resolve(directory)||!resolve(directory).startsWith(temporaryRoot+sep)||(await lstat(directory)).isSymbolicLink())throw Error('Unsafe skills HTTP fixture cleanup');await rm(directory,{recursive:true,force:true,maxRetries:20,retryDelay:100});}});
- const host={host:'127.0.0.1:4317'},boot=await app.inject({url:'/api/bootstrap',headers:host}),headers={...host,cookie:String(boot.headers['set-cookie']).split(';')[0],'x-harness-csrf':boot.json().csrfToken as string};
+ const starts:StartRun[]=[];
+ const runtime:RuntimeAdapter={configure:()=>{},models:async()=>[{id:'openai/http-fixture',provider:'openai',name:'Synthetic HTTP model'}],start:async input=>{starts.push(input);},followUp:async input=>{starts.push(input);},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
+ const {app,store,service,host,headers}=await serverTestApp('harness-skills-http-',{runtime,recover:true,removeRoot:'guarded'});
  const command=(type:string,payload:Record<string,unknown>={},threadId?:string,id=crypto.randomUUID())=>app.inject({method:'POST',url:'/api/commands',headers,payload:{id,type,payload,...(threadId?{threadId}:{})} satisfies HostCommand});
  const start=async()=>{const created=await command('thread.create'),thread=created.json().result as Thread;expect((await command('message.send',{content:'Review this procedure.',modelId:'openai/http-fixture'},thread.id)).statusCode).toBe(200);await vi.waitFor(()=>expect(starts.at(-1)?.threadId).toBe(thread.id));return starts.at(-1)!;};
  return{app,store,service,host,headers,command,start,get:(url:string)=>app.inject({url,headers})};

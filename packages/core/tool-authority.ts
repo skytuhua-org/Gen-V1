@@ -9,6 +9,7 @@ import {
   type ToolRisk,
   type ReplayClass,
 } from "../contracts/tool-effects.ts";
+import {VERIFICATION_PREPARE} from './verification-tools.ts';
 import { OPERATION_EXECUTE, SECURITY_FINDING_RECORD, SKILL_TOOLS, TASK_FINISH, TASK_MEMORY, UI_TOOLS, VERIFICATION_DECLARE } from "../runtime-pi/tool-definitions.ts";
 import { PLANNING_TOOLS } from "./planning-tools.ts";
 import { toolSchemas } from "../capabilities/schemas.ts";
@@ -40,7 +41,7 @@ const registryEntrySchema = toolDefinitionSchema.extend({
 type Row = [name: string, risk: ToolRisk, replay: ReplayClass, roles: ActorRole[], binding: ExecutorBinding, approval: RegistryEntry["approval"]];
 
 const RUN: ActorRole[] = ["run"];
-const READ_ROLES: ActorRole[] = ["run", "planning_child", "learning"];
+const READ_ROLES: ActorRole[] = ["run", "planning_child", "learning", "background_read"];
 
 const CLASSIFICATION: Row[] = [
   ["ui_discover", "READ", "READ_RETRYABLE", RUN, "read", "none"],
@@ -53,6 +54,7 @@ const CLASSIFICATION: Row[] = [
   ["ui_close", "WORKSPACE_WRITE", "NONREPLAYABLE", RUN, "presentation", "none"],
   ["task_finish", "WORKSPACE_WRITE", "NONREPLAYABLE", ["run", "side", "planning_child"], "store", "none"],
   ["verification_declare", "WORKSPACE_WRITE", "NONREPLAYABLE", RUN, "store", "none"],
+  ["verification_prepare", "HOST_EXECUTE", "NONREPLAYABLE", RUN, "domain-prepare", "operation"],
   ["security_finding_record", "WORKSPACE_WRITE", "NONREPLAYABLE", RUN, "store", "none"],
   ["task_memory", "WORKSPACE_WRITE", "PROVIDER_IDEMPOTENT", RUN, "store", "none"],
   ["plan_update", "WORKSPACE_WRITE", "NONREPLAYABLE", RUN, "store", "none"],
@@ -69,11 +71,13 @@ const CLASSIFICATION: Row[] = [
   ["integration_prepare", "HOST_EXECUTE", "NONREPLAYABLE", RUN, "domain-prepare", "operation"],
   ["repository_map", "READ", "READ_RETRYABLE", RUN, "read", "none"],
   ["repository_files", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],
+  ["repository_search", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],
   ["repository_read", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],
   ["repository_status", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],
   ["repository_diff", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],
   ["repository_log", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],
   ["database_inspect", "READ", "READ_RETRYABLE", RUN, "read", "none"],
+  ["dependency_check_read", "READ", "READ_RETRYABLE", RUN, "read", "none"],
   ["pdf_inspect", "READ", "READ_RETRYABLE", RUN, "read", "none"],
   ["text_import", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],
   ["knowledge_publish", "WORKSPACE_WRITE", "PROVIDER_IDEMPOTENT", ["run", "planning_child"], "store", "none"],
@@ -85,7 +89,7 @@ const CLASSIFICATION: Row[] = [
 
 function parametersFor(name: string): Record<string, unknown> {
   if (name === "integration_prepare") return z.toJSONSchema(integrationPrepareArgsSchema) as Record<string, unknown>;
-  const known = [...UI_TOOLS, ...PLANNING_TOOLS, TASK_FINISH, VERIFICATION_DECLARE, SECURITY_FINDING_RECORD, OPERATION_EXECUTE, TASK_MEMORY, ...SKILL_TOOLS, CONTEXT_RESULT_READ, REPOSITORY_MAP].find(tool => tool.name === name);
+  const known = [...UI_TOOLS, ...PLANNING_TOOLS, TASK_FINISH, VERIFICATION_DECLARE, VERIFICATION_PREPARE, SECURITY_FINDING_RECORD, OPERATION_EXECUTE, TASK_MEMORY, ...SKILL_TOOLS, CONTEXT_RESULT_READ, REPOSITORY_MAP].find(tool => tool.name === name);
   if (known) return known.parameters;
   const schema = toolSchemas[name as keyof typeof toolSchemas];
   if (schema) return z.toJSONSchema(schema) as Record<string, unknown>;

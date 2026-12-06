@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { z } from 'zod';
 import { HarnessError, type InputRequest, type Operation, type TaskMemory } from '../contracts/index.ts';
 import { AGENT_WORK_TERMINAL_STATES, type AgentWorkV1 } from '../contracts/agent-work.ts';
 import { nativeCompactionEnvelopeSchema, nativeCompactionReferenceSchema, nativeCompactionReceiptSchema,
@@ -14,6 +15,39 @@ function fail(code: string, message: string): never { throw new HarnessError(cod
 const boundedText = (value: unknown, bytes: number): value is string =>
   typeof value === 'string' && value.length > 0 && Buffer.byteLength(value) <= bytes;
 
+function invalidHostState(): never { fail('STALE_REQUEST_CONTEXT', 'A retained host record is invalid.'); }
+function parseHostJson(body: string): unknown {
+  try { return JSON.parse(body); } catch { invalidHostState(); }
+}
+function checkedHostState(schema: z.ZodTypeAny, value: unknown): unknown {
+  if (!schema.safeParse(value).success) invalidHostState();
+  return value;
+}
+const positiveRevision = z.number().int().positive();
+const hostTaskMemorySchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), key: z.string().min(1), content: z.string(), revision: positiveRevision });
+const hostRequestSchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: positiveRevision, status: z.enum(['pending', 'accepted', 'withdrawn', 'superseded']) });
+const hostOperationSchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: positiveRevision, status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']), approved: z.boolean() });
+const hostWorkSchema = z.looseObject({ workId: z.string().min(1), parentOwner: z.looseObject({ threadId: z.string().min(1) }), state: z.enum(['QUEUED', 'RUNNING', 'WAITING_HUMAN', 'COMPLETED_REPORTED', 'VERIFIED', 'FAILED', 'CANCELLED', 'INTERRUPTED']), revision: positiveRevision });
+const hostOutboxSchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), enteredRuntime: z.literal(true), sourceRefs: z.array(z.unknown()).min(1).max(64) });
+interface HostRow { id: string; threadId: string | null; body: string }
+const objectRecord = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+
+function readHostRows<T>(store: Store, kind: string, threadId: string, schema: z.ZodTypeAny,
+  claimsAuthority: (value: Record<string, unknown>) => boolean, exact: (value: Record<string, unknown>, row: HostRow) => boolean): T[] {
+  const selected: T[] = [];
+  const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY id').iterate(kind, threadId);
+  for (const raw of rows) {
+    const row = raw as unknown as HostRow, parsed = parseHostJson(row.body), value = objectRecord(parsed);
+    if (!value || !claimsAuthority(value)) continue;
+    const checked = checkedHostState(schema, value) as Record<string, unknown>;
+    if (row.threadId !== threadId || !exact(checked, row)) invalidHostState();
+    selected.push(checked as T);
+    if (selected.length > 64) fail('COMPACTION_PROTECTION_LIMIT', 'Too many current host records to protect.');
+  }
+  return selected;
+}
+
 export interface CompactionHostCut {
   references: NativeCompactionReferenceV1[];
   sourceRefs: SourceRefV1[];
@@ -22,43 +56,74 @@ export interface CompactionHostCut {
 
 /** The exact current host records are witnesses, never new read or write authority. */
 export function readCompactionHostCut(store: Store, threadId: string, receipt: RequestContextV1): CompactionHostCut {
-  const rows = <T>(kind: string, condition = ''): T[] => {
-    const result = store.db.prepare("SELECT body FROM entities WHERE kind=? AND thread_id=? " + condition + " ORDER BY id LIMIT 65").all(kind, threadId) as {body: string}[];
-    if (result.length > 64) fail('COMPACTION_PROTECTION_LIMIT', 'Too many current host records to protect.');
-    return result.map(row => JSON.parse(row.body) as T);
-  };
-  const notes = rows<TaskMemory>('taskMemory');
-  const requests = rows<InputRequest>('request', "AND json_extract(body,'$.status')='pending'");
-  const operations = rows<Operation>('operation', "AND json_extract(body,'$.status') IN ('prepared','running','unknown')");
-  const work = rows<AgentWorkV1>('agentWork', "AND json_extract(body,'$.state') IN ('QUEUED','RUNNING','WAITING_HUMAN')");
-  for (const record of [...notes, ...requests, ...operations]) {
-    if (record.threadId !== threadId) fail('STALE_REQUEST_CONTEXT', 'A retained host record belongs to another thread.');
-  }
-  if (work.some(item => item.parentOwner.threadId !== threadId || AGENT_WORK_TERMINAL_STATES.has(item.state)))
-    fail('STALE_REQUEST_CONTEXT', 'A retained work item changed its parent owner.');
+  const notes = readHostRows<TaskMemory>(store, 'taskMemory', threadId, hostTaskMemorySchema, () => true,
+    (note, row) => note.id === row.id && note.threadId === threadId);
+  const requests = readHostRows<InputRequest>(store, 'request', threadId, hostRequestSchema, value => !['accepted', 'withdrawn', 'superseded'].includes(String(value.status)),
+    (request, row) => request.id === row.id && request.threadId === threadId);
+  const operations = readHostRows<Operation>(store, 'operation', threadId, hostOperationSchema,
+    value => !['succeeded', 'failed', 'cancelled'].includes(String(value.status)),
+    (operation, row) => operation.id === row.id && operation.threadId === threadId);
+  const work = readHostRows<AgentWorkV1>(store, 'agentWork', threadId, hostWorkSchema,
+    value => !AGENT_WORK_TERMINAL_STATES.has(value.state as AgentWorkV1['state']),
+    (item, row) => item.workId === row.id && (item.parentOwner as {threadId?: unknown}).threadId === threadId);
 
   // Recovery updates an existing outbox row, so insertion order cannot order choices.
   // Service records input.processing before dispatch and resets enteredRuntime; only
   // the matching native acknowledgement sets it true. Use that admitted-delivery
   // sequence to retain the last explicit choice, never a timestamp or entity rowid.
-  const sourceRows = store.db.prepare(`WITH admissions AS (
-    SELECT input.value AS inputId, MAX(events.seq) AS admissionSequence
-    FROM events, json_each(events.payload,'$.result.inputIds') AS input
-    WHERE events.type='input.processing' AND events.thread_id=? GROUP BY input.value
-  ), sources AS (
-    SELECT entities.id AS inputId, item.value AS body, admissions.admissionSequence
-    FROM entities LEFT JOIN admissions ON admissions.inputId=entities.id,
-      json_each(entities.body,'$.sourceRefs') AS item
-    WHERE entities.kind='outbox' AND entities.thread_id=? AND json_extract(entities.body,'$.enteredRuntime')=1
-  ), choices AS (
-    SELECT *, DENSE_RANK() OVER (PARTITION BY json_extract(body,'$.captureId') ORDER BY admissionSequence DESC) AS latest FROM sources
-  ) SELECT inputId, body, admissionSequence FROM choices WHERE latest=1 OR admissionSequence IS NULL
-    ORDER BY json_extract(body,'$.captureId'), inputId LIMIT 65`).all(threadId, threadId) as {inputId: string; body: string; admissionSequence: number | null}[];
+  const admissions = new Map<string, number>();
+  const admissionRows = store.db.prepare("SELECT seq, payload FROM events WHERE type='input.processing' AND thread_id=? ORDER BY seq").iterate(threadId);
+  for (const rawAdmission of admissionRows) {
+    const row = rawAdmission as {seq: number; payload: string};
+    if (!Number.isSafeInteger(row.seq) || row.seq < 0) invalidHostState();
+    const payload = objectRecord(parseHostJson(row.payload));
+    if (!payload) invalidHostState();
+    if (payload.result === undefined) continue;
+    const result = objectRecord(payload.result);
+    if (!result) invalidHostState();
+    if (result.inputIds === undefined) continue;
+    if (!Array.isArray(result.inputIds) || result.inputIds.some(id => typeof id !== 'string' || !id)) invalidHostState();
+    for (const inputId of result.inputIds as string[]) admissions.set(inputId, row.seq);
+  }
+  interface DeliveredChoice {captureId: string; inputId: string; admissionSequence: number; ref: SourceRefV1}
+  const delivered: DeliveredChoice[] = [];
+  const outboxRows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY id').iterate('outbox', threadId);
+  for (const rawOutbox of outboxRows) {
+    const row = rawOutbox as unknown as HostRow, value = objectRecord(parseHostJson(row.body));
+    if (!value) continue;
+    if (value.enteredRuntime !== true) {
+      if (value.enteredRuntime !== undefined && typeof value.enteredRuntime !== 'boolean') invalidHostState();
+      continue;
+    }
+    if (value.sourceRefs === undefined) continue;
+    if (!Array.isArray(value.sourceRefs)) invalidHostState();
+    if (value.sourceRefs.length === 0) continue;
+    const outbox = checkedHostState(hostOutboxSchema, value) as Record<string, unknown>;
+    if (row.threadId !== threadId || outbox.id !== row.id || outbox.threadId !== threadId) invalidHostState();
+    const admissionSequence = admissions.get(row.id);
+    if (admissionSequence === undefined) fail('STALE_REQUEST_CONTEXT', 'A delivered source has no input admission witness.');
+    for (const rawRef of outbox.sourceRefs as unknown[]) {
+      const parsedRef = sourceRefV1Schema.safeParse(rawRef);
+      if (!parsedRef.success) invalidHostState();
+      delivered.push({captureId: parsedRef.data.captureId, inputId: row.id, admissionSequence, ref: parsedRef.data});
+    }
+  }
+  const choicesByCapture = new Map<string, DeliveredChoice[]>();
+  for (const choice of delivered) {
+    const existing = choicesByCapture.get(choice.captureId) ?? [];
+    existing.push(choice);
+    choicesByCapture.set(choice.captureId, existing);
+  }
+  const sourceRows: DeliveredChoice[] = [];
+  for (const choices of choicesByCapture.values()) {
+    const latest = Math.max(...choices.map(choice => choice.admissionSequence));
+    sourceRows.push(...choices.filter(choice => choice.admissionSequence === latest));
+  }
+  sourceRows.sort((left, right) => left.captureId.localeCompare(right.captureId) || left.inputId.localeCompare(right.inputId));
   if (sourceRows.length > 64) fail('COMPACTION_PROTECTION_LIMIT', 'Too many delivered source captures to protect.');
   const sourceRefs: SourceRefV1[] = [], sourceChoices: {inputId: string; admissionSequence: number; ref: SourceRefV1}[] = [];
   for (const row of sourceRows) {
-    if (row.admissionSequence === null) fail('STALE_REQUEST_CONTEXT', 'A delivered source has no input admission witness.');
-    const ref = sourceRefV1Schema.parse(JSON.parse(row.body));
+    const ref = row.ref;
     if (ref.source.logicalOwner.threadId !== threadId) fail('STALE_REQUEST_CONTEXT', 'A delivered source capture belongs to another thread.');
     const previous = sourceRefs.find(item => item.captureId === ref.captureId);
     if (previous && digest(previous) !== digest(ref)) fail('STALE_REQUEST_CONTEXT', 'The last admitted source choice is ambiguous.');

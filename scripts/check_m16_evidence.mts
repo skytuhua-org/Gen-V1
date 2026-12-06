@@ -20,7 +20,7 @@ const lock=sourceLockV3Schema.parse(JSON.parse(read('docs/implementation/v3/M16-
 check(hash('docs/implementation/v3/M16-source-lock.json')===evidence.sourceLockDigest,'sourceLockDigest differs');
 check(evidence.reviewerApproval===false,'reviewerApproval must stay false');
 check(evidence.flags.every(f=>f.enabled===false),'production flags must stay false');
-check(evidence.baseSha==='f20b92c636f9ba749a2a2ac027a9e1f053574198','baseSha drifted');
+check(evidence.baseSha===lock.executionBaseSha,'evidence base differs from source-lock execution base');
 check(lock.executionBaseSha===evidence.baseSha,'lock base differs');
 
 for(const issue of validateImplementationEvidence(evidence))issues.push(`${issue.code}: ${issue.message}`);

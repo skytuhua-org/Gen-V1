@@ -1,0 +1,57 @@
+
+ RUN  v5.1.1 /home/ubuntu/repos/Gen-V1
+
+(node:5928) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/source-workbench-host-v3.test.ts (62 tests | 1 failed | 3 skipped) 3632ms
+   × admits file captures under the real Linux leaf guard 43ms
+(node:5952) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/source-selection-dom-v3.test.ts (5 tests | 1 skipped) 94ms
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/source-selection-dom-v3.test.ts > source selection keyboard affordances
+Error: browserType.launch: Executable doesn't exist at /home/ubuntu/.cache/ms-playwright/chromium_headless_shell-1194/chrome-linux/headless_shell
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+║ Please run the following command to download new browsers:              ║
+║                                                                         ║
+║     pnpm exec playwright install                                        ║
+║                                                                         ║
+║ <3 Playwright Team                                                      ║
+╚═════════════════════════════════════════════════════════════════════════╝
+ ❯ tests/source-selection-dom-v3.test.ts:18:26
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/source-workbench-host-v3.test.ts > admits file captures under the real Linux leaf guard
+HarnessError: File access check failed — the folder could not be opened safely for this action
+ ❯ denied packages/core/linux-path-guard.ts:11:18
+      9| type DirectoryPath={path:string;leaf:boolean;dev?:string;ino?:string;e…
+     10| interface Session {rpc(request:Record<string,unknown>):Promise<readonl…
+     11| const denied=()=>new HarnessError('CAPABILITY_DENIED','File access che…
+       |                  ^
+     12| const within=(root:string,path:string)=>path===root||path.startsWith(r…
+     13| export function validateLinuxDirectoryPaths(paths:DirectoryPath[],root…
+ ❯ packages/core/linux-path-guard.ts:116:24
+ ❯ withLinuxDirectoryGuard packages/core/linux-path-guard.ts:183:42
+ ❯ SourceWorkbench.resolveSource packages/core/source-workbench.ts:229:14
+ ❯ SourceWorkbench.describe packages/core/source-workbench.ts:259:145
+ ❯ tests/source-workbench-host-v3.test.ts:380:22
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  2 failed | 2 passed (4)
+      Tests  1 failed | 72 passed | 4 skipped (77)
+   Start at  17:07:08
+   Duration  5.75s (tests 73%, import 19%, transform 8%)
+
+    Isolate  4 workers spawned · ~112ms startup each (spawn + environment, per file)
+             at least ~337ms faster with isolate: false — reuses workers across files instead of one per file
+

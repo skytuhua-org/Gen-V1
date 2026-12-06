@@ -118,15 +118,15 @@ Local git history records the following foundations; merging does not establish 
 - **Control consent UI:** #559 (`bdcd12bb`, 2026-11-17; subsequent `0db317d5`) adds contracts, deny tests and the disabled UI in `apps/web/src/ControlConsentPanel.tsx`. `control.consentedBrowserV1` and `control.selectedDesktopV1` are **off**. There is no approved live driver, so browser/desktop control is **not available** (`HOLD_DRIVER_SPECIFICATION`, `HOLD_PLATFORM_PROOF` in the [M16 evidence](../implementation/v6/M16/handoff.md)).
 - **Isolated extension lane:** #838 (`6185a1fa`) and its flag-off guard follow-up #900 (`a2c278ce`), both 2026-11-19, add `packages/plugins/isolated-host.ts` and fail-closed catalog/migration handling. `plugins.isolatedV1` is **off**; without an installed approved backend/platform proof, isolated activation is **not available**. Existing trusted V1 plug-ins are a separate lane, not proof of isolated-extension support ([M13 holds](../implementation/v6/M13/handoff.md)).
 
-Paired clients / remote read synchronization (M17, #836) are **not available**. `remote.readSyncV1` and `remote.submitInputV1` remain false; owned-test TLS does not authorize a production remote endpoint or remote input ([M17 evidence](../implementation/v6/M17/handoff.md)). No L-series automatic skill drafting/updates, work orders, model qualification or demonstration capture is claimed as shipped.
+Paired clients / remote read synchronization (M17, #836) remain **off by default**. The implementation now includes explicit TLS listener configuration, bounded read sync, and conditional durable remote input/exact operation approval, but `remote.readSyncV1` and `remote.submitInputV1` remain false and no public production endpoint is activated by the repository ([M17 evidence](../implementation/v6/M17/handoff.md)). No L-series automatic skill drafting/updates, work orders, model qualification or demonstration capture is claimed as shipped.
 
 ### Provider acceptance
 
-These labels describe repository evidence, not the current user's sign-in or a guarantee for every later revision. `packages/contracts/connections.ts` lists nine implemented connection routes plus two unavailable/pending entries. Only the owned OpenAI subscription has genuine inference evidence in [the 2026-11-01 acceptance report](../2026-11-01-product-completion.md#remaining-acceptance); an implemented adapter or a configured credential is not live-provider verification.
+These labels describe repository evidence, not the current user's sign-in or a guarantee for every later revision. `packages/contracts/connections.ts` lists nine implemented connection routes plus two unavailable/pending entries. Only the owned OpenAI subscription has genuine inference evidence in [the 2026-11-01 acceptance report](../archive/2026-11-01-product-completion.md#remaining-acceptance); an implemented adapter or a configured credential is not live-provider verification.
 
 | Provider / connection ID | Acceptance label | Evidence / boundary |
 | --- | --- | --- |
-| OpenAI — `openai` | **Verified** | Historical owned subscription + Hermes live inference only; [acceptance report](../2026-11-01-product-completion.md#remaining-acceptance). Not current installed-Windows acceptance |
+| OpenAI — `openai` | **Verified** | Historical owned subscription + Hermes live inference only; [acceptance report](../archive/2026-11-01-product-completion.md#remaining-acceptance). Not current installed-Windows acceptance |
 | OpenAI Codex — `openai-codex` | **Preview-unverified** | Report records signed out; independent live sign-in/entitlement/task acceptance open |
 | GitHub Copilot — `github-copilot` | **Preview-unverified** | Report records signed out; independent live acceptance open |
 | xAI / Grok — `xai` | **Preview-unverified** | Report records signed out; independent live acceptance open |
@@ -153,7 +153,7 @@ The [screenshots and videos](media/README.md) show the actual public browser int
 
 ## Verified scope and remaining work
 
-The 0.6.4 source preview passed its Windows CI run. Focused native candidate checks covered workspace cleanup and normal close/reopen recovery. For later revisions, check [GitHub Actions](https://github.com/skytuhua-org/Gen-V1/actions) for the exact commit; source CI does not verify an installed upgrade. Earlier genuine OpenAI/Hermes task verification is documented in [the acceptance report](../2026-11-01-product-completion.md); it does not prove every later build or connection.
+The 0.6.4 source preview passed its Windows CI run. Focused native candidate checks covered workspace cleanup and normal close/reopen recovery. For later revisions, check [GitHub Actions](https://github.com/skytuhua-org/Gen-V1/actions) for the exact commit; source CI does not verify an installed upgrade. Earlier genuine OpenAI/Hermes task verification is documented in [the acceptance report](../archive/2026-11-01-product-completion.md); it does not prove every later build or connection.
 
 ### Pending 0.6.5 freeze gates (not yet merged)
 

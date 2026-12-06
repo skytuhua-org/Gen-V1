@@ -1,6 +1,6 @@
 import {useContext,useEffect,useId,useLayoutEffect,useRef,useState,type CSSProperties,type KeyboardEvent,type PointerEvent,type ReactNode} from 'react';
 import {ChevronDown,ChevronUp,GripVertical,RotateCcw,X} from 'lucide-react';
-import {clampFloatingLayout,FLOATING_COLLAPSED_HEIGHT,readFloatingLayout,writeFloatingLayout,type FloatingAnchor,type FloatingLayout,type FloatingSize,type FloatingViewport} from './floating-layout';
+import {clampFloatingLayout,floatingInvokerOrigin,FLOATING_COLLAPSED_HEIGHT,readFloatingLayout,writeFloatingLayout,type FloatingAnchor,type FloatingLayout,type FloatingSize,type FloatingViewport} from './floating-layout';
 import {bringForward,layerFor,removeLayer,subscribeLayer} from './floating-order';
 import {chordFor} from './keyboard-bindings';
 import {matchesShortcut} from './shell-layout';
@@ -43,6 +43,19 @@ export function FloatingWindow({id,title,children,open=true,onClose,anchor='top-
     return sizing==='content'?clampFloatingLayout({...restored,height:initial.height},areaFor(restored.collapsed),minSize):restored;
   });
   const current=useRef(layout);current.current=layout;
+  const handoffOrigin=useRef<DOMRect|undefined>(undefined),handoff=useRef<Animation|undefined>(undefined);
+  const cancelHandoff=()=>{handoffOrigin.current=undefined;handoff.current?.cancel();handoff.current=undefined;if(shell.current)shell.current.style.removeProperty('transition');};
+  const prepareHandoff=()=>{const bounds=shell.current?.getBoundingClientRect();cancelHandoff();if(!shell.current||minimizeOnly)return;handoffOrigin.current=bounds;shell.current.style.transition='none';};
+  useLayoutEffect(()=>{
+    const before=handoffOrigin.current,node=shell.current;handoffOrigin.current=undefined;
+    if(!before||!node)return;
+    const after=node.getBoundingClientRect();
+    const animation=node.closest('.app-shell')?.getAttribute('data-panel-animations')==='false'?undefined:animateTask(node,[{opacity:.6,transform:`translate(${before.left-after.left}px,${before.top-after.top}px)`},{opacity:1,transform:'translate(0px,0px)'}],0,{duration:'--ui-motion-panel-enter',easing:'--ui-ease-enter'});
+    handoff.current=animation;
+    const done=()=>{if(handoff.current===animation){handoff.current=undefined;node.style.removeProperty('transition');}};
+    if(animation)void animation.finished.then(done).catch(done);else done();
+  },[layout]);
+  useLayoutEffect(()=>()=>cancelHandoff(),[]);
   const resizeOrigin=useRef({layout,width:window.visualViewport?.width??window.innerWidth,height:window.visualViewport?.height??window.innerHeight});
   const [layer,setLayer]=useState(()=>layerFor(id)),[interacting,setInteracting]=useState(false),[adjusting,setAdjusting]=useState(Boolean(rail)),[rendered,setRendered]=useState(open);
   const committedGeometry=useRef<{x:number;y:number;width:number;height:number;collapsed:boolean}|undefined>(undefined);
@@ -59,10 +72,9 @@ export function FloatingWindow({id,title,children,open=true,onClose,anchor='top-
   },[id,open]);
   useLayoutEffect(()=>{
     const wasOpen=previousOpen.current;previousOpen.current=open;
-    const invokerOrigin=()=>{const rect=shell.current?.getBoundingClientRect(),invoker=opener.current?.isConnected?opener.current.getBoundingClientRect():null;return rect&&invoker?`${invoker.left+invoker.width/2-rect.left}px ${invoker.top+invoker.height/2-rect.top}px`:'center';};
     if(!open){
       entrance.current?.cancel();stopInteraction.current();if(wasOpen&&shell.current?.contains(document.activeElement)&&opener.current?.isConnected)opener.current.focus({preventScroll:true});
-      const origin=invokerOrigin();
+      const origin=floatingInvokerOrigin(shell.current,opener.current);
       const animation=wasOpen&&!reducedMotion()&&shell.current?.closest('.app-shell')?.getAttribute('data-panel-animations')!=='false'?animateTask(shell.current,[{opacity:1,transform:'scale(1)',transformOrigin:origin},{opacity:0,transform:'scale(.97)',transformOrigin:origin}],140,{duration:'--ui-motion-popup-exit',easing:'--ui-ease-move'}):undefined;
       if(!animation){setRendered(false);return;}
       let active=true;void animation.finished.then(()=>{if(active)setRendered(false);}).catch(()=>{});
@@ -72,7 +84,7 @@ export function FloatingWindow({id,title,children,open=true,onClose,anchor='top-
     update(current.current);
     if(wasOpen)return;
     if(wasOpen===false)opener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
-    const origin=invokerOrigin();
+    const origin=floatingInvokerOrigin(shell.current,opener.current);
     const animation=shell.current?.closest('.app-shell')?.getAttribute('data-panel-animations')==='false'?undefined:animateTask(shell.current,[{opacity:0,transform:'scale(.95)',transformOrigin:origin},{opacity:1,transform:'scale(1)',transformOrigin:origin}],180,{duration:'--ui-motion-popup-enter',easing:'--ui-ease-enter'});
     entrance.current=animation;
     if(wasOpen===false&&focusOnOpen)(minimizeOnly?(current.current.collapsed?summaryButton:minimizeButton):moveButton).current?.focus({preventScroll:true});
@@ -157,6 +169,7 @@ export function FloatingWindow({id,title,children,open=true,onClose,anchor='top-
   const close=()=>{stopInteraction.current();onClose?.();};
   const restorePosition=()=>{
     stopInteraction.current();collapsedOrigin.current=undefined;
+    prepareHandoff();
     const before=current.current,area=areaFor(before.collapsed,!rail),visibleHeight=before.collapsed?FLOATING_COLLAPSED_HEIGHT:before.height;
     update({...before,floating:!rail,x:(area.right??area.width)-before.width-(rail?0:8),y:anchor==='bottom-right'?(area.bottom??area.height)-visibleHeight-(rail?0:8):(rail?0:Math.max(72,area.top??0))},true);
   };
@@ -173,11 +186,13 @@ export function FloatingWindow({id,title,children,open=true,onClose,anchor='top-
     const step=event.altKey?2:12;
     if(event.key==='Home'){restorePosition();return;}
     if(event.shiftKey&&sizing==='content')return;
+    if(rail&&!floating.current)prepareHandoff();
     const before=release(),dx=event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0,dy=event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0;
     update(resize||event.shiftKey?{...before,width:before.width+dx,height:before.height+dy}:{...before,x:before.x+dx,y:before.y+dy},true);
   };
   const pointer=(event:PointerEvent<HTMLElement>,resize=false)=>{
     if(event.button!==0||minimizeOnly||activePointer.current!==null)return;
+    cancelHandoff();
     event.preventDefault();bringForward(id);collapsedOrigin.current=undefined;
     event.currentTarget.focus({preventScroll:true});const element=event.currentTarget,start=release(),x=event.clientX,y=event.clientY,pointerId=event.pointerId;
     setInteracting(true);document.documentElement.classList.add('floating-window-interaction');element.setPointerCapture?.(pointerId);activePointer.current=pointerId;

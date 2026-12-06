@@ -1,12 +1,11 @@
 import {it,expect} from 'vitest';
-import {createHash} from 'node:crypto';
+import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {
  EditPreviewRegistry,parseFinalArguments,locateAnchor,verifyEditPreimage,
 } from '../packages/core/edit-preview.ts';
 import {editPreviewV1Schema,CODE_INTELLIGENCE_LIMITS} from '../packages/contracts/code-intelligence.ts';
 import {HarnessError} from '../packages/contracts/index.ts';
 
-const sha=(value:string)=>createHash('sha256').update(value).digest('hex');
 const schemaDigest=sha('{"type":"object","properties":{"files":{}}}');
 const args=(path:string,content:string)=>JSON.stringify({files:[{path,content}]});
 const owner='run-1';
@@ -64,6 +63,27 @@ it('open previews are bounded to 8 per run and 256 KiB aggregate',()=>{
  }catch(error){rejected=error instanceof HarnessError;}
  expect(rejected).toBe(true);
  expect(registry.get(preview.previewId,owner)!.state).toBe('INVALID');
+});
+
+it('terminal preview history remains bounded while a newer preview stays visible',async()=>{
+ const registry=new EditPreviewRegistry();
+ const raw=args('a.ts','terminal history');
+ const ids:string[]=[];
+ for(let index=0;index<CODE_INTELLIGENCE_LIMITS.previewHistoryPerOwner;index++){
+  const preview=registry.begin(owner,schemaDigest);
+  ids.push(preview.previewId);
+  registry.append(preview.previewId,owner,raw);
+  await registry.seal(preview.previewId,owner,()=>null);
+  registry.validateFinal(preview.previewId,owner,sha(raw));
+  registry.settle(preview.previewId,owner,'APPLIED');
+ }
+ expect(registry.list(owner)).toHaveLength(CODE_INTELLIGENCE_LIMITS.previewHistoryPerOwner);
+ const newer=registry.begin(owner,schemaDigest);
+ const listed=registry.list(owner);
+ expect(listed).toHaveLength(CODE_INTELLIGENCE_LIMITS.previewHistoryPerOwner);
+ expect(registry.get(ids[0]!,owner)).toBeNull();
+ expect(listed.at(-1)).toMatchObject({previewId:newer.previewId,state:'STREAMING_UNAPPLIED'});
+ expect(listed.filter(preview=>preview.state==='APPLIED')).toHaveLength(CODE_INTELLIGENCE_LIMITS.previewHistoryPerOwner-1);
 });
 
 it('cancellation discards the preview entirely',()=>{

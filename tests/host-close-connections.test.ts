@@ -1,22 +1,20 @@
 import { afterEach, expect, it } from 'vitest';
 import { Agent, request } from 'node:http';
 import { connect, type Socket } from 'node:net';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
-import { buildServer } from '../apps/server/server.ts';
-import type { RuntimeAdapter } from '../packages/contracts/index.ts';
+import { serverTestApp } from './fixtures/server-test-app.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'harness-host-close-')), store = new Store(root);
-  const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime), app = await buildServer(service, { port: 4317, dev: false });
+  const sockets: Socket[] = [];
   let release = () => {};
+  let close: () => Promise<void> = () => Promise.resolve();
+  const { app } = await serverTestApp('harness-host-close-', {
+    authenticate: false,
+    removeRoot: true,
+    beforeClose: async () => { release(); for (const socket of sockets) socket.destroy(); await close(); },
+  });
   const held = new Promise<void>(done => { release = done; });
   let arrived = () => {};
   const received = new Promise<void>(done => { arrived = done; });
@@ -29,14 +27,8 @@ async function fixture() {
   const serverClose = app.server.close.bind(app.server);
   app.server.close = ((callback?: (error?: Error) => void) => { serverClosing(); return serverClose(callback); }) as typeof app.server.close;
   const { port } = app.server.address() as { port: number };
-  const sockets: Socket[] = [];
   let closed: Promise<void> | undefined;
-  const close = () => closed ??= app.close().then(() => {});
-  cleanups.push(async () => {
-    release(); for (const socket of sockets) socket.destroy();
-    await close(); await service.dispose(); store.close();
-    await rm(root, { recursive: true, force: true });
-  });
+  close = () => closed ??= app.close().then(() => {});
   const raw = async (bytes?: string) => {
     const socket = connect(port, '127.0.0.1'); sockets.push(socket); socket.on('error', () => {});
     await new Promise<void>(done => socket.once('connect', () => done()));

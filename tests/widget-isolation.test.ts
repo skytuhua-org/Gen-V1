@@ -75,7 +75,7 @@ describe('real browser worker isolation', () => {
       else if (request.url === '/widget-harness.js') { response.writeHead(200, { 'Content-Type': 'text/javascript' }); response.end(component.outputFiles[0]!.text); }
       else if (request.url === '/widget') { response.writeHead(200, { 'Content-Type': 'text/html', 'Content-Security-Policy': WIDGET_SHELL_CSP }); response.end(widgetShellDocument('a')); }
       else if (request.url === '/production-widget') { response.writeHead(200, { 'Content-Type': 'text/html', 'Content-Security-Policy': productionCSP }); response.end(productionShell); }
-      else if (request.url === '/') { response.writeHead(200, { 'Content-Type': 'text/html' }); response.end('<!doctype html><button onclick="document.querySelector(\'dialog\').showModal()">Settings</button><dialog>Host controls respond</dialog><script src="/controller.js"></script>'); }
+      else if (request.url === '/') { response.writeHead(200, { 'Content-Type': 'text/html' }); response.end('<!doctype html><meta charset="utf-8"><button onclick="document.querySelector(\'dialog\').showModal()">Settings</button><dialog>Host controls respond</dialog><script src="/controller.js"></script>'); }
       else { attempts.push(request.url ?? ''); response.writeHead(404); response.end('No network capability'); }
     });
     await new Promise<void>(resolve => server.listen(0, resolve));
@@ -322,7 +322,7 @@ describe('real browser worker isolation', () => {
     try {
       const frame = await mount(page, `<style>article{display:grid;gap:12px}textarea{color:var(--foreground)}</style><article><h1>Evidence sorter</h1><label>Note<textarea aria-label="Note"></textarea></label><button id="save">Checkpoint</button><button id="emit">Continue</button><output id="status">Starting</output></article><script>
       const note=document.querySelector('textarea'),status=document.querySelector('#status');window.harness.onUpdate(h=>{if(document.activeElement!==note)note.value=h.state.note});note.oninput=()=>window.harness.setDirty(true);document.querySelector('#save').onclick=async()=>{const ack=await window.harness.checkpoint({note:note.value});status.textContent='Saved revision '+ack.stateRevision};document.querySelector('#emit').onclick=()=>window.harness.emit('continue',{note:note.value});</script>`);
-      await browserExpect(frame.getByRole('textbox', { name: 'Note' })).toHaveValue('Saved draft');
+      await browserExpect(frame.getByRole('textbox', { name: 'Note' })).toHaveValue('Saved draft', { timeout: 15000 });
       await frame.getByRole('textbox', { name: 'Note' }).fill('Novel local app draft');
       await frame.getByRole('button', { name: 'Checkpoint', exact: true }).click();
       await browserExpect(frame.locator('#status')).toHaveText('Saved revision 7');

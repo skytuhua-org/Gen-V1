@@ -96,7 +96,7 @@ describe('overlay entry motion', () => {
           });
         }, policy);
         for (const measurement of measurements) {
-          expect(measurement.blur).toBe('blur(6px)');
+          expect(measurement.blur).toBe('blur(4px)');
           expect(measurement.name, JSON.stringify(measurement)).toBe('none');
           if (policy === 'full' && measurement.className.includes('ui-modal')) {
             // Every shared modal fades its real backdrop pseudo-element in.
