@@ -328,8 +328,18 @@ function observeUsage(session: AgentSession, slotId: string, model: Parameters<t
   };
 }
 
+export function terminalAssistantError(messages: readonly unknown[], startIndex: number): string | undefined {
+  for (const message of messages.slice(startIndex).reverse()) {
+    const row = typeof message === 'object' && message !== null ? message as { role?: unknown; stopReason?: unknown; errorMessage?: unknown } : {};
+    if (row.role !== 'assistant' || row.stopReason !== 'error') continue;
+    return typeof row.errorMessage === 'string' && row.errorMessage ? row.errorMessage.slice(0, 1000) : 'assistant provider response failed';
+  }
+  return undefined;
+}
+
 async function promptWithTimeout(session: AgentSession, content: string, timeoutMs: number): Promise<{ status: 'completed' | 'timeout' | 'failed'; error?: string }> {
   let timer: NodeJS.Timeout | undefined;
+  const messageStart = session.messages.length;
   try {
     const outcome = await Promise.race([
       session.prompt(content).then(
@@ -341,8 +351,10 @@ async function promptWithTimeout(session: AgentSession, content: string, timeout
     if (outcome.status === 'timeout') {
       await session.abort().catch(() => undefined);
       await session.waitForIdle().catch(() => undefined);
+      return outcome;
     }
-    return outcome;
+    const assistantError = outcome.status === 'completed' ? terminalAssistantError(session.messages, messageStart) : undefined;
+    return assistantError ? { status: 'failed', error: assistantError } : outcome;
   } finally {
     if (timer) clearTimeout(timer);
   }
