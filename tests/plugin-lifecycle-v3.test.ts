@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {sha256Hex as hash} from '../packages/core/hash.ts';
 import {mkdtemp,mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -8,7 +8,6 @@ import {IsolatedExtensionHost,type WorkerExit,type WorkerTransport} from '../pac
 import {admitIsolatedPackage,evaluateMigrationPlan,updatePreview} from '../packages/plugins/lifecycle.ts';
 import type {ExecutionBackend} from '../packages/core/execution-policy.ts';
 
-const hash=(value:string|Uint8Array)=>createHash('sha256').update(value).digest('hex');
 const manifest=(over:Record<string,unknown>={})=>pluginManifestV2Schema.parse({manifestVersion:2,pluginId:'sample-ext',version:'1.0.0',packageDigest:hash('package'),protocolVersion:1,declaredCapabilities:['tools.invoke','data.read','data.write'],toolSchemas:[{name:'echo',parameters:{type:'object'}},{name:'secretProbe',parameters:{type:'object'}}],dataNamespace:'sample-ext',executionProfileRef:'WORKSPACE_EXECUTE_NO_NETWORK',...over});
 const plan=(over:Record<string,unknown>={})=>({planId:'migration-1',inputVersion:'1.0.0',outputVersion:'2.0.0',backupDigest:hash('backup'),executableSha256:hash('migrator'),approvedAt:new Date().toISOString(),validationReceipt:'receipt-1',...over});
 
@@ -30,12 +29,12 @@ class FakeTransport implements WorkerTransport{
 }
 
 const fixture=(over:{enabled?:boolean;backendId?:string|null;backends?:ExecutionBackend[];transport?:FakeTransport}={})=>{
- const transports:FakeTransport[]=[];
+ const transports:FakeTransport[]=[];let injected=over.transport;
  const host=new IsolatedExtensionHost({
   enabled:()=>over.enabled??true,
   approvedBackendId:()=>over.backendId===undefined?'test-backend':over.backendId,
   backends:()=>over.backends??[backend()],
-  launcher:{async launch(){const transport=over.transport??new FakeTransport();transports.push(transport);return transport;}},
+  launcher:{async launch(){const transport=injected??new FakeTransport();injected=undefined;transports.push(transport);return transport;}},
   drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:200,
  });
  const manifestV2=manifest();
@@ -143,6 +142,22 @@ describe('M13 leased lifecycle',()=>{
   await host.activate('sample-ext');
   await expect(host.disable('sample-ext')).resolves.toBe('UNKNOWN');
   await expect(host.activate('sample-ext')).rejects.toThrowError(expect.objectContaining({code:'INVALID_STATE'}));
+ });
+ it('waits for failed-worker cleanup confirmation before starting a replacement',async()=>{
+  const transport=new FakeTransport();
+  const {host,transports}=fixture({transport});
+  await host.activate('sample-ext');
+  let confirmCleanup!:(value:boolean)=>void;
+  transport.terminate=async()=>{transport.terminated=true;return await new Promise<boolean>(resolve=>{confirmCleanup=resolve;});};
+  transport.exit({code:1,signal:null});
+  expect(host.record('sample-ext')?.lease?.state).toBe('FAILED');
+  const replacement=host.activate('sample-ext');
+  await new Promise(resolve=>setImmediate(resolve));
+  expect(transports).toHaveLength(1);
+  confirmCleanup(true);
+  await expect(replacement).resolves.toMatchObject({state:'ACTIVE',generation:2});
+  expect(transports).toHaveLength(2);
+  await host.close();
  });
  it('update drains the old generation before publishing the new one',async()=>{
   const {host,transports}=fixture();

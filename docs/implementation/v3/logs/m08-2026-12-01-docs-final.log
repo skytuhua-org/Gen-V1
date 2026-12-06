@@ -1,0 +1,5 @@
+
+> gen-v1@0.6.5 check:docs-links C:\Users\Administrator\repos\Gen-V1-m08
+> node scripts/check-doc-links.mjs
+
+787 Markdown files, 9373 links (external URLs skipped; pass --external): 0 broken, 0 warnings, 39 skipped as uncommitted (pass --verbose to list)

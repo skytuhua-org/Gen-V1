@@ -1,0 +1,402 @@
+{"argv":["pnpm","test:browser"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-05T23:44:25.066Z","endedAt":"2026-12-06T01:43:23.434Z","gitHead":"548f7bf1a36458edc5103af0aa12f00ffe5ccb76","worktreeClean":true}
+
+--- stdout ---
+
+> gen-v1@0.6.5 test:browser C:\m03-proof-run
+> node --import tsx scripts/test-browser.ts
+
+Browser results: C:\m03-proof-run\test-results\browser\run-1796514265490-1d8b9772-f8aa-4b16-befa-cc45a78b59ad
+
+Browser suite: root (23 spec files)
+
+Running 206 tests using 1 worker
+
+  ok   1 tests\e2e\artifact-acknowledgment.spec.ts:6:1 › an older snapshot cannot replace a newer acknowledged selection (4.4s)
+  ok   2 tests\e2e\background-work-host.spec.ts:76:1 › actual App continues the original foreground process into owned background work (1.4s)
+  ok   3 tests\e2e\background-work-host.spec.ts:107:1 › actual App supersedes the transfer choice when the original process finishes while focused (1.2s)
+  ok   4 tests\e2e\background-work-host.spec.ts:124:1 › actual App binds one human response to the exact background request (1.6s)
+  ok   5 tests\e2e\background-work-host.spec.ts:145:1 › actual App decline records cancellation without approval or follow-up (1.5s)
+  ok   6 tests\e2e\background-work-host.spec.ts:158:1 › actual App IME composition cannot submit before composition end (1.7s)
+  ok   7 tests\e2e\background-work-host.spec.ts:176:1 › actual App supersedes a dirty old revision instead of transferring its draft (1.7s)
+  ok   8 tests\e2e\background-work-host.spec.ts:210:3 › actual App denies a dirty response after run identity changes (2.0s)
+  ok   9 tests\e2e\background-work-host.spec.ts:210:3 › actual App denies a dirty response after epoch changes (1.7s)
+  ok  10 tests\e2e\background-work-host.spec.ts:210:3 › actual App denies a dirty response after project changes (1.7s)
+  ok  11 tests\e2e\background-work-host.spec.ts:210:3 › actual App denies a dirty response after workspace changes (1.8s)
+  ok  12 tests\e2e\background-work-host.spec.ts:210:3 › actual App denies a dirty response after account binding changes (1.8s)
+  ok  13 tests\e2e\background-work-host.spec.ts:257:1 › actual App exposes empty and unavailable-intake states before work exists (1.6s)
+  ok  14 tests\e2e\background-work-host.spec.ts:265:1 › actual App keeps offline failure distinct and retries to success (1.7s)
+  ok  15 tests\e2e\background-work-host.spec.ts:295:1 › actual App cancel settles live human work without approval or follow-up (1.5s)
+  ok  16 tests\e2e\background-work-host.spec.ts:307:1 › actual App keeps focus identity across schedule pause and output disclosure controls (1.9s)
+  ok  17 tests\e2e\background-work-host.spec.ts:333:1 › actual App dismissal neither submits nor approves human work (2.3s)
+  ok  18 tests\e2e\background-work-host.spec.ts:349:1 › actual App keeps a same-owner same-revision draft across refresh (1.8s)
+  ok  19 tests\e2e\background-work-host.spec.ts:360:1 › actual App exposes a stale response error and recovery without completing work (1.6s)
+  ok  20 tests\e2e\background-work-host.spec.ts:396:1 › actual host rejects a foreign-thread response without resuming owned work (1.5s)
+  ok  21 tests\e2e\background-work-host.spec.ts:411:1 › actual host denies unauthenticated and forged-CSRF human commands before service admission (1.4s)
+  ok  22 tests\e2e\background-work-host.spec.ts:431:1 › actual host rejects unknown, malformed and plaintext-credential human responses (81ms)
+  ok  23 tests\e2e\background-work-host.spec.ts:448:1 › actual host preserves replay identity and rejects a changed replay (79ms)
+  ok  24 tests\e2e\background-work-host.spec.ts:462:1 › actual App credential steps use the secure surface rather than plaintext entry (1.4s)
+  ok  25 tests\e2e\background-work-host.spec.ts:471:1 › actual App loading state is distinct before real host data arrives (1.5s)
+  ok  26 tests\e2e\clarity-data-work.spec.ts:6:1 › trend gives its actual scale and units without hiding gaps or fabricating a zero baseline (2.1s)
+  ok  27 tests\e2e\clarity-data-work.spec.ts:14:1 › flat and unavailable trends describe only supplied values (1.9s)
+  ok  28 tests\e2e\clarity-data-work.spec.ts:19:118 › trend periods align with their plotted values at 1440px light (1.7s)
+  ok  29 tests\e2e\clarity-data-work.spec.ts:19:118 › trend periods align with their plotted values at 390px light (1.7s)
+  ok  30 tests\e2e\clarity-data-work.spec.ts:19:118 › trend periods align with their plotted values at 1440px dark (1.9s)
+  ok  31 tests\e2e\clarity-data-work.spec.ts:27:45 › light architecture is legible before selecting a node (3.6s)
+  ok  32 tests\e2e\clarity-data-work.spec.ts:27:45 › dark architecture is legible before selecting a node (3.8s)
+  ok  33 tests\e2e\clarity-data-work.spec.ts:34:1 › save feedback reserves its checkmark for acknowledged saves (2.7s)
+  ok  34 tests\e2e\dark-default.spec.ts:4:1 › the document paints dark before the application module starts (132ms)
+  ok  35 tests\e2e\dark-default.spec.ts:9:1 › the mounted shell stays dark while fresh settings are still loading on a light device (1.2s)
+  ok  36 tests\e2e\dark-default.spec.ts:14:47 › an existing light preference still controls the loaded application (1.8s)
+  ok  37 tests\e2e\dark-default.spec.ts:14:47 › an existing system preference still controls the loaded application (1.7s)
+  ok  38 tests\e2e\document-window.spec.ts:6:1 › an expanded artifact keeps its handoff editor interactive and owns Escape separately (3.9s)
+  ok  39 tests\e2e\document-window.spec.ts:14:1 › opens actual editable text, docks beside chat and retains the draft after floating and reload (5.6s)
+  ok  40 tests\e2e\document-window.spec.ts:27:1 › new source never overwrites edited text and the document can explicitly adopt the update (3.0s)
+  ok  41 tests\e2e\document-window.spec.ts:33:1 › granted text clears immediately on revocation and retry rereads the authorized source (2.3s)
+  ok  42 tests\e2e\document-window.spec.ts:43:1 › narrow document window has no page overflow and keyboard undocking retains its editor (2.2s)
+  ok  43 tests\e2e\document-window.spec.ts:50:1 › large edited source fits the real host state limit without duplicating the source text (7.2s)
+  ok  44 tests\e2e\document-window.spec.ts:55:1 › closing and reloading the handoff preserves its reading position (4.1s)
+  ok  45 tests\e2e\document-window.spec.ts:60:1 › oversized UTF-8 edits are rejected without replacing the last durable draft (2.5s)
+  ok  46 tests\e2e\document-window.spec.ts:65:1 › retargeting a document cannot overwrite a draft belonging to its previous source (3.0s)
+  ok  47 tests\e2e\document-window.spec.ts:72:41 › Plan summary and a docked handoff remain reachable together at 1920px (2.8s)
+  ok  48 tests\e2e\document-window.spec.ts:72:41 › Plan summary and a docked handoff remain reachable together at 1440px (2.8s)
+  ok  49 tests\e2e\document-window.spec.ts:72:41 › Plan summary and a docked handoff remain reachable together at 1280px (2.7s)
+  ok  50 tests\e2e\document-window.spec.ts:72:41 › Plan summary and a docked handoff remain reachable together at 390px (2.6s)
+  ok  51 tests\e2e\host-loop.spec.ts:16:1 › trusted catalog rejects broken and oversized updates, then supports a real repaired action, focus, reload and cancellation (3.5s)
+  ok  52 tests\e2e\host-loop.spec.ts:80:1 › agent work evidence reaches the supported all-agents UI through the real host (1.9s)
+  ok  53 tests\e2e\host-loop.spec.ts:120:3 › scripted typed agent work › starts one authorized read-only child and reopens its reported result (5.7s)
+  ok  54 tests\e2e\host-loop.spec.ts:198:1 › actual create/send, cookies/CSRF/SSE and structured host autosave survive reload (2.4s)
+  ok  55 tests\e2e\host-loop.spec.ts:241:1 › durable decision validation and acceptance continue the same owning runtime once (2.5s)
+  ok  56 tests\e2e\host-loop.spec.ts:284:1 › host fixture restart releases an unused connection (183ms)
+M01_RESTART_STAGE {"phase":"case-start","elapsedMs":0.39979999999923166,"commands":0}
+M01_RESTART_STAGE {"phase":"navigation-request:/","elapsedMs":5.995299999995041,"commands":0}
+M01_RESTART_STAGE {"phase":"navigation-response:200","elapsedMs":9.720400000005611,"commands":0}
+M01_RESTART_STAGE {"phase":"domcontentloaded","elapsedMs":38.77689999999711,"commands":0}
+M01_RESTART_STAGE {"phase":"load","elapsedMs":47.886899999997695,"commands":0}
+M01_RESTART_STAGE {"phase":"grant-ready","elapsedMs":2375.748200000002,"commands":2}
+M01_RESTART_STAGE {"phase":"operation-prepared","elapsedMs":3497.4658000000054,"commands":3}
+M01_RESTART_STAGE {"phase":"approval-start","elapsedMs":4345.868499999997,"commands":7}
+M01_RESTART_STAGE {"phase":"effect-recorded","elapsedMs":5314.546799999996,"commands":8}
+M01_RESTART_STAGE {"phase":"detach-page-start","elapsedMs":5315.21639999999,"commands":8}
+M01_RESTART_STAGE {"phase":"domcontentloaded","elapsedMs":5356.0575999999855,"commands":8}
+M01_RESTART_STAGE {"phase":"load","elapsedMs":5356.559300000008,"commands":8}
+M01_RESTART_STAGE {"phase":"detach-page-complete","elapsedMs":5357.721000000005,"commands":8}
+M01_RESTART_STAGE {"phase":"host-closing","elapsedMs":5357.77870000001,"commands":8}
+M01_RESTART_STAGE {"phase":"host-starting","elapsedMs":5414.636299999998,"commands":8}
+M01_RESTART_STAGE {"phase":"host-ready","elapsedMs":5449.099999999991,"commands":8}
+M01_RESTART_STAGE {"phase":"restored-navigation-start","elapsedMs":5452.520499999999,"commands":8}
+M01_RESTART_STAGE {"phase":"navigation-request:/","elapsedMs":5456.870899999994,"commands":8}
+M01_RESTART_STAGE {"phase":"navigation-response:200","elapsedMs":5461.980200000005,"commands":8}
+M01_RESTART_STAGE {"phase":"domcontentloaded","elapsedMs":5476.088200000013,"commands":8}
+M01_RESTART_STAGE {"phase":"load","elapsedMs":5484.959799999997,"commands":8}
+M01_RESTART_STAGE {"phase":"restored-navigation-complete","elapsedMs":5849.82650000001,"commands":8}
+M01_RESTART_STAGE {"phase":"recovery-evidence-complete","elapsedMs":5990.931800000006,"commands":8}
+  ok  57 tests\e2e\host-loop.spec.ts:301:1 › generated operation button requires native approval; restart restores without repeating effects (6.1s)
+  ok  58 tests\e2e\host-loop.spec.ts:358:1 › stale structured action shows rejection and retains its local review UI (1.3s)
+  ok  59 tests\e2e\host-loop.spec.ts:374:1 › generated app validates mount tickets, source/channel/current nonce/state; acknowledges checkpoint and preserves same iframe (3.3s)
+  ok  60 tests\e2e\host-loop.spec.ts:448:1 › real widget checkpoint ACK immediately submits the accepted state through Artifact (1.3s)
+  ok  61 tests\e2e\host-loop.spec.ts:469:49 › real widget replacement during lease acquisition preserves the released old lease (1.4s)
+  ok  62 tests\e2e\host-loop.spec.ts:469:49 › real widget replacement during lease acquisition preserves the replacement lease (1.6s)
+  ok  63 tests\e2e\host-loop.spec.ts:509:1 › cross-site infinite-loop widget leaves Settings, Stop and host navigation responsive (5.3s)
+  ok  64 tests\e2e\host-loop.spec.ts:561:1 › generated program startup failure preserves host controls and durable artifact state (2.4s)
+  -   65 tests\e2e\host-loop.spec.ts:571:1 › the real host rejects generated apps while preserving its trusted interface
+  ok  66 tests\e2e\integration-secret-references.spec.ts:45:1 › settings show only the opaque reference and approved destination metadata (2.3s)
+  ok  67 tests\e2e\integration-secret-references.spec.ts:56:1 › disabled reference authority does not misrepresent a configured credential as missing (2.3s)
+  ok  68 tests\e2e\integration-secret-references.spec.ts:65:1 › an unconfigured credential is explicit without a secret entry or reveal control (2.4s)
+  ok  69 tests\e2e\integration-secret-references.spec.ts:73:1 › metadata failure stays unavailable and reload performs only a read (2.6s)
+  ok  70 tests\e2e\integration-secret-references.spec.ts:83:1 › unexpected credential material in a response is rejected without rendering it (2.3s)
+  ok  71 tests\e2e\integration-secret-references.spec.ts:92:1 › reference and executable identities wrap inside narrow settings (3.1s)
+  ok  72 tests\e2e\integration-secret-references.spec.ts:102:1 › existing integration enable controls still work independently of metadata (2.6s)
+  ok  73 tests\e2e\journal-reload.spec.ts:3:1 › a last edit survives reload before IndexedDB opens its write transaction (768ms)
+  ok  74 tests\e2e\journal-reload.spec.ts:26:1 › successful CAS clear stays newer across clock rollback (1.4s)
+  ok  75 tests\e2e\journal-reload.spec.ts:81:1 › repeated CAS replacements advance when the wall clock stays fixed (318ms)
+  ok  76 tests\e2e\journal-reload.spec.ts:101:1 › a later peer edit survives an acknowledgment of the captured generation (1.4s)
+M01_LATENCY_STAGE_REPORT {"fixture":"Host contract fixture (no model inference)","scope":"Warm local Chromium fixture; no inference, cold startup or provider latency included. Event/spec samples include host commit time, SSE snapshot reconciliation and rendering.","hardware":{"platform":"win32","release":"10.0.20348","cpu":"INTEL(R) XEON(R) PLATINUM 8559C","logicalCpus":8,"totalMemoryBytes":34355564544},"runtime":{"node":"v24.22.2","browser":"159.0.8154.6","viewport":{"width":1440,"height":1000}},"fixtureSize":{"specBytes":805,"nodes":5},"samples":{"local":[21.5,0.7999999988824129,18,0.7000000011175871,18.399999998509884,1.099999999627471,17.199999999254942,0.6000000014901161,17.200000001117587,0.5,19.09999999962747,0.7000000011175871,17.299999998882413,0.7999999988824129,17.300000000745058,0.7000000011175871,17.699999999254942,0.6999999992549419,18.200000001117587,0.8000000007450581,17.59999999962747,0.599999999627471,16.90000000037253,0.599999999627471,17,0.5,18.40000000037253,0.7999999988824129,18.90000000037253,0.6000000014901161,17.09999999962747,0.900000000372529,17.59999999962747,0.599999999627471,17.199999999254942,0.8999999985098839,17.200000001117587,0.599999999627471,17.09999999962747,0.599999999627471,16.90000000037253,0.6999999992549419,17.299999998882413,1,27.800000000745058,0.599999999627471,19.90000000037253,0.7999999988824129,16.800000000745058,0.7999999988824129,16.699999999254942,0.7999999988824129,28.09999999962747,0.5,22,0.5,18.100000001490116,0.599999999627471,18.09999999962747,0.900000000372529,16.800000000745058,0.7000000011175871,16.699999999254942,0.7000000011175871,16.800000000745058,0.7000000011175871,17,0.6999999992549419,18.799999998882413,0.5,16.799999998882413,0.599999999627471,18.59999999962747,0.7999999988824129,18.90000000037253,0.6000000014901161,18.5,0.599999999627471,19.59999999962747,0.5,27.59999999962747,0.599999999627471,16.5,0.7000000011175871,16.90000000037253,0.599999999627471,16.699999999254942,0.6000000014901161,16.699999999254942,0.5,16.899999998509884,0.5,19.699999999254942,0.6999999992549419,17.800000000745058,0.6999999992549419,16.700000001117587,0.599999999627471,23.399999998509884,0.599999999627471],"eventToVisible":[53,45,40,40,37,45,38,43,57,53,48,64,49,43,57,56,50,117,53,58,56,51,67,57,63,54,64,53,48,66,70,21,88,78,84,60,72,66,65,82,68,81,62,68,129,65,66,65,75,66,85,71,97,79,76,220,97,100,84,94],"specToVisible":[42,29,36,42,34,53,39,35,29,33,31,196,27,29,26,27,32,28,30,29,28,25,28,27,28,24,28,29,27,28,29,27,34,34,35,26,29,27,31,280,32,24,28,28,31,26,27,25,25,29,28,25,29,29,25,36,30,26,35,25]},"diagnostics":{"afterLocal":{"pendingRequests":[{"path":"/api/commands","command":"edit.begin","startedAt":1796514458955,"ageMs":0}],"hostCommands":104},"eventStages":[{"sample":0,"messageId":"latency-event-0","hostDurationMs":19.185700000001816,"committed":1796514440920,"hostReturnedAt":1796514440939,"visibleAt":1796514440973,"receivedAt":1796514440944,"eventSequence":14,"receiveToDomMs":29,"hostReturnToReceiveMs":5,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":1,"messageId":"latency-event-1","hostDurationMs":6.64869999999064,"committed":1796514440987,"hostReturnedAt":1796514440993,"visibleAt":1796514441032,"receivedAt":1796514441000,"eventSequence":15,"receiveToDomMs":32,"hostReturnToReceiveMs":7,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":2,"messageId":"latency-event-2","hostDurationMs":4.720899999985704,"committed":1796514441044,"hostReturnedAt":1796514441048,"visibleAt":1796514441084,"receivedAt":1796514441053,"eventSequence":16,"receiveToDomMs":31,"hostReturnToReceiveMs":5,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":3,"messageId":"latency-event-3","hostDurationMs":6.214599999977509,"committed":1796514441094,"hostReturnedAt":1796514441101,"visibleAt":1796514441134,"receivedAt":1796514441105,"eventSequence":17,"receiveToDomMs":29,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":4,"messageId":"latency-event-4","hostDurationMs":2.0891999999876134,"committed":1796514441150,"hostReturnedAt":1796514441152,"visibleAt":1796514441187,"receivedAt":1796514441156,"eventSequence":18,"receiveToDomMs":31,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":5,"messageId":"latency-event-5","hostDurationMs":6.384099999995669,"committed":1796514441203,"hostReturnedAt":1796514441209,"visibleAt":1796514441248,"receivedAt":1796514441214,"eventSequence":19,"receiveToDomMs":34,"hostReturnToReceiveMs":5,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":6,"messageId":"latency-event-6","hostDurationMs":2.5011999999987893,"committed":1796514441266,"hostReturnedAt":1796514441268,"visibleAt":1796514441304,"receivedAt":1796514441273,"eventSequence":20,"receiveToDomMs":31,"hostReturnToReceiveMs":5,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":7,"messageId":"latency-event-7","hostDurationMs":1.6714999999967404,"committed":1796514441320,"hostReturnedAt":1796514441321,"visibleAt":1796514441363,"receivedAt":1796514441330,"eventSequence":21,"receiveToDomMs":33,"hostReturnToReceiveMs":9,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":8,"messageId":"latency-event-8","hostDurationMs":8.081900000019232,"committed":1796514441383,"hostReturnedAt":1796514441391,"visibleAt":1796514441440,"receivedAt":1796514441402,"eventSequence":22,"receiveToDomMs":38,"hostReturnToReceiveMs":11,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":9,"messageId":"latency-event-9","hostDurationMs":3.8528999999980442,"committed":1796514441474,"hostReturnedAt":1796514441478,"visibleAt":1796514441527,"receivedAt":1796514441482,"eventSequence":23,"receiveToDomMs":45,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":10,"messageId":"latency-event-10","hostDurationMs":7.402299999987008,"committed":1796514441574,"hostReturnedAt":1796514441581,"visibleAt":1796514441622,"receivedAt":1796514441585,"eventSequence":24,"receiveToDomMs":37,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":11,"messageId":"latency-event-11","hostDurationMs":6.926800000015646,"committed":1796514441673,"hostReturnedAt":1796514441680,"visibleAt":1796514441737,"receivedAt":1796514441685,"eventSequence":25,"receiveToDomMs":52,"hostReturnToReceiveMs":5,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":12,"messageId":"latency-event-12","hostDurationMs":6.715200000006007,"committed":1796514441782,"hostReturnedAt":1796514441788,"visibleAt":1796514441831,"receivedAt":1796514441793,"eventSequence":26,"receiveToDomMs":38,"hostReturnToReceiveMs":5,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":13,"messageId":"latency-event-13","hostDurationMs":2.749099999986356,"committed":1796514441864,"hostReturnedAt":1796514441867,"visibleAt":1796514441907,"receivedAt":1796514441872,"eventSequence":27,"receiveToDomMs":35,"hostReturnToReceiveMs":5,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":14,"messageId":"latency-event-14","hostDurationMs":4.879499999980908,"committed":1796514441924,"hostReturnedAt":1796514441929,"visibleAt":1796514441981,"receivedAt":1796514441940,"eventSequence":28,"receiveToDomMs":41,"hostReturnToReceiveMs":11,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":15,"messageId":"latency-event-15","hostDurationMs":2.6931000000040513,"committed":1796514441996,"hostReturnedAt":1796514441998,"visibleAt":1796514442052,"receivedAt":1796514442008,"eventSequence":29,"receiveToDomMs":44,"hostReturnToReceiveMs":10,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":16,"messageId":"latency-event-16","hostDurationMs":9.42269999999553,"committed":1796514442081,"hostReturnedAt":1796514442090,"visibleAt":1796514442131,"receivedAt":1796514442094,"eventSequence":30,"receiveToDomMs":37,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":17,"messageId":"latency-event-17","hostDurationMs":74.92979999998352,"committed":1796514442162,"hostReturnedAt":1796514442237,"visibleAt":1796514442279,"receivedAt":1796514442241,"eventSequence":31,"receiveToDomMs":38,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":18,"messageId":"latency-event-18","hostDurationMs":5.048200000019278,"committed":1796514442310,"hostReturnedAt":1796514442315,"visibleAt":1796514442363,"receivedAt":1796514442319,"eventSequence":32,"receiveToDomMs":44,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":19,"messageId":"latency-event-19","hostDurationMs":6.966800000023795,"committed":1796514442416,"hostReturnedAt":1796514442423,"visibleAt":1796514442474,"receivedAt":1796514442427,"eventSequence":33,"receiveToDomMs":47,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":20,"messageId":"latency-event-20","hostDurationMs":3.1467000000120606,"committed":1796514442500,"hostReturnedAt":1796514442504,"visibleAt":1796514442556,"receivedAt":1796514442508,"eventSequence":34,"receiveToDomMs":48,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":21,"messageId":"latency-event-21","hostDurationMs":5.731900000013411,"committed":1796514442591,"hostReturnedAt":1796514442597,"visibleAt":1796514442642,"receivedAt":1796514442601,"eventSequence":35,"receiveToDomMs":41,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":22,"messageId":"latency-event-22","hostDurationMs":5.253200000006473,"committed":1796514442663,"hostReturnedAt":1796514442668,"visibleAt":1796514442730,"receivedAt":1796514442675,"eventSequence":36,"receiveToDomMs":55,"hostReturnToReceiveMs":7,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":23,"messageId":"latency-event-23","hostDurationMs":2.816999999980908,"committed":1796514442760,"hostReturnedAt":1796514442763,"visibleAt":1796514442817,"receivedAt":1796514442767,"eventSequence":37,"receiveToDomMs":50,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":24,"messageId":"latency-event-24","hostDurationMs":5.39770000000135,"committed":1796514442847,"hostReturnedAt":1796514442852,"visibleAt":1796514442910,"receivedAt":1796514442858,"eventSequence":38,"receiveToDomMs":52,"hostReturnToReceiveMs":6,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":25,"messageId":"latency-event-25","hostDurationMs":3.300099999993108,"committed":1796514442942,"hostReturnedAt":1796514442945,"visibleAt":1796514442996,"receivedAt":1796514442949,"eventSequence":39,"receiveToDomMs":47,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":26,"messageId":"latency-event-26","hostDurationMs":6.021500000002561,"committed":1796514443030,"hostReturnedAt":1796514443036,"visibleAt":1796514443094,"receivedAt":1796514443045,"eventSequence":40,"receiveToDomMs":49,"hostReturnToReceiveMs":9,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":27,"messageId":"latency-event-27","hostDurationMs":4.716899999999441,"committed":1796514443124,"hostReturnedAt":1796514443128,"visibleAt":1796514443177,"receivedAt":1796514443132,"eventSequence":41,"receiveToDomMs":45,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":28,"messageId":"latency-event-28","hostDurationMs":1.6161000000138301,"committed":1796514443212,"hostReturnedAt":1796514443213,"visibleAt":1796514443260,"receivedAt":1796514443217,"eventSequence":42,"receiveToDomMs":43,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":29,"messageId":"latency-event-29","hostDurationMs":5.749700000014855,"committed":1796514443294,"hostReturnedAt":1796514443300,"visibleAt":1796514443360,"receivedAt":1796514443306,"eventSequence":43,"receiveToDomMs":54,"hostReturnToReceiveMs":6,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":30,"messageId":"latency-event-30","hostDurationMs":4.573200000013458,"committed":1796514443397,"hostReturnedAt":1796514443401,"visibleAt":1796514443467,"receivedAt":1796514443409,"eventSequence":44,"receiveToDomMs":58,"hostReturnToReceiveMs":8,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":31,"messageId":"latency-event-31","hostDurationMs":9.774399999994785,"committed":1796514443497,"hostReturnedAt":1796514443507,"visibleAt":1796514443518,"receivedAt":1796514443520,"eventSequence":45,"receiveToDomMs":-2,"hostReturnToReceiveMs":13,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":32,"messageId":"latency-event-32","hostDurationMs":23.725099999981467,"committed":1796514443639,"hostReturnedAt":1796514443663,"visibleAt":1796514443727,"receivedAt":1796514443667,"eventSequence":46,"receiveToDomMs":60,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":33,"messageId":"latency-event-33","hostDurationMs":4.676900000020396,"committed":1796514443762,"hostReturnedAt":1796514443767,"visibleAt":1796514443840,"receivedAt":1796514443786,"eventSequence":47,"receiveToDomMs":54,"hostReturnToReceiveMs":19,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":34,"messageId":"latency-event-34","hostDurationMs":5.131099999998696,"committed":1796514443867,"hostReturnedAt":1796514443872,"visibleAt":1796514443951,"receivedAt":1796514443888,"eventSequence":48,"receiveToDomMs":63,"hostReturnToReceiveMs":16,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":35,"messageId":"latency-event-35","hostDurationMs":4.204700000002049,"committed":1796514443968,"hostReturnedAt":1796514443972,"visibleAt":1796514444028,"receivedAt":1796514443976,"eventSequence":49,"receiveToDomMs":52,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":36,"messageId":"latency-event-36","hostDurationMs":4.829500000021653,"committed":1796514444064,"hostReturnedAt":1796514444069,"visibleAt":1796514444136,"receivedAt":1796514444073,"eventSequence":50,"receiveToDomMs":63,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":37,"messageId":"latency-event-37","hostDurationMs":4.874400000000605,"committed":1796514444168,"hostReturnedAt":1796514444173,"visibleAt":1796514444234,"receivedAt":1796514444179,"eventSequence":51,"receiveToDomMs":55,"hostReturnToReceiveMs":6,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":38,"messageId":"latency-event-38","hostDurationMs":3.4372000000148546,"committed":1796514444267,"hostReturnedAt":1796514444271,"visibleAt":1796514444332,"receivedAt":1796514444279,"eventSequence":52,"receiveToDomMs":53,"hostReturnToReceiveMs":8,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":39,"messageId":"latency-event-39","hostDurationMs":6.233199999987846,"committed":1796514444349,"hostReturnedAt":1796514444356,"visibleAt":1796514444431,"receivedAt":1796514444374,"eventSequence":53,"receiveToDomMs":57,"hostReturnToReceiveMs":18,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":40,"messageId":"latency-event-40","hostDurationMs":5.6987000000081025,"committed":1796514444475,"hostReturnedAt":1796514444481,"visibleAt":1796514444543,"receivedAt":1796514444485,"eventSequence":54,"receiveToDomMs":58,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":41,"messageId":"latency-event-41","hostDurationMs":3.361700000008568,"committed":1796514444599,"hostReturnedAt":1796514444602,"visibleAt":1796514444680,"receivedAt":1796514444612,"eventSequence":55,"receiveToDomMs":68,"hostReturnToReceiveMs":10,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":42,"messageId":"latency-event-42","hostDurationMs":4.406400000007125,"committed":1796514444763,"hostReturnedAt":1796514444768,"visibleAt":1796514444825,"receivedAt":1796514444772,"eventSequence":56,"receiveToDomMs":53,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":43,"messageId":"latency-event-43","hostDurationMs":4.014100000000326,"committed":1796514444867,"hostReturnedAt":1796514444871,"visibleAt":1796514444935,"receivedAt":1796514444875,"eventSequence":57,"receiveToDomMs":60,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":44,"messageId":"latency-event-44","hostDurationMs":58.195000000006985,"committed":1796514444975,"hostReturnedAt":1796514445033,"visibleAt":1796514445104,"receivedAt":1796514445041,"eventSequence":58,"receiveToDomMs":63,"hostReturnToReceiveMs":8,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":45,"messageId":"latency-event-45","hostDurationMs":5.635700000013458,"committed":1796514445146,"hostReturnedAt":1796514445151,"visibleAt":1796514445211,"receivedAt":1796514445156,"eventSequence":59,"receiveToDomMs":55,"hostReturnToReceiveMs":5,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":46,"messageId":"latency-event-46","hostDurationMs":5.853499999997439,"committed":1796514445249,"hostReturnedAt":1796514445255,"visibleAt":1796514445315,"receivedAt":1796514445259,"eventSequence":60,"receiveToDomMs":56,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":47,"messageId":"latency-event-47","hostDurationMs":3.260599999979604,"committed":1796514445348,"hostReturnedAt":1796514445351,"visibleAt":1796514445413,"receivedAt":1796514445357,"eventSequence":61,"receiveToDomMs":56,"hostReturnToReceiveMs":6,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":48,"messageId":"latency-event-48","hostDurationMs":8.942599999980303,"committed":1796514445432,"hostReturnedAt":1796514445441,"visibleAt":1796514445507,"receivedAt":1796514445446,"eventSequence":62,"receiveToDomMs":61,"hostReturnToReceiveMs":5,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":49,"messageId":"latency-event-49","hostDurationMs":2.5987000000022817,"committed":1796514445551,"hostReturnedAt":1796514445554,"visibleAt":1796514445617,"receivedAt":1796514445558,"eventSequence":63,"receiveToDomMs":59,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":50,"messageId":"latency-event-50","hostDurationMs":7.486399999994319,"committed":1796514445659,"hostReturnedAt":1796514445667,"visibleAt":1796514445744,"receivedAt":1796514445673,"eventSequence":64,"receiveToDomMs":71,"hostReturnToReceiveMs":6,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":51,"messageId":"latency-event-51","hostDurationMs":6.541499999992084,"committed":1796514445780,"hostReturnedAt":1796514445786,"visibleAt":1796514445851,"receivedAt":1796514445790,"eventSequence":65,"receiveToDomMs":61,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":52,"messageId":"latency-event-52","hostDurationMs":2.7907999999879394,"committed":1796514445899,"hostReturnedAt":1796514445902,"visibleAt":1796514445996,"receivedAt":1796514445932,"eventSequence":66,"receiveToDomMs":64,"hostReturnToReceiveMs":30,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":53,"messageId":"latency-event-53","hostDurationMs":8.072100000019418,"committed":1796514446048,"hostReturnedAt":1796514446057,"visibleAt":1796514446127,"receivedAt":1796514446061,"eventSequence":67,"receiveToDomMs":66,"hostReturnToReceiveMs":4,"pendingAtStart":[],"commandsAtStart":2,"commandsAtVisible":2},{"sample":54,"me
+[output truncated to evidence bound]
+ ok 49 tests\e2e\usage-context.spec.ts:614:78 › compaction history rejects cached model ownership across close and reopen (1.5s)
+  ok 50 tests\e2e\usage-context.spec.ts:614:78 › compaction history rejects cached account ownership across close and reopen (1.5s)
+  ok 51 tests\e2e\usage-context.spec.ts:614:78 › compaction history rejects cached session ownership across close and reopen (1.5s)
+  ok 52 tests\e2e\usage-context.spec.ts:627:1 › compaction history rejects an owner change while the inspector has never been opened (1.4s)
+  ok 53 tests\e2e\usage-context.spec.ts:635:1 › compaction history uses the selected host usage row when request observation is disabled (1.3s)
+  ok 54 tests\e2e\usage-context.spec.ts:646:64 › compaction history without observations rejects no-usage-owner (1.3s)
+  ok 55 tests\e2e\usage-context.spec.ts:646:64 › compaction history without observations rejects foreign-usage-owner (1.3s)
+  ok 56 tests\e2e\usage-context.spec.ts:652:1 › a selected host usage row never overrides a conflicting request witness (1.3s)
+  ok 57 tests\e2e\usage-context.spec.ts:658:1 › shows admitted instruction revisions, overlap precedence and refused directives in the existing Sources tab (1.3s)
+  ok 58 tests\e2e\usage-context.spec.ts:671:1 › distinguishes incremental native source metadata from the opaque provider request (836ms)
+  ok 59 tests\e2e\usage-context.spec.ts:687:1 › reports unavailable native source metadata without claiming a reconstructed context (1.3s)
+  ok 60 tests\e2e\usage-context.spec.ts:695:1 › shows actual next-inference bytes while keeping provider input, cache and context reports separate (1.3s)
+  ok 61 tests\e2e\usage-context.spec.ts:709:1 › shows a blocked byte admission even when no provider request was dispatched (1.3s)
+  ok 62 tests\e2e\usage-context.spec.ts:720:1 › Requests can filter measured providers even when no usage report exists (1.6s)
+  ok 63 tests\e2e\usage-context.spec.ts:755:1 › compaction model costs show failed observations, reported zero and unknown without a total (1.5s)
+  ok 64 tests\e2e\usage-context.spec.ts:772:1 › compaction model costs page older observations with the exact owned request cursor (1.2s)
+  ok 65 tests\e2e\usage-context.spec.ts:787:1 › compaction model costs reject an older page that repeats an already displayed request (1.0s)
+  ok 66 tests\e2e\usage-context.spec.ts:797:1 › compaction model costs keep missing measurements unknown and clear retained rows after a denied refresh (1.5s)
+  ok 67 tests\e2e\usage-context.spec.ts:811:88 › compaction model costs discard pending project responses across owner changes (1.5s)
+  ok 68 tests\e2e\usage-context.spec.ts:811:88 › compaction model costs discard pending workspace responses across owner changes (1.0s)
+  ok 69 tests\e2e\usage-context.spec.ts:811:88 › compaction model costs discard pending model responses across owner changes (1.0s)
+  ok 70 tests\e2e\usage-context.spec.ts:811:88 › compaction model costs discard pending account responses across owner changes (1.5s)
+  ok 71 tests\e2e\usage-context.spec.ts:811:88 › compaction model costs discard pending session responses across owner changes (1.0s)
+  ok 72 tests\e2e\usage-context.spec.ts:811:88 › compaction model costs discard pending thread responses across owner changes (1.6s)
+  ok 73 tests\e2e\usage-context.spec.ts:827:1 › compaction model costs reread after close and maintenance epoch advance without accepting a late response (1.1s)
+  ok 74 tests\e2e\usage-context.spec.ts:843:129 › compaction model costs reject foreign thread response data (955ms)
+  ok 75 tests\e2e\usage-context.spec.ts:843:129 › compaction model costs reject foreign candidate response data (1.4s)
+  ok 76 tests\e2e\usage-context.spec.ts:843:129 › compaction model costs reject foreign account response data (955ms)
+  ok 77 tests\e2e\usage-context.spec.ts:843:129 › compaction model costs reject future epoch response data (1.4s)
+  ok 78 tests\e2e\usage-context.spec.ts:843:129 › compaction model costs reject duplicate response data (1.4s)
+  ok 79 tests\e2e\usage-context.spec.ts:843:129 › compaction model costs reject negative cost response data (1.4s)
+
+  79 passed (1.7m)
+
+Browser suite: wo8 (1 spec files)
+
+Running 24 tests using 1 worker
+
+  ok  1 tests\e2e\wo8.spec.ts:11:3 › thread diff dark 1440 (3.1s)
+  ok  2 tests\e2e\wo8.spec.ts:27:3 › usage and context dark 1440 (1.3s)
+  ok  3 tests\e2e\wo8.spec.ts:11:3 › thread diff dark 1024 (2.2s)
+  ok  4 tests\e2e\wo8.spec.ts:27:3 › usage and context dark 1024 (1.6s)
+  ok  5 tests\e2e\wo8.spec.ts:11:3 › thread diff light 1440 (2.7s)
+  ok  6 tests\e2e\wo8.spec.ts:27:3 › usage and context light 1440 (1.7s)
+  ok  7 tests\e2e\wo8.spec.ts:11:3 › thread diff light 1024 (2.6s)
+  ok  8 tests\e2e\wo8.spec.ts:27:3 › usage and context light 1024 (1.1s)
+  ok  9 tests\e2e\wo8.spec.ts:55:3 › right-aligned stats and full-width numeric tables dark (1.6s)
+  ok 10 tests\e2e\wo8.spec.ts:98:3 › rendered semantic pairs pass AA dark (1.2s)
+  ok 11 tests\e2e\wo8.spec.ts:55:3 › right-aligned stats and full-width numeric tables light (1.6s)
+  ok 12 tests\e2e\wo8.spec.ts:98:3 › rendered semantic pairs pass AA light (753ms)
+  ok 13 tests\e2e\wo8.spec.ts:112:46 › inline numeric table preserves full numbers dark (1.8s)
+  ok 14 tests\e2e\wo8.spec.ts:112:46 › inline numeric table preserves full numbers light (2.8s)
+  ok 15 tests\e2e\wo8.spec.ts:122:81 › long metric values stay visible dark 1440 (2.0s)
+  ok 16 tests\e2e\wo8.spec.ts:122:81 › long metric values stay visible dark 1024 (1.8s)
+  ok 17 tests\e2e\wo8.spec.ts:122:81 › long metric values stay visible dark 768 (1.9s)
+  ok 18 tests\e2e\wo8.spec.ts:122:81 › long metric values stay visible light 1440 (2.5s)
+  ok 19 tests\e2e\wo8.spec.ts:122:81 › long metric values stay visible light 1024 (2.4s)
+  ok 20 tests\e2e\wo8.spec.ts:122:81 › long metric values stay visible light 768 (2.4s)
+  ok 21 tests\e2e\wo8.spec.ts:153:3 › numeric precision survives metric and table rendering dark (2.2s)
+  ok 22 tests\e2e\wo8.spec.ts:181:3 › numeric metric grid contains every value and unit dark (2.6s)
+  ok 23 tests\e2e\wo8.spec.ts:153:3 › numeric precision survives metric and table rendering light (3.4s)
+  ok 24 tests\e2e\wo8.spec.ts:181:3 › numeric metric grid contains every value and unit light (3.2s)
+
+  24 passed (52.5s)
+
+Browser suite: network-proxy-settings (1 spec files)
+
+Running 3 tests using 1 worker
+
+  ok 1 tests\e2e\network-proxy-settings.spec.ts:36:1 › search finds the card and Save persists a canonical endpoint with bypass (3.9s)
+  ok 2 tests\e2e\network-proxy-settings.spec.ts:57:1 › remove asks for in-place confirmation and DELETEs the revision (3.1s)
+  ok 3 tests\e2e\network-proxy-settings.spec.ts:73:1 › a stale revision conflict refreshes the card and keeps the saved endpoint (3.4s)
+
+  3 passed (12.2s)
+
+Browser suite: verification-host (1 spec files)
+
+Running 6 tests using 1 worker
+
+  ok 1 tests\e2e\verification-host.spec.ts:93:3 › without an approved host executor › reports the unavailable backend through authenticated preparation without creating evidence or approval (4.2s)
+  ok 2 tests\e2e\verification-host.spec.ts:104:1 › ordinary approval records injected checks and advisory QA; primary conversation shows retained evidence and fresh rerun review (23.2s)
+  ok 3 tests\e2e\verification-host.spec.ts:254:3 › visible bounded repair from an ordinary composer message › requires visible approval for each of three attempts and keeps its failures after the limit (20.7s)
+  ok 4 tests\e2e\verification-host.spec.ts:296:54 › visible bounded repair from an ordinary composer message › visible stop cancels pending repair without another execution or approval (7.8s)
+  ok 5 tests\e2e\verification-host.spec.ts:296:54 › visible bounded repair from an ordinary composer message › visible decline cancels pending repair without another execution or approval (11.9s)
+  ok 6 tests\e2e\verification-host.spec.ts:320:3 › visible bounded repair from an ordinary composer message › stale prepared source stops repair before approval consumption and preserves the previous failure (10.9s)
+
+  6 passed (1.4m)
+
+--- stderr ---
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] 11:46:16 PM [vite] (client) [Unhandled error] Error: ResizeObserver loop completed with undelivered notifications.
+[WebServer]  > ../../../@vite/client:370:50
+[WebServer] 
+[openApp] boot request failed: http://127.0.0.1:5499/@vite/client net::ERR_CONNECTION_FAILED; reloaded once
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/agents-workspace.vite.config.ts:1:23). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/browser-action.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/background-work.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/compact-model-picker.vite.config.ts:4:25). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/files-reading.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/project-files-image.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/file-policy-mentions.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/settings-file-policy.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/files-editing.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/generated-selects.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] 12:07:47 AM [vite] (client) [Unhandled error] Error: ResizeObserver loop completed with undelivered notifications.
+[WebServer]  > ../../../@vite/client:370:50
+[WebServer] 
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/graph-popovers.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/inbox-controls.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/memory-recovery.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] 12:15:01 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:01 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:01 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:03 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:03 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:03 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:03 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:03 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:03 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:06 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:06 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:06 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:08 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:08 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:08 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:11 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:11 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:11 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:11 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] 12:15:11 AM [vite] (client) [console.warn] Skipped an invalid saved-draft library outside the current thread. Stored data was preserved.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/settings-leaf-selects.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] 12:20:16 AM [vite] (client) [Unhandled error] TypeError: Cannot read properties of null (reading 'types')
+[WebServer]  > recognized src/WorkspaceSplitLayout.tsx:214:67
+[WebServer]     212 |   };
+[WebServer]     213 |   const locateDrop=(event:DragEvent<HTMLDivElement>)=>locateDropAt(event.clientX,event.clientY);
+[WebServer]     214 |  ...recognized=(event:DragEvent)=>Array.from(event.dataTransfer.types).some(type=>type===GEN_THREAD_DRAG_TYPE||type===...
+[WebServer]         |                                                                 ^
+[WebServer]     215 |   const dragOver=(event:DragEvent<HTMLDivElement>)=>{if(!recognized(event))return;event.preventDefault();event.dataTra...
+[WebServer]     216 |    // The preview must use the same minimum-fit validation as the commit: an impossible
+[WebServer]  > dragOver src/WorkspaceSplitLayout.tsx:215:56
+[WebServer]  > executeDispatch ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:20804:8
+[WebServer]  > runWithFiberInDEV ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:1045:29
+[WebServer]  > processDispatchQueue ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:20854:18
+[WebServer]  > ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:21423:8
+[WebServer]  > batchedUpdates$1 ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:3437:39
+[WebServer]  > dispatchEventForPluginEventSystem ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:21008:6
+[WebServer]  > dispatchEvent ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:26142:10
+[WebServer]  > dispatchContinuousEvent ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:26127:10
+[WebServer] 
+[WebServer] 12:20:20 AM [vite] (client) [Unhandled error] TypeError: Cannot read properties of null (reading 'types')
+[WebServer]  > recognized src/WorkspaceSplitLayout.tsx:214:67
+[WebServer]     212 |   };
+[WebServer]     213 |   const locateDrop=(event:DragEvent<HTMLDivElement>)=>locateDropAt(event.clientX,event.clientY);
+[WebServer]     214 |  ...recognized=(event:DragEvent)=>Array.from(event.dataTransfer.types).some(type=>type===GEN_THREAD_DRAG_TYPE||type===...
+[WebServer]         |                                                                 ^
+[WebServer]     215 |   const dragOver=(event:DragEvent<HTMLDivElement>)=>{if(!recognized(event))return;event.preventDefault();event.dataTra...
+[WebServer]     216 |    // The preview must use the same minimum-fit validation as the commit: an impossible
+[WebServer]  > dragOver src/WorkspaceSplitLayout.tsx:215:56
+[WebServer]  > executeDispatch ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:20804:8
+[WebServer]  > runWithFiberInDEV ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:1045:29
+[WebServer]  > processDispatchQueue ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:20854:18
+[WebServer]  > ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:21423:8
+[WebServer]  > batchedUpdates$1 ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:3437:39
+[WebServer]  > dispatchEventForPluginEventSystem ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:21008:6
+[WebServer]  > dispatchEvent ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:26142:10
+[WebServer]  > dispatchContinuousEvent ../../node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-client.development.js:26127:10
+[WebServer] 
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/sidebar-shared-menu.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/terminal-read.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/memory-recovery.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/memory-recovery.vite.config.ts:4:22). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] 12:41:05 AM [vite] (client) [Unhandled error] Error: ResizeObserver loop completed with undelivered notifications.
+[WebServer]  > ../../../@vite/client:370:50
+[WebServer] 
+[WebServer] 12:41:05 AM [vite] (client) [Unhandled error] Error: ResizeObserver loop completed with undelivered notifications.
+[WebServer]  > ../../../@vite/client:370:50
+[WebServer] 
+[WebServer] 12:41:05 AM [vite] (client) [Unhandled error] Error: ResizeObserver loop completed with undelivered notifications.
+[WebServer]  > ../../../@vite/client:370:50
+[WebServer] 
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "./vite.config" without a file extension (tests/e2e/changes-remote-sync.vite.config.ts:5:25). Add the file extension
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] 1:12:11 AM [vite] (client) [console.error] An empty string ("") was passed to the href attribute. To fix this, either do not render the element at all or pass null to href instead of an empty string.
+[WebServer] 1:12:42 AM [vite] (client) [console.error] An empty string ("") was passed to the href attribute. To fix this, either do not render the element at all or pass null to href instead of an empty string.
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] The `runner` config loader is deprecated and will be removed in Vite 9. Use `bundle` or `native` instead.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+[WebServer] 1:38:05 AM [vite] (client) [Unhandled error] Error: ResizeObserver loop completed with undelivered notifications.
+[WebServer]  > ../../../@vite/client:370:50
+[WebServer] 
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "../../vite.config" without a file extension (tests/e2e/vite.config.ts:4:29). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
