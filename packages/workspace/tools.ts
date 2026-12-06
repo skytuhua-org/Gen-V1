@@ -671,24 +671,53 @@ export class ProjectTools{
    return{entry,data:await readBoundFile(target,1024*1024,{dev:entry.dev,ino:entry.ino,size:entry.size})};
   });
  }
- /** One admitted line attribution at a time per project; others read busy. */
+ /** Stop waiting at the deadline, but retain admission until queued or running work has cleaned up. */
  async fileLineAttribution(projectId:string,input:LineAttributionRequest,requestSignal?:AbortSignal):Promise<LineAttributionResult>{
+  const cancelled=()=>new HarnessError('CANCELLED','Line attribution was cancelled.');
+  if(requestSignal?.aborted)throw cancelled();
   if(this.attributionBusy.has(projectId))return{kind:'unavailable',reason:'busy'};
   this.attributionBusy.add(projectId);
-  let timer:ReturnType<typeof setTimeout>|undefined,cancel:()=>void=()=>{};
-  try{
-   const budget=new AbortController();let budgetExpired=false;
-   timer=setTimeout(()=>{budgetExpired=true;budget.abort();},LINE_ATTRIBUTION_LIMITS.requestMs);timer.unref();
-   cancel=()=>budget.abort();
-   if(requestSignal){if(requestSignal.aborted)budget.abort();else requestSignal.addEventListener('abort',cancel,{once:true});}
-   const signal=budget.signal;
+  const budget=new AbortController();
+  const interrupted=new Promise<never>((_,reject)=>{
+   budget.signal.addEventListener('abort',()=>reject(budget.signal.reason),{once:true});
+  });
+  const deadline=performance.now()+LINE_ATTRIBUTION_LIMITS.requestMs;
+  let expired=false;
+  const cancel=()=>{
+   if(budget.signal.aborted)return;
+   const error=cancelled();
+   budget.abort(error);
+  };
+  const expire=()=>{expired=true;cancel();};
+  const assertCurrent=()=>{
+   if(!budget.signal.aborted&&performance.now()>=deadline)expire();
+   budget.signal.throwIfAborted();
+  };
+  const timer=setTimeout(expire,LINE_ATTRIBUTION_LIMITS.requestMs);
+  timer.unref();
+  requestSignal?.addEventListener('abort',cancel,{once:true});
+  const work=this.readLineAttribution(projectId,input,budget.signal,assertCurrent)
+   .finally(()=>this.attributionBusy.delete(projectId));
+  try{return await Promise.race([work,interrupted]);}
+  catch(error){if(expired)return{kind:'unavailable',reason:'timeout'};throw error;}
+  finally{clearTimeout(timer);requestSignal?.removeEventListener('abort',cancel);}
+ }
+ private async readLineAttribution(projectId:string,input:LineAttributionRequest,signal:AbortSignal,assertCurrent:()=>void):Promise<LineAttributionResult>{
+   const runExclusive=<T>(run:()=>Promise<T>)=>{
+    assertCurrent();
+    return this.exclusive(projectId,()=>{assertCurrent();return run();});
+   };
+   assertCurrent();
    const bound=await this.binding(projectId,input.threadId);
+   assertCurrent();
    const worktree=resolve(bound.path),target=resolve(worktree,pathName.parse(input.path));
    const prefix=worktree.endsWith(sep)?worktree:worktree+sep;
    if(target===worktree||!target.startsWith(prefix)||gitSegment(input.path))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
    const resolved=await realpath(target);
    if(!inside(bound.path,resolved)||gitSegment(relative(bound.path,resolved)))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+   assertCurrent();
    const canonical=relative(bound.path,resolved).split(sep).join('/'),source=await this.guardedSourceRead(target,signal),sourceSha=hash(source.data);
+   assertCurrent();
    if(sourceSha!==input.previewSha256)return{kind:'unavailable',reason:'stale'};
    const root=storedWorkspaceProjectRoot(this.store,projectId),rootIdentity=bound.workspace?.identity??root?.identity;
    if(!rootIdentity)throw new HarnessError('CAPABILITY_DENIED','Project identity is unavailable.');
@@ -701,10 +730,9 @@ export class ProjectTools{
    }
    let outcome:{value:LineAttributionResult;pin:string;managed:boolean};
    try{
-    outcome=await this.exclusive(projectId,()=>this.withGitOperation(projectId,input.threadId,false,(metadata,path,sig,managed)=>this.attributeInGit(metadata,path,sig,managed,input,source.data,canonical),signal));
+    outcome=await runExclusive(()=>this.withGitOperation(projectId,input.threadId,false,(metadata,path,sig,managed)=>this.attributeInGit(metadata,path,sig,managed,input,source.data,canonical),signal));
    }catch(error){
     if(error instanceof HarnessError){
-     if(error.code==='CANCELLED'&&budgetExpired)return{kind:'unavailable',reason:'timeout'};
      if(error.code==='CANCELLED')throw error;
      const details=(error.details as {timedOut?:boolean}|undefined);if(error.code==='GIT_ERROR'&&details?.timedOut)return{kind:'unavailable',reason:'timeout'};
      if(error.code==='RESOURCE_LIMIT')return{kind:'unavailable',reason:'preview_limit'};
@@ -712,20 +740,22 @@ export class ProjectTools{
     }
     throw error;
    }
+   assertCurrent();
    if(outcome.value.kind!=='attributed')return outcome.value;
    // Post-read fence: binding, guarded source identity/bytes, proof and pinned HEAD
    // must all still match before the result is accepted.
    const fence=await this.binding(projectId,input.threadId);
+   assertCurrent();
    if(fence.path!==bound.path||fence.workspace?.id!==bound.workspace?.id)return{kind:'unavailable',reason:'stale'};
    const re=await this.guardedSourceRead(target,signal);
    if(re.entry.dev!==source.entry.dev||re.entry.ino!==source.entry.ino||re.entry.size!==source.entry.size||!re.data.equals(source.data))return{kind:'unavailable',reason:'stale'};
    if(!verifyLineAttributionProof(this.attributionSecret,input.previewProof,tuple))return{kind:'unavailable',reason:'stale'};
    if(!outcome.managed){
-    const head=await this.exclusive(projectId,()=>this.withGitOperation(projectId,input.threadId,false,async(metadata,path,sig)=>(await nativeGit(this.gitExecutable(),metadata,path,['rev-parse','HEAD'],sig)).trim(),signal));
+    const head=await runExclusive(()=>this.withGitOperation(projectId,input.threadId,false,async(metadata,path,sig)=>(await nativeGit(this.gitExecutable(),metadata,path,['rev-parse','HEAD'],sig)).trim(),signal));
     if(head!==outcome.pin)return{kind:'unavailable',reason:'stale'};
    }
+   assertCurrent();
    return outcome.value;
-  }finally{clearTimeout(timer);if(requestSignal)requestSignal.removeEventListener('abort',cancel);this.attributionBusy.delete(projectId);}
  }
  private async attributeInGit(metadata:string,path:string,signal:AbortSignal,managed:boolean,input:LineAttributionRequest,sourceBytes:Buffer,canonical:string):Promise<{value:LineAttributionResult;pin:string;managed:boolean}>{
   const git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);

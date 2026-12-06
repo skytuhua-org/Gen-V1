@@ -48,6 +48,12 @@ vi.mock('../packages/core/linux-path-guard.ts', () => ({
     action({ exited: false, loss: new Set(), rpc: async () => [] }, []),
 }));
 
+function deferred<T>() {
+  let resolve!: (value: T) => void, reject!: (error: unknown) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
 const cleanup: (() => Promise<void>)[] = [];
 beforeEach(() => {
   vi.mocked(withPathGuard).mockClear();
@@ -131,6 +137,40 @@ describe('file line attribution host custody', () => {
     const empty = await f.preview('empty.txt');
     expect(empty.lineAttribution).toEqual({ kind: 'unavailable', reason: 'empty' });
   });
+  it.each(['cancel', 'timeout'] as const)('returns %s while queued and keeps the project busy until cleanup', async mode => {
+    const f = await fixture(), read = await f.preview('example.txt');
+    if (read.lineAttribution.kind !== 'eligible') throw Error('Missing attribution proof');
+    const input = { path: 'example.txt', previewSha256: read.sha256, previewProof: read.lineAttribution.previewProof, line: 1 };
+    const queue = f.projects as unknown as { exclusive(key: string, run: () => Promise<unknown>): Promise<unknown>; withGitOperation: () => Promise<unknown> };
+    const blocked = deferred<void>(), admitted = deferred<void>();
+    const previous = queue.exclusive(f.projectId, () => blocked.promise);
+    const enqueue = queue.exclusive.bind(queue), lookupGit = vi.spyOn(queue, 'withGitOperation');
+    vi.spyOn(queue, 'exclusive').mockImplementation((key, run) => { admitted.resolve(); return enqueue(key, run); });
+    const client = new AbortController();
+    try {
+      await expect(f.projects.fileLineAttribution(f.projectId, input, AbortSignal.abort())).rejects.toMatchObject({ code: 'CANCELLED' });
+      expect(queue.exclusive).not.toHaveBeenCalled();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const result = f.projects.fileLineAttribution(f.projectId, input, client.signal);
+      await admitted.promise;
+      if (mode === 'cancel') {
+        const rejection = expect(result).rejects.toMatchObject({ code: 'CANCELLED' });
+        client.abort();
+        await rejection;
+      } else {
+        await vi.advanceTimersByTimeAsync(8_000);
+        await expect(result).resolves.toEqual({ kind: 'unavailable', reason: 'timeout' });
+      }
+      await expect(f.projects.fileLineAttribution(f.projectId, input)).resolves.toEqual({ kind: 'unavailable', reason: 'busy' });
+    } finally {
+      vi.useRealTimers();
+      blocked.resolve();
+      await previous;
+      await f.projects.dispose();
+    }
+    expect(lookupGit).not.toHaveBeenCalled();
+    await expect(f.projects.fileLineAttribution(f.projectId, input)).resolves.toMatchObject({ kind: 'attributed' });
+  });
   it('leaves the source, index and refs untouched by a lookup', async () => {
     const f = await fixture();
     const refsBefore = git(f.path, ['show-ref']).trim(), statusBefore = git(f.path, ['status', '--porcelain=v1', '-z']).trim();
@@ -172,4 +212,27 @@ it('serves line attribution over the strict POST route with host session + CSRF'
     { path: 'example.txt', previewSha256: read.sha256, previewProof: proof, line: 0 },
     { path: '../escape', previewSha256: read.sha256, previewProof: proof, line: 2 },
   ]) expect((await app.inject({ method: 'POST', url, headers, payload })).statusCode).toBe(400);
+  // Exercise transport lifetime with a real socket. Keep the operation pending
+  // until the listener supplies cancellation, independently of Git timing.
+  const { request } = await import('node:http');
+  const origin = await app.listen({ port: 0, host: '127.0.0.1' });
+  const startPending = async () => {
+    const started = deferred<AbortSignal>();
+    vi.spyOn(ProjectTools.prototype, 'fileLineAttribution').mockImplementationOnce(async (_project, _input, signal) => {
+      if (!signal) { started.reject(Error('Attribution request has no cancellation signal')); return { kind: 'unavailable', reason: 'unavailable' }; }
+      started.resolve(signal);
+      await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+      return { kind: 'unavailable', reason: 'unavailable' };
+    });
+    const client = request(new URL(url, origin), { method: 'POST', headers: { ...headers, 'content-type': 'application/json' } }, response => response.resume());
+    client.on('error', error => started.reject(error));
+    client.end(JSON.stringify({ path: 'example.txt', previewSha256: read.sha256, previewProof: proof, line: 2 }));
+    return { client, signal: await started.promise };
+  };
+  const disconnected = await startPending();
+  disconnected.client.destroy();
+  await vi.waitFor(() => expect(disconnected.signal.aborted).toBe(true));
+  const closing = await startPending();
+  await app.close();
+  expect(closing.signal.aborted).toBe(true);
 });
