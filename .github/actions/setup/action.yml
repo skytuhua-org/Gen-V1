@@ -24,10 +24,33 @@ runs:
       with:
         node-version: 24.22.2
         cache: pnpm
+        cache-dependency-path: |
+          pnpm-lock.yaml
+          .github/actions/setup/pnpm-cache-version
+
+    - name: Keep Windows package files local to the workspace
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        # Apply this to the workspace install and subsequent standalone plug-in installs.
+        'npm_config_package_import_method=copy' >> $env:GITHUB_ENV
 
     - name: Install locked dependencies
       shell: pwsh
       run: pnpm install --frozen-lockfile
+
+    - name: Verify and repair critical package resolution
+      shell: pwsh
+      run: |
+        $probe = "for (const id of ['zod/package.json','react/package.json','react/jsx-runtime']) require.resolve(id)"
+        node -e $probe 2>$null
+        if ($LASTEXITCODE -ne 0) {
+          Write-Output 'Critical package entries are missing after cached install; forcing dependency reinstallation.'
+          pnpm install --frozen-lockfile --force
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        }
+        node -e $probe
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     - name: Install Python
       if: inputs.python == 'true'
@@ -81,7 +104,7 @@ runs:
       id: playwright-cache
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       with:
-        path: ~\AppData\Local\ms-playwright
+        path: ${{ runner.os == 'Linux' && '~/.cache/ms-playwright' || '~\AppData\Local\ms-playwright' }}
         key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
 
     - name: Install test browser

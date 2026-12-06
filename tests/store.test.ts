@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,6 +8,22 @@ const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); });
 function setup() { const dir = mkdtempSync(join(tmpdir(), "harness-store-")); const store = new Store(dir); cleanups.push(() => { store.close(); rmSync(dir, { recursive: true, force: true }); }); return store; }
 describe("durable command storage", () => {
+  it('closes the newly opened database when schema initialization fails', () => {
+    const dir = mkdtempSync(join(tmpdir(), "harness-store-init-"));
+    const incomplete = new DatabaseSync(join(dir, "harness.sqlite"));
+    incomplete.exec("CREATE TABLE entities (kind TEXT)");
+    incomplete.close();
+    const close = vi.spyOn(DatabaseSync.prototype, "close"), exec = vi.spyOn(DatabaseSync.prototype, "exec");
+    try {
+      expect(() => new Store(dir)).toThrow(/thread_id/);
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      const connection = exec.mock.contexts[0] as DatabaseSync | undefined;
+      if (connection?.isOpen) connection.close();
+      exec.mockRestore(); close.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it('omits archived thread bodies from global snapshots while retaining them for restore',()=>{
     const store=setup(),large='x'.repeat(1024*1024);
     store.internal('fixture.archived',null,()=>{
@@ -227,6 +244,34 @@ describe('bounded transcript paging', () => {
     } finally { decode.mockRestore(); }
   });
 
+  it('reconciles a failed retention batch without masking the original failure', () => {
+    const store = setup();
+    for (let i = 0; i < 8; i++) store.internal('fixture.event', null, () => i);
+    const connection = store.db, exec = connection.exec.bind(connection);
+    const cause = new Error('injected retention batch commit failure');
+    let commits = 0, failRollback = true;
+    const injection = vi.spyOn(connection, 'exec').mockImplementation(sql => {
+      if (sql === 'COMMIT' && ++commits === 2) throw cause;
+      if (sql === 'ROLLBACK' && failRollback) throw new Error('injected rollback failure');
+      return exec(sql);
+    });
+    try {
+      let failure: unknown;
+      try { store.retentionSweep({ keepEvents: 2, batchSize: 2 }); } catch (error) { failure = error; }
+      expect(failure).toBe(cause);
+      expect(connection.isTransaction).toBe(true);
+      expect(() => store.eventsAfter(0)).toThrow(expect.objectContaining({ code: 'STORE_INCONSISTENT' }));
+      failRollback = false;
+      expect(store.eventsAfter(0).map(event => event.seq)).toEqual([3, 4, 5, 6, 7, 8]);
+      expect(connection.isTransaction).toBe(false);
+      expect(store.retentionSweep({ keepEvents: 2, batchSize: 2 }).removedEvents).toBe(4);
+      expect(store.eventsAfter(0).map(event => event.seq)).toEqual([7, 8, 9]);
+    } finally {
+      injection.mockRestore();
+      if (connection.isTransaction) exec('ROLLBACK');
+    }
+  });
+
   it('sweeps event history above durable watermarks, keeps live receipts, and records an audit event', () => {
     const store = setup();
     const commands = Array.from({ length: 20 }, (_, i) => store.command({ id: `sweep-command-${i}`, type: 'fixture.command', payload: { i } }, () => ({ i })));
@@ -267,5 +312,100 @@ describe('bounded transcript paging', () => {
     expect(tail.filter(seq => seq <= 22)).toEqual([]); // everything at or below the watermark is gone
     expect(tail.length).toBe(3); // kept head event + the two sweep audit events
     expect(store.retentionFloor()).toBe(tail[0]);
+  });
+});
+
+describe('durable JSON corruption boundaries', () => {
+  const invalid = expect.objectContaining({ code: 'STORE_INVALID' });
+
+  it('fails controlled rather than leaking JSON parse errors for entities, events, and receipts', () => {
+    const store = setup();
+    store.internal('fixture.entity', null, () => store.put('sample', 'corrupt', null, { value: 1 }));
+    store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run('{malformed', 'sample', 'corrupt');
+    expect(() => store.get('sample', 'corrupt')).toThrow(invalid);
+    expect(() => store.all('sample')).toThrow(invalid);
+
+    const isolated = setup();
+    isolated.internal('fixture.event', null, () => 'event');
+    isolated.db.prepare('UPDATE events SET payload=? WHERE seq=?').run('{malformed', 1);
+    expect(() => isolated.eventsAfter(0)).toThrow(invalid);
+
+    const commanded = setup(), command = { id: 'command', type: 'test', payload: {} };
+    commanded.command(command, () => 'result');
+    commanded.db.prepare('UPDATE receipts SET body=? WHERE id=?').run('{malformed', 'command');
+    expect(() => commanded.receipt(command)).toThrow(invalid);
+  });
+
+  it('keeps malformed unrelated compaction rows isolated but fails exact-thread authority rows controlled', () => {
+    const store = setup();
+    store.internal('fixture.thread', 'thread', () => store.put('thread', 'thread', 'thread', { id: 'thread', status: 'ready', runId: null, modelId: 'model', accountId: null }));
+    store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('compactionAttempt', 'unrelated', 'other', '{malformed');
+    expect(store.compactionProjection('thread')).toBeUndefined();
+    store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('compactionAttempt', 'exact', 'thread', '{malformed');
+    expect(() => store.compactionProjection('thread')).toThrow(invalid);
+  });
+
+  it('isolates orphaned malformed compaction usage but rejects usage linked to an admission record', () => {
+    const store = setup();
+    store.internal('fixture.thread', 'thread', () => store.put('thread', 'thread', 'thread', { id: 'thread', status: 'ready', runId: null, modelId: 'model', accountId: null }));
+    store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('compactionUsage', 'orphan', 'thread', '{malformed');
+    expect(store.compactionProjection('thread')).toBeUndefined();
+    store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('compactionAttempt', 'candidate', 'thread', '{}');
+    store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('compactionUsage', 'candidate', 'thread', '{malformed');
+    expect(() => store.compactionProjection('thread')).toThrow(invalid);
+  });
+
+  it.each(['planExtension', 'workspaceAction', 'workspaceActionOutcome', 'intakeApprovalClaim'])('fails retention maintenance controlled for malformed %s JSON', kind => {
+    const store = setup();
+    store.internal('fixture.events', null, () => 'one');
+    store.internal('fixture.events', null, () => 'two');
+    store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run(kind, 'corrupt', null, '{malformed');
+    expect(() => store.retentionSweep({ keepEvents: 1, maxBatches: 1 })).toThrow(invalid);
+  });
+
+  it('fails retention maintenance controlled for malformed receipt JSON', () => {
+    const store = setup(), command = { id: 'command', type: 'test', payload: {} };
+    store.command(command, () => 'one');
+    store.internal('fixture.events', null, () => 'two');
+    store.db.prepare('UPDATE receipts SET body=? WHERE id=?').run('{malformed', 'command');
+    expect(() => store.retentionSweep({ keepEvents: 1, maxBatches: 1 })).toThrow(invalid);
+  });
+
+  it('replaces legacy unguarded wakeup indexes without reindexing guarded ones', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'harness-store-legacy-index-'));
+    const seed = new DatabaseSync(join(dir, 'harness.sqlite'));
+    seed.exec(`CREATE TABLE entities (kind TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id));
+      CREATE INDEX wakeup_expired_claims ON entities(json_extract(body,'$.leaseExpiresAtMs')) WHERE kind='backgroundOccurrence' AND json_extract(body,'$.state')='CLAIMED';
+      CREATE INDEX wakeup_backfill_turn ON entities(json_extract(body,'$.turn')) WHERE kind='backgroundOccurrenceBackfill'`);
+    seed.close();
+    const store = new Store(dir);
+    cleanups.push(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
+    const indexes = store.db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name IN ('wakeup_expired_claims','wakeup_backfill_turn')").all() as { sql: string }[];
+    expect(indexes).toHaveLength(2);
+    expect(indexes.every(index => index.sql.includes('json_valid'))).toBe(true);
+  });
+
+  it('builds guarded wakeup indexes over pre-existing malformed durable rows', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'harness-store-corrupt-index-'));
+    const seed = new DatabaseSync(join(dir, 'harness.sqlite'));
+    seed.exec('CREATE TABLE entities (kind TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id))');
+    seed.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('backgroundOccurrence', 'corrupt', 'thread', '{malformed');
+    seed.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('backgroundOccurrenceBackfill', 'corrupt', 'thread', '{malformed');
+    seed.close();
+    const store = new Store(dir);
+    cleanups.push(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
+    const indexes = store.db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name IN ('wakeup_expired_claims','wakeup_backfill_turn')").all() as { sql: string }[];
+    expect(indexes).toHaveLength(2);
+    expect(indexes.every(index => index.sql.includes('json_valid'))).toBe(true);
+  });
+
+  it('fails snapshot proposal projection controlled and admits malformed rows to guarded wakeup indexes', () => {
+    const store = setup();
+    store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('skillProposal', 'corrupt', null, '{malformed');
+    expect(() => store.snapshot()).toThrow(invalid);
+
+    const indexed = setup();
+    expect(() => indexed.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('backgroundOccurrence', 'corrupt', 'thread', '{malformed')).not.toThrow();
+    expect(() => indexed.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('backgroundOccurrenceBackfill', 'corrupt', 'thread', '{malformed')).not.toThrow();
   });
 });

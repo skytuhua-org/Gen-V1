@@ -27,10 +27,6 @@ import { ControlDispatcher, type ControlDriverOperations, type QueuedControlActi
  * fallback driver — an unattached driver still resolves DRIVER_UNAVAILABLE
  * at the registry (D01/D02/D07). */
 
-export interface ControlDriverAttachment {
-  driver: ControlDriverOperations;
-}
-
 const ACTION_KINDS = ['CAPTURE', 'CLICK', 'TYPE', 'KEYPRESS', 'UPLOAD', 'DOWNLOAD', 'NAVIGATE'] as const;
 type ActionKind = (typeof ACTION_KINDS)[number];
 

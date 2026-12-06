@@ -141,5 +141,20 @@
 .software-empty { color:var(--muted); font-size:12px; padding:12px 0; }
 .software-source { margin-top:13px; }
 .software-source p { color:var(--muted); font-size:11px; white-space:pre-wrap; overflow-wrap:anywhere; }
+
+.software-dependency-severity { display:inline-flex; align-items:center; gap:4px; flex-shrink:0; padding:2px 6px; border-radius:999px; background:var(--hover); color:var(--muted); font-size:9px; font-weight:550; }
+.dependency-severity-critical,.dependency-severity-high { background:color-mix(in srgb,var(--danger) 10%,transparent); color:var(--danger); }
+.dependency-severity-medium { background:color-mix(in srgb,var(--warning,var(--danger)) 10%,transparent); color:var(--warning,var(--danger)); }
+.dependency-severity-low { background:color-mix(in srgb,var(--success) 10%,transparent); color:var(--success); }
+.software-dependency-version { display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin:8px 0 14px; font:12px/1.5 var(--code-font,ui-monospace,Consolas,monospace); }
+.software-dependency-facts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; margin:0 0 14px; }
+.software-dependency-facts div { min-width:0; padding:8px; border-radius:6px; background:var(--subtle); }
+.software-dependency-facts dt { color:var(--muted); font-size:9px; }
+.software-dependency-facts dd { margin:2px 0 0; overflow-wrap:anywhere; font-size:11px; }
+.software-advisories { display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin-top:12px; font-size:11px; }
+.software-advisories>span { color:var(--muted); font-size:10px; }
+.software-advisories a { display:inline-flex; align-items:center; gap:3px; font-family:var(--code-font,ui-monospace,Consolas,monospace); font-size:10px; }
+.software-fixed-versions { margin:10px 0 0; color:var(--muted); font-size:11px; }
+
 @container software (max-width:540px) { .software-api-flow { grid-template-columns:minmax(0,1fr); gap:18px; } .software-flow-arrow { display:none; } .software-api-flow .software-code pre { min-height:0; } .software-stage-graph { display:flex; flex-direction:column; gap:7px; } .software-stage-connections { display:none; } .software-stage-rail button { min-height:54px; align-self:stretch; margin:0; } .software-stage-result { font-size:10px; } .software-check-inventory button { grid-template-columns:minmax(0,1fr); gap:3px; } .software-check-inventory .software-item-meta { padding-left:22px; } .software-detail-heading h4 { font-size:14px; } .software-assertion { gap:8px; } .software-assertion pre { font-size:13px; } .software-list button { max-width:100%; } }
 @media(prefers-reduced-motion:reduce) { .software-list button { transition:none; } .software-stage-node .spinning { animation:none; } }

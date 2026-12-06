@@ -1,4 +1,6 @@
-import {afterEach,describe,expect,it} from 'vitest';
+import {afterEach,describe,expect,it,vi} from 'vitest';
+import fs from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 import Fastify from 'fastify';
 import {IsolatedExtensionHost} from '../packages/plugins/isolated-host.ts';
 import {registerPluginRoutes} from '../apps/server/plugin-routes.ts';
@@ -18,6 +20,14 @@ function setup(){
   registerPluginRoutes(app,registry,'http://127.0.0.1:4317');return {app,seen};
 }
 describe('installed plugin routes',()=>{
+  it('bounds startup error evidence in the plug-in catalog response',async()=>{
+    const app=Fastify();apps.push(app);
+    const detail='x'.repeat(2048);
+    registerPluginRoutes(app,undefined,'http://127.0.0.1:4317',undefined,detail);
+    const body=(await app.inject('/api/plugins')).json();
+    expect(body.error).toHaveLength(1024);
+    expect(body.error).toBe(detail.slice(0,1024));
+  });
   it('omits the Extensions rows from the catalog while the isolated flag is off and keeps trusted plugins',async()=>{
     const app=Fastify();apps.push(app);
     const trusted={id:'sample-plugin',name:'Sample',version:'1.0.0',apiVersion:1,compatibleGenVersions:'^0.6.3',frontendEntry:'frontend/index.html',hostEntry:'host/main.mjs'};
@@ -65,6 +75,28 @@ describe('installed plugin routes',()=>{
     expect(denied.statusCode).toBe(503);expect(denied.body).not.toContain('private secret');expect(seen).toEqual(['read','message.send']);
     const invalid=await app.inject({method:'POST',url:'/api/plugins/sample-plugin/rpc',payload:{operation:'read',input:null,url:'/api/commands'}});
     expect(invalid.statusCode).toBe(400);
+  });
+  it('bounds trusted plug-in runtime asset reads before serving them',async()=>{
+    const {app}=setup(),originalOpen=fs.open;
+    const fake=(size:number,bytes=Buffer.alloc(0))=>({
+      stat:async()=>({size,nlink:1,isFile:()=>true}),
+      read:async(buffer:Buffer,offset:number,length:number,position:number)=>{
+       if(position>=bytes.length)return{bytesRead:0,buffer};
+       const count=Math.min(length,bytes.length-position);bytes.copy(buffer,offset,position,position+count);return{bytesRead:count,buffer};
+      },
+      close:async()=>{},
+    });
+    for(const mode of ['valid','oversized'] as const){
+     const content=Buffer.from('trusted runtime');const opened=vi.spyOn(fs,'open').mockImplementation((async(path:string)=>{
+      if(String(path).replace(/\\/g,'/').endsWith('/dist/plugin-runtime/runtime.js'))return mode==='valid'?fake(content.length,content):fake(8*1024*1024+1);
+      return originalOpen(path,'r');
+     }) as never);syncBuiltinESMExports();
+     try{
+      const response=await app.inject('/plugin-runtime/runtime.js');
+      if(mode==='valid'){expect(response.statusCode).toBe(200);expect(response.body).toBe('trusted runtime');}
+      else expect(response.statusCode).toBe(503);
+     }finally{opened.mockRestore();syncBuiltinESMExports();}
+    }
   });
   it('boots with no installed plugin and never serves host files',async()=>{
     const app=Fastify();apps.push(app);registerPluginRoutes(app,undefined,'http://127.0.0.1:4317');
