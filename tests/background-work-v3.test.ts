@@ -202,6 +202,88 @@ describe("M10-G02 host-owned flags", () => {
 });
 
 describe("M10-S01/T01 scheduler claims and restart", () => {
+  it("ticks past terminal history and dispatches tied wakeups in registration order", async () => {
+    const f = fixture();
+    const delivered: string[] = [];
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async delivery => {
+      delivered.push(delivery.wakeup.wakeupId);
+      return { status: "DELIVERED" };
+    } });
+    cleanups.push(() => scheduler.stop());
+    const tied = Array.from({ length: 53 }, (_, i) => `tied-${53 - i}`);
+    for (const wakeupId of tied) {
+      scheduler.register(command("background.wakeup.register"), { wakeupId, taskId: "task", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    }
+    f.store.internal("fixture.scheduler-history", null, () => {
+      for (let i = 0; i < 2500; i++)
+        f.store.put("backgroundWakeup", `past-${i}`, null, { state: "CANCELLED" });
+    });
+    const selected = vi.spyOn(f.store, "dueWakeupRows");
+    const prepare = vi.spyOn(f.store.db, "prepare");
+    const parse = vi.spyOn(JSON, "parse");
+    expect((await scheduler.tick()).map(item => item.wakeup.wakeupId)).toEqual(tied.slice(0, 50));
+    await scheduler.tick();
+    await scheduler.tick();
+    expect(delivered).toEqual(tied);
+    expect(selected.mock.results.map(result => result.value.length)).toEqual([50, 3, 0]);
+    expect(parse.mock.calls.some(([body]) => body === '{"state":"CANCELLED"}')).toBe(false);
+    const dueSql = prepare.mock.calls.find(([sql]) => sql.includes("INDEXED BY wakeup_due"))![0];
+    const plan = f.store.db.prepare(`EXPLAIN QUERY PLAN ${dueSql}`).all(f.now(), 50);
+    expect(plan.map(row => row.detail)).toEqual([expect.stringMatching(/SEARCH entities USING INDEX wakeup_due/)]);
+    const leaseSql = prepare.mock.calls.find(([sql]) => sql.includes("INDEXED BY wakeup_expired_claims"))![0];
+    const leasePlan = f.store.db.prepare(`EXPLAIN QUERY PLAN ${leaseSql}`).all(f.now(), 50);
+    expect(leasePlan.map(row => row.detail)).toContainEqual(expect.stringMatching(/SEARCH occurrence USING INDEX wakeup_expired_claims .*<expr>=.*<expr></));
+
+  });
+
+  it.each([{ state: null }, { paused: 1 }])("reports malformed due fields %j while delivering an independent wakeup", async invalid => {
+    const f = fixture();
+    const delivered: string[] = [];
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async item => {
+      delivered.push(item.wakeup.wakeupId);
+      return { status: "DELIVERED" };
+    } });
+    cleanups.push(() => scheduler.stop());
+    const due = { taskId: "task", trigger: { kind: "AT_UTC" as const, dueAtMs: f.now() } };
+    const bad = scheduler.register(command("background.wakeup.register"), { ...due, wakeupId: "bad" });
+    scheduler.register(command("background.wakeup.register"), { ...due, wakeupId: "good" });
+    f.store.internal("fixture.malformed-active", null, () => f.store.put("backgroundWakeup", bad.wakeupId, null, { ...bad, ...invalid }));
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(delivered).toEqual(["good"]);
+  });
+
+  it("a full batch of malformed active rows cannot starve later wakeups or expired lease recovery", async () => {
+    const f = fixture();
+    const delivered: string[] = [];
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async item => {
+      delivered.push(item.wakeup.wakeupId);
+      return { status: "DELIVERED" };
+    } });
+    cleanups.push(() => scheduler.stop());
+    const malformed = scheduler.register(command("background.wakeup.register"), { wakeupId: "bad", taskId: "task", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    f.store.internal("fixture.malformed-due-page", null, () => {
+      for (let i = 0; i < BACKGROUND_SCHEDULER_LIMITS.dueBatchLimit; i++) {
+        const id = i === 0 ? malformed.wakeupId : `bad-${i}`;
+        f.store.put("backgroundWakeup", id, null, { ...malformed, wakeupId: id, paused: "invalid" });
+      }
+    });
+    scheduler.register(command("background.wakeup.register"), { wakeupId: "good", taskId: "task", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    const event = scheduler.register(command("background.wakeup.register"), { wakeupId: "lease", taskId: "task", trigger: { kind: "HOST_EVENT", eventKind: "runtime.settled", correlationKey: "event" } });
+    const key = occurrenceKeyForEvent(event.wakeupId, 1, "event"), stamp = new Date(f.now()).toISOString();
+    f.store.internal("fixture.scheduler-active", null, () => {
+      f.store.put("backgroundOccurrence", key, null, {
+        occurrenceKey: key, wakeupId: event.wakeupId, scheduleRevision: 1, scheduledDueAtMs: null, hostEventId: "event",
+        state: "CLAIMED", dispatch: "NOT_DISPATCHED", claimGeneration: 1, admissionId: null,
+        leaseExpiresAtMs: f.now() - 1, createdAt: stamp, updatedAt: stamp,
+      } satisfies BackgroundOccurrenceV1);
+    });
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(delivered).toEqual([]);
+    await scheduler.tick();
+    expect(delivered).toEqual(["good", "lease"]);
+    expect(f.store.all("backgroundAdmission")).toHaveLength(2);
+  });
+
   it("restart recovery skips malformed terminal scheduler rows", () => {
     const f = fixture();
     f.coordinator.scheduler.register(command("background.wakeup.register"), { taskId: "pending-owner", trigger: { kind: "AT_UTC", dueAtMs: f.now() + 60_000 } });
@@ -316,7 +398,7 @@ describe("M10-S01/T01 scheduler claims and restart", () => {
     expect(f.store.all("backgroundOccurrence")).toEqual([]);
   });
 
-  it("fails closed when durable wakeup JSON is malformed", async () => {
+  it("reports malformed wakeup JSON after delivering independent valid work", async () => {
     const f = fixture();
     const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
     const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
@@ -324,7 +406,7 @@ describe("M10-S01/T01 scheduler claims and restart", () => {
     scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
     f.store.db.prepare("INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)").run("backgroundWakeup", "corrupt-json", null, "{malformed");
     await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
-    expect(deliver).not.toHaveBeenCalled();
+    expect(deliver).toHaveBeenCalledTimes(1);
   });
 
   it("fails closed when expired occurrence JSON is malformed", async () => {
