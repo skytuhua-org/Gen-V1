@@ -115,8 +115,17 @@ export function createConversationReader(options: {onState?: (state: Conversatio
         pages++;
       }
       if (messages.length > MAX_MESSAGES) throw invalid();
-      publish({messages, nextCursor: cursor ?? null, historyLimited: Boolean(cursor) && (messages.length >= MAX_MESSAGES || pages >= MAX_MESSAGES / PAGE_SIZE), historyPending: false});
-    } catch (error) {if (fence.valid()) await fail(error, canResync);}
+      publish({messages, nextCursor: cursor ?? null, historyLimited: Boolean(cursor) && (messages.length >= MAX_MESSAGES || pages >= MAX_MESSAGES / PAGE_SIZE), historyPending: false, error: null});
+    } catch (error) {
+      if (fence.valid()) {
+        // A failed older-page load must not destroy the visible conversation: integrity
+        // failures still tear down for a resync, but transient read failures keep the
+        // messages and surface the error where the Load older action lives.
+        const code = (error as {code?: string})?.code;
+        if (!replace && !['RESYNC_REQUIRED', 'INVALID_RESPONSE', 'INVALID_CURSOR'].includes(code ?? '')) publish({error: 'Could not load older messages. Retry.', historyPending: false});
+        else await fail(error, canResync);
+      }
+    }
     finally {fence.done();}
   }
   async function poll() {

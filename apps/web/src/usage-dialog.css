@@ -1,5 +1,4 @@
-.usage-dialog.ui-modal { display:flex; flex-direction:column; width:min(620px,calc(100vw - 16px)); height:min(560px,calc(100dvh - 16px)); overflow:hidden; padding:24px; gap:16px; top:220px; bottom:auto; margin:0 auto; }
-html[data-native-titlebar="true"] .usage-dialog.ui-modal { height:min(560px,calc(100dvh - 58px)); top:max(50px,calc((100dvh - 460px)/2)); }
+.usage-dialog.ui-modal { display:flex; flex-direction:column; width:min(620px,calc(100vw - 16px)); max-height:min(560px,calc(100dvh - 16px)); overflow:hidden; padding:24px; gap:16px; }
 .usage-dialog .ui-modal-header { flex:none; height:32px; margin:0; }
 .usage-dialog .ui-modal-header h2 { font-size:18px; }
 .usage-dialog .ui-modal-close,.usage-dialog .ui-modal-close>svg.lucide-x { color:var(--muted); }
@@ -33,7 +32,6 @@ html[data-native-titlebar="true"] .usage-dialog.ui-modal { height:min(560px,calc
 .summary-usage .usage-open-details { min-height:32px; padding:6px 8px; margin-top:12px; }
 @media(max-width:420px) { .usage-refresh>span { display:none; } }
 [data-density="touch"] .usage-dialog :is([role="tab"],.usage-refresh),[data-density="touch"] .summary-usage .usage-open-details { min-height:44px; }
-@media(max-height:800px) { .usage-dialog.ui-modal { top:max(8px,calc((100dvh - 560px)/2)); } }
 @media(max-height:360px) { .usage-dialog.ui-modal { padding:12px 24px; gap:8px; } .usage-dialog-controls { gap:8px; } }
 @media(forced-colors:active) { .usage-dialog [role="tab"][aria-selected="true"] { outline:1px solid Highlight; } }
 

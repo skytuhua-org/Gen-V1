@@ -1,9 +1,10 @@
 import {z} from 'zod';
+import { Sha256Hex } from './hashing.ts';
 
 /** Presentation and quoted context only. None of these references is a grant. */
 export const WORKBENCH_LIMITS = Object.freeze({maxSourceRefs: 8, maxViewEntries: 64, maxSourceBytes: 1024 * 1024, maxSelectedBytes: 64 * 1024, maxPreviewBytes: 1024, maxCandidates: 100, maxQueuedInputs: 100, maxOutputMessages: 500, maxOutputBytes: 4 * 1024 * 1024, maxOutputRows: 100000});
 const id = z.string().min(1).max(200).regex(/^[A-Za-z0-9][A-Za-z0-9:_.-]*$/);
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const digest = Sha256Hex;
 const revision = z.string().min(1).max(200);
 const path = z.string().min(1).max(4096).refine(value => !/[\\:\0]/.test(value) && !value.startsWith('/') && !value.split('/').some(part => !part || part === '.' || part === '..' || part.toLowerCase() === '.git'), 'Use a relative source path');
 const pointer = z.string().max(4096).refine(value => value === '' || value.startsWith('/') && value.slice(1).split('/').every(part => !/~(?![01])/.test(part) && !['__proto__', 'prototype', 'constructor'].includes(part.replace(/~1/g, '/').replace(/~0/g, '~'))), 'Use a safe JSON pointer');
@@ -50,7 +51,7 @@ export const sourceCapabilityV1Schema = z.strictObject({kind: z.enum(['MESSAGE',
 export type SourceCapabilityV1 = z.infer<typeof sourceCapabilityV1Schema>;
 export const sourceDescriptorV1Schema = z.strictObject({logicalOwner: logicalOwnerV1Schema, locator: sourceLocatorV1Schema, label: z.string().min(1).max(300), sourceRevision: revision, contentDigest: digest, text: z.string().max(WORKBENCH_LIMITS.maxSourceBytes)});
 export type SourceDescriptorV1 = z.infer<typeof sourceDescriptorV1Schema>;
-const captureFields = {ref: sourceRefV1Schema, label: z.string().min(1).max(300), preview: z.string().max(WORKBENCH_LIMITS.maxPreviewBytes), previewTruncated: z.boolean(), selectedBytes: z.number().int().nonnegative().max(WORKBENCH_LIMITS.maxSelectedBytes), retained: z.literal(true)};
+const captureFields = {ref: sourceRefV1Schema, label: z.string().min(1).max(300), preview: z.string().max(WORKBENCH_LIMITS.maxPreviewBytes), previewTruncated: z.boolean(), previewBytes: z.number().int().nonnegative().max(WORKBENCH_LIMITS.maxPreviewBytes), selectedBytes: z.number().int().nonnegative().max(WORKBENCH_LIMITS.maxSelectedBytes), retained: z.literal(true)};
 export const capturedSourceV1Schema = z.strictObject({...captureFields, state: z.literal('CURRENT')});
 export type CapturedSourceV1 = z.infer<typeof capturedSourceV1Schema>;
 export const sourceOpenV1Schema = z.strictObject({...captureFields, state: z.enum(['CURRENT', 'STALE', 'UNAVAILABLE']), text: z.string().max(WORKBENCH_LIMITS.maxSelectedBytes)});

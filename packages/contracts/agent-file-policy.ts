@@ -31,11 +31,6 @@ export const agentFilePolicySchema = z.strictObject({
   rules: z.array(agentFileRuleSchema).max(AGENT_FILE_POLICY_LIMITS.rules),
 });
 
-export const agentFilePolicySaveSchema = z.strictObject({
-  expectedRevision: z.number().int().min(0),
-  rulesText: z.string().refine(value => new TextEncoder().encode(value).byteLength <= AGENT_FILE_POLICY_LIMITS.rules * (AGENT_FILE_POLICY_LIMITS.ruleBytes + 1), 'Rule text exceeds the supported size.'),
-});
-
 export interface AgentFileRuleError { line: number; message: string }
 /** Parse editor text (one rule per line). Blank lines are ignored; duplicates keep the first occurrence. Errors carry line numbers only, never echo rule text. */
 export function parseAgentFilePolicyRules(text: string): { rules: string[]; errors: AgentFileRuleError[] } {
@@ -52,4 +47,14 @@ export function parseAgentFilePolicyRules(text: string): { rules: string[]; erro
 }
 
 export type AgentFilePolicy = z.infer<typeof agentFilePolicySchema>;
-export type AgentFilePolicySave = z.infer<typeof agentFilePolicySaveSchema>;
+/** Browser-facing resolved policy state. It contains deny patterns but never file contents. */
+export const agentFilePolicyResponseSchema = z.strictObject({
+  revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  rules: z.array(agentFileRuleSchema).max(AGENT_FILE_POLICY_LIMITS.rules),
+  explicit: z.boolean(),
+});
+export const agentFilePolicySaveResponseSchema = z.strictObject({
+  scope: z.string().min(1).max(220),
+  revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
+export type AgentFilePolicyResponse = z.infer<typeof agentFilePolicyResponseSchema>;

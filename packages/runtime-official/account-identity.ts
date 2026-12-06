@@ -1,15 +1,34 @@
-import { lstat, readFile, realpath, writeFile } from 'node:fs/promises';
+import { lstat, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { AccountInfo } from '@anthropic-ai/claude-agent-sdk';
 import type { AccountIdentity } from '../contracts/authentication.ts';
 import { HarnessError } from '../contracts/index.ts';
 import { officialRuntimeHome } from './environment.ts';
 import { secureDirectory, within } from './manifest.ts';
+import { readBoundFile } from '../core/file-access.ts';
+import { z } from 'zod';
 
 type Provider = 'cursor-sdk' | 'claude-code';
 const field = (value: unknown): string | null => typeof value === 'string' && value.trim() && value.length <= 320 && !/[\x00-\x1f\x7f]/.test(value) ? value.trim() : null;
 const mismatch = () => new HarnessError('ACCOUNT_IDENTITY_MISMATCH', 'The authenticated account differs from this private profile. Keep the existing connection and add another local account for a different sign-in.');
 const path = (dataDir: string, provider: Provider) => join(officialRuntimeHome(dataDir, provider), 'harness-account-identity.json');
+const storedFieldSchema = z.string().min(1).max(320).regex(/^[^\x00-\x1f\x7f]+$/).refine(value => value.trim() === value);
+const storedIdentitySchema = z.strictObject({
+  availability: z.enum(['verified', 'metadata']),
+  subject: z.string().min(1).max(320).nullable(),
+  email: storedFieldSchema.nullable(),
+  organization: storedFieldSchema.nullable(),
+  subscription: storedFieldSchema.nullable(),
+});
+function checkedStoredIdentity(value: unknown, provider: Provider): AccountIdentity {
+  const parsed = storedIdentitySchema.safeParse(value);
+  if (!parsed.success) throw mismatch();
+  const identity = parsed.data;
+  if (provider === 'cursor-sdk'
+    ? identity.availability !== 'verified' || identity.subject === null || !/^[1-9][0-9]{0,15}$/.test(identity.subject)
+    : identity.availability !== 'metadata' || identity.subject !== null || identity.email === null) throw mismatch();
+  return identity;
+}
 
 export function cursorIdentity(value: { userId?: number; userEmail?: string }): AccountIdentity {
   if (!Number.isSafeInteger(value.userId) || value.userId! <= 0) throw new HarnessError('OFFICIAL_SUBSCRIPTION_REQUIRED', 'Cursor did not supply an authenticated user identity.');
@@ -24,9 +43,10 @@ export async function readOfficialIdentity(dataDir: string, provider: Provider):
   try {
     const info = await lstat(file, { bigint: true });
     if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1n || info.size > 4096n || !within(await realpath(resolve(dataDir)), await realpath(file))) throw mismatch();
-    const value = JSON.parse(await readFile(file, 'utf8')) as AccountIdentity;
-    if (!value || !['verified', 'metadata'].includes(value.availability) || (provider === 'cursor-sdk' ? value.availability !== 'verified' || typeof value.subject !== 'string' || !/^[1-9][0-9]{0,15}$/.test(value.subject) : value.subject !== null || !field(value.email))) throw mismatch();
-    return value;
+    let value: unknown;
+    try { value = JSON.parse((await readBoundFile(file, 4096)).toString('utf8')); }
+    catch { throw mismatch(); }
+    return checkedStoredIdentity(value, provider);
   } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
 }
 export function assertSameIdentity(previous: AccountIdentity | null, current: AccountIdentity): void {

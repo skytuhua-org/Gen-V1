@@ -40,7 +40,7 @@ const oidPattern = /^[0-9a-f]{40}$/;
 export class GitHistorySnapshots {
   private readonly entries = new Map<string, HistoryEntry>();
   save(entry: Omit<HistoryEntry, "touched">) {
-    this.entries.set(entry.id, { ...entry, touched: Date.now() });
+    this.touch({ ...entry, touched: 0 });
     const owned = [...this.entries.values()].filter((item) => item.owner === entry.owner);
     while (owned.length > GIT_HISTORY_LIMITS.snapshotsPerOwner) {
       const oldest = owned.shift();
@@ -52,19 +52,32 @@ export class GitHistorySnapshots {
     }
     return this.entries.get(entry.id)!;
   }
+  private touch(entry: HistoryEntry) {
+    entry.touched = Date.now();
+    // Map iteration order is least to most recently used.
+    this.entries.delete(entry.id);
+    this.entries.set(entry.id, entry);
+  }
+  private active(entry: HistoryEntry, owner: string): boolean {
+    if (entry.owner !== owner) return false;
+    if (Date.now() - entry.touched <= GIT_HISTORY_LIMITS.idleMs) return true;
+    this.entries.delete(entry.id);
+    return false;
+  }
   get(owner: string, id: string): HistoryEntry {
     const entry = this.entries.get(id);
-    if (!entry || entry.owner !== owner || Date.now() - entry.touched > GIT_HISTORY_LIMITS.idleMs) {
-      if (entry) this.entries.delete(id);
+    if (!entry || !this.active(entry, owner))
       throw new HarnessError("HISTORY_EXPIRED", "Refresh history before continuing.");
-    }
-    entry.touched = Date.now();
+    this.touch(entry);
     return entry;
   }
   comparison(owner: string, comparisonId: string) {
     for (const entry of this.entries.values()) {
+      if (!this.active(entry, owner)) continue;
       const comparison = entry.comparisons.get(comparisonId);
-      if (comparison && entry.owner === owner) return { entry, comparison };
+      if (!comparison) continue;
+      this.touch(entry);
+      return { entry, comparison };
     }
     throw new HarnessError("HISTORY_EXPIRED", "Refresh history before reading this file.");
   }
@@ -167,8 +180,8 @@ export async function readHistoryPage(
   const page = GIT_HISTORY_LIMITS.page;
   let entry: HistoryEntry;
   let offset = 0;
-  const state = await headState(context);
   if (!cursor) {
+    const state = await headState(context);
     if (!state.headOid)
       return {
         snapshotId: null,
@@ -196,12 +209,7 @@ export async function readHistoryPage(
     if (!parsed) throw new HarnessError("INVALID_INPUT", "The history cursor is unavailable.");
     entry = snapshots.get(context.owner, parsed[1]);
     offset = Number(parsed[2]);
-    const current = await headState(context).catch(() => null);
-    if (!current || current.headOid !== entry.headOid || current.branch !== entry.branch)
-      throw new HarnessError("HISTORY_CHANGED", "History changed. Refresh history to continue.");
-    const { upstreamRef, upstreamOid } = await upstreamState(context, current.branch);
-    if (upstreamRef !== entry.upstreamRef || upstreamOid !== entry.upstreamOid)
-      throw new HarnessError("HISTORY_CHANGED", "History changed. Refresh history to continue.");
+    await assertPinned(context, entry);
   }
   const raw = await run(context, [
     "log",
@@ -209,19 +217,20 @@ export async function readHistoryPage(
     `--max-count=${page + 1}`,
     `--skip=${offset}`,
     "-z",
-    "--format=%H%x1f%P%x1f%an%x1f%aI%x1f%s%x1f",
+    "--format=tformat:%H%x00%P%x00%an%x00%aI%x00%s",
     "--end-of-options",
     entry.headOid,
     "--",
   ]);
-  const rows = raw
-    .split("\0")
-    .filter((record) => record.length > 0)
-    .map((record) => record.split("\x1f"));
-  const hasMore = rows.length > page;
-  const visible = rows.slice(0, page);
+  // -z terminates each tformat record with NUL. Git author and subject
+  // fields may contain other control bytes; keep empty fields (e.g. root parents).
+  const fields = raw.split("\0");
+  if (fields.pop() !== "" || fields.length % 5 !== 0)
+    throw new HarnessError("UNSUPPORTED", "History enumeration returned malformed data.");
+  const hasMore = fields.length > page * 5;
   const commits: GitHistoryCommit[] = [];
-  for (const [oid, parents, author, authoredAt, subject] of visible) {
+  for (let i = 0; i < Math.min(fields.length, page * 5); i += 5) {
+    const [oid, parents, author, authoredAt, subject] = fields.slice(i, i + 5);
     if (!oid || !parseOid(oid)) throw new HarnessError("UNSUPPORTED", "History enumeration returned malformed data.");
     let parentOid = parseOid((parents ?? "").split(" ").filter(Boolean)[0] ?? "");
     // %P hides a shallow graft's parent; only a genuine root counts as root.
@@ -305,6 +314,9 @@ function numstat(raw: string): Map<string, { additions: number | null; deletions
 async function assertPinned(context: HistoryContext, entry: HistoryEntry) {
   const current = await headState(context).catch(() => null);
   if (!current || current.headOid !== entry.headOid || current.branch !== entry.branch)
+    throw new HarnessError("HISTORY_CHANGED", "History changed. Refresh history to continue.");
+  const { upstreamRef, upstreamOid } = await upstreamState(context, current.branch);
+  if (upstreamRef !== entry.upstreamRef || upstreamOid !== entry.upstreamOid)
     throw new HarnessError("HISTORY_CHANGED", "History changed. Refresh history to continue.");
 }
 // The raw commit object keeps the parent a shallow graft hides from rev-list.

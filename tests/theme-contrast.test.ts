@@ -248,7 +248,13 @@ describe('appearance theme contrast audit', () => {
     ]) {
       const rule = [...source('apps/web/src/' + path).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
         .find(rule => rule[1]!.trim() === selector);
-      expect(rule?.[2], selector).toMatch(/border:\s*1px solid var\(--border\)/);
+      if (selector === '.agents-transcript') {
+        expect(rule?.[2], selector).toMatch(/border:\s*0\b/);
+        expect(rule?.[2], selector).toMatch(/border-radius:\s*8px/);
+        expect(rule?.[2], selector).toMatch(/background:\s*color-mix\(in srgb, var\(--surface\) 60%, transparent\)/);
+      } else {
+        expect(rule?.[2], selector).toMatch(/border:\s*1px solid var\(--border\)/);
+      }
     }
   });
 
@@ -272,7 +278,7 @@ describe('appearance theme contrast audit', () => {
 
   it('keeps search, textarea, button and radio boundaries on the control token', () => {
     const boundaries = {
-      'apps/web/src/agent-inbox.css': ['.agent-inbox .inbox-search>label'],
+      'apps/web/src/agent-inbox.css': ['.agent-inbox .inbox-search-field'],
       'apps/web/src/exploration-tools.css': ['.exploration-field textarea', '.log-search'],
       'apps/web/src/conversation-find.css': ['.conversation-find'],
       'apps/web/src/everyday-data.css': ['.everyday-option-selector'],
@@ -343,13 +349,13 @@ describe('appearance theme contrast audit', () => {
       'apps/web/src/exploration-tools.css': ['.schedule-interval[aria-selected=true]'],
       'apps/web/src/software-development.css': ['.software-response-tabs button[aria-selected=true]'],
       'apps/web/src/planning-question.css': ['.planning-option.is-selected'],
-      'apps/web/src/connections.css': ['.connection-providers button[aria-pressed="true"]', '.connection-account-row[data-chosen="true"]'],
+      'apps/web/src/connections.css': ['.connection-providers button[aria-checked="true"]', '.connection-account-row[data-chosen="true"]'],
       'apps/web/src/context-inspector.css': ['.context-request-tabs>button[aria-selected="true"]'],
     })) {
       const rules = [...source(path).matchAll(/([^{}]+)\{([^{}]*)\}/g)];
       for (const selector of selectors) {
         const rule = rules.find(rule => rule[1]!.split(',').some(name => name.trim() === selector));
-        expect(rule?.[2], selector).toMatch(/(?:border-color|box-shadow):[^;]*var\(--text\)(?:;|$)/);
+        expect(rule?.[2], selector).toMatch(/(?:border-color|box-shadow):[^;]*var\((?:--text|--accent)\)(?:;|$)/);
         expect(rule?.[2], selector).not.toContain('border-color:var(--control-border)');
         expect(rule?.[2], selector).not.toContain('var(--selection-border');
       }

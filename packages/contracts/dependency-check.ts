@@ -6,20 +6,20 @@ import { z } from 'zod';
  * validation, and no field carries raw lockfile bytes, absolute paths, or credentials.
  */
 
-export const dependencyScanStatuses = ['prepared', 'running', 'complete', 'partial', 'unavailable', 'cancelled', 'stale'] as const;
+const dependencyScanStatuses = ['prepared', 'running', 'complete', 'partial', 'unavailable', 'cancelled', 'stale'] as const;
 export type DependencyScanStatus = typeof dependencyScanStatuses[number];
-export const dependencyUpgradeStatuses = ['prepared', 'resolving', 'preview', 'applying', 'applied', 'stale', 'rejected', 'failed', 'uncertain'] as const;
+const dependencyUpgradeStatuses = ['prepared', 'resolving', 'preview', 'applying', 'applied', 'stale', 'rejected', 'failed', 'uncertain'] as const;
 export type DependencyUpgradeStatus = typeof dependencyUpgradeStatuses[number];
-export const dependencyDirectness = ['direct', 'transitive', 'unknown'] as const;
+const dependencyDirectness = ['direct', 'transitive', 'unknown'] as const;
 export type DependencyDirectness = typeof dependencyDirectness[number];
-export const dependencySeverities = ['critical', 'high', 'medium', 'low', 'unknown'] as const;
+const dependencySeverities = ['critical', 'high', 'medium', 'low', 'unknown'] as const;
 export type DependencySeverity = typeof dependencySeverities[number];
-export const dependencyEcosystems = ['npm', 'pypi', 'crates.io', 'go'] as const;
+const dependencyEcosystems = ['npm', 'pypi', 'crates.io', 'go'] as const;
 export type DependencyEcosystem = typeof dependencyEcosystems[number];
 /** Lockfile/dependency manifest grammars the inventory recognizes; only npm-lock-v2/v3 and pnpm-lock-v9 are scannable in v1. */
-export const dependencyFormats = ['npm-lock-v2', 'npm-lock-v3', 'pnpm-lock-v9', 'yarn-lock-v1', 'yarn-berry', 'poetry-lock', 'uv-lock', 'requirements-txt', 'cargo-lock', 'go-sum', 'unknown'] as const;
+const dependencyFormats = ['npm-lock-v2', 'npm-lock-v3', 'pnpm-lock-v9', 'yarn-lock-v1', 'yarn-berry', 'poetry-lock', 'uv-lock', 'requirements-txt', 'cargo-lock', 'go-sum', 'unknown'] as const;
 export type DependencyFormat = typeof dependencyFormats[number];
-export const dependencyCoverageStatuses = ['scanned', 'unsupported', 'oversized', 'unreadable', 'ambiguous_root', 'private_registry', 'excluded'] as const;
+const dependencyCoverageStatuses = ['scanned', 'unsupported', 'oversized', 'unreadable', 'ambiguous_root', 'private_registry', 'excluded'] as const;
 export type DependencyCoverageStatus = typeof dependencyCoverageStatuses[number];
 
 const relPath = z.string().min(1).max(1024);
@@ -28,7 +28,7 @@ const versionPin = z.string().min(1).max(256);
 const advisoryId = z.string().min(1).max(128);
 const reasonCode = z.string().min(1).max(64);
 
-export const dependencyCoverageItemSchema = z.strictObject({
+const dependencyCoverageItemSchema = z.strictObject({
   relativePath: relPath,
   format: z.enum(dependencyFormats),
   status: z.enum(dependencyCoverageStatuses),
@@ -51,7 +51,7 @@ export const dependencyScanBasisSchema = z.strictObject({
 export type DependencyScanBasis = z.input<typeof dependencyScanBasisSchema>;
 
 /** One exact pinned registry occurrence; private/unverified registry pins never appear here. */
-export const dependencyOccurrenceSchema = z.strictObject({
+const dependencyOccurrenceSchema = z.strictObject({
   occurrenceId: z.string().min(1).max(256),
   ecosystem: z.enum(dependencyEcosystems),
   name: z.string().min(1).max(256),
@@ -62,7 +62,7 @@ export const dependencyOccurrenceSchema = z.strictObject({
 });
 export type DependencyOccurrence = z.input<typeof dependencyOccurrenceSchema>;
 
-export const dependencyFindingSchema = z.strictObject({
+const dependencyFindingSchema = z.strictObject({
   occurrence: dependencyOccurrenceSchema,
   advisoryIds: z.array(advisoryId).max(64),
   severity: z.enum(dependencySeverities),
@@ -75,7 +75,7 @@ export const dependencyFindingSchema = z.strictObject({
 export type DependencyFinding = z.input<typeof dependencyFindingSchema>;
 
 /** Supplementary GitHub repository alerts; never counted as local findings. */
-export const dependencyRemoteAlertSchema = z.strictObject({
+const dependencyRemoteAlertSchema = z.strictObject({
   package: z.string().min(1).max(256),
   manifestPath: z.string().max(1024).optional(),
   advisoryIds: z.array(advisoryId).max(64),

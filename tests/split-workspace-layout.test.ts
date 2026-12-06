@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import {splitWorkspaceLayoutSchema,type SplitWorkspaceLayout,type SplitWorkspaceNode} from '../packages/contracts/split-workspace.ts';
-import {applySplitWorkspaceCommand,createSplitWorkspaceLayout,minimumSplitSize,splitDropEdge} from '../packages/core/split-workspace-layout.ts';
+import {applySplitWorkspaceCommand,createSplitWorkspaceLayout,minimumSplitSize,minimumViewSize,splitDropEdge} from '../packages/core/split-workspace-layout.ts';
 import type {SurfaceRef} from '../packages/contracts/workspace.ts';
 
 const view=(id:string,threadId=id):SurfaceRef=>({id,kind:'thread',binding:{authority:{kind:'local'},threadId}});
@@ -71,6 +71,9 @@ describe('durable split workspace',()=>{
   expect(layout.views['private-view']!.binding.authority.kind).toBe('plugin');
  });
  it('computes usable minimum sizes and bounded edge previews',()=>{
+  expect(minimumViewSize()).toEqual({width:240,height:180});
+  expect(minimumViewSize({id:'workspace-panel',kind:'workspace',binding:{authority:{kind:'local'}}})).toEqual({width:240,height:180});
+  expect(minimumViewSize(view('chat'))).toEqual({width:320,height:220});
   let layout=open(createSplitWorkspaceLayout(),'one');expect(minimumSplitSize(layout)).toEqual({width:320,height:220});
   layout=split(layout,'right',{view:{id:'diff',kind:'diff',binding:{authority:{kind:'local'}}}});
   expect(minimumSplitSize(layout).width).toBeGreaterThanOrEqual(680);
@@ -95,6 +98,19 @@ describe('durable split workspace',()=>{
   const layout=open(createSplitWorkspaceLayout(),'one');
   expect(()=>apply(layout,'view.open',{view:view('one','other-thread')})).toThrow(/rebound|owner/i);
   expect(()=>apply(layout,'pane.join',{paneId:layout.focusedPaneId})).toThrow(/one pane/i);
+ });
+ it('rejects commands on a stale base revision and applies on the fresh one',()=>{
+  const layout=open(createSplitWorkspaceLayout(),'one');
+  expect(()=>apply(layout,'pane.resize',{splitId:'missing',ratio:.5,baseRevision:layout.revision+9})).toThrow(/revision changed/i);
+  const resized=apply(split(layout,'right'),'pane.resize',{splitId:'split-right',ratio:.7,baseRevision:layout.revision+1});
+  expect(resized.revision).toBe(layout.revision+2);
+ });
+ it('normalizes the root to a pane node when a join leaves one pane',()=>{
+  let layout=split(open(createSplitWorkspaceLayout(),'one'),'right');layout=split(layout,'far-right');
+  layout=apply(layout,'pane.join',{paneId:'far-right',targetPaneId:'right'});
+  layout=apply(layout,'pane.join',{paneId:'right',targetPaneId:'pane-main'});
+  expect(Object.keys(layout.panes)).toEqual(['pane-main']);expect(layout.root).toEqual({kind:'pane',paneId:'pane-main'});
+  expect(layout.focusedPaneId).toBe('pane-main');
  });
  it('preserves focused conversation for explicitly requested automatic detail opening',()=>{
   let layout=open(createSplitWorkspaceLayout(),'one');const focused=layout.focusedPaneId;

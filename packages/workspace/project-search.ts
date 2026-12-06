@@ -1,12 +1,13 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { constants, type BigIntStats } from 'node:fs';
 import { lstat, open, opendir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { HarnessError } from '../contracts/index.ts';
+import { sha256Hex } from '../core/hash.ts';
 import { projectSearchIdSchema, projectSearchPathSchema, searchRequestSchema, type ProjectOwner, type SearchIssue, type SearchMatch, type SearchRequest, type SearchResponse } from '../contracts/project-search.ts';
 import { withPathGuard } from '../core/file-access.ts';
 import { assertNotStorage, inside } from '../core/security.ts';
-import { agentFilePolicyMatchers } from '../core/agent-file-policy-store.ts';
+import { agentFilePolicyMatchers, resolvedAgentFilePolicy } from '../core/agent-file-policy-store.ts';
 import type { ProjectTools } from './tools.ts';
 
 export const PROJECT_SEARCH_LIMITS = Object.freeze({ files: 10_000, bytes: 32 * 1024 * 1024, matches: 1000, timeoutMs: 2000, fileBytes: 1024 * 1024 });
@@ -63,7 +64,7 @@ export class ProjectSearch {
       projectId, threadId: threadId ?? null, workingCopyId: admitted.workspace?.id ?? null,
       binding: createHmac('sha256', this.secret).update(JSON.stringify([
         this.projects.store.dataDir, projectId, threadId ?? null, admitted.workspace?.id ?? null, admitted.path, root,
-        admitted.workspace?.identity ?? this.projects.store.get('workspaceProjectRoot', projectId),
+        admitted.workspace?.identity ?? this.projects.store.get('workspaceProjectRoot', projectId), resolvedAgentFilePolicy(this.projects.store, projectId).revision,
       ])).digest('hex'),
     };
     return { owner, root, path: admitted.path };
@@ -217,7 +218,7 @@ export class ProjectSearch {
         try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data); }
         catch { issue(relative, 'binary'); return; }
         if (data.includes(0)) { issue(relative, 'binary'); return; }
-        const sha256 = createHash('sha256').update(data).digest('hex');
+        const sha256 = sha256Hex(data);
         const pathColumn = findColumn(relative, query);
         if (pathColumn !== null) add({ path: relative, kind: 'path', line: null, column: null, preview: preview(relative, pathColumn), sha256 });
         let line = 1, start = 0;

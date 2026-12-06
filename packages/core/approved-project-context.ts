@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
-import { HarnessError, type ResourceGrant, type StartRun, type Thread } from '../contracts/index.ts';
+import { HarnessError, type ResourceGrant, type StartRun } from '../contracts/index.ts';
 import type { ApprovedProjectContextV1, ProjectInstructionsManifestV1 } from '../contracts/request-context.ts';
 import { Store, digest } from '../storage/store.ts';
 import { readBoundFile, withResourceGrant } from './file-access.ts';
 import { resolveGrant } from './security.ts';
 import { buildInstructionManifest, type HostAdmittedInstruction } from './instruction-manifest.ts';
-import { agentFilePolicyMatchers } from './agent-file-policy-store.ts';
+import { agentFilePolicyMatchers, resolvedAgentFilePolicy } from './agent-file-policy-store.ts';
+import { storedExecutionResources, storedExecutionThread } from './execution-context-state.ts';
 
 const FILENAMES = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'] as const;
 const LIMITS = { roots: 8, grants: 256, fileBytes: 64 * 1024, instructionBytes: 64 * 1024 } as const;
@@ -44,14 +45,14 @@ export async function withApprovedProjectContext<T>(store: Store, input: StartRu
   const grantDigest = projectContextGrantDigest(resources);
   const currentBinding = () => {
     if (signal.aborted) throw new HarnessError('CANCELLED_RUN', 'Project context preparation was cancelled.');
-    const thread = store.get<Thread>('thread', input.threadId);
+    const thread = storedExecutionThread(store, input.threadId);
     if (!thread || store.get('archivedThread', input.threadId) || thread.sideParentId || thread.kind === 'delegate' || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId || (thread.accountId ?? null) !== (input.accountId ?? null) || ['stopped', 'interrupted', 'failed'].includes(thread.status))
       throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project instruction owner changed.');
-    const rows = store.db.prepare("SELECT body FROM entities WHERE kind='resource' AND thread_id=? ORDER BY id LIMIT 257").all(input.threadId) as { body: string }[];
-    if (rows.length > LIMITS.grants || projectContextGrantDigest(rows.map(row => JSON.parse(row.body) as ResourceGrant)) !== grantDigest)
+    const rows = storedExecutionResources(store, input.threadId);
+    if (rows.length > LIMITS.grants || projectContextGrantDigest(rows) !== grantDigest)
       throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project instruction grants changed.');
     return digest([thread.projectId ?? null, thread.workspaceId ?? null, thread.thinkingLevel ?? null, thread.mode ?? null, thread.sideParentId ?? null, thread.kind ?? null,
-      thread.projectId ? store.get('workspaceProjectRoot', thread.projectId) : null, thread.workspaceId ? store.get('workspaceBinding', thread.workspaceId) : null]);
+      thread.projectId ? store.get('workspaceProjectRoot', thread.projectId) : null, thread.workspaceId ? store.get('workspaceBinding', thread.workspaceId) : null, resolvedAgentFilePolicy(store, thread.projectId ?? null).revision]);
   };
   const binding = currentBinding();
   const assertCurrent = () => { if (currentBinding() !== binding) throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project instruction scope changed.'); };
@@ -64,7 +65,7 @@ export async function withApprovedProjectContext<T>(store: Store, input: StartRu
     scope: 'resource-' + hash(resource.id).slice(0, 16), precedence: directories.indexOf(scopeRoot(resource)),
   }))).sort((a, b) => a.precedence - b.precedence || compare(a.filename, b.filename) || compare(a.resource.id, b.resource.id));
   const captures: Capture[] = [], texts = new Map<string, string>(), exclusions: Exclusion[] = [];
-  const filePolicy = agentFilePolicyMatchers(store, store.get<Thread>('thread', input.threadId)?.projectId ?? null);
+  const filePolicy = agentFilePolicyMatchers(store, storedExecutionThread(store, input.threadId)?.projectId ?? null);
   const frame = (list: readonly Capture[]) => {
     const seen = new Set<string>(), blocks: string[] = [];
     for (const source of list.toSorted((a, b) => a.precedence - b.precedence || compare(a.filename, b.filename) || compare(a.path, b.path))) if (!seen.has(source.physicalId)) {
@@ -127,7 +128,7 @@ export async function withApprovedProjectContext<T>(store: Store, input: StartRu
       }, { readOnly: true });
     } catch (error) {
       // Never catch/retry the dispatch callback or a deeper source's owner failure.
-      if (captured || error instanceof HarnessError && ['STALE_REQUEST_CONTEXT', 'CANCELLED_RUN'].includes(error.code)) throw error;
+      if (captured || error instanceof HarnessError && ['STALE_REQUEST_CONTEXT', 'CANCELLED_RUN', 'EXECUTION_CONTEXT_STORE_INVALID'].includes(error.code)) throw error;
       exclude(error instanceof HarnessError && error.code === 'RESOURCE_LIMIT' ? 'SOURCE_TOO_LARGE' :
         error instanceof HarnessError && error.code === 'CAPABILITY_DENIED' ? resolved && !acquired && process.platform !== 'win32' ? 'UNAVAILABLE_CUSTODY' : 'DENIED_SOURCE' : 'UNAVAILABLE_SOURCE');
       return visit(index + 1);

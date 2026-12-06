@@ -25,11 +25,15 @@ describe('compact settings and unified context presentation', () => {
     expect(html).toContain('Private · no content');
   });
 
-  it('disables notification controls in the browser build with a caption (#1714 T03)', () => {
+  it('keeps browser in-app notification preferences editable while sound stays disabled', () => {
     const preferences = getPreferences({ preferences: { notificationQuietHours: { enabled: true, start: '23:00', end: '07:00' } } });
     const html = renderToStaticMarkup(createElement(NotificationSettings, { preferences, busy: false, update: async () => {}, desktop: false }));
     expect(html).toContain('Desktop notifications and sounds only work in the Windows app.');
-    expect(html).toContain('<fieldset class="settings-card" disabled=""');
+    expect(html).toContain('Volume applies to sounds in the Windows app.');
+    expect(html).not.toContain('<fieldset class="settings-card" disabled=""');
+    expect(html).toMatch(/aria-label="Notification volume"[^>]*disabled/);
+    expect(html).toContain('Notification preview privacy');
+    expect(html).toContain('Quiet hours start');
     expect(html).not.toContain('System notifications and sound require the Windows app.');
   });
 

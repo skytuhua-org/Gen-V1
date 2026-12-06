@@ -20,7 +20,7 @@ describe('Composer resource chip remove control',()=>{
  });
  it('disables the control with the read-only title under removeBlocked',()=>{
   const html=renderToStaticMarkup(createElement(ComposerAttachments,{resources:[grant('r1','report.pdf')],onRemoveResource:async()=>{},removeBlocked:'read-only'}));
-  expect(html).toContain('title="Removal unavailable — thread is read-only"');
+  expect(html).toContain('title="Removal unavailable: thread is read-only"');
   expect(html).toContain('disabled=""');
  });
  it('invokes the handler and announces the removal',async()=>{

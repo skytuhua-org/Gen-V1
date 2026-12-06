@@ -82,7 +82,7 @@ export function createTaskSnapshot(surface: TaskSurface, empty = false): Snapsho
       snapshot.userStates[0].values.planChoice = {selectedId: 'studio', differencesOnly: true};
     }
     if (surface === 'exploration') { input('schedule').slots = []; input('logs').events = []; }
-    if (surface === 'software') for (const [name, field] of [['Diagnostics', 'items'], ['ChangeSet', 'files'], ['ApiExplorer', 'endpoints'], ['Pipeline', 'stages']]) input(name)[field] = [];
+    if (surface === 'software') for (const [name, field] of [['Diagnostics', 'items'], ['ChangeSet', 'files'], ['ApiExplorer', 'endpoints'], ['Pipeline', 'stages'], ['DependencyCheck', 'findings']]) input(name)[field] = [];
     if (surface === 'document') Object.assign(snapshot.userStates[0].values, {signature: null, name: ''});
     if (surface === 'table-disclosure') { snapshot.data.find(row => row.id.endsWith('-input-rows'))!.value = []; input('changes').rows = []; }
   }
