@@ -292,7 +292,13 @@ describe('private result durable state validation', () => {
     const ref = await f.results.save({ owner: REPLAY_OWNER, programId: 'program', invocationId: 'call', status: 'SUCCEEDED', value: 7, grants: [] });
     f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'privateToolResult', ref);
     expect(() => f.results.recoveryMetadata(REPLAY_OWNER, ref, { programId: 'program', invocationId: 'call' })).toThrowError(expect.objectContaining({ code: 'RESULT_INTEGRITY' }));
-    await expect(f.results.save({ owner: REPLAY_OWNER, programId: 'program', status: 'SUCCEEDED', value: 8, grants: [] })).rejects.toMatchObject({ code: 'RESULT_INTEGRITY' });
+
+    const scan = privateFixture();
+    const scanRef = await scan.results.save({ owner: REPLAY_OWNER, programId: 'program', invocationId: 'scan-call', status: 'SUCCEEDED', value: 7, grants: [] });
+    const scanRow = scan.store.get<Record<string, unknown>>('privateToolResult', scanRef)!;
+    const foreignOwner: ToolOwner = { ...REPLAY_OWNER, threadId: 'foreign-thread' };
+    scan.store.internal('fixture.corrupt-scan-owner', REPLAY_OWNER.threadId, () => scan.store.put('privateToolResult', scanRef, REPLAY_OWNER.threadId, { ...scanRow, owner: foreignOwner, ownerDigest: digest(foreignOwner) }));
+    await expect(scan.results.save({ owner: REPLAY_OWNER, programId: 'program', status: 'SUCCEEDED', value: 8, grants: [] })).rejects.toMatchObject({ code: 'RESULT_INTEGRITY' });
 
     const clean = privateFixture();
     const cleanRef = await clean.results.save({ owner: REPLAY_OWNER, programId: 'program', status: 'SUCCEEDED', value: 7, grants: [] });

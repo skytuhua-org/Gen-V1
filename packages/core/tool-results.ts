@@ -108,7 +108,10 @@ export class PrivateToolResults {
     const paths = ['$.version', '$.resultRef', '$.revision', '$.owner', '$.ownerDigest', '$.programId', '$.invocationId', '$.sha256', '$.bytes', '$.status', '$.contentType', '$.grants', '$.createdAt'];
     let rows: { id: string; custody: string | null; metadataJson: string | null; base64Type: string | null; invocationType: string | null }[];
     try {
-      rows = this.store.db.prepare(`SELECT id, thread_id AS custody, CASE WHEN json_valid(body)=1 THEN json_extract(body,${paths.map(() => '?').join(',')}) END AS metadataJson, CASE WHEN json_valid(body)=1 THEN json_type(body,'$.base64') END AS base64Type, CASE WHEN json_valid(body)=1 THEN json_type(body,'$.invocationId') END AS invocationType FROM entities WHERE kind=? AND (thread_id=? OR (CASE WHEN json_valid(body)=1 THEN json_extract(body,'$.owner.threadId') END) = ?) ORDER BY rowid`).all(...paths, KIND, threadId, threadId) as typeof rows;
+      // Byte accounting must stay on the (kind, thread_id) index. SQL custody
+      // is the authority boundary; rows outside it carry no positive authority
+      // for this owner and fail closed on direct access.
+      rows = this.store.db.prepare(`SELECT id, thread_id AS custody, CASE WHEN json_valid(body)=1 THEN json_extract(body,${paths.map(() => '?').join(',')}) END AS metadataJson, CASE WHEN json_valid(body)=1 THEN json_type(body,'$.base64') END AS base64Type, CASE WHEN json_valid(body)=1 THEN json_type(body,'$.invocationId') END AS invocationType FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid`).all(...paths, KIND, threadId) as typeof rows;
     } catch { throw integrity(); }
     return rows.map(row => {
       if (row.metadataJson === null || row.base64Type !== 'text') throw integrity();
