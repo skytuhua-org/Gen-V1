@@ -697,6 +697,31 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect(existsSync(join(occupied, "foreign-marker"))).toBe(true);
     } finally { rmSync(probe, { recursive: true, force: true }); }
   });
+  it.skipIf(process.platform !== "win32")("does not treat unconfirmed backend-owned service teardown as success", async () => {
+    const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-teardown-failure-"));
+    const jobs = join(probe, "jobs");
+    const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
+    let job: Awaited<ReturnType<WindowsTaskSchedulerSupervisor["launch"]>>["job"] | null = null;
+    try {
+      const launched = await supervisor.launch({
+        workId: randomUUID(), deadlineMs: Date.now() + 30_000,
+        spec: {
+          executable: process.execPath, argv: ["-e", "0"], cwd: probe,
+          teardown: { executable: process.execPath, argv: ["-e", "process.exit(2)"], cwd: probe, timeoutMs: 5_000 },
+        },
+      });
+      job = launched.job;
+      await expect(launched.process.wait()).rejects.toThrowError(expect.objectContaining({ code: "CLEANUP_FAILED" }));
+      const receipt = JSON.parse(readFileSync(join(jobs, job.jobName, "exit-receipt.json"), "utf8")) as { teardownConfirmed?: boolean; teardownExitCode?: number };
+      expect(receipt.teardownConfirmed).toBe(false);
+      expect(receipt.teardownExitCode).toBe(2);
+      expect(await supervisor.unregister(job)).toBe(true);
+    } finally {
+      if (job) await deleteServiceTask(job.jobName, join(jobs, job.jobName, "stop-request"));
+      rmSync(probe, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+    }
+  });
+
   it.skipIf(process.platform !== "win32")("refuses service reconnect when the exact worker runtime bytes change", async () => {
     const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-runtime-drift-"));
     const jobs = join(probe, "jobs");

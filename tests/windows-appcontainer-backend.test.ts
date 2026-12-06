@@ -1,10 +1,12 @@
-import {existsSync,readdirSync,statSync} from 'node:fs';
+import {existsSync,readdirSync,readFileSync,statSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir,release} from 'node:os';
 import {join} from 'node:path';
+import {createHash} from 'node:crypto';
 import {sha256Hex as sha256} from '../packages/core/hash.ts';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {createWindowsAppContainerBackend,windowsAppContainerConfigurationSha256,type WindowsAppContainerApprovedBackendConfiguration} from '../packages/core/windows-appcontainer-backend.ts';
+import {WindowsTaskSchedulerSupervisor} from '../packages/core/windows-task-scheduler-supervisor.ts';
 import {hasCurrentPlatformProof,selectBackend} from '../packages/core/execution-policy.ts';
 import {createApprovalFence} from '../packages/core/windows-appcontainer-approval-fence.ts';
 
@@ -53,6 +55,7 @@ describe('Windows AppContainer backend configuration',()=>{
     await expect(backend.launchObserved(secret as never)).rejects.toMatchObject({code:'SECRET_REFS_UNSUPPORTED'});
     await expect(backend.launchInteractive(secret as never)).rejects.toMatchObject({code:'SECRET_REFS_UNSUPPORTED'});
     await expect(backend.launch({...secret} as never)).rejects.toMatchObject({code:'SECRET_REFS_UNSUPPORTED'});
+    await expect(backend.prepareServiceLaunch({...secret,workId:'secret-service'} as never)).rejects.toMatchObject({code:'SECRET_REFS_UNSUPPORTED'});
     await expect(backend.launchObserved(request({secretRefs:undefined}) as never)).rejects.toMatchObject({code:'SECRET_REFS_UNSUPPORTED'});
   });
   it.skipIf(process.platform!=='win32')('fails closed for network allowlists before any launcher call',async()=>{
@@ -138,6 +141,57 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     const size=()=>existsSync(join(f.workspace,'beat.txt'))?statSync(join(f.workspace,'beat.txt')).size:0;
     const before=size();await new Promise(resolve=>setTimeout(resolve,600));
     expect(size()).toBe(before);
+  },120_000);
+  it('prepares and runs a confined durable service plan with exact teardown',async()=>{
+    const f=await nativeFixture('service-plan');
+    await writeFile(join(f.workspace,'runsvc.cmd'),'@echo off\r\necho service-confined-output\r\necho ok>done.txt\r\n');
+    const cmd=join(process.env.SystemRoot??'C:/Windows','System32','cmd.exe');
+    const cmdSha256=sha256(readFileSync(cmd));
+    const launchRequest={workId:'native-service-plan-'+Date.now(),executable:cmd,executableSha256:cmdSha256,argv:['/c','runsvc.cmd'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]};
+    const plan=await f.backend.prepareServiceLaunch(request(launchRequest) as never);
+    expect(plan.executable).toBe(launcher);
+    expect(plan.argv[0]).toBe('run');
+    expect(plan.argv).toContain('--profile');
+    expect(plan.argv).toContain('--');
+    expect(plan.teardown?.executable).toBe(process.execPath);
+    const schtasks=join(process.env.SystemRoot??'C:/Windows','System32','schtasks.exe');
+    const supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:join(f.base,'service-jobs'),expectedSchtasksSha256:createHash('sha256').update(readFileSync(schtasks)).digest('hex')});
+    expect(supervisor.proven).toBe(true);
+    const workId='native-appcontainer-service-'+Date.now()+'-'+Math.random().toString(16).slice(2);
+    let metadata:null|{adapterId:string;jobName:string;specDigest:string;registeredAt:string}=null;
+    const launched=await supervisor.launch({workId,spec:plan,deadlineMs:Date.now()+60_000,onJobRegistered:job=>{metadata=job;}});
+    expect(await launched.process.wait()).toEqual({exitCode:0,termination:'NONE'});
+    expect((await readFile(join(f.workspace,'done.txt'),'utf8')).trim()).toBe('ok');
+    expect((await launched.process.log()).text).toContain('service-confined-output');
+    expect(metadata).not.toBeNull();
+    if(metadata)await supervisor.unregister(metadata);
+    const profile=plan.argv[plan.argv.indexOf('--profile')+1]!;
+    expect(existsSync(join(f.base,'staging',profile))).toBe(false);
+    expect(existsSync(join(f.base,'staging','ledger',profile+'.ledger'))).toBe(false);
+  },120_000);
+  it('confirms AppContainer service teardown after cancellation',async()=>{
+    const f=await nativeFixture('service-cancel');
+    await writeFile(join(f.workspace,'runhang.cmd'),'@echo off\r\necho service-ready\r\n:loop\r\ngoto loop\r\n');
+    const cmd=join(process.env.SystemRoot??'C:/Windows','System32','cmd.exe');
+    const plan=await f.backend.prepareServiceLaunch(request({workId:'native-service-cancel-'+Date.now(),executable:cmd,executableSha256:sha256(readFileSync(cmd)),argv:['/c','runhang.cmd'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never);
+    const schtasks=join(process.env.SystemRoot??'C:/Windows','System32','schtasks.exe');
+    const supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:join(f.base,'service-jobs'),expectedSchtasksSha256:createHash('sha256').update(readFileSync(schtasks)).digest('hex')});
+    const workId='native-appcontainer-cancel-'+Date.now()+'-'+Math.random().toString(16).slice(2);
+    let metadata:null|{adapterId:string;jobName:string;specDigest:string;registeredAt:string}=null;
+    const launched=await supervisor.launch({workId,spec:plan,deadlineMs:Date.now()+60_000,onJobRegistered:job=>{metadata=job;}});
+    for(let attempt=0;attempt<50;attempt++){
+      if((await launched.process.log()).text.includes('service-ready'))break;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    await launched.process.terminate();
+    const outcome=await launched.process.wait();
+    expect(outcome.termination).toBe('CANCELLED');
+    expect((await launched.process.log()).text).toContain('service-ready');
+    expect(metadata).not.toBeNull();
+    if(metadata)await supervisor.unregister(metadata);
+    const profile=plan.argv[plan.argv.indexOf('--profile')+1]!;
+    expect(existsSync(join(f.base,'staging',profile))).toBe(false);
+    expect(existsSync(join(f.base,'staging','ledger',profile+'.ledger'))).toBe(false);
   },120_000);
   it('builds byte-identical launchers from the same source',async()=>{
     const {buildWindowsAppContainerLauncher}=await import('../scripts/build-windows-appcontainer-launcher.ts');

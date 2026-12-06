@@ -6,7 +6,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {release} from 'node:os';
 import {basename,join,resolve} from 'node:path';
 import {HarnessError} from '../contracts/index.ts';
-import type {ExecutionBackend,PlatformProof} from './execution-policy.ts';
+import type {ApprovedLaunch,ExecutionBackend,PlatformProof} from './execution-policy.ts';
 import type {ObservedVerificationBackend} from './verification-executor-binding.ts';
 import type {LaunchedProcess} from './project-verification.ts';
 import {canonical,fileSha256,inside,stableJson} from './security.ts';
@@ -158,6 +158,14 @@ export async function sweepWindowsAppContainerOrphans(launcherPath:string,stagin
  * launcher diagnostics stay on stderr, which log() captures. */
 export interface WindowsAppContainerBackend extends ObservedVerificationBackend{
   launchInteractive(request:Parameters<ObservedVerificationBackend['launchObserved']>[0]):Promise<{launched:LaunchedProcess;stdin:Writable;stdout:Readable}>;
+  /** Build the exact durable service command plan without starting it. The
+   * primary child is the approved launcher itself; the confined payload is
+   * its job-object child, and the immutable teardown plan revokes profile/ACL
+   * custody and removes backend staging after the service process closes. */
+  prepareServiceLaunch(request:ApprovedLaunch&{workId:string;environment:Readonly<Record<string,string>>;timeoutMs:number;assertCurrent:()=>void}):Promise<{
+    executable:string;argv:string[];cwd:string;environment?:Record<string,string>;
+    teardown?:{executable:string;argv:string[];cwd:string;environment?:Record<string,string>;timeoutMs?:number};
+  }>;
   /** Throws APPROVAL_LAPSED once the composed approval is no longer current. */
   assertCurrent():void;
   /** After a lapse: CONFIRMED when every owned launch was terminated and cleaned up, else UNKNOWN. */
@@ -181,6 +189,72 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     if(!observed.installed||observed.launcherSha256!==approvedConfiguration.launcherSha256||observed.osRelease!==approvedConfiguration.osRelease)
       backendError('EXECUTION_BINDING_CHANGED','The installed AppContainer launcher or host release does not match the approved configuration.');
   };
+
+  async function prepareServiceLaunch(request:ApprovedLaunch&{workId:string;environment:Readonly<Record<string,string>>;timeoutMs:number;assertCurrent:()=>void}){
+    if(!Array.isArray(request.secretRefs)||request.secretRefs.length)backendError('SECRET_REFS_UNSUPPORTED','The Windows AppContainer backend delivers no secret material; secret references are refused.');
+    if(process.platform!=='win32')backendError('UNSUPPORTED_BACKEND','The Windows AppContainer backend only runs on win32.');
+    if(request.networkPolicy.mode!=='none')backendError('UNSUPPORTED_BACKEND','The Windows AppContainer backend grants no network capability; allowlist filtering is not certified.');
+    if(request.readRoots.length+request.writeRoots.length>64||request.argv.length>64)backendError('RESOURCE_LIMIT','Execution root or argv limits exceeded.');
+    for(const value of request.argv)if(value.length>4096||value.includes('\0'))backendError('INVALID_INPUT','Launch argv is invalid.');
+    assertApproval();
+    const suffix=randomBytes(12).toString('hex'),profile=`gen-m03-${suffix}`;
+    const staging=join(stagingRoot,profile),payload=join(staging,'payload'),statusFile=join(staging,'status.json'),envFile=join(staging,'environment.txt');
+    const writeRoots:string[]=[],readRoots:string[]=[];
+    try{
+      await mkdir(payload,{recursive:true});
+      for(const root of request.writeRoots)writeRoots.push(await canonical(root));
+      for(const root of request.readRoots){const path=await canonical(root);if(!writeRoots.some(entry=>entry.toLowerCase()===path.toLowerCase()))readRoots.push(path);}
+      const declared=[...writeRoots,...readRoots];
+      const stagingCanonical=await canonical(stagingRoot);
+      if(declared.some(root=>inside(root,stagingCanonical)||inside(stagingCanonical,root)))backendError('CAPABILITY_DENIED','The AppContainer staging root must be outside every declared execution root.');
+      const cwd=await canonical(request.cwd);
+      if(!declared.some(root=>inside(root,cwd)))backendError('CAPABILITY_DENIED','The launch working directory is outside the declared execution roots.');
+      const requestExecutable=await canonical(request.executable);
+      let executable=requestExecutable;
+      if(!declared.some(root=>inside(root,requestExecutable))){
+        const name=basename(requestExecutable);
+        if(!/^[a-zA-Z0-9_. -]{1,160}$/.test(name))backendError('INVALID_INPUT','Executable name cannot be staged.');
+        executable=join(payload,name);
+        await copyFile(requestExecutable,executable);
+        readRoots.push(payload);
+      }
+      if(await fileSha256(executable)!==request.executableSha256)backendError('EXECUTION_BINDING_CHANGED','The executable bytes do not match the approved digest.');
+      const environment:Record<string,string>={...request.environment,SystemRoot:process.env.SystemRoot??'C:\\Windows',LOCALAPPDATA:staging};
+      const envLines=Object.entries(environment).map(([name,value])=>{
+        if(!ENV_NAME.test(name)||value.includes('\0')||value.includes('\r')||value.includes('\n'))backendError('INVALID_INPUT','AppContainer environment is invalid.');
+        return `${name}=${value}`;
+      });
+      await writeFile(envFile,envLines.join('\n'),{encoding:'utf8',flag:'wx'});
+      for(const root of [...writeRoots,...readRoots])await assertGrantableTree(root);
+      await assertObservedLauncher();
+      await sweepOrphans(launcherPath,ledgerDir);
+      await options.beforeSpawn?.();
+      request.assertCurrent();
+      assertApproval();
+      const timeoutMs=Math.max(1,Math.min(request.timeoutMs,24*60*60*1000));
+      const launcherArgs=['run','--stdin','--profile',profile,'--ledger',ledgerDir,'--cwd',cwd,'--status',statusFile,'--env-file',envFile,'--timeout-ms',String(timeoutMs),
+        ...writeRoots.flatMap(root=>['--rw',root]),...readRoots.flatMap(root=>['--ro',root]),'--',executable,...request.argv];
+      const cleanupArgs=['cleanup','--profile',profile,'--ledger',ledgerDir,...writeRoots.flatMap(root=>['--rw',root]),...readRoots.flatMap(root=>['--ro',root])];
+      // The teardown shim is immutable input to the service digest. It runs
+      // only after the primary launcher closes: revoke exact profile/root
+      // grants through the approved launcher, then remove backend staging.
+      const cleanupScript=`const {spawnSync}=require('node:child_process');const fs=require('node:fs');`
+        +`const r=spawnSync(${JSON.stringify(launcherPath)},${JSON.stringify(cleanupArgs)},{encoding:'utf8',windowsHide:true,timeout:55000});`
+        +'if(r.stdout)process.stdout.write(r.stdout);if(r.stderr)process.stderr.write(r.stderr);'
+        +`let bad=!!r.error||r.status!==0;try{fs.rmSync(${JSON.stringify(staging)},{recursive:true,force:true,maxRetries:5,retryDelay:100});}`
+        +`catch(e){bad=true;console.error('AppContainer staging cleanup failed: '+(e&&e.message||e));}process.exit(bad?1:0);`;
+      return{
+        executable:launcherPath,
+        argv:launcherArgs,
+        cwd:staging,
+        environment:{SystemRoot:process.env.SystemRoot??'C:\\Windows',LOCALAPPDATA:staging},
+        teardown:{executable:process.execPath,argv:['-e',cleanupScript],cwd:stagingRoot,environment:{SystemRoot:process.env.SystemRoot??'C:\\Windows'},timeoutMs:60_000},
+      };
+    }catch(error){
+      try{await rm(staging,{recursive:true,force:true,maxRetries:5});}catch{/* preparation failure evidence stays with the original error */}
+      throw error;
+    }
+  }
 
   async function launchObserved(request:Parameters<ObservedVerificationBackend['launchObserved']>[0]):Promise<LaunchedProcess>{
     return (await launchInternal(request,false)).launched;
@@ -346,6 +420,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       return{id:`windows-appcontainer-${launched.pid}`,terminate:launched.terminate};
     },
     launchObserved,
+    prepareServiceLaunch,
     assertCurrent:assertApproval,
     revocationOutcome:()=>revocation,
     launchInteractive:async request=>{

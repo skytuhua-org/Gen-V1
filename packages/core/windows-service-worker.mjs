@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -43,11 +43,46 @@ writeJson(statusPath, {
 
 const outputErrors = [];
 let outputClosed = Promise.resolve();
+const appendBytes = (path, bytes) => {
+  mkdirSync(dirname(path), { recursive: true });
+  const fd = openSync(path, 'a');
+  try { if (bytes?.length) writeFileSync(fd, bytes); } finally { closeSync(fd); }
+};
+const runTeardown = () => {
+  if (!spec.teardown || typeof spec.teardown !== 'object') return null;
+  const stdoutFile = join(dirname(receiptPath), 'teardown-stdout.bin');
+  const stderrFile = join(dirname(receiptPath), 'teardown-stderr.bin');
+  rmSync(stdoutFile, { force: true });
+  rmSync(stderrFile, { force: true });
+  try {
+    const timeoutMs = Math.max(1, Math.min(Number.isSafeInteger(spec.teardown.timeoutMs) ? spec.teardown.timeoutMs : 30_000, 120_000));
+    const result = spawnSync(spec.teardown.executable, Array.isArray(spec.teardown.argv) ? spec.teardown.argv.map(String) : [], {
+      cwd: spec.teardown.cwd,
+      env: { ...process.env, ...(spec.teardown.environment ?? {}) },
+      shell: false,
+      windowsHide: true,
+      timeout: timeoutMs,
+      maxBuffer: 1024 * 1024,
+    });
+    appendBytes(stdoutFile, result.stdout);
+    appendBytes(stderrFile, result.stderr);
+    const error = result.error instanceof Error ? result.error.message : null;
+    return {
+      confirmed: !error && result.status === 0,
+      exitCode: typeof result.status === 'number' ? result.status : null,
+      signal: result.signal ?? null,
+      ...(error ? { error } : {}),
+    };
+  } catch (error) {
+    return { confirmed: false, exitCode: null, signal: null, error: error instanceof Error ? error.message : String(error) };
+  }
+};
 const finish = (exitCode, signal, reason) => {
   if (finished) return;
   finished = true;
   clearInterval(poller);
   void outputClosed.then(() => {
+    const teardown = runTeardown();
     const observedAt = now();
     const captureFailed = outputErrors.length > 0;
     const finalReason = captureFailed && reason === 'NONE' ? 'SPAWN_ERROR' : reason;
@@ -56,6 +91,7 @@ const finish = (exitCode, signal, reason) => {
       exitCode, signal: signal ?? null, termination: finalReason, observedAt,
       stopAcknowledged: stopRequested,
       ...(captureFailed ? { outputError: outputErrors.join('; ') } : {}),
+      ...(teardown ? { teardownConfirmed: teardown.confirmed, teardownExitCode: teardown.exitCode, teardownSignal: teardown.signal, ...(teardown.error ? { teardownError: teardown.error } : {}) } : {}),
     });
     writeJson(statusPath, {
       state: 'exited', specDigest: spec.specDigest, workerPid: process.pid, childPid: child?.pid ?? null,
@@ -64,7 +100,7 @@ const finish = (exitCode, signal, reason) => {
     });
     // Do not call process.exit here: the terminal status is written only after
     // stdout/stderr file streams finish, then the event loop drains naturally.
-    process.exitCode = captureFailed ? 1 : exitCode ?? 1;
+    process.exitCode = captureFailed || teardown?.confirmed === false ? 1 : exitCode ?? 1;
   });
 };
 
