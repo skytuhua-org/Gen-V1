@@ -10,12 +10,13 @@ describe('validateRender',()=>{
  const ok={tree:[node(1,'div'),node(2,'#text',{text:'hi'}),node(3,'input',{attrs:{type:'checkbox'},checked:true}),node(4,'select',{selectedIndex:2}),node(5,'p',{attrs:{'aria-label':'x','data-id':'y'}})],css:'p{color:red}'};
  it('admits a bounded trusted tree and rejects malformed envelopes',()=>{
   expect(validateRender(ok)).toBe(true);
+  expect(validateRender({tree:[node(6,'input',{attrs:{type:'text',autocomplete:'username'}})],css:''})).toBe(true);
   for(const value of [null,4,'tree',{tree:'x',css:''},{tree:[],css:4},{tree:[node(1)],css:'x'.repeat(16385)},{tree:Array.from({length:801},(_,i)=>node(i+1)),css:''}])expect(validateRender(value)).toBe(false);
  });
  it('rejects unsafe node ids, tags, attributes and text-node shape',()=>{
   for(const bad of [node(0),node(-1),node(1.5),node(Number.MAX_SAFE_INTEGER+1),node(1,'script'),node(1,'img'),node(1,'a'),node(1,'#text',{text:1}),node(1,'#text',{attrs:{id:'x'},text:'t'}),node(1,'#text',{children:[node(2)],text:'t'})])expect(validateRender({tree:[bad],css:''})).toBe(false);
   expect(validateRender({tree:[node(1),node(1)],css:''})).toBe(false);
-  for(const attrs of [{onclick:'x'},{href:'y'},{stylez:'1'},{'aria-bad name':'x'},{'data-':'x'},{class:4},{title:'x'.repeat(1025)},{type:'image'},{rows:'99999'},{tabindex:'-1001'},{maxlength:'1e3'},Object.fromEntries(Array.from({length:33},(_,i)=>['data-'+i,'v']))])expect(validateRender({tree:[node(1,'div',{attrs})],css:''})).toBe(false);
+  for(const attrs of [{onclick:'x'},{href:'y'},{stylez:'1'},{'aria-bad name':'x'},{'data-':'x'},{class:4},{title:'x'.repeat(1025)},{type:'image'},{type:'password'},{autocomplete:'current-password'},{autocomplete:'section-blue new-password'},{autocomplete:'one-time-code'},{autocomplete:'cc-number'},{autocomplete:'cc-csc'},{rows:'99999'},{tabindex:'-1001'},{maxlength:'1e3'},Object.fromEntries(Array.from({length:33},(_,i)=>['data-'+i,'v']))])expect(validateRender({tree:[node(1,'div',{attrs})],css:''})).toBe(false);
  });
  it('enforces depth, node count, children and byte budgets',()=>{
   const root=node(1);let cur=root;for(let i=2;i<=26;i++){cur.children=[node(i)];cur=cur.children[0]!;}

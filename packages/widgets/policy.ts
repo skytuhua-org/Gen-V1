@@ -6,6 +6,7 @@ export interface RenderTree { tree: RenderNode[]; css: string }
 // rebuilding two ~150-entry Sets per call dominated that repeated work.
 const ALLOWED_TAGS = new Set('div span p article section header footer main aside nav h1 h2 h3 h4 h5 h6 small strong em b i u s pre code blockquote ul ol li dl dt dd br hr table thead tbody tfoot tr td th caption form label input textarea button select option optgroup fieldset legend output progress meter details summary'.split(' '));
 const ALLOWED_ATTRS = new Set('id class style title role name type placeholder value checked disabled readonly required multiple selected min max step minlength maxlength rows cols for tabindex colspan rowspan open autocomplete'.split(' '));
+const BLOCKED_AUTOCOMPLETE_TOKENS = new Set(['current-password', 'new-password', 'one-time-code']);
 
 // Used independently in the host and bundled trusted receiver. Neither the
 // generated program nor its worker is trusted.
@@ -22,7 +23,8 @@ export function validateRender(value: unknown): value is RenderTree {
     if (node.tag === '#text' && (typeof node.text !== 'string' || node.children.length !== 0 || Object.keys(node.attrs).length !== 0)) return false;
     for (const [key, attr] of Object.entries(node.attrs)) {
       if ((!ALLOWED_ATTRS.has(key) && !/^aria-[a-z-]{1,40}$/.test(key) && !/^data-[a-z0-9-]{1,40}$/.test(key)) || typeof attr !== 'string' || attr.length > 1024) return false;
-      if (key === 'type' && !['text', 'number', 'email', 'tel', 'search', 'password', 'url', 'date', 'time', 'datetime-local', 'month', 'week', 'color', 'range', 'checkbox', 'radio', 'button', 'submit', 'reset'].includes(attr)) return false;
+      if (key === 'type' && !['text', 'number', 'email', 'tel', 'search', 'url', 'date', 'time', 'datetime-local', 'month', 'week', 'color', 'range', 'checkbox', 'radio', 'button', 'submit', 'reset'].includes(attr)) return false;
+      if (key === 'autocomplete' && attr.toLowerCase().split(/\s+/).some(token => BLOCKED_AUTOCOMPLETE_TOKENS.has(token) || token.startsWith('cc-'))) return false;
       if (['rows', 'cols', 'colspan', 'rowspan', 'maxlength', 'minlength', 'tabindex'].includes(key) && (!/^-?\d{1,4}$/.test(attr) || Math.abs(Number(attr)) > 1000)) return false;
       bytes += attr.length;
     }

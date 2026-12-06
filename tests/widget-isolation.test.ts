@@ -131,6 +131,17 @@ describe('real browser worker isolation', () => {
       for (const leaked of ['leaked-comment', 'leaked-template', 'leaked-raw']) expect(actions).not.toContain(leaked);
     } finally { await page.close(); }
   });
+  it('omits password controls and strips credential or payment autofill tokens in the real receiver', async () => {
+    const page = await browser.newPage();
+    try {
+      const frame = await mount(page, `<p>Credential fixture</p><input type="password" autocomplete="current-password"><input type="text" autocomplete="cc-csc"><input type="text" autocomplete="username">`);
+      await browserExpect(frame.getByText('Credential fixture')).toBeVisible();
+      await browserExpect(frame.locator('input')).toHaveCount(2);
+      await browserExpect(frame.locator('input[type="password"]')).toHaveCount(0);
+      await browserExpect(frame.locator('input').nth(0)).not.toHaveAttribute('autocomplete', /.+/);
+      await browserExpect(frame.locator('input').nth(1)).toHaveAttribute('autocomplete', 'username');
+    } finally { await page.close(); }
+  });
   afterAll(async () => { await browser?.close(); if (server) await new Promise<void>(resolve => server.close(() => resolve())); });
   async function mount(page: Page, html: string, path = '/widget') {
     await page.goto(origin);
