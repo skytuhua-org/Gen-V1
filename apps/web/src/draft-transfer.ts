@@ -128,25 +128,29 @@ export async function importDraftTransfer(text:string,input:ReferenceInput,signa
   // into a local paste-only draft: read the local paste companion too.
   const pasteCompanions=group.filter(member=>member.key.startsWith('draft:')).map(member=>journalReadRecord('draft-pastes:'+member.key.slice('draft:'.length)));
   const existing=await Promise.all([...group.map(member=>journalReadRecord(member.key)),...chipCompanions,...pasteCompanions]);signal?.throwIfAborted();
-  // An emptied paste record (its last chip was removed) is not a draft: only
-  // paste records that still hold chips count as existing local content.
+  const existingKeys=[...group.map(member=>member.key),...group.filter(member=>member.key.startsWith('draft-pastes:')).map(member=>'draft:'+member.key.slice('draft-pastes:'.length)),...group.filter(member=>member.key.startsWith('draft:')).map(member=>'draft-pastes:'+member.key.slice('draft:'.length))];
+  // An emptied paste record (its last chip was removed) or an empty text draft
+  // (left behind by a successful send) is not a draft: only records that still
+  // hold content count as existing local content.
   const pasteKeys=[...group.map(member=>member.key.startsWith('draft-pastes:')),...chipCompanions.map(()=>false),...pasteCompanions.map(()=>true)];
-  const pasteEmpty=existing.map((record,index)=>{
-   if(!record||!pasteKeys[index])return false;
-   try{return readPastedTexts((record as{value?:unknown}).value??record).length===0;}catch{return false;}
+  const emptyRecord=existing.map((record,index)=>{
+   if(!record)return false;
+   const value=(record as{value?:unknown}).value;
+   if(pasteKeys[index]){try{return readPastedTexts(value).length===0;}catch{return false;}}
+   return existingKeys[index].startsWith('draft:')&&value==='';
   });
   const occupied=existing.some((record,index)=>{
-   if(!record||pasteEmpty[index])return false;
+   if(!record||emptyRecord[index])return false;
    if(!pasteKeys[index])return true;
-   try{return readPastedTexts((record as{value?:unknown}).value??record).length>0;}catch{return true;}
+   try{return readPastedTexts((record as{value?:unknown}).value).length>0;}catch{return true;}
   });
   if(occupied){finish(group,'retained','A local entry already exists; it was not replaced');continue;}
   const generationOf=(key:string):string|undefined=>{
    const memberIndex=group.findIndex(member=>member.key===key);
-   if(memberIndex>=0&&pasteEmpty[memberIndex])return (existing[memberIndex] as{generation?:string}).generation;
+   if(memberIndex>=0&&emptyRecord[memberIndex])return (existing[memberIndex] as{generation?:string}).generation;
    return undefined;
   };
-  const saved=group.length===1?await journalCompareAndSwap(group[0].key,generationOf(group[0].key),group[0].record.value):await journalCompareAndSwapMany(group.map(member=>({key:member.key,generation:generationOf(row.key),value:member.record.value})),[]);
+  const saved=group.length===1?await journalCompareAndSwap(group[0].key,generationOf(group[0].key),group[0].record.value):await journalCompareAndSwapMany(group.map(member=>({key:member.key,generation:generationOf(member.key),value:member.record.value})),[]);
   finish(group,saved?'imported':'retained',saved?undefined:'A local edit arrived during import');
  }
  return rows.map(row=>results.get(row.key)!);

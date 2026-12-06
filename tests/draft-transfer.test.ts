@@ -58,6 +58,42 @@ it('imports a text-only backup over an emptied local paste record',async()=>{
  const snap={threads:[{id:'thread-1'}],userStates:[],requests:[],skills:[]} as unknown as Snapshot;
  expect(await importDraftTransfer(backup([text]),snap)).toEqual([{key:'draft:thread-1',status:'imported'}]);
 });
+it('passes each companion generation when importing paired text and chips over an emptied paste record',async()=>{
+ // Regression: the compare-and-swap must use each member key's own generation,
+ // not the first row's key for every entry.
+ const text=entry('draft:thread-1','backup text');
+ const chip={version:1,id:'33333333-3333-4333-8333-333333333333',createdAt:'2026-01-01T00:00:00.000Z',text:'backup paste'};
+ const pastes=entry('draft-pastes:thread-1',[chip]);
+ journal.entries.mockResolvedValue([]);
+ journal.read.mockImplementation((key:string)=>Promise.resolve(key==='draft-pastes:thread-1'?{value:[],generation:'gen-empty',updatedAt:1}:undefined));
+ const snap={threads:[{id:'thread-1'}],userStates:[],requests:[],skills:[]} as unknown as Snapshot;
+ expect((await importDraftTransfer(backup([text,pastes]),snap)).map(row=>row.status)).toEqual(['imported','imported']);
+ expect(journal.saveMany).toHaveBeenCalledWith([
+  {key:'draft:thread-1',generation:undefined,value:'backup text'},
+  {key:'draft-pastes:thread-1',generation:'gen-empty',value:[chip]},
+ ],[]);
+});
+
+it('imports a chips-only backup over the empty text record a send leaves behind',async()=>{
+ // Regression: a successful send clears the draft to an empty string; that
+ // record is not local content and must not block chip-only imports.
+ const chip={version:1,id:'44444444-4444-4444-8444-444444444444',createdAt:'2026-01-01T00:00:00.000Z',text:'backup paste'};
+ const pastes=entry('draft-pastes:thread-1',[chip]);
+ journal.entries.mockResolvedValue([]);
+ journal.read.mockImplementation((key:string)=>Promise.resolve(key==='draft:thread-1'?{value:'',generation:'gen-sent',updatedAt:1}:undefined));
+ const snap={threads:[{id:'thread-1'}],userStates:[],requests:[],skills:[]} as unknown as Snapshot;
+ expect(await importDraftTransfer(backup([pastes]),snap)).toEqual([{key:'draft-pastes:thread-1',status:'imported'}]);
+});
+
+it('imports text over the empty record a successful send leaves behind',async()=>{
+ const text=entry('draft:thread-1','incoming text');
+ journal.entries.mockResolvedValue([]);
+ journal.read.mockImplementation((key:string)=>Promise.resolve(key==='draft:thread-1'?{value:'',generation:'gen-sent',updatedAt:1}:undefined));
+ const snap={threads:[{id:'thread-1'}],userStates:[],requests:[],skills:[]} as unknown as Snapshot;
+ expect(await importDraftTransfer(backup([text]),snap)).toEqual([{key:'draft:thread-1',status:'imported'}]);
+ expect(journal.save).toHaveBeenCalledWith('draft:thread-1','gen-sent','incoming text');
+});
+
 it('retains local skill drafts and edits arriving during import',async()=>{
  journal.read.mockResolvedValueOnce({value:{...draft,content:'New local edit.'},generation:'new',updatedAt:2});
  expect((await importDraftTransfer(backup([entry()]),snapshot))[0].status).toBe('retained');expect(journal.save).not.toHaveBeenCalled();
