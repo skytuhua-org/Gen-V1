@@ -1,0 +1,5 @@
+{
+  "command": "public-source vitest",
+  "exitCode": 0,
+  "result": "15 tests passed"
+}

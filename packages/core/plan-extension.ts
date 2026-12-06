@@ -1,6 +1,7 @@
 import {Store} from '../storage/store.ts';
+import {storedPlanExtension, storedPlanningData} from './plan-timeline.ts';
 import {HarnessError, type DataRecord, type WorkspaceEvent} from '../contracts/index.ts';
-import {PLANNING_PROVENANCE, PlanRecordSchema, type PlanRecord} from '../contracts/planning.ts';
+import {type PlanRecord} from '../contracts/planning.ts';
 import {AGENT_WORK_LIMITS, PlanExtensionV1Schema, type PlanExtensionV1} from '../contracts/agent-work.ts';
 
 const KIND = 'planExtension';
@@ -30,14 +31,15 @@ export class PlanExtensionStore {
   constructor(private readonly hooks: {store: Store}) {}
 
   private canonical(planId: string): {record: DataRecord; plan: PlanRecord} {
-    const record = this.hooks.store.get<DataRecord>('data', planId);
-    if (!record || record.provenance !== PLANNING_PROVENANCE)
+    const threadId = planId.startsWith('plan:') ? planId.slice(5) : '';
+    const record = threadId ? storedPlanningData(this.hooks.store, threadId) : null;
+    if (!record || record.id !== planId)
       throw new HarnessError('INVALID_PLAN_EXTENSION', `No canonical plan record at ${planId}`);
-    return {record, plan: PlanRecordSchema.parse(record.value)};
+    return {record, plan: record.value};
   }
 
   get(planId: string): PlanExtensionV1 | null {
-    return this.hooks.store.get<PlanExtensionV1>(KIND, planId) ?? null;
+    return storedPlanExtension(this.hooks.store, planId);
   }
 
   put(raw: unknown): PlanExtensionV1 {
@@ -50,6 +52,17 @@ export class PlanExtensionStore {
       throw new HarnessError('STALE_PLAN_REVISION', `Extension revision ${extension.extensionRevision} does not follow stored revision ${existing.extensionRevision}`);
     if (!existing && extension.extensionRevision !== 1)
       throw new HarnessError('STALE_PLAN_REVISION', 'A new plan extension must start at revision 1');
+    if (existing) {
+      // A later revision may re-split or reduce work, never create it: the
+      // total allocation of root nodes (nothing parents them) may not grow.
+      const rootUnits = (ext: PlanExtensionV1) => {
+        const children = new Set(ext.parentRelationships.map(rel => rel.childId));
+        return ext.weights.filter(weight => !children.has(weight.nodeId)).reduce((sum, weight) => sum + weight.units, 0);
+      };
+      const before = rootUnits(existing), after = rootUnits(extension);
+      if (after > before)
+        throw new HarnessError('INVALID_PLAN_EXTENSION', `Extension revision ${extension.extensionRevision} grows the root allocation from ${before} to ${after} units — extra work requires a new plan.`);
+    }
     this.validate(extension, plan);
     this.hooks.store.internal('planExtension.put', record.threadId, () => this.hooks.store.put(KIND, extension.planId, record.threadId, extension));
     return extension;
@@ -128,7 +141,7 @@ export class PlanExtensionStore {
       const units = delegated.has(weight.nodeId) ? residual : weight.units;
       if (units <= 0) continue;
       progress.total += units;
-      const status = statuses[weight.nodeId] ?? 'pending';
+      const status = statuses[weight.nodeId] ?? 'unknown';
       if (status === 'completed') progress.completed += units;
       else if (status === 'unknown') progress.unknown += units;
       else progress.pending += units;

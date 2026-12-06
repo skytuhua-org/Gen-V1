@@ -3,6 +3,13 @@ import type { RuntimeUsage } from '../../packages/contracts';
 import { growingQaSpec, migrationTableSpec, serveTaskFixture, taskFixture } from './task-interface-fixture';
 
 const flushFrames = (page: Page) => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+async function clickInspectContextUsage(page: Page) {
+  const direct = page.getByRole('button', { name: 'Inspect context usage', exact: true });
+  if (await direct.isVisible()) { await direct.click(); return; }
+  await page.getByRole('button', { name: 'More composer actions', exact: true }).click();
+  const item = page.getByRole('menuitem', { name: 'Inspect context usage', exact: true });
+  await expect(item).toBeVisible(); await item.click();
+}
 
 const usage = (patch: Partial<RuntimeUsage> = {}): RuntimeUsage => ({ contextTokens: 604_100, contextWindow: 1_000_000, inputTokens: 38_000, outputTokens: 14_200, cost: null, activity: 'idle', sessionPercent: 68, weeklyPercent: 24, contextBreakdown: [{ label: 'System', tokens: 32_900 }, { label: 'MCP', tokens: 21_300 }, { label: 'Skills', tokens: 8_300 }, { label: 'Messages', tokens: 541_600 }], ...patch });
 
@@ -122,7 +129,7 @@ test('unrelated committed snapshots do not restart an accepted context transitio
 test('the context bands remain inside a narrow viewport and category detail is keyboard accessible', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const initial = taskFixture({ root: 'text', elements: { text: { type: 'Text', props: { text: 'Narrow context fixture.' } } } }); initial.usage['task-thread'] = usage();
-  await serveTaskFixture(page, initial); await page.goto('/'); await page.getByRole('button', { name: /Inspect context usage/ }).click();
+  await serveTaskFixture(page, initial); await page.goto('/'); await clickInspectContextUsage(page);
   const inspector = page.getByRole('dialog', { name: 'Context inspector' });
   const bounds = await inspector.boundingBox(); expect(bounds!.x).toBeGreaterThanOrEqual(8); expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(382);
   await inspector.locator('.context-category-row', { hasText: 'System' }).focus();
