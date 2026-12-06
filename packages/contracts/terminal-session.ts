@@ -1,3 +1,4 @@
+import { z } from 'zod';
 export const TERMINAL_NAME_RAW_MAX = 256;
 export const TERMINAL_NAME_MAX = 64;
 
@@ -24,3 +25,24 @@ export function normalizeTerminalName(raw: string): string | null | undefined {
   if ([...trimmed].length > TERMINAL_NAME_MAX) return undefined;
   return trimmed;
 }
+
+const terminalIdentifier = z.string().regex(/^[A-Za-z0-9:_.-]{1,200}$/);
+const terminalCursor = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const terminalNameSchema = z.string().min(1).max(TERMINAL_NAME_MAX).refine(value => value.trim() === value && !terminalNameHasForbidden(value));
+
+/** Live terminal read/open/command result. Output and cursor arithmetic are
+ * security-relevant because the renderer writes this evidence into xterm and
+ * uses the cursor as the next ownership-aware read offset. */
+export const terminalReadResponseSchema = z.strictObject({
+  id: terminalIdentifier,
+  projectId: terminalIdentifier,
+  threadId: terminalIdentifier.optional(),
+  output: z.string().max(512 * 1024),
+  start: terminalCursor,
+  cursor: terminalCursor,
+  exited: z.boolean(),
+  exitCode: z.number().int().max(Number.MAX_SAFE_INTEGER).nullable(),
+  name: terminalNameSchema.nullable().optional(),
+  nameRevision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+}).refine(value => value.cursor === value.start + value.output.length, 'Terminal output and cursor window are inconsistent.');
+export type TerminalReadResponse = z.infer<typeof terminalReadResponseSchema>;
