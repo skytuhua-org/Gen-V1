@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { gradeBlindQualityPackages, materiallyDisagrees, parseGraderOutput, reviewerPrompt, type GraderInvoker } from '../evals/token-efficiency/quality-grader.ts';
+import { gradeBlindQualityPackages, materiallyDisagrees, parseGraderOutput, parseResponsesStream, reviewerPrompt, type GraderInvoker } from '../evals/token-efficiency/quality-grader.ts';
 import { canonicalJson } from '../evals/token-efficiency/quality-evidence.ts';
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -68,6 +68,16 @@ describe('blind quality grader', () => {
     expect(result.failures).toHaveLength(1);
     expect(result.scores).toEqual([]);
     expect(result.usage.unknown).toBe(true);
+  });
+
+
+  it('parses completed OpenAI response streams without trusting incomplete streams', () => {
+    const output = score();
+    const completed = { output_text: JSON.stringify(output), usage: { input_tokens: 3, output_tokens: 2 } };
+    const stream = 'event: response.output_text.delta\ndata: '+JSON.stringify({type:'response.output_text.delta',delta:'partial'})+'\n\n'+
+      'event: response.completed\ndata: '+JSON.stringify({type:'response.completed',response:completed})+'\n\n';
+    expect(parseResponsesStream(stream)).toEqual({ text: 'partial', usage: completed.usage });
+    expect(() => parseResponsesStream('data: '+JSON.stringify({type:'response.created'})+'\n\n')).toThrow('before completion');
   });
 
   it('keeps arm identities out of package-specific prompt content', () => {

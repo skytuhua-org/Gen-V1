@@ -234,6 +234,22 @@ function responseText(json: any): string {
   return parts.join('\n');
 }
 
+
+export function parseResponsesStream(text: string): { text: string; usage: any } {
+  let completed: any = null;
+  let streamed = '';
+  for (const block of text.split(/\r?\n\r?\n/)) {
+    const data = block.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
+    if (!data || data === '[DONE]') continue;
+    const event = JSON.parse(data);
+    if (event.type === 'response.output_text.delta' && typeof event.delta === 'string') streamed += event.delta;
+    if (event.type === 'response.completed' && event.response) completed = event.response;
+    if (event.type === 'response.failed') throw new Error(`OpenAI streaming response failed: ${canonicalJson(event).slice(0, 300)}`);
+  }
+  if (!completed) throw new Error('OpenAI streaming response ended before completion');
+  return { text: streamed || responseText(completed), usage: completed.usage };
+}
+
 export async function refreshOpenAiOAuth(authFile: string): Promise<void> {
   const data = JSON.parse(await readFile(authFile, 'utf8')) as any;
   const credential = data.openai;
@@ -263,6 +279,7 @@ export function createOpenAiGraderInvoker(options: { authFile: string; model?: s
       body: JSON.stringify({
         model,
         store: false,
+        stream: true,
         input: [{ role: 'user', content: [{ type: 'input_text', text: request.prompt }] }],
         reasoning: { effort: 'low' },
         max_output_tokens: 1200,
@@ -270,13 +287,13 @@ export function createOpenAiGraderInvoker(options: { authFile: string; model?: s
     });
     const text = await response.text();
     if (!response.ok) throw new Error(`OpenAI grading request failed with HTTP ${response.status}: ${text.slice(0, 300)}`);
-    const json = JSON.parse(text);
-    const usage = json.usage ?? {};
+    const streamed = parseResponsesStream(text);
+    const usage = streamed.usage ?? {};
     const input = typeof usage.input_tokens === 'number' ? usage.input_tokens : null;
     const output = typeof usage.output_tokens === 'number' ? usage.output_tokens : null;
     const inputDetails = usage.input_tokens_details ?? {};
     const cacheRead = typeof inputDetails.cached_tokens === 'number' ? inputDetails.cached_tokens : 0;
     const cost = input === null || output === null ? null : ((input - cacheRead) * 1 + cacheRead * 0.05 + output * 5) / 1_000_000;
-    return { text: responseText(json), usage: { inputTokens: input, outputTokens: output, costUsd: cost }, provider: 'openai-oauth', model };
+    return { text: streamed.text, usage: { inputTokens: input, outputTokens: output, costUsd: cost }, provider: 'openai-oauth', model };
   };
 }
