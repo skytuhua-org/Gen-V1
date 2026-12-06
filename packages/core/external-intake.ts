@@ -54,14 +54,16 @@ function checkedIntakeState<T>(schema: z.ZodType<T>, value: unknown): T {
   return parsed.data;
 }
 function intakeValue(store: Store, kind: string, id: string): unknown | null {
-  const row = store.db.prepare('SELECT body FROM entities WHERE kind=? AND id=?').get(kind, id) as {body: string} | undefined;
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
   if (row === undefined) return null;
+  if (row.threadId !== null) invalidIntakeState();
   try { return JSON.parse(row.body); }
   catch { invalidIntakeState(); }
 }
 function intakeRows(store: Store, kind: string): {id: string; value: unknown}[] {
-  return (store.db.prepare('SELECT id, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id: string; body: string}[])
+  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id: string; threadId: string | null; body: string}[])
     .map(row => {
+      if (row.threadId !== null) invalidIntakeState();
       try { return {id: row.id, value: JSON.parse(row.body) as unknown}; }
       catch { return invalidIntakeState(); }
     });
