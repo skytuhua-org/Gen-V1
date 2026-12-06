@@ -1,5 +1,5 @@
 {
-  "status": "FAIL",
+  "status": "PARTIAL",
   "accepted": false,
   "written": null,
   "phases": [
@@ -17,7 +17,7 @@
     },
     {
       "id": "validation-commands",
-      "status": "FAIL"
+      "status": "PASS"
     },
     {
       "id": "independent-security-review",
