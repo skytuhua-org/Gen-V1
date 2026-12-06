@@ -13,7 +13,7 @@ import { readLinuxBoundFile, withLinuxBoundFileRead, type LinuxReadWitness } fro
 
 type GuardPath = { path: string; leaf: boolean; dev?: string; ino?: string; empty?: boolean; tree?: boolean; readOnly?: boolean; allowChildWrites?:boolean; childWriteRoot?:string; gitMetadataImport?:boolean };
 export interface GuardEntry { readonly path: string; readonly directory: boolean; readonly dev: string; readonly ino: string; readonly size: number }
-export const pathGuardManifestEntrySchema = z.strictObject({
+const pathGuardManifestEntrySchema = z.strictObject({
   path: z.string().min(1).max(32768),
   directory: z.boolean(),
   dev: z.string().regex(/^\d{1,20}$/),
