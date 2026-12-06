@@ -6,17 +6,19 @@ import { isDeepStrictEqual } from 'node:util';
 import { MODEL_ONLY_MAX_PROMPT_BYTES } from '../runtime/model-only.ts';
 import type { ContextRequestObservationV1 } from '../contracts/request-context.ts';
 import { ServiceContextResults, type ModelResultSelection } from './service-context-results.ts';
-import { scanExecutionOperations, storedExecutionResources, storedExecutionTaskMemories } from './execution-context-state.ts';
+import { scanExecutionOperations, storedExecutionOperation, storedExecutionThread } from './execution-context-state.ts';
+import { storedAuthorityResource } from './authority-entity-state.ts';
 import { createContextResultLineage } from './context-result-lineage.ts';
 import { contextResultReadArgs } from './context-result-tool.ts';
 import { projectHostRequest } from './host-context-projection.ts';
 import { withApprovedProjectContext } from './approved-project-context.ts';
 import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
+import { storedWorkspaceBinding } from '../workspace/workspace-custody-state.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildProvisionManifestSchema,managedChildRepositoryGroupSchema} from '../contracts/managed-child-workspace.ts';
 import { mkdir, writeFile, stat, open, type FileHandle } from "node:fs/promises";
-import { lstatSync, realpathSync, openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
-import { basename, join, relative, resolve, sep } from "node:path";
+import { openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
+import { basename, join, relative, sep } from "node:path";
 import { Store, digest, compactionOwnerKey, type CompactionAttemptRecord } from "../storage/store.ts";
 import {PersonalResearchRepository} from '../research/repository.ts';
 import { assertNotStorage, canonical, inside } from "./security.ts";
@@ -29,7 +31,7 @@ import { discoverCapabilities } from './discovery.ts';
 import { inspectTask } from './task-inspection.ts';
 import {PlanningCoordinator} from './planning.ts';
 import {AgentWorkCoordinator} from './agent-work.ts';
-import type {AgentInputV1,AgentWorkV1} from '../contracts/agent-work.ts';
+import type {AgentWorkV1} from '../contracts/agent-work.ts';
 import {PlanExtensionStore} from './plan-extension.ts';
 import {PLAN_RUNTIME_GUIDANCE,PLAN_RUNTIME_GUIDANCE_COMPACT} from './planning-tools.ts';
 import type {CanonicalPlanJobProvider} from './plan-timeline.ts';
@@ -86,7 +88,8 @@ import { PROGRAM_TOOL_NAMES } from './tool-program-tools.ts';
 import { capabilityEnabled } from "./capability-flags.ts";
 import { EditJournal, sha256hex, workspaceOwnerScope } from "../workspace/edit-journal.ts";
 import { CheckpointService } from "../workspace/checkpoints.ts";
-import { RequestContextCustody, REQUEST_PREPARATION_LIMITS, type RequestContextBasis, type RequestContextHooks, type RequestPreparationOptions, type RequestTextSource } from './request-custody.ts';
+import { ServiceRequestContext } from './service-request-context.ts';
+import { type RequestContextCustody, type RequestContextBasis, type RequestContextHooks, type RequestPreparationOptions, type RequestTextSource } from './request-custody.ts';
 import { createCompactionCandidateRegistry, applyCompactionCandidate, createPrecomputeExperiment } from './context-compaction.ts';
 import { ContextAuxiliaryCoordinator, type ContextAuxiliaryApproval, type ContextAuxiliaryJob, type ContextAuxiliaryPurpose } from './context-auxiliary.ts';
 import { readCompactionHostCut, prepareNativeCompaction, nativeCompactionEnvelope, requireNativeCompactionReceipt } from './native-compaction-protection.ts';
@@ -398,9 +401,9 @@ export class Service {
     return this.contextResultsHost.deliver(value, publicCatalog, thread, assertCurrent, lineage, selection);
   }
   private readonly requestCustody:RequestContextCustody;
-  private readonly inferenceOwners = new Map<string, { ctx: RunContext; basis: string; sequence: number }>();
+  private readonly requestContext:ServiceRequestContext;
+  private get inferenceOwners(){return this.requestContext.inferenceOwners;}
   private readonly requestRegistryDigest=digest(buildToolRegistry());
-  private requestPreparationWork=0;
   private readonly memory:ServiceMemory;
   private get memoryHostInstance(){return this.memory.memoryHostInstance;}
   private readonly hostOperationExecutors:ReadonlyMap<string,HostOperationExecutor>;
@@ -409,11 +412,16 @@ export class Service {
     if(hostExecutors.length>32||hostExecutors.some(([kind,executor])=>!/^integration\.[a-z][a-z0-9._-]{0,79}$/.test(kind)||typeof executor!=='function'))
       throw new HarnessError('INVALID_HOST_OPERATION','Host operations require explicit integration executor bindings.');
     this.hostOperationExecutors=new Map(hostExecutors);
-    this.requestCustody=new RequestContextCustody(store,{
+    this.requestContext=new ServiceRequestContext({
+      store,runtime,requestRegistryDigest:()=>this.requestRegistryDigest,isClosing:()=>this.closed||this.updateClosing,
+      thread:id=>this.thread(id),assertRun:ctx=>this.assertRun(ctx),binding:(thread,providerId)=>this.binding(thread,providerId),
+      planningInspect:id=>this.planning.inspect(id),source:()=>this.source,
+    },{
       prepare:async(preparation,prompt)=>{await options.requestContextHooks?.prepare?.(preparation,prompt);if(capabilityEnabled('memory.projectV1'))await this.memoryHost().prepare(preparation,prompt);},
       finalize:async(preparation,input)=>{const memory=this.memoryHostInstance?await this.memoryHostInstance.finalize(preparation,input):{sources:[]},extra=await options.requestContextHooks?.finalize?.(preparation,input);return{sources:[...memory.sources,...(extra?.sources??[])],assertCurrent:()=>{memory.assertCurrent?.();extra?.assertCurrent?.();}};},
       released:(preparation,reason)=>{this.memoryHostInstance?.released(preparation,reason);options.requestContextHooks?.released?.(preparation,reason);},
-    });
+    },options);
+    this.requestCustody=this.requestContext.custody;
     this.controlConsent = new BrowserConsentHost(store, {
       registry: hostControlDriverRegistry,
       isGrantAttached: grant => this.controlRuntime.ownsGrant(grant),
@@ -586,8 +594,7 @@ export class Service {
     const ctx:RunContext={threadId:input.threadId,runId:input.runId,epoch:input.epoch};
     const key=teardownKey(ctx),previous=this.teardowns.get(key);
     if(previous&&(!retryFailed||!previous.failed||this.closed))return previous.promise;
-    const inference=this.inferenceOwners.get(ctx.threadId);
-    if(inference?.ctx.runId===ctx.runId&&inference.ctx.epoch===ctx.epoch)this.inferenceOwners.delete(ctx.threadId);
+    this.requestContext.releaseOwner(ctx);
     const control=previous?previous.control:this.aborts.get(ctx.threadId);
     const cancel=(runtime:Pick<RuntimeAdapter,'cancel'>):Promise<void>=>{try{return runtime.cancel(ctx);}catch(error){return Promise.reject(error);}};
     let settle!:(attempt:Promise<void>)=>void;
@@ -855,7 +862,7 @@ export class Service {
     const current=this.binding(thread,providerId);
     if(current.accountId!==captured.accountId)throw new HarnessError('ACCOUNT_SELECTION_CHANGED','The selected account changed. Send the message again using the current selection.');
   }
-  private requestContextEnabled():boolean { return capabilityEnabled('memory.projectV1')||(this.options.requestContextEnabled??capabilityEnabled('context.compilerV1')); }
+  private requestContextEnabled():boolean { return this.requestContext.enabled(); }
   /** Mint a deterministic candidate from the latest admitted receipt and record the verdict in usage.
    * Never mutates native history; candidates carry metadata only. */
   private latestRequestReceipt(threadId:string):RequestContextV1|null {
@@ -1126,48 +1133,8 @@ export class Service {
     const old=this.store.get<{value:RuntimeUsage}>('usage',threadId)?.value??EMPTY_USAGE;
     this.store.put('usage',threadId,threadId,{id:threadId,value:{...old,compaction:this.store.compactionProjection(threadId)}});
   }
-  private requestAuthorityBasis(thread:Thread,modelId:string,thinkingLevel:string|null|undefined):Omit<RequestContextBasis,'sourceCutDigest'|'admissionDigest'> {
-    if(this.closed||this.updateClosing)throw new HarnessError('CANCELLED_RUN','The request owner has closed.');
-    if(this.store.get('archivedThread',thread.id)||['stopped','interrupted'].includes(thread.status))throw new HarnessError('STALE_REQUEST_CONTEXT','The request owner no longer admits this draft.');
-    const physical=(path:string,expected?:{dev:string;ino:string})=>{
-      const info=lstatSync(path,{bigint:true}),actual=realpathSync(path),normalize=(value:string)=>process.platform==='win32'?resolve(value).toLowerCase():resolve(value);
-      if(info.isSymbolicLink()||!info.isDirectory()&&!info.isFile()||normalize(actual)!==normalize(path)||expected&&(String(info.dev)!==expected.dev||String(info.ino)!==expected.ino))throw new HarnessError('STALE_REQUEST_CONTEXT','A prepared context resource changed its physical identity.');
-      return{path:actual,dev:String(info.dev),ino:String(info.ino)};
-    };
-    const profile=physical(this.store.dataDir),profileId=digest(profile),accountId=this.binding(thread,modelProvider(modelId)).accountId;
-    const project=thread.projectId?this.store.get<{id:string;authority:{kind:string}}>('workspaceProject',thread.projectId):null;
-    const root=thread.projectId?this.store.get<{path:string;identity:{dev:string;ino:string}}>('workspaceProjectRoot',thread.projectId):null;
-    const workspace=thread.workspaceId?this.store.get<{id:string;threadId:string;projectId:string;path:string;identity:{dev:string;ino:string}}>('workspaceBinding',thread.workspaceId):null;
-    const inheritedParentWorkspace=thread.kind==='delegate'&&workspace?.threadId===thread.parentThreadId;
-    if(thread.projectId&&(!project||project.authority.kind!=='local'||!root)||thread.workspaceId&&(!workspace||workspace.id!==thread.workspaceId||(workspace.threadId!==thread.id&&!inheritedParentWorkspace)||workspace.projectId!==thread.projectId))throw new HarnessError('STALE_REQUEST_CONTEXT','The project or workspace binding is unavailable.');
-    const rootIdentity=root?physical(root.path,root.identity):null,workspaceIdentity=workspace?physical(workspace.path,workspace.identity):null;
-    const resources=storedExecutionResources(this.store, thread.id);
-    if(resources.length>256)throw new HarnessError('INVALID_REQUEST_CONTEXT','The host source cut exceeds its supported bounds.');
-    const grantDigest=digest(resources.map(resource=>{if(resource.threadId!==thread.id)throw new HarnessError('STALE_REQUEST_CONTEXT','A resource grant changed owner.');return{resource,physical:physical(resource.path,resource.identity)};}));
-    const workspaceId=thread.workspaceId??(thread.projectId?'project:'+thread.projectId:'thread:'+thread.id);
-    const instructionDigest=digest([this.options.promptModules===true?PLAN_RUNTIME_GUIDANCE_COMPACT:PLAN_RUNTIME_GUIDANCE,LEARN_REQUEST,thread.mode??'build',Boolean(this.source),Boolean(thread.sideParentId)]);
-    return{profileId,threadId:thread.id,projectId:thread.projectId??null,workspaceId,modelId,accountId,thinkingLevel:thinkingLevel??null,
-      bindingDigest:digest({profileId,threadId:thread.id,projectId:thread.projectId??null,workspaceId,project,root,workspace,rootIdentity,workspaceIdentity,sideParentId:thread.sideParentId??null,kind:thread.kind??'main',mode:thread.mode??'build',modelId,accountId,thinkingLevel:thinkingLevel??null}),
-      grantDigest,instructionDigest,toolRegistryDigest:this.requestRegistryDigest};
-  }
-  private requestBasis(thread:Thread,modelId:string,thinkingLevel:string|null|undefined):RequestContextBasis {
-    const authority=this.requestAuthorityBasis(thread,modelId,thinkingLevel);
-    const notes=storedExecutionTaskMemories(this.store, thread.id);
-    if(notes.length>12)throw new HarnessError('INVALID_REQUEST_CONTEXT','The host source cut exceeds its supported bounds.');
-    const catalog=this.source?null:skillIndex(this.store),plan=this.planning.inspect(thread.id),side=thread.sideParentId?this.store.get('sideContext',thread.id):null;
-    const sourceCut={notes,catalog,plan,side};if(Buffer.byteLength(JSON.stringify(sourceCut))>512*1024)throw new HarnessError('INVALID_REQUEST_CONTEXT','The host source cut exceeds its byte limit.');
-    return{...authority,sourceCutDigest:digest(sourceCut),
-      admissionDigest:digest({epoch:thread.epoch,runId:thread.runId,sessionPath:thread.sessionPath,modelId:thread.modelId,thinkingLevel:thread.thinkingLevel??null,accountId:thread.accountId??null})};
-  }
-  private captureInferenceOwner(input:StartRun,continuing:boolean):void {
-    const thread=this.assertRun(input),basis=digest(this.requestAuthorityBasis(thread,input.modelId,input.thinkingLevel)),previous=this.inferenceOwners.get(thread.id);
-    if(previous&&previous.ctx.runId===input.runId&&previous.ctx.epoch===input.epoch){
-      if(previous.basis!==basis)throw new HarnessError('STALE_REQUEST_CONTEXT','The active inference authority changed.');
-      return;
-    }
-    if(continuing||this.inferenceOwners.size>=128)throw new HarnessError('STALE_REQUEST_CONTEXT','The active inference owner is unavailable.');
-    this.inferenceOwners.set(thread.id,{ctx:{threadId:input.threadId,runId:input.runId,epoch:input.epoch},basis,sequence:0});
-  }
+  private requestBasis(thread:Thread,modelId:string,thinkingLevel:string|null|undefined):RequestContextBasis { return this.requestContext.basis(thread,modelId,thinkingLevel); }
+  private captureInferenceOwner(input:StartRun,continuing:boolean):void { this.requestContext.captureOwner(input,continuing); }
   /** Register exact typed-agent inference authority before a child adapter dispatch.
    * Normal user sends capture this owner in Service.send; typed child admission
    * dispatches through its own coordinator and must enter the same finite owner
@@ -1179,55 +1146,14 @@ export class Service {
    * adapter is verifiably torn down. Exact owner matching prevents a stale
    * teardown from erasing a newer admission. */
   releaseAgentWorkInference(ctx:RunContext):void {
-    const owner=this.inferenceOwners.get(ctx.threadId);
-    if(owner?.ctx.runId===ctx.runId&&owner.ctx.epoch===ctx.epoch)this.inferenceOwners.delete(ctx.threadId);
+    this.requestContext.releaseOwner(ctx);
   }
-  private beforeInference(request:InferenceAdmissionV1):void {
-    const thread=this.assertRun(request.ctx),owner=this.inferenceOwners.get(thread.id);
-    const stale=()=>new HarnessError('STALE_REQUEST_CONTEXT','The next inference no longer matches its admitted owner.');
-    if(!capabilityEnabled('context.compilerV1')||!owner||owner.ctx.runId!==request.ctx.runId||owner.ctx.epoch!==request.ctx.epoch||
-      !Number.isSafeInteger(request.sequence)||request.sequence<=owner.sequence||!Array.isArray(request.inputIds)||request.inputIds.length>INPUT_BATCH_LIMIT||new Set(request.inputIds).size!==request.inputIds.length||
-      thread.modelId!==request.modelId||(thread.thinkingLevel??null)!==request.thinkingLevel)throw stale();
-    const basis=this.requestAuthorityBasis(thread,request.modelId,request.thinkingLevel);
-    if(basis.accountId!==request.accountId||digest(basis)!==owner.basis)throw stale();
-    for(const id of request.inputIds){
-      const input=typeof id==='string'&&id.length<=256?this.store.get<Outbox>('outbox',id):null;
-      if(input&&input.threadId===thread.id&&input.runId===request.ctx.runId&&['processing','handled'].includes(input.status))continue;
-      const typed=typeof id==='string'&&id.length<=256?this.store.get<AgentInputV1>('agentInputV1',id):null;
-      // A typed input admitted before its child run ID was minted carries the
-      // same thread and epoch with runId=null; adapter entry completed that
-      // authority. An explicit different run ID remains stale.
-      if(!typed||typed.targetOwner.threadId!==thread.id||typed.targetOwner.epoch!==request.ctx.epoch||
-        (typed.targetOwner.runId!==null&&typed.targetOwner.runId!==request.ctx.runId)||!['ENTERED_RUNTIME','HANDLED'].includes(typed.delivery))throw stale();
-    }
-    owner.sequence=request.sequence;
-  }
-  /** A preview does not increment run epochs, start a runtime, or edit native history. */
+  private beforeInference(request:InferenceAdmissionV1):void { this.requestContext.beforeInference(request); }
   async prepareRequestContext(threadId:string,prompt:string,options:RequestPreparationOptions={}):Promise<RequestPreparationV1> {
-    if(!this.requestContextEnabled())throw new HarnessError('REQUEST_CONTEXT_DISABLED','Request context custody is not enabled by this host.');
-    if(options.skills!==undefined)throw new HarnessError('SKILL_ADMISSION_UNAVAILABLE','Selected skills are unavailable for this runtime. Your draft is retained.',{sendAccepted:false});
-    text({prompt},'prompt',64*1024);
-    if(this.requestPreparationWork>=REQUEST_PREPARATION_LIMITS.pending)throw new HarnessError('REQUEST_CONTEXT_BUSY','Too many requests are still being prepared.');
-    this.requestPreparationWork++;
-    try{
-      let thread=this.thread(threadId);
-      if(!thread.runId&&!thread.sideParentId&&thread.kind!=='delegate'&&this.options.prepareWorkspace){const before=thread;await this.options.prepareWorkspace(thread);thread=this.thread(threadId);if(thread.epoch!==before.epoch||thread.runId!==before.runId||thread.modelId!==before.modelId||thread.accountId!==before.accountId||thread.status!==before.status)throw new HarnessError('STALE_REQUEST_CONTEXT','The owner changed while preparing its workspace.');}
-      const modelId=options.modelId??thread.modelId;if(typeof modelId!=='string'||!modelId||modelId.length>300)throw new HarnessError('MODEL_UNAVAILABLE','Choose an authenticated model before preparing a request.');
-      const thinkingLevel=options.thinkingLevel===null?null:options.thinkingLevel??(thread.modelId===modelId?thread.thinkingLevel:undefined);
-      const basis=this.requestBasis(thread,modelId,thinkingLevel),current=()=>this.requestBasis(this.thread(threadId),modelId,thinkingLevel);
-      const model=(await this.runtime.models({accountId:basis.accountId})).find(item=>item.id===modelId);
-      if(!model)throw new HarnessError('MODEL_UNAVAILABLE','Connect this account and choose an available model.');
-      if(thinkingLevel!==undefined&&thinkingLevel!==null&&(typeof thinkingLevel!=='string'||!model.thinkingLevels?.includes(thinkingLevel)))throw new HarnessError('INVALID_INPUT','Choose a reasoning level supported by this model.');
-      if(digest(basis)!==digest(current()))throw new HarnessError('STALE_REQUEST_CONTEXT','The request changed while checking its model.');
-      const resolved=this.source&&!thread.sideParentId&&/^\/learn(?:\s|$)/i.test(prompt.trim())?(await this.source.runtime.sourceRequest<{prompt:string}>('learn.prompt',{request:prompt.trim().replace(/^\/learn\s*/i,'')})).prompt:prompt;
-      if(typeof resolved!=='string')throw new HarnessError('INVALID_REQUEST_CONTEXT','The prepared source did not return a text prompt.');
-      return await this.requestCustody.prepare(basis,prompt,resolved,current);
-    }finally{this.requestPreparationWork--;}
+    return this.requestContext.prepare(threadId,prompt,options);
   }
-  /** Authenticated host read: consumed, expired, or stale previews cannot be edited. */
   getRequestPreparation(threadId:string,requestId:string):RequestPreparationV1 {
-    if(!this.requestContextEnabled())throw new HarnessError('REQUEST_CONTEXT_DISABLED','Request context custody is not enabled by this host.');
-    return this.requestCustody.getReady(threadId,requestId,preparation=>this.requestBasis(this.thread(threadId),preparation.modelId,preparation.thinkingLevel));
+    return this.requestContext.getPreparation(threadId,requestId);
   }
   async models(options:{refresh?:boolean;threadId?:string;target?:AccountAuthTarget}={}) {
     const thread=options.threadId===undefined?undefined:this.thread(options.threadId);
@@ -1543,7 +1469,7 @@ export class Service {
         if (!capabilityEnabled('workspace.dependencyCheckV1')) throw new HarnessError('CAPABILITY_DENIED', 'Dependency check is disabled');
         const thread = this.thread(threadId);
         if (!thread.projectId || thread.kind === 'delegate' || thread.sideParentId) throw new HarnessError('CAPABILITY_DENIED', 'Dependency check requires a project thread');
-        const binding = thread.workspaceId ? this.store.get<import("../workspace/tools.ts").WorkspaceBinding>('workspaceBinding', thread.workspaceId) ?? undefined : undefined;
+        const binding = thread.workspaceId ? storedWorkspaceBinding(this.store, thread.workspaceId) ?? undefined : undefined;
         const owner = workspaceOwnerScope(thread.projectId, thread.id, binding);
         const key = createHash('sha256').update(JSON.stringify(owner)).digest('hex');
         let result = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
@@ -1852,13 +1778,13 @@ export class Service {
     }
     if (command.type === "resource.revoke") {
       const resourceId = text(p, "resourceId", 200);
-      const grant = this.store.get<ResourceGrant>("resource", resourceId);
+      const grant = storedAuthorityResource(this.store, resourceId);
       if (!grant || grant.threadId !== thread.id) throw new HarnessError("CAPABILITY_DENIED", "Operation resource is not granted");
       return this.store.command(command, () => { this.store.remove("resource", resourceId); return { removed: resourceId }; });
     }
     if (command.type === "resource.update") {
       const resourceId = text(p, "resourceId", 200);
-      const grant = this.store.get<ResourceGrant>("resource", resourceId);
+      const grant = storedAuthorityResource(this.store, resourceId);
       if (!grant || grant.threadId !== thread.id) throw new HarnessError("CAPABILITY_DENIED", "Operation resource is not granted");
       if (typeof p.writable !== "boolean") throw new HarnessError("INVALID_INPUT", "Provide the writable permission flag");
       return this.store.command(command, () => { const updated: ResourceGrant = { ...grant, writable: p.writable as boolean }; this.store.put("resource", grant.id, thread.id, updated); return updated; });
@@ -1874,7 +1800,7 @@ export class Service {
       return this.store.command(command, () => { this.store.put("resource", grant.id, thread.id, grant); return grant; });
     }
     if (command.type === 'operation.approve') {
-      const op = this.store.get<Operation>('operation', text(p, 'operationId', 200));
+      const op = storedExecutionOperation(this.store, text(p, 'operationId', 200));
       if (op && op.threadId === thread.id && op.revision === p.revision && op.status === 'prepared') {
         this.projectTrust.assertApproval(op, thread);
         await this.assertOperationApprovalGuards(op);
@@ -3274,9 +3200,9 @@ export class Service {
    *  checkpoint capture failures never abort an already-approved write. */
   private async captureEditPreimage(op: Operation, evidence: {path:string;bytes:Uint8Array;sha256:string}): Promise<void> {
     if(!capabilityEnabled('workspace.provenanceV1')&&!capabilityEnabled('workspace.checkpointsV1'))return;
-    const thread=this.store.get<Thread>('thread',op.threadId);
+    const thread=storedExecutionThread(this.store,op.threadId);
     if(!thread?.projectId||!thread.workspaceId)return;
-    const binding=this.store.get<{id:string;threadId:string;projectId:string;path:string;gitDirectory?:string|null;identity?:unknown}>('workspaceBinding',thread.workspaceId);
+    const binding=storedWorkspaceBinding(this.store,thread.workspaceId);
     if(!binding||binding.id!==thread.workspaceId||binding.threadId!==thread.id||binding.projectId!==thread.projectId||!inside(binding.path,evidence.path))return;
     const owner=workspaceOwnerScope(thread.projectId,thread.id,binding),path=relative(binding.path,evidence.path).split(sep).join('/');
     // Preserve the preimage under bounded blob custody so a later receipt can
@@ -3308,9 +3234,9 @@ export class Service {
   private recordEditReceipt(operation: Operation,evidence:{path:string;sha256:string;bytes:number}): void {
     if(!capabilityEnabled('workspace.provenanceV1'))return;
     try{
-      const thread=this.store.get<Thread>('thread',operation.threadId);
+      const thread=storedExecutionThread(this.store,operation.threadId);
       if(!thread?.projectId||!thread.workspaceId)return;
-      const binding=this.store.get<{id:string;threadId:string;projectId:string;path:string;gitDirectory?:string|null;identity?:unknown}>('workspaceBinding',thread.workspaceId);
+      const binding=storedWorkspaceBinding(this.store,thread.workspaceId);
       if(!binding||binding.id!==thread.workspaceId||binding.threadId!==thread.id||binding.projectId!==thread.projectId||!inside(binding.path,evidence.path))return;
       const owner=workspaceOwnerScope(thread.projectId,thread.id,binding),path=relative(binding.path,evidence.path).split(sep).join('/'),preimage=this.m08PreimageDigests.get(operation.id)??null;
       this.m08PreimageDigests.delete(operation.id);

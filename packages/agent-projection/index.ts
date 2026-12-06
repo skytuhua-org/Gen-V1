@@ -9,6 +9,7 @@ import {
   type ContentQuery, type MessageSlice, type UpdatesQuery, type InventoryUpdates, type PersonalAgentInventory,
 } from '../contracts/agent-inventory.ts';
 import { digest, type Store } from '../storage/store.ts';
+import { messageSql, nextMessageOffset, sqlJson } from '../storage/message-projection.ts';
 
 type Scope = ReturnType<typeof agentScopeSchema.parse>;
 interface Change { sequence: number; before: AgentSummary[]; after: AgentSummary[]; transcriptIds: string[] }
@@ -39,7 +40,6 @@ export function parseAgentCursorPayload(value:unknown):Cursor|null{
 const invalidCursor = () => new HarnessError('INVALID_CURSOR', 'The cursor is invalid for this read scope');
 const resync = () => new HarnessError('RESYNC_REQUIRED', 'The read scope changed; resync from its first page');
 const invalidProjectionState = (): never => { throw new HarnessError('AGENT_PROJECTION_STORE_INVALID', 'Durable agent projection state is invalid.'); };
-const sqlJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
 function parseProjectionJson(body: string): unknown {
   try { return JSON.parse(body); }
   catch { invalidProjectionState(); }
@@ -111,6 +111,9 @@ function archivedProjectionThread(store: Store, threadId: string): boolean {
   if ((marker !== true && !legacyThreadMarker) || (row.threadId !== null && row.threadId !== threadId)) invalidProjectionState();
   return true;
 }
+
+const messageSelect = `SELECT ${messageSql.columns},${messageSql.slice} AS content,${messageSql.length} AS contentLength,
+  CASE WHEN ${messageSql.length}>${messageSql.limit} THEN gen_agent_message_identity(body) ELSE NULL END AS contentIdentity FROM entities`;
 
 /** Personal-only read model over the canonical Store. No runtime or command dependency. */
 export class AgentProjection implements PersonalAgentInventory {
@@ -315,25 +318,19 @@ export class AgentProjection implements PersonalAgentInventory {
   private historyScope(item: AgentSummary, includeArchived: boolean) { return digest({ agentId: item.agentId, threadId: item.threadId, includeArchived }); }
   private contentVersion(row: MessageRow) { return `${this.generation}:${row.contentIdentity ?? ''}`; }
   private messageSlice(row: MessageRow, scope: string, offset = 0): MessageSlice {
-    // SQLite counts an unpaired escaped surrogate once, while its UTF-8 slice
-    // can return several replacement characters for the same characters. Never
-    // publish content whose length contradicts the declared message length or
-    // the cursor arithmetic that resumes from it.
-    const length = [...row.content].length;
-    if (!Number.isSafeInteger(row.contentLength) || row.contentLength < offset || length !== Math.min(4096, row.contentLength - offset))
-      throw new HarnessError('CAPABILITY_DENIED', 'The agent transcript text is unavailable in this read model.');
-    const next = offset + length, version = this.contentVersion(row);
+    const next = nextMessageOffset(row.content, row.contentLength, offset);
+    if (next === null) throw new HarnessError('CAPABILITY_DENIED', 'The agent transcript text is unavailable in this read model.');
+    const version = this.contentVersion(row);
     return { id: row.id, threadId: row.threadId, role: row.role, createdAt: row.createdAt, runId: row.runId, content: row.content,
       contentOffset: offset, contentLength: row.contentLength,
       nextContentCursor: next < row.contentLength ? this.encode({ kind: 'content', scope, messageId: row.id, position: next, version }) : null };
   }
-  private messageSelect = `SELECT rowid AS row,id,${sqlJson('$.threadId')} AS threadId,${sqlJson('$.role')} AS role,${sqlJson('$.createdAt')} AS createdAt,${sqlJson('$.runId')} AS runId,substr(${sqlJson('$.content')},?,4096) AS content,length(${sqlJson('$.content')}) AS contentLength,CASE WHEN length(${sqlJson('$.content')})>4096 THEN gen_agent_message_identity(body) ELSE NULL END AS contentIdentity FROM entities`;
   history(input: HistoryQuery): HistoryPage {
     const query = historyQuerySchema.parse(input), item = this.target(query.agentId, query.includeArchived), scope = this.historyScope(item, query.includeArchived);
     let before = Number.MAX_SAFE_INTEGER;
     if (query.cursor) { const cursor = this.decode(query.cursor, 'history', scope); before = Number(cursor.position); if (!Number.isSafeInteger(before) || before < 1) throw invalidCursor(); }
     this.assertValidRows('message', { threadId: item.threadId! });
-    const rows = (this.store.db.prepare(this.messageSelect + ` WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND rowid<? ORDER BY rowid DESC LIMIT ?`)
+    const rows = (this.store.db.prepare(messageSelect + ` WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND rowid<? ORDER BY rowid DESC LIMIT ?`)
       .all(1, item.threadId!, item.threadId!, before, query.limit + 1) as unknown[]).map(checkedProjectionMessageRow);
     const selected = rows.slice(0, query.limit).reverse();
     return { authority: this.authority, agentId: item.agentId, threadId: item.threadId!, sequence: this.sequence,
@@ -346,7 +343,7 @@ export class AgentProjection implements PersonalAgentInventory {
     const offset = Number(cursor.position);
     if (!Number.isSafeInteger(offset) || offset < 1) throw invalidCursor();
     this.assertValidRows('message', { threadId: item.threadId! });
-    const found = this.store.db.prepare(this.messageSelect + ` WHERE kind='message' AND id=? AND thread_id=? AND ${sqlJson('$.threadId')}=?`)
+    const found = this.store.db.prepare(messageSelect + ` WHERE kind='message' AND id=? AND thread_id=? AND ${sqlJson('$.threadId')}=?`)
       .get(offset + 1, cursor.messageId!, item.threadId!, item.threadId!);
     const row = found === undefined ? undefined : checkedProjectionMessageRow(found);
     if (!row || cursor.version !== this.contentVersion(row)) throw resync();

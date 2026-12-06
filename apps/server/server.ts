@@ -5,6 +5,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { stat, readdir, lstat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { readBoundFile, withResourceGrant } from "../../packages/core/file-access.ts";
+import { readPackageVersion } from "./package-metadata.ts";
 import { resolve, extname, basename, join } from "node:path";
 import { z } from "zod";
 import { Service } from "../../packages/core/service.ts";
@@ -75,7 +76,6 @@ function tooManyRequests(reply: FastifyReply, retryAfter: number) {
 
 // Build output resolves beside this module; the launch directory is not trusted input.
 const assets = fileURLToPath(new URL("../..", import.meta.url));
-const PACKAGE_METADATA_MAX_BYTES = 64 * 1024;
 const TRUSTED_RUNTIME_ASSET_MAX_BYTES = 8 * 1024 * 1024;
 const STATIC_WEB_ASSET_MAX_BYTES = 32 * 1024 * 1024;
 
@@ -250,7 +250,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
   app.get<{ Params: { id: string } }>('/api/threads/:id/export.md', async (request, reply) => {
     const { id } = request.params;
     if (!service.store.get('thread', id) || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
-    const version = JSON.parse((await readBoundFile(fileURLToPath(new URL('../../package.json', import.meta.url)), PACKAGE_METADATA_MAX_BYTES)).toString('utf8')).version as string;
+    const version = await readPackageVersion();
     const model = buildThreadExport(service.store, id, { version, now: new Date().toISOString() });
     const document = renderThreadMarkdown(model, { home: homedir() });
     if (new TextEncoder().encode(document).length > THREAD_EXPORT_MAX_BYTES) throw new HarnessError('EXPORT_TOO_LARGE', 'The thread export exceeds its byte limit.');

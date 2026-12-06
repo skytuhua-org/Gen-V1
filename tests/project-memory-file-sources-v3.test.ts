@@ -104,6 +104,12 @@ it('fails closed on durable corrupt-capture custody instead of silently extracti
   expect(() => fileSources(f)).toThrowError(expect.objectContaining({code: 'SOURCE_WORKBENCH_STORE_INVALID'}));
 });
 
+it('fails closed on malformed resource evidence instead of extracting file memory', async () => {
+  const f = await fixture(), selected = retainedCapture(f); handledInput(f, [selected]);
+  f.store.internal('fixture.corrupt-resource-evidence', 'thread', () => f.store.put('resource', f.grant.id, 'thread', { ...f.grant, path: null }));
+  await expect(f.service.projectMemory.captureFile(f.access(), f.grant.id)).rejects.toThrowError(expect.objectContaining({ code: 'TOOL_AUTHORITY_STORE_INVALID' }));
+});
+
 it.each([{runId: 'older-run'}, {enteredRuntime: false}])('does not extract an attachment that lacks the exact handled runtime witness %j', async changed => {
   const f = await fixture(), selected = retainedCapture(f); handledInput(f, [selected], changed);
   expect(fileSources(f)).toEqual([]);
