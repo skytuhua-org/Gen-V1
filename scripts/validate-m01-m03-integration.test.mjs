@@ -49,6 +49,9 @@ function fixture(t, wrongTree = false, badPinnedHarness = false) {
         writeFileSync(join(process.env.RUNNER_TEMP, 'browser-command-environment.json'), JSON.stringify({
           PLAYWRIGHT_BROWSERS_PATH: environment.PLAYWRIGHT_BROWSERS_PATH ?? null,
           LOCALAPPDATA: environment.LOCALAPPDATA ?? null,
+          PSModulePath: environment.PSModulePath ?? null,
+          ComSpec: environment.ComSpec ?? null,
+          SystemDrive: environment.SystemDrive ?? null,
         }));
         const dir = join(cwd, 'test-results/browser/new/root');
         mkdirSync(dir,{recursive:true});
@@ -114,6 +117,12 @@ test('a later control checkout cannot add merged main inputs to the original sna
   assert.equal(browserEnvironment.PLAYWRIGHT_BROWSERS_PATH, join(f.temp, 'outer-localappdata', 'ms-playwright'));
   assert.notEqual(browserEnvironment.LOCALAPPDATA, join(f.temp, 'outer-localappdata'));
   assert.match(browserEnvironment.LOCALAPPDATA, /m01-corepack-/);
+  assert.equal(
+    browserEnvironment.PSModulePath,
+    join(process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'Modules'),
+  );
+  if (process.env.ComSpec) assert.equal(browserEnvironment.ComSpec, process.env.ComSpec);
+  if (process.env.SystemDrive) assert.equal(browserEnvironment.SystemDrive, process.env.SystemDrive);
 });
 
 test('a pinned harness import failure is typed, closed, and free of raw diagnostics', t => {
