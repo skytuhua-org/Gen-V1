@@ -51,8 +51,8 @@ const secretScanFixture=(variant:string):SecretScanResult=>({
  version:1,rulesVersion:1,
  scope:variant==='push'?'push':'commit',
  findings:variant==='clean'?[]:[
-  {id:'f1',ruleId:'github-token',ruleLabel:'GitHub token',confidence:'high',path:'src/config.ts',line:12,preview:'ghp_…xxxx',fingerprint:'a'.repeat(32),...(variant==='push'?{commit:{sha:'1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b',subject:'Add config'}}:{})},
-  {id:'f2',ruleId:'aws-access-key',ruleLabel:'AWS access key',confidence:'high',path:'src/config.ts',line:30,preview:'AKIA…xxxx',fingerprint:'b'.repeat(32),...(variant==='push'?{commit:{sha:'1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b',subject:'Add config'}}:{})},
+  {id:'f1',ruleId:'github-token',ruleLabel:'GitHub token',confidence:'high',path:'src/config.ts',line:12,preview:'ghp_…xxxx',fingerprint:'a'.repeat(32),...(variant==='push'?{commit:{sha:'1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b'}}:{})},
+  {id:'f2',ruleId:'aws-access-key',ruleLabel:'AWS access key',confidence:'high',path:'src/config.ts',line:30,preview:'AKIA…xxxx',fingerprint:'b'.repeat(32),...(variant==='push'?{commit:{sha:'1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b'}}:{})},
   {id:'f3',ruleId:'generic-api-key',ruleLabel:'Generic API key',confidence:'medium',path:'docs/readme.md',line:4,preview:'key_…xxxx',fingerprint:'c'.repeat(32)},
  ],
  skipped:variant==='incomplete'?[{path:'assets/logo.png',reason:'binary' as const}]:[],

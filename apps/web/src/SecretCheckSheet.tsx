@@ -190,7 +190,7 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
                   </span>
                   <span className="secret-check-rule">{finding.ruleLabel}</span>
                   <span className="secret-check-line">line {finding.line}</span>
-                  {finding.commit && <span className="secret-check-commit" title={finding.commit.subject}>in commit {finding.commit.sha.slice(0, 7)} · {finding.commit.subject}</span>}
+                  {finding.commit && <span className="secret-check-commit">in commit {finding.commit.sha.slice(0, 7)}</span>}
                   <span className="secret-check-preview">{finding.preview}</span>
                   <span className="secret-check-actions">
                     {onShowChanges && <button type="button" className="secret-check-icon-button" title="Open location" aria-label="Open location" onClick={onShowChanges}><ExternalLink size={14} aria-hidden /></button>}
