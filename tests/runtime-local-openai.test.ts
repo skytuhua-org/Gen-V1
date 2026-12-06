@@ -79,13 +79,13 @@ it.each(['oversize', 'deadline', 'stop'] as const)('bounds the local completion 
  const calls = vi.spyOn(globalThis, 'fetch')
    .mockResolvedValueOnce(Response.json({ data: [{ id: 'model.gguf' }] }))
    .mockResolvedValueOnce(new Response(stream));
- const settled = Promise.withResolvers<boolean>();
+ let settled: boolean | undefined;
  const errors: unknown[] = [];
  const context: DriverContext = {
    dataDir:'data',taskDir:'task',manifest:{} as never,mcp:{} as never,memory:'',modelOnly:true,purpose:'memory-extraction',
    current:()=>true, event(type,value) {
      if (type === 'error') errors.push(value?.message);
-     if (type === 'settled') settled.resolve(Boolean(value?.aborted));
+     if (type === 'settled') settled = Boolean(value?.aborted);
    }, observed:async()=>[], inputIds:()=>[], own:()=>{}, ready:()=>{},
  };
  vi.useFakeTimers();
@@ -97,7 +97,7 @@ it.each(['oversize', 'deadline', 'stop'] as const)('bounds the local completion 
    if (mode === 'stop') await driver.close();
    await vi.advanceTimersByTimeAsync(0);
    expect(cancel).toHaveBeenCalledTimes(1);
-   expect(await settled.promise).toBe(mode === 'stop');
+   expect(settled).toBe(mode === 'stop');
    expect(errors).toEqual(mode === 'stop' ? [] : [mode === 'deadline' ? 'The local model endpoint timed out.' : 'The local model endpoint returned an oversized response.']);
    expect(stream.locked).toBe(false);
    expect(vi.getTimerCount()).toBe(0);
