@@ -32,7 +32,7 @@ const post=(url:string,body:unknown,isCurrent:()=>boolean)=>authenticated(()=>{
  return fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)});
 }).then(read<unknown>).then(value=>checkedResponse(terminalReadResponseSchema,value,'The terminal response is invalid.'));
 
-export function TerminalBody({projectId,threadId,terminalId,active,openAnother,isCurrent,excerptComposer,onConnect,connectable=true}:{projectId:string;threadId?:string;terminalId?:string;active:boolean;openAnother?:()=>void|Promise<void>;isCurrent?:()=>boolean;excerptComposer?:TerminalExcerptComposer;onConnect?:()=>void;connectable?:boolean}){
+export function TerminalBody({projectId,threadId,terminalId,active,openAnother,isCurrent,excerptComposer,onConnect,connectable=true,attachOnly}:{projectId:string;threadId?:string;terminalId?:string;active:boolean;openAnother?:()=>void|Promise<void>;isCurrent?:()=>boolean;excerptComposer?:TerminalExcerptComposer;onConnect?:()=>void;connectable?:boolean;attachOnly?:boolean}){
  const [selection,setSelection]=useState<TerminalExcerpt|null>(null),[adding,setAdding]=useState(false);
  const element=useRef<HTMLDivElement>(null);
  const [linkHint,setLinkHint]=useState<'hint'|'failed'|null>(null);
@@ -180,8 +180,13 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    const requestedId=terminalId??saved??pending??(pendingId.current?.key===key?pendingId.current.id:crypto.randomUUID());
    pendingId.current={key,id:requestedId};
    // The host deduplicates caller IDs; retain an unconfirmed attempt on remount.
-   if(!terminalId&&!saved&&!writeString(key+':pending',requestedId))throw new Error('Could not retain the terminal start ID. Open a terminal from the workspace.');
-   const first=await post('/api/terminals',{projectId,...(threadId?{threadId}:{}),terminalId:requestedId,cols:instance.cols,rows:instance.rows},ownerCurrent);
+   if(!attachOnly&&!terminalId&&!saved&&!writeString(key+':pending',requestedId))throw new Error('Could not retain the terminal start ID. Open a terminal from the workspace.');
+   const first=attachOnly
+    ? await authenticated(()=>{
+       if(!ownerCurrent())throw new ApiError('CAPABILITY_DENIED','The owning workspace changed.');
+       return fetch(`/api/terminals/${encodeURIComponent(requestedId)}?`+new URLSearchParams({projectId,cursor:'0',...(threadId?{threadId}:{})}),{credentials:'same-origin',cache:'no-store',signal:controller.signal});
+      }).then(read<unknown>).then(value=>checkedResponse(terminalReadResponseSchema,value,'The terminal response is invalid.'))
+    : await post('/api/terminals',{projectId,...(threadId?{threadId}:{}),terminalId:requestedId,cols:instance.cols,rows:instance.rows},ownerCurrent);
    if(!ownerCurrent())return;
    matches(first,requestedId);syncMeta(first);confirmedId=first.id;setAcknowledged(true);
    writeString(key,first.id);remove(key+':pending');

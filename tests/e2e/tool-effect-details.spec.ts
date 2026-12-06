@@ -13,29 +13,31 @@ async function fixture(page: Page) {
   snapshot.operations = [operation];
   const host = await serveTaskFixture(page, snapshot);
   const observation: ToolEffectObservation = {
-    effect: { effectId: 'effect-one', invocationId: 'operation:effect-action@1', toolId: 'operation:file.replace',
+    effect: { effectId: 'effect-one', invocationId: 'operation:effect-action@1', attemptId: 1, parentInvocationId: null, threadId: 'task-thread', toolId: 'operation:file.replace',
       state: 'DISPATCHED', publicRedactedSummary: 'Replace the approved file.', targetPreconditions: ['file-one:approved-bytes'],
       approvalId: 'approval-one', providerReceiptRef: null, createdAt: operation.createdAt, updatedAt: operation.createdAt,
       owner: { threadId: 'task-thread', runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null },
       transitions: [{ from: null, to: 'DISPATCHED', at: operation.createdAt }] },
-    approval: { approvalId: 'approval-one', operationId: operation.id, expiresAt: '2026-11-17T00:10:00.000Z',
+    approval: { approvalId: 'approval-one', operationId: operation.id, owner: { threadId: 'task-thread', runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null }, targetPreconditions: ['file-one:approved-bytes'], expiresAt: '2026-11-17T00:10:00.000Z',
       issuedAt: operation.createdAt, remainingUses: 0, issuer: 'authenticated_user' },
     freshness: 'CURRENT', coverage: [coverage],
   };
-  let failure: string | null = null, reads = 0, nextHold: Promise<void> | undefined;
+  let failure: string | null = null, malformed = false, reads = 0, nextHold: Promise<void> | undefined;
   await page.route('**/api/tool-effects/**', async route => {
     if (!new URL(route.request().url()).pathname.endsWith('/observations'))
-      return route.fulfill({ json: { scopeKey: 'a'.repeat(64), coverage: [coverage] } });
+      return route.fulfill({ json: { authority: 'personal', threadId: 'task-thread', scopeKey: 'a'.repeat(64), sequence: 1, coverage: [coverage], freshness: 'CURRENT' } });
     reads++;
     const captured = structuredClone(observation), error = failure, held = nextHold;
     nextHold = undefined;
     if (held) await held;
+    if (malformed) return route.fulfill({ json: { effect: { ...captured.effect, sessionPath: 'C:/private/session' }, approval: captured.approval, freshness: captured.freshness } });
     return error
       ? route.fulfill({ status: error === 'NOT_FOUND' ? 404 : 503, json: { error: { code: error, message: 'Evidence unavailable' } } })
-      : route.fulfill({ json: captured });
+      : route.fulfill({ json: { effect: captured.effect, approval: captured.approval, freshness: captured.freshness } });
   });
   return { snapshot, operation, observation, host, reads: () => reads,
     fail: (value: string | null) => { failure = value; },
+    corrupt: (value: boolean) => { malformed = value; },
     holdNext: () => { let release!: () => void; nextHold = new Promise<void>(done => { release = done; }); return release; },
     open: async () => {
       await page.goto('/');
@@ -57,6 +59,13 @@ test('failed evidence reads stay visibly unavailable and a reload performs no ac
   await expect(drawer.locator('pre')).toContainText('"state": "DISPATCHED"');
   await expect(drawer).toContainText(coverage);
   expect(value.host.commands.filter(command => command.type.startsWith('operation.'))).toEqual([]);
+});
+
+test('malformed evidence responses fail closed instead of rendering host data', async ({ page }) => {
+  const value = await fixture(page); value.corrupt(true);
+  const drawer = await value.open();
+  await expect(drawer.getByRole('status')).toContainText('Execution evidence could not be loaded.');
+  await expect(drawer.locator('pre')).toHaveCount(0);
 });
 
 test('an absent ledger record retains its host coverage note', async ({ page }) => {

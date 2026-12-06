@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { z } from 'zod';
 import type { ModelInfo } from '../../../packages/contracts';
+import { backgroundHumanStepResponseSchema, backgroundOutputPageResponseSchema, backgroundScheduleResponseSchema, backgroundViewResponseSchema, backgroundWorkItemResponseSchema } from '../../../packages/contracts/background-work.ts';
 import { authenticated, command, getModels, read, subscribe } from './api';
 import { SchemaFields, schemaDefaults } from './registry';
 import { Select } from '../../../packages/ui-shell/Select';
@@ -10,43 +11,16 @@ import './background-work.css';
  * testable; the container binds the real host read/command paths. Dismissing
  * a notification never completes or approves work. */
 
-const ownerSchema = z.object({ threadId: z.string(), runId: z.string().nullable(), epoch: z.number(), projectId: z.string().nullable(), workspaceId: z.string().nullable(), accountBinding: z.string().nullable() });
-const workSchema = z.object({
-  workId: z.string(), owner: ownerSchema, kind: z.string(), lifetime: z.string(), state: z.string(),
-  outcome: z.string().nullable(), blockedReason: z.string().nullable(), title: z.string(),
-  command: z.object({ executable: z.string(), argv: z.array(z.string()), cwd: z.string() }).nullable(),
-  processIdentity: z.object({ pid: z.number(), creationToken: z.string().nullable() }).nullable(),
-  deadlineMs: z.number(), startedAtMs: z.number().nullable(), settledAtMs: z.number().nullable(),
-  outputRef: z.string().nullable(), error: z.string().nullable(), createdAt: z.string(), updatedAt: z.string(),
-});
-const scheduleSchema = z.object({
-  wakeupId: z.string(), taskId: z.string(), state: z.string(), paused: z.boolean(),
-  trigger: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('AT_UTC'), dueAtMs: z.number() }),
-    z.object({ kind: z.literal('INTERVAL_UTC'), anchorMs: z.number(), intervalMs: z.number() }),
-    z.object({ kind: z.literal('HOST_EVENT'), eventKind: z.string(), correlationKey: z.string() }),
-  ]),
-  scheduleTimezone: z.string().nullable(), nextDueAtMs: z.number().nullable(), lastRunAtMs: z.number().nullable(), skippedTotal: z.number(),
-});
-const stepSchema = z.object({ requestId: z.string(), owner: ownerSchema, questionRevision: z.number(), responseSchema: z.record(z.string(), z.unknown()), requiredAction: z.string(), deliveryState: z.string(), resumeBinding: z.object({ workId: z.string(), threadId: z.string() }) });
-const intakeRecordSchema = z.object({ intakeId: z.string(), sourceInstallation: z.string(), repositoryId: z.number(), eventId: z.string(), receivedAt: z.string(), disposition: z.string(), rejectionReason: z.string().nullable(), proposedTask: z.object({ title: z.string(), sourceUrl: z.string(), issueNumber: z.number() }), decision: z.object({ threadId: z.string().nullable() }).nullable() });
-const viewSchema = z.object({
-  sequence: z.number(),
-  works: z.array(workSchema).max(200),
-  schedules: z.array(scheduleSchema).max(200),
-  humanSteps: z.array(stepSchema).max(200),
-  intake: z.object({
-    status: z.object({ enabled: z.boolean(), available: z.boolean(), config: z.object({ repositoryId: z.number(), enabled: z.boolean(), sourceInstallation: z.string().nullable() }).nullable(), lastPollAt: z.string().nullable(), lastError: z.string().nullable() }),
-    records: z.array(intakeRecordSchema).max(200),
-  }),
-  closeSummary: z.object({ serviceSupervisorProven: z.boolean(), runWorkStopsWithApp: z.boolean(), uncertainWork: z.number(), activeWork: z.number() }),
-});
-export type BackgroundViewData = z.infer<typeof viewSchema>;
-type Work = z.infer<typeof workSchema>;
-type Schedule = z.infer<typeof scheduleSchema>;
-type Step = z.infer<typeof stepSchema>;
-
-export interface OutputPage { output: string; cursor: number; exited: boolean; exitCode: number | null }
+export type BackgroundViewData = z.infer<typeof backgroundViewResponseSchema>;
+type Work = z.infer<typeof backgroundWorkItemResponseSchema>;
+type Schedule = z.infer<typeof backgroundScheduleResponseSchema>;
+type Step = z.infer<typeof backgroundHumanStepResponseSchema>;
+export type OutputPage = z.infer<typeof backgroundOutputPageResponseSchema>;
+const readOutputPage = (value: unknown): OutputPage => {
+  const parsed = backgroundOutputPageResponseSchema.safeParse(value);
+  if (!parsed.success) throw new Error('The host returned an unexpected response.');
+  return parsed.data;
+};
 interface BackgroundWorkViewProps {
   data: BackgroundViewData | null;
   loading: boolean;
@@ -324,8 +298,12 @@ function refreshBackgroundWork(): Promise<void> {
     state = { ...state, loading: true }; publish();
     try {
       const value = await authenticated(() => fetch('/api/background', { credentials: 'same-origin', cache: 'no-store', redirect: 'error' })).then(read<unknown>);
-      const parsed = viewSchema.parse(value);
-      state = { data: parsed, loading: false, error: '', sequence: parsed.sequence }; publish();
+      const parsed = backgroundViewResponseSchema.safeParse(value);
+      if (!parsed.success) {
+        state = { ...state, loading: false, error: 'The host returned an unexpected response.' }; publish();
+        return;
+      }
+      state = { data: parsed.data, loading: false, error: '', sequence: parsed.data.sequence }; publish();
     } catch (cause) {
       state = { ...state, loading: false, error: cause instanceof Error ? cause.message : 'Background work could not load.' }; publish();
     } finally { flight = undefined; }
@@ -377,7 +355,7 @@ export function BackgroundWork({ active = true, onOpenThread, defaultModelId = n
     onOpenThread={id => void onOpenThread(id)}
     loadOutput={async (workId, threadId, cursor) => {
       const query = new URLSearchParams({ threadId, cursor: String(cursor) });
-      return authenticated(() => fetch(`/api/background/work/${encodeURIComponent(workId)}/output?${query}`, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' })).then(read<OutputPage>);
+      return authenticated(() => fetch(`/api/background/work/${encodeURIComponent(workId)}/output?${query}`, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' })).then(read<unknown>).then(readOutputPage);
     }}
   />;
 }

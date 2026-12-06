@@ -39,6 +39,23 @@ it('rejects updates without a boolean writable flag, for unknown grants and for 
   expect((service as never as { store: { get<T>(kind: string, id: string): T | undefined } }).store.get<ResourceGrant>('resource', grant.id)?.writable).toBe(false);
 });
 
+
+it.each(['resource.update', 'resource.revoke'] as const)('fails closed on malformed resource evidence before %s', async commandType => {
+  const { service, thread, grant } = await fixture();
+  const store = (service as never as { store: { internal(command: string, threadId: string, work: () => void): void; put(kind: string, id: string, threadId: string, value: unknown): void } }).store;
+  store.internal('fixture.corrupt-resource', thread.id, () => store.put('resource', grant.id, thread.id, { ...grant, path: null }));
+  const payload = commandType === 'resource.update' ? { resourceId: grant.id, writable: true } : { resourceId: grant.id };
+  await expect(service.command({ id: randomUUID(), type: commandType, threadId: thread.id, payload })).rejects.toMatchObject({ code: 'TOOL_AUTHORITY_STORE_INVALID' });
+});
+
+it('fails closed on mismatched resource SQL custody before update', async () => {
+  const { service, thread, grant } = await fixture();
+  const other = (await service.command({ id: randomUUID(), type: 'thread.create', payload: {} })).result as Thread;
+  const store = (service as never as { store: { internal(command: string, threadId: string, work: () => void): void; put(kind: string, id: string, threadId: string, value: unknown): void } }).store;
+  store.internal('fixture.corrupt-resource-custody', thread.id, () => store.put('resource', grant.id, other.id, grant));
+  await expect(service.command({ id: randomUUID(), type: 'resource.update', threadId: thread.id, payload: { resourceId: grant.id, writable: true } })).rejects.toMatchObject({ code: 'TOOL_AUTHORITY_STORE_INVALID' });
+});
+
 it('revoke removes an owned grant and rejects other threads', async () => {
   const { service, thread, grant } = await fixture();
   const other = (await service.command({ id: randomUUID(), type: 'thread.create', payload: {} })).result as Thread;

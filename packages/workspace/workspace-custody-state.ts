@@ -56,7 +56,7 @@ export function storedWorkspaceProject(store: Store, projectId: string): Project
 }
 
 const custodyThreadSchema = z.looseObject({
-  id: z.string().min(1), projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(),
+  id: z.string().min(1), projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(), accountId: z.string().nullable().optional(),
   kind: z.enum(['main', 'side', 'delegate']).optional(), sideParentId: z.string().nullable().optional(),
   runId: z.string().nullable().optional(), sessionPath: z.string().nullable().optional(), epoch: z.number().int().nonnegative().optional(),
   status: z.string().optional(), title: z.string().optional(), parentThreadId: z.string().optional(),
