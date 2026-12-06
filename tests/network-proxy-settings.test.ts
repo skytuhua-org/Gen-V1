@@ -117,11 +117,14 @@ describe('NetworkProxySettings storage', () => {
     const r4 = await s.save({ baseRevision: 4, url: 'http://u:p@b.corp:2', bypass: [], clearCredentials: true });
     expect(r4.hasCredentials).toBe(false);
   });
-  it('fails closed when durable bypass evidence is malformed', async () => {
+  it('keeps malformed durable bypass evidence inactive without locking recovery', async () => {
     const s = new NetworkProxySettings(dir, stubCodec);
     await mkdir(join(dir, 'network-proxy'), { recursive: true });
-    await writeFile(join(dir, 'network-proxy', 'policy.json'), JSON.stringify({ version: 1, revision: 0, url: 'http://proxy.corp', bypass: ['[:::]'], credentials: null }));
-    await expect(s.read()).rejects.toMatchObject({ code: 'NETWORK_PROXY_UNAVAILABLE' });
+    await writeFile(join(dir, 'network-proxy', 'policy.json'), JSON.stringify({ version: 1, revision: 0, url: 'http://proxy.corp', bypass: ['[:::]', 'build.corp:0', 'valid.corp'], credentials: null }));
+    const state = await s.read();
+    expect(state.bypass).toEqual(['valid.corp']);
+    const repaired = await s.save({ baseRevision: state.revision, url: 'http://proxy.corp', bypass: ['valid.corp'] });
+    expect(repaired.revision).toBe(1);
   });
   it('rejects a hard-linked policy document through the opened-file boundary', async () => {
     const s = new NetworkProxySettings(dir, stubCodec);

@@ -79,6 +79,14 @@ export function parseBypassEntry(raw: string): string {
 export function canonicalizeBypass(list: string[]): string[] {
   return [...new Set(list.map(parseBypassEntry))].sort();
 }
+const canonicalizeStoredBypass = (list: string[]): string[] => {
+  const entries: string[] = [];
+  for (const value of list) {
+    try { entries.push(parseBypassEntry(value)); }
+    catch { /* malformed legacy evidence stays inactive */ }
+  }
+  return [...new Set(entries)].sort();
+};
 
 /** Effective-port aware bypass matcher (host-private). */
 const ipv4MappedLoopback = (canonical: string | null): boolean => {
@@ -115,10 +123,7 @@ const document = z.strictObject({
   version: z.literal(1),
   revision: z.number().int().nonnegative(),
   url: z.string().nullable(),
-  bypass: z.array(z.string().refine(value => {
-    try { parseBypassEntry(value); return true; }
-    catch { return false; }
-  }, 'Invalid network proxy bypass entry')).max(64),
+  bypass: z.array(z.string()).max(64),
   credentials: z.string().nullable(),
 });
 type ProxyDocument = z.infer<typeof document>;
@@ -148,7 +153,8 @@ export class NetworkProxySettings {
     try {
       const info = await lstat(this.file);
       if (!info.isFile() || info.isSymbolicLink() || info.size > 1024 * 1024) throw Error('Invalid proxy policy storage');
-      return document.parse(JSON.parse((await readBoundFile(this.file, 1024 * 1024)).toString('utf8')));
+      const parsed = document.parse(JSON.parse((await readBoundFile(this.file, 1024 * 1024)).toString('utf8')));
+      return { ...parsed, bypass: canonicalizeStoredBypass(parsed.bypass) };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return empty();
       throw new HarnessError('NETWORK_PROXY_UNAVAILABLE', 'The saved proxy policy could not be read. Remove or replace it in Settings.');
