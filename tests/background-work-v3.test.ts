@@ -770,8 +770,8 @@ describe("M10-S07/G01 fork and service gates", () => {
     }
   });
 
-  it.skipIf(process.platform !== "win32")("reconnects and stops the same service job after simulated host loss", async () => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-restart-"));
+  const serviceRecoveryFixture = (prefix: string) => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), prefix));
     const state = join(root, "state"), jobs = join(root, "jobs");
     const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
     const thread: Thread = { id: "thread-1", title: "Owner", projectName: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), status: "ready", epoch: 0, runId: null, modelId: null, sessionPath: null };
@@ -779,157 +779,104 @@ describe("M10-S07/G01 fork and service gates", () => {
     let store = new Store(state);
     let coordinator: BackgroundWorkCoordinator | null = null;
     let work: BackgroundWorkRecord | null = null;
-    enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
-    try {
-      store.internal("fixture.thread", thread.id, () => store.put("thread", thread.id, thread.id, thread));
-      coordinator = new BackgroundWorkCoordinator({ store, executionGate: allowObserved, serviceSupervisor: supervisor });
-      work = coordinator.admit(command("background.work.admit"), { owner, kind: "COMMAND", title: "restartable service", lifetime: "APPROVED_SERVICE", deadlineMs: Date.now() + 60_000, command: { executable: process.execPath, argv: ["-e", "console.log('restart-service-started');setTimeout(()=>console.log('restart-service-done'),30000)"], cwd: root, profileId: "p" } });
-      const started = await coordinator.startCommand(work.workId);
-      work = started;
-      expect(started.state).toBe("RUNNING");
-      await waitFor(() => coordinator!.readOutput(work!.workId, thread.id, 0).output.includes("restart-service-started"));
-      const job = started.launchAdmission?.serviceJob;
-      expect(job).toBeTruthy();
-      const registration = childProcess.spawnSync("schtasks.exe", ["/Query", "/TN", job!.jobName, "/XML"], { windowsHide: true, encoding: "utf8" });
-      expect(registration.status).toBe(0);
-      expect(registration.stdout).toContain("<LogonType>S4U</LogonType>");
-      expect(registration.stdout).toContain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>");
-      expect(registration.stdout).toContain("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>");
-      const statusPath = join(jobs, job!.jobName, "status.json");
-      const firstHeartbeat = (JSON.parse(readFileSync(statusPath, "utf8")) as { updatedAt?: string }).updatedAt;
-      await waitFor(() => (JSON.parse(readFileSync(statusPath, "utf8")) as { updatedAt?: string }).updatedAt !== firstHeartbeat);
-      // Simulate loss of the host process memory without cancelling the external
-      // worker, then reopen the durable Store as the next host incarnation.
-      (coordinator as unknown as { sessions: Map<string, unknown> }).sessions.clear();
-      store.close();
-      store = new Store(state);
-      coordinator = new BackgroundWorkCoordinator({ store, executionGate: allowObserved, serviceSupervisor: supervisor });
-      coordinator.recover();
-      await waitFor(() => (coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work!.workId));
-      expect(coordinator.work(work.workId).state).toBe("RUNNING");
-      const stopped = await coordinator.stopCommand(work.workId);
-      expect(stopped.stopped).toBe(true);
-      expect(coordinator.work(work.workId).outcome).toBe("CANCELLED");
-      expect(await supervisor.unregister(job!)).toBe(true);
-    } finally {
+    const cleanup = async () => {
       if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request"));
       try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
       try { store.close(); } catch { /* already closed in the simulated crash path */ }
       rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
-    }
+    };
+    cleanups.push(cleanup);
+    enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
+    const connect = (executionGate: typeof allowObserved = allowObserved) => {
+      coordinator = new BackgroundWorkCoordinator({ store, executionGate, serviceSupervisor: supervisor });
+      return coordinator;
+    };
+    store.internal("fixture.thread", thread.id, () => store.put("thread", thread.id, thread.id, thread));
+    connect();
+    return {
+      root, jobs, supervisor, thread,
+      get coordinator() { return coordinator; },
+      get work() { return work; },
+      start: async (title: string, script = "setTimeout(()=>{},5000)", lifetimeMs = 30_000) => {
+        const active = coordinator!;
+        work = active.admit(command("background.work.admit"), { owner, kind: "COMMAND", title, lifetime: "APPROVED_SERVICE", deadlineMs: Date.now() + lifetimeMs, command: { executable: process.execPath, argv: ["-e", script], cwd: root, profileId: "p" } });
+        work = await active.startCommand(work.workId);
+        const job = work.launchAdmission?.serviceJob;
+        expect(job).toBeTruthy();
+        return { started: work, job: job! };
+      },
+      archiveOwner: () => store.internal("fixture.owner-revoked", thread.id, () => store.put("archivedThread", thread.id, null, true)),
+      loseHost: (executionGate: typeof allowObserved = allowObserved) => {
+        (coordinator as unknown as { sessions: Map<string, unknown> }).sessions.clear();
+        store.close();
+        store = new Store(state);
+        const reopened = connect(executionGate);
+        reopened.recover();
+        return reopened;
+      },
+    };
+  };
+
+  it.skipIf(process.platform !== "win32")("reconnects and stops the same service job after simulated host loss", async () => {
+    const f = serviceRecoveryFixture("m10-service-restart-");
+    const { started, job } = await f.start("restartable service", "console.log('restart-service-started');setTimeout(()=>console.log('restart-service-done'),30000)", 60_000);
+    expect(started.state).toBe("RUNNING");
+    await waitFor(() => f.coordinator!.readOutput(f.work!.workId, f.thread.id, 0).output.includes("restart-service-started"));
+    const registration = childProcess.spawnSync("schtasks.exe", ["/Query", "/TN", job.jobName, "/XML"], { windowsHide: true, encoding: "utf8" });
+    expect(registration.status).toBe(0);
+    expect(registration.stdout).toContain("<LogonType>S4U</LogonType>");
+    expect(registration.stdout).toContain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>");
+    expect(registration.stdout).toContain("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>");
+    const statusPath = join(f.jobs, job.jobName, "status.json");
+    const firstHeartbeat = (JSON.parse(readFileSync(statusPath, "utf8")) as { updatedAt?: string }).updatedAt;
+    await waitFor(() => (JSON.parse(readFileSync(statusPath, "utf8")) as { updatedAt?: string }).updatedAt !== firstHeartbeat);
+    // Simulate loss of the host process memory without cancelling the external
+    // worker, then reopen the durable Store as the next host incarnation.
+    const coordinator = f.loseHost();
+    await waitFor(() => (coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(f.work!.workId));
+    expect(coordinator.work(f.work!.workId).state).toBe("RUNNING");
+    const stopped = await coordinator.stopCommand(f.work!.workId);
+    expect(stopped.stopped).toBe(true);
+    expect(coordinator.work(f.work!.workId).outcome).toBe("CANCELLED");
+    expect(await f.supervisor.unregister(job)).toBe(true);
   });
 
   it.skipIf(process.platform !== "win32")("does not reconnect service work when backend proof changes", async () => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-proof-drift-"));
-    const state = join(root, "state"), jobs = join(root, "jobs");
-    const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
-    const thread: Thread = { id: "thread-1", title: "Owner", projectName: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), status: "ready", epoch: 0, runId: null, modelId: null, sessionPath: null };
-    const owner = { threadId: thread.id, runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null };
-    let store = new Store(state);
-    let coordinator: BackgroundWorkCoordinator | null = null;
-    let work: BackgroundWorkRecord | null = null;
-    enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
-    try {
-      store.internal("fixture.thread", thread.id, () => store.put("thread", thread.id, thread.id, thread));
-      coordinator = new BackgroundWorkCoordinator({ store, executionGate: allowObserved, serviceSupervisor: supervisor });
-      work = coordinator.admit(command("background.work.admit"), { owner, kind: "COMMAND", title: "proof drift service", lifetime: "APPROVED_SERVICE", deadlineMs: Date.now() + 30_000, command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},5000)"], cwd: root, profileId: "p" } });
-      const started = await coordinator.startCommand(work.workId);
-      work = started;
-      const job = started.launchAdmission?.serviceJob;
-      expect(job).toBeTruthy();
-      (coordinator as unknown as { sessions: Map<string, unknown> }).sessions.clear();
-      store.close();
-      store = new Store(state);
-      const driftedGate = async (request: Parameters<typeof allowObserved>[0]) => {
-        const decision = await allowObserved(request);
-        decision.backend.proof = { ...decision.backend.proof!, platformProofRef: "changed-proof" };
-        return decision;
-      };
-      coordinator = new BackgroundWorkCoordinator({ store, executionGate: driftedGate, serviceSupervisor: supervisor });
-      coordinator.recover();
-      await waitFor(() => coordinator!.work(work!.workId).state === "UNKNOWN");
-      expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work.workId)).toBe(false);
-    } finally {
-      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request"));
-      try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
-      try { store.close(); } catch { /* already closed in the simulated crash path */ }
-      rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
-    }
+    const f = serviceRecoveryFixture("m10-service-proof-drift-");
+    await f.start("proof drift service");
+    const driftedGate = async (request: Parameters<typeof allowObserved>[0]) => {
+      const decision = await allowObserved(request);
+      decision.backend.proof = { ...decision.backend.proof!, platformProofRef: "changed-proof" };
+      return decision;
+    };
+    const coordinator = f.loseHost(driftedGate);
+    await waitFor(() => coordinator.work(f.work!.workId).state === "UNKNOWN");
+    expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(f.work!.workId)).toBe(false);
   });
 
   it.skipIf(process.platform !== "win32")("does not reconnect service work when the exact worker acknowledgment is missing", async () => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-lost-ack-"));
-    const state = join(root, "state"), jobs = join(root, "jobs");
-    const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
-    const thread: Thread = { id: "thread-1", title: "Owner", projectName: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), status: "ready", epoch: 0, runId: null, modelId: null, sessionPath: null };
-    const owner = { threadId: thread.id, runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null };
-    let store = new Store(state);
-    let coordinator: BackgroundWorkCoordinator | null = null;
-    let work: BackgroundWorkRecord | null = null;
-    enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
-    try {
-      store.internal("fixture.thread", thread.id, () => store.put("thread", thread.id, thread.id, thread));
-      coordinator = new BackgroundWorkCoordinator({ store, executionGate: allowObserved, serviceSupervisor: supervisor });
-      work = coordinator.admit(command("background.work.admit"), { owner, kind: "COMMAND", title: "lost acknowledgment service", lifetime: "APPROVED_SERVICE", deadlineMs: Date.now() + 30_000, command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},5000)"], cwd: root, profileId: "p" } });
-      const started = await coordinator.startCommand(work.workId);
-      work = started;
-      const job = started.launchAdmission?.serviceJob;
-      expect(job).toBeTruthy();
-      const statusPath = join(jobs, job!.jobName, "status.json");
-      const running = JSON.parse(readFileSync(statusPath, "utf8")) as { workerPid?: number; childPid?: number | null };
-      const taskkill = join(process.env.SystemRoot ?? "C:\Windows", "System32", "taskkill.exe");
-      childProcess.spawnSync(taskkill, ["/PID", String(running.workerPid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-      if (running.childPid) childProcess.spawnSync(taskkill, ["/PID", String(running.childPid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-      (coordinator as unknown as { sessions: Map<string, unknown> }).sessions.clear();
-      rmSync(statusPath, { force: true });
-      store.close();
-      store = new Store(state);
-      coordinator = new BackgroundWorkCoordinator({ store, executionGate: allowObserved, serviceSupervisor: supervisor });
-      coordinator.recover();
-      await waitFor(() => coordinator!.work(work!.workId).state === "UNKNOWN");
-      expect(coordinator!.work(work.workId).error).toContain("could not prove the exact service job");
-      expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work.workId)).toBe(false);
-    } finally {
-      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request"));
-      try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
-      try { store.close(); } catch { /* already closed in the simulated crash path */ }
-      rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
-    }
+    const f = serviceRecoveryFixture("m10-service-lost-ack-");
+    const { job } = await f.start("lost acknowledgment service");
+    const statusPath = join(f.jobs, job.jobName, "status.json");
+    const running = JSON.parse(readFileSync(statusPath, "utf8")) as { workerPid?: number; childPid?: number | null };
+    const taskkill = join(process.env.SystemRoot ?? "C:\Windows", "System32", "taskkill.exe");
+    childProcess.spawnSync(taskkill, ["/PID", String(running.workerPid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    if (running.childPid) childProcess.spawnSync(taskkill, ["/PID", String(running.childPid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+    rmSync(statusPath, { force: true });
+    const coordinator = f.loseHost();
+    await waitFor(() => coordinator.work(f.work!.workId).state === "UNKNOWN");
+    expect(coordinator.work(f.work!.workId).error).toContain("could not prove the exact service job");
+    expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(f.work!.workId)).toBe(false);
   });
 
   it.skipIf(process.platform !== "win32")("does not reconnect service work after owner revocation", async () => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-owner-revoked-"));
-    const state = join(root, "state"), jobs = join(root, "jobs");
-    const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
-    const thread: Thread = { id: "thread-1", title: "Owner", projectName: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), status: "ready", epoch: 0, runId: null, modelId: null, sessionPath: null };
-    const owner = { threadId: thread.id, runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null };
-    let store = new Store(state);
-    let coordinator: BackgroundWorkCoordinator | null = null;
-    let work: BackgroundWorkRecord | null = null;
-    enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
-    try {
-      store.internal("fixture.thread", thread.id, () => store.put("thread", thread.id, thread.id, thread));
-      coordinator = new BackgroundWorkCoordinator({ store, executionGate: allowObserved, serviceSupervisor: supervisor });
-      work = coordinator.admit(command("background.work.admit"), { owner, kind: "COMMAND", title: "owner revoked service", lifetime: "APPROVED_SERVICE", deadlineMs: Date.now() + 30_000, command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},5000)"], cwd: root, profileId: "p" } });
-      const started = await coordinator.startCommand(work.workId);
-      work = started;
-      const job = started.launchAdmission?.serviceJob;
-      expect(job).toBeTruthy();
-      store.internal("fixture.owner-revoked", thread.id, () => store.put("archivedThread", thread.id, null, true));
-      (coordinator as unknown as { sessions: Map<string, unknown> }).sessions.clear();
-      store.close();
-      store = new Store(state);
-      coordinator = new BackgroundWorkCoordinator({ store, executionGate: allowObserved, serviceSupervisor: supervisor });
-      coordinator.recover();
-      await waitFor(() => coordinator!.work(work!.workId).state === "UNKNOWN");
-      expect(coordinator!.work(work.workId).error).toContain("OWNER_REVOKED");
-      expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work.workId)).toBe(false);
-    } finally {
-      if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request"));
-      try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
-      try { store.close(); } catch { /* already closed in the simulated crash path */ }
-      rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
-    }
+    const f = serviceRecoveryFixture("m10-service-owner-revoked-");
+    await f.start("owner revoked service");
+    f.archiveOwner();
+    const coordinator = f.loseHost();
+    await waitFor(() => coordinator.work(f.work!.workId).state === "UNKNOWN");
+    expect(coordinator.work(f.work!.workId).error).toContain("OWNER_REVOKED");
+    expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(f.work!.workId)).toBe(false);
   });
 
   it.skipIf(process.platform !== "win32")("does not stop approved service work during application drain", async () => {
