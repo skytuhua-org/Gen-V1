@@ -11,7 +11,8 @@ export type DesktopSurface =
   | {kind:'agent';threadId:string;agentId:string}
   | {kind:'browser';browserId:string}
   | {kind:'quick-ask'};
-export interface DesktopBrowserState {url:string;title:string;canGoBack:boolean;canGoForward:boolean;loading:boolean;error?:string}
+export interface DesktopBrowserFindState {open:boolean;openRequest:number;query:string;ordinal:number;matches:number;searching:boolean;error?:string}
+export interface DesktopBrowserState {url:string;title:string;canGoBack:boolean;canGoForward:boolean;loading:boolean;error?:string;find?:DesktopBrowserFindState}
 export interface DesktopBounds {x:number;y:number;width:number;height:number}
 export interface DesktopLayoutEntry {surface:DesktopSurface;bounds:DesktopBounds;visible:boolean;alwaysOnTop:boolean;dockedBrowserId?:string;displayId?:string;placement?:{displayId:string;workArea:DesktopBounds;bounds:DesktopBounds}}
 export interface DesktopLayout {version:1;windows:DesktopLayoutEntry[]}
@@ -42,7 +43,8 @@ export interface DesktopBrowserBoundsResult {
   hidden:boolean;
   fallback?:'insufficient-space';
 }
-export type DesktopBrowserCommand = {type:'open'}|{type:'close'}|{type:'navigate';url:string}|{type:'back'|'forward'|'reload'|'stop'}|{type:'bounds';bounds:{x:number;y:number;width:number;height:number};widthPreset?:DesktopBrowserWidthPreset};
+export type DesktopBrowserCommand = {type:'open'}|{type:'close'}|{type:'navigate';url:string}|{type:'back'|'forward'|'reload'|'stop'}|{type:'bounds';bounds:{x:number;y:number;width:number;height:number};widthPreset?:DesktopBrowserWidthPreset}|{type:'find-open'}|{type:'find-query';query:string}|{type:'find-next'}|{type:'find-prev'}|{type:'find-close'};
+export const DESKTOP_BROWSER_FIND_QUERY_LIMIT=1024;
 export type DesktopProjectPathAction = 'reveal'|'open';
 export interface DesktopProjectPathRequest {projectId:string;threadId?:string;path:string;action:DesktopProjectPathAction}
 export interface DesktopProjectPathResult {action:DesktopProjectPathAction}
