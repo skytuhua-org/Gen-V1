@@ -50,8 +50,7 @@ function fixture(t, wrongTree = false, badPinnedHarness = false) {
           PLAYWRIGHT_BROWSERS_PATH: environment.PLAYWRIGHT_BROWSERS_PATH ?? null,
           LOCALAPPDATA: environment.LOCALAPPDATA ?? null,
           PSModulePath: environment.PSModulePath ?? null,
-          ComSpec: environment.ComSpec ?? null,
-          SystemDrive: environment.SystemDrive ?? null,
+          ProgramData: environment.ProgramData ?? null,
         }));
         const dir = join(cwd, 'test-results/browser/new/root');
         mkdirSync(dir,{recursive:true});
@@ -96,8 +95,8 @@ function fixture(t, wrongTree = false, badPinnedHarness = false) {
     return result;
   };
   const assemble = () => invoke([runner, 'assemble']);
-  const validate = fault => invoke([join(evidence, 'validate-m01-m03-integration.mjs'), 'validate'],
-    { INTEGRATED_HEAD: readFileSync(output, 'utf8').trim().split('=')[1], FIXTURE_FAULT: fault });
+  const validate = (fault, environment = {}) => invoke([join(evidence, 'validate-m01-m03-integration.mjs'), 'validate'],
+    { ...environment, INTEGRATED_HEAD: readFileSync(output, 'utf8').trim().split('=')[1], FIXTURE_FAULT: fault });
   const receipt = name => JSON.parse(readFileSync(join(evidence, name + '.json')));
   return { assemble, validate, git, receipt, tree, validationSha, root, evidence, temp };
 }
@@ -117,12 +116,23 @@ test('a later control checkout cannot add merged main inputs to the original sna
   assert.equal(browserEnvironment.PLAYWRIGHT_BROWSERS_PATH, join(f.temp, 'outer-localappdata', 'ms-playwright'));
   assert.notEqual(browserEnvironment.LOCALAPPDATA, join(f.temp, 'outer-localappdata'));
   assert.match(browserEnvironment.LOCALAPPDATA, /m01-corepack-/);
-  assert.equal(
-    browserEnvironment.PSModulePath,
-    join(process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'Modules'),
-  );
-  if (process.env.ComSpec) assert.equal(browserEnvironment.ComSpec, process.env.ComSpec);
-  if (process.env.SystemDrive) assert.equal(browserEnvironment.SystemDrive, process.env.SystemDrive);
+});
+
+test('an explicit Playwright cache does not broaden the pinned command environment', t => {
+  const f = fixture(t);
+  assert.equal(f.assemble().status, 0);
+  const playwrightCache = join(f.temp, 'explicit-playwright-cache');
+  const run = f.validate('', {
+    PLAYWRIGHT_BROWSERS_PATH: playwrightCache,
+    PSModulePath: join(f.temp, 'outer-powershell-modules'),
+    ProgramData: join(f.temp, 'outer-program-data'),
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  const browserEnvironment = JSON.parse(readFileSync(join(f.temp, 'browser-command-environment.json'), 'utf8'));
+  assert.equal(browserEnvironment.PLAYWRIGHT_BROWSERS_PATH, playwrightCache);
+  assert.match(browserEnvironment.LOCALAPPDATA, /m01-corepack-/);
+  assert.equal(browserEnvironment.PSModulePath, null);
+  assert.equal(browserEnvironment.ProgramData, null);
 });
 
 test('a pinned harness import failure is typed, closed, and free of raw diagnostics', t => {

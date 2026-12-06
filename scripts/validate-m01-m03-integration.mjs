@@ -200,23 +200,10 @@ async function validate() {
   // carry that exact cache location across the intentionally narrow environment.
   const playwrightBrowsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH
     ?? (process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'ms-playwright') : null);
-  // Preserve non-secret Windows system variables that processEnvironment()
-  // omits, and pin PSModulePath to the inbox Windows PowerShell modules so
-  // native path-guard PowerShell helpers do not fall back to ambient/registry
-  // module discovery under the narrowed environment.
-  const systemRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
-  const windowsSystemEnvironment = Object.fromEntries(
-    ['ComSpec', 'PATHEXT', 'SystemDrive', 'OS', 'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)',
-      'CommonProgramFiles', 'CommonProgramFiles(x86)', 'CommonProgramW6432', 'ProgramW6432',
-      'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS']
-      .flatMap(name => process.env[name] ? [[name, process.env[name]]] : []),
-  );
-  const psModulePath = join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules');
   const run = async (name, args, timeoutMs = 15 * 60_000, extraEnvironment = {}) => {
     console.log('M01_M03_COMMAND_START=' + JSON.stringify({ name }));
     const observation = await runRecordedCommand(pm.file, [...pm.prefix, ...args],
       { cwd: root, timeoutMs, outputLimit: 4 * 1024 * 1024, environment: {
-        ...windowsSystemEnvironment, PSModulePath: psModulePath,
         COREPACK_ENABLE_NETWORK: '0', CI: 'true', ...(process.env.PNPM_HOME ? { PNPM_HOME: process.env.PNPM_HOME } : {}), ...(corepackHome ? { LOCALAPPDATA: localAppData } : {}), ...(playwrightBrowsersPath ? { PLAYWRIGHT_BROWSERS_PATH: playwrightBrowsersPath } : {}), [pathKey]: commandPath, HARNESS_HERMES_PYTHON: process.env.HARNESS_HERMES_PYTHON,
         GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.longpaths', GIT_CONFIG_VALUE_0: 'true', ...extraEnvironment,
       } });
