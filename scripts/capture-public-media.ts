@@ -60,15 +60,15 @@ async function open(page:Page,theme:'dark'|'light',withPlan=false){
  await expect(page).toHaveTitle('Gen V1');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
  await expect(page.locator('[data-artifact-id="task-surface"]')).toBeVisible();await expect(page.getByText('Checkout latency',{exact:true})).toBeVisible();await page.evaluate(()=>document.fonts.ready);
 }
-const expandOverview=async(page:Page)=>{await page.getByRole('button',{name:'Expand Project overview',exact:true}).click();await page.waitForTimeout(400);};
+const expandOverview=async(page:Page)=>{const button=page.getByRole('button',{name:'Expand Project overview',exact:true});if(await button.isVisible())await button.click();await page.waitForTimeout(400);};
 const [port]=await verificationPorts(),origin=`http://127.0.0.1:${port}`;
-const server=spawn(process.execPath,[join(root,'node_modules/vite/bin/vite.js'),'--host','127.0.0.1','--port',String(port),'--strictPort'],{cwd:root,windowsHide:true,stdio:'ignore',detached:process.platform!=='win32'});let browser:Browser|undefined;
+const server=spawn(process.execPath,[join(root,'node_modules/vite/bin/vite.js'),'--host','127.0.0.1','--port',String(port),'--strictPort'],{cwd:root,env:{...process.env,GEN_E2E:'1'},windowsHide:true,stdio:'ignore',detached:process.platform!=='win32'});let browser:Browser|undefined;
 try{
  await expect.poll(async()=>{if(server.exitCode!==null)throw Error('The capture server exited.');try{return(await fetch(origin,{signal:AbortSignal.timeout(1000)})).ok;}catch{return false;}},{timeout:30000}).toBe(true);
  browser=await chromium.launch({headless:true});
  const run=async(file:string,viewport:{width:number;height:number},theme:'dark'|'light',act:(page:Page)=>Promise<void>,withPlan=false)=>{
   const context=await browser!.newContext({viewport,deviceScaleFactor:1,reducedMotion:'reduce',baseURL:origin,locale:'en-US',timezoneId:'America/Los_Angeles'});
-  await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.fallback():route.abort());
   const page=await context.newPage(),errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   await open(page,theme,withPlan);await act(page);await page.waitForTimeout(300);
   await page.screenshot({path:join(media,file),animations:'disabled'});
@@ -80,7 +80,7 @@ try{
  await run('models.png',desktop,'dark',async page=>{await page.getByRole('combobox',{name:'Model',exact:true}).click();await expect(page.getByRole('listbox',{name:'Available models',exact:true})).toBeVisible();});
  await run('projects.png',desktop,'dark',async page=>{await page.locator('.composer').getByRole('button',{name:'Select project'}).click();await expect(page.getByRole('dialog',{name:'Select project'})).toBeVisible();});
  await run('plan-context.png',desktop,'dark',async page=>{await expandOverview(page);await expect(page.getByRole('region',{name:'Project overview window',exact:true}).getByText('Checkout retry investigation',{exact:true})).toBeVisible();},true);
- await run('skills.png',desktop,'dark',async page=>{await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'Skills & Integrations',exact:true}).click();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(page.getByRole('textbox',{name:'Instructions for verify-release',exact:true})).toHaveValue(detail.content);await page.getByRole('heading',{name:'Saved skills',exact:true}).evaluate(element=>element.scrollIntoView({block:'start'}));});
+ await run('skills.png',desktop,'dark',async page=>{await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Skills & Integrations',exact:true}).click();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(page.getByRole('textbox',{name:'Instructions for verify-release',exact:true})).toHaveValue(detail.content);await page.getByRole('heading',{name:'Saved skills',exact:true}).evaluate(element=>element.scrollIntoView({block:'start'}));});
  await run('narrow.png',{width:390,height:844},'dark',async()=>{});
 }finally{
  try{await browser?.close();}finally{await terminateProcessTree(server);}
