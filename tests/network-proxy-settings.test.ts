@@ -126,6 +126,15 @@ describe('NetworkProxySettings storage', () => {
     const repaired = await s.save({ baseRevision: state.revision, url: 'http://proxy.corp', bypass: ['valid.corp'] });
     expect(repaired.revision).toBe(1);
   });
+  it('keeps malformed durable endpoint and credential evidence inactive without locking recovery', async () => {
+    const s = new NetworkProxySettings(dir, stubCodec);
+    await mkdir(join(dir, 'network-proxy'), { recursive: true });
+    await writeFile(join(dir, 'network-proxy', 'policy.json'), JSON.stringify({ version: 1, revision: 0, url: 'not a proxy url', bypass: ['valid.corp'], credentials: 'enc(u:p)' }));
+    const state = await s.read();
+    expect(state).toMatchObject({ revision: 0, url: null, bypass: [], hasCredentials: false });
+    const repaired = await s.save({ baseRevision: state.revision, url: 'http://proxy.corp:3128', bypass: ['valid.corp'] });
+    expect(repaired).toMatchObject({ revision: 1, url: 'http://proxy.corp:3128', bypass: ['valid.corp'] });
+  });
   it('rejects a hard-linked policy document through the opened-file boundary', async () => {
     const s = new NetworkProxySettings(dir, stubCodec);
     const file = join(dir, 'network-proxy', 'policy.json');

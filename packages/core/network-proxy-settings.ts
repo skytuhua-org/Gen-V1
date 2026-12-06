@@ -87,6 +87,13 @@ const canonicalizeStoredBypass = (list: string[]): string[] => {
   }
   return [...new Set(entries)].sort();
 };
+const canonicalizeStoredProxyUrl = (value: string | null): string | null => {
+  if (value === null) return null;
+  try {
+    const parsed = parseProxyUrl(value);
+    return parsed.credentials ? null : parsed.url;
+  } catch { return null; }
+};
 
 /** Effective-port aware bypass matcher (host-private). */
 const ipv4MappedLoopback = (canonical: string | null): boolean => {
@@ -154,7 +161,8 @@ export class NetworkProxySettings {
       const info = await lstat(this.file);
       if (!info.isFile() || info.isSymbolicLink() || info.size > 1024 * 1024) throw Error('Invalid proxy policy storage');
       const parsed = document.parse(JSON.parse((await readBoundFile(this.file, 1024 * 1024)).toString('utf8')));
-      return { ...parsed, bypass: canonicalizeStoredBypass(parsed.bypass) };
+      const url = canonicalizeStoredProxyUrl(parsed.url);
+      return { ...parsed, url, bypass: url ? canonicalizeStoredBypass(parsed.bypass) : [], credentials: url ? parsed.credentials : null };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return empty();
       throw new HarnessError('NETWORK_PROXY_UNAVAILABLE', 'The saved proxy policy could not be read. Remove or replace it in Settings.');
