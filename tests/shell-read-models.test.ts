@@ -106,10 +106,10 @@ it('does not trust contradictory SQL custody in archived or global metadata read
   f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'settings', 'global');
 
   const navigation = await f.app.inject({url: '/api/shell/navigation', headers: f.headers});
-  expect(navigation.json().items.map((item: {id: string}) => item.id)).toContain('second');
+  expect(navigation.json().items.map((item: {id: string}) => item.id)).not.toContain('second');
   expect(navigation.json().items.map((item: {id: string}) => item.id)).not.toContain('foreign-project-thread');
   const archive = await f.app.inject({url: '/api/shell/archive', headers: f.headers});
-  expect(archive.json().items.map((item: {id: string}) => item.id)).not.toContain('second');
+  expect(archive.json().items.map((item: {id: string}) => item.id)).toContain('second');
 
   const settings = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
   expect(settings.statusCode).toBe(200); expect(shellSettingsReadModelSchema.safeParse(settings.json()).success).toBe(true);

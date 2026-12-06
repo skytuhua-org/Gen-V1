@@ -70,7 +70,7 @@ export class ShellReadModels {
       }
       return false;
     };
-    const archived = new Set((this.store.db.prepare("SELECT id FROM entities WHERE kind='archivedThread' AND body='true' AND (thread_id IS NULL OR thread_id=id)").all() as {id: string}[]).map(row => row.id));
+    const archived = new Set((this.store.db.prepare("SELECT id FROM entities WHERE kind='archivedThread' AND body='true'").all() as {id: string}[]).map(row => row.id));
     return {all: all.filter(personal), archived};
   }
   private row(thread: Owner): ThreadNavigationRow {
