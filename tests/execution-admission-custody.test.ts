@@ -113,3 +113,31 @@ it('keeps canonical prepared-marker custody readable and rejects foreign marker 
   });
   expect(() => journal.pendingPrepared(owner)).toThrow(expect.objectContaining({ code: 'EDIT_JOURNAL_STORE_INVALID' }));
 });
+
+it('ignores unrelated malformed journal residue while failing malformed residue in scope custody', async () => {
+  const { store, journal, owner } = await journalFixture();
+  journal.recordProvenEdit({
+    invocationId: 'inv-1', owner, workspaceIdentity: sha256hex('workspace'), repositoryId: 'repo', path: 'src/a.ts',
+    beforeIdentity: null, beforeDigest: null, afterDigest: sha256hex('after'),
+  });
+  store.internal('fixture.unrelated-malformed-receipt', 'foreign-thread', () => {
+    store.put('workspaceEditReceipt', 'unrelated-malformed', 'foreign-thread', { malformed: true });
+  });
+  expect(journal.receipts(owner)).toHaveLength(1);
+  store.internal('fixture.scoped-malformed-receipt', owner.threadId, () => {
+    store.put('workspaceEditReceipt', 'scoped-malformed', owner.threadId, { malformed: true });
+  });
+  expect(() => journal.receipts(owner)).toThrow(expect.objectContaining({ code: 'EDIT_JOURNAL_STORE_INVALID' }));
+});
+
+it('ignores unrelated malformed prepared residue while failing malformed residue in scope custody', async () => {
+  const { store, journal, owner } = await journalFixture();
+  store.internal('fixture.unrelated-malformed-prepared', 'foreign-thread', () => {
+    store.put('workspaceEditPrepared', 'foreign|src/a.ts', 'foreign-thread', { malformed: true });
+  });
+  expect(journal.pendingPrepared(owner)).toEqual([]);
+  store.internal('fixture.scoped-malformed-prepared', owner.threadId, () => {
+    store.put('workspaceEditPrepared', 'scoped|src/a.ts', owner.threadId, { malformed: true });
+  });
+  expect(() => journal.pendingPrepared(owner)).toThrow(expect.objectContaining({ code: 'EDIT_JOURNAL_STORE_INVALID' }));
+});

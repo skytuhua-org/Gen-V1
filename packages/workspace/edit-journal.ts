@@ -145,18 +145,30 @@ function storedPreparedEdit(store: Store, key: string): (PreparedEdit & { consum
   if (marker.invocationId + "|" + marker.path !== key || row.threadId !== marker.owner.threadId) invalidEditJournalState();
   return marker;
 }
-function storedReceiptRows(store: Store): StoredReceipt[] {
-  return durableStateRows(store, EDIT_JOURNAL_KIND, invalidEditJournalState).map(row => {
-    const receipt = checkedEditJournalState(storedReceiptSchema, row.value);
+function storedReceiptRows(store: Store, scope: CheckpointScope): StoredReceipt[] {
+  return durableStateRows(store, EDIT_JOURNAL_KIND, invalidEditJournalState).flatMap(row => {
+    const parsed = storedReceiptSchema.safeParse(row.value);
+    if (!parsed.success) {
+      if (row.threadId === scope.threadId) invalidEditJournalState();
+      return [];
+    }
+    const receipt = parsed.data;
+    if (!sameScope(receipt.owner, scope) && row.threadId !== scope.threadId) return [];
     if (receipt.journalId !== row.id || row.threadId !== receipt.owner.threadId) invalidEditJournalState();
-    return receipt;
+    return [receipt];
   });
 }
-function storedPreparedRows(store: Store): (PreparedEdit & { consumed?: unknown })[] {
-  return durableStateRows(store, EDIT_JOURNAL_PREPARED_KIND, invalidEditJournalState).map(row => {
-    const marker = checkedEditJournalState(storedPreparedSchema, row.value);
+function storedPreparedRows(store: Store, scope: CheckpointScope): (PreparedEdit & { consumed?: unknown })[] {
+  return durableStateRows(store, EDIT_JOURNAL_PREPARED_KIND, invalidEditJournalState).flatMap(row => {
+    const parsed = storedPreparedSchema.safeParse(row.value);
+    if (!parsed.success) {
+      if (row.threadId === scope.threadId) invalidEditJournalState();
+      return [];
+    }
+    const marker = parsed.data;
+    if (!sameScope(marker.owner, scope) && row.threadId !== scope.threadId) return [];
     if (marker.invocationId + "|" + marker.path !== row.id || row.threadId !== marker.owner.threadId) invalidEditJournalState();
-    return marker;
+    return [marker];
   });
 }
 
@@ -266,7 +278,7 @@ export class EditJournal {
   /** Conflicting receipts from different invocations stay independent and in order. */
   receipts(owner: CheckpointScope, filter?: { path?: string; repositoryId?: string }): StoredReceipt[] {
     const scope = ownerParse(owner);
-    return storedReceiptRows(this.store)
+    return storedReceiptRows(this.store, scope)
       .filter(
         (entry) =>
           sameScope(entry.owner, scope) &&
@@ -278,7 +290,7 @@ export class EditJournal {
   /** Prepared markers never consumed by a confirmed write are recovery evidence. */
   pendingPrepared(owner: CheckpointScope): PreparedEdit[] {
     const scope = ownerParse(owner);
-    return storedPreparedRows(this.store)
+    return storedPreparedRows(this.store, scope)
       .filter((entry) => sameScope(entry.owner, scope) && entry.consumed === undefined);
   }
 
