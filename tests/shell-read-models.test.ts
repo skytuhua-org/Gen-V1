@@ -45,6 +45,22 @@ it('reads actual Settings metadata and diagnostic counts while withholding trans
   expect(f.snapshot).not.toHaveBeenCalled(); expect(response.headers['cache-control']).toBe('no-store');
 });
 
+it('projects upstream Hermes skill rows with ISO offsets and absent optional metadata canonically', async () => {
+  const f = await fixture();
+  f.store.internal('skill.fixture', null, () => f.store.put('skill', 'upstream-skill', null, {
+    name: 'upstream-skill', description: 'Original Hermes row', category: 'general', revision: 2,
+    state: 'active', enabled: true, protected: false, origin: 'user', managed: false, author: 'user',
+    createdAt: '2000-01-01T00:00:00+00:00', updatedAt: '2000-01-02T00:00:00+00:00',
+    lastUsedAt: '2000-01-03T00:00:00+00:00', useCount: 4, patchCount: 1,
+  }));
+  const response = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
+  expect(response.statusCode).toBe(200);
+  expect(shellSettingsReadModelSchema.safeParse(response.json()).success).toBe(true);
+  const skill = response.json().skills.find((item: {name: string}) => item.name === 'upstream-skill');
+  expect(skill).toMatchObject({createdAt: '2000-01-01T00:00:00+00:00', updatedAt: '2000-01-02T00:00:00+00:00', lastUsedAt: '2000-01-03T00:00:00+00:00'});
+  for (const field of ['sourceThreadId', 'sourceRunId', 'migrationError']) expect(skill).not.toHaveProperty(field);
+});
+
 it('reads only the selected draft identity/revision/schema references without losing valid transfer checks', async () => {
   const f = await fixture(), response = await f.app.inject({method: 'POST', url: '/api/shell/draft-references', headers: f.headers, payload: {keys: ['draft:empty', 'state:userState-private', 'request:decision:planning', 'draft:company']}});
   expect(response.statusCode).toBe(200); expect(draftTransferReferencesSchema.safeParse(response.json()).success).toBe(true);

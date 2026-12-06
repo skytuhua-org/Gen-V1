@@ -37,7 +37,7 @@ export interface DraftTransferReferences {
 }
 
 const boundedId = z.string().min(1).max(200);
-const isoDate = z.string().datetime();
+const isoDate = z.iso.datetime({offset: true}).max(64);
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const nullableCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
 

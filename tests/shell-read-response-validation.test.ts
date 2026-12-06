@@ -14,6 +14,11 @@ describe('shell read response validation', () => {
     expect(shellResourcePageSchema.safeParse({ sequence: 1, total: 1, items: [resource], nextCursor: null }).success).toBe(true);
   });
 
+  it('accepts valid ISO timestamps with explicit offsets', () => {
+    const offset = '2000-01-01T00:00:00+00:00';
+    expect(threadNavigationRowSchema.safeParse({...row, createdAt: offset, updatedAt: offset}).success).toBe(true);
+  });
+
   it('rejects malformed navigation evidence and foreign private fields', () => {
     expect(threadNavigationRowSchema.safeParse({ ...row, status: 'host-controlled' }).success).toBe(false);
     expect(threadNavigationRowSchema.safeParse({ ...row, sessionPath: 'C:/private/session' }).success).toBe(false);

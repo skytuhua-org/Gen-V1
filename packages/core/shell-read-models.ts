@@ -14,6 +14,10 @@ const pageInput = z.strictObject({limit: z.number().int().min(1).max(100).defaul
 const resourceInput = pageInput.extend({threadId: z.string().min(1).max(200).optional()});
 const navInput = pageInput.extend({archived: z.boolean().default(false), text: z.string().trim().max(200).default('')});
 type Owner = ThreadNavigationRow & Pick<Thread, 'sideParentId' | 'epoch'>;
+type StoredSkillSummary = Omit<SkillSummary, 'enabled' | 'protected' | 'managed' | 'sourceThreadId' | 'sourceRunId' | 'migrationError'> & {
+  enabled: unknown; protected: unknown; managed: unknown;
+  sourceThreadId: string | null; sourceRunId: string | null; migrationError: string | null;
+};
 const invalidCursor = () => new HarnessError('INVALID_CURSOR', 'Reload this metadata list.');
 const sqlJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
 const sqlJsonType = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_type(body,'${path}') END`;
@@ -125,7 +129,7 @@ export class ShellReadModels {
     const stored = this.store.get<Snapshot['settings']>('settings', 'global') ?? {theme: 'dark', modelId: null};
     const settings: Snapshot['settings'] = {theme: stored.theme === 'light' || stored.theme === 'system' ? stored.theme : 'dark', modelId: typeof stored.modelId === 'string' ? stored.modelId : null, selectedAccounts: Object.fromEntries(Object.entries(stored.selectedAccounts ?? {}).filter(([key, value]) => isConnectionProviderId(key) && (value === null || typeof value === 'string'))), preferences: preferences.parse(getPreferences(stored))};
     const accounts = this.records<ConnectionAccount>('account', ['id', 'providerId', 'label', 'enabled', 'createdAt', 'updatedAt']).map(row => ({...row, enabled: Boolean(row.enabled)}));
-    const skills = this.records<SkillSummary>('skill', ['name', 'description', 'category', 'revision', 'state', 'enabled', 'protected', 'origin', 'managed', 'author', 'sourceThreadId', 'sourceRunId', 'createdAt', 'updatedAt', 'lastUsedAt', 'useCount', 'patchCount', 'migrationError']).map(skill => {const usage = this.store.get<{count: number; lastUsedAt: string}>('skillUsage', skill.name); return {...skill, enabled: Boolean(skill.enabled), protected: Boolean(skill.protected), managed: Boolean(skill.managed), ...(usage ? {useCount: usage.count, lastUsedAt: usage.lastUsedAt} : {})};});
+    const skills = this.records<StoredSkillSummary>('skill', ['name', 'description', 'category', 'revision', 'state', 'enabled', 'protected', 'origin', 'managed', 'author', 'sourceThreadId', 'sourceRunId', 'createdAt', 'updatedAt', 'lastUsedAt', 'useCount', 'patchCount', 'migrationError']).map(({enabled, protected: protectedFlag, managed, sourceThreadId, sourceRunId, migrationError, ...skill}) => {const usage = this.store.get<{count: number; lastUsedAt: string}>('skillUsage', skill.name); return {...skill, enabled: Boolean(enabled), protected: Boolean(protectedFlag), managed: Boolean(managed), ...(sourceThreadId === null ? {} : {sourceThreadId}), ...(sourceRunId === null ? {} : {sourceRunId}), ...(migrationError === null ? {} : {migrationError}), ...(usage ? {useCount: usage.count, lastUsedAt: usage.lastUsedAt} : {})};});
     const skillProposals = this.records<SkillProposalSummary>('skillProposal', ['id', 'createdAt', 'status', 'actor', 'targets'], `AND ${sqlJson('$.status')}='pending'`).map(proposal => ({...proposal, actor: known(proposal.actor, ['kind', 'threadId', 'runId', 'evidence'])}));
     const [learning] = this.records<LearningStatus>('learningStatus', ['supported', 'status', 'lastReview', 'lastCuratedAt'], 'AND id=?', ['global']);
     if (learning?.lastReview) {
