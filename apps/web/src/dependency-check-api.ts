@@ -1,4 +1,4 @@
-import { authenticated, command, read } from './api';
+import { authenticated, command, csrfToken, read } from './api';
 import type { Operation } from '../../../packages/contracts/index.ts';
 
 export interface DependencyCapability { available: boolean; sources?: { osv: boolean; github: boolean } }
@@ -14,7 +14,7 @@ export interface DependencyScanResult {
 }
 
 const api = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/dependency-check`;
-const post = async <T>(url: string, body: unknown): Promise<T> => read<T>(await authenticated(() => fetch(url, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })));
+const post = async <T>(url: string, body: unknown): Promise<T> => read<T>(await authenticated(() => fetch(url, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body) })));
 
 export const dependencyCapability = async (projectId: string, threadId: string) =>
   read<DependencyCapability>(await authenticated(() => fetch(`${api(projectId)}/capability?threadId=${encodeURIComponent(threadId)}`, { credentials: 'same-origin', cache: 'no-store' })));
@@ -36,6 +36,10 @@ export const dependencyScanRun = (projectId: string, threadId: string, operation
 
 export const dependencyScanCancel = (projectId: string, threadId: string, operationId: string) =>
   post<Operation>(`${api(projectId)}/scan/cancel`, { threadId, operationId });
+
+export interface DependencyScanStatus { id: string; status: Operation['status']; error?: string }
+export const dependencyScanStatus = async (projectId: string, threadId: string, operationId: string) =>
+  read<DependencyScanStatus>(await authenticated(() => fetch(`${api(projectId)}/scan/status?threadId=${encodeURIComponent(threadId)}&operationId=${encodeURIComponent(operationId)}`, { credentials: 'same-origin', cache: 'no-store' })));
 
 export const dependencyApprove = (threadId: string, operationId: string, revision: number) =>
   command('operation.approve', { operationId, revision }, threadId);

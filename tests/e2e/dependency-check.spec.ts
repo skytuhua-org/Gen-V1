@@ -16,9 +16,9 @@ const result = (over: Record<string, unknown> = {}) => ({
 });
 const preparedOp = { id: 'op-1', threadId: 't1', revision: 1, kind: 'integration.dependency.scan', args: { owner: { projectId: 'p1', threadId: 't1' } }, resourceIds: [], preconditions: { inputDigest: 'd'.repeat(64) }, description: 'Check 2 pinned dependencies from this working copy against the public OSV advisory database.', status: 'prepared', approved: false, createdAt: now };
 
-interface Fixture { available: boolean; github: boolean; result: unknown; delayed: boolean; commands: { type: string; payload: unknown }[] }
+interface Fixture { available: boolean; github: boolean; result: unknown; delayed: boolean; terminal: string; commands: { type: string; payload: unknown }[]; postCsrf: (string | null)[]; statusRequests: number }
 const setup = async (page: Page, fixture: Partial<Fixture> = {}) => {
-  const state: Fixture = { available: true, github: true, result: null, delayed: false, commands: [], ...fixture };
+  const state: Fixture = { available: true, github: true, result: null, delayed: false, terminal: 'running', commands: [], postCsrf: [], statusRequests: 0, ...fixture };
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url()), path = url.pathname, method = route.request().method();
     if (path === '/api/bootstrap') return route.fulfill({ json: { csrfToken: 'fixture-csrf', widgetOrigin: 'http://localhost:4318' } });
@@ -31,12 +31,17 @@ const setup = async (page: Page, fixture: Partial<Fixture> = {}) => {
       return state.available ? route.fulfill({ json: { available: true, sources: { osv: true, github: state.github } } }) : route.fulfill({ status: 404, json: { error: { code: 'CAPABILITY_DENIED' } } });
     if (path === '/api/projects/p1/dependency-check/result')
       return state.result ? route.fulfill({ json: state.result }) : route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } });
+    if (method === 'POST' && path.startsWith('/api/projects/p1/dependency-check/scan')) state.postCsrf.push(route.request().headers()['x-harness-csrf'] ?? null);
     if (path === '/api/projects/p1/dependency-check/scan' && method === 'POST') return route.fulfill({ json: preparedOp });
-    if (path === '/api/projects/p1/dependency-check/scan/run' && method === 'POST') {
-      if (!state.delayed) state.result = result();
-      return route.fulfill({ json: { operationId: 'op-1' } });
+    if (path === '/api/projects/p1/dependency-check/scan/status') {
+      state.statusRequests++;
+      return route.fulfill({ json: { id: 'op-1', status: state.terminal, ...(state.terminal === 'failed' ? { error: 'synthetic scan failure' } : {}) } });
     }
-    if (path === '/api/projects/p1/dependency-check/scan/cancel' && method === 'POST') return route.fulfill({ json: { ...preparedOp, status: 'cancelled' } });
+    if (path === '/api/projects/p1/dependency-check/scan/run' && method === 'POST') {
+      if (!state.delayed && state.terminal === 'running') { state.result = result(); state.terminal = 'succeeded'; }
+      return route.fulfill({ json: { ...preparedOp, status: 'running' } });
+    }
+    if (path === '/api/projects/p1/dependency-check/scan/cancel' && method === 'POST') { state.terminal = 'cancelled'; return route.fulfill({ json: { ...preparedOp, status: 'cancelled' } }); }
     return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } });
   });
   await page.goto('/fixture');
@@ -53,6 +58,8 @@ test('idle to approve renders severity-sorted findings, evidence and upgrade dra
   await expect(card(page).getByText(/Check 2 pinned dependencies/)).toBeVisible();
   await card(page).getByRole('button', { name: 'Approve and check' }).click();
   expect(state.commands.map(c => c.type)).toContain('operation.approve');
+  expect(state.postCsrf.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(state.postCsrf)).toEqual(new Set(['fixture-csrf']));
   await expect(card(page).getByText('Local lockfile results')).toBeVisible({ timeout: 8000 });
   const rows = card(page).locator('.dep-check-row');
   await expect(rows).toHaveCount(2);
@@ -61,11 +68,15 @@ test('idle to approve renders severity-sorted findings, evidence and upgrade dra
   await rows.first().getByRole('button').first().click();
   const link = card(page).locator('.dep-check-detail a').first();
   await expect(link).toHaveAttribute('href', 'https://osv.dev/vulnerability/GHSA-aaaa-bbbb-cccc');
+  await page.evaluate(async () => {
+    const path = '/apps/web/src/journal.ts', journal = await import(path);
+    await journal.journalWrite('draft:t1', 'Keep this existing draft.');
+  });
   await card(page).getByRole('button', { name: 'Ask agent to upgrade' }).click();
   await expect.poll(() => page.evaluate(async () => {
     const path = '/apps/web/src/journal.ts', journal = await import(path);
     return (await journal.journalRead('draft:t1')) ?? '';
-  })).toContain('Prepare an upgrade for dependency check op-1');
+  })).toContain('Keep this existing draft.\n\nPrepare an upgrade for dependency check op-1');
   await card(page).locator('select').selectOption('medium');
   await expect(rows).toHaveCount(1);
   await card(page).locator('select').selectOption('low');
@@ -92,6 +103,20 @@ test('cancel during running aborts and shows no replacement results', async ({ p
   await card(page).getByRole('button', { name: 'Cancel check' }).click();
   await expect.poll(() => state.commands.length + 0 && page.locator('.dep-check').locator('text=Local lockfile results').count()).toBe(0);
   await expect(card(page).getByRole('button', { name: 'Check dependencies' })).toBeVisible();
+  const seenStatusRequests = state.statusRequests;
+  await page.waitForTimeout(1400);
+  expect(state.statusRequests).toBe(seenStatusRequests);
+});
+
+test('failed terminal outcome leaves running state and stops polling', async ({ page }) => {
+  const state = await setup(page, { delayed: true, terminal: 'failed' });
+  await card(page).getByRole('button', { name: 'Check dependencies' }).click();
+  await card(page).getByRole('button', { name: 'Approve and check' }).click();
+  await expect(card(page).getByText('synthetic scan failure')).toBeVisible();
+  await expect(card(page).getByRole('button', { name: 'Check dependencies' })).toBeVisible();
+  const seenStatusRequests = state.statusRequests;
+  await page.waitForTimeout(1400);
+  expect(state.statusRequests).toBe(seenStatusRequests);
 });
 
 test('partial and stale states label evidence instead of implying a clean result', async ({ page }) => {

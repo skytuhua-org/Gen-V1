@@ -4,8 +4,8 @@ import { ErrorState } from '../../../packages/ui-shell/Feedback';
 import { Select } from '../../../packages/ui-shell/Select';
 import type { Operation } from '../../../packages/contracts/index.ts';
 import type { DependencyCapability, DependencyFinding, DependencyScanResult } from './dependency-check-api';
-import { dependencyApprove, dependencyCapability, dependencyDecline, dependencyResult, dependencyScanCancel, dependencyScanPrepare, dependencyScanRun } from './dependency-check-api';
-import { journalWrite } from './journal';
+import { dependencyApprove, dependencyCapability, dependencyDecline, dependencyResult, dependencyScanCancel, dependencyScanPrepare, dependencyScanRun, dependencyScanStatus } from './dependency-check-api';
+import { journalCompareAndSwap, journalReadRecord } from './journal';
 const messageOf = (error: unknown) => error instanceof Error ? error.message : 'The request could not be completed.';
 
 type Phase = 'loading' | 'idle' | 'prepared' | 'running' | 'done';
@@ -53,8 +53,8 @@ export function DependencyCheckCard({ threadId, projectId }: { threadId: string;
   const [showCoverage, setShowCoverage] = useState(false);
   const [showRemote, setShowRemote] = useState(false);
   const [skeleton, setSkeleton] = useState(false);
-  const mounted = useRef(true), poll = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => { mounted.current = false; clearTimeout(poll.current); }, []);
+  const mounted = useRef(true), poll = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), pollingScan = useRef<string | undefined>(undefined);
+  useEffect(() => () => { mounted.current = false; pollingScan.current = undefined; clearTimeout(poll.current); }, []);
 
   const loadResult = async (expected?: string) => {
     const found = await dependencyResult(projectId, threadId, expected);
@@ -64,11 +64,21 @@ export function DependencyCheckCard({ threadId, projectId }: { threadId: string;
     return found;
   };
   const pollResult = (scanId: string) => {
+    pollingScan.current = scanId;
     const tick = async () => {
-      if (!mounted.current) return;
-      const found = await dependencyResult(projectId, threadId, scanId).catch(() => null);
-      if (!mounted.current) return;
-      if (found && found.scanId === scanId) { setResult(found); setPhase('done'); setSkeleton(false); return; }
+      if (!mounted.current || pollingScan.current !== scanId) return;
+      const [found, status] = await Promise.all([
+        dependencyResult(projectId, threadId, scanId).catch(() => null),
+        dependencyScanStatus(projectId, threadId, scanId).catch(() => null),
+      ]);
+      if (!mounted.current || pollingScan.current !== scanId) return;
+      if (found && found.scanId === scanId) { pollingScan.current = undefined; setResult(found); setPhase('done'); setSkeleton(false); return; }
+      if (status && ['cancelled', 'failed', 'unknown', 'succeeded'].includes(status.status)) {
+        pollingScan.current = undefined;
+        if (status.status !== 'cancelled') setError(status.error ?? (status.status === 'succeeded' ? 'The dependency check finished without saving evidence.' : 'The dependency check did not finish.'));
+        await loadResult();
+        return;
+      }
       poll.current = setTimeout(() => void tick(), 1200);
     };
     void tick();
@@ -127,12 +137,26 @@ export function DependencyCheckCard({ threadId, projectId }: { threadId: string;
   const cancel = async () => {
     if (!op) return;
     setBusy(true); setError('');
+    pollingScan.current = undefined;
+    clearTimeout(poll.current);
     try { await dependencyScanCancel(projectId, threadId, op.id); if (mounted.current) { setPhase(result ? 'done' : 'idle'); } }
     catch (cause) { if (mounted.current) setError(messageOf(cause)); }
     finally { if (mounted.current) setBusy(false); }
   };
-  const askUpgrade = (finding: DependencyFinding) => {
-    void journalWrite(`draft:${threadId}`, `Prepare an upgrade for dependency check ${result?.scanId ?? 'latest'}, finding ${finding.occurrence.occurrenceId}. Show the exact proposed change for my review; do not apply or commit it before approval.`);
+  const askUpgrade = async (finding: DependencyFinding) => {
+    const instruction = `Prepare an upgrade for dependency check ${result?.scanId ?? 'latest'}, finding ${finding.occurrence.occurrenceId}. Show the exact proposed change for my review; do not apply or commit it before approval.`;
+    const key = `draft:${threadId}`;
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const existing = await journalReadRecord<string>(key);
+        const base = typeof existing?.value === 'string' ? existing.value : '';
+        const next = base.trim() ? `${base.replace(/\s+$/, '')}\n\n${instruction}` : instruction;
+        if (await journalCompareAndSwap(key, existing?.generation, next)) return;
+      }
+      throw Error('The draft changed while the upgrade request was being added.');
+    } catch {
+      if (mounted.current) setError('The upgrade request could not be added without overwriting your draft.');
+    }
   };
 
   const findings = useMemo(() => {
