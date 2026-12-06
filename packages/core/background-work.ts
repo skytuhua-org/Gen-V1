@@ -1100,7 +1100,8 @@ export class BackgroundWorkCoordinator {
   private revalidateDelivery(delivery: WakeupDelivery): { ok: true } | { ok: false; blockedReason: string } {
     const work = storedWork(this.store, delivery.wakeup.taskId);
     if (!work) return { ok: false, blockedReason: "WORK_UNAVAILABLE" };
-    if (work.state === "UNKNOWN" || work.state === "BLOCKED" || (work.state === "SETTLED" && work.outcome !== "FAILED")) return { ok: false, blockedReason: "WORK_NOT_ADMITTED" };
+    if (work.state === "UNKNOWN" || (work.state === "SETTLED" && work.outcome !== "FAILED")) return { ok: false, blockedReason: "WORK_NOT_ADMITTED" };
+    if (work.state === "BLOCKED") return { ok: false, blockedReason: work.blockedReason ?? "WORK_NOT_ADMITTED" };
     // A human hold must not be bypassed by a scheduled firing; the parked
     // schedule is released only when respondHumanStep resumes it.
     if (work.state === "WAITING_HUMAN") return { ok: false, blockedReason: "WAITING_HUMAN" };

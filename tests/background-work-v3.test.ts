@@ -107,7 +107,7 @@ async function allowObserved({ spec }: { spec: { executable: string; argv: strin
 }
 
 
-function fixture(options: { idleExecutor?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["idleExecutor"]; gate?: ModelCapacity; executionGate?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["executionGate"]; enqueueFollowUp?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["enqueueFollowUp"]; forkApi?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["forkApi"]; publishOutput?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["publishOutput"]; serviceSupervisor?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["serviceSupervisor"]; realClock?: boolean } = {}) {
+function fixture(options: { idleExecutor?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["idleExecutor"]; gate?: ModelCapacity; executionGate?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["executionGate"]; enqueueFollowUp?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["enqueueFollowUp"]; forkApi?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["forkApi"]; publishOutput?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["publishOutput"]; serviceSupervisor?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["serviceSupervisor"]; revalidateAuthority?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["revalidateAuthority"]; realClock?: boolean } = {}) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-background-"));
   const store = new Store(join(root, "state"));
   let clock = 1_700_000_000_000;
@@ -123,7 +123,7 @@ function fixture(options: { idleExecutor?: ConstructorParameters<typeof Backgrou
     await custody.put(record.handle, input.bytes, record);
     return record;
   });
-  const coordinator = new BackgroundWorkCoordinator({ store, now, gate: options.gate, idleExecutor: options.idleExecutor, executionGate: options.executionGate, enqueueFollowUp: options.enqueueFollowUp, forkApi: options.forkApi, publishOutput, serviceSupervisor: options.serviceSupervisor });
+  const coordinator = new BackgroundWorkCoordinator({ store, now, gate: options.gate, idleExecutor: options.idleExecutor, executionGate: options.executionGate, enqueueFollowUp: options.enqueueFollowUp, forkApi: options.forkApi, publishOutput, serviceSupervisor: options.serviceSupervisor, revalidateAuthority: options.revalidateAuthority });
   const thread: Thread = { id: "thread-1", title: "Owner", projectName: null, createdAt: new Date(clock).toISOString(), updatedAt: new Date(clock).toISOString(), status: "ready", epoch: 0, runId: null, modelId: null, sessionPath: null };
   store.internal("fixture.thread", thread.id, () => store.put("thread", thread.id, thread.id, thread));
   cleanups.push(() => { coordinator.dispose(); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
@@ -1840,6 +1840,64 @@ describe("M10 v6 completeness regressions", () => {
     expect(coordinator.scheduler.schedules()[0]!.blockedReason).toBe("BUDGET_EXHAUSTED");
     expect(store.all("backgroundAdmission")).toHaveLength(0);
   });
+  it("S04: a scheduled approved RUN starts once through the approved backend", async () => {
+    const f = fixture({ executionGate: allowObserved });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "scheduled approved run", command: { executable: process.execPath, argv: ["-e", "require('fs').appendFileSync('scheduled-count.txt','x')"], cwd: f.root, profileId: "p" } });
+    f.coordinator.scheduler.register(command("background.wakeup.register"), { taskId: work.workId, trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    await f.coordinator.scheduler.tick();
+    await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED");
+    expect(f.coordinator.work(work.workId).outcome).toBe("SUCCEEDED");
+    expect(readFileSync(join(f.root, "scheduled-count.txt"), "utf8")).toBe("x");
+    expect(f.store.all("backgroundAdmission")).toHaveLength(1);
+    await f.coordinator.scheduler.tick();
+    expect(readFileSync(join(f.root, "scheduled-count.txt"), "utf8")).toBe("x");
+    expect(f.store.all("backgroundAdmission")).toHaveLength(1);
+  });
+
+  it("S04: scheduled RUN owner drift blocks before launch and does not tight-retry", async () => {
+    const cases = [
+      { name: "account", initial: { accountId: "acct-1" }, owner: { accountBinding: "acct-1" }, mutate: { accountId: "acct-2" }, reason: "ACCOUNT_MISMATCH" },
+      { name: "epoch", initial: { runId: "run-1", epoch: 0 }, owner: { runId: "run-1", epoch: 0 }, mutate: { runId: "run-2", epoch: 1 }, reason: "OWNER_REVOKED" },
+      { name: "project", initial: { projectId: "project-1" }, owner: { projectId: "project-1" }, mutate: { projectId: "project-2" }, reason: "SCOPE_CHANGED" },
+      { name: "workspace", initial: { workspaceId: "workspace-1" }, owner: { workspaceId: "workspace-1" }, mutate: { workspaceId: "workspace-2" }, reason: "SCOPE_CHANGED" },
+    ] as const;
+    for (const item of cases) {
+      const executionGate = vi.fn(allowObserved);
+      const f = fixture({ executionGate });
+      enable("jobs.backgroundV1");
+      f.store.internal(`fixture.scheduled-${item.name}`, f.thread.id, () => f.store.put("thread", f.thread.id, f.thread.id, { ...f.thread, ...item.initial } as Thread));
+      const work = f.coordinator.admit(command("background.work.admit"), { owner: { ...f.owner, ...item.owner }, kind: "COMMAND", title: `scheduled ${item.name} drift`, command: { executable: process.execPath, argv: ["-e", "require('fs').writeFileSync('must-not-launch','x')"], cwd: f.root, profileId: "p" } });
+      f.coordinator.scheduler.register(command("background.wakeup.register"), { taskId: work.workId, trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+      f.store.internal(`fixture.scheduled-${item.name}-drift`, f.thread.id, () => f.store.put("thread", f.thread.id, f.thread.id, { ...f.store.get<Thread>("thread", f.thread.id)!, ...item.mutate } as Thread));
+      await f.coordinator.scheduler.tick();
+      expect(f.coordinator.scheduler.schedules()[0]).toMatchObject({ state: "BLOCKED", blockedReason: item.reason });
+      expect(f.coordinator.work(work.workId)).toMatchObject({ state: "QUEUED", processIdentity: null });
+      expect(executionGate).not.toHaveBeenCalled();
+      await f.coordinator.scheduler.tick();
+      expect(executionGate).not.toHaveBeenCalled();
+      expect(f.store.all("backgroundAdmission")).toHaveLength(0);
+    }
+  });
+
+  it("S04: scheduled RUN grant/budget denial and missing approved profile block without tight retry", async () => {
+    for (const mode of ["authority", "profile"] as const) {
+      const executionGate = mode === "authority" ? vi.fn(allowObserved) : undefined;
+      const f = fixture(mode === "authority" ? { executionGate, revalidateAuthority: () => ({ ok: false as const, blockedReason: "BUDGET_EXHAUSTED" }) } : {});
+      enable("jobs.backgroundV1");
+      const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: `scheduled ${mode} denial`, command: { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" } });
+      f.coordinator.scheduler.register(command("background.wakeup.register"), { taskId: work.workId, trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+      await f.coordinator.scheduler.tick();
+      const reason = mode === "authority" ? "BUDGET_EXHAUSTED" : BACKGROUND_HOLD_REASONS.executionProfile;
+      expect(f.coordinator.scheduler.schedules()[0]).toMatchObject({ state: "BLOCKED", blockedReason: reason });
+      expect(f.coordinator.work(work.workId).processIdentity).toBeNull();
+      if (executionGate) expect(executionGate).not.toHaveBeenCalled();
+      await f.coordinator.scheduler.tick();
+      if (executionGate) expect(executionGate).not.toHaveBeenCalled();
+      expect(f.store.all("backgroundAdmission")).toHaveLength(0);
+    }
+  });
+
   it("S01: one tick inspects at most 50 due records across wakeups and expired claims", async () => {
     const f = fixture();
     const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async () => ({ status: "DELIVERED" as const }) });
