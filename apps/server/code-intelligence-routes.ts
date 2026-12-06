@@ -126,12 +126,14 @@ function storedDiagnosticRecord(store: Service['store'], id: string): Diagnostic
   const row = codeIntelligenceRow(store, diagnosticRecordKind, id);
   return row ? checkedDiagnosticRecord(row.value, id, row.threadId) : null;
 }
-function scanDiagnosticRecords(store: Service['store']): DiagnosticRecordV1[] {
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(diagnosticRecordKind) as { id: string; threadId: string | null; body: string }[]).map(row => {
+function scanDiagnosticRecords(store: Service['store'], projectId: string): DiagnosticRecordV1[] {
+  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(diagnosticRecordKind) as { id: string; threadId: string | null; body: string }[]).flatMap(row => {
     let value: unknown;
     try { value = JSON.parse(row.body); }
     catch { invalidCodeIntelligenceState(); }
-    return checkedDiagnosticRecord(value, row.id, row.threadId);
+    const attribution = z.looseObject({ projectId: identifier }).safeParse(value);
+    if (attribution.success && attribution.data.projectId !== projectId) return [];
+    return [checkedDiagnosticRecord(value, row.id, row.threadId)];
   });
 }
 const previewOperationEvidenceSchema = z.strictObject({
@@ -290,8 +292,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     };
     service.store.internal('code-intelligence.observation.recorded', threadId, () => {
       service.store.put(diagnosticRecordKind, id, threadId, record);
-      const rows = scanDiagnosticRecords(service.store)
-        .filter(row => row.projectId === input.projectId)
+      const rows = scanDiagnosticRecords(service.store, input.projectId)
         .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
       for (const stale of rows.slice(200)) service.store.remove(diagnosticRecordKind, stale.id);
       return { id };
@@ -352,13 +353,14 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     return canonicalTarget;
   };
   const buildPreviewForOperation = async (operation: Operation, expectedPath?: string): Promise<boolean> => {
-    const thread = storedExecutionThread(service.store, operation.threadId);
-    if (!thread?.projectId) return false;
-    const target = writeTargetForOperation(operation);
-    if (!target) return false;
-    const owner = sha(`${thread.projectId}:${operation.threadId}`);
+    let owner: string | null = null;
     let previewId: string | null = null;
     try {
+      const thread = storedExecutionThread(service.store, operation.threadId);
+      if (!thread?.projectId) return false;
+      const target = writeTargetForOperation(operation);
+      if (!target) return false;
+      owner = sha(`${thread.projectId}:${operation.threadId}`);
       const canonicalTarget = await canonicalWriteTarget(target);
       if (!canonicalTarget || (expectedPath && canonicalTarget !== expectedPath)) return false;
       const raw = JSON.stringify({ files: [{ path: canonicalTarget, content: target.content }] });
@@ -381,7 +383,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       });
       return true;
     } catch {
-      if (previewId) try { previews.discard(previewId, owner); } catch { /* already terminal or discarded */ }
+      if (previewId && owner) try { previews.discard(previewId, owner); } catch { /* already terminal or discarded */ }
       return false;
     }
   };
@@ -549,8 +551,8 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const query = z.strictObject({ threadId: identifier.optional() }).parse(request.query);
       await binding(projectId, query.threadId);
-      const rows = scanDiagnosticRecords(service.store)
-        .filter(row => row.projectId === projectId && (query.threadId === undefined || row.threadId === query.threadId))
+      const rows = scanDiagnosticRecords(service.store, projectId)
+        .filter(row => query.threadId === undefined || row.threadId === query.threadId)
         .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)).slice(0, 100);
       return { problems: rows.map(row => ({ id: row.id, relativePath: row.relativePath, operationId: row.operationId, recordedAt: row.recordedAt, observation: row.observation, introduced: row.introduced, existing: row.existing })) };
     });
