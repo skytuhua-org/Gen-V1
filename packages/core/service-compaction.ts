@@ -17,6 +17,10 @@ import { modelRequestObservationV1Schema, type ModelRequestObservationV1 } from 
 
 const now = () => new Date().toISOString();
 
+export function compactionBindingOf(receipt: RequestContextV1) {
+	return { generation: receipt.contextGeneration, modelId: receipt.modelBinding.modelId, accountId: receipt.modelBinding.accountId, workspaceId: receipt.owner.workspaceId, instructionDigest: receipt.instructionDigest, toolRegistryDigest: receipt.toolRegistryDigest, sourceCut: receipt.sourceCut.revisionDigest };
+}
+
 /** Cross-domain members of `Service` the compaction domain calls back into. */
 export interface ServiceCompactionHost {
 	readonly store: Store;
@@ -35,6 +39,7 @@ export interface ServiceCompactionHost {
 	runtimeFailure(ctx: RunContext, error: unknown): void;
 	assertNoOtherRun(threadId: string): void;
 	memoryHost(): ProjectMemoryHost;
+	usePrecompute?: (input: { threadId: string; requestBinding: ReturnType<typeof compactionBindingOf>; receipt: RequestContextV1; retainedTailBytes: number }) => { status: string; summaryRef?: string | null; reason?: string | null } | undefined;
 }
 
 /** Loss-aware + native compaction domain extracted from `Service` (#1338 PR 1).
@@ -110,10 +115,6 @@ export class ServiceCompaction {
 		this.host.store.put('usage', threadId, threadId, { id: threadId, value: { ...old, compaction: this.host.store.compactionProjection(threadId) } });
 	}
 
-	private compactionBindingOf(receipt: RequestContextV1) {
-		return { generation: receipt.contextGeneration, modelId: receipt.modelBinding.modelId, accountId: receipt.modelBinding.accountId, workspaceId: receipt.owner.workspaceId, instructionDigest: receipt.instructionDigest, toolRegistryDigest: receipt.toolRegistryDigest, sourceCut: receipt.sourceCut.revisionDigest };
-	}
-
 	private async applyInner(command: HostCommand, thread: Thread) {
 		const duplicate = this.host.store.receipt(command); if (duplicate) return duplicate;
 		const receipt = this.host.latestRequestReceipt(thread.id);
@@ -154,8 +155,18 @@ export class ServiceCompaction {
 			sourceContexts.push(await this.host.sourceWorkbench.prepareSend(sourceOwner, hostCut.sourceRefs.slice(offset, offset + WORKBENCH_LIMITS.maxSourceRefs), { accepted: true }));
 			beforeAdmission(); assertHostCut();
 		}
-		const binding = { ...this.compactionBindingOf(receipt), generation, sourceCut: digest([receipt.sourceCut.revisionDigest, prepared.sourceSha256, hostCut.revisionDigest]) };
+		const requestBinding = compactionBindingOf(receipt);
+		const precomputeUse = (() => {
+			try {
+				return this.host.usePrecompute?.({ threadId: thread.id, requestBinding, receipt, retainedTailBytes: prepared.retainedBytes });
+			} catch { return { status: 'ERROR' as const, reason: 'PRECOMPUTE_USE_FAILED' }; }
+		})();
+		const binding = { ...requestBinding, generation, sourceCut: digest([receipt.sourceCut.revisionDigest, prepared.sourceSha256, hostCut.revisionDigest]) };
 		const { metadata, candidate } = this.registry.prepare({ binding, unresolvedRefs: prepared.retainedRefs, toolPairs: prepared.toolPairs, sourceInterval: prepared.sourceInterval });
+		if (precomputeUse) this.host.store.internal('context.precompute.use_observed', thread.id, () => {
+			this.host.store.put('contextPrecomputeUse', 'precomputeUse:' + metadata.candidateId, thread.id, { id: 'precomputeUse:' + metadata.candidateId, compactionCandidateId: metadata.candidateId, threadId: thread.id, status: precomputeUse.status, summaryRef: precomputeUse.status === 'READY' ? (precomputeUse.summaryRef ?? null) : null, reason: 'reason' in precomputeUse ? (precomputeUse.reason ?? null) : null, retainedTailBytes: prepared.retainedBytes, createdAt: now() });
+			return { compactionCandidateId: metadata.candidateId, status: precomputeUse.status };
+		});
 		if (candidate.status === 'PREPARING') this.registry.markReady(metadata.candidateId);
 		const ctx = Object.freeze({ threadId: thread.id, runId: `compaction:${metadata.candidateId}`, epoch: thread.epoch + 1, accountId: binding.accountId });
 		const envelope = nativeCompactionEnvelope(prepared, metadata.candidateId, { threadId: ctx.threadId, runId: ctx.runId, epoch: ctx.epoch,

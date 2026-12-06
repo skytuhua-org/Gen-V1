@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "bundleId": "M06",
+  "kind": "recovery-evidence-supplement",
+  "generatedAt": "2026-12-03T09:33:55Z",
+  "base": {
+    "repository": "skytuhua-org/Gen-V1",
+    "implementationPr": 3344,
+    "implementationHead": "1942fd3c6058183f5646fd9fa8dc2d69ae21cf70",
+    "mergeCommit": "8960803dd49975cf351cb8bb8a6adda579591bc0",
+    "mergeParents": [
+      "651ed0ccbb402f36b09db6b873ff0d85b17635e9",
+      "1942fd3c6058183f5646fd9fa8dc2d69ae21cf70"
+    ]
+  },
+  "scope": "Recovered approved verification workflow, restricted QA admission, durable bounded repair, host composition, primary-conversation evidence panel, and browser-host proof. Historical M06 evidence remains preserved in M06-verification.json; this supplement does not rewrite it.",
+  "validation": [
+    {
+      "lane": "local exact dependency head",
+      "source": "dd4cf1d25b81056901b8add5c7bb51278bb9d02f",
+      "results": [
+        "typecheck PASS (2031 files)",
+        "build PASS",
+        "focused verification unit suites PASS: 6 files, 193 passed, 1 skipped",
+        "project-memory-host browser PASS: 26/26",
+        "verification-host browser PASS: 6/6"
+      ]
+    },
+    {
+      "lane": "pull request exact head CI",
+      "source": "1942fd3c6058183f5646fd9fa8dc2d69ae21cf70",
+      "results": [
+        "Agents grid UI evidence PASS",
+        "CodeQL PASS",
+        "Linux tests PASS",
+        "Windows checks PASS",
+        "selected test shards 1-4 PASS",
+        "Browser tests PASS"
+      ]
+    },
+    {
+      "lane": "post-merge ancestry",
+      "source": "8960803dd49975cf351cb8bb8a6adda579591bc0",
+      "results": [
+        "origin/main contains merge commit",
+        "second parent is exact reviewed implementation head 1942fd3c6058183f5646fd9fa8dc2d69ae21cf70"
+      ]
+    }
+  ],
+  "acceptance": [
+    {
+      "requirement": "visible fresh executed evidence and rerun",
+      "status": "PASS",
+      "evidence": "verification-host browser ordinary approval test: retained evidence, fresh rerun review, stale historical rows and current verified completion"
+    },
+    {
+      "requirement": "durable bounded repair",
+      "status": "PASS",
+      "evidence": "verification-host browser tests: three approved attempts, visible stop, visible decline, stale prepared-source stop; unit workflow/repair suites"
+    },
+    {
+      "requirement": "restricted QA admission",
+      "status": "PASS",
+      "evidence": "verification-workflow tests cover reduced QA role, recursive/mutation denial, strict source/ownership binding and no unauthorized effects"
+    },
+    {
+      "requirement": "authenticated M02 effect authority",
+      "status": "PASS",
+      "evidence": "implementation uses signer-bound recovered operation dispatch and forced-authenticated verification ledger scoped away from ordinary global admission policy"
+    },
+    {
+      "requirement": "actual installed Windows/native platform proof",
+      "status": "HOLD_VERIFICATION_PLATFORM",
+      "evidence": "browser-host proof uses production built App/HTTP/SQLite and injected executor contract observations; no installed/native confinement proof is claimed"
+    },
+    {
+      "requirement": "production activation",
+      "status": "NOT_RUN",
+      "evidence": "verification.workflowV1 remains default false; no production flag or live-provider activation is claimed"
+    }
+  ],
+  "securityFindingBoundary": "Scoped structured security findings are advisory evidence, not executed checks. Browser proof for their panel display and freshness is in follow-up PR #3372 / issue #2054.",
+  "outcome": "PARTIAL_WITH_EXPLICIT_PLATFORM_HOLD",
+  "reviewerApproval": {
+    "status": "SELF_REVIEWED_UNDER_USER_DIRECTION",
+    "detail": "GitHub does not permit same-account approval; explicit self-review comment is on PR #3344. No independent reviewer approval or production release permission is claimed."
+  },
+  "flags": [
+    {
+      "key": "verification.workflowV1",
+      "enabled": false
+    }
+  ]
+}

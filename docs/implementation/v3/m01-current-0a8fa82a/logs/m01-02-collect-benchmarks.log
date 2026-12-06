@@ -1,0 +1,22 @@
+argv: ["C:/Program Files/Python313/python.exe", "-X", "utf8", "C:/Users/Administrator/repos/m01-collect-benchmarks.py", "C:/Users/Administrator/repos/Gen-V1-m01-r3/test-results/m01-benchmarks", "C:/Users/Administrator/repos/m01-evidence-run-r3/offline-benchmark-input.json"]
+cwd: C:/Users/Administrator/repos
+executable: C:/Program Files/Python313/python.exe
+status: PASS
+termination: NONE
+exitCode: 0
+--- stdout ---
+{
+  "receipts": 8,
+  "files": [
+    "cancellation.json",
+    "concurrent-edits.json",
+    "large-ui-history.json",
+    "long-session.json",
+    "memory-conflict.json",
+    "oversized-output.json",
+    "tool-catalog-100.json",
+    "tool-catalog-500.json"
+  ]
+}
+
+--- stderr ---
