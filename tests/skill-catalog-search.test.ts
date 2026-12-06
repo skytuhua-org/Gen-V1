@@ -1,11 +1,11 @@
 import {expect, it} from 'vitest';
-import {catalogItem, personalScope, SkillCatalogRepository} from '../packages/skill-catalog/repository.ts';
+import {catalogHash, catalogItem, personalScope, SkillCatalogRepository} from '../packages/skill-catalog/repository.ts';
 import type {SkillCatalogSource} from '../packages/contracts/skill-catalog.ts';
 
 it('matches every case-insensitive search term across display fields and keeps pagination order', async () => {
   const source: SkillCatalogSource = {id: 'catalog', kind: 'bundled', label: 'Proof Tools', availability: {status: 'available'}};
   const item = (key: string, name: string, description: string) =>
-    catalogItem(source.id, key, {name, description}, {kind: 'harness', binding: key, files: []});
+    catalogItem(source.id, key, {name, description}, {kind: 'harness', binding: catalogHash(key), files: []});
   const accepted = [item('1', 'Filing', 'Budget support'), item('2', 'Budget', 'Filing support')];
   const repo = new SkillCatalogRepository([{scope: personalScope, read: async () => ({
     sources: [source],
@@ -24,7 +24,7 @@ it('continues the same project search with an explicit default page size', async
   const source: SkillCatalogSource = {id: 'catalog', kind: 'project', label: 'Proof Tools', availability: {status: 'available'}};
   const items = Array.from({length: 51}, (_, index) => {
     const key = String(index);
-    return catalogItem(source.id, key, {name: 'Notes ' + key, description: 'Proof'}, {kind: 'harness', binding: key, files: []});
+    return catalogItem(source.id, key, {name: 'Notes ' + key, description: 'Proof'}, {kind: 'harness', binding: catalogHash(key), files: []});
   });
   const repo = new SkillCatalogRepository([{scope: personalScope, read: async () => ({sources: [source], items})}]);
   const query = {query: 'notes', projectId: 'project-1'};
