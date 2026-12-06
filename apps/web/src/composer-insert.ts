@@ -33,5 +33,6 @@ export function useComposerInsert(): ComposerInsertTarget | null {
   return useSyncExternalStore(
     (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     () => current,
+    () => current,
   );
 }
