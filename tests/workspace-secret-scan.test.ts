@@ -13,6 +13,10 @@ import {
   secretApprovalRequestSchema,
 } from '../packages/contracts/workspace-secret-scan.ts';
 import { workspaceActionPayloadSchemas } from '../packages/contracts/workspace-action-outcomes.ts';
+import { GitHubTools } from '../packages/workspace/github.ts';
+import { ProjectTools } from '../packages/workspace/tools.ts';
+import type { TerminalHost } from '../packages/workspace/terminal.ts';
+import { vi } from 'vitest';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -213,5 +217,100 @@ describe('secret scan contracts', () => {
     expect(workspaceActionPayloadSchemas.commit.safeParse({ ...base, secretApprovalId: 'bad id!' }).success).toBe(false);
     const pr = { title: 't', head: 'b'.repeat(40), revision: 'a'.repeat(64), secretApprovalId: 'ap-1' };
     expect(workspaceActionPayloadSchemas['create-pr'].safeParse(pr).success).toBe(true);
+  });
+});
+
+
+describe('push-path end-to-end wiring (canonical T05 matrix)', () => {
+  const SHA1 = 'a'.repeat(40), SHA2 = 'b'.repeat(40);
+  function pushFixture(diffText: string, shas: string[] = [SHA1]) {
+    const dir = mkdtempSync(join(tmpdir(), 'secret-scan-push-')), store = new Store(dir);
+    cleanups.push(async () => { store.close(); rmSync(dir, { recursive: true, force: true }); });
+    const status = { head: SHA2, branch: 'gen/review', revision: 'c'.repeat(64), files: [], gitWrite: true, mode: 'managed' };
+    const url = 'https://github.com/example/fixture/pull/12';
+    const gitCalls: string[][] = [];
+    const git = vi.fn(async (_path: string, args: string[]) => {
+      gitCalls.push(args);
+      if (args[0] === 'rev-list') return shas.join('\n') + '\n';
+      if (args[0] === 'log') return 'fixture subject\n';
+      if (args[0] === 'show') return diffText;
+      if (args.includes('push')) return '';
+      return 'https://github.com/example/fixture.git';
+    });
+    const projects = { store, binding: async () => ({ path: dir }), git, gitStatus: vi.fn(async () => status) } as unknown as ProjectTools;
+    const github = new GitHubTools(projects, {} as TerminalHost);
+    (github as unknown as { environment: () => Record<string, string> }).environment = () => ({});
+    const run = vi.fn(async (_path: string, args: string[]) => {
+      if (args[0] === 'api' && args.includes('POST')) return JSON.stringify({ id: 77 });
+      if (args[0] === 'api') return JSON.stringify({ object: { sha: SHA2 } });
+      if (args[0] === 'pr' && args[1] === 'create') return url + '\n';
+      if (args[0] === 'pr' && args[1] === 'view' && args[args.indexOf('--json') + 1] === 'headRefOid') return JSON.stringify({ headRefOid: SHA2 });
+      if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify({ number: 12, title: 'Review', url, state: 'OPEN', headRefOid: SHA2, headRefName: status.branch, isDraft: false, baseRefOid: '0'.repeat(40), files: [], reviews: [], statusCheckRollup: [] });
+      throw Error('Unexpected GitHub command: ' + args.join(' '));
+    });
+    (github as unknown as { run: typeof run }).run = run;
+    vi.spyOn(github.auth, 'token').mockResolvedValue('gho_' + gen(20, 5));
+    return { github, git, gitCalls, store, input: { title: 'Review', head: SHA2, revision: 'c'.repeat(64), push: true } };
+  }
+
+  it('refuses a token-bearing outgoing commit before any git push and stores no raw secret', async () => {
+    __setCapabilityFlagForTests('workspace.secretScanV1', true as never);
+    const { github, gitCalls, store, input } = pushFixture(diffWithToken());
+    let failure: { code?: string; message?: string } = {};
+    try { await github.create('project', 'thread', input); } catch (error) { failure = error as { code: string }; }
+    expect(failure.code).toBe('SECRET_DETECTED');
+    expect(gitCalls.some((args) => args.includes('push'))).toBe(false);
+    const scans = store.all('workspaceSecretScan');
+    expect(scans.length).toBe(1);
+    expect(JSON.stringify(scans)).not.toContain(TOKEN);
+    expect(JSON.stringify(scans)).not.toContain(gen(36));
+    expect(JSON.stringify(failure)).not.toContain(TOKEN);
+  });
+
+  it('approve then retry with the approval id pushes successfully (single round trip)', async () => {
+    __setCapabilityFlagForTests('workspace.secretScanV1', true as never);
+    const { github, gitCalls, store, input } = pushFixture(diffWithToken());
+    let scanId = '';
+    try { await github.create('project', 'thread', input); } catch (error) { scanId = (error as { details: { scanId: string } }).details.scanId; }
+    expect(scanId).toBeTruthy();
+    const host = new SecretScanHost(store);
+    const scan = host.readScan(scanId);
+    expect(scan).toBeTruthy();
+    const fingerprints = scan!.result.findings.map((finding: { fingerprint: string }) => finding.fingerprint);
+    const approval = host.approve({ projectId: 'project', threadId: 'thread', scanId, fingerprints, acknowledgedHigh: true });
+    const result = await github.create('project', 'thread', { ...input, secretApprovalId: approval.approvalId });
+    expect(result.url).toContain('pull/12');
+    expect(gitCalls.some((args) => args.includes('push'))).toBe(true);
+  });
+
+  it('blocks an incomplete push scan (commit cap) and the incomplete scan is approvable', async () => {
+    __setCapabilityFlagForTests('workspace.secretScanV1', true as never);
+    const manyShas = Array.from({ length: 201 }, (_, i) => (i + 1).toString(16).padStart(40, '0'));
+    const cleanDiff = diffWithToken().replace(TOKEN, 'plain-string-value');
+    const { github, store, input } = pushFixture(cleanDiff, manyShas);
+    let scanId = '', code = '';
+    try { await github.create('project', 'thread', input); } catch (error) { code = (error as { code: string }).code; scanId = (error as { details: { scanId: string } }).details.scanId; }
+    expect(code).toBe('SECRET_DETECTED');
+    const scan = new SecretScanHost(store).readScan(scanId);
+    expect(scan!.result.incomplete).not.toBe(false);
+    expect(scan!.result.findings).toEqual([]);
+    const approval = new SecretScanHost(store).approve({ projectId: 'project', threadId: 'thread', scanId, fingerprints: [], acknowledgedHigh: false });
+    const result = await github.create('project', 'thread', { ...input, secretApprovalId: approval.approvalId });
+    expect(result.url).toContain('pull/12');
+  });
+
+  it('rejects secretApprovalId with CAPABILITY_DENIED when the capability flag is off', async () => {
+    const { github, input } = pushFixture(diffWithToken());
+    let code = '';
+    try { await github.create('project', 'thread', { ...input, secretApprovalId: 'scan-approval:whatever' }); } catch (error) { code = (error as { code: string }).code; }
+    expect(code).toBe('CAPABILITY_DENIED');
+  });
+
+  it('leaves the push path untouched when the flag is off (baseline)', async () => {
+    const { github, gitCalls, input } = pushFixture(diffWithToken());
+    const result = await github.create('project', 'thread', input);
+    expect(result.url).toContain('pull/12');
+    expect(gitCalls.some((args) => args.includes('push'))).toBe(true);
+    expect(gitCalls.some((args) => args[0] === 'rev-list')).toBe(false);
   });
 });
