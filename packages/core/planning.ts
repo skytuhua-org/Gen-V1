@@ -57,7 +57,8 @@ function archivedPlanningThread(store: Store, threadId: string): boolean {
   const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('archivedThread', threadId) as {threadId: string | null; body: string} | undefined;
   if (!row) return false;
   const marker = planningEvidenceJson(row.body);
-  const legacyThreadMarker = marker !== null && typeof marker === 'object' && !Array.isArray(marker) && (marker as {id?: unknown}).id === threadId;
+  if (!marker) return false;
+  const legacyThreadMarker = typeof marker === 'object' && !Array.isArray(marker) && (marker as {id?: unknown}).id === threadId;
   if ((marker !== true && !legacyThreadMarker) || (row.threadId !== null && row.threadId !== threadId)) invalidPlanningEvidence();
   return true;
 }

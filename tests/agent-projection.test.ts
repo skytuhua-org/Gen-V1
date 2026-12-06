@@ -129,6 +129,12 @@ it('pages stable positions, binds cursors to filters, rejects tampering and resy
   expect(() => p.inventory({ limit: 2, cursor: second.nextCursor! })).toThrow(/resync/i);
 });
 
+it('treats explicit false archive markers as unarchived legacy evidence', () => {
+  const x = setup(); x.putThread(thread('parent'));
+  x.store.internal('fixture.inactive-archive', 'parent', () => x.store.put('archivedThread', 'parent', 'parent', false));
+  expect(x.open().inventory({}).items.map(item => item.threadId)).toEqual(['parent']);
+});
+
 it('keeps archive opt-in, including archived descendants, and rejects unbound transcript authority', () => {
   const x = setup(); x.putThread(thread('parent')); x.putThread(thread('child', { kind: 'delegate', parentThreadId: 'parent', jobId: 'j' }));
   x.putPlan('parent', [job('j', 'working', { childThreadId: 'child' })]);
