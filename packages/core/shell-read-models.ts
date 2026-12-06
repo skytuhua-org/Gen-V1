@@ -63,7 +63,7 @@ export class ShellReadModels {
       while (current) {
         if (seen.has(current.id) || seen.size >= 8) return false; seen.add(current.id);
         const project = current.projectId ? projects.get(current.projectId) : undefined;
-        if (project && project.authority?.kind !== 'local') return false;
+        if (current.projectId && (!project || project.authority?.kind !== 'local')) return false;
         const parent = current.sideParentId ?? current.parentThreadId;
         if (!parent) return current.kind !== 'delegate' && current.kind !== 'side';
         current = byId.get(parent); if (!current) return false;

@@ -99,11 +99,15 @@ it('does not trust contradictory SQL custody in archived or global metadata read
     f.store.put('skillUsage', 'custody-skill', 'foreign-thread', {count: 99, lastUsedAt: '2026-11-06T00:00:00Z'});
     f.store.put('skillProposal', 'foreign-proposal', 'foreign-thread', {id: 'foreign-proposal', createdAt: '2026-11-06T00:00:00Z', status: 'pending', targets: ['read-case'], actor: {kind: 'agent', threadId: 'empty'}});
     f.store.put('learningStatus', 'global', 'foreign-thread', {supported: true, status: 'idle', lastReview: null});
+    const base = f.store.get<Thread>('thread', 'empty')!;
+    f.store.put('workspaceProject', 'foreign-project', 'foreign-thread', {id: 'foreign-project', authority: {kind: 'plugin', pluginId: 'foreign'}, name: 'Foreign project'});
+    f.store.put('thread', 'foreign-project-thread', 'foreign-project-thread', {...base, id: 'foreign-project-thread', title: 'Foreign project task', projectId: 'foreign-project'});
   });
   f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'settings', 'global');
 
   const navigation = await f.app.inject({url: '/api/shell/navigation', headers: f.headers});
   expect(navigation.json().items.map((item: {id: string}) => item.id)).toContain('second');
+  expect(navigation.json().items.map((item: {id: string}) => item.id)).not.toContain('foreign-project-thread');
   const archive = await f.app.inject({url: '/api/shell/archive', headers: f.headers});
   expect(archive.json().items.map((item: {id: string}) => item.id)).not.toContain('second');
 
