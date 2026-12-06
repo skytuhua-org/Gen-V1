@@ -60,6 +60,13 @@ const legacyWorkspaceActionSchema = z.looseObject({ command: hostCommandStateSch
 const kind = 'workspaceActionOutcome';
 const duplicate = () => new HarnessError('DUPLICATE_COMMAND', 'Command ID reused with different content');
 const denied = () => new HarnessError('CAPABILITY_DENIED', 'The original action owner or access changed.');
+// Branch-action refusal codes are only raised before any mutation, or by a Git
+// refusal that provably left the worktree untouched, so they can be recorded
+// as not-applied even after the intent was marked started.
+const BRANCH_REFUSALS = new Set(['RUN_ACTIVE', 'BRANCH_IN_USE', 'BRANCH_CONFLICT', 'BRANCH_EXISTS', 'INVALID_BRANCH_NAME', 'DIRTY_TREE', 'REVISION_CHANGED', 'CAPABILITY_DENIED', 'INVALID_INPUT']);
+interface Refusal { code: string; message: string }
+const branchRefusalOf = (error: unknown): Refusal | undefined =>
+  error instanceof HarnessError && BRANCH_REFUSALS.has(error.code) ? { code: error.code, message: error.message } : undefined;
 
 /** Host only. Private intent/results never flow through Store transaction return values. */
 export class WorkspaceActionOutcomes {
@@ -187,7 +194,10 @@ export class WorkspaceActionOutcomes {
       return command.type === 'project.create-pr' && receipt && created.success && created.data.repo === fence.repo && created.data.head === command.payload.head && created.data.revision === command.payload.revision ? {state:'confirmed',receipt} : {state:'uncertain'};
     }
     if (intent.version !== 1 || intent.ownerFence !== fence.hash) return { state: 'revoked' };
-    if (intent.status === 'not-applied') return { state: 'not-applied' };
+    if (intent.status === 'not-applied') {
+      const stored = intent.result as Refusal | undefined;
+      return { state: 'not-applied', ...(stored?.code ? { error: { code: stored.code, message: stored.message } } : {}) };
+    }
     if (intent.status === 'confirmed') {
       const receipt = this.store.receipt(command),
         summary = receipt?.result;
@@ -283,7 +293,15 @@ export class WorkspaceActionOutcomes {
         else if (input.type === 'create-pr') result = await this.github.create(projectId, input.threadId, input.payload, beginWrite);
         else if (input.type === 'fetch') result = await this.github.fetch(projectId, input.threadId, beginWrite);
         else if (input.type === 'pull') result = await this.github.pull(projectId, input.threadId, input.payload as {revision:string;expectedHead:string}, beginWrite);
-        else result = await this.projects.gitAction(projectId, input.threadId, { type: input.type, ...payload, operationId: command.id }, input.type === 'undo' ? beginWrite : undefined);
+        else {
+          try {
+            result = await this.projects.gitAction(projectId, input.threadId, { type: input.type, ...payload, operationId: command.id }, input.type === 'undo' ? beginWrite : undefined);
+          } catch (error) {
+            const refusal = branchRefusalOf(error);
+            if (refusal && (input.type === 'switch-branch' || input.type === 'create-branch')) (error as HarnessError & { branchRefusal?: Refusal }).branchRefusal = refusal;
+            throw error;
+          }
+        }
         let fresh: Fence | undefined;
         try {
           fresh = await this.fence(projectId, input);
@@ -308,21 +326,22 @@ export class WorkspaceActionOutcomes {
       return this.current(fence) ? result : { state: 'revoked' };
     } catch (error) {
       // Provably pre-write refusals (auth negotiation fails before any ref update) may roll a 'started' marker back to not-applied and surface the real error code.
-      const refused = error instanceof HarnessError && error.code === 'GITHUB_AUTH_REQUIRED';
+      const branchRefusal = (error as { branchRefusal?: Refusal } | null)?.branchRefusal;
+      const refused = error instanceof HarnessError && (error.code === 'GITHUB_AUTH_REQUIRED' || branchRefusal !== undefined);
       if (started && !refused) return { state: 'uncertain' };
       // This invocation owns the reservation and has never entered a write tool.
       try {
         this.store.internal('project.action.not-applied', input.threadId ?? null, () => {
           const current = this.read(command);
           if (!current || current.ownerFence !== fence.hash || (refused ? current.status !== 'prepared' && current.status !== 'started' : current.status !== 'prepared')) throw denied();
-          this.store.put(kind, input.id, input.threadId ?? null, { ...current, status: 'not-applied' });
+          this.store.put(kind, input.id, input.threadId ?? null, { ...current, status: 'not-applied', ...(branchRefusal ? { result: branchRefusal } : {}) });
           return this.summary(command, this.current(fence) ? 'not-applied' : 'revoked');
         });
       } catch {
         return { state: 'uncertain' };
       }
-      if (refused) throw error;
-      return this.current(fence) ? { state: 'not-applied' } : { state: 'revoked' };
+      if (refused && !branchRefusal) throw error;
+      return this.current(fence) ? { state: 'not-applied', ...(branchRefusal ? { error: branchRefusal } : {}) } : { state: 'revoked' };
     }
   }
   /** Read only: no commands, retries, current diff inspection, or remote review searches. */

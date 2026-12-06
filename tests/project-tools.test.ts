@@ -1,9 +1,10 @@
 import {afterEach,expect,it} from 'vitest';
+import type{Thread} from '../packages/contracts/index.ts';
 import {mkdir,readdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {Store} from '../packages/storage/store.ts';
+import {Store,withBranchMutationGate} from '../packages/storage/store.ts';
 import {HarnessError} from '../packages/contracts/index.ts';
 import {ProjectTools,discardUnboundWorktree} from '../packages/workspace/tools.ts';
 import {moveToRecycleBin} from '../packages/workspace/recycle-bin.ts';
@@ -209,3 +210,134 @@ it('discards an unbound working copy together with the branch it created',async(
  expect(listed).not.toContain(worktree);
  await rm(root,{recursive:true,force:true,maxRetries:5});
 },60000);
+
+const branchError=async(call:Promise<unknown>)=>{try{await call;}catch(error){return error as {code?:string;message:string};}throw Error('Expected a refusal');};
+it('lists local and remote branches with occupancy, dirty counts and caps',async()=>{
+ const f=await managedFixture();
+ f.mgit('branch','older','HEAD');await writeFile(join(f.managed.path,'b.txt'),'x\n');f.mgit('add','b.txt');f.mgit('commit','-qm','later');
+ f.mgit('update-ref','refs/remotes/origin/upstream',f.mgit('rev-parse','older'));
+ f.mgit('worktree','add',join(f.root,'second'),'older');
+ const list=await f.tools.branches(f.projectId,f.thread.id);
+ expect(list.canSwitch).toBe(true);expect(list.reason).toBeNull();expect(list.detached).toBe(false);expect(list.current).toBe(f.managed.workspace!.branch);
+ const current=list.local.find(e=>e.current);expect(current?.occupiedBy).toBe('this');
+ const other=list.local.find(e=>e.name==='older');expect(other?.occupiedBy).toBe('other');
+ expect(list.remote.map(e=>e.name)).toContain('origin/upstream');
+ expect(list.local.every(e=>e.head.length===40&&e.committedAt.length>0)).toBe(true);
+ await writeFile(join(f.managed.path,'dirty.txt'),'d\n');
+ const dirty=await f.tools.branches(f.projectId,f.thread.id);
+ expect(dirty.dirty.tracked).toBe(0);expect(dirty.dirty.untracked).toBe(1);
+ const cap=await managedFixture();
+ execFileSync('git',['-C',cap.managed.path,'update-ref','--stdin'],{windowsHide:true,input:Array.from({length:505},(_,i)=>`create refs/heads/b${i} HEAD`).join('\n')+'\n'});
+ const capped=await cap.tools.branches(cap.projectId,cap.thread.id);
+ expect(capped.local.length).toBeLessThanOrEqual(500);expect(capped.truncated).toBe(true);
+},120000);
+it('switches cleanly, carries changes with bringChanges and refuses conflicts byte-identically',async()=>{
+ const f=await managedFixture();
+ f.mgit('branch','target');
+ const status=await f.tools.gitStatus(f.projectId,f.thread.id);
+ await f.tools.gitAction(f.projectId,f.thread.id,{type:'switch-branch',revision:status.revision,branch:'target',source:'local',bringChanges:false});
+ expect(f.mgit('branch','--show-current')).toBe('target');
+ f.mgit('-c','core.autocrlf=false','switch',f.managed.workspace!.branch); // back to the workspace branch
+  f.mgit('-c','core.autocrlf=false','switch','target');await writeFile(join(f.managed.path,'one.txt'),'main edit\n');f.mgit('add','one.txt');f.mgit('commit','-qm','main edit');f.mgit('-c','core.autocrlf=false','switch',f.managed.workspace!.branch);
+ // dirty non-conflicting edit carries with bringChanges
+ await writeFile(join(f.managed.path,'carry.txt'),'carry\n');
+ const dirty=await f.tools.gitStatus(f.projectId,f.thread.id);
+ const refusal=await branchError(f.tools.gitAction(f.projectId,f.thread.id,{type:'switch-branch',revision:dirty.revision,branch:'target',source:'local',bringChanges:false}));
+ expect(refusal.code).toBe('DIRTY_TREE');
+ const after=await f.tools.gitStatus(f.projectId,f.thread.id);
+ await f.tools.gitAction(f.projectId,f.thread.id,{type:'switch-branch',revision:after.revision,branch:'target',source:'local',bringChanges:true});
+ expect(f.mgit('branch','--show-current')).toBe('target');expect(await readFile(join(f.managed.path,'carry.txt'),'utf8')).toBe('carry\n');
+ f.mgit('-c','core.autocrlf=false','switch',f.managed.workspace!.branch);
+ // conflicting edit -> BRANCH_CONFLICT, status byte-identical
+ await writeFile(join(f.managed.path,'one.txt'),'conflicting local edit\n');
+ const before=await f.tools.gitStatus(f.projectId,f.thread.id),porcelainBefore=f.mgit('status','--porcelain=v2');
+ const conflict=await branchError(f.tools.gitAction(f.projectId,f.thread.id,{type:'switch-branch',revision:before.revision,branch:'target',source:'local',bringChanges:true}));
+ expect(conflict.code).toBe('BRANCH_CONFLICT');
+ expect(f.mgit('status','--porcelain=v2')).toBe(porcelainBefore);expect(f.mgit('rev-parse','HEAD')).toBe(before.head);
+},120000);
+it('refuses occupied branches, active runs, bad names, existing names and legacy copies',async()=>{
+ const f=await managedFixture();
+ f.mgit('branch','held');f.mgit('worktree','add',join(f.root,'second'),'held');
+ const s0=await f.tools.gitStatus(f.projectId,f.thread.id);
+ expect((await branchError(f.tools.gitAction(f.projectId,f.thread.id,{type:'switch-branch',revision:s0.revision,branch:'held',source:'local',bringChanges:false}))).code).toBe('BRANCH_IN_USE');
+ f.store.internal('fixture',null,()=>{const live=f.store.get<Thread>('thread',f.thread.id)!;f.store.put('thread',live.id,live.id,{...live,runId:'run-1'});});
+ const s1=await f.tools.gitStatus(f.projectId,f.thread.id);
+ expect((await branchError(f.tools.gitAction(f.projectId,f.thread.id,{type:'switch-branch',revision:s1.revision,branch:'held',source:'local',bringChanges:false}))).code).toBe('RUN_ACTIVE');
+ f.store.internal('fixture',null,()=>{const live=f.store.get<Thread>('thread',f.thread.id)!;f.store.put('thread',live.id,live.id,{...live,runId:null});});
+ for(const name of ['-x','a..b','x.lock','a b','foo/','@{x','@'])
+  expect((await branchError(f.tools.gitAction(f.projectId,f.thread.id,{type:'create-branch',revision:s0.revision,name}))).code).toBe('INVALID_BRANCH_NAME');
+ expect((await branchError(f.tools.gitAction(f.projectId,f.thread.id,{type:'create-branch',revision:s0.revision,name:'held'}))).code).toBe('BRANCH_EXISTS');
+ // create from HEAD carries dirty edits
+ await writeFile(join(f.managed.path,'new.txt'),'n\n');
+ const s2=await f.tools.gitStatus(f.projectId,f.thread.id);
+ await f.tools.gitAction(f.projectId,f.thread.id,{type:'create-branch',revision:s2.revision,name:'feature/new'});
+ expect(f.mgit('branch','--show-current')).toBe('feature/new');
+ // legacy (non-managed) copy refuses writes
+ const receipt=await f.tools.connect({id:'legacy',type:'workspace.project.connect',payload:{name:'Legacy',path:f.path}}),legacyId=(receipt.result as {projects:{id:string}[]}).projects[0]!.id;
+ const legacyStatus=await f.tools.gitStatus(legacyId);
+ expect((await branchError(f.tools.gitAction(legacyId,undefined,{type:'switch-branch',revision:legacyStatus.revision,branch:'x',source:'local',bringChanges:false}))).code).toBe('CAPABILITY_DENIED');
+ // side/delegate threads are rejected
+ const side={...f.thread,id:'side',kind:'side' as const,sideParentId:'main',workspaceId:undefined};
+ f.store.internal('fixture',null,()=>f.store.put('thread',side.id,side.id,side));
+ await expect(f.tools.branches(f.projectId,side.id)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+},120000);
+it('creates a tracking branch from a remote ref and switches to the existing local one',async()=>{
+ const f=await managedFixture();
+ f.mgit('branch','shared');
+ f.mgit('update-ref','refs/remotes/origin/only','HEAD');
+ const s=await f.tools.gitStatus(f.projectId,f.thread.id);
+ await f.tools.gitAction(f.projectId,f.thread.id,{type:'switch-branch',revision:s.revision,branch:'origin/only',source:'remote',bringChanges:false});
+ expect(f.mgit('branch','--show-current')).toBe('only');
+ f.mgit('-c','core.autocrlf=false','switch',f.managed.workspace!.branch);
+ const s2=await f.tools.gitStatus(f.projectId,f.thread.id);
+ await f.tools.gitAction(f.projectId,f.thread.id,{type:'switch-branch',revision:s2.revision,branch:'origin/shared',source:'remote',bringChanges:false});
+ expect(f.mgit('branch','--show-current')).toBe('shared');
+},120000);
+it('preserves ignored files on branch switch conflicts and resolves remote picks from refs/remotes/*',async()=>{
+ const f=await managedFixture();
+ // Ignored file must not be overwritten when target branch tracks that path.
+ await writeFile(join(f.managed.path,'.gitignore'),'secret.txt\n');
+ f.mgit('add','.gitignore');f.mgit('commit','-qm','ignore secret');
+ f.mgit('switch','-c','tracks-secret');
+ await writeFile(join(f.managed.path,'secret.txt'),'tracked\n');
+ f.mgit('add','-f','secret.txt');f.mgit('commit','-qm','track secret');
+ f.mgit('-c','core.autocrlf=false','switch',f.managed.workspace!.branch);
+ await writeFile(join(f.managed.path,'secret.txt'),'local ignored\n');
+ const sIgn=await f.tools.gitStatus(f.projectId,f.thread.id);
+ const ignErr=await branchError(f.tools.gitAction(f.projectId,f.thread.id,{type:'switch-branch',revision:sIgn.revision,branch:'tracks-secret',source:'local',bringChanges:false}));
+ expect(ignErr.code).toBe('BRANCH_CONFLICT');
+ expect(f.mgit('branch','--show-current')).toBe(f.managed.workspace!.branch);
+ expect(await readFile(join(f.managed.path,'secret.txt'),'utf8')).toBe('local ignored\n');
+ await rm(join(f.managed.path,'secret.txt'),{force:true});
+ // Remote pick must start from refs/remotes/<name>, not a colliding local tag or branch.
+ const baseHead=f.mgit('rev-parse','HEAD');
+ const remoteHead=f.mgit('rev-parse','tracks-secret');
+ expect(remoteHead).not.toBe(baseHead);
+ f.mgit('tag','origin/ambiguous',baseHead);
+ f.mgit('update-ref','refs/remotes/origin/ambiguous',remoteHead);
+ const sRem=await f.tools.gitStatus(f.projectId,f.thread.id);
+ expect((await branchError(f.tools.gitAction(f.projectId,f.thread.id,{type:'switch-branch',revision:sRem.revision,branch:'noslash',source:'remote',bringChanges:false}))).code).toBe('INVALID_BRANCH_NAME');
+ await f.tools.gitAction(f.projectId,f.thread.id,{type:'switch-branch',revision:sRem.revision,branch:'origin/ambiguous',source:'remote',bringChanges:false});
+ expect(f.mgit('branch','--show-current')).toBe('ambiguous');
+ expect(f.mgit('rev-parse','HEAD')).toBe(remoteHead);
+},120000);
+it('serializes branch mutations against run admission and workspaceBusy status',async()=>{
+ const f=await managedFixture();
+ // Working status (even without runId) blocks branch listing/switching.
+ f.store.internal('fixture',null,()=>{const live=f.store.get<Thread>('thread',f.thread.id)!;f.store.put('thread',live.id,live.id,{...live,status:'working',runId:null});});
+ const busyList=await f.tools.branches(f.projectId,f.thread.id);
+ expect(busyList.canSwitch).toBe(false);expect(busyList.reason).toBe('run-active');
+ const sBusy=await f.tools.gitStatus(f.projectId,f.thread.id);
+ expect((await branchError(f.tools.gitAction(f.projectId,f.thread.id,{type:'create-branch',revision:sBusy.revision,name:'blocked-by-working'}))).code).toBe('RUN_ACTIVE');
+ f.store.internal('fixture',null,()=>{const live=f.store.get<Thread>('thread',f.thread.id)!;f.store.put('thread',live.id,live.id,{...live,status:'ready',runId:null});});
+ // prepareWorkspace waits for an in-flight branch mutation even when workspaceId is already bound.
+ let release!:()=>void,prepared=false;
+ const liveThread=f.store.get<Thread>('thread',f.thread.id)!;
+ const gate=withBranchMutationGate(f.store,liveThread.id,()=>new Promise<void>(resolve=>{release=resolve;}));
+ const waiting=f.tools.prepareWorkspace(liveThread).then(()=>{prepared=true;});
+ await new Promise(resolve=>setTimeout(resolve,30));
+ expect(prepared).toBe(false);
+ release();
+ await Promise.all([gate,waiting]);
+ expect(prepared).toBe(true);
+},120000);

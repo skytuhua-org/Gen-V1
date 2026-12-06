@@ -16,7 +16,7 @@ export interface ComposerToolbarProps {
  onTranscript:(text:string)=>void;disabled?:boolean;working?:boolean;
  modelScopeHint?:string;onModelNewTask?:(modelId:string)=>void;onModelSettings?:()=>void;
  modelSource?:ModelSource;modelProjectColor?:string;modelProjectName?:string;
- separateActions?:boolean;leading?:ReactNode;runtime?:ReactNode;context?:ReactNode;trailing?:ReactNode;enhance?:ReactNode;
+ separateActions?:boolean;leading?:ReactNode;branchChip?:ReactNode;runtime?:ReactNode;context?:ReactNode;trailing?:ReactNode;enhance?:ReactNode;
 }
 interface VoiceResult {isFinal:boolean;length:number;[index:number]:{transcript:string}}
 interface VoiceEvent {resultIndex:number;results:ArrayLike<VoiceResult>}
@@ -129,7 +129,7 @@ function ComposerOverflow({toolbar}:{toolbar:RefObject<HTMLDivElement|null>}){
  </div>;
 }
 
-export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thinkingLevel,onThinkingChange,projectLabel,changeSummary,threadProjectId,onProject,onChanges,onCreatePR,onTranscript,disabled=false,working=false,modelScopeHint,onModelNewTask,onModelSettings,modelSource,modelProjectColor,modelProjectName,separateActions=false,leading,runtime,context,trailing,enhance}:ComposerToolbarProps){
+export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thinkingLevel,onThinkingChange,projectLabel,changeSummary,threadProjectId,onProject,onChanges,onCreatePR,onTranscript,disabled=false,working=false,modelScopeHint,onModelNewTask,onModelSettings,modelSource,modelProjectColor,modelProjectName,separateActions=false,leading,branchChip,runtime,context,trailing,enhance}:ComposerToolbarProps){
  const pointerPress=useComposerPointerPress();
  const [listening,setListening]=useState(false),[error,setError]=useState('');
  const session=useRef<{recognition:VoiceRecognition;epoch:number;seen:Set<number>}|null>(null),epoch=useRef(0),transcript=useRef(onTranscript);
@@ -173,7 +173,7 @@ export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thi
   {!separateActions&&showTaskActions(threadProjectId)&&<ComposerTaskActions changeSummary={changeSummary} onChanges={onChanges} onCreatePR={onCreatePR} disabled={disabled} working={working}/>}
   <div className="composer-footer-main">
    <div className="composer-project-controls" role="group" aria-label="Project and runtime">
-    {leading}<button type="button" className="composer-tool composer-project" aria-label="Select project" title={projectLabel?'Select project · '+projectLabel:'Select project'} disabled={disabled} onClick={()=>void invoke(onProject)}>{folder}<span>{projectLabel??'Select project'}</span></button>{runtime}
+    {leading}<button type="button" className="composer-tool composer-project" aria-label="Select project" title={projectLabel?'Select project · '+projectLabel:'Select project'} disabled={disabled} onClick={()=>void invoke(onProject)}>{folder}<span>{projectLabel??'Select project'}</span></button>{branchChip}{runtime}
    </div>
    <div className="composer-runtime-controls" role="group" aria-label="Model, voice and draft tools">
     <ModelPicker ref={modelPickerRef} models={models} modelId={modelId} thinkingLevel={thinkingLevel} onThinkingChange={onThinkingChange} disabled={locked} onChange={onModelChange} scopeHint={modelScopeHint} onNewTask={onModelNewTask} onOpenSettings={onModelSettings} source={modelSource} projectColor={modelProjectColor} projectName={modelProjectName}/>

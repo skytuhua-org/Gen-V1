@@ -516,3 +516,25 @@ export class Store {
   subscribe(listener: (event: WorkspaceEvent) => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   close(): void { this.listeners.clear(); this.committedEvents.length = 0; this.connection.close(); }
 }
+
+const activeBranchMutations = new WeakMap<Store, Map<string, Promise<void>>>();
+
+/** Track an in-flight working-copy branch mutation so run admission on the same thread waits for it. */
+export async function withBranchMutationGate<T>(store: Store, threadId: string | undefined, action: () => Promise<T>): Promise<T> {
+  if (!threadId) return action();
+  let map = activeBranchMutations.get(store);
+  if (!map) { map = new Map(); activeBranchMutations.set(store, map); }
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  map.set(threadId, gate);
+  try {
+    return await action();
+  } finally {
+    if (map.get(threadId) === gate) map.delete(threadId);
+    release();
+  }
+}
+
+export function pendingBranchMutation(store: Store, threadId: string): Promise<void> | undefined {
+  return activeBranchMutations.get(store)?.get(threadId);
+}

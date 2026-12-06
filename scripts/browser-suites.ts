@@ -82,6 +82,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('composer-commands'),
   suite('composer-prediction'),
   suite('composer-press', ['composer-press.spec.ts']),
+  suite('composer-branch', ['composer-branch.spec.ts']),
   suite('connect-project'),
   suite('context-connections'),
   suite('desktop-surfaces', ['desktop-surfaces.spec.ts', 'quick-ask.spec.ts']),
