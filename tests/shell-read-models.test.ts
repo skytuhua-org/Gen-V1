@@ -1,6 +1,7 @@
 import {expect, it, vi} from 'vitest';
 import type {RuntimeAdapter, Thread} from '../packages/contracts/index.ts';
 import {serverTestApp} from './fixtures/server-test-app.ts';
+import {draftTransferReferencesSchema, shellNavigationPageSchema, shellSettingsReadModelSchema, threadNavigationRowSchema} from '../packages/contracts/shell-read-models.ts';
 
 async function fixture() {
   const runtime: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
@@ -11,7 +12,7 @@ async function fixture() {
       store.put('workspaceProject', 'company-project', null, {id: 'company-project', authority: {kind: 'plugin', pluginId: 'company'}, name: 'Private namespace'});
       store.put('archivedThread', 'archived', 'archived', true);
       store.put('settings', 'global', null, {theme: 'light', modelId: 'test/model', secret: 'NEVER_PUBLISH', selectedAccounts: {openai: null, unknownCredential: 'NEVER_PUBLISH'}, preferences: {density: 'compact', unknownCredential: 'NEVER_PUBLISH'}});
-      store.put('account', 'local-account', null, {id: 'local-account', providerId: 'openai', label: 'Personal subscription', enabled: true, createdAt: '', updatedAt: '', credential: 'NEVER_PUBLISH'});
+      store.put('account', 'local-account', null, {id: 'local-account', providerId: 'openai', label: 'Personal subscription', enabled: true, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', credential: 'NEVER_PUBLISH'});
       store.put('resource', 'grant', 'empty', {id: 'grant', threadId: 'empty', kind: 'file', path: 'C:/granted/example.txt', label: 'Granted example', writable: false, createdAt: '', secret: 'NEVER_PUBLISH'});
       store.put('operation', 'uncertain', 'empty', {id: 'uncertain', status: 'unknown', args: {content: 'SOURCE_BODY_NEVER_PUBLISH'}});
       for (const kind of ['message', 'artifact', 'data', 'dataVersion', 'userState']) store.put(kind, kind + '-private', 'empty', {id: kind + '-private', threadId: 'empty', revision: 3, bindings: {}, content: 'SOURCE_BODY_NEVER_PUBLISH'.repeat(10000), values: {secret: 'SOURCE_BODY_NEVER_PUBLISH'}});
@@ -25,7 +26,7 @@ async function fixture() {
 it('pages real Personal navigation including empty drafts without session paths, source bodies or Company records', async () => {
   const f = await fixture();
   const page = await f.app.inject({url: '/api/shell/navigation?limit=1', headers: f.headers});
-  expect(page.statusCode).toBe(200); expect(page.headers['cache-control']).toBe('no-store');
+  expect(page.statusCode).toBe(200); expect(page.headers['cache-control']).toBe('no-store'); expect(shellNavigationPageSchema.safeParse(page.json()).success).toBe(true);
   expect(page.json()).toMatchObject({total: 2, items: [{id: 'second', title: 'Second task'}]});
   const next = await f.app.inject({url: '/api/shell/navigation?limit=1&cursor=' + encodeURIComponent(page.json().nextCursor), headers: f.headers});
   expect(next.json()).toMatchObject({items: [{id: 'empty', title: 'Empty draft'}], nextCursor: null});
@@ -37,7 +38,7 @@ it('pages real Personal navigation including empty drafts without session paths,
 
 it('reads actual Settings metadata and diagnostic counts while withholding transcripts, operations, artifact state and unknown fields', async () => {
   const f = await fixture(), response = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
-  expect(response.statusCode).toBe(200);
+  expect(response.statusCode).toBe(200); expect(shellSettingsReadModelSchema.safeParse(response.json()).success).toBe(true);
   expect(response.json()).toMatchObject({settings: {theme: 'light', modelId: 'test/model', preferences: {density: 'compact'}}, accounts: [{id: 'local-account', label: 'Personal subscription'}], resources: [{id: 'grant', path: 'C:/granted/example.txt'}], counts: {threads: 2, archivedThreads: 1, artifacts: 1, resources: 1, uncertainOperations: 1}});
   expect(response.body).not.toMatch(/NEVER_PUBLISH|SOURCE_BODY|DO_NOT_PUBLISH_SESSION|Private option body|Company private/);
   for (const field of ['messages', 'artifacts', 'operations', 'data', 'requests', 'userStates']) expect(response.json()).not.toHaveProperty(field);
@@ -46,7 +47,7 @@ it('reads actual Settings metadata and diagnostic counts while withholding trans
 
 it('reads only the selected draft identity/revision/schema references without losing valid transfer checks', async () => {
   const f = await fixture(), response = await f.app.inject({method: 'POST', url: '/api/shell/draft-references', headers: f.headers, payload: {keys: ['draft:empty', 'state:userState-private', 'request:decision:planning', 'draft:company']}});
-  expect(response.statusCode).toBe(200);
+  expect(response.statusCode).toBe(200); expect(draftTransferReferencesSchema.safeParse(response.json()).success).toBe(true);
   expect(response.json()).toMatchObject({threads: [{id: 'empty'}, {id: 'second'}], userStates: [{id: 'userState-private', revision: 3}], requests: [{id: 'decision', revision: 2, presentation: true, responseSchema: {type: 'string'}}]});
   expect(response.body).not.toMatch(/SOURCE_BODY|Private option body|company/);
   expect(f.snapshot).not.toHaveBeenCalled();
@@ -79,7 +80,7 @@ it('reports complete navigation bounds across pages and preserves a cursor durin
   }
   expect(new Set(ids).size).toBe(127); expect(ids).toContain('empty');
   const exact = await f.app.inject({url: '/api/shell/navigation/empty', headers: f.headers});
-  expect(exact.json()).toMatchObject({id: 'empty', updatedAt: '2026-11-07T00:00:00Z'});
+  expect(threadNavigationRowSchema.safeParse(exact.json()).success).toBe(true); expect(exact.json()).toMatchObject({id: 'empty', updatedAt: '2026-11-07T00:00:00Z'});
 });
 
 it('does not admit a draft reference whose JSON owner disagrees with the canonical stored owner', async () => {

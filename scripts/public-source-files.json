@@ -4198,6 +4198,7 @@
     "tests/e2e/shared-smoothness.spec.ts",
     "tests/e2e/shell-error-ownership.spec.ts",
     "tests/e2e/shell-micro-motion.spec.ts",
+    "tests/e2e/shell-navigation-fixture.ts",
     "tests/e2e/shell.playwright.config.ts",
     "tests/e2e/short-tool-overflow.playwright.config.ts",
     "tests/e2e/short-tool-overflow.spec.ts",
