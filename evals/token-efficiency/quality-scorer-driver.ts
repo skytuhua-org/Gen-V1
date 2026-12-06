@@ -59,7 +59,13 @@ export async function runQualityScorerDriver(options: QualityScorerDriverOptions
     quality: report,
     status: summary.dryRun === true ? 'DRY_RUN' : gradingIncomplete || report.status !== 'PASS' ? 'INCOMPLETE_OR_FAIL' : 'PASS',
   };
-  mkdirSync(outDir, { recursive: true, mode: 0o700 });
+  mkdirSync(dirname(outDir), { recursive: true });
+  try {
+    mkdirSync(outDir, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new Error(`Output directory already exists: ${outDir}`);
+    throw error;
+  }
   chmodSync(outDir, 0o700);
   await writeJsonAtomic(join(outDir, 'quality-report.json'), output);
   return {

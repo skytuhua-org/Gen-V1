@@ -89,6 +89,14 @@ describe('offline blind quality scorer driver', () => {
     expect(result.gradingIncomplete).toBe(true);
   });
 
+
+  it('reuses no existing output directory, preventing report overwrite races', async () => {
+    const fixtureResult = fixture();
+    writeGrading(fixtureResult);
+    await runQualityScorerDriver(fixtureResult);
+    await expect(runQualityScorerDriver(fixtureResult)).rejects.toThrow('already exists');
+  });
+
   it('rejects grading evidence bound to different package bytes', async () => {
     const fixtureResult = fixture();
     writeGrading(fixtureResult, { evidenceDigest: '0'.repeat(64) });
