@@ -31,6 +31,16 @@ describe('final holdout sizing', () => {
     expect(first.sizingDigest).toMatch(/^[a-f0-9]{64}$/);
   });
 
+  it('does not treat larger-slice clusters as total holdout clusters without an explicit share', () => {
+    const result = sizeFinalHoldout({
+      version: 1, screeningDigest, tokenClusters, qualityClusters,
+      assumptions: { ...assumptions, largerTaskShare: null },
+    });
+    expect(result.status).toBe('HOLD_INPUT_INCOMPLETE');
+    expect(result.quality.largerTask.projectedTotalClustersAtShare).toBeNull();
+    expect(result.requiredPairedTaskClusters).toBeNull();
+  });
+
   it('holds rather than inventing quality size when blind variance is absent', () => {
     const result = sizeFinalHoldout({ version: 1, screeningDigest, tokenClusters, qualityClusters: [], assumptions });
     expect(result.status).toBe('HOLD_INPUT_INCOMPLETE');

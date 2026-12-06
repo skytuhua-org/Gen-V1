@@ -178,13 +178,14 @@ function qualitySizing(clusters: readonly QualityCluster[], assumptions: Holdout
   const largerTotal = larger.requiredClusters !== null && assumptions.largerTaskShare !== null
     ? Math.ceil(larger.requiredClusters / assumptions.largerTaskShare)
     : null;
-  const required = Math.max(overall.requiredClusters ?? 0, largerTotal ?? larger.requiredClusters ?? 0) || null;
+  const required = Math.max(overall.requiredClusters ?? 0, largerTotal ?? 0) || null;
+  const shareMissing = larger.requiredClusters !== null && assumptions.largerTaskShare === null;
   return {
     minimumImportantDifference: effect,
     overall,
     largerTask: { ...larger, largerTaskShare: assumptions.largerTaskShare, projectedTotalClustersAtShare: largerTotal },
     requiredClusters: required,
-    incomplete: overall.requiredClusters === null || larger.requiredClusters === null || (assumptions.largerTaskShare !== null && largerTotal === null),
+    incomplete: overall.requiredClusters === null || larger.requiredClusters === null || shareMissing || (assumptions.largerTaskShare !== null && largerTotal === null),
   };
 }
 
