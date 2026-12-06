@@ -1,5 +1,6 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { sha256Hex as sha256 } from './hash.ts';
 import { HarnessError, type ResourceGrant } from '../contracts/index.ts';
 import { Sha256Hex } from '../contracts/hashing.ts';
 import { toolOwnerSchema, type ToolOwner } from '../contracts/tool-effects.ts';
@@ -43,7 +44,6 @@ const denied = () => new HarnessError('RESULT_ACCESS_DENIED', 'This private resu
 const invalid = () => new HarnessError('INVALID_RESULT', 'Use a bounded lossless JSON result or valid UTF-8 text.');
 const integrity = () => new HarnessError('RESULT_INTEGRITY', 'The retained private result failed its integrity check.');
 const active = (signal?: AbortSignal) => { if (signal?.aborted) throw new HarnessError('RESULT_CANCELLED', 'Private result access was cancelled.'); };
-const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const utf8 = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
 
 function assertJson(value: unknown, ancestors = new Set<object>(), depth = 0, budget = { nodes: 0 }): void {
