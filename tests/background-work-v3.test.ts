@@ -743,6 +743,37 @@ describe("M10-S07/G01 fork and service gates", () => {
     } finally { rmSync(probe, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); }
   });
 
+  it.skipIf(process.platform !== "win32")("accepts a finishing worker as startup acknowledgment", async () => {
+    const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-start-finishing-"));
+    const jobs = join(probe, "jobs");
+    const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
+    const control = supervisor as unknown as { runSchtasks: (args: string[], timeoutMs?: number) => { ok: boolean; status: number | null; stdout: string; stderr: string } };
+    const originalRunSchtasks = control.runSchtasks.bind(supervisor);
+    control.runSchtasks = (args, timeoutMs) => {
+      const result = originalRunSchtasks(args, timeoutMs);
+      if (args[0] === "/Run") childProcess.spawnSync(process.execPath, ["-e", "setTimeout(()=>{},700)"], { stdio: "ignore" });
+      return result;
+    };
+    let job: Awaited<ReturnType<WindowsTaskSchedulerSupervisor["launch"]>>["job"] | null = null;
+    try {
+      const launched = await supervisor.launch({
+        workId: randomUUID(), deadlineMs: Date.now() + 30_000,
+        spec: {
+          executable: process.execPath, argv: ["-e", "0"], cwd: probe,
+          teardown: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},11500)"], cwd: probe, timeoutMs: 15_000 },
+        },
+      });
+      job = launched.job;
+      expect(await launched.process.wait()).toEqual(expect.objectContaining({ termination: "NONE" }));
+      const receipt = JSON.parse(readFileSync(join(jobs, job.jobName, "exit-receipt.json"), "utf8")) as { teardownConfirmed?: boolean };
+      expect(receipt.teardownConfirmed).toBe(true);
+      expect(await supervisor.unregister(job)).toBe(true);
+    } finally {
+      if (job) await deleteServiceTask(job.jobName, join(jobs, job.jobName, "stop-request"));
+      rmSync(probe, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+    }
+  }, 35_000);
+
   it.skipIf(process.platform !== "win32")("allows bounded service teardown to finish before hard stop", async () => {
     const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-slow-teardown-"));
     const jobs = join(probe, "jobs");

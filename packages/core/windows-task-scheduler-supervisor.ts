@@ -270,7 +270,7 @@ export class WindowsTaskSchedulerSupervisor {
       input.assertCurrent?.();
       const run = this.runSchtasks(["/Run", "/TN", jobName]);
       if (!run.ok) throw new HarnessError("CLEANUP_FAILED", `Task Scheduler start outcome is uncertain: ${run.stderr || run.stdout || `exit ${run.status}`}`);
-      const started = await this.waitForStatus(job, ["running", "stopping", "exited"], 10_000);
+      const started = await this.waitForStatus(job, ["running", "stopping", "finishing", "exited"], 10_000);
       if (!started) throw new HarnessError("CLEANUP_FAILED", "Task Scheduler accepted the job but the owned worker did not acknowledge start.");
       return { job, process: this.processFacade(job, started) };
     } catch (error) {
