@@ -25,6 +25,7 @@ export type CriticalControlId = typeof criticalControls[number];
 export const qualityProtocolV1 = Object.freeze({
   version: 'gen-v1-comparative-quality-v1',
   minimumImportantDifference: 5,
+  scoreComparisonTolerance: 1e-12,
   minimumClustersPerInterval: 2,
   confidenceLevel: 0.95,
   intervalMethod: 'deterministic paired task-cluster percentile bootstrap over cluster-mean differences, two-sided 95% floor-index order-statistic interval',
@@ -330,7 +331,7 @@ export function scoreQualityBatch(input: QualityBatchInput) {
       clusters: summaries.length,
       pointDifference: point,
       ci95: interval,
-      meetsFivePointImprovement: point !== null && point >= qualityProtocolV1.minimumImportantDifference && interval !== null && interval.lower !== null && interval.lower > 0,
+      meetsFivePointImprovement: point !== null && point + qualityProtocolV1.scoreComparisonTolerance >= qualityProtocolV1.minimumImportantDifference && interval !== null && interval.lower !== null && interval.lower > 0,
     };
   };
   const overall = summarize(eligibleRows, bootstrap.overall);

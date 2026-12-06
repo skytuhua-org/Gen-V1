@@ -229,3 +229,23 @@ it('preserves duplicate execution receipts instead of overwriting failure eviden
   expect(report.rows[0]?.executions).toHaveLength(3);
   expect(report.rows[0]?.executions.some(execution => execution.execution === 'TIMEOUT')).toBe(true);
 });
+
+it('does not fail an exact five-point gain because of floating-point rounding', () => {
+  const repetitions = (base: QualityCase, count: number) => Array.from({ length: count }, (_, index) => ({
+    ...base, pairId: `${base.pairId}-${index + 1}`, repetition: index + 1,
+  }));
+  const single = testCase('quality-rounding-1single', false);
+  const highCluster = repetitions(testCase('quality-rounding-2high', false), 3);
+  const lowCluster = repetitions(testCase('quality-rounding-3low', false), 3);
+  const rows = [single, ...highCluster, ...lowCluster];
+  const differences = new Map<QualityCase, number>([
+    [single, 4], [highCluster[0]!, 7], [highCluster[1]!, 7], [highCluster[2]!, 8],
+    [lowCluster[0]!, 3], [lowCluster[1]!, 4], [lowCluster[2]!, 4],
+  ]);
+  const input = batchFor(rows, rows.flatMap(row => scoresForDifference(row, differences.get(row)!)));
+  const report = scoreQualityBatch(input);
+  expect(report.summary.overall.clusters).toBe(3);
+  expect(report.summary.overall.pointDifference).toBeLessThan(5);
+  expect(report.summary.overall.pointDifference).toBeGreaterThan(4.999999999999);
+  expect(report.summary.overall.meetsFivePointImprovement).toBe(true);
+});
