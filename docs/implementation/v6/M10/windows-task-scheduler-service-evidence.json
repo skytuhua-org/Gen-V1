@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T16:18:58.964721Z",
+  "generatedAt": "2026-12-06T18:03:00Z",
   "platform": {
     "platform": "win32",
     "release": "10.0.20348",
@@ -268,6 +268,113 @@
       "orphanSweepAfterCleanup": "GEN_APPC_SWEEP_OK 0; ledger contained only acl.lock after the controlled scenarios",
       "survivalProven": false,
       "interpretation": "controlled faults fail closed with exact receipts or explicit verification failure; none proves service restart, OS restart, logoff survival, arbitrary payload compatibility, or cross-account custody"
+    },
+    {
+      "name": "eb61-production-service-close-reconnect-output-faults",
+      "mode": "InteractiveToken; exact eb61 trusted install and schema-v3 proof-backed host approval",
+      "candidateOnly": true,
+      "candidateSource": "branch devin/m10-task-scheduler-interactive head eb61a4970bb2ba5e819027164778991a2fac8152; final evidence must be regenerated after merge if merged product content differs",
+      "accountBoundary": "non-administrator standard local user; same account as admitting host; no password stored in the task",
+      "approval": {
+        "proofSchemaVersion": 3,
+        "proofStatus": "PASS",
+        "proofCases": 39,
+        "evidenceSha256": "f9d0151741209bb23bdfd1472f7045583e722ac8a98a8fda799c5f3c56da4147",
+        "backendSourceBlobSha": "fb30d7ce4158fe161e4d060eec17f4d8ab419221",
+        "statementId": "34481c2f-f8cc-45d2-b882-a71144746ad9",
+        "supersessionEpoch": 2,
+        "offlineHklmRecordCheck": "PASS",
+        "hostComposition": "COMPOSED",
+        "approvalAudit": "RECORDED",
+        "approvalFence": "CURRENT"
+      },
+      "package": {
+        "installerSha256": "839a6240a706ad921275d523bf3dc6958e1bf788d8ee67f77d96b375e83720ae",
+        "installerBytes": 482121260,
+        "backendFileSha256": "805f51acb537de680264731a4887081f0514a6eefb90ceac37f44de7a3f7c1d2",
+        "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9"
+      },
+      "closeReopenOutput": {
+        "started": true,
+        "composition": "COMPOSED",
+        "job": {
+          "adapterId": "windows-task-scheduler-v1",
+          "jobName": "GenV1-M10-a2e99cc2bf3507101c0126f54523ea8c",
+          "specDigest": "e5a82c82531d230fb8b4be8b041de53fd714632e7d5cb833c43f8853655d5c65",
+          "registeredAt": "2026-12-06T17:54:39.368Z"
+        },
+        "workerTree": [
+          31764,
+          21744
+        ],
+        "hostCloseReopenReconnect": true,
+        "identityToken": "windows-task-scheduler:GenV1-M10-a2e99cc2bf3507101c0126f54523ea8c:e5a82c82531d230fb8b4be8b041de53fd714632e7d5cb833c43f8853655d5c65:31764:2026-12-06T17:54:39.534Z",
+        "reconnectedSameWorkerPid": true,
+        "combinedOutputText": "payload-output:27524\npayload-error-output:27524\n",
+        "outputTruncated": false,
+        "terminal": {
+          "exitCode": 1,
+          "termination": "CANCELLED"
+        },
+        "unregistered": true,
+        "payloadObserved": "payload:27524"
+      },
+      "controlledFaults": {
+        "abruptPayloadTermination": {
+          "jobName": "GenV1-M10-349728325bafa127a4319c763c653285",
+          "payloadPid": 30976,
+          "heartbeatBeforeKill": "1796579774731",
+          "heartbeatAfterKill": "1796579774937",
+          "terminal": {
+            "exitCode": 1,
+            "termination": "NONE"
+          },
+          "unregistered": true,
+          "outcome": "PASS"
+        },
+        "tamperedSpec": {
+          "job": {
+            "adapterId": "windows-task-scheduler-v1",
+            "jobName": "GenV1-M10-1dae76d1f11b01aa5b443c7cda00a995",
+            "specDigest": "5732f0e0e58d6d50f13235d4a7e84557d4c49fcb55ad62947e0c30388b5cbae4",
+            "registeredAt": "2026-12-06T17:58:52.713Z"
+          },
+          "reconnectAfterTamper": false,
+          "registrationWhileTampered": "Running",
+          "terminalAfterControlledStop": {
+            "exitCode": 1,
+            "termination": "CANCELLED",
+            "stopAcknowledged": true
+          },
+          "unregistered": true,
+          "registrationAfterCleanup": "missing",
+          "outcome": "PASS"
+        },
+        "lostTerminalReceipt": {
+          "job": {
+            "adapterId": "windows-task-scheduler-v1",
+            "jobName": "GenV1-M10-198e62ce9fd06b71785c553b1dc0d07c",
+            "specDigest": "dab1ccd63e07a3816233256062449f72f1a1b0827b0444e804512db4186bb3a6",
+            "registeredAt": "2026-12-06T17:59:29.003Z"
+          },
+          "reconnected": true,
+          "waitError": {
+            "code": "VERIFICATION_BACKEND_FAILED",
+            "message": "The service worker terminal receipt is missing or malformed."
+          },
+          "unregistered": true,
+          "registrationAfterCleanup": "missing",
+          "outcome": "PASS"
+        }
+      },
+      "survivalProven": {
+        "applicationClose": true,
+        "disconnectedButLoggedOn": true,
+        "userLogoff": false,
+        "supervisorRestart": false,
+        "osRestart": false
+      },
+      "interpretation": "Exact eb61 trusted-install production composition admitted a confined payload through the proof-backed AppContainer backend and the approved Task Scheduler supervisor. The admitting host exited; a later same-user host reconnected to the exact worker identity, captured stdout and stderr, stopped only that job with a terminal receipt, and removed registration. Controlled faults stayed fail-closed: abrupt payload termination produced exact terminal evidence, tampered publication metadata was not reconnected, and a missing terminal receipt produced VERIFICATION_BACKEND_FAILED. Logoff, supervisor restart, and OS restart remain unproven boundaries, not silent survival claims."
     }
   ]
 }

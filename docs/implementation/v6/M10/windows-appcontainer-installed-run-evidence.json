@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-06T18:03:00Z",
+  "candidateOnly": true,
+  "candidateSource": "branch devin/m10-task-scheduler-interactive head eb61a4970bb2ba5e819027164778991a2fac8152; regenerate after merge if merged product content differs",
+  "platform": {
+    "platform": "win32",
+    "release": "10.0.20348",
+    "version": "Windows Server 2022 Standard"
+  },
+  "backendId": "windows-appcontainer-v1",
+  "approval": {
+    "proofSchemaVersion": 3,
+    "proofStatus": "PASS",
+    "proofCases": 39,
+    "evidenceSha256": "f9d0151741209bb23bdfd1472f7045583e722ac8a98a8fda799c5f3c56da4147",
+    "backendSourceBlobSha": "fb30d7ce4158fe161e4d060eec17f4d8ab419221",
+    "statementId": "34481c2f-f8cc-45d2-b882-a71144746ad9",
+    "supersessionEpoch": 2,
+    "offlineHklmRecordCheck": "PASS",
+    "hostComposition": "COMPOSED",
+    "approvalAudit": "RECORDED",
+    "approvalFence": "CURRENT"
+  },
+  "package": {
+    "installerSha256": "839a6240a706ad921275d523bf3dc6958e1bf788d8ee67f77d96b375e83720ae",
+    "installerBytes": 482121260,
+    "backendFileSha256": "805f51acb537de680264731a4887081f0514a6eefb90ceac37f44de7a3f7c1d2",
+    "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9"
+  },
+  "accountBoundary": "installed host exercised as non-administrator standard local user; exact AppContainer confined process identity required",
+  "ordinaryRunLifecycle": {
+    "fast": {
+      "state": "SETTLED",
+      "outcome": "SUCCEEDED",
+      "processIdentity": {
+        "pid": 19496,
+        "creationToken": "windows-appcontainer:S-1-15-2-1578517043-2301168845-1641014539-2972805530-2348792504-916054910-275332346:19496",
+        "platform": "win32",
+        "capturedAt": "2026-12-06T17:53:03.311Z"
+      },
+      "outputContainedStdoutAndStderr": true,
+      "launchAdmission": {
+        "backendId": "windows-appcontainer-v1",
+        "backendConfigurationDigest": "1f46b51297f8dd42397315ddc527bbe38e0a6ea9a1e5e0cdf3f0cb3aeb0667d5",
+        "platformProofRef": "m03-windows-appcontainer-native-proof.json",
+        "profileId": "WORKSPACE_EXECUTE_NO_NETWORK",
+        "profileVersion": 1,
+        "executableSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
+        "argv": [
+          "-e",
+          "console.log('installed-run-output');console.error('installed-run-error');require('fs').writeFileSync('fast-done.txt','done')"
+        ],
+        "cwd": "<workspace>",
+        "readRoots": [
+          "<workspace>"
+        ],
+        "writeRoots": [
+          "<workspace>"
+        ],
+        "networkPolicy": {
+          "mode": "none"
+        },
+        "secretRefs": [],
+        "admittedAt": "2026-12-06T17:53:03.310Z"
+      }
+    },
+    "cancelled": {
+      "state": "SETTLED",
+      "outcome": "CANCELLED",
+      "processIdentity": {
+        "pid": 14100,
+        "creationToken": "windows-appcontainer:S-1-15-2-4283744575-150277722-4244265304-1844760566-2041084888-3528209984-3425100797:14100",
+        "platform": "win32",
+        "capturedAt": "2026-12-06T17:53:08.727Z"
+      },
+      "error": "Cancelled before exit."
+    },
+    "closeBoundary": {
+      "stateAfterReopen": "SETTLED",
+      "outcomeAfterReopen": "CANCELLED",
+      "error": "Cancelled before exit.",
+      "history": [
+        {
+          "from": null,
+          "to": "QUEUED",
+          "at": "2026-12-06T17:53:09.188Z"
+        },
+        {
+          "from": "QUEUED",
+          "to": "RUNNING",
+          "at": "2026-12-06T17:53:13.980Z"
+        },
+        {
+          "from": "RUNNING",
+          "to": "SETTLED",
+          "at": "2026-12-06T17:53:30.199Z"
+        }
+      ],
+      "heartbeatBeforeClose": "1796579609967",
+      "reopenedHeartbeat": "1796579609967",
+      "laterHeartbeat": "1796579609967",
+      "heartbeatFrozenAcrossClose": true
+    },
+    "close": {
+      "method": "cdp-browser-close",
+      "graceful": true,
+      "hostClosed": true
+    },
+    "closeSummaryBeforeClose": {
+      "serviceSupervisorProven": false,
+      "runWorkStopsWithApp": true,
+      "uncertainWork": 0,
+      "activeWork": 1
+    },
+    "closeSummaryAfterReopen": {
+      "serviceSupervisorProven": false,
+      "runWorkStopsWithApp": true,
+      "uncertainWork": 0,
+      "activeWork": 0
+    }
+  },
+  "interpretation": "Installed ordinary RUN work used the approved AppContainer backend with exact confined process identity and byte output custody. A user stop became SETTLED/CANCELLED instead of UNKNOWN after the backend launcher-receipt fix. A RUN active across graceful application close did not continue as foreground-owned work: after reopen it was settled CANCELLED, heartbeat evidence did not advance, and no uncertain work remained. This is RUN-lifetime evidence only; service work has separate Task Scheduler custody evidence."
+}
