@@ -2,10 +2,11 @@ import {expect, test, type Page} from '@playwright/test';
 import {resolve} from 'node:path';
 import type {ShellSettingsReadModel, ThreadNavigationRow} from '../../packages/contracts/shell-read-models';
 import type {HostCommand} from '../../packages/contracts';
+import {DEFAULT_PREFERENCES, getPreferences} from '../../packages/contracts/preferences.ts';
 
-const thread = (id: string): ThreadNavigationRow => ({id, title: 'Archived ' + id, status: 'ready', projectName: 'Synthetic project', runId: null, createdAt: '2026-11-06', updatedAt: '2026-11-06'});
+const thread = (id: string): ThreadNavigationRow => ({id, title: 'Archived ' + id, status: 'ready', projectName: 'Synthetic project', runId: null, createdAt: '2026-11-06T00:00:00.000Z', updatedAt: '2026-11-06T00:00:00.000Z'});
 async function setup(page: Page) {
-  const model: ShellSettingsReadModel = {sequence: 7, settings: {theme: 'dark', modelId: 'model-one'}, accounts: [], skills: [], skillProposals: [], learning: {supported: true, status: 'idle', lastReview: null}, projects: [{id: 'project', name: 'Synthetic project'}], resources: [], resourcePage: {total: 0, nextCursor: null}, counts: {threads: 2, archivedThreads: 1, artifacts: 0, resources: 0, uncertainOperations: 0}};
+  const model: ShellSettingsReadModel = {sequence: 7, settings: {theme: 'dark', modelId: 'model-one', preferences: DEFAULT_PREFERENCES}, accounts: [], skills: [], skillProposals: [], learning: {supported: true, status: 'idle', lastReview: null}, projects: [{id: 'project', name: 'Synthetic project'}], resources: [], resourcePage: {total: 0, nextCursor: null}, counts: {threads: 2, archivedThreads: 1, artifacts: 0, resources: 0, uncertainOperations: 0}};
   const commands: HostCommand[] = [];
   const control: {settingsGate: Promise<void> | null; failSaves: boolean} = {settingsGate: null, failSaves: false};
   await page.route('**/api/**', async route => {
@@ -18,7 +19,7 @@ async function setup(page: Page) {
     if (path === '/api/commands') {
       const command = route.request().postDataJSON() as HostCommand; commands.push(command);
       if (command.type === 'settings.update' && control.failSaves) return route.fulfill({status: 503, json: {error: {message: 'Synthetic save failure'}}});
-      if (command.type === 'settings.update') model.settings = {...model.settings, ...command.payload};
+      if (command.type === 'settings.update') model.settings = {...model.settings, ...command.payload, preferences: getPreferences({preferences: {...model.settings.preferences, ...(command.payload.preferences as Record<string, unknown> | undefined)}})};
       return route.fulfill({json: {commandId: command.id, seq: ++model.sequence, result: {}}});
     }
     if (path === '/api/environment') return route.fulfill({json: {revision: 0, entries: [], secretStorageAvailable: false}});
