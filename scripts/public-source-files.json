@@ -4179,6 +4179,7 @@
     "tests/e2e/scoped-conversation.playwright.config.ts",
     "tests/e2e/scoped-conversation.spec.ts",
     "tests/e2e/scoped-conversation.vite.config.ts",
+    "tests/e2e/secret-check.spec.ts",
     "tests/e2e/settings-appearance-guard-fixture.tsx",
     "tests/e2e/settings-appearance-guard.playwright.config.ts",
     "tests/e2e/settings-appearance-guard.spec.ts",

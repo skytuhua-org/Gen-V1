@@ -72,9 +72,7 @@ function SecretHarness(){
    initialScan={variant==='clean'?{scanId:null,result:secretScanFixture('clean')}:{scanId:'scan-1',result:secretScanFixture(variant)}}
    preflightInput={{}}
    onRetry={async approval=>{setRetries(value=>[...value,approval??'plain']);}}
-   onAskAgent={text=>setDraft(current=>current.startsWith(text)?current:text+(current.trim()?'
-
-'+current:''))}/>
+   onAskAgent={text=>setDraft(current=>current.startsWith(text)?current:text+(current.trim()?String.fromCharCode(10,10)+current:''))}/>
  </>;
 }
 

@@ -78,7 +78,7 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
   const label = ACTION_LABEL[action];
   const title = incompleteOnly
     ? "Couldn't fully check this commit"
-    : scope === 'commit' ? 'Possible secrets in this commit' : "Possible secrets in commits you're pushing";
+    : scope === 'commit' ? 'Possible secrets in this commit' : "Possible secrets in commits you’re pushing";
 
   const absorbRefusal = (error: unknown) => {
     const details = (error as { details?: { scanId?: string | null; result?: SecretScanResult } })?.details;
