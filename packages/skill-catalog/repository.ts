@@ -4,6 +4,7 @@ import {HarnessError} from '../contracts/index.ts';
 import {Sha256Hex} from '../contracts/hashing.ts';
 import {skillCatalogEntrySchema,skillCatalogPageSchema,skillCatalogQuerySchema,skillCatalogSourceSchema,skillReferenceSchema,type SkillAvailability,type SkillCatalogEntry,type SkillCatalogPage,type SkillCatalogQuery,type SkillCatalogScope,type SkillCatalogSource,type SkillReference} from '../contracts/skill-catalog.ts';
 
+export const catalogPackageByteLimit=16*1024*1024;
 export const catalogHash=(value:unknown)=>createHash('sha256').update(typeof value==='string'||Buffer.isBuffer(value)?value:JSON.stringify(value)).digest('hex');
 export interface CatalogFileCustody {path:string;bytes:number;digest:string;identity?:{dev:string;ino:string}}
 export interface CatalogCustody {kind:'filesystem'|'harness';root?:string;path?:string;identity?:{dev:string;ino:string};files:CatalogFileCustody[];record?:{name:string;revision:number};binding:string}
@@ -31,12 +32,12 @@ const fail=(code:string,message:string):never=>{throw new HarnessError(code,mess
 const hash=Sha256Hex;
 const custodyIdentitySchema=z.strictObject({dev:z.string().regex(/^\d{1,20}$/),ino:z.string().regex(/^\d{1,20}$/)});
 const catalogPathSchema=z.string().min(1).max(4096).refine(path=>!/[\x00-\x1f]/.test(path)&&!path.includes('\\')&&!path.startsWith('/')&&!/^[A-Za-z]:/.test(path)&&!path.split('/').some(part=>!part||part==='.'||part==='..'));
-const catalogFileCustodySchema=z.strictObject({path:catalogPathSchema,bytes:z.number().int().nonnegative().max(16*1024*1024),digest:hash,identity:custodyIdentitySchema.optional()});
+const catalogFileCustodySchema=z.strictObject({path:catalogPathSchema,bytes:z.number().int().nonnegative().max(catalogPackageByteLimit),digest:hash,identity:custodyIdentitySchema.optional()});
 const catalogCustodySchema=z.strictObject({
  kind:z.enum(['filesystem','harness']),root:z.string().min(1).max(4096).optional(),path:z.string().min(1).max(4096).optional(),identity:custodyIdentitySchema.optional(),
  files:z.array(catalogFileCustodySchema).max(512),record:z.strictObject({name:z.string().min(1).max(200),revision:z.number().int().positive().max(Number.MAX_SAFE_INTEGER)}).optional(),binding:hash,
 }).superRefine((custody,ctx)=>{
- if(custody.files.reduce((total,file)=>total+file.bytes,0)>16*1024*1024)ctx.addIssue({code:'custom',message:'The catalog custody exceeds its byte limit.'});
+ if(custody.files.reduce((total,file)=>total+file.bytes,0)>catalogPackageByteLimit)ctx.addIssue({code:'custom',message:'The catalog custody exceeds its byte limit.'});
  if(custody.kind==='filesystem'&&(!custody.root||!custody.path||!custody.identity))ctx.addIssue({code:'custom',message:'Filesystem custody requires its root identity.'});
 });
 const catalogItemSchema=z.strictObject({entry:skillCatalogEntrySchema,custody:catalogCustodySchema.optional()});
