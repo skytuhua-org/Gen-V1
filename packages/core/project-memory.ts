@@ -8,8 +8,7 @@ import { PROJECT_MEMORY_LIMITS as LIMITS, memoryActionSchema, memoryItemV1Schema
 import { digest, Store } from '../storage/store.ts';
 import { ProjectTools } from '../workspace/tools.ts';
 import { storedAuthorityResource } from './authority-entity-state.ts';
-import { storedExecutionThread } from './execution-context-state.ts';
-import { storedWorkspaceBinding, storedWorkspaceProject, storedWorkspaceProjectRoot } from '../workspace/workspace-custody-state.ts';
+import { storedWorkspaceBinding, storedWorkspaceCustodyThread, storedWorkspaceProject, storedWorkspaceProjectRoot } from '../workspace/workspace-custody-state.ts';
 import { capabilityEnabled } from './capability-flags.ts';
 import { readBoundFile, withResourceGrant } from './file-access.ts';
 import { projectMemoryDeletionLedgerPath } from './security.ts';
@@ -280,7 +279,7 @@ export class ProjectMemory {
   }
   /** Synchronous attestation for an already admitted host lifecycle transaction. */
   currentAccess(projectId: string, threadId: string): MemoryAccess {
-    const project = storedWorkspaceProject(this.store, projectId), thread = storedExecutionThread(this.store, threadId), root = storedWorkspaceProjectRoot(this.store, projectId);
+    const project = storedWorkspaceProject(this.store, projectId), thread = storedWorkspaceCustodyThread(this.store, threadId), root = storedWorkspaceProjectRoot(this.store, projectId);
     if (!project || project.authority.kind !== 'local' || !thread || thread.projectId !== projectId || thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate' || this.store.get('archivedThread', threadId) || !root || !physicalMatches(root)) fail('The attested project or owning conversation changed.', 'CAPABILITY_DENIED');
     const workspace = thread!.workspaceId ? storedWorkspaceBinding(this.store, thread!.workspaceId) : null;
     if (thread!.workspaceId && (!workspace || workspace.threadId !== threadId || workspace.projectId !== projectId || !physicalMatches(workspace))) fail('The working copy changed.', 'CAPABILITY_DENIED');
@@ -300,7 +299,7 @@ export class ProjectMemory {
   }
   private requireEnabled(access: MemoryAccess): Config { this.assertAccess(access); const config = this.config(access); if (!this.enabled() || !config.enabled) fail('Project memory requires an explicit project opt-in and reviewed host activation.', 'MEMORY_DISABLED'); if (!this.fenceIdentity || digest(this.store.get('projectMemoryLedger', this.profileId)) !== digest(this.fenceIdentity)) fail('Project memory needs durable deletion-ledger enrollment.', 'MEMORY_DELETION_LEDGER'); return config; }
   private sourceThread(access: MemoryAccess, threadId: string): Thread {
-    const thread = storedExecutionThread(this.store, threadId);
+    const thread = storedWorkspaceCustodyThread(this.store, threadId);
     if (!thread || thread.projectId !== access.projectId || (thread.accountId ?? null) !== access.accountId || thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate' || this.store.get('archivedThread', threadId) || !this.config(access).sourceThreadIds.includes(threadId)) fail('This source is outside the approved project and account scope.', 'MEMORY_SOURCE_DENIED');
     return thread!;
   }

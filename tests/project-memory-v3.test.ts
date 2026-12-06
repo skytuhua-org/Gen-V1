@@ -126,7 +126,7 @@ it('fails closed on malformed project authority evidence before memory access', 
 it('fails closed on malformed owning-thread evidence before memory access', async () => {
   const f = await fixture(), thread = f.store.get<Record<string, unknown>>('thread', 'thread')!;
   f.store.internal('fixture.corrupt-memory-thread', 'thread', () => f.store.put('thread', 'thread', 'thread', { ...thread, epoch: null }));
-  expect(() => f.memory.currentAccess('project', 'thread')).toThrowError(expect.objectContaining({ code: 'EXECUTION_CONTEXT_STORE_INVALID' }));
+  expect(() => f.memory.currentAccess('project', 'thread')).toThrowError(expect.objectContaining({ code: 'WORKSPACE_CUSTODY_STORE_INVALID' }));
 });
 
 it('fails closed on malformed workspace evidence before memory access', async () => {
