@@ -64,7 +64,7 @@ it('does not skip if the revision or API is unavailable',async()=>{
 it('selects the agents evidence inputs without reserving Windows for unrelated changes',()=>{
   const decide=(files:unknown)=>classifyBrowserComparison(base,comparison(files),'agents-ui-evidence');
   for(const path of ['apps/web/src/styles.css','packages/contracts/workspace.ts','packages/desktop-contract/index.ts',
-    'packages/core/split-workspace-layout.ts','tests/e2e/agents-workspace-fixture.tsx',
+    'packages/core/split-workspace-layout.ts','third-party/vespin/inbox-columns.ts','.nvmrc','tests/e2e/agents-workspace-fixture.tsx',
     'tests/e2e/vite.config.ts','pnpm-lock.yaml','.github/actions/setup/action.yml','.github/workflows/agents-ui-evidence.yml'])
     expect(decide([file(path)]),path).toBe('matched');
   expect(decide([file('SECURITY.md'),file('docs/guide.md'),file('apps/server/index.ts')])).toBe('unaffected');

@@ -14,9 +14,9 @@ function affectsBrowser(path) {
 
 function affectsAgentsEvidence(path) {
   // The evidence fixture also loads the full App, including its shared package graph.
-  return /^(?:apps\/web|packages|patches|\.github\/actions\/setup)\//.test(path)
+  return /^(?:apps\/web|packages|third-party\/vespin|patches|\.github\/actions\/setup)\//.test(path)
     || /^tests\/e2e\/(?:agents-workspace[^/]*|vite\.config\.ts)$/.test(path)
-    || /^(?:package\.json|pnpm-(?:lock|workspace)\.yaml|\.npmrc|vite\.config\.ts|tsconfig[^/]*\.json|scripts\/ci-browser-paths\.mjs|\.github\/workflows\/agents-ui-evidence\.yml)$/.test(path);
+    || /^(?:package\.json|pnpm-(?:lock|workspace)\.yaml|\.npmrc|\.nvmrc|vite\.config\.ts|tsconfig[^/]*\.json|scripts\/ci-browser-paths\.mjs|\.github\/workflows\/agents-ui-evidence\.yml)$/.test(path);
 }
 
 export function classifyBrowserComparison(base, comparison, scope) {
