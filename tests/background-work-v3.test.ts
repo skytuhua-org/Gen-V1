@@ -743,6 +743,43 @@ describe("M10-S07/G01 fork and service gates", () => {
     } finally { rmSync(probe, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); }
   });
 
+  it.skipIf(process.platform !== "win32")("allows bounded service teardown to finish before hard stop", async () => {
+    const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-slow-teardown-"));
+    const jobs = join(probe, "jobs");
+    const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
+    let job: Awaited<ReturnType<WindowsTaskSchedulerSupervisor["launch"]>>["job"] | null = null;
+    try {
+      const launched = await supervisor.launch({
+        workId: randomUUID(), deadlineMs: Date.now() + 30_000,
+        spec: {
+          executable: process.execPath, argv: ["-e", "setTimeout(()=>{},30000)"], cwd: probe,
+          teardown: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},6500)"], cwd: probe, timeoutMs: 10_000 },
+        },
+      });
+      job = launched.job;
+      const started = Date.now();
+      const stopping = launched.process.terminate();
+      let finishing = false;
+      for (let attempt = 0; attempt < 50 && !finishing; attempt++) {
+        try { finishing = (JSON.parse(readFileSync(join(jobs, job.jobName, "status.json"), "utf8")) as { state?: string }).state === "finishing"; } catch { /* status rewrite in progress */ }
+        if (!finishing) await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      expect(finishing).toBe(true);
+      const reconnectSupervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
+      const reconnected = await reconnectSupervisor.reconnect(launched.job);
+      expect(reconnected).not.toBeNull();
+      await stopping;
+      expect(Date.now() - started).toBeGreaterThanOrEqual(5_000);
+      expect(await reconnected!.wait()).toEqual(expect.objectContaining({ termination: "CANCELLED" }));
+      const receipt = JSON.parse(readFileSync(join(jobs, job.jobName, "exit-receipt.json"), "utf8")) as { teardownConfirmed?: boolean };
+      expect(receipt.teardownConfirmed).toBe(true);
+      expect(await supervisor.unregister(job)).toBe(true);
+    } finally {
+      if (job) await deleteServiceTask(job.jobName, join(jobs, job.jobName, "stop-request"));
+      rmSync(probe, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+    }
+  }, 30_000);
+
   it.skipIf(process.platform !== "win32")("refuses service reconnect when the exact worker runtime bytes change", async () => {
     const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-runtime-drift-"));
     const jobs = join(probe, "jobs");

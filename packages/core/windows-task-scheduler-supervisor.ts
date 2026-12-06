@@ -70,6 +70,7 @@ export const windowsTaskSchedulerExitReceiptSchema = z.strictObject({
 });
 type WorkerStatus = z.infer<typeof windowsTaskSchedulerWorkerStatusSchema>;
 type WorkerExitReceipt = z.infer<typeof windowsTaskSchedulerExitReceiptSchema>;
+const serviceSpecTeardownSchema = z.object({ teardown: z.object({ timeoutMs: positiveSafeInteger.optional() }).optional() });
 
 const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
 const iso = () => new Date().toISOString();
@@ -358,6 +359,14 @@ export class WindowsTaskSchedulerSupervisor {
           if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
         });
         let terminal = await this.waitForStatus(job, ["exited"], 5_000);
+        if (!terminal) {
+          const current = await this.status(job);
+          const spec = await readJson(paths.specPath, serviceSpecTeardownSchema);
+          if (current?.state === "finishing" && spec?.teardown) {
+            const teardownMs = Math.max(1, Math.min(spec.teardown.timeoutMs ?? 30_000, 120_000));
+            terminal = await this.waitForStatus(job, ["exited"], teardownMs + 2_000);
+          }
+        }
         if (!terminal) {
           this.runSchtasks(["/End", "/TN", job.jobName], 5_000);
           terminal = await this.waitForStatus(job, ["exited"], 5_000);
