@@ -143,12 +143,16 @@ export class DurableWakeupScheduler {
     if (row) invalidSchedulerState();
   }
   private entityRow(kind: string, id: string): { value: unknown } | null {
-    const row = this.store.db.prepare("SELECT body FROM entities WHERE kind=? AND id=?").get(kind, id) as { body: string } | undefined;
+    const row = this.store.db.prepare("SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?").get(kind, id) as { threadId: string | null; body: string } | undefined;
+    if (row && row.threadId !== null) invalidSchedulerState();
     return row ? { value: parseSchedulerJson(row.body) } : null;
   }
   private entityRows(kind: string): { id: string; value: unknown }[] {
-    return (this.store.db.prepare("SELECT id, body FROM entities WHERE kind=? ORDER BY rowid").all(kind) as { id: string; body: string }[])
-      .map(row => ({ id: row.id, value: parseSchedulerJson(row.body) }));
+    return (this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid").all(kind) as { id: string; threadId: string | null; body: string }[])
+      .map(row => {
+        if (row.threadId !== null) invalidSchedulerState();
+        return { id: row.id, value: parseSchedulerJson(row.body) };
+      });
   }
   private recoveryOccurrences(): BackgroundOccurrenceV1[] {
     return (this.store.db.prepare("SELECT id, body FROM entities WHERE kind='backgroundOccurrence' ORDER BY rowid").all() as { id: string; body: string }[]).flatMap(row => {

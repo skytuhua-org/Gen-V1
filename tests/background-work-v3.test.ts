@@ -2681,3 +2681,12 @@ describe("M10 durable stored-state validation", () => {
     expect(() => f.coordinator.idleOptIns()).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
   });
 });
+
+
+it('fails closed when a global scheduler row carries contradictory SQL custody', async () => {
+  const f = fixture();
+  enable('jobs.backgroundV1');
+  const wakeup = f.coordinator.scheduler.register(command('background.wakeup.register'), { taskId: 'custody-task', trigger: { kind: 'AT_UTC', dueAtMs: f.now() + 60_000 } });
+  f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','backgroundWakeup',wakeup.wakeupId);
+  await expect(f.coordinator.scheduler.tick()).rejects.toMatchObject({ code: 'BACKGROUND_STORE_INVALID' });
+});

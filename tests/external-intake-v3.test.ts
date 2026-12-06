@@ -701,3 +701,16 @@ describe("durable external intake state validation", () => {
     await expect(g.intake.approve(command("intake.approve"), { intakeId: proposed.intakeId, modelId: "test/model" })).rejects.toMatchObject({ code: "INTAKE_STORE_INVALID" });
   });
 });
+
+
+it('fails closed when global intake rows carry contradictory SQL custody', async () => {
+  const f = fixture();
+  await f.intake.pollOnce();
+  const record = f.intake.records()[0]!;
+  f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','intakeRecord',record.intakeId);
+  expect(() => f.intake.records()).toThrowError(expect.objectContaining({ code: 'INTAKE_STORE_INVALID' }));
+
+  const g = fixture();
+  g.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','intakeConfig','global');
+  await expect(g.intake.pollOnce()).rejects.toMatchObject({ code: 'INTAKE_STORE_INVALID' });
+});
