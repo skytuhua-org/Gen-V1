@@ -1984,6 +1984,87 @@ describe("M10 v6 completeness regressions", () => {
     const release = await gate.acquire("background", null);
     release();
   });
+  async function startIdle(f: ReturnType<typeof fixture>) {
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    const idle = { projectId: "p1", profileId: "verify", intervalMs: 60_000 };
+    f.coordinator.configureIdle(command("background.idle.configure"), { ...idle, enabled: true });
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "idle", idle });
+    f.advance(60_000);
+    await f.coordinator.scheduler.tick();
+    return work;
+  }
+
+  it.each(["throw", "reject"] as const)("settles idle executor %s with exact capacity custody", async failure => {
+    const gate = new ModelCapacity(1);
+    const f = fixture({ gate, idleExecutor: () => {
+      if (failure === "throw") throw new Error("Synthetic invocation failure");
+      return Promise.reject(new Error("Synthetic executor rejection"));
+    } });
+    const work = await startIdle(f);
+    await waitFor(() => !f.coordinator.scheduler.busy);
+    if (failure === "throw") {
+      expect(f.coordinator.work(work.workId)).toMatchObject({ state: "SETTLED", outcome: "FAILED" });
+      expect(f.coordinator.permitHeld(work.workId)).toBe(false);
+    } else {
+      expect(f.coordinator.work(work.workId)).toMatchObject({ state: "UNKNOWN", outcome: null });
+      expect(f.coordinator.permitHeld(work.workId)).toBe(true);
+      const signal = AbortSignal.timeout(50);
+      await expect(gate.acquire("background", null, signal)).rejects.toMatchObject({ code: "MODEL_REQUEST_CANCELLED" });
+      f.coordinator.confirmTeardown(work.workId);
+    }
+    const release = await gate.acquire("background", null, AbortSignal.timeout(1_000));
+    f.coordinator.confirmTeardown(work.workId);
+    await expect(gate.acquire("background", null, AbortSignal.timeout(50))).rejects.toMatchObject({ code: "MODEL_REQUEST_CANCELLED" });
+    release();
+  });
+
+  it("ignores a late idle rejection after confirmed terminal settlement", async () => {
+    const gate = new ModelCapacity(1);
+    let reject!: (error: Error) => void;
+    const f = fixture({ gate, idleExecutor: () => new Promise((_resolve, rejectExecution) => { reject = rejectExecution; }) });
+    const work = await startIdle(f);
+    await waitFor(() => typeof reject === "function");
+    f.coordinator.settle(work.workId, "CANCELLED", "Confirmed by owner");
+    const replacement = await gate.acquire("background", null, AbortSignal.timeout(1_000));
+    reject(new Error("Late rejection"));
+    await waitFor(() => !f.coordinator.scheduler.busy);
+    expect(f.coordinator.work(work.workId)).toMatchObject({ state: "SETTLED", outcome: "CANCELLED", error: "Confirmed by owner" });
+    expect(f.coordinator.permitHeld(work.workId)).toBe(false);
+    await expect(gate.acquire("background", null, AbortSignal.timeout(50))).rejects.toMatchObject({ code: "MODEL_REQUEST_CANCELLED" });
+    replacement();
+  });
+
+  it("does not dispatch a cancelled idle execution after waiting for capacity", async () => {
+    const gate = new ModelCapacity(1);
+    const release = await gate.acquire("background", null);
+    const executor = vi.fn(async () => ({ outcome: "SUCCEEDED" as const, teardownConfirmed: true }));
+    const f = fixture({ gate, idleExecutor: executor });
+    const work = await startIdle(f);
+    f.coordinator.cancel(command("background.work.cancel"), work.workId);
+    release();
+    await waitFor(() => !f.coordinator.scheduler.busy);
+    expect(executor).not.toHaveBeenCalled();
+    expect(f.coordinator.work(work.workId)).toMatchObject({ state: "SETTLED", outcome: "CANCELLED" });
+    expect(f.coordinator.permitHeld(work.workId)).toBe(false);
+  });
+
+  it.each([true, false])("honors idle teardown confirmation %s if persisting the result fails", async confirmed => {
+    const gate = new ModelCapacity(1);
+    const f = fixture({ gate, idleExecutor: async () => ({ outcome: "FAILED", teardownConfirmed: confirmed }) });
+    const internal = f.store.internal.bind(f.store);
+    vi.spyOn(f.store, "internal").mockImplementation((type, threadId, apply) => {
+      if (type === "background.idle.settled") throw new Error("Synthetic settlement write failure");
+      return internal(type, threadId, apply);
+    });
+    const work = await startIdle(f);
+    await waitFor(() => !f.coordinator.scheduler.busy);
+    expect(f.store.get("backgroundWakeup", `${work.workId}:idle`)).toMatchObject({ state: "BLOCKED", blockedReason: "DELIVERY_FAILED" });
+    expect(f.coordinator.permitHeld(work.workId)).toBe(!confirmed);
+    if (!confirmed) f.coordinator.confirmTeardown(work.workId);
+    const release = await gate.acquire("background", null, AbortSignal.timeout(1_000));
+    release();
+  });
+
   it("records idle executor failure instead of confirming the occurrence and still releases a vacuous permit", async () => {
     const gate = new ModelCapacity(1);
     const f = fixture({ gate, idleExecutor: async () => ({ outcome: "FAILED", teardownConfirmed: true, error: "source snapshot unavailable" }) });
