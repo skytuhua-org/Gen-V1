@@ -265,8 +265,9 @@ function TraceWaterfall({element:{props}}:ComponentRenderProps){
   <header className="work-object-heading trace-heading">
    {data.title?<h3>{data.title}</h3>:<span/>}
    <div className="trace-summary">
-    {layout.timed&&<span className="trace-pill trace-pill-total">{milliseconds(layout.end-layout.start)}</span>}
-    {errorCount>0&&<span className="trace-pill trace-pill-error">{errorCount} {errorCount===1?'error':'errors'}</span>}
+    {layout.timed&&<span className="trace-stat-total">{milliseconds(layout.end-layout.start)}</span>}
+    {errorCount>0&&<><span className="trace-sep" aria-hidden="true">&middot;</span><span className="trace-stat-error">{errorCount} {errorCount===1?'error':'errors'}</span></>}
+    <span className="trace-sep" aria-hidden="true">&middot;</span>
     <span className="trace-count">{layout.filtering?`${layout.rows.length} of ${data.spans.length} spans`:`${data.spans.length} supplied spans`}</span>
    </div>
   </header>
@@ -281,7 +282,7 @@ function TraceWaterfall({element:{props}}:ComponentRenderProps){
   </div></div>
   <MotionRegion open={Boolean(selected)} animate={detailMotion.current}>{selected&&<div className="trace-detail"><div><h4>{selected.name}</h4>{selected.service&&<span className="trace-detail-service">{selected.service}</span>}{selected.detail&&<p>{selected.detail}</p>}</div><dl><div><dt>Status</dt><dd className={`trace-detail-status is-${selected.status}`}>{selected.status}</dd></div><div><dt>Relative start</dt><dd>{selected.startMs===undefined?'Timing unavailable':milliseconds(selected.startMs)}</dd></div><div><dt>Duration</dt><dd>{selected.durationMs===undefined?'Timing unavailable':milliseconds(selected.durationMs)}</dd></div></dl></div>}</MotionRegion>
   {p.actionId&&<footer className="work-object-footer"><span>{selected&&saved.sourceRevision!==data.revision?'Select a span again after the source changed.':'Times come from the supplied trace.'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||saved.sourceRevision!==data.revision} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Ask about span'}</button></footer>}
-  <ActionError error={selectionError||action.error}/><Source text={data.source}/>
+  <ActionError error={selectionError||action.error}/>
  </section>;
 }
 export const WORK_OBJECT_REGISTRY:ComponentRegistry={WorkflowBoard,ArchitectureCanvas,TraceWaterfall};
