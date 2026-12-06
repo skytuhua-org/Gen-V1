@@ -233,7 +233,9 @@ describe('thread switching bindings (#1598 T01)', () => {
     expect(findChordConflict('Alt+ArrowDown', 'search')).toBe('Next prompt');
     expect(findChordConflict('Ctrl+Alt+ArrowDown', 'threadSidebar3')).toBeNull();
     expect(findChordConflict('ArrowDown', 'threadSidebar3')).toBe('Next prompt from history');
-    expect(findChordConflict('Shift+Alt+ArrowDown', 'threadSidebar3')).toBeNull();
+    expect(findChordConflict('Shift+Alt+ArrowDown', 'threadSidebar3')).toBe('Move a focused thread to the next section');
+    expect(findChordConflict('Shift+Alt+ArrowUp', 'threadSidebar3')).toBe('Move a focused thread to the previous section');
+    expect(findChordConflict('Shift+Alt+ArrowLeft', 'threadSidebar3')).toBeNull();
   });
 });
 

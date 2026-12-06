@@ -4,6 +4,7 @@ import {isConnectionProviderId} from './connections.ts';
 import {preferencesSchema} from './preferences.ts';
 import type {ConnectionAccount} from './accounts.ts';
 import type {SkillSummary, SkillProposalSummary} from './skills.ts';
+import type {SidebarSectionV1} from './sidebar-sections.ts';
 
 export type ThreadNavigationRow = Pick<Thread, 'id' | 'title' | 'projectId' | 'projectName' | 'createdAt' | 'updatedAt' | 'status' | 'runId' | 'kind' | 'parentThreadId' | 'presentation'> & Partial<Pick<Thread,'workspaceId'|'modelId'|'thinkingLevel'>> & {threadRevision?: string};
 /** Presentation metadata identity, not command or credential authority. */
@@ -14,6 +15,8 @@ export interface ShellPage<T> {sequence: number; total: number; items: T[]; next
 export interface NavigationPage extends ShellPage<ThreadNavigationRow> {
   order: 'created-desc';
   stats: {pinned: number; working: number; waiting: number; settled: number; minOrder: number; maxOrder: number};
+  /** Present only when the ui.sidebarSectionsV1 flag is on. */
+  sections?: SidebarSectionV1[];
 }
 export type ShellResourceRow = Pick<ResourceGrant, 'id' | 'threadId' | 'kind' | 'label' | 'writable' | 'path'>;
 export interface ShellSettingsReadModel {
@@ -55,6 +58,7 @@ export const threadNavigationRowSchema = z.strictObject({
   presentation: z.strictObject({
     pinned: z.boolean().optional(), unread: z.boolean().optional(), settled: z.boolean().optional(),
     order: z.number().finite().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).optional(),
+    sectionId: boundedId.nullable().optional(), completionAlertsMuted: z.boolean().optional(),
   }).optional(),
   workspaceId: boundedId.optional(),
   modelId: z.string().max(300).nullish(),
@@ -71,12 +75,17 @@ export const shellThreadPageSchema = z.strictObject({
   ...shellPageShape,
   items: z.array(threadNavigationRowSchema).max(100),
 });
+export const sidebarSectionSchema = z.strictObject({
+  id: boundedId, name: z.string().min(1).max(60), order: z.number().finite(),
+  createdAt: isoDate, updatedAt: isoDate,
+});
 export const shellNavigationPageSchema = shellThreadPageSchema.extend({
   order: z.literal('created-desc'),
   stats: z.strictObject({
     pinned: count, working: count, waiting: count, settled: count,
     minOrder: z.number().finite(), maxOrder: z.number().finite(),
   }),
+  sections: z.array(sidebarSectionSchema).max(50).optional(),
 }).strict();
 export const shellResourceRowSchema = z.strictObject({
   id: boundedId,

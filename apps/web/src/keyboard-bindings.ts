@@ -50,6 +50,8 @@ export const KEYBOARD_BINDINGS: readonly KeyboardBinding[] = [
   {id: 'thread-reorder-down', label: 'Move a focused thread down', scope: 'Sidebar', chords: ['Alt+ArrowDown'], handlers: [module('sidebar-reorder.ts')]},
   {id: 'sidebar-search-clear', label: 'Clear the thread search or leave the empty search field', scope: 'Sidebar', chords: ['Escape'], handlers: [module('ShellSidebar.tsx')]},
   {id: 'thread-drag-cancel', label: 'Cancel a sidebar drag', scope: 'Sidebar', chords: ['Escape'], handlers: [module('sidebar-reorder.ts')]},
+  {id: 'thread-move-section-up', label: 'Move a focused thread to the previous section', scope: 'Sidebar', chords: ['Alt+Shift+ArrowUp'], handlers: [module('sidebar-reorder.ts')]},
+  {id: 'thread-move-section-down', label: 'Move a focused thread to the next section', scope: 'Sidebar', chords: ['Alt+Shift+ArrowDown'], handlers: [module('sidebar-reorder.ts')]},
   {id: 'thread-cycle-forward', label: 'Next open thread', scope: 'Sidebar', preference: 'threadCycleForward', hint: 'Hold the modifier to preview threads, ↑/↓ or the chord again to move, release to open', handlers: [module('App.tsx')]},
   {id: 'thread-cycle-backward', label: 'Previous open thread', scope: 'Sidebar', preference: 'threadCycleBackward', handlers: [module('App.tsx')]},
   ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((slot): KeyboardBinding => ({id: `thread-sidebar-${slot}`, label: `Sidebar thread ${slot}`, scope: 'Sidebar', preference: `threadSidebar${slot}` as keyof UiPreferences['keybindings'], handlers: [module('App.tsx')]})),

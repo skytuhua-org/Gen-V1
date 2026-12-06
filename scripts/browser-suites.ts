@@ -52,6 +52,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('settings-appearance-guard'),
   suite('settings-fontsize'),
   suite('sidebar-collapse', ['sidebar-collapse.spec.ts']),
+  suite('sidebar-sections'),
   suite('sidebar-shared-menu', ['sidebar-compact.spec.ts', 'sidebar-shared-menu.spec.ts'], {project:'sidebar-menu'}),
   suite('terminal-excerpts'),
   suite('terminal-read'),

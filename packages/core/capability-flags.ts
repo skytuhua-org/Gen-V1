@@ -104,7 +104,7 @@ type M11FlagKey = (typeof M11_FLAG_KEYS)[number];
 const M14_FLAG_KEYS = ["sessions.branchV1", "sessions.inertImportV1"] as const;
 type M14FlagKey = (typeof M14_FLAG_KEYS)[number];
 
-const M15_FLAG_KEYS = ["ui.sourceWorkbenchV1"] as const;
+const M15_FLAG_KEYS = ["ui.sourceWorkbenchV1", "ui.sidebarSectionsV1"] as const;
 type M15FlagKey = (typeof M15_FLAG_KEYS)[number];
 
 // M16 flag set: consented browser/desktop control. Each risky sub-capability
@@ -158,6 +158,7 @@ export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFl
 
 const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "ui.sourceWorkbenchV1", owner: "m15", description: "Owner-validated source selections and read-only operator workbench contributions." },
+  { key: "ui.sidebarSectionsV1", owner: "m15", description: "User-defined sidebar sections and section membership for threads." },
   { key: "control.consentedBrowserV1", owner: "m16", description: "Consented control of an explicitly selected browser tab; requires an approved driver and explicit per-session consent." },
   { key: "control.selectedDesktopV1", owner: "m16", description: "Consented control of an explicitly selected desktop application; requires an approved driver and explicit per-session consent." },
   { key: "context.compilerV1", owner: "m04-core", description: "Host-issued immutable request preparation and measured context receipts." },

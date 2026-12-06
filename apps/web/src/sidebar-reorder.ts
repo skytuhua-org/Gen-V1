@@ -3,25 +3,29 @@ import type { ThreadNavigationRow as Thread } from '../../../packages/contracts/
 import {chordFor} from './keyboard-bindings';
 import {matchesShortcut} from './shell-layout';
 
-export type SidebarSection = 'pinned' | 'working' | 'flat' | 'settled';
+export type SidebarSection = 'pinned' | 'working' | 'flat' | 'settled' | `section:${string}`;
 type Patch = NonNullable<Thread['presentation']>;
-export type SidebarLists = Record<SidebarSection, Thread[]>;
+export type SidebarLists = Record<string, Thread[]>;
 export interface DropTarget { list: SidebarSection; index: number }
 export interface OrderWrite { id: string; order: number }
 export const REORDER_PAUSED = 'Reordering is paused while search or a filter is active';
 type ReorderOutcome =
   | { kind: 'moved'; item: Thread; direction: -1 | 1; position: number; total: number }
+  | { kind: 'section-moved'; item: Thread; list: SidebarSection; source: HTMLButtonElement }
   | { kind: 'boundary'; direction: -1 | 1 }
   | { kind: 'grouping' | 'failed'; item: Thread }
   | { kind: 'cancelled' | 'locked' };
 
 /** The section a row occupies after a presentation patch, mirroring the sidebar filters. */
-export function sectionOf(item: Thread, showWorking: boolean, patch: Patch = {}): SidebarSection {
+export function sectionOf(item: Thread, showWorking: boolean, patch: Patch = {}, sectionIds?: ReadonlySet<string>): SidebarSection {
   const pinned = patch.pinned ?? item.presentation?.pinned ?? false;
   const settled = patch.settled ?? item.presentation?.settled ?? false;
+  const sectionId = patch.sectionId === undefined ? item.presentation?.sectionId : patch.sectionId;
   if (pinned && !settled) return 'pinned';
+  // R04 DECIDED: settling wins over section membership — a settled member lives in Settled.
   if (settled) return 'settled';
   if (showWorking && (Boolean(item.runId) || item.status === 'working' || item.status === 'awaiting_input')) return 'working';
+  if (sectionIds && typeof sectionId === 'string' && sectionIds.has(sectionId)) return `section:${sectionId}`;
   return 'flat';
 }
 
@@ -48,10 +52,15 @@ export function rebalance(list: readonly Thread[], item: Thread, index: number):
 }
 
 /** The flag patch a drop onto list produces for item, or null when the drop is invalid. */
-export function dropPatch(item: Thread, target: DropTarget, showWorking: boolean): Patch | null {
+export function dropPatch(item: Thread, target: DropTarget, showWorking: boolean, sectionIds?: ReadonlySet<string>): Patch | null {
   if (target.list === 'pinned') return { pinned: true };
-  const patch: Patch = { pinned: false };
-  return sectionOf(item, showWorking, patch) === target.list ? patch : null;
+  if (target.list.startsWith('section:')) {
+    const sectionId = target.list.slice('section:'.length);
+    const patch: Patch = { pinned: false, settled: false, sectionId };
+    return sectionOf(item, showWorking, patch, sectionIds) === target.list ? patch : null;
+  }
+  const patch: Patch = target.list === 'flat' ? { pinned: false, sectionId: null } : { pinned: false };
+  return sectionOf(item, showWorking, patch, sectionIds) === target.list ? patch : null;
 }
 
 /**
@@ -110,6 +119,10 @@ export function useThreadReorder(nav: RefObject<HTMLElement | null>, options: {
   showWorking: boolean;
   /** Group a row belongs to when the list renders grouped runs; drops stay inside them. */
   groupKey?: (item: Thread) => string | null;
+  /** Section ids that currently exist; section membership resolves only inside this set. */
+  sectionIds?: () => ReadonlySet<string>;
+  /** Spring-load: expand a collapsed section header the pointer dwells on during a drag. */
+  expand?: (list: SidebarSection) => void;
   presentation: (item: Thread, patch: Patch) => Promise<boolean>;
   ensureManualOrder?: () => Promise<boolean>;
   prepareMove: (id: string, order: number, viaPointer?: boolean) => void;
@@ -124,7 +137,9 @@ export function useThreadReorder(nav: RefObject<HTMLElement | null>, options: {
   const cancelTouchDrag = useRef<(() => void) | undefined>(undefined);
 
   const itemOf = (id: string) => Object.values(state.current.lists()).flat().find(row => row.id === id);
-  const clear = () => { dragged.current = null; setDragging(null); setTarget(null); };
+  const spring = useRef<{ list: SidebarSection; timer: number } | null>(null);
+  const clearSpring = () => { if (spring.current) { clearTimeout(spring.current.timer); spring.current = null; } };
+  const clear = () => { dragged.current = null; clearSpring(); setDragging(null); setTarget(null); };
   const cancelDrag = () => {
     if (!dragged.current) return false;
     cancelTouchDrag.current?.();
@@ -155,7 +170,7 @@ export function useThreadReorder(nav: RefObject<HTMLElement | null>, options: {
     if (!element || state.current.locked()) return null;
     const hit = insertionAt(element, point.x, point.y, item.id);
     if (!hit) return null;
-    const patch = dropPatch(item, hit.target, state.current.showWorking);
+    const patch = dropPatch(item, hit.target, state.current.showWorking, state.current.sectionIds?.());
     if (!patch) return { ...hit, valid: false as const };
     const { list } = hit.target, rows = state.current.lists()[list].filter(row => row.id !== item.id);
     const index = withinGroup(list, rows, item, hit.target.index, state.current.groupKey);
@@ -165,15 +180,42 @@ export function useThreadReorder(nav: RefObject<HTMLElement | null>, options: {
     return { target: { list, index }, top: hit.gap(index), valid: true as const, patch, writes };
   };
 
+  const dropTargetList = target?.valid ? target.target.list : null;
+
   const drop = (item: Thread, point: { x: number; y: number }) => {
     const resolved = resolve(item, point);
     clear();
     if (resolved?.valid) void commit(item, resolved.patch, resolved.writes);
   };
 
+  /** Section keys in visual order plus the flat tail, the Alt+Shift+Arrow ladder. */
+  const ladder = () => [...Object.keys(state.current.lists()).filter(key => key.startsWith('section:')) as SidebarSection[], 'flat' as const];
+  const moveToSection = (item: Thread, delta: -1 | 1, source: HTMLButtonElement) => {
+    if (state.current.locked()) return false;
+    const steps = ladder();
+    const sectionId = item.presentation?.sectionId;
+    const from = steps.indexOf(sectionId && state.current.sectionIds?.().has(sectionId) ? `section:${sectionId}` : 'flat');
+    if (from < 0) return false;
+    const to = from + delta;
+    if (to < 0 || to >= steps.length) return false;
+    const list = steps[to]!, rows = state.current.lists()[list].filter(row => row.id !== item.id);
+    const patch = dropPatch(item, { list, index: rows.length }, state.current.showWorking, state.current.sectionIds?.());
+    if (!patch) return false;
+    const order = orderFor(rows, rows.length);
+    const writes = order === null ? rebalance(state.current.lists()[list], item, rows.length) : [{ id: item.id, order }];
+    const failed = () => { if (nav.current) state.current.onReorderOutcome({ kind: 'failed', item }); };
+    void commit(item, patch, writes, false).then(ok => {
+      if (!ok) { failed(); return; }
+      if (!nav.current) return;
+      state.current.expand?.(list);
+      state.current.onReorderOutcome({ kind: 'section-moved', item, list, source });
+    }, failed);
+    return true;
+  };
+
   const move = (item: Thread, delta: -1 | 1) => {
     if (state.current.locked()) return false;
-    const section = sectionOf(item, state.current.showWorking);
+    const section = sectionOf(item, state.current.showWorking, {}, state.current.sectionIds?.());
     const rows = state.current.lists()[section];
     const from = rows.findIndex(row => row.id === item.id);
     if (from < 0) return false;
@@ -212,6 +254,12 @@ export function useThreadReorder(nav: RefObject<HTMLElement | null>, options: {
     const over = (event: DragEvent) => {
       const item = dragged.current;
       if (!item || !event.dataTransfer) return;
+      const header = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-section-header][aria-expanded="false"]') : null;
+      const hover = header?.dataset.sectionHeader as SidebarSection | undefined;
+      if (hover && hover !== spring.current?.list) {
+        clearSpring();
+        spring.current = { list: hover, timer: window.setTimeout(() => { spring.current = null; state.current.expand?.(hover); }, 600) };
+      } else if (!hover) clearSpring();
       const resolved = resolve(item, { x: event.clientX, y: event.clientY });
       const rect = element.getBoundingClientRect();
       if (event.clientY - rect.top < 28) element.scrollTop -= 10;
@@ -327,6 +375,7 @@ export function useThreadReorder(nav: RefObject<HTMLElement | null>, options: {
 
   return {
     dragging,
+    dropTargetList,
     indicatorTop: target?.valid ? target.top - (nav.current?.getBoundingClientRect().top ?? 0) + (nav.current?.scrollTop ?? 0) : null,
     /** Call from the row's onDragStart after the workspace payload has been written. */
     begin(item: Thread) { dragged.current = item; setDragging(item); },
@@ -337,6 +386,16 @@ export function useThreadReorder(nav: RefObject<HTMLElement | null>, options: {
     move,
     /** Alt+ArrowUp/Down reorder inside the row's own section. Returns true when handled. */
     key(item: Thread, event: ReactKeyboardEvent<HTMLButtonElement>) {
+      const sectionDirection = matchesShortcut(event, chordFor('thread-move-section-up')) ? -1
+        : matchesShortcut(event, chordFor('thread-move-section-down')) ? 1 : null;
+      if (sectionDirection !== null && state.current.sectionIds) {
+        event.preventDefault();
+        if (state.current.locked()) {
+          if (!event.repeat) state.current.onReorderOutcome({kind:'locked'});
+          return true;
+        }
+        return event.repeat || moveToSection(item, sectionDirection, event.currentTarget);
+      }
       const direction = matchesShortcut(event, chordFor('thread-reorder-up')) ? -1
         : matchesShortcut(event, chordFor('thread-reorder-down')) ? 1 : null;
       if (direction===null) return false;
