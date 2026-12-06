@@ -17,12 +17,12 @@ import { useWorkspace } from './workspace-context';
 import { DocumentAssetProvider, hasPendingDocumentAssets } from './signature-assets';
 import { DocumentEvidenceProvider, type DocumentHandoffState } from './document-evidence';
 import { animateTask, useArtifactEntrance } from './task-motion';
+import {ARTIFACT_STATUS_FLASH, type ArtifactStatusFlash} from './task-status';
 import { readMotionPolicy } from './motion-policy';
 import { PendingStatus } from './LoadingState';
 import {SurfaceBoundary} from './SurfaceBoundary';
 import {useDesktop,useDesktopCloseGuard,useDetachedSurface,usePendingSurface} from './desktop-context';
 import {journalFlush} from './journal';
-import {ARTIFACT_STATUS_FLASH, type ArtifactStatusFlash} from './task-status';
 
 function ArtifactStatusNotice({owner, enabled}: {owner: RefObject<HTMLElement | null>; enabled: boolean}) {
   const [notice, setNotice] = useState<(ArtifactStatusFlash & {source: HTMLElement; sequence: number}) | null>(null);
