@@ -1,0 +1,2562 @@
+{
+  "createdAt": "2026-12-01T20:50:21.840Z",
+  "setup": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-r10-package\\desktop-release-0.6.5\\Gen-V1-Setup-0.6.5-win-x64.exe",
+  "setupSha256": "bedbfdea421ea9afb5ec618ed09ff622f577ade6bd2ddd1534a9f8e281c775d5",
+  "expectedUnpacked": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-r10-package\\desktop-release-0.6.5\\win-unpacked",
+  "installDirectory": "C:\\ha-88749ef71dfc",
+  "nsisGuid": "f973205b-ac9b-56c0-baad-730abd2ca4b3",
+  "version": "0.6.5",
+  "scope": "Owned temporary per-user installation, exact payload/provider custody, two personal installed executable launches per requested phase with local recovery, and identity-bound uninstall. No sign-in, credentials, inference or user-profile adoption.",
+  "inference": false,
+  "auth": false,
+  "memoryRetentionRequested": true,
+  "memoryEnabledRequested": true,
+  "launches": [
+    {
+      "iteration": 1,
+      "mode": "personal",
+      "memoryMode": "default-off",
+      "pid": 2108,
+      "readyMs": 10845,
+      "verifiedOwner": true,
+      "ports": {
+        "hostPort": 53800,
+        "widgetPort": 53801,
+        "debugPort": 53802
+      },
+      "exitCode": 0,
+      "executable": "C:\\ha-88749ef71dfc\\Gen V1.exe",
+      "passed": true
+    },
+    {
+      "iteration": 2,
+      "mode": "personal",
+      "memoryMode": "default-off",
+      "pid": 3944,
+      "readyMs": 9460,
+      "verifiedOwner": true,
+      "ports": {
+        "hostPort": 53800,
+        "widgetPort": 53801,
+        "debugPort": 53802
+      },
+      "exitCode": 0,
+      "executable": "C:\\ha-88749ef71dfc\\Gen V1.exe",
+      "passed": true
+    },
+    {
+      "iteration": 1,
+      "mode": "personal",
+      "memoryMode": "enabled",
+      "pid": 3420,
+      "readyMs": 9455,
+      "verifiedOwner": true,
+      "ports": {
+        "hostPort": 53800,
+        "widgetPort": 53801,
+        "debugPort": 53802
+      },
+      "exitCode": 0,
+      "executable": "C:\\ha-88749ef71dfc\\Gen V1.exe",
+      "passed": true
+    },
+    {
+      "iteration": 2,
+      "mode": "personal",
+      "memoryMode": "enabled",
+      "pid": 8780,
+      "readyMs": 10042,
+      "verifiedOwner": true,
+      "ports": {
+        "hostPort": 53800,
+        "widgetPort": 53801,
+        "debugPort": 53802
+      },
+      "exitCode": 0,
+      "executable": "C:\\ha-88749ef71dfc\\Gen V1.exe",
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "preflightObservations": [
+    {
+      "stage": "before-install",
+      "startedAt": "2026-12-01T20:50:21.841Z",
+      "timeoutMs": 60000,
+      "elapsedMs": 2051,
+      "status": "completed",
+      "subphases": [
+        {
+          "phase": "script-start",
+          "scriptElapsedMs": 44,
+          "observedElapsedMs": 1578
+        },
+        {
+          "phase": "registry-complete",
+          "scriptElapsedMs": 120,
+          "observedElapsedMs": 1638
+        },
+        {
+          "phase": "shortcuts-complete",
+          "scriptElapsedMs": 155,
+          "observedElapsedMs": 1672
+        },
+        {
+          "phase": "cache-complete",
+          "scriptElapsedMs": 158,
+          "observedElapsedMs": 1676
+        },
+        {
+          "phase": "processes-complete",
+          "scriptElapsedMs": 169,
+          "observedElapsedMs": 1687
+        },
+        {
+          "phase": "result-complete",
+          "scriptElapsedMs": 462,
+          "observedElapsedMs": 1980
+        }
+      ]
+    },
+    {
+      "stage": "pre-install-recheck",
+      "startedAt": "2026-12-01T20:50:23.892Z",
+      "timeoutMs": 60000,
+      "elapsedMs": 1970,
+      "status": "completed",
+      "subphases": [
+        {
+          "phase": "script-start",
+          "scriptElapsedMs": 31,
+          "observedElapsedMs": 1489
+        },
+        {
+          "phase": "registry-complete",
+          "scriptElapsedMs": 86,
+          "observedElapsedMs": 1535
+        },
+        {
+          "phase": "shortcuts-complete",
+          "scriptElapsedMs": 132,
+          "observedElapsedMs": 1582
+        },
+        {
+          "phase": "cache-complete",
+          "scriptElapsedMs": 137,
+          "observedElapsedMs": 1587
+        },
+        {
+          "phase": "processes-complete",
+          "scriptElapsedMs": 145,
+          "observedElapsedMs": 1595
+        },
+        {
+          "phase": "result-complete",
+          "scriptElapsedMs": 491,
+          "observedElapsedMs": 1941
+        }
+      ]
+    },
+    {
+      "stage": "after-install",
+      "startedAt": "2026-12-01T20:58:35.983Z",
+      "timeoutMs": 60000,
+      "elapsedMs": 2035,
+      "status": "completed",
+      "subphases": [
+        {
+          "phase": "script-start",
+          "scriptElapsedMs": 45,
+          "observedElapsedMs": 1581
+        },
+        {
+          "phase": "registry-complete",
+          "scriptElapsedMs": 132,
+          "observedElapsedMs": 1656
+        },
+        {
+          "phase": "shortcuts-complete",
+          "scriptElapsedMs": 164,
+          "observedElapsedMs": 1687
+        },
+        {
+          "phase": "cache-complete",
+          "scriptElapsedMs": 167,
+          "observedElapsedMs": 1691
+        },
+        {
+          "phase": "processes-complete",
+          "scriptElapsedMs": 177,
+          "observedElapsedMs": 1701
+        },
+        {
+          "phase": "result-complete",
+          "scriptElapsedMs": 442,
+          "observedElapsedMs": 1966
+        }
+      ]
+    },
+    {
+      "stage": "before-uninstall",
+      "startedAt": "2026-12-01T21:03:39.398Z",
+      "timeoutMs": 60000,
+      "elapsedMs": 2185,
+      "status": "completed",
+      "subphases": [
+        {
+          "phase": "script-start",
+          "scriptElapsedMs": 45,
+          "observedElapsedMs": 1658
+        },
+        {
+          "phase": "registry-complete",
+          "scriptElapsedMs": 152,
+          "observedElapsedMs": 1751
+        },
+        {
+          "phase": "shortcuts-complete",
+          "scriptElapsedMs": 183,
+          "observedElapsedMs": 1782
+        },
+        {
+          "phase": "cache-complete",
+          "scriptElapsedMs": 187,
+          "observedElapsedMs": 1785
+        },
+        {
+          "phase": "processes-complete",
+          "scriptElapsedMs": 197,
+          "observedElapsedMs": 1796
+        },
+        {
+          "phase": "result-complete",
+          "scriptElapsedMs": 477,
+          "observedElapsedMs": 2076
+        }
+      ]
+    },
+    {
+      "stage": "after-uninstall-poll",
+      "startedAt": "2026-12-01T21:03:56.777Z",
+      "timeoutMs": 60000,
+      "elapsedMs": 2340,
+      "status": "completed",
+      "subphases": [
+        {
+          "phase": "script-start",
+          "scriptElapsedMs": 40,
+          "observedElapsedMs": 1754
+        },
+        {
+          "phase": "registry-complete",
+          "scriptElapsedMs": 114,
+          "observedElapsedMs": 1818
+        },
+        {
+          "phase": "shortcuts-complete",
+          "scriptElapsedMs": 150,
+          "observedElapsedMs": 1854
+        },
+        {
+          "phase": "cache-complete",
+          "scriptElapsedMs": 154,
+          "observedElapsedMs": 1857
+        },
+        {
+          "phase": "processes-complete",
+          "scriptElapsedMs": 176,
+          "observedElapsedMs": 1880
+        },
+        {
+          "phase": "result-complete",
+          "scriptElapsedMs": 566,
+          "observedElapsedMs": 2270
+        }
+      ]
+    },
+    {
+      "stage": "after-uninstall",
+      "startedAt": "2026-12-01T21:03:59.861Z",
+      "timeoutMs": 60000,
+      "elapsedMs": 2006,
+      "status": "completed",
+      "subphases": [
+        {
+          "phase": "script-start",
+          "scriptElapsedMs": 30,
+          "observedElapsedMs": 1534
+        },
+        {
+          "phase": "registry-complete",
+          "scriptElapsedMs": 85,
+          "observedElapsedMs": 1580
+        },
+        {
+          "phase": "shortcuts-complete",
+          "scriptElapsedMs": 134,
+          "observedElapsedMs": 1630
+        },
+        {
+          "phase": "cache-complete",
+          "scriptElapsedMs": 139,
+          "observedElapsedMs": 1635
+        },
+        {
+          "phase": "processes-complete",
+          "scriptElapsedMs": 147,
+          "observedElapsedMs": 1643
+        },
+        {
+          "phase": "result-complete",
+          "scriptElapsedMs": 482,
+          "observedElapsedMs": 1978
+        }
+      ]
+    }
+  ],
+  "preflight": {
+    "entries": [],
+    "shortcuts": [
+      {
+        "present": false,
+        "path": "C:\\Users\\Administrator\\Desktop\\Gen V1.lnk"
+      },
+      {
+        "present": false,
+        "path": "C:\\Users\\Administrator\\Desktop\\Generative Harness.lnk"
+      },
+      {
+        "present": false,
+        "path": "C:\\Users\\Public\\Desktop\\Gen V1.lnk"
+      },
+      {
+        "present": false,
+        "path": "C:\\Users\\Public\\Desktop\\Generative Harness.lnk"
+      },
+      {
+        "present": false,
+        "path": "C:\\Users\\Administrator\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Gen V1.lnk"
+      },
+      {
+        "present": false,
+        "path": "C:\\Users\\Administrator\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Generative Harness.lnk"
+      },
+      {
+        "present": false,
+        "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Gen V1.lnk"
+      },
+      {
+        "present": false,
+        "path": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Generative Harness.lnk"
+      }
+    ],
+    "updaterCache": {
+      "present": false,
+      "path": "C:\\Users\\Administrator\\AppData\\Local\\generative-harness-desktop-updater"
+    },
+    "runningAppPids": []
+  },
+  "expectedPayload": {
+    "files": 95934,
+    "bytes": 2605935468,
+    "sha256": "42561f2fc8de941e3081830d89eac860afe0a1aec86f58e65673e82d7b15bd32",
+    "maxInstalledPathLength": 214
+  },
+  "installerProgressSetup": "ready",
+  "installerObservation": {
+    "phase": "installer",
+    "startedAt": "2026-12-01T20:50:26.577Z",
+    "timeoutMs": 1200000,
+    "elapsedMs": 489405,
+    "status": "completed",
+    "pid": 5620,
+    "spawnElapsedMs": 3,
+    "exit": {
+      "elapsedMs": 489405,
+      "code": 0,
+      "signal": null
+    },
+    "close": {
+      "elapsedMs": 489405,
+      "code": 0,
+      "signal": null
+    },
+    "stdoutBytes": 0,
+    "stderrBytes": 0,
+    "failure": null,
+    "terminationRequested": false,
+    "pathProgress": [
+      {
+        "elapsedMs": 30016,
+        "durationMs": 8,
+        "status": "completed",
+        "root": "ordinary",
+        "sampledFiles": 16,
+        "absent": 16,
+        "sizeMatched": 0,
+        "sizeMismatched": 0,
+        "refused": 0,
+        "uninstaller": "absent"
+      },
+      {
+        "elapsedMs": 120012,
+        "durationMs": 9,
+        "status": "completed",
+        "root": "ordinary",
+        "sampledFiles": 16,
+        "absent": 16,
+        "sizeMatched": 0,
+        "sizeMismatched": 0,
+        "refused": 0,
+        "uninstaller": "absent"
+      },
+      {
+        "elapsedMs": 300008,
+        "durationMs": 17,
+        "status": "completed",
+        "root": "ordinary",
+        "sampledFiles": 16,
+        "absent": 8,
+        "sizeMatched": 8,
+        "sizeMismatched": 0,
+        "refused": 0,
+        "uninstaller": "absent"
+      }
+    ]
+  },
+  "installCommand": {
+    "exitCode": 0,
+    "stdout": "",
+    "stderr": "",
+    "elapsedMs": 489405
+  },
+  "installedRegistry": [
+    {
+      "hive": "HKCU",
+      "view": 64,
+      "values": {
+        "InstallLocation": "C:\\ha-88749ef71dfc"
+      },
+      "kind": "install"
+    },
+    {
+      "hive": "HKCU",
+      "view": 64,
+      "values": {
+        "DisplayVersion": "0.6.5",
+        "UninstallString": "\"C:\\ha-88749ef71dfc\\Uninstall Gen V1.exe\" /currentuser"
+      },
+      "kind": "uninstall"
+    },
+    {
+      "hive": "HKCU",
+      "view": 32,
+      "values": {
+        "InstallLocation": "C:\\ha-88749ef71dfc"
+      },
+      "kind": "install"
+    },
+    {
+      "hive": "HKCU",
+      "view": 32,
+      "values": {
+        "DisplayVersion": "0.6.5",
+        "UninstallString": "\"C:\\ha-88749ef71dfc\\Uninstall Gen V1.exe\" /currentuser"
+      },
+      "kind": "uninstall"
+    }
+  ],
+  "payloadCustody": {
+    "matches": true,
+    "files": 95934,
+    "bytes": 2605935468,
+    "sha256": "42561f2fc8de941e3081830d89eac860afe0a1aec86f58e65673e82d7b15bd32"
+  },
+  "providerVerification": {
+    "passed": true,
+    "receipt": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-packaged-providers\\run-1796158770817-da0ba770-3433-4a9f-8f9f-7de9f0e0cc1e\\verification.json"
+  },
+  "memoryRetention": {
+    "version": 1,
+    "scope": "Seeded disposable retained records reviewed through the exact installed application with production memory flags off. No enabled recall, automatic extraction, native checkpoint or live-provider evaluation.",
+    "seed": {
+      "evidenceRoot": {
+        "path": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-e-0f71b8087204",
+        "dev": "918798797",
+        "ino": "3940649676040956"
+      },
+      "profile": {
+        "path": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-e-0f71b8087204\\host",
+        "dev": "918798797",
+        "ino": "3377699722629017"
+      },
+      "project": {
+        "path": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-e-0f71b8087204\\memory-project",
+        "dev": "918798797",
+        "ino": "3377699722629039"
+      },
+      "profileId": "dd66b17a4a12f321f5aac1d3d6e7a74ede0181703c2063159885c240557aff2b",
+      "projectIdentity": "7f57a28da4d421386535ef8bdeabee53dc710afbc9f2cd8a0e2bb2d4c0dcf46d",
+      "projectId": "installed-memory-project",
+      "threadId": "installed-memory-thread",
+      "items": {
+        "edit": {
+          "id": "936e87e1-fd5b-40c2-85e0-f6308b90f6a7",
+          "revision": 2,
+          "source": {
+            "ownerThreadId": "installed-memory-thread",
+            "sourceKind": "MESSAGE",
+            "sourceId": "installed-memory-source-edit",
+            "sourceRevision": "dc89a1c2035480c21ec533285a0c1f6136d7f8b2e797b646ec68946a620ee2ab",
+            "capturedSeq": 4,
+            "digest": "1cd9f1584c8176f2a0ff5d2e40c1eec62a41c430793ddbbc5be06b6d5b4d2c9a",
+            "observedStatus": "REPORTED"
+          }
+        },
+        "accept": {
+          "id": "1cb4ed11-bc8a-4f65-9c41-8573888150d5",
+          "revision": 1,
+          "source": {
+            "ownerThreadId": "installed-memory-thread",
+            "sourceKind": "MESSAGE",
+            "sourceId": "installed-memory-source-accept",
+            "sourceRevision": "58b9c33e93fd3a2fa1b96d07865f563cc2ec47555b521a452569dc152b070f74",
+            "capturedSeq": 7,
+            "digest": "70b5714584f1bd5886f48e9eb15693ebc6fcea5c62c09ea305c616eb00a4b1ea",
+            "observedStatus": "REPORTED"
+          }
+        },
+        "reject": {
+          "id": "a413aba5-7b0a-4cd1-9e39-ddab86c08311",
+          "revision": 1,
+          "source": {
+            "ownerThreadId": "installed-memory-thread",
+            "sourceKind": "MESSAGE",
+            "sourceId": "installed-memory-source-reject",
+            "sourceRevision": "cadca00bf0b362050dc55b256f52e95bb05cebb9e6cecd43a6f9b62bb0b4a0df",
+            "capturedSeq": 9,
+            "digest": "4f9f7cb66fc380d8802ba930dfee0febb30f7cfb313780a058fa1a36b020f77e",
+            "observedStatus": "REPORTED"
+          }
+        },
+        "forget": {
+          "id": "639e121c-594c-4467-8606-6684af51ead9",
+          "revision": 2,
+          "source": {
+            "ownerThreadId": "installed-memory-thread",
+            "sourceKind": "MESSAGE",
+            "sourceId": "installed-memory-source-forget",
+            "sourceRevision": "9af7170f72c1563842723ea68ed437a4e966e20fd9510e5648632832caf9d113",
+            "capturedSeq": 11,
+            "digest": "6cfb671cd79688bf24b8e51973e17efa16e4b34c607c5512a8f20d7538a2f977",
+            "observedStatus": "REPORTED"
+          }
+        },
+        "stale": {
+          "id": "181b5f38-6b4c-4e97-8dc5-8d504c0f7bba",
+          "revision": 2,
+          "source": {
+            "ownerThreadId": "installed-memory-thread",
+            "sourceKind": "MESSAGE",
+            "sourceId": "installed-memory-source-stale",
+            "sourceRevision": "68a6f8cab4f3080fc2a8219aad46c7fe61113944a7f13cd866e1dd32cb07899e",
+            "capturedSeq": 14,
+            "digest": "4170bf79fbb5e824c6f1c5241a9012e0a894e73b537970d5cd91d1edfc7d311a",
+            "observedStatus": "REPORTED"
+          }
+        },
+        "missing": {
+          "id": "32b51cea-0ecd-40d1-ab7c-56e151d23cab",
+          "revision": 2,
+          "source": {
+            "ownerThreadId": "installed-memory-thread",
+            "sourceKind": "MESSAGE",
+            "sourceId": "installed-memory-source-missing",
+            "sourceRevision": "81a0c307f18a3ade3ea75aee316246ae27e72fc6dad8e4cc735d7b3809427d1a",
+            "capturedSeq": 17,
+            "digest": "4498572bed620709b0f3da28d2e3a57cea46f8956b8f8e7ae2f7ca719846fdca",
+            "observedStatus": "REPORTED"
+          }
+        }
+      },
+      "empty": {
+        "projectId": "installed-empty-memory-project",
+        "projectIdentity": "4d638f2da0f501af1ff30deacca9dc4d3062ad021829bc5af945e9789641a5de",
+        "threadId": "installed-empty-memory-thread",
+        "projectName": "Installed empty memory proof",
+        "threadTitle": "Installed empty memory review",
+        "project": {
+          "path": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-e-0f71b8087204\\empty-memory-project",
+          "dev": "918798797",
+          "ino": "3377699722629077"
+        }
+      }
+    },
+    "hostDefaultOff": true,
+    "seedEnablement": "Constructor-local fixture creation only; project disabled before installed launch.",
+    "providerNetworkCalls": null,
+    "observations": [
+      {
+        "iteration": 1,
+        "step": "installed-default-off-read",
+        "available": false,
+        "enabled": false,
+        "accountId": null,
+        "itemCount": 6,
+        "tombstoneCount": 0
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-unavailable-keyboard-actions",
+        "visibleDisabledReason": true,
+        "enableRejected": true,
+        "closeFocusReached": true,
+        "refreshFocusReached": true,
+        "exportFocusReached": true
+      },
+      {
+        "iteration": 1,
+        "step": "exact-pinned-source",
+        "itemId": "936e87e1-fd5b-40c2-85e0-f6308b90f6a7",
+        "source": {
+          "ownerThreadId": "installed-memory-thread",
+          "sourceKind": "MESSAGE",
+          "sourceId": "installed-memory-source-edit",
+          "sourceRevision": "dc89a1c2035480c21ec533285a0c1f6136d7f8b2e797b646ec68946a620ee2ab",
+          "capturedSeq": 4,
+          "digest": "1cd9f1584c8176f2a0ff5d2e40c1eec62a41c430793ddbbc5be06b6d5b4d2c9a",
+          "observedStatus": "REPORTED"
+        },
+        "capturedTextMatched": true,
+        "changedMessageNotSubstituted": true,
+        "inertText": true,
+        "screenshot": {
+          "file": "installed-memory-source.png",
+          "bytes": 214824,
+          "sha256": "697afba3bed2bc2d6b96becdb72600a31e74304c979f08ac23aa840b16c4a534",
+          "viewport": {
+            "width": 1440,
+            "height": 960
+          },
+          "theme": "dark"
+        }
+      },
+      {
+        "iteration": 1,
+        "step": "review-edit-accept-reject",
+        "editedRevision": 3,
+        "acceptedRevision": 2,
+        "rejectedState": "EXPIRED",
+        "screenshot": {
+          "file": "installed-memory-reviewed.png",
+          "bytes": 189750,
+          "sha256": "22a7d4e0bb7cc58ccfae458ce55e5d68dc4b5be329a11df95b6bea5a01d6a3b6",
+          "viewport": {
+            "width": 1440,
+            "height": 960
+          },
+          "theme": "dark"
+        }
+      },
+      {
+        "iteration": 1,
+        "step": "rejected-record-retained",
+        "screenshot": {
+          "file": "installed-memory-rejected.png",
+          "bytes": 178526,
+          "sha256": "76d7b4f142e9a1956b546bf2aa3801b1ece21ac04af8e500441a54c92bb39306",
+          "viewport": {
+            "width": 1440,
+            "height": 960
+          },
+          "theme": "dark"
+        }
+      },
+      {
+        "iteration": 1,
+        "step": "explicit-redacted-export",
+        "file": "installed-memory-redacted-export.json",
+        "bytes": 2302,
+        "sha256": "5c3f80508cbc0c9008ff9a82f6c5ba007f226a80b6cbc71a48424555b1c86a2d",
+        "redacted": true,
+        "sensitiveItemRedacted": true,
+        "sourceBodiesAbsent": true,
+        "nativeSave": {
+          "downloadBehavior": "default",
+          "downloadBehaviorResetAcknowledged": true,
+          "owner": {
+            "pid": 2108,
+            "executable": "C:\\ha-88749ef71dfc\\Gen V1.exe"
+          },
+          "destination": {
+            "file": "installed-memory-redacted-export.json",
+            "evidenceRoot": {
+              "path": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-e-0f71b8087204",
+              "dev": "918798797",
+              "ino": "3940649676040956"
+            },
+            "absentBeforeDispatch": true,
+            "regularFileReadBack": true,
+            "identityLeaseHeldThroughReadback": true
+          },
+          "dialog": {
+            "status": "completed",
+            "pid": 2108,
+            "processStartTicks": "639317555757218592",
+            "dialogHandle": "6882138",
+            "dialogTitle": "Export project memory",
+            "events": [
+              {
+                "phase": "ready",
+                "pid": 2108,
+                "processStartTicks": "639317555757218592",
+                "dialogHandle": null,
+                "elapsedMs": 429
+              },
+              {
+                "phase": "dialog-found",
+                "pid": 2108,
+                "processStartTicks": "639317555757218592",
+                "dialogHandle": "6882138",
+                "elapsedMs": 1081
+              },
+              {
+                "phase": "file-name-set",
+                "pid": 2108,
+                "processStartTicks": "639317555757218592",
+                "dialogHandle": "6882138",
+                "elapsedMs": 2986
+              },
+              {
+                "phase": "save-invoked",
+                "pid": 2108,
+                "processStartTicks": "639317555757218592",
+                "dialogHandle": "6882138",
+                "elapsedMs": 3892
+              },
+              {
+                "phase": "dialog-closed",
+                "pid": 2108,
+                "processStartTicks": "639317555757218592",
+                "dialogHandle": "6882138",
+                "elapsedMs": 4207
+              },
+              {
+                "phase": "target-released",
+                "pid": 2108,
+                "processStartTicks": "639317555757218592",
+                "dialogHandle": "6882138",
+                "elapsedMs": 6140
+              }
+            ]
+          },
+          "completion": {
+            "status": "saved",
+            "admitted": true,
+            "filename": "project-memory-installed-memory-project.json",
+            "bytes": 2302,
+            "sha256": "5c3f80508cbc0c9008ff9a82f6c5ba007f226a80b6cbc71a48424555b1c86a2d"
+          }
+        }
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-cancelled-native-export",
+        "outputAbsent": true,
+        "noDownloadSuccessClaim": true,
+        "dialog": {
+          "status": "completed",
+          "pid": 2108,
+          "processStartTicks": "639317555757218592",
+          "dialogHandle": "3801980",
+          "dialogTitle": "Export project memory",
+          "events": [
+            {
+              "phase": "ready",
+              "pid": 2108,
+              "processStartTicks": "639317555757218592",
+              "dialogHandle": null,
+              "elapsedMs": 411
+            },
+            {
+              "phase": "dialog-found",
+              "pid": 2108,
+              "processStartTicks": "639317555757218592",
+              "dialogHandle": "3801980",
+              "elapsedMs": 1034
+            },
+            {
+              "phase": "file-name-set",
+              "pid": 2108,
+              "processStartTicks": "639317555757218592",
+              "dialogHandle": "3801980",
+              "elapsedMs": 2939
+            },
+            {
+              "phase": "cancel-invoked",
+              "pid": 2108,
+              "processStartTicks": "639317555757218592",
+              "dialogHandle": "3801980",
+              "elapsedMs": 3760
+            },
+            {
+              "phase": "dialog-closed",
+              "pid": 2108,
+              "processStartTicks": "639317555757218592",
+              "dialogHandle": "3801980",
+              "elapsedMs": 3971
+            },
+            {
+              "phase": "target-released",
+              "pid": 2108,
+              "processStartTicks": "639317555757218592",
+              "dialogHandle": "3801980",
+              "elapsedMs": 3990
+            }
+          ]
+        },
+        "completion": {
+          "status": "cancelled",
+          "admitted": true,
+          "filename": "project-memory-installed-memory-project.json"
+        }
+      },
+      {
+        "iteration": 1,
+        "step": "forget-tombstone",
+        "tombstone": {
+          "itemId": "639e121c-594c-4467-8606-6684af51ead9",
+          "deletionRevision": 3,
+          "purgeStatus": "PENDING"
+        },
+        "screenshot": {
+          "file": "installed-memory-forgotten.png",
+          "bytes": 180598,
+          "sha256": "06d4b564c7529d16294072b1fe57147bacea1a6c0d1bc2111a7201dc85cc5595",
+          "viewport": {
+            "width": 1440,
+            "height": 960
+          },
+          "theme": "dark"
+        }
+      },
+      {
+        "iteration": 1,
+        "step": "review-command-observation",
+        "commandTypes": [],
+        "providerNetworkCalls": null,
+        "providerNetworkMeasurement": "Not measured. This proof performs no model-generation or sign-in actions."
+      },
+      {
+        "iteration": 1,
+        "step": "post-exit-storage",
+        "installedHostMode": "default-off",
+        "samePhysicalProfile": true,
+        "available": false,
+        "enabled": false,
+        "accountCount": 0,
+        "activeRunCount": 0,
+        "usageOwners": 0,
+        "recordCounts": {
+          "outbox": 0,
+          "modelRequest": 0,
+          "projectMemoryAuxiliaryUsage": 0,
+          "projectMemoryRequestUsage": 0,
+          "projectMemoryExtraction": 0,
+          "projectMemoryDerived": 0
+        },
+        "auxiliaryUsage": {
+          "scope": {
+            "projectId": "installed-memory-project",
+            "projectIdentity": "7f57a28da4d421386535ef8bdeabee53dc710afbc9f2cd8a0e2bb2d4c0dcf46d",
+            "threadId": "installed-memory-thread",
+            "accountId": null,
+            "bindingDigest": "fa7d17108c57462d1eabef21b7d254444aea3ff866f0361640b7515762a09899"
+          },
+          "extraction": {
+            "modelCalls": 0,
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cost": 0,
+            "pending": 0
+          },
+          "consolidation": {
+            "modelCalls": 0,
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cost": 0,
+            "pending": 0
+          },
+          "retrieval": {
+            "requests": 0,
+            "injectedBytes": 0,
+            "latencyMs": 0
+          }
+        },
+        "liveMemory": null,
+        "providerNetworkCalls": null
+      },
+      {
+        "iteration": 2,
+        "step": "installed-default-off-read",
+        "available": false,
+        "enabled": false,
+        "accountId": null,
+        "itemCount": 5,
+        "tombstoneCount": 1
+      },
+      {
+        "iteration": 2,
+        "step": "r10-installed-unavailable-keyboard-actions",
+        "visibleDisabledReason": true,
+        "enableRejected": true,
+        "closeFocusReached": true,
+        "refreshFocusReached": true,
+        "exportFocusReached": true
+      },
+      {
+        "iteration": 2,
+        "step": "restart-retained-review",
+        "editedRevision": 3,
+        "acceptedRevision": 2,
+        "rejectedState": "EXPIRED",
+        "screenshot": {
+          "file": "installed-memory-restart-reviewed.png",
+          "bytes": 190651,
+          "sha256": "61c630fd80d2440feba77ab4414a3a9f73974d0d862d3053f2ce1d4170682f14",
+          "viewport": {
+            "width": 1440,
+            "height": 960
+          },
+          "theme": "dark"
+        }
+      },
+      {
+        "iteration": 2,
+        "step": "restart-tombstone",
+        "tombstone": {
+          "itemId": "639e121c-594c-4467-8606-6684af51ead9",
+          "deletionRevision": 3,
+          "purgeStatus": "PENDING"
+        },
+        "screenshot": {
+          "file": "installed-memory-restart-tombstone.png",
+          "bytes": 175255,
+          "sha256": "1f49f38a74294cf980e1e770ec97a20d3b2a36d53159785607a28e9ca9e566a9",
+          "viewport": {
+            "width": 1440,
+            "height": 960
+          },
+          "theme": "dark"
+        }
+      },
+      {
+        "iteration": 2,
+        "step": "review-command-observation",
+        "commandTypes": [],
+        "providerNetworkCalls": null,
+        "providerNetworkMeasurement": "Not measured. This proof performs no model-generation or sign-in actions."
+      },
+      {
+        "iteration": 2,
+        "step": "post-exit-storage",
+        "installedHostMode": "default-off",
+        "samePhysicalProfile": true,
+        "available": false,
+        "enabled": false,
+        "accountCount": 0,
+        "activeRunCount": 0,
+        "usageOwners": 0,
+        "recordCounts": {
+          "outbox": 0,
+          "modelRequest": 0,
+          "projectMemoryAuxiliaryUsage": 0,
+          "projectMemoryRequestUsage": 0,
+          "projectMemoryExtraction": 0,
+          "projectMemoryDerived": 0
+        },
+        "auxiliaryUsage": {
+          "scope": {
+            "projectId": "installed-memory-project",
+            "projectIdentity": "7f57a28da4d421386535ef8bdeabee53dc710afbc9f2cd8a0e2bb2d4c0dcf46d",
+            "threadId": "installed-memory-thread",
+            "accountId": null,
+            "bindingDigest": "fa7d17108c57462d1eabef21b7d254444aea3ff866f0361640b7515762a09899"
+          },
+          "extraction": {
+            "modelCalls": 0,
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cost": 0,
+            "pending": 0
+          },
+          "consolidation": {
+            "modelCalls": 0,
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cost": 0,
+            "pending": 0
+          },
+          "retrieval": {
+            "requests": 0,
+            "injectedBytes": 0,
+            "latencyMs": 0
+          }
+        },
+        "liveMemory": null,
+        "providerNetworkCalls": null
+      }
+    ]
+  },
+  "launchDiagnostics": [
+    {
+      "iteration": 1,
+      "pid": 2108,
+      "available": true,
+      "clock": "since-launch-observer-attached",
+      "hashScope": "prefix",
+      "hashLimitBytes": 262144,
+      "lineLimitBytes": 2048,
+      "eventLimit": 32,
+      "streams": {
+        "stdout": {
+          "bytes": 2,
+          "hashedBytes": 2,
+          "sha256": "7eb70257593da06f682a3ddda54a9d260d4fc514f645237f5ca74b08f8da61a6",
+          "truncated": false
+        },
+        "stderr": {
+          "bytes": 1120,
+          "hashedBytes": 1120,
+          "sha256": "f4948d38328c7e00f44bfff81a4b4eb6288105041f177bb65726509e32ed88f2",
+          "truncated": false
+        }
+      },
+      "events": [
+        {
+          "stage": "app-ready",
+          "elapsedMs": 28,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 220
+        },
+        {
+          "stage": "layout-ready",
+          "elapsedMs": 32,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 224
+        },
+        {
+          "stage": "shell-ready",
+          "elapsedMs": 55,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 247
+        },
+        {
+          "stage": "backend-starting",
+          "elapsedMs": 56,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 248
+        },
+        {
+          "stage": "backend-ready",
+          "elapsedMs": 9625,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 9823
+        },
+        {
+          "stage": "backend-active",
+          "elapsedMs": 9631,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 9829
+        },
+        {
+          "stage": "backend-output",
+          "elapsedMs": 9631,
+          "error": null,
+          "output": {
+            "stdout": {
+              "bytes": 37,
+              "hashedBytes": 37,
+              "sha256": "f2eac45bd54f102bd51a0a928c597ed6a95b863559357af869e5068f6549fa63",
+              "truncated": false
+            },
+            "stderr": {
+              "bytes": 0,
+              "hashedBytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "truncated": false
+            }
+          },
+          "stream": "stderr",
+          "observedElapsedMs": 9829
+        },
+        {
+          "stage": "main-opening",
+          "elapsedMs": 9631,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 9829
+        },
+        {
+          "stage": "main-document-loaded",
+          "elapsedMs": 10035,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 10233
+        },
+        {
+          "stage": "main-ready",
+          "elapsedMs": 10260,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 10459
+        }
+      ],
+      "firstFailure": null,
+      "rejectedLines": 0,
+      "overlongLines": 0,
+      "spawnError": null,
+      "exit": {
+        "elapsedMs": 57522,
+        "code": 0,
+        "signal": null
+      },
+      "close": {
+        "elapsedMs": 57522,
+        "code": 0,
+        "signal": null
+      },
+      "memoryMode": "default-off"
+    },
+    {
+      "iteration": 2,
+      "pid": 3944,
+      "available": true,
+      "clock": "since-launch-observer-attached",
+      "hashScope": "prefix",
+      "hashLimitBytes": 262144,
+      "lineLimitBytes": 2048,
+      "eventLimit": 32,
+      "streams": {
+        "stdout": {
+          "bytes": 2,
+          "hashedBytes": 2,
+          "sha256": "7eb70257593da06f682a3ddda54a9d260d4fc514f645237f5ca74b08f8da61a6",
+          "truncated": false
+        },
+        "stderr": {
+          "bytes": 1118,
+          "hashedBytes": 1118,
+          "sha256": "3bec8da11dae0f145e41f85572e35d1d11ced60a146db081316f60fe5791f35c",
+          "truncated": false
+        }
+      },
+      "events": [
+        {
+          "stage": "app-ready",
+          "elapsedMs": 22,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 193
+        },
+        {
+          "stage": "layout-ready",
+          "elapsedMs": 28,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 200
+        },
+        {
+          "stage": "shell-ready",
+          "elapsedMs": 37,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 208
+        },
+        {
+          "stage": "backend-starting",
+          "elapsedMs": 37,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 208
+        },
+        {
+          "stage": "backend-ready",
+          "elapsedMs": 8505,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 8680
+        },
+        {
+          "stage": "backend-active",
+          "elapsedMs": 8510,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 8686
+        },
+        {
+          "stage": "backend-output",
+          "elapsedMs": 8510,
+          "error": null,
+          "output": {
+            "stdout": {
+              "bytes": 37,
+              "hashedBytes": 37,
+              "sha256": "f2eac45bd54f102bd51a0a928c597ed6a95b863559357af869e5068f6549fa63",
+              "truncated": false
+            },
+            "stderr": {
+              "bytes": 0,
+              "hashedBytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "truncated": false
+            }
+          },
+          "stream": "stderr",
+          "observedElapsedMs": 8686
+        },
+        {
+          "stage": "main-opening",
+          "elapsedMs": 8511,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 8686
+        },
+        {
+          "stage": "main-document-loaded",
+          "elapsedMs": 8642,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 8818
+        },
+        {
+          "stage": "main-ready",
+          "elapsedMs": 8847,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 9023
+        }
+      ],
+      "firstFailure": null,
+      "rejectedLines": 0,
+      "overlongLines": 0,
+      "spawnError": null,
+      "exit": {
+        "elapsedMs": 23549,
+        "code": 0,
+        "signal": null
+      },
+      "close": {
+        "elapsedMs": 23549,
+        "code": 0,
+        "signal": null
+      },
+      "memoryMode": "default-off"
+    },
+    {
+      "iteration": 1,
+      "pid": 3420,
+      "available": true,
+      "clock": "since-launch-observer-attached",
+      "hashScope": "prefix",
+      "hashLimitBytes": 262144,
+      "lineLimitBytes": 2048,
+      "eventLimit": 32,
+      "streams": {
+        "stdout": {
+          "bytes": 2,
+          "hashedBytes": 2,
+          "sha256": "7eb70257593da06f682a3ddda54a9d260d4fc514f645237f5ca74b08f8da61a6",
+          "truncated": false
+        },
+        "stderr": {
+          "bytes": 1118,
+          "hashedBytes": 1118,
+          "sha256": "80f1eac326fba18f91f4487574a2f0ee4f353a44b3dad4321dabe9f9100a1b26",
+          "truncated": false
+        }
+      },
+      "events": [
+        {
+          "stage": "app-ready",
+          "elapsedMs": 20,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 192
+        },
+        {
+          "stage": "layout-ready",
+          "elapsedMs": 23,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 196
+        },
+        {
+          "stage": "shell-ready",
+          "elapsedMs": 34,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 207
+        },
+        {
+          "stage": "backend-starting",
+          "elapsedMs": 34,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 207
+        },
+        {
+          "stage": "backend-ready",
+          "elapsedMs": 8587,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 8760
+        },
+        {
+          "stage": "backend-active",
+          "elapsedMs": 8592,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 8765
+        },
+        {
+          "stage": "backend-output",
+          "elapsedMs": 8592,
+          "error": null,
+          "output": {
+            "stdout": {
+              "bytes": 37,
+              "hashedBytes": 37,
+              "sha256": "f2eac45bd54f102bd51a0a928c597ed6a95b863559357af869e5068f6549fa63",
+              "truncated": false
+            },
+            "stderr": {
+              "bytes": 0,
+              "hashedBytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "truncated": false
+            }
+          },
+          "stream": "stderr",
+          "observedElapsedMs": 8766
+        },
+        {
+          "stage": "main-opening",
+          "elapsedMs": 8593,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 8766
+        },
+        {
+          "stage": "main-document-loaded",
+          "elapsedMs": 8929,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 9102
+        },
+        {
+          "stage": "main-ready",
+          "elapsedMs": 9130,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 9303
+        }
+      ],
+      "firstFailure": null,
+      "rejectedLines": 0,
+      "overlongLines": 0,
+      "spawnError": null,
+      "exit": {
+        "elapsedMs": 135409,
+        "code": 0,
+        "signal": null
+      },
+      "close": {
+        "elapsedMs": 135409,
+        "code": 0,
+        "signal": null
+      },
+      "memoryMode": "enabled"
+    },
+    {
+      "iteration": 2,
+      "pid": 8780,
+      "available": true,
+      "clock": "since-launch-observer-attached",
+      "hashScope": "prefix",
+      "hashLimitBytes": 262144,
+      "lineLimitBytes": 2048,
+      "eventLimit": 32,
+      "streams": {
+        "stdout": {
+          "bytes": 2,
+          "hashedBytes": 2,
+          "sha256": "7eb70257593da06f682a3ddda54a9d260d4fc514f645237f5ca74b08f8da61a6",
+          "truncated": false
+        },
+        "stderr": {
+          "bytes": 1118,
+          "hashedBytes": 1118,
+          "sha256": "84ef76d0509ae8dec01e7757e06585865045070e728de610226247174a7712c6",
+          "truncated": false
+        }
+      },
+      "events": [
+        {
+          "stage": "app-ready",
+          "elapsedMs": 19,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 208
+        },
+        {
+          "stage": "layout-ready",
+          "elapsedMs": 26,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 215
+        },
+        {
+          "stage": "shell-ready",
+          "elapsedMs": 33,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 222
+        },
+        {
+          "stage": "backend-starting",
+          "elapsedMs": 33,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 222
+        },
+        {
+          "stage": "backend-ready",
+          "elapsedMs": 8572,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 8761
+        },
+        {
+          "stage": "backend-active",
+          "elapsedMs": 8578,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 8767
+        },
+        {
+          "stage": "backend-output",
+          "elapsedMs": 8578,
+          "error": null,
+          "output": {
+            "stdout": {
+              "bytes": 37,
+              "hashedBytes": 37,
+              "sha256": "f2eac45bd54f102bd51a0a928c597ed6a95b863559357af869e5068f6549fa63",
+              "truncated": false
+            },
+            "stderr": {
+              "bytes": 0,
+              "hashedBytes": 0,
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "truncated": false
+            }
+          },
+          "stream": "stderr",
+          "observedElapsedMs": 8767
+        },
+        {
+          "stage": "main-opening",
+          "elapsedMs": 8578,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 8767
+        },
+        {
+          "stage": "main-document-loaded",
+          "elapsedMs": 8717,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 8906
+        },
+        {
+          "stage": "main-ready",
+          "elapsedMs": 8955,
+          "error": null,
+          "stream": "stderr",
+          "observedElapsedMs": 9144
+        }
+      ],
+      "firstFailure": null,
+      "rejectedLines": 0,
+      "overlongLines": 0,
+      "spawnError": null,
+      "exit": {
+        "elapsedMs": 26294,
+        "code": 0,
+        "signal": null
+      },
+      "close": {
+        "elapsedMs": 26294,
+        "code": 0,
+        "signal": null
+      },
+      "memoryMode": "enabled"
+    }
+  ],
+  "launchReadiness": [
+    {
+      "iteration": 1,
+      "memoryMode": "default-off",
+      "pid": 2108,
+      "timeoutMs": 80000,
+      "status": "ready",
+      "observations": [
+        {
+          "phase": "waiting",
+          "elapsedMs": 0,
+          "process": {
+            "alive": true,
+            "exitCode": null,
+            "signalCode": null
+          },
+          "pages": {
+            "total": 0,
+            "ownedOrigin": 0,
+            "file": 0,
+            "blank": 0,
+            "other": 0,
+            "closed": 0
+          }
+        },
+        {
+          "phase": "candidate",
+          "elapsedMs": 9921,
+          "process": {
+            "alive": true,
+            "exitCode": null,
+            "signalCode": null
+          },
+          "pages": {
+            "total": 2,
+            "ownedOrigin": 1,
+            "file": 1,
+            "blank": 0,
+            "other": 0,
+            "closed": 0
+          }
+        },
+        {
+          "phase": "ready",
+          "elapsedMs": 9931,
+          "process": {
+            "alive": true,
+            "exitCode": null,
+            "signalCode": null
+          },
+          "pages": {
+            "total": 2,
+            "ownedOrigin": 1,
+            "file": 1,
+            "blank": 0,
+            "other": 0,
+            "closed": 0
+          }
+        }
+      ]
+    },
+    {
+      "iteration": 2,
+      "memoryMode": "default-off",
+      "pid": 3944,
+      "timeoutMs": 80000,
+      "status": "ready",
+      "observations": [
+        {
+          "phase": "waiting",
+          "elapsedMs": 0,
+          "process": {
+            "alive": true,
+            "exitCode": null,
+            "signalCode": null
+          },
+          "pages": {
+            "total": 0,
+            "ownedOrigin": 0,
+            "file": 0,
+            "blank": 0,
+            "other": 0,
+            "closed": 0
+          }
+        },
+        {
+          "phase": "candidate",
+          "elapsedMs": 8635,
+          "process": {
+            "alive": true,
+            "exitCode": null,
+            "signalCode": null
+          },
+          "pages": {
+            "total": 2,
+            "ownedOrigin": 1,
+            "file": 1,
+            "blank": 0,
+            "other": 0,
+            "closed": 0
+          }
+        },
+        {
+          "phase": "ready",
+          "elapsedMs": 8655,
+          "process": {
+            "alive": true,
+            "exitCode": null,
+            "signalCode": null
+          },
+          "pages": {
+            "total": 1,
+            "ownedOrigin": 1,
+            "file": 0,
+            "blank": 0,
+            "other": 0,
+            "closed": 0
+          }
+        }
+      ]
+    },
+    {
+      "iteration": 1,
+      "memoryMode": "enabled",
+      "pid": 3420,
+      "timeoutMs": 80000,
+      "status": "ready",
+      "observations": [
+        {
+          "phase": "waiting",
+          "elapsedMs": 0,
+          "process": {
+            "alive": true,
+            "exitCode": null,
+            "signalCode": null
+          },
+          "pages": {
+            "total": 0,
+            "ownedOrigin": 0,
+            "file": 0,
+            "blank": 0,
+            "other": 0,
+            "closed": 0
+          }
+        },
+        {
+          "phase": "candidate",
+          "elapsedMs": 8905,
+          "process": {
+            "alive": true,
+            "exitCode": null,
+            "signalCode": null
+          },
+          "pages": {
+            "total": 2,
+            "ownedOrigin": 1,
+            "file": 1,
+            "blank": 0,
+            "other": 0,
+            "closed": 0
+          }
+        },
+        {
+          "phase": "ready",
+          "elapsedMs": 8937,
+          "process": {
+            "alive": true,
+            "exitCode": null,
+            "signalCode": null
+          },
+          "pages": {
+            "total": 1,
+            "ownedOrigin": 1,
+            "file": 0,
+            "blank": 0,
+            "other": 0,
+            "closed": 0
+          }
+        }
+      ]
+    },
+    {
+      "iteration": 2,
+      "memoryMode": "enabled",
+      "pid": 8780,
+      "timeoutMs": 80000,
+      "status": "ready",
+      "observations": [
+        {
+          "phase": "waiting",
+          "elapsedMs": 0,
+          "process": {
+            "alive": true,
+            "exitCode": null,
+            "signalCode": null
+          },
+          "pages": {
+            "total": 0,
+            "ownedOrigin": 0,
+            "file": 0,
+            "blank": 0,
+            "other": 0,
+            "closed": 0
+          }
+        },
+        {
+          "phase": "candidate",
+          "elapsedMs": 8641,
+          "process": {
+            "alive": true,
+            "exitCode": null,
+            "signalCode": null
+          },
+          "pages": {
+            "total": 2,
+            "ownedOrigin": 1,
+            "file": 1,
+            "blank": 0,
+            "other": 0,
+            "closed": 0
+          }
+        },
+        {
+          "phase": "ready",
+          "elapsedMs": 8647,
+          "process": {
+            "alive": true,
+            "exitCode": null,
+            "signalCode": null
+          },
+          "pages": {
+            "total": 2,
+            "ownedOrigin": 1,
+            "file": 1,
+            "blank": 0,
+            "other": 0,
+            "closed": 0
+          }
+        }
+      ]
+    }
+  ],
+  "memoryEnabled": {
+    "version": 1,
+    "scope": "Seeded disposable retained records in a separate installed profile with explicit production host activation and UI source opt-in. Proves review, pinned sources, deterministic consolidation, redacted native export, Forget and restart. When GEN_LOCAL_OPENAI_BASE_URL is explicitly supplied, also attempts ordinary foreground recall/exclusion/send, automatic extraction and checkpoint evidence through the loopback local provider; otherwise those remain NOT_RUN. No elapsed-retention purge proof.",
+    "seed": {
+      "evidenceRoot": {
+        "path": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-e-0f71b8087204\\enabled-memory",
+        "dev": "918798797",
+        "ino": "4222124652761637"
+      },
+      "profile": {
+        "path": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-e-0f71b8087204\\enabled-memory\\host",
+        "dev": "918798797",
+        "ino": "3940649676092984"
+      },
+      "project": {
+        "path": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-e-0f71b8087204\\enabled-memory\\memory-project",
+        "dev": "918798797",
+        "ino": "4503599629514304"
+      },
+      "profileId": "d74559b268f0625e7497a996f5d4c31d4e6825c97c86f76f69c3798e21bb692c",
+      "projectIdentity": "a83174e7a0e304f88c2e3aaaa4fa62e67b49bb2b14dfdf47238a082f1564108f",
+      "projectId": "installed-memory-project",
+      "threadId": "installed-memory-thread",
+      "items": {
+        "edit": {
+          "id": "caa08c44-a147-48cb-abfb-4f8d13b0a1d4",
+          "revision": 2,
+          "source": {
+            "ownerThreadId": "installed-memory-thread",
+            "sourceKind": "MESSAGE",
+            "sourceId": "installed-memory-source-edit",
+            "sourceRevision": "523cb577332c80f91e9640c46723dc681c776f37e401cc924d4e0efba63f101b",
+            "capturedSeq": 4,
+            "digest": "1cd9f1584c8176f2a0ff5d2e40c1eec62a41c430793ddbbc5be06b6d5b4d2c9a",
+            "observedStatus": "REPORTED"
+          }
+        },
+        "accept": {
+          "id": "46039c98-2268-49bd-9df7-e7ebf67949a1",
+          "revision": 1,
+          "source": {
+            "ownerThreadId": "installed-memory-thread",
+            "sourceKind": "MESSAGE",
+            "sourceId": "installed-memory-source-accept",
+            "sourceRevision": "d9b968f7e0c02dfded6bed8f4b58cb34c85b70cd94c888ca5fc02e494c699e7a",
+            "capturedSeq": 7,
+            "digest": "70b5714584f1bd5886f48e9eb15693ebc6fcea5c62c09ea305c616eb00a4b1ea",
+            "observedStatus": "REPORTED"
+          }
+        },
+        "reject": {
+          "id": "f34e5e8b-a6d5-46f0-833c-526005437ba2",
+          "revision": 1,
+          "source": {
+            "ownerThreadId": "installed-memory-thread",
+            "sourceKind": "MESSAGE",
+            "sourceId": "installed-memory-source-reject",
+            "sourceRevision": "81ee33cbdf41f522f45fabb59c8aa6d2a676e9c30670568e3318627e0866f8d1",
+            "capturedSeq": 9,
+            "digest": "4f9f7cb66fc380d8802ba930dfee0febb30f7cfb313780a058fa1a36b020f77e",
+            "observedStatus": "REPORTED"
+          }
+        },
+        "forget": {
+          "id": "5d60490b-018a-4b23-a592-27c055ed6a76",
+          "revision": 2,
+          "source": {
+            "ownerThreadId": "installed-memory-thread",
+            "sourceKind": "MESSAGE",
+            "sourceId": "installed-memory-source-forget",
+            "sourceRevision": "f69d427facb58f3f5c3211cc4ea0850878dc964625d1858ce8b49f7ddbc82c11",
+            "capturedSeq": 11,
+            "digest": "6cfb671cd79688bf24b8e51973e17efa16e4b34c607c5512a8f20d7538a2f977",
+            "observedStatus": "REPORTED"
+          }
+        },
+        "stale": {
+          "id": "aae20a60-4a3c-4485-ab76-7064d371a275",
+          "revision": 2,
+          "source": {
+            "ownerThreadId": "installed-memory-thread",
+            "sourceKind": "MESSAGE",
+            "sourceId": "installed-memory-source-stale",
+            "sourceRevision": "5e5b9f211b940330dfdbacf4cb8852dd64ef9f4420ae3eb71915a8701dbff0e5",
+            "capturedSeq": 14,
+            "digest": "4170bf79fbb5e824c6f1c5241a9012e0a894e73b537970d5cd91d1edfc7d311a",
+            "observedStatus": "REPORTED"
+          }
+        },
+        "missing": {
+          "id": "c030cf32-a3e1-4e4c-b807-bff1c131dbff",
+          "revision": 2,
+          "source": {
+            "ownerThreadId": "installed-memory-thread",
+            "sourceKind": "MESSAGE",
+            "sourceId": "installed-memory-source-missing",
+            "sourceRevision": "034af28f4c7fcd1a7be46db588264dded307e74ecb1a67171f9ce70761147c77",
+            "capturedSeq": 17,
+            "digest": "4498572bed620709b0f3da28d2e3a57cea46f8956b8f8e7ae2f7ca719846fdca",
+            "observedStatus": "REPORTED"
+          }
+        }
+      },
+      "empty": {
+        "projectId": "installed-empty-memory-project",
+        "projectIdentity": "f250bbd8ff6a3a5caa0fad5c186b921be0c798688133d8b3efa7680a87c7d91c",
+        "threadId": "installed-empty-memory-thread",
+        "projectName": "Installed empty memory proof",
+        "threadTitle": "Installed empty memory review",
+        "project": {
+          "path": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-e-0f71b8087204\\enabled-memory\\empty-memory-project",
+          "dev": "918798797",
+          "ino": "3940649676102245"
+        }
+      }
+    },
+    "activation": {
+      "HARNESS_FLAG_MEMORY_PROJECT_V1": "true",
+      "HARNESS_FLAG_UI_SOURCE_WORKBENCH_V1": "true"
+    },
+    "sourceConsent": "Disabled before launch; enabled only through the project-memory UI.",
+    "providerNetworkCalls": null,
+    "observations": [
+      {
+        "iteration": 1,
+        "step": "r10-installed-empty-dataset",
+        "emptySourceThreadIdsInitially": true,
+        "enabledThroughExplicitOptIn": true,
+        "accepted": true,
+        "proposals": true,
+        "conflicts": true,
+        "deletedHistory": true,
+        "fabricatedRowCount": 0,
+        "keyboardLogicalTabs": true
+      },
+      {
+        "iteration": 1,
+        "step": "installed-enabled-read",
+        "available": true,
+        "enabled": false,
+        "accountId": null,
+        "itemCount": 6,
+        "tombstoneCount": 0
+      },
+      {
+        "iteration": 1,
+        "step": "explicit-source-opt-in",
+        "configRevision": 3,
+        "sourceThreadIds": [
+          "installed-memory-thread"
+        ]
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-loading-held-refresh",
+        "transport": "actual installed responses continued after owned route timing hold",
+        "loadingStatus": true,
+        "mutationExportControlsDisabled": true,
+        "secondRefreshInvalidatedFirst": true,
+        "focusRemainedInDialog": true
+      },
+      {
+        "iteration": 1,
+        "step": "exact-pinned-source",
+        "itemId": "caa08c44-a147-48cb-abfb-4f8d13b0a1d4",
+        "source": {
+          "ownerThreadId": "installed-memory-thread",
+          "sourceKind": "MESSAGE",
+          "sourceId": "installed-memory-source-edit",
+          "sourceRevision": "523cb577332c80f91e9640c46723dc681c776f37e401cc924d4e0efba63f101b",
+          "capturedSeq": 4,
+          "digest": "1cd9f1584c8176f2a0ff5d2e40c1eec62a41c430793ddbbc5be06b6d5b4d2c9a",
+          "observedStatus": "REPORTED"
+        },
+        "capturedTextMatched": true,
+        "changedMessageNotSubstituted": true,
+        "inertText": true,
+        "screenshot": {
+          "file": "installed-memory-source.png",
+          "bytes": 218583,
+          "sha256": "6dcbe281b83322ec1a6ab1a27630acd671467fe37c47425ebee62301e8a672d9",
+          "viewport": {
+            "width": 1440,
+            "height": 960
+          },
+          "theme": "dark"
+        }
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-missing-pinned-source",
+        "itemId": "c030cf32-a3e1-4e4c-b807-bff1c131dbff",
+        "unavailableEvidence": true,
+        "mutation": false,
+        "revision": 2,
+        "deletionFencePreserved": true
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-close-held-source-detail",
+        "transport": "actual installed source response continued after owned route timing hold",
+        "lateDetailPublished": false,
+        "composerDraftPreserved": true,
+        "mutation": false,
+        "itemId": "caa08c44-a147-48cb-abfb-4f8d13b0a1d4"
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-denied-csrf",
+        "status": 403,
+        "mutation": false,
+        "dirtySourceChoicePreserved": true,
+        "itemId": "46039c98-2268-49bd-9df7-e7ebf67949a1"
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-denied-foreign-scope",
+        "status": 404,
+        "mutation": false,
+        "itemId": "46039c98-2268-49bd-9df7-e7ebf67949a1"
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-ime-cancel-edit",
+        "utf8Bytes": 36,
+        "compositionKeys": [
+          "ArrowRight",
+          "Enter",
+          "Escape"
+        ],
+        "tabDraftPreserved": true,
+        "sourceInspectionDraftPreserved": true,
+        "mutation": false,
+        "itemId": "caa08c44-a147-48cb-abfb-4f8d13b0a1d4"
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-cancel-forget",
+        "mutation": false,
+        "tombstoneCount": 0,
+        "itemId": "caa08c44-a147-48cb-abfb-4f8d13b0a1d4"
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-keyboard-mutation",
+        "itemId": "46039c98-2268-49bd-9df7-e7ebf67949a1",
+        "keyboardFocusReached": true,
+        "mutation": "accept",
+        "revision": 2,
+        "focusFallback": "selected-owned-tab",
+        "focusRemainedInDialog": true
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-uncertain-idempotency",
+        "transport": "owned installed memory action response fetched after host execution then aborted before browser receipt",
+        "itemId": "46039c98-2268-49bd-9df7-e7ebf67949a1",
+        "droppedActionResponse": 1,
+        "retriedSameCommandId": true,
+        "duplicateActivationBlocked": true,
+        "revision": 2,
+        "duplicateRevision": false
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-offline-retry-draft",
+        "transport": "owned installed memory transport aborted then restored",
+        "errorShown": true,
+        "retryRecovered": true,
+        "draftPreserved": true,
+        "sourceChoicePreserved": true,
+        "mutation": false,
+        "itemId": "caa08c44-a147-48cb-abfb-4f8d13b0a1d4"
+      },
+      {
+        "iteration": 1,
+        "step": "review-edit-accept-reject",
+        "editedRevision": 3,
+        "acceptedRevision": 2,
+        "rejectedState": "EXPIRED",
+        "screenshot": {
+          "file": "installed-memory-reviewed.png",
+          "bytes": 198604,
+          "sha256": "e625d5335ccc847d564e855308c66d409f3dc2f0523796cfa545db92f76e2ca2",
+          "viewport": {
+            "width": 1440,
+            "height": 960
+          },
+          "theme": "dark"
+        }
+      },
+      {
+        "iteration": 1,
+        "step": "rejected-record-retained",
+        "screenshot": {
+          "file": "installed-memory-rejected.png",
+          "bytes": 188864,
+          "sha256": "0bf0f0dc01dd5138da413bee7db3a6f96a098562be0f10bd1820b53114afc50c",
+          "viewport": {
+            "width": 1440,
+            "height": 960
+          },
+          "theme": "dark"
+        }
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-stale-conflict",
+        "itemId": "aae20a60-4a3c-4485-ab76-7064d371a275",
+        "externalRevision": 3,
+        "conflictRevision": 4,
+        "overwrite": false,
+        "draftPreserved": true
+      },
+      {
+        "iteration": 1,
+        "step": "explicit-redacted-export",
+        "file": "installed-memory-redacted-export.json",
+        "bytes": 2292,
+        "sha256": "a04d6711b5dceed71dc48e24643cbd0bc4fbb2b12264338d0db53d6e7c0b82ea",
+        "redacted": true,
+        "sensitiveItemRedacted": true,
+        "sourceBodiesAbsent": true,
+        "nativeSave": {
+          "downloadBehavior": "default",
+          "downloadBehaviorResetAcknowledged": true,
+          "owner": {
+            "pid": 3420,
+            "executable": "C:\\ha-88749ef71dfc\\Gen V1.exe"
+          },
+          "destination": {
+            "file": "installed-memory-redacted-export.json",
+            "evidenceRoot": {
+              "path": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-e-0f71b8087204\\enabled-memory",
+              "dev": "918798797",
+              "ino": "4222124652761637"
+            },
+            "absentBeforeDispatch": true,
+            "regularFileReadBack": true,
+            "identityLeaseHeldThroughReadback": true
+          },
+          "dialog": {
+            "status": "completed",
+            "pid": 3420,
+            "processStartTicks": "639317556574259917",
+            "dialogHandle": "8651600",
+            "dialogTitle": "Export project memory",
+            "events": [
+              {
+                "phase": "ready",
+                "pid": 3420,
+                "processStartTicks": "639317556574259917",
+                "dialogHandle": null,
+                "elapsedMs": 425
+              },
+              {
+                "phase": "dialog-found",
+                "pid": 3420,
+                "processStartTicks": "639317556574259917",
+                "dialogHandle": "8651600",
+                "elapsedMs": 1039
+              },
+              {
+                "phase": "file-name-set",
+                "pid": 3420,
+                "processStartTicks": "639317556574259917",
+                "dialogHandle": "8651600",
+                "elapsedMs": 3059
+              },
+              {
+                "phase": "save-invoked",
+                "pid": 3420,
+                "processStartTicks": "639317556574259917",
+                "dialogHandle": "8651600",
+                "elapsedMs": 3748
+              },
+              {
+                "phase": "dialog-closed",
+                "pid": 3420,
+                "processStartTicks": "639317556574259917",
+                "dialogHandle": "8651600",
+                "elapsedMs": 4019
+              },
+              {
+                "phase": "target-released",
+                "pid": 3420,
+                "processStartTicks": "639317556574259917",
+                "dialogHandle": "8651600",
+                "elapsedMs": 5946
+              }
+            ]
+          },
+          "completion": {
+            "status": "saved",
+            "admitted": true,
+            "filename": "project-memory-installed-memory-project.json",
+            "bytes": 2292,
+            "sha256": "a04d6711b5dceed71dc48e24643cbd0bc4fbb2b12264338d0db53d6e7c0b82ea"
+          }
+        }
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-cancelled-native-export",
+        "outputAbsent": true,
+        "noDownloadSuccessClaim": true,
+        "dialog": {
+          "status": "completed",
+          "pid": 3420,
+          "processStartTicks": "639317556574259917",
+          "dialogHandle": "4326360",
+          "dialogTitle": "Export project memory",
+          "events": [
+            {
+              "phase": "ready",
+              "pid": 3420,
+              "processStartTicks": "639317556574259917",
+              "dialogHandle": null,
+              "elapsedMs": 472
+            },
+            {
+              "phase": "dialog-found",
+              "pid": 3420,
+              "processStartTicks": "639317556574259917",
+              "dialogHandle": "4326360",
+              "elapsedMs": 1131
+            },
+            {
+              "phase": "file-name-set",
+              "pid": 3420,
+              "processStartTicks": "639317556574259917",
+              "dialogHandle": "4326360",
+              "elapsedMs": 3129
+            },
+            {
+              "phase": "cancel-invoked",
+              "pid": 3420,
+              "processStartTicks": "639317556574259917",
+              "dialogHandle": "4326360",
+              "elapsedMs": 3938
+            },
+            {
+              "phase": "dialog-closed",
+              "pid": 3420,
+              "processStartTicks": "639317556574259917",
+              "dialogHandle": "4326360",
+              "elapsedMs": 4209
+            },
+            {
+              "phase": "target-released",
+              "pid": 3420,
+              "processStartTicks": "639317556574259917",
+              "dialogHandle": "4326360",
+              "elapsedMs": 4229
+            }
+          ]
+        },
+        "completion": {
+          "status": "cancelled",
+          "admitted": true,
+          "filename": "project-memory-installed-memory-project.json"
+        }
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-cancel-composer-focus",
+        "memoryLauncherFocusRestored": true,
+        "composerTextPreserved": true,
+        "composerFocusable": true
+      },
+      {
+        "step": "installed-live-memory-foreground",
+        "status": "PASS",
+        "provider": "local-openai",
+        "modelId": "local-openai/qwen3-1.7b.gguf",
+        "requestId": "request:48985d7e-de44-4fce-9d9c-9d8cd7af600b",
+        "runtimeScope": "ordinary installed task execution through the local-openai runtime",
+        "nativeScope": "actual installed Electron composer send",
+        "scope": "ordinary composer send through the installed application; exclusion applies only to this captured request",
+        "screenshot": {
+          "file": "installed-memory-live-foreground.png",
+          "bytes": 719778,
+          "sha256": "6d9b3b5784ff9d9d4d06f927e7f15d92d853e530053545c7e715932c7a209cfc",
+          "viewport": {
+            "width": 1440,
+            "height": 960
+          },
+          "theme": "dark"
+        }
+      },
+      {
+        "step": "installed-live-memory-recall",
+        "status": "PASS",
+        "provider": "local-openai",
+        "modelId": "local-openai/qwen3-1.7b.gguf",
+        "requestId": "request:48985d7e-de44-4fce-9d9c-9d8cd7af600b",
+        "runtimeScope": "model-visible prepared request transported as local-openai system memory",
+        "nativeScope": "actual installed host preparation and capture receipt",
+        "recall": {
+          "selected": [
+            {
+              "itemId": "caa08c44-a147-48cb-abfb-4f8d13b0a1d4",
+              "revision": 3
+            },
+            {
+              "itemId": "5d60490b-018a-4b23-a592-27c055ed6a76",
+              "revision": 2
+            }
+          ],
+          "excludedRevision": {
+            "itemId": "46039c98-2268-49bd-9df7-e7ebf67949a1",
+            "revision": 2
+          },
+          "items": 2,
+          "injectedBytes": 1158,
+          "byteBudget": 4096,
+          "itemBudget": 8
+        }
+      },
+      {
+        "step": "installed-live-memory-extraction",
+        "status": "PASS",
+        "provider": "local-openai",
+        "modelId": "local-openai/qwen3-1.7b.gguf",
+        "sourceRunObserved": true,
+        "runtimeScope": "ephemeral model-only local-openai extraction transport",
+        "nativeScope": "automatic installed host extraction lifecycle",
+        "extraction": {
+          "observedAutomatic": true,
+          "proposals": [
+            {
+              "id": "1087173e-340b-4632-9ce2-03308beac1bf",
+              "revision": 1,
+              "text": "The evidence ledger uses paired UTC dates for installed retention reports."
+            },
+            {
+              "id": "2381c0d0-4e91-47c1-9c1e-6981299b2e3a",
+              "revision": 1,
+              "text": "Maintain the installed retention checklist with the project and ensure paired UTC dates are used for retention reports."
+            }
+          ]
+        }
+      },
+      {
+        "iteration": 1,
+        "step": "r10-installed-readonly-workbench",
+        "readOnlyCaption": true,
+        "mutationControlsDisabled": true,
+        "pinnedSourceAvailable": true,
+        "itemId": "caa08c44-a147-48cb-abfb-4f8d13b0a1d4"
+      },
+      {
+        "iteration": 1,
+        "step": "forget-tombstone",
+        "tombstone": {
+          "itemId": "5d60490b-018a-4b23-a592-27c055ed6a76",
+          "deletionRevision": 3,
+          "purgeStatus": "PENDING"
+        },
+        "screenshot": {
+          "file": "installed-memory-forgotten.png",
+          "bytes": 208393,
+          "sha256": "677747ea41666181cbe8fad4056e910931cbf51669d2a2608aca4f9f4fc5a76a",
+          "viewport": {
+            "width": 1440,
+            "height": 960
+          },
+          "theme": "dark"
+        }
+      },
+      {
+        "step": "installed-live-memory-checkpoint",
+        "status": "PASS",
+        "provider": "local-openai",
+        "compactionEpoch": 3,
+        "sessionPath": "C:\\Users\\Administrator\\repos\\Gen-V1-m05\\.harness-e-0f71b8087204\\enabled-memory\\host\\official\\local-openai\\tasks\\4aadd9f768269d1cd5b5994b626f790efa91191f2a283285cdde63191f52d7b8\\session.json",
+        "durableDigestVerification": "POST_EXIT_STORAGE_AUDIT",
+        "runtimeScope": "adapter-local stateless local-openai compaction boundary",
+        "nativeScope": "required host-owned memory checkpoint persisted before compaction",
+        "scope": "manual installed run.compact after foreground settlement; exact checkpoint digest is audited from durable storage after process exit",
+        "screenshot": {
+          "file": "installed-memory-live-checkpoint.png",
+          "bytes": 208131,
+          "sha256": "37c5495e69e72a5c791339d7cd60360dd0cdf5ae75294806efcff9867f6703b0",
+          "viewport": {
+            "width": 1440,
+            "height": 960
+          },
+          "theme": "dark"
+        }
+      },
+      {
+        "iteration": 1,
+        "step": "review-command-observation",
+        "commandTypes": [
+          "settings.update",
+          "message.send",
+          "run.compact"
+        ],
+        "providerNetworkCalls": null,
+        "providerNetworkMeasurement": "Loopback local OpenAI inference was explicitly enabled for foreground, extraction and compaction proof; external provider network calls were not measured."
+      },
+      {
+        "iteration": 1,
+        "step": "post-exit-storage",
+        "installedHostMode": "enabled",
+        "samePhysicalProfile": true,
+        "available": false,
+        "enabled": true,
+        "accountCount": 0,
+        "activeRunCount": 0,
+        "usageOwners": 1,
+        "recordCounts": {
+          "outbox": 1,
+          "modelRequest": 0,
+          "projectMemoryAuxiliaryUsage": 9,
+          "projectMemoryRequestUsage": 1,
+          "projectMemoryExtraction": 1,
+          "projectMemoryDerived": 3
+        },
+        "auxiliaryUsage": {
+          "scope": {
+            "projectId": "installed-memory-project",
+            "projectIdentity": "a83174e7a0e304f88c2e3aaaa4fa62e67b49bb2b14dfdf47238a082f1564108f",
+            "threadId": "installed-memory-thread",
+            "accountId": null,
+            "bindingDigest": "6d58f99651d9e9e94a93b85e0c484f240217e0318873ba9140ad7b9540e3e476"
+          },
+          "extraction": {
+            "modelCalls": 1,
+            "inputTokens": 1197,
+            "outputTokens": 514,
+            "cost": 0,
+            "pending": 0
+          },
+          "consolidation": {
+            "modelCalls": 0,
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cost": 0,
+            "pending": 0
+          },
+          "retrieval": {
+            "requests": 1,
+            "injectedBytes": 1158,
+            "latencyMs": 7.238500000006752
+          }
+        },
+        "liveMemory": {
+          "providerId": "local-openai",
+          "extractionRecords": 2,
+          "retrievalRequests": [
+            {
+              "requestId": "request:48985d7e-de44-4fce-9d9c-9d8cd7af600b",
+              "latencyMs": 7.238500000006752,
+              "injectedBytes": 1158
+            }
+          ],
+          "checkpoints": [
+            {
+              "id": "memory-checkpoint:f4c1b8d7-b846-47fe-975c-0aaf45c36dc9",
+              "digest": "02d13cf1dcf54a13dc57ae406fa88142adabf287ffa52d5767eda7f9ae9de33c"
+            }
+          ]
+        },
+        "providerNetworkCalls": null
+      },
+      {
+        "iteration": 2,
+        "step": "installed-enabled-read",
+        "available": true,
+        "enabled": true,
+        "accountId": null,
+        "itemCount": 7,
+        "tombstoneCount": 1
+      },
+      {
+        "iteration": 2,
+        "step": "restart-retained-review",
+        "editedRevision": 3,
+        "acceptedRevision": 2,
+        "rejectedState": "EXPIRED",
+        "screenshot": {
+          "file": "installed-memory-restart-reviewed.png",
+          "bytes": 236215,
+          "sha256": "d4ce2c83bfe2206f55faac78a2ffe04a6294d82c274f06ddcffd9c48280db403",
+          "viewport": {
+            "width": 1440,
+            "height": 960
+          },
+          "theme": "dark"
+        }
+      },
+      {
+        "iteration": 2,
+        "step": "restart-tombstone",
+        "tombstone": {
+          "itemId": "5d60490b-018a-4b23-a592-27c055ed6a76",
+          "deletionRevision": 3,
+          "purgeStatus": "PENDING"
+        },
+        "screenshot": {
+          "file": "installed-memory-restart-tombstone.png",
+          "bytes": 212163,
+          "sha256": "61d167a04469e7a77e956040db60b5be460cd584b052ad21e9c0a2a9345bce4e",
+          "viewport": {
+            "width": 1440,
+            "height": 960
+          },
+          "theme": "dark"
+        }
+      },
+      {
+        "iteration": 2,
+        "step": "review-command-observation",
+        "commandTypes": [],
+        "providerNetworkCalls": null,
+        "providerNetworkMeasurement": "Loopback local OpenAI inference was explicitly enabled for foreground, extraction and compaction proof; external provider network calls were not measured."
+      },
+      {
+        "iteration": 2,
+        "step": "post-exit-storage",
+        "installedHostMode": "enabled",
+        "samePhysicalProfile": true,
+        "available": false,
+        "enabled": true,
+        "accountCount": 0,
+        "activeRunCount": 0,
+        "usageOwners": 1,
+        "recordCounts": {
+          "outbox": 1,
+          "modelRequest": 0,
+          "projectMemoryAuxiliaryUsage": 9,
+          "projectMemoryRequestUsage": 1,
+          "projectMemoryExtraction": 1,
+          "projectMemoryDerived": 3
+        },
+        "auxiliaryUsage": {
+          "scope": {
+            "projectId": "installed-memory-project",
+            "projectIdentity": "a83174e7a0e304f88c2e3aaaa4fa62e67b49bb2b14dfdf47238a082f1564108f",
+            "threadId": "installed-memory-thread",
+            "accountId": null,
+            "bindingDigest": "6d58f99651d9e9e94a93b85e0c484f240217e0318873ba9140ad7b9540e3e476"
+          },
+          "extraction": {
+            "modelCalls": 1,
+            "inputTokens": 1197,
+            "outputTokens": 514,
+            "cost": 0,
+            "pending": 0
+          },
+          "consolidation": {
+            "modelCalls": 0,
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cost": 0,
+            "pending": 0
+          },
+          "retrieval": {
+            "requests": 1,
+            "injectedBytes": 1158,
+            "latencyMs": 7.238500000006752
+          }
+        },
+        "liveMemory": {
+          "providerId": "local-openai",
+          "extractionRecords": 2,
+          "retrievalRequests": [
+            {
+              "requestId": "request:48985d7e-de44-4fce-9d9c-9d8cd7af600b",
+              "latencyMs": 7.238500000006752,
+              "injectedBytes": 1158
+            }
+          ],
+          "checkpoints": [
+            {
+              "id": "memory-checkpoint:f4c1b8d7-b846-47fe-975c-0aaf45c36dc9",
+              "digest": "02d13cf1dcf54a13dc57ae406fa88142adabf287ffa52d5767eda7f9ae9de33c"
+            }
+          ]
+        },
+        "providerNetworkCalls": null
+      }
+    ],
+    "establishedModelBinding": {
+      "provider": "local-openai",
+      "modelId": "local-openai/qwen3-1.7b.gguf",
+      "scope": "Seeded established thread binding before launch; no account or inference admission is created by this binding."
+    }
+  },
+  "cleanup": {
+    "status": "uninstalled-owned-installation",
+    "command": {
+      "exitCode": 0,
+      "stdout": "",
+      "stderr": "",
+      "elapsedMs": 15183
+    },
+    "cache": {
+      "status": "removed-owned-exact-file",
+      "sha256": "bedbfdea421ea9afb5ec618ed09ff622f577ade6bd2ddd1534a9f8e281c775d5"
+    },
+    "shortcuts": "absent",
+    "installationKeys": "absent",
+    "nativeProcesses": "absent"
+  }
+}

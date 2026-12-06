@@ -1,28 +1,26 @@
 import {afterEach,it,expect} from 'vitest';
-import {mkdtempSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import type {Thread,InputRequest} from '../packages/contracts';
 import {join} from 'node:path';
-import {Store} from '../packages/storage/store';
-import {Service} from '../packages/core/service';
-import type {Thread,RuntimeAdapter,StartRun,InputRequest,RuntimeCallbacks} from '../packages/contracts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
+import {recordingRuntime} from './fixtures/synthetic-runtime.ts';
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanups.splice(0))await close();});
-async function setup(){const dir=mkdtempSync(join(tmpdir(),'plan-host-')),store=new Store(join(dir,'data'));let run:StartRun,events:RuntimeCallbacks;
- const runtime:RuntimeAdapter={configure:value=>{events=value;},models:async()=>[{id:'test/model',provider:'test',name:'Test'}],start:async input=>{run=input;},followUp:async input=>{run=input;},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
- const service=new Service(store,runtime);cleanups.push(async()=>{await service.dispose();store.close();rmSync(dir,{recursive:true,force:true});});
+async function setup(){
+ const {runtime,starts,callbacks}=recordingRuntime({followUpsIntoStarts:true});
+ const {store,service}=serviceTestFixture('plan-host-',{runtime,storePath:root=>join(root,'data'),removeRoot:true,cleanup:cleanups});
  const send=(type:string,payload:Record<string,unknown>,threadId?:string,id:string=crypto.randomUUID())=>service.command({id,type,payload,threadId});const thread=(await send('thread.create',{})).result as Thread;
  await send('message.send',{content:'Help decide the next step',modelId:'test/model'},thread.id);
- return {store,service,send,id:thread.id,events:()=>events,ctx:()=>({threadId:thread.id,runId:run.runId,epoch:run.epoch})};}
+ return {store,service,send,id:thread.id,events:callbacks,ctx:()=>({threadId:thread.id,runId:starts.at(-1)!.runId,epoch:starts.at(-1)!.epoch})};}
 const args={title:'Choose the next step',prompt:'Which direction fits?',responseSchema:{type:'string'},presentation:{options:[{id:'repair',label:'Repair',description:'Fix the current failure'},{id:'investigate',label:'Investigate'}],allowCustom:true}};
 it('makes an unanswered explanation retryable after settlement and Stop while preserving the pending decision',async()=>{
  const x=await setup(),created=await x.service.tool({name:'ui_request_input',args},x.ctx()) as {requestId:string};
  await x.send('request.detail',{requestId:created.requestId,revision:1,kind:'explain',optionId:'repair'},x.id,'detail-1');
  const ctx=x.ctx(),inputIds=x.store.all<{id:string}>('outbox',x.id).map(item=>item.id);
  x.events().onEvent({...ctx,type:'input.processing',inputIds});x.events().onEvent({...ctx,type:'assistant.message',messageId:'response',content:'Some details in the conversation',inputIds});x.events().onEvent({...ctx,type:'settled',aborted:false});
- expect(x.store.get<InputRequest>('request',created.requestId)).toMatchObject({status:'pending',revision:2,detailRequests:[{status:'failed',error:expect.any(String)}]});
- await x.send('request.detail',{requestId:created.requestId,revision:2,kind:'explain',optionId:'repair'},x.id,'detail-2');
+ expect(x.store.get<InputRequest>('request',created.requestId)).toMatchObject({status:'pending',revision:1,detailRequests:[{status:'failed',error:expect.any(String)}]});
+ await x.send('request.detail',{requestId:created.requestId,revision:1,kind:'explain',optionId:'repair'},x.id,'detail-2');
  await x.send('run.stop',{},x.id);expect(x.store.get<InputRequest>('request',created.requestId)?.detailRequests?.at(-1)?.status).toBe('failed');
- await expect(x.send('request.detail',{requestId:created.requestId,revision:3,kind:'explain',optionId:'repair'},x.id,'detail-3')).rejects.toMatchObject({code:'RESUME_REQUIRED'});
+ await expect(x.send('request.detail',{requestId:created.requestId,revision:1,kind:'explain',optionId:'repair'},x.id,'detail-3')).rejects.toMatchObject({code:'RESUME_REQUIRED'});
 });
 it('persists explanation requests once, continues Pi without consuming the pending decision, and updates the same question',async()=>{
  const x=await setup();const created=await x.service.tool({name:'ui_request_input',args},x.ctx()) as {requestId:string};
@@ -31,6 +29,24 @@ it('persists explanation requests once, continues Pi without consuming the pendi
  const pending=x.store.get<InputRequest>('request',created.requestId)!;expect(pending).toMatchObject({status:'pending',detailRequests:[{optionId:'repair',kind:'explain',status:'pending'}]});
  await x.service.tool({name:'ui_request_input',args:{...args,requestId:created.requestId,baseRevision:1,presentation:{...args.presentation,options:[{...args.presentation.options[0],explanation:'Repair preserves the existing API.'},args.presentation.options[1]]}}},x.ctx());
  expect(x.store.all('request',x.id)).toHaveLength(1);expect(x.store.get('request',created.requestId)).toMatchObject({revision:2,status:'pending',detailRequests:[{status:'resolved'}]});
+});
+it('keeps a displayed question action usable through a harmless detail retry',async()=>{
+ const x=await setup(),created=await x.service.tool({name:'ui_request_input',args},x.ctx()) as {requestId:string};
+ const shown=await x.service.tool({name:'ui_present',args:{title:'Decision action',spec:{root:'decide',elements:{decide:{type:'Button',props:{label:'Choose repair',actionId:'decide'}}}},actions:{decide:{kind:'request',requestId:created.requestId}}}},x.ctx()) as {artifactId:string;revision:number};
+ await x.send('request.detail',{requestId:created.requestId,revision:1,kind:'explain',optionId:'repair'},x.id,'detail-red-1');
+ const ctx=x.ctx(),inputIds=x.store.all<{id:string}>('outbox',x.id).map(item=>item.id);
+ x.events().onEvent({...ctx,type:'input.processing',inputIds});x.events().onEvent({...ctx,type:'assistant.message',messageId:'response',content:'No detail update',inputIds});x.events().onEvent({...ctx,type:'settled',aborted:false});
+ const failed=x.store.get<InputRequest>('request',created.requestId)!;
+ await x.send('request.detail',{requestId:created.requestId,revision:failed.revision,kind:'explain',optionId:'repair'},x.id,'detail-red-2');
+ expect(x.store.get<InputRequest>('request',created.requestId)?.detailRequests).toMatchObject([{status:'pending'}]);
+ await x.send('action.submit',{artifactId:shown.artifactId,revision:shown.revision,actionId:'decide',payload:'repair'},x.id,'submit-after-detail-retry');
+ expect(x.store.get<InputRequest>('request',created.requestId)).toMatchObject({status:'accepted',response:'repair'});
+ await expect(x.service.tool({name:'ui_request_input',args:{...args,requestId:created.requestId,baseRevision:1}},x.ctx())).rejects.toMatchObject({code:'STALE_REQUEST'});
+ const replacement=await x.service.tool({name:'ui_request_input',args},x.ctx()) as {requestId:string};
+ const stale=await x.service.tool({name:'ui_present',args:{title:'Superseded action',spec:{root:'decide',elements:{decide:{type:'Button',props:{label:'Choose repair',actionId:'decide'}}}},actions:{decide:{kind:'request',requestId:replacement.requestId}}}},x.ctx()) as {artifactId:string;revision:number};
+ await x.service.tool({name:'ui_request_input',args:{...args,requestId:replacement.requestId,baseRevision:1,prompt:'A genuinely different question'}},x.ctx());
+ await expect(x.send('action.submit',{artifactId:stale.artifactId,revision:stale.revision,actionId:'decide',payload:'repair'},x.id,'submit-superseded-question')).rejects.toMatchObject({code:'STALE_REQUEST'});
+ expect(x.store.get<InputRequest>('request',replacement.requestId)).toMatchObject({revision:2,status:'pending'});
 });
 it('rejects foreign option images and stale explanation clicks without consuming a decision',async()=>{
  const x=await setup();await expect(x.service.tool({name:'ui_request_input',args:{...args,presentation:{options:[{id:'x',label:'Example',examples:[{resourceId:'foreign',alt:'Example'}]}]}}},x.ctx())).rejects.toMatchObject({code:'CAPABILITY_DENIED'});

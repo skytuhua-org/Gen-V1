@@ -8,7 +8,7 @@ it('uses authenticated compact routes, preserves filters and renews expired sess
   paths.push(input); expect(options?.credentials).toBe('same-origin');
   if (input === '/api/bootstrap') return Response.json({csrfToken: 'test'});
   if (expired) {expired = false; return Response.json({error: {code: 'AUTH_REQUIRED'}}, {status: 401});}
-  return Response.json({authority: 'personal', items: []});
+  return Response.json({authority: 'personal', scopeKey: 's', sequence: 2, items: [], ancestors: [], nextCursor: null});
  }));
  const {personalAgentTransport, agentQuery} = await import('../apps/web/src/agents-workspace/transport');
  await personalAgentTransport.inventory({projectId: null, statuses: ['cancelled', 'queued', 'needs_review'], text: 'a & b', cursor: 'cursor'}, new AbortController().signal);
@@ -24,6 +24,24 @@ it('decodes fragmented UTF-8 SSE frames and releases the reader on abort', async
  vi.stubGlobal('fetch', vi.fn(async (input: string) => input === '/api/bootstrap' ? Response.json({csrfToken: 'test'}) : new Response(new ReadableStream({start(controller) {for (let i = 0; i < bytes.length; i += 3) controller.enqueue(bytes.slice(i, i + 3)); controller.close();}}), {headers: {'content-type': 'text/event-stream'}})));
  const {personalAgentTransport} = await import('../apps/web/src/agents-workspace/transport'); const accept = vi.fn();
  await personalAgentTransport.events({after: 1, scopeKey: 's', visibleAgentIds: ['😀']}, accept, new AbortController().signal);
+ expect(accept).toHaveBeenCalledExactlyOnceWith(update);
+});
+it('rejects a malformed inventory page instead of trusting host evidence', async () => {
+ vi.stubGlobal('fetch', vi.fn(async (input: string) => input === '/api/bootstrap' ? Response.json({csrfToken: 'test'}) : Response.json({authority: 'personal', items: []})));
+ const {personalAgentTransport} = await import('../apps/web/src/agents-workspace/transport');
+ const signal = new AbortController().signal;
+ await expect(personalAgentTransport.inventory({}, signal)).rejects.toMatchObject({code: 'INVALID_RESPONSE'});
+ await expect(personalAgentTransport.history({agentId: 'thread:a'}, signal)).rejects.toMatchObject({code: 'INVALID_RESPONSE'});
+ await expect(personalAgentTransport.content({agentId: 'thread:a', cursor: 'cursor'}, signal)).rejects.toMatchObject({code: 'INVALID_RESPONSE'});
+ await expect(personalAgentTransport.updates({after: 1, scopeKey: 's', visibleAgentIds: []}, signal)).rejects.toMatchObject({code: 'INVALID_RESPONSE'});
+});
+it('skips a schema-invalid agents frame and keeps decoding later updates', async () => {
+ const update: InventoryUpdates = {authority: 'personal', scopeKey: 's', sequence: 3, fromSequence: 2, resync: false, upserts: [], removed: [], ancestors: [], transcripts: []};
+ const invalid = {...update, sequence: 'bad'};
+ const payload = `event: agents\r\ndata: ${JSON.stringify(invalid)}\r\n\r\nevent: agents\r\ndata: ${JSON.stringify(update)}\r\n\r\n`;
+ vi.stubGlobal('fetch', vi.fn(async (input: string) => input === '/api/bootstrap' ? Response.json({csrfToken: 'test'}) : new Response(new ReadableStream({start(controller) {controller.enqueue(new TextEncoder().encode(payload)); controller.close();}}), {headers: {'content-type': 'text/event-stream'}})));
+ const {personalAgentTransport} = await import('../apps/web/src/agents-workspace/transport'); const accept = vi.fn();
+ await personalAgentTransport.events({after: 2, scopeKey: 's', visibleAgentIds: []}, accept, new AbortController().signal);
  expect(accept).toHaveBeenCalledExactlyOnceWith(update);
 });
 it('skips a malformed agents frame and keeps decoding later updates', async () => {

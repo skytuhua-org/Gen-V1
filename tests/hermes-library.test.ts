@@ -97,6 +97,14 @@ it.each([
  const x=await fixture();await expect(x.library.command({id:'invalid-command',...value})).rejects.toMatchObject({code:'INVALID_SKILL'});expect(x.request).not.toHaveBeenCalled();
 });
 
+it('fails closed with controlled errors before source mutation when Hermes proposal state is malformed',async()=>{
+ const x=await fixture();
+ x.store.internal('fixture.proposal',null,()=>x.store.put('skillProposal','pending',null,{id:'pending',createdAt:'2026-11-01T00:00:00Z',status:'pending',actor:{kind:'user'},targets:[],operations:[]}));
+ x.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('hermesProposal','corrupt',null,'{malformed');
+ await expect(x.library.command({id:'decide-malformed',type:'skill.decide',payload:{proposalId:'pending',approve:false}})).rejects.toMatchObject({code:'SKILL_STORE_INVALID'});
+ expect(x.request.mock.calls.some(([method])=>method==='skills.decide')).toBe(false);
+});
+
 it.each(['HERMES_SOURCE_BUSY','HERMES_CONFIG_BUSY'])('clears a definite pre-dispatch refusal: %s',async(code)=>{
  const x=await fixture();await x.library.initialize();const original=x.source.request.bind(x.source);
  x.source.request=async<T>(method:string,p?:Record<string,unknown>)=>{if(method==='skills.manage')throw new HarnessError(code,'Source admission refused');return original<T>(method,p);};

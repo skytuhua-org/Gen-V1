@@ -1,34 +1,17 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
-import { buildServer } from '../apps/server/server.ts';
-import type { Operation, RuntimeAdapter } from '../packages/contracts';
+import type { Operation } from '../packages/contracts';
+import { serverTestApp } from './fixtures/server-test-app.ts';
 
-const cleanup: Array<() => Promise<void>> = [];
-afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); vi.unstubAllEnvs(); });
+afterEach(async () => { vi.unstubAllEnvs(); });
 async function fixture() {
   vi.stubEnv('HARNESS_FLAG_SECURITY_PROJECT_TRUST_V1', '0');
-  const base = await realpath(tmpdir()), root = await mkdtemp(join(base, 'gen-trust-http-'));
-  const store = new Store(root);
-  const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {},
-    cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime), app = await buildServer(service, { port: 4317, dev: false });
-  cleanup.push(async () => {
-    await app.close(); await service.dispose(); store.close();
-    if (await realpath(root) !== resolve(root) || !root.startsWith(base + sep) || (await lstat(root)).isSymbolicLink()) throw Error('Unsafe fixture cleanup');
-    await rm(root, { recursive: true, force: true, maxRetries: 5 });
-  });
+  const { store, service, app, headers } = await serverTestApp('gen-trust-http-', { removeRoot: 'guarded' });
   const created = await service.command({ id: 'trust-thread', type: 'thread.create', payload: { title: 'Project trust route' } });
   const threadId = (created.result as { id: string }).id;
   const operation: Operation = { id: 'route-operation', threadId, revision: 2, kind: 'repository.test',
     description: 'Legacy prepared test', args: { resourceId: 'project', testFile: 'probe.test.cjs', recipe: 'node-test' },
     resourceIds: ['project'], preconditions: {}, status: 'prepared', approved: false, createdAt: new Date().toISOString() };
   store.internal('fixture.operation', threadId, () => store.put('operation', operation.id, threadId, operation));
-  const boot = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4317' } });
-  const headers = { host: '127.0.0.1:4317', cookie: String(boot.headers['set-cookie']).split(';')[0]!, 'x-harness-csrf': boot.json().csrfToken };
   const target = { threadId, operationId: operation.id, operationRevision: operation.revision };
   const query = new URLSearchParams({ threadId, operationId: operation.id, operationRevision: '2' });
   return { app, store, service, headers, target, url: '/api/operation-project-trust?' + query };

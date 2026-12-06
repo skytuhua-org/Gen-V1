@@ -61,7 +61,17 @@ if(process.env.COMPOSER_REFERENCE_CAPTURE_DIR)for(const mode of ['light','dark',
 test('actual integrated context inspector stays anchored above the compact composer and inside the viewport',async({page})=>{
  await serveTaskFixture(page,taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Context fixture'}}}}));
  for(const width of [1440,900,390]){
-  await page.setViewportSize({width,height:1000});await page.goto('/');const trigger=page.getByRole('button',{name:'Inspect context usage',exact:true});await trigger.click();const popover=page.getByRole('dialog',{name:'Context inspector',exact:true});await expect(popover).toBeVisible();
-  const panel=await popover.boundingBox(),anchor=await trigger.boundingBox();expect(panel!.x).toBeGreaterThanOrEqual(0);expect(panel!.x+panel!.width).toBeLessThanOrEqual(width);expect(panel!.y).toBeGreaterThanOrEqual(0);expect(panel!.y+panel!.height).toBeLessThanOrEqual(anchor!.y+3);expect(panel!.width).toBeGreaterThanOrEqual(280);await page.keyboard.press('Escape');await expect(popover).toHaveCount(0);await expect(trigger).toBeFocused();
+  await page.setViewportSize({width,height:1000});await page.goto('/');const trigger=page.getByRole('button',{name:'Inspect context usage',exact:true});
+  const overflow=page.getByRole('button',{name:'More composer actions',exact:true});
+  await expect(trigger.or(overflow)).toBeVisible();
+  if(await overflow.isVisible()){
+   await overflow.click();
+   await page.getByRole('menuitem',{name:'Inspect context usage',exact:true}).click();
+  }
+  else await trigger.click();
+  const popover=page.getByRole('dialog',{name:'Context inspector',exact:true});await expect(popover).toBeVisible();
+  const panel=await popover.boundingBox(),anchor=await page.locator('.context-anchor .context-button').evaluate(node=>{const rect=node.getBoundingClientRect();return {x:rect.x,y:rect.y,width:rect.width,height:rect.height};});expect(panel!.x).toBeGreaterThanOrEqual(0);expect(panel!.x+panel!.width).toBeLessThanOrEqual(width);expect(panel!.y).toBeGreaterThanOrEqual(0);expect(panel!.y+panel!.height).toBeLessThanOrEqual(anchor!.y+3);expect(panel!.width).toBeGreaterThanOrEqual(280);await page.keyboard.press('Escape');await expect(popover).toHaveCount(0);
+  if(await overflow.isVisible())await expect(overflow).toBeFocused();
+  else await expect(trigger).toBeFocused();
  }
 });
