@@ -97,10 +97,12 @@ export async function openLocalOpenAi(context: DriverContext, modelId: string | 
       ...(memory ? [{ role: 'system', content: memory }] : []),
       { role: 'user', content: text },
     ];
+    const tokenBudget = maxTokens(env);
+    const shortCompletion = context.purpose === 'prediction' || context.purpose === 'context-auxiliary';
     const response = await fetch(base + '/chat/completions', {
       method: 'POST', redirect: 'error', cache: 'no-store', signal: controller.signal,
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model: modelId, messages, stream: false, temperature: 0, max_tokens: context.purpose === 'memory-extraction' ? maxTokens(env) : Math.min(maxTokens(env), 64), ...(context.purpose === 'memory-extraction' ? { response_format: extractionResponseFormat } : {}), ...(env.GEN_LOCAL_OPENAI_DISABLE_THINKING === '1' ? { chat_template_kwargs: { enable_thinking: false } } : {}) }),
+      body: JSON.stringify({ model: modelId, messages, stream: false, temperature: 0, max_tokens: shortCompletion ? Math.min(tokenBudget, 64) : tokenBudget, ...(context.purpose === 'memory-extraction' ? { response_format: extractionResponseFormat } : {}), ...(env.GEN_LOCAL_OPENAI_DISABLE_THINKING === '1' ? { chat_template_kwargs: { enable_thinking: false } } : {}) }),
     });
     const textBody = await response.text();
     if (Buffer.byteLength(textBody) > MAX_BODY_BYTES) throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned an oversized response.');
@@ -109,7 +111,11 @@ export async function openLocalOpenAi(context: DriverContext, modelId: string | 
     try { value = JSON.parse(textBody); }
     catch { throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned unreadable JSON.'); }
     if (!record(value) || !Array.isArray(value.choices) || !record(value.choices[0])) throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned no completion choice.');
-    const message = value.choices[0].message;
+    const choice = value.choices[0];
+    if (choice.finish_reason === 'length') {
+      throw new HarnessError('LOCAL_OPENAI_OUTPUT_LIMIT', 'The local model reached its output token limit before completing the response.');
+    }
+    const message = choice.message;
     if (!record(message) || typeof message.content !== 'string') throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned no text content.');
     const usage = record(value.usage) ? value.usage : {};
     return { content: message.content, inputTokens: finite(usage.prompt_tokens), outputTokens: finite(usage.completion_tokens), contextTokens: finite(usage.total_tokens) };
