@@ -362,6 +362,12 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
   // Busy controls are :disabled and cannot take focus; wait for the settled
   // commit instead of consuming the record against a transient tree.
   if(busy)return;
+  // A user who focused newer work inside a view surface while the command was
+  // in flight keeps it: placement never steals live content focus. Pane chrome
+  // (menu triggers, collapse controls) does not count — restoring focus to
+  // chrome after a menu close must not block the structural destination.
+  const active=document.activeElement;
+  if(active instanceof HTMLElement&&active.isConnected&&active.closest('[data-split-view]')){pendingFocus.current=null;return;}
   pendingFocus.current=null;
   const host=root.current;
   if(!host)return;
