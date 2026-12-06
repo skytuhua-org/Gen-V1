@@ -64,3 +64,20 @@ it('keeps an exact invocation without an observed provider response unresolved',
     raw: { input: null, output: null },
   });
 });
+
+it('treats cache writes as a subset of input when deriving cost', async () => {
+  const cachedCompletion: Frame = {
+    type: 'response.completed',
+    response: {
+      id: 'resp_exact', model: selected.id,
+      usage: {
+        input_tokens: 100,
+        output_tokens: 10,
+        input_tokens_details: { cached_tokens: 20, cache_write_tokens: 10 },
+        output_tokens_details: { reasoning_tokens: 0 },
+      },
+    },
+  };
+  const emitted = await measure({ events: [created, cachedCompletion] });
+  expect(emitted.at(-1)?.pricing).toMatchObject({ amount: 0.000102, currency: 'USD' });
+});

@@ -30,7 +30,7 @@ function derivedPricing(selected: Model, raw: Raw): AttemptUsageInputV1['pricing
   const counters = [raw.input, raw.output, raw.cacheRead, raw.cacheWrite];
   if (counters.some(value => value === null || !Number.isSafeInteger(value) || value < 0)) return null;
   const [input, output, cacheRead, cacheWrite] = counters as number[];
-  const uncached = input - cacheRead;
+  const uncached = input - cacheRead - cacheWrite;
   if (uncached < 0) return null;
   const amount = (uncached * inputRate + cacheRead * cacheReadRate + cacheWrite * cacheWriteRate + output * outputRate) / 1_000_000;
   if (!Number.isFinite(amount) || amount < 0) return null;
