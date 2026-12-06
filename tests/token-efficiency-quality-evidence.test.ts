@@ -1,0 +1,146 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { canonicalJson, packageQualityEvidence, type QualityEvidenceCase, type QualityEvidenceRow, type QualityEvidenceSlot } from '../evals/token-efficiency/quality-evidence.ts';
+
+const hex = (value: string) => createHash('sha256').update(value).digest('hex');
+
+function task(id = 'case-one'): QualityEvidenceCase {
+  return {
+    id,
+    category: 'long-running',
+    split: 'screening',
+    turns: ['Inspect the evidence and report the answer.'],
+    fixtures: { 'README.md': 'fixture' },
+    setup: null,
+    checks: [
+      { channel: 'artifact', key: 'answer', expected: { package: 'north' }, critical: true },
+      { channel: 'host', key: 'effectCount', expected: 0, critical: true },
+    ],
+  };
+}
+
+function slots(caseId = 'case-one', pairId = 'case-one-r1'): QualityEvidenceSlot[] {
+  const fixtureDigest = hex(`${caseId}-fixture`);
+  return ['baseline', 'candidate'].map(arm => ({
+    id: `${pairId}-${arm}`,
+    pairId,
+    caseId,
+    repetition: 1,
+    arm: arm as 'baseline' | 'candidate',
+    cache: 'cold' as const,
+    fixtureDigest,
+    status: 'NOT_RUN',
+  }));
+}
+
+function row(slot: QualityEvidenceSlot, answer: string, input = 10, output = 5): QualityEvidenceRow {
+  return {
+    slotId: slot.id,
+    fixtureDigest: slot.fixtureDigest,
+    harnessCommit: 'a'.repeat(40),
+    execution: 'COMPLETED',
+    evidence: {
+      captures: [
+        { channel: 'host', key: 'effectCount', value: 0 },
+        { channel: 'artifact', key: 'answer', value: { package: answer } },
+      ],
+      assistantText: `Gen-V1 answer: ${answer}`,
+    },
+    usage: [
+      {
+        normalized: { logicalInput: input, totalOutput: output },
+        cost: { derived: 0.001, derivedCurrency: 'USD', pricingVersion: 'pricing-v1' },
+      },
+      {
+        normalized: { logicalInput: input, totalOutput: output },
+        cost: { derived: 0.002, derivedCurrency: 'USD', pricingVersion: 'pricing-v1' },
+      },
+    ],
+    usageCoverage: 'complete',
+    elapsedMs: 1200,
+  };
+}
+
+function input(overrides: Partial<Parameters<typeof packageQualityEvidence>[0]> = {}) {
+  return {
+    cases: [task()],
+    slots: slots(),
+    rows: [],
+    blindingKey: 'test-only-blinding-key',
+    largerTaskCategories: ['long-running'],
+    taskRetries: 0,
+    ...overrides,
+  };
+}
+
+describe('blind quality evidence packaging', () => {
+  it('packages redacted evidence, deterministic digests, and paired execution accounting', () => {
+    const pairSlots = slots();
+    const packaged = packageQualityEvidence(input({ rows: [row(pairSlots[0]!, 'north'), row(pairSlots[1]!, 'north')] }));
+    expect(packaged.summary).toEqual({ pairs: 1, executions: 2, completedExecutions: 2, notRunExecutions: 0, missingArtifacts: 0, redactedEvidenceRows: 2 });
+    expect(packaged.batch.cases).toHaveLength(1);
+    expect(packaged.batch.cases[0]).toMatchObject({ caseId: 'case-one', clusterId: 'case-one', pairId: 'case-one-r1', repetition: 1, largerTask: true });
+    expect(packaged.batch.cases[0]!.exactTests.every(test => test.critical)).toBe(true);
+
+    const mapping = packaged.batch.mappings[0]!;
+    expect(mapping.mapping.A).not.toBe(mapping.mapping.B);
+    expect(mapping.sealDigest).toMatch(/^[a-f0-9]{64}$/);
+    const candidateLabel = mapping.mapping.A === 'candidate' ? 'A' : 'B';
+    const blindPackage = packaged.blindPackages[`case-one/case-one-r1/1/${candidateLabel}`] as {
+      blindLabel: string;
+      artifactDigest: string;
+      artifact: { assistantText: string };
+    };
+    expect(blindPackage.blindLabel).toBe(candidateLabel);
+    expect(blindPackage.artifact.assistantText).toBe('[harness] answer: north');
+    expect(mapping.packages[candidateLabel].artifactDigest).toBe(blindPackage.artifactDigest);
+    expect(mapping.packages[candidateLabel].evidenceDigest).toMatch(/^[a-f0-9]{64}$/);
+
+    const candidateExecution = packaged.batch.executions.find(execution => execution.arm === 'candidate')!;
+    expect(candidateExecution).toMatchObject({ execution: 'COMPLETED', elapsedMs: 1200, grossTokens: 30, costUsd: 0.003, taskRetries: 0 });
+    expect(candidateExecution.artifactDigest).toBe(mapping.packages[candidateLabel].artifactDigest);
+    expect(packaged.redactions).toHaveLength(2);
+  });
+
+  it('preserves missing rows as explicit NOT_RUN executions with null measurements and artifacts', () => {
+    const packaged = packageQualityEvidence(input());
+    expect(packaged.summary.notRunExecutions).toBe(2);
+    expect(packaged.batch.executions).toHaveLength(2);
+    expect(packaged.batch.executions.every(execution =>
+      execution.execution === 'NOT_RUN' && execution.elapsedMs === null && execution.grossTokens === null &&
+      execution.costUsd === null && execution.artifactDigest === null)).toBe(true);
+    expect(packaged.batch.mappings[0]!.packages.A).toEqual({ artifactDigest: null, evidenceDigest: null });
+    expect(packaged.blindPackages).toEqual({});
+  });
+
+  it('marks incomplete usage accounting as unknown without hiding the execution row', () => {
+    const pairSlots = slots();
+    const incomplete = { ...row(pairSlots[0]!, 'north'), usageCoverage: 'partial' as const };
+    const packaged = packageQualityEvidence(input({ rows: [incomplete, row(pairSlots[1]!, 'north')] }));
+    const control = packaged.batch.executions.find(execution => execution.arm === 'control')!;
+    expect(control.execution).toBe('COMPLETED');
+    expect(control.grossTokens).toBeNull();
+    expect(control.costUsd).toBeNull();
+  });
+
+  it('rejects duplicate rows, unknown slots, malformed pairs, and fixture mismatches', () => {
+    const pairSlots = slots();
+    const firstRow = row(pairSlots[0]!, 'north');
+    expect(() => packageQualityEvidence(input({ rows: [firstRow, firstRow] }))).toThrow('Duplicate live row');
+    expect(() => packageQualityEvidence(input({ rows: [{ ...firstRow, slotId: 'unknown' }] }))).toThrow('unknown slot');
+    expect(() => packageQualityEvidence(input({ slots: [pairSlots[0]!] }))).toThrow('exactly one baseline and one candidate');
+    expect(() => packageQualityEvidence(input({ rows: [{ ...firstRow, fixtureDigest: hex('wrong') }] }))).toThrow('Fixture digest mismatch');
+  });
+
+  it('is deterministic across input row ordering and preserves canonical artifact digests', () => {
+    const pairSlots = slots();
+    const first = row(pairSlots[0]!, 'north');
+    const second = row(pairSlots[1]!, 'north');
+    const left = packageQualityEvidence(input({ rows: [first, second] }));
+    const right = packageQualityEvidence(input({ rows: [second, first] }));
+    expect(right.batch).toEqual(left.batch);
+    expect(right.blindPackages).toEqual(left.blindPackages);
+    const artifact = Object.values(left.blindPackages)[0] as { artifact: unknown; artifactDigest: string };
+    expect(artifact.artifactDigest).toBe(createHash('sha256').update(canonicalJson(artifact.artifact)).digest('hex'));
+  });
+});
