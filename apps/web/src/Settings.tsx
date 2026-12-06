@@ -369,7 +369,7 @@ export function resolveSettingsFocusTarget(root: HTMLElement, target: Pick<Pendi
 export function SettingsView({data, draftReferences, modelError, refresh, loadModels, close, addResource, initialSection = 'general', environmentSettings, openBrowser, leaveGuard}: SettingsActions & {data: SettingsData; draftReferences: DraftReferenceSource}) {
   const desktop = useDesktop();
   useLayoutEffect(() => registerEditorHandoff('settings-writes', settleSettingsOperations), []);
-  const navigation = useRef<HTMLElement>(null), content = useRef<HTMLElement>(null);
+  const navigation = useRef<HTMLElement>(null), content = useRef<HTMLDivElement>(null);
   const settingsLayout = useRef<HTMLDivElement>(null);
   const visibleSections = SETTINGS_SECTIONS.filter(([id]) => desktop || id !== 'browser');
   const target = legacySections[initialSection] ?? initialSection;
@@ -530,7 +530,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
         })}
       </nav>
     </aside>
-    <main ref={content} className="settings-content" aria-label="Settings content" role="tabpanel" id="settings-panel" aria-labelledby={'settings-tab-' + section}><div className="settings-page-heading"><span className="settings-heading-icon"><HeadingIcon size={21} aria-hidden="true"/></span><div><h1>{heading}</h1></div><span className="settings-save-state" data-state={busy ? 'saving' : saved ? 'saved' : 'idle'} role="status">{busy ? 'Saving…' : saved ? <><Check size={12}/>Saved</> : null}</span></div>
+    <div ref={content} className="settings-content" aria-label="Settings content" role="tabpanel" id="settings-panel" aria-labelledby={'settings-tab-' + section}><div className="settings-page-heading"><span className="settings-heading-icon"><HeadingIcon size={21} aria-hidden="true"/></span><div><h1>{heading}</h1></div><span className="settings-save-state" data-state={busy ? 'saving' : saved ? 'saved' : 'idle'} role="status">{busy ? 'Saving…' : saved ? <><Check size={12}/>Saved</> : null}</span></div>
       {error && <p role="status" className="notice error-text">{error}</p>}
       {connectionsOpened && <div data-setting-id="harness-accounts" hidden={searching||section!=='providers'}><Connections snapshot={data} refresh={guardedRefresh} loadModels={refreshModels} onAuthChanged={notifyAccountAuthChanged} providerId={connectionProvider} onProviderChange={setConnectionProvider}/></div>}
       {section === 'appearance' && <div data-setting-id="harness-personalization" hidden={searching}><AppearanceSettings preferences={preferences} theme={data.settings.theme} projects={data.projects} busy={busy} save={(patch, theme, onAccepted) => persist({ preferences: patch, ...(theme ? { theme } : {}) }, onAccepted)} registerLeaveGuard={guard => { appearanceGuard.current = guard; }}/></div>}
@@ -560,6 +560,6 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
       {matches('app-version') && <div data-setting-id="app-version"><p className="settings-version">Gen V1 {version} · {desktop ? 'Windows desktop' : 'Browser build'}</p><UpdateControl/></div>}
       {matches('browser-start-page') && <section className="settings-card" data-setting-id="browser-start-page"><h2>Manual browser</h2>{openBrowser ? <form onSubmit={event => { event.preventDefault(); void persist({ preferences: { browserStartUrl: browserUrl } }); }}><label className="field">Start page<input aria-label="Browser start page" type="url" placeholder="Blank page" maxLength={2048} value={browserUrl} disabled={busy} onChange={event => setBrowserUrl(event.target.value)}/></label><div className="settings-inline-controls"><button className="secondary" data-setting-id="browser-save-start-page" disabled={busy || browserUrl === preferences.browserStartUrl}>Save start page</button><button type="button" className="secondary" data-setting-id="browser-open-browser" disabled={busy} onClick={() => { setBusy(true); void openBrowser(preferences.browserStartUrl).then(close).catch(cause => setError(String(cause))).finally(() => setBusy(false)); }}>Open browser</button></div></form> : <p className="settings-card-intro">Open the manual browser from the Windows desktop workspace. Navigation, reload and stop stay in its toolbar.</p>}</section>}
       </>}
-    </main>
+    </div>
   </div>;
 }
