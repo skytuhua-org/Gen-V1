@@ -96,6 +96,11 @@ describe('offline blind quality grader driver', () => {
     await expect(runQualityGraderDriver(opts)).rejects.toThrow('evidence digest');
   });
 
+  it('rejects nonpositive package limits before paid grading', async () => {
+    await expect(runQualityGraderDriver(options({ maxPackages: -1 }))).rejects.toThrow('maxPackages');
+    await expect(runQualityGraderDriver(options({ maxPackages: 0 }))).rejects.toThrow('maxPackages');
+  });
+
   it('stops rather than enforcing an unknown cost cap with missing usage', async () => {
     const invoker: GraderInvoker = async () => ({ text: 'not json', usage: { inputTokens: null, outputTokens: null, costUsd: null }, provider: 'test', model: 'test' });
     const opts = options({ dryRun: false, invoker, invokerIdentity: 'test-v1' });

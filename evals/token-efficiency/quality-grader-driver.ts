@@ -77,7 +77,8 @@ export async function runQualityGraderDriver(options: QualityGraderDriverOptions
   const evidenceBytes = await readFile(join(inputDir, 'blind-packages.json'));
   const evidenceDigest = createHash('sha256').update(evidenceBytes).digest('hex');
   const all = JSON.parse(evidenceBytes.toString('utf8')) as Record<string, unknown>;
-  const keys = Object.keys(all).sort(compareText).slice(0, options.maxPackages ?? undefined);
+  const maxPackages = options.maxPackages === undefined ? undefined : positiveInteger(options.maxPackages, 'maxPackages', 1_000_000);
+  const keys = Object.keys(all).sort(compareText).slice(0, maxPackages);
   if (!keys.length) throw new Error('No blind packages selected');
   const chunkKeys: string[][] = [];
   for (let index = 0; index < keys.length; index += chunkSize) chunkKeys.push(keys.slice(index, index + chunkSize));
