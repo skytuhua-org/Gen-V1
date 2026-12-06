@@ -85,7 +85,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
    };
    owner=active={ctx:nativeInput,controller:new AbortController(),cancelled:false,completion,operation:Promise.resolve()};
    const owned=owner;
-   const requestPhase=options.attemptPhase??(metadata.phase==='foreground'?'foreground':'background');
+   const requestPhase=options.attemptPhase??(metadata.phase==='foreground'?'foreground':'learning');
    let attemptLedger:AttemptUsageLedger=new Map(), unknownCoverage=false;
    const appendAttempt=(receipt:NativeAttemptUsageV1)=>{
     if(!attemptSink||configDigest===null)return;
