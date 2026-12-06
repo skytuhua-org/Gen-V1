@@ -1,4 +1,5 @@
 import {scanDiff} from './secret-scan.ts';
+import {SecretScanHost} from './secret-scan-host.ts';
 import {capabilityEnabled} from '../core/capability-flags.ts';
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -430,7 +431,8 @@ export class SelectiveCommitService {
       // §3: scan the exact verified patch bytes after digest verification,
       // before the patch file is written. Binding = expectedHead + sorted
       // selected hunk digests.
-      const scanHost=this.projects.secretScanHost();
+      // The host is a pure store wrapper: build it from the store directly so structural test doubles without the tools facade still work.
+      const scanHost=new SecretScanHost(this.projects.store);
       if(input.secretApprovalId!==undefined&&!capabilityEnabled('workspace.secretScanV1'))throw new HarnessError('CAPABILITY_DENIED','Secret scanning is not available on this host.');
       if(scanHost.active()){
        let scanResult;
