@@ -38,6 +38,19 @@ export function storedExecutionThread(store: Store, threadId: string): Thread | 
   return thread;
 }
 
+
+/** Canonical archive rows store `true`; older compatible rows may retain the
+ * archived thread object. Falsy rows mean unarchived, while any other truthy
+ * shape or contradictory non-null SQL custody is invalid evidence. */
+export function storedExecutionArchiveMarker(store: Store, threadId: string): boolean {
+  const row = executionRow(store, 'archivedThread', threadId);
+  if (!row || !row.value) return false;
+  const marker = row.value;
+  const legacyThreadMarker = typeof marker === 'object' && !Array.isArray(marker) && (marker as { id?: unknown }).id === threadId;
+  if ((marker !== true && !legacyThreadMarker) || (row.threadId !== null && row.threadId !== threadId)) invalidExecutionContextState();
+  return true;
+}
+
 const executionOperationSchema = z.looseObject({
   id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().nonnegative(), kind: z.string().min(1), description: z.string(),
   args: z.record(z.string(), z.unknown()), resourceIds: z.array(z.string()), preconditions: z.record(z.string(), z.string()),
