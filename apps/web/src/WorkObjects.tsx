@@ -2,7 +2,6 @@ import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type CSSPropert
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowRight,Check,ChevronDown,ChevronRight,Database,Focus,GripVertical,Layers,Monitor,Search,Server,Workflow} from 'lucide-react';
 import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,readBoardDraft,boardDraftMatchesSource,boardProposal,type WorkflowData,type ArchitectureData,type TraceData} from '../../../packages/ui-catalog/work-objects';
-import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {MotionRegion,animateTask} from './task-motion';
 import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
@@ -14,7 +13,6 @@ function Heading({title,caption}:{title?:string;caption:string}){
  const outer=useContext(ArtifactTitle);
  return <header className="work-object-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}<span>{caption}</span></header>;
 }
-function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="work-object-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function ActionError({error}:{error:string}){return error?<p className="error-text" role="status">{error}</p>:null;}
 
 type Cause='pointer'|'keyboard'|'program';
@@ -116,7 +114,7 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
   <MotionRegion open={Boolean(selected)}><div className="workflow-selected">{selected&&<><div><strong>{selected.title}</strong>{selected.detail&&<p>{selected.detail}</p>}</div><label><span>Move to</span><span className="workflow-move-select" onPointerDownCapture={()=>{selectCause.current='pointer';}} onKeyDownCapture={()=>{selectCause.current='keyboard';}}><Select aria-label="Move selected card" value={placements.get(selected.id)??''} disabled={stale} onValueChange={laneId=>{const cause=selectCause.current??'program';selectCause.current=null;move(selected.id,laneId,cause);}} options={data.lanes.map(lane=>({value:lane.id,label:lane.label}))}/></span></label></>}</div></MotionRegion>
   {stale&&<div className="workflow-stale"><p>The source changed. Reset the local draft before proposing moves.</p><button type="button" className="secondary" onClick={()=>{const {previous,...checkpoint}=current();save({sourceRevision:data.revision,selectedId:null,placements:data.cards.map(card=>({cardId:card.id,laneId:card.laneId})),previous:checkpoint});}}>Reset to source</button></div>}
   <footer className="work-object-footer"><span>{proposal?`${proposal.moves.length} local ${proposal.moves.length===1?'move':'moves'}`:'Drag cards or use Alt + Left / Right'}</span>{p.actionId&&<>{' '}<button type="button" className="primary" disabled={action.busy||!proposal||stale} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Send move proposal'}</button></>}</footer>
-  <ActionError error={selectionError||action.error}/><Source text={data.source}/>
+  <ActionError error={selectionError||action.error}/>
  </section>;
 }
 
@@ -190,7 +188,7 @@ function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
   <MotionRegion open={Boolean(selected)} animate={detailMotion.current}>{selected&&<div className="architecture-detail"><div className="architecture-detail-copy"><h4>{selected.label}</h4>{selected.detail&&<p>{selected.detail}</p>}{selected.facts&&<dl>{selected.facts.map((fact,index)=><div key={index}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}</div><div className="architecture-connections"><h5 className="architecture-connections-label">Connected nodes</h5>{data.edges.filter(edge=>edge.from===selected.id||edge.to===selected.id).map(edge=>{const outgoing=edge.from===selected.id,node=data.nodes.find(node=>node.id===(outgoing?edge.to:edge.from))!;return <button type="button" key={JSON.stringify([edge.from,edge.to])} onClick={event=>select(node.id,event.detail>0?'pointer':'keyboard')}><span>{node.label}<small>{edge.label?`${outgoing?'Outgoing':'Incoming'} \u00b7 ${edge.label}`:outgoing?'Outgoing connection':'Incoming connection'}</small></span><ArrowRight size={13}/></button>;})}{!data.edges.some(edge=>edge.from===selected.id||edge.to===selected.id)&&<p>No supplied connections.</p>}</div></div>}</MotionRegion>
   {!data.nodes.length&&<p className="work-object-empty">No architecture nodes were supplied.</p>}
   {p.actionId&&<footer className="work-object-footer"><span>{selected&&saved.sourceRevision!==data.revision?'Select a node again after the source changed.':'Select a node to inspect its connections.'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||saved.sourceRevision!==data.revision} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Ask about node'}</button></footer>}
-  <ActionError error={selectionError||action.error}/><Source text={data.source}/>
+  <ActionError error={selectionError||action.error}/>
  </section>;
 }
 
