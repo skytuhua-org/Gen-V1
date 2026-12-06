@@ -58,7 +58,7 @@ export const attemptUsageInputV1Schema = z.strictObject({
   pricing: z.strictObject({ amount, currency, version: id }).nullable(),
   estimate: z.strictObject({ tokenizer: id, version: id, input: tokens, output: tokens }).nullable(),
   measurementRef: z.string().min(1).max(500).nullable(),
-  /** Exact means the adapter disabled hidden retries and observed the physical provider stream; absent/opaque remains conservative. */
+  /** Exact means the producer attests that every physical provider attempt in this invocation is represented; absent/opaque remains conservative. */
   measurementCoverage: z.enum(['opaque', 'exact']).optional(),
 });
 export type AttemptUsageInputV1 = z.infer<typeof attemptUsageInputV1Schema>;

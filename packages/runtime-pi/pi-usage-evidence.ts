@@ -52,9 +52,11 @@ function responseUsage(value: unknown): Raw {
 }
 
 /** Observe the installed Pi stream hook without changing dispatch, retry, or
- * decoding. A stream invocation alone is not proof of a physical attempt.
- * Even on the known Responses shape, intermediate SDK retries may be hidden. */
-export function observePiAttemptUsage(stream: Stream, selected: Model, phase: () => Phase, emit: (receipt: PiAttemptUsage) => void, exactCoverage = false): Stream {
+ * decoding. In pinned pi-ai@1.8.0 the OpenAI Responses transport disables the
+ * SDK's hidden retry loop; Pi agent retries re-enter this hook as separate
+ * stream invocations. A positive per-call maxRetries remains opaque because
+ * retryProviderRequest can hide pre-stream failures inside one invocation. */
+export function observePiAttemptUsage(stream: Stream, selected: Model, phase: () => Phase, emit: (receipt: PiAttemptUsage) => void): Stream {
   const responseIds = new Set<string>();
   const binding = { providerId: selected.provider, modelId: `${selected.provider}/${selected.id}` };
   // The pinned adapter passes model.baseUrl straight to the OpenAI client.
@@ -65,6 +67,7 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
 
   return async (model, context, options) => {
     const currentPhase = phase();
+    const exactCoverage = knownRoute && sameModel(selected, model) && (options?.maxRetries ?? 0) === 0;
     const coverage: PiAttemptUsage = {
       ...binding, attemptId: randomUUID(), phase: currentPhase, attemptScope: 'unresolved',
       dispatch: 'dispatch_uncertain', outcome: 'unknown', source: 'unavailable', format: 'unknown',
