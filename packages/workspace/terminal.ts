@@ -76,6 +76,7 @@ export class TerminalHost{
   const binding=await this.projects.binding(projectId,threadId);
   this.assertOpen();
   const root=resolve(binding.path),relativePath=terminalDirectoryPathSchema.parse(directory.path),target=resolve(root,relativePath||'.');
+  if(!target.startsWith(root))throw new HarnessError('CAPABILITY_DENIED','The selected folder cannot be used for a terminal in this workspace.');
   if(target!==root&&!target.startsWith(root+sep))throw new HarnessError('CAPABILITY_DENIED','The selected folder cannot be used for a terminal in this workspace.');
   const existing=this.reopen(this.sessions.get(terminalId),projectId,threadId,binding.path,relativePath);
   if(existing)return existing;
@@ -96,6 +97,7 @@ export class TerminalHost{
   // cwd is consumed at fork and the guard releases right after — it is not a
   // sandbox claim on the interactive shell.
   return withPathGuard([{path:target,leaf:false,readOnly:true}],new AbortController().signal,async()=>{
+   if(!target.startsWith(root))throw new HarnessError('CAPABILITY_DENIED','The selected folder cannot be used for a terminal in this workspace.');
    if(target!==root&&!target.startsWith(root+sep))throw new HarnessError('CAPABILITY_DENIED','The selected folder cannot be used for a terminal in this workspace.');
    const again=await lstat(target,{bigint:true});
    if(again.isSymbolicLink()||!again.isDirectory()||String(again.dev)!==subject.dev||String(again.ino)!==subject.ino)throw new HarnessError('CAPABILITY_DENIED','The selected folder changed before the terminal could start.');

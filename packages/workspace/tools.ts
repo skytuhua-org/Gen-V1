@@ -619,14 +619,16 @@ export class ProjectTools{
  }
  async files(projectId:string,threadId:string|undefined,relativePath='',terminalLaunch=false){
   const admitted=await this.binding(projectId,threadId),path=admitted.path,root=resolve(path),target=relativePath?resolve(root,pathName.parse(relativePath)):root;
+  if(!target.startsWith(root))throw new HarnessError('CAPABILITY_DENIED','Files stay inside the selected worktree.');
   if(target!==root&&!target.startsWith(root+sep))throw new HarnessError('CAPABILITY_DENIED','Files stay inside the selected worktree.');
   const resolved=await realpath(target);if(!inside(path,resolved)||gitSegment(relative(path,resolved))||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Files stay inside the selected worktree.');
   const bindingId=this.filesBindingId(admitted);
-  return withPathGuard([{path:target,leaf:false}],new AbortController().signal,async()=>{if(target!==root&&!target.startsWith(root+sep))throw new HarnessError('CAPABILITY_DENIED','Files stay inside the selected worktree.');const{readdir}=await import('node:fs/promises'),entries:{name:string;path:string;kind:string;terminalDirectoryProof?:string}[]=[];for(const item of(await readdir(target,{withFileTypes:true})).slice(0,500)){if(item.name.toLowerCase()==='.git'||item.name==='.harness-directory-guard'||item.isSymbolicLink())continue;entries.push({name:item.name,path:relativePath?relativePath+'/'+item.name:item.name,kind:item.isDirectory()?'directory':'file'});}
+  return withPathGuard([{path:target,leaf:false}],new AbortController().signal,async()=>{if(!target.startsWith(root))throw new HarnessError('CAPABILITY_DENIED','Files stay inside the selected worktree.');if(target!==root&&!target.startsWith(root+sep))throw new HarnessError('CAPABILITY_DENIED','Files stay inside the selected worktree.');const{readdir}=await import('node:fs/promises'),entries:{name:string;path:string;kind:string;terminalDirectoryProof?:string}[]=[];for(const item of(await readdir(target,{withFileTypes:true})).slice(0,500)){if(item.name.toLowerCase()==='.git'||item.name==='.harness-directory-guard'||item.isSymbolicLink())continue;entries.push({name:item.name,path:relativePath?relativePath+'/'+item.name:item.name,kind:item.isDirectory()?'directory':'file'});}
    const result:{path:string;bindingId:string;entries:typeof entries;terminalDirectoryProof?:string}={path:relativePath,bindingId,entries};
    if(terminalLaunch){
     const proofs=terminalDirectoryProofs(),mint=async(targetPath:string,entryPath:string)=>{
-     const candidate=resolve(targetPath);if(candidate!==root&&!candidate.startsWith(root+sep))return undefined;
+     const candidate=resolve(targetPath);if(!candidate.startsWith(root))return undefined;
+     if(candidate!==root&&!candidate.startsWith(root+sep))return undefined;
      const info=await lstat(candidate,{bigint:true});if(info.isSymbolicLink()||!info.isDirectory())return undefined;
      return proofs.mint({projectId,threadId,bindingStamp:bindingId,path:entryPath,dev:String(info.dev),ino:String(info.ino)});
     };
