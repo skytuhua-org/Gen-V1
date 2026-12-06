@@ -1,0 +1,140 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { packageQualityEvidence, type QualityEvidenceCase, type QualityEvidenceRow } from './quality-evidence.ts';
+
+const utf8 = new TextDecoder('utf8', { fatal: true });
+const artifactByteLimit = 262_144;
+
+function readJson(path: string): unknown {
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+function validArtifactPath(path: string): boolean {
+  return Boolean(path)
+    && path.length <= 240
+    && !path.includes(String.fromCharCode(92))
+    && !path.startsWith('/')
+    && path.split('/').every(part => Boolean(part) && part !== '.' && part !== '..');
+}
+
+function workspaceFor(root: string, slot: { id: string; arm: 'baseline' | 'candidate' }): string {
+  return slot.arm === 'candidate'
+    ? join(root, 'gen-v1.fixtures', 'candidate', slot.id)
+    : join(root, 'pi-control.hosts', slot.id, 'workspace');
+}
+
+export function collectArtifactFiles(root: string, slots: readonly { id: string; arm: 'baseline' | 'candidate' }[], rows: readonly QualityEvidenceRow[]) {
+  const rowsBySlot = new Map(rows.map(row => [row.slotId, row]));
+  const artifactFiles: Record<string, Record<string, string | null>> = {};
+  for (const slot of slots) {
+    const row = rowsBySlot.get(slot.id);
+    const capture = row?.evidence?.captures.find(item => item.channel === 'filesystem' && item.key === 'changedPaths');
+    if (!capture) continue;
+    if (!Array.isArray(capture.value) || capture.value.some(path => typeof path !== 'string' || !validArtifactPath(path))) {
+      throw new Error(`Invalid changedPaths capture for ${slot.id}`);
+    }
+    const workspace = workspaceFor(root, slot);
+    const files: Record<string, string | null> = {};
+    for (const path of capture.value as string[]) {
+      const fullPath = join(workspace, ...path.split('/'));
+      if (!existsSync(fullPath)) {
+        files[path] = null;
+        continue;
+      }
+      const stat = lstatSync(fullPath);
+      if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`Changed artifact is not an ordinary file for ${slot.id}: ${path}`);
+      if (stat.size > artifactByteLimit) throw new Error(`Changed artifact exceeds the offline packaging byte bound for ${slot.id}: ${path}`);
+      try {
+        files[path] = utf8.decode(readFileSync(fullPath));
+      } catch {
+        throw new Error(`Changed artifact is not valid UTF-8 text for ${slot.id}: ${path}`);
+      }
+    }
+    artifactFiles[slot.id] = files;
+  }
+  return artifactFiles;
+}
+
+export interface OfflineQualityPackagingOptions {
+  root: string;
+  outDir: string;
+  largerTaskCategories: readonly string[];
+  blindingKey?: string;
+}
+
+export function packageOfflineQualityEvidence(options: OfflineQualityPackagingOptions) {
+  if (!options.largerTaskCategories.length) throw new Error('At least one larger-task category must be declared explicitly');
+  const root = resolve(options.root);
+  const outDir = resolve(options.outDir);
+  if (existsSync(outDir)) throw new Error(`Output directory already exists: ${outDir}`);
+  const manifest = readJson(join(root, 'manifest', 'manifest.json')) as {
+    digest: string;
+    slots: Parameters<typeof packageQualityEvidence>[0]['slots'];
+    options: { config: { arms: { baseline: { commit: string }; candidate: { commit: string } } } };
+  };
+  const frozenCases = (readJson(join(root, 'manifest', 'cases.json')) as { cases: Array<Omit<QualityEvidenceCase, 'fixtures'>> }).cases;
+  const frozenFixtures = readJson(join(root, 'manifest', 'fixtures.json')) as Array<{ id: string; files: Record<string, string> }>;
+  const fixtureFilesByCase = new Map(frozenFixtures.map(row => [row.id, row.files]));
+  const cases = frozenCases.map(row => ({ ...row, fixtures: fixtureFilesByCase.get(row.id) })) as QualityEvidenceCase[];
+  if (cases.some(row => !row.fixtures)) throw new Error('Missing frozen fixture entry');
+  const combined = readJson(join(root, 'pi-control', 'combined-rows.json')) as { manifestDigest: string; rows: QualityEvidenceRow[] };
+  if (combined.manifestDigest !== manifest.digest) throw new Error('Combined rows do not match the frozen manifest digest');
+  const artifactFiles = collectArtifactFiles(root, manifest.slots, combined.rows);
+  const blindingKey = options.blindingKey ?? randomBytes(32).toString('hex');
+  const packaged = packageQualityEvidence({
+    cases,
+    slots: manifest.slots,
+    rows: combined.rows,
+    artifactFiles,
+    manifestDigest: manifest.digest,
+    rowsManifestDigest: combined.manifestDigest,
+    armCommits: {
+      baseline: manifest.options.config.arms.baseline.commit,
+      candidate: manifest.options.config.arms.candidate.commit,
+    },
+    blindingKey,
+    largerTaskCategories: options.largerTaskCategories,
+    taskRetries: 0,
+  });
+
+  const temporary = `${outDir}.tmp-${process.pid}`;
+  if (existsSync(temporary)) throw new Error(`Temporary output directory already exists: ${temporary}`);
+  mkdirSync(dirname(outDir), { recursive: true });
+  mkdirSync(temporary, { recursive: true });
+  try {
+    writeFileSync(join(temporary, 'blinding-key.secret'), blindingKey, { mode: 0o600 });
+    writeFileSync(join(temporary, 'pregrader-batch.json'), `${JSON.stringify(packaged.batch, null, 2)}\n`);
+    writeFileSync(join(temporary, 'blind-packages.json'), `${JSON.stringify(packaged.blindPackages, null, 2)}\n`);
+    writeFileSync(join(temporary, 'packaging-report.json'), `${JSON.stringify({ summary: packaged.summary, redactions: packaged.redactions }, null, 2)}\n`);
+    renameSync(temporary, outDir);
+  } catch (error) {
+    rmSync(temporary, { recursive: true, force: true });
+    throw error;
+  }
+  return {
+    outDir,
+    summary: packaged.summary,
+    packages: Object.keys(packaged.blindPackages).length,
+    cases: packaged.batch.cases.length,
+    executions: packaged.batch.executions.length,
+  };
+}
+
+function argumentValue(args: readonly string[], name: string): string | null {
+  const index = args.indexOf(name);
+  return index >= 0 ? args[index + 1] ?? null : null;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const args = process.argv.slice(2);
+  const root = argumentValue(args, '--root');
+  const outDir = argumentValue(args, '--out');
+  const larger = argumentValue(args, '--larger-task-categories');
+  if (!root || !outDir || !larger) {
+    throw new Error('Usage: tsx evals/token-efficiency/package-quality-evidence.ts --root LIVE_ROOT --out NEW_DIR --larger-task-categories multi-turn,repository,coding,long-running');
+  }
+  const result = packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: larger.split(',').map(value => value.trim()).filter(Boolean) });
+  console.log(JSON.stringify(result));
+}
