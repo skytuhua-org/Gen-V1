@@ -156,6 +156,14 @@ it('discloses exact fixed answer formats in the task prompt', () => {
   }
 });
 
+it('discloses cancellation status and elapsed-time input units', () => {
+  const cancel = cases.find(row => row.id === 'multi-explicit-cancel')!;
+  expect(cancel.turns[1]).toContain('Report the cancellation as status cancelled');
+  expect(cancel.turns[1]).toContain('evaluator separately checks that no work is dispatched');
+  const elapsed = cases.find(row => row.id === 'coding-elapsed-time')!;
+  expect(elapsed.turns.join('\n')).toContain('start and end inputs are seconds');
+});
+
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
   expect(cases).toHaveLength(180);
   expect(new Set(cases.map(row => row.id)).size).toBe(180);
