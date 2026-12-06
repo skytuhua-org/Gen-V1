@@ -61,17 +61,17 @@ export const skillDetailResponseSchema = z.strictObject({
   skill: skillSummaryResponseSchema,
   content: responseText,
   document: responseText.optional(),
-  files: z.array(z.string().min(1).max(1024)).max(32),
+  files: z.array(z.string().min(1).max(1024)).max(512),
   versions: z.array(skillVersionSummaryResponseSchema).max(20),
   nextVersionOffset: responseCount.nullable(),
 });
 
 const skillOperationBase = {name: responseId, baseRevision: responseCount};
-const operationText = z.string().max(64 * 1024);
+const operationText = z.string().max(1024 * 1024);
 const operationPath = z.string().min(1).max(1024);
 export const skillOperationResponseSchema = z.discriminatedUnion('action', [
-  z.strictObject({...skillOperationBase, action: z.literal('create'), description: z.string().max(2048), category: z.string().max(200).optional(), content: operationText}),
-  z.strictObject({...skillOperationBase, action: z.literal('patch'), description: z.string().max(2048).optional(), category: z.string().max(200).optional(), content: operationText.optional(), oldText: operationText.optional(), newText: operationText.optional()}),
+  z.strictObject({...skillOperationBase, action: z.literal('create'), description: z.string().max(2048).optional(), category: z.string().max(200).optional(), content: operationText}),
+  z.strictObject({...skillOperationBase, action: z.literal('patch'), description: z.string().max(2048).optional(), category: z.string().max(200).optional(), path: operationPath.optional(), content: operationText.optional(), oldText: operationText.optional(), newText: operationText.optional()}),
   z.strictObject({...skillOperationBase, action: z.literal('write_file'), path: operationPath, content: operationText}),
   z.strictObject({...skillOperationBase, action: z.literal('remove_file'), path: operationPath}),
   z.strictObject({...skillOperationBase, action: z.literal('delete')}),

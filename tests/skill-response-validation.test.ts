@@ -25,6 +25,8 @@ describe('skill response validation', () => {
     expect(skillDetailResponseSchema.safeParse(detail).success).toBe(true);
     expect(skillDetailResponseSchema.safeParse({...detail, skill: {...summary, createdAt: '2000-01-01T00:00:00+00:00'}}).success).toBe(true);
     expect(skillProposalResponseSchema.safeParse(proposal).success).toBe(true);
+    expect(skillProposalResponseSchema.safeParse({...proposal, operations: [{action: 'create', name: 'native-created', baseRevision: 0, content: 'native document'}]}).success).toBe(true);
+    expect(skillProposalResponseSchema.safeParse({...proposal, operations: [{action: 'patch', name: 'verify-release', baseRevision: 1, path: 'references/checks.md', content: 'native file patch'}]}).success).toBe(true);
   });
 
   it('rejects malformed detail shapes, foreign fields, and unbounded collections', () => {
@@ -32,7 +34,8 @@ describe('skill response validation', () => {
     expect(skillDetailResponseSchema.safeParse({...detail, content: null}).success).toBe(false);
     expect(skillDetailResponseSchema.safeParse({...detail, skill: {...summary, useCount: -1}}).success).toBe(false);
     expect(skillDetailResponseSchema.safeParse({...detail, skill: {...summary, createdAt: 'not-a-date'}}).success).toBe(false);
-    expect(skillDetailResponseSchema.safeParse({...detail, files: Array.from({length: 33}, (_, index) => 'references/' + index + '.md')}).success).toBe(false);
+    expect(skillDetailResponseSchema.safeParse({...detail, files: Array.from({length: 33}, (_, index) => 'references/' + index + '.md')}).success).toBe(true);
+    expect(skillDetailResponseSchema.safeParse({...detail, files: Array.from({length: 513}, (_, index) => 'references/' + index + '.md')}).success).toBe(false);
     expect(skillDetailResponseSchema.safeParse({...detail, versions: Array.from({length: 21}, () => detail.versions[0])}).success).toBe(false);
   });
 
