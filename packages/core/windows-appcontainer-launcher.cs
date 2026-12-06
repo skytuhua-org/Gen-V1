@@ -162,7 +162,10 @@ static class Program {
   }
   static CustodyEvidence FileCustody(string profile, string ledgerDir) {
     var path = LivenessPath(ledgerDir, profile);
-    if (!File.Exists(path)) return CustodyEvidence.Unknown;
+    // Current launchers create this file before the profile can exist. Absence
+    // is therefore dead/legacy custody evidence, while an inaccessible existing
+    // file remains unknown and fail-closed.
+    if (!File.Exists(path)) return CustodyEvidence.Dead;
     try { using (OpenExclusive(path)) { } return CustodyEvidence.Dead; }
     catch (IOException) { return CustodyEvidence.Live; }
     catch { return CustodyEvidence.Unknown; }
