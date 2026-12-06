@@ -98,6 +98,17 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     expect(dacl(f.workspace)).toBe(beforeRoot);
     expect(dacl(join(f.workspace,'p.js'))).toBe(beforeFile);
   },60_000);
+  it('removes profile liveness artifacts after forced termination',async()=>{
+    const f=await nativeFixture('forced-liveness');
+    await writeFile(join(f.workspace,'long.js'),'setInterval(()=>{},1000)');
+    const launched=await f.backend.launchObserved(request({executableSha256:f.executableSha256,argv:['--preserve-symlinks','--preserve-symlinks-main','long.js'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never);
+    const ledger=join(f.base,'staging','ledger');
+    const live=readdirSync(ledger).find(name=>name.endsWith('.live'));
+    expect(live).toBeTruthy();
+    await launched.terminate();
+    expect(existsSync(join(ledger,live!))).toBe(false);
+    expect(readdirSync(ledger).filter(name=>name.startsWith(live!.slice(0,-5)))).toEqual([]);
+  },60_000);
   it('revokes every owned live launch of every consumer on approval lapse and admits no new launch',async()=>{
     const f=await nativeFixture('revoke');
     const lapse=createApprovalFence({statementId:'00000000-0000-4000-8000-000000000003',supersessionEpoch:1,notAfter:new Date(Date.now()+86_400_000).toISOString(),keys:[]},async()=>({status:'UNAVAILABLE',reason:'synthetic'}),{setTimer:()=>({cancel:()=>{}})});

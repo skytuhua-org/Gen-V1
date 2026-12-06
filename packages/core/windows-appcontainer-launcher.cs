@@ -354,6 +354,16 @@ static class Program {
     var failures = new List<string>();
     var roots = new List<string>(o.Rw); roots.AddRange(o.Ro);
     var ledger = LedgerPath(o);
+    var livePath = LivenessPath(o.Ledger, o.Profile);
+    // External cleanup is not the launcher's own finalizer. Refuse to destroy
+    // ledger/root evidence while another live launcher still owns custody.
+    if (o.Mode != "run" && File.Exists(livePath)) {
+      var initialCustody = FileCustody(o.Profile, o.Ledger);
+      if (initialCustody != CustodyEvidence.Dead) {
+        Console.Error.WriteLine("GEN_APPC_CLEANUP_FAILURE " + livePath + ": launcher custody is " + (initialCustody == CustodyEvidence.Live ? "still live" : "unknown"));
+        return 4;
+      }
+    }
     // Roots are touched only if this launch reserved them (its ledger exists).
     if (File.Exists(ledger)) {
       var gate = AclLock(o.Ledger);
@@ -368,6 +378,18 @@ static class Program {
     if (failures.Count > 0) { foreach (var f in failures) Console.Error.WriteLine("GEN_APPC_CLEANUP_FAILURE " + f); return 4; }
     if (File.Exists(ledger)) File.Delete(ledger);
     if (File.Exists(AclPath(o))) File.Delete(AclPath(o));
+    // A forced-killed launcher cannot run its finalizer, so an external cleanup
+    // must remove the profile liveness file once the kernel lock is really dead.
+    // RunConfined still owns its own lock here; its finalizer removes that file.
+    if (o.Mode != "run") {
+      if (File.Exists(livePath)) {
+        var custody = FileCustody(o.Profile, o.Ledger);
+        if (custody == CustodyEvidence.Dead) {
+          try { File.Delete(livePath); } catch (Exception e) { failures.Add(livePath + ": liveness cleanup failed: " + e.Message); }
+        } else failures.Add(livePath + ": launcher custody is " + (custody == CustodyEvidence.Live ? "still live" : "unknown"));
+      }
+    }
+    if (failures.Count > 0) { foreach (var f in failures) Console.Error.WriteLine("GEN_APPC_CLEANUP_FAILURE " + f); return 4; }
     Console.Error.WriteLine("GEN_APPC_CLEANUP_OK " + sid.Value);
     return 0;
   }
