@@ -48,6 +48,8 @@ const evaluationControlSchema=z.strictObject({
  timeoutMs:z.number().min(1000).max(300000).optional(),repeat:z.number().min(1).max(10).optional(),delay:z.number().min(0).optional(),
  resultLimit:z.number().min(1).max(100).optional(),resultOffset:z.number().min(0).optional(),
 });
+const fixedEvaluationControls={maxConcurrency:2,share:false,cache:false,write:true} as const;
+const hiddenEvaluationControls=['providerFilter',...Object.keys(fixedEvaluationControls)] as const;
 // V8's native Error.stack accessor remains an accessor after materialization.
 // Match its descriptor by identity, never by function name or source text.
 const nativeStackAccessors=Object.getOwnPropertyDescriptor(new Error('native stack probe'),'stack');
@@ -321,7 +323,12 @@ export class IntegrationManager {
    if(selected)try{await this.closeSession(selected);}catch{throw new HarnessError('OPERATION_OUTCOME_UNKNOWN','The approved Context7 child did not confirm teardown.');}
   }
  }
- async listTools(id:IntegrationId,scope:IntegrationScope):Promise<Tool[]>{const list=async()=>{const session=await this.session(id,scope);const result=await session.client.listTools().catch(error=>{throw this.redactFailure(session,error);});return this.redactOutput(session,result.tools.filter(tool=>id==='promptfoo'?promptfooTools.has(tool.name):id==='graphify'?graphTools.has(tool.name):id==='spec-kit'?['specify_version','specify_list_commands','specify_describe_command','specify_run_command'].includes(tool.name):true));};return id==='graphify'?this.graphRead(scope,list):list();}
+ async listTools(id:IntegrationId,scope:IntegrationScope):Promise<Tool[]>{const list=async()=>{const session=await this.session(id,scope);const result=await session.client.listTools().catch(error=>{throw this.redactFailure(session,error);});return this.redactOutput(session,result.tools.filter(tool=>id==='promptfoo'?promptfooTools.has(tool.name):id==='graphify'?graphTools.has(tool.name):id==='spec-kit'?['specify_version','specify_list_commands','specify_describe_command','specify_run_command'].includes(tool.name):true).map(tool=>{
+  if(id!=='promptfoo'||tool.name!=='run_evaluation')return tool;
+  const schema=tool.inputSchema,properties=schema.properties;
+  if(!properties||typeof properties!=='object'||Array.isArray(properties))return tool;
+  return {...tool,inputSchema:{...schema,properties:Object.fromEntries(Object.entries(properties).filter(([key])=>!(hiddenEvaluationControls as readonly string[]).includes(key))) as typeof properties}};
+  }));};return id==='graphify'?this.graphRead(scope,list):list();}
  private evaluationStaging(key:string){return join(this.options.dataRoot,'integrations','evaluations',key);}
  private async sweepEvaluationStaging(activeKey:string){
   const root=join(this.options.dataRoot,'integrations','evaluations');let entries;
@@ -339,8 +346,9 @@ export class IntegrationManager {
  }
  private async prepareEvaluation(args:Record<string,unknown>,scope:IntegrationScope,session:Session){
   const {scoped}=await this.admitted('promptfoo',scope,'evaluate');const root=scoped.projectRoot!;
-  const admittedKeys=['config','configPath','allowModelGrading',...evaluationControlKeys];
+  const admittedKeys=['config','configPath','allowModelGrading','projectId',...evaluationControlKeys,...Object.keys(fixedEvaluationControls)];
   if(Object.keys(args).some(key=>!admittedKeys.includes(key as typeof admittedKeys[number])))throw Error('Native evaluation contains unsupported controls');
+  for(const [key,value] of Object.entries(fixedEvaluationControls))if(args[key]!==undefined&&args[key]!==value)throw Error('Native evaluation control is host-owned');
   const controls=evaluationControlSchema.parse(Object.fromEntries(evaluationControlKeys.flatMap(key=>args[key]===undefined?[]:[[key,args[key]]])));
   let config:Record<string,unknown>;if(args.config!==undefined)config=object(args.config);else{if(typeof args.configPath!=='string')throw Error('Evaluation requires an explicit configuration');const path=await scopedFile(root,args.configPath);if(!path.endsWith('.json'))throw Error('Native evaluations require a JSON configuration');const data=await withPathGuard([{path,leaf:true,readOnly:true}],new AbortController().signal,()=>readBoundFile(path,1024*1024));config=object(JSON.parse(data.toString()));}
   if(Object.keys(config).some(key=>!['description','prompts','providers','tests','defaultTest'].includes(key)))throw Error('Native evaluation configuration contains unsupported execution options');
@@ -354,7 +362,7 @@ export class IntegrationManager {
   const normalized={...data,providers:[{id:provider,label:'harness-native-selected-account'}],defaultTest:{...defaultTest,options:{...object(defaultTest.options??{}),provider:{id:provider}}}};
   const directory=this.evaluationStaging(session.key);await mkdir(directory,{recursive:true});const path=join(directory,randomBytes(12).toString('hex')+'.json');await writeFile(path,JSON.stringify(normalized),{flag:'wx'});
   try{
-   const forwarded:Record<string,unknown>={configPath:path,maxConcurrency:2,share:false,cache:false,write:true,...controls};return object(inlineJson(forwarded));
+   const forwarded:Record<string,unknown>={configPath:path,...fixedEvaluationControls,...controls};return object(inlineJson(forwarded));
   }catch(error){await rm(path,{force:true});throw error;}
  }
  async callTool(id:IntegrationId,name:string,args:unknown,scope:IntegrationScope){

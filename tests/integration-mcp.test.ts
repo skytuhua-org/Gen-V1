@@ -26,6 +26,9 @@ it('initializes the genuine Context7 stdio service and revokes its owned process
 it('runs the genuine Promptfoo CLI MCP evaluation through only the scoped host callback',async()=>{
  const {manager,completions}=await setup();const tools=await manager.listTools('promptfoo',scope);
  expect(tools.map(tool=>tool.name)).toEqual(expect.arrayContaining(['run_evaluation','list_evaluations','get_evaluation_details']));
+ const advertised=(tools.find(tool=>tool.name==='run_evaluation')?.inputSchema.properties??{}) as Record<string,unknown>;
+ expect(advertised).toHaveProperty('configPath');expect(advertised).toHaveProperty('timeoutMs');
+ for(const key of ['providerFilter','maxConcurrency','cache','write','share'])expect(advertised).not.toHaveProperty(key);
  expect(tools.map(tool=>tool.name)).not.toContain('test_provider');expect(completions).toEqual([]);
  const result=await manager.callTool('promptfoo','run_evaluation',{config:{prompts:['fixture native callback transport'],tests:[{assert:[{type:'equals',value:'fixture native callback transport'}]}]}},scope);
  expect(result.isError).not.toBe(true);expect(completions).toEqual([{scope,prompt:'fixture native callback transport'}]);
@@ -141,11 +144,12 @@ it('validates forwarded evaluator controls against the producer contract before 
  const {manager}=await setup();
  const prepare=(manager as unknown as {prepareEvaluation:(args:Record<string,unknown>,scope:IntegrationScope,session:{key:string})=>Promise<Record<string,unknown>>}).prepareEvaluation.bind(manager);
  const config={prompts:['fixture'],tests:[{assert:[{type:'equals',value:'fixture'}]}]};
- const forwarded=await prepare({config,testCaseIndices:{start:0,end:1},promptFilter:['0'],timeoutMs:1000,repeat:1,delay:0,resultLimit:1,resultOffset:0},scope,{key:'controlled-fixture'});
+ const forwarded=await prepare({config,projectId:'route-selected-project',cache:false,write:true,share:false,maxConcurrency:2,testCaseIndices:{start:0,end:1},promptFilter:['0'],timeoutMs:1000,repeat:1,delay:0,resultLimit:1,resultOffset:0},scope,{key:'controlled-fixture'});
  expect(forwarded).toMatchObject({testCaseIndices:{start:0,end:1},promptFilter:['0'],timeoutMs:1000,repeat:1,delay:0,resultLimit:1,resultOffset:0,maxConcurrency:2,share:false,cache:false,write:true});
+ expect(forwarded).not.toHaveProperty('projectId');
  for(const controls of [
   {timeoutMs:999},{timeoutMs:300001},{repeat:0},{repeat:11},{delay:-1},{resultLimit:0},{resultLimit:101},{resultOffset:-1},
-  {testCaseIndices:'0'},{promptFilter:{value:'0'}},{providerFilter:'openai:unadmitted'},{maxConcurrency:20},{unknownControl:true},
+  {testCaseIndices:'0'},{promptFilter:{value:'0'}},{providerFilter:'openai:unadmitted'},{maxConcurrency:3},{cache:true},{write:false},{share:true},{unknownControl:true},
  ])await expect(prepare({config,...controls},scope,{key:'controlled-fixture'})).rejects.toThrow();
 },45000);
 
