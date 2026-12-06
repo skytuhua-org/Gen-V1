@@ -147,7 +147,9 @@ describe("crash-safe migrations", () => {
     seeded.close();
     mkdirSync(join(d, "backups"), { recursive: true });
     writeFileSync(join(d, "backups", "harness-v1-pre-v2-20260101T000000000Z.sqlite"), "not sqlite");
+    writeFileSync(join(d, "backups", "harness-v1-pre-v2-20260101T000000001Z.sqlite"), "");
     expect(() => restoreBackup(d, "harness-v1-pre-v2-20260101T000000000Z.sqlite")).toThrowError(expect.objectContaining({ code: "RESTORE_INVALID_BACKUP" }));
+    expect(() => restoreBackup(d, "harness-v1-pre-v2-20260101T000000001Z.sqlite")).toThrowError(expect.objectContaining({ code: "RESTORE_INVALID_BACKUP" }));
     const reopened = new Store(d);
     expect(reopened.get<{ value: string }>("data", "kept")?.value).toBe("live");
     reopened.close();

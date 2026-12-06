@@ -108,6 +108,8 @@ export function restoreBackup(dataDir: string, backupFile: string): string {
       probe = new DatabaseSync(temporary, { readOnly: true });
       const checks = probe.prepare("PRAGMA quick_check").all() as { quick_check: string }[];
       if (checks.length !== 1 || checks[0].quick_check !== "ok") throw new Error("backup integrity check failed");
+      const version = probe.prepare("SELECT COALESCE(MAX(version), 0) AS v FROM migrations").get() as { v: unknown };
+      if (typeof version.v !== "number" || !Number.isSafeInteger(version.v) || version.v < 1) throw new Error("backup is not an initialized harness store");
     } catch {
       throw new HarnessError("RESTORE_INVALID_BACKUP", "The selected backup is not a readable intact SQLite store.");
     } finally {
