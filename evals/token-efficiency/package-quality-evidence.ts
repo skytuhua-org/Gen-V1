@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { packageQualityEvidence, type QualityEvidenceCase, type QualityEvidenceRow } from './quality-evidence.ts';
 
-const utf8 = new TextDecoder('utf8', { fatal: true });
+const utf8 = new TextDecoder('utf8', { fatal: true, ignoreBOM: true });
 const artifactByteLimit = 262_144;
 
 function readJson(path: string): unknown {

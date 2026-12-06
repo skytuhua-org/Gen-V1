@@ -94,6 +94,20 @@ describe('offline blind quality evidence packaging', () => {
     expect(() => packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' })).toThrow('already exists');
   });
 
+  it('preserves a UTF-8 BOM so packaged digests describe the complete file', () => {
+    const { root, slots } = fixtureRoot();
+    const candidate = slots.find(slot => slot.arm === 'candidate')!;
+    const finalText = String.fromCharCode(0xfeff) + 'export const solve = () => true;' + String.fromCharCode(10);
+    writeFileSync(join(root, 'gen-v1.fixtures', 'candidate', candidate.id, 'src', 'solve.mjs'), finalText);
+    const outDir = join(root, 'out');
+    packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' });
+    const packages = JSON.parse(readFileSync(join(outDir, 'blind-packages.json'), 'utf8'));
+    const artifacts = Object.values(packages) as Array<{ artifact: { changedFiles: [{ final: { text: string; sha256: string; bytes: number } }] } }>;
+    const bomArtifact = artifacts.find(artifact => artifact.artifact.changedFiles[0]!.final.text.startsWith(String.fromCharCode(0xfeff)))!;
+    expect(bomArtifact.artifact.changedFiles[0]!.final.bytes).toBe(Buffer.byteLength(finalText, 'utf8'));
+    expect(bomArtifact.artifact.changedFiles[0]!.final.sha256).toBe(hex(finalText));
+  });
+
   it('rejects an incomplete archive when a workspace is missing', () => {
     const { root, slots } = fixtureRoot();
     const candidate = slots.find(slot => slot.arm === 'candidate')!;
