@@ -183,3 +183,11 @@ it('requires composition to supply the installed registry instead of guessing a 
  const page=await createPersonalSkillCatalog(store,{personalRoots:[],bundleRoot:join(f.root,'absent')}).list();
  expect(page.sources.find(s=>s.id==='app:registry')?.availability).toEqual({status:'unavailable',reason:'unsupported'});
 });
+
+it('fails closed when project catalog thread evidence contradicts SQL custody',async()=>{
+ const f=await fixture(),store=new Store(join(f.root,'custody-data'));cleanups.push(async()=>store.close());
+ const project=join(f.root,'project');await mkdir(project,{recursive:true});const info=await lstat(project,{bigint:true});
+ store.internal('test.seed',null,()=>{store.put('workspaceProject','project',null,{id:'project',name:'Connected',authority:{kind:'local'},createdAt:new Date().toISOString()});store.put('workspaceProjectRoot','project',null,{path:project,identity:{dev:String(info.dev),ino:String(info.ino)}});store.put('thread','thread','foreign',{id:'thread',kind:'main',projectId:'project'});});
+ const repo=new SkillCatalogRepository([projectCatalog(store)]);
+ await expect(repo.list({threadId:'thread'})).rejects.toMatchObject({code:'WORKSPACE_CUSTODY_STORE_INVALID'});
+});
