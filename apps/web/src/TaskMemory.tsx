@@ -4,6 +4,7 @@ import type { Snapshot, TaskMemory as Note } from '../../../packages/contracts';
 import { command } from './api';
 import { journalRead, journalWrite, journalCompareAndSwap, journalGeneration } from './journal';
 import './task-memory.css';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 type Draft = { key: string; content: string; baseRevision: number };
 const MEMORY_KEY_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/;
@@ -129,7 +130,7 @@ export function MemoryNote({ note, threadId, fresh = false, expanded = true, onE
       }
     } catch (cause) {
       if (alive.current) {
-        const message = cause instanceof Error ? cause.message : 'The note could not be saved. Your draft is retained.';
+        const message = errorMessage(cause, 'The note could not be saved. Your draft is retained.');
         const field = remove ? null : memoryErrorField(cause, key);
         if (!remove && fresh && (cause as { code?: unknown }).code === 'STALE_MEMORY' && existingKeys && noteKeyTaken(key, existingKeys)) { setKeyTaken(true); setError(''); setKeyError(''); setContentError(''); }
         else if (field === 'key') { setKeyError(message); keyInput.current?.focus(); }

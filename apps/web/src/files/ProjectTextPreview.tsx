@@ -1,3 +1,4 @@
+import { clamp } from "../../../../packages/ui-shell/format-utils";
 import {
 	useCallback,
 	useEffect,
@@ -29,9 +30,6 @@ export function parseSourceLines(text: string): SourceLine[] {
 	}
 	lines.push({ start: at, end: text.length });
 	return lines;
-}
-function clamp(value: number, low: number, high: number) {
-	return Math.max(low, Math.min(high, value));
 }
 /** Strict whole-number parse: optional whitespace, optional sign, base-10 digits only; null rejects fractions, exponents, letters and unsafe integers. */
 export function parseGoToLine(raw: string): number | null {

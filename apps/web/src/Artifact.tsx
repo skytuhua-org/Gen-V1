@@ -22,6 +22,7 @@ import { PendingStatus } from './LoadingState';
 import {SurfaceBoundary} from './SurfaceBoundary';
 import {useDesktop,useDesktopCloseGuard,useDetachedSurface,usePendingSurface} from './desktop-context';
 import {journalFlush} from './journal';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 export function ArtifactUndoRow({ artifact, focusUndo, refresh, onRestored, onExpired, announce }: { artifact: ArtifactRecord; focusUndo: boolean; refresh: (snapshot?: Snapshot) => Promise<void>; onRestored: (artifactId: string) => void; onExpired: (artifactId: string) => void; announce: (text: string) => void }) {
  const row = useRef<HTMLDivElement>(null), undo = useRef<HTMLButtonElement>(null), expired = useRef(false);
@@ -158,7 +159,7 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
     if (type === 'artifact.expand' && payload.expanded) expandButton.current = section.current?.querySelector<HTMLElement>('[aria-label="Expand artifact"]') ?? null;
     if (type === 'artifact.archive' && widgetDirty) { setArchiveGuard(true); return; }
     const focusUndo = type === 'artifact.archive' && Boolean(section.current?.contains(document.activeElement));
-    try { setError(''); await command(type, { artifactId: artifact.id, ...payload }, artifact.threadId); await refresh(); if (type === 'artifact.archive') onArchived?.(artifact, focusUndo); } catch (error) { setError(error instanceof Error ? error.message : 'Action failed'); }
+    try { setError(''); await command(type, { artifactId: artifact.id, ...payload }, artifact.threadId); await refresh(); if (type === 'artifact.archive') onArchived?.(artifact, focusUndo); } catch (error) { setError(errorMessage(error, 'Action failed')); }
   };
   useModalRegion(section, expanded && restored, () => { void act('artifact.expand', { expanded: false }); }, '[aria-label="Collapse artifact"]');
   useLayoutEffect(() => {
@@ -197,7 +198,7 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
       const focusUndo = Boolean(section.current?.contains(document.activeElement));
       await command('artifact.archive', { artifactId: artifact.id }, artifact.threadId);
       dirtyChanged(false); setArchiveGuard(false); await refresh(); onArchived?.(artifact, focusUndo);
-    } catch (error) { setError(error instanceof Error ? error.message : 'Archive failed'); } finally { setArchiving(false); }
+    } catch (error) { setError(errorMessage(error, 'Archive failed')); } finally { setArchiving(false); }
   };
   const effectiveRecord = widgetRecord && widgetRecord.revision > (record?.revision ?? -1) ? widgetRecord : record;
   const prepareDetach=async()=>{
@@ -205,7 +206,7 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
     if(artifact.kind==='widget'){if(widgetDirty)throw new Error('Checkpoint widget edits before moving this artifact.');await widget.current?.releaseLease();}else await state.release();
     await journalFlush();
   };
-  useDesktopCloseGuard(`artifact:${artifact.id}`,async()=>{if(detached)return;try{await prepareDetach();}catch(cause){setError(cause instanceof Error?cause.message:'Save the artifact before closing.');throw cause;}});
+  useDesktopCloseGuard(`artifact:${artifact.id}`,async()=>{if(detached)return;try{await prepareDetach();}catch(cause){setError(errorMessage(cause, 'Save the artifact before closing.'));throw cause;}});
   useEffect(() => () => { if (sourceCloseTimer.current !== null) window.clearTimeout(sourceCloseTimer.current); }, []);
   useLayoutEffect(() => {
     const artifactElement = section.current, body = entranceBody.current;

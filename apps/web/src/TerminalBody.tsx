@@ -13,11 +13,12 @@ import {checkedResponse} from './response-validation';
 import {throttleLatest} from './coalesced-updates';
 import './terminal-excerpts.css';
 import {ConnectFolderNotice} from './ConnectFolderNotice';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 export interface TerminalExcerptComposer {projectId:string;threadId:string;readOnly?:boolean;addExcerpt:(excerpt:TerminalExcerpt)=>Promise<void>}
 
 type TerminalRead=TerminalReadResponse;
 type Phase='starting'|'running'|'read-interrupted'|'ended'|'unconfirmed';
-const message=(error:unknown)=>error instanceof Error?error.message:'The project tool could not complete this request.';
+const message=(error:unknown)=>errorMessage(error, 'The project tool could not complete this request.');
 const FIND_HIGHLIGHT_LIMIT=1000;
 const FIND_DECORATIONS={
  matchBackground:'#4a3b12',

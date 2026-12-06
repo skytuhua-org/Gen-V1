@@ -17,10 +17,11 @@ import {journalCompareAndSwap, journalReadRecord, journalSubscribe} from './jour
 import {loadWorkbenchViews, noteSourceDraftWork, prepareSourceOwnerHandoff, readSourceDraft, saveWorkbenchView, sourceDraftKey, updateSourceDraft, type SourceDraftSnapshot} from './workbench-recovery';
 import {messageSelection, workbenchApi, type WorkbenchApi} from './workbench-api';
 import './source-workbench.css';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const ownerKey=(owner?:LogicalOwnerV1)=>owner?JSON.stringify([owner.threadId,owner.projectId,owner.workspaceId]):'';
 const WB_TABS:[PanelTab,string][]=[['request','Last request'],['tools','Tools'],['run','Run'],['sources','Sources'],['evidence','Evidence']];
-const messageOf=(cause:unknown)=>cause instanceof Error?cause.message:'The source could not be read. The draft was retained.';
+const messageOf=(cause:unknown)=>errorMessage(cause, 'The source could not be read. The draft was retained.');
 const shortRevision=(value:string)=>value.length>16?`${value.slice(0,12)}\u2026`:value;
 const formatCaptured=(iso:string)=>{const time=Date.parse(iso);return Number.isNaN(time)?iso:new Date(time).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});};
 function sourceRange(ref:SourceRefV1){const source=ref.source;switch(source.kind){case 'MESSAGE':return `UTF-16 [${source.range.start}, ${source.range.end})`;case 'FILE_RANGE':return `Lines ${source.range.startLine} to ${source.range.endLine}`;case 'DIFF_HUNK':return `Hunk lines ${source.range.startLine} to ${source.range.endLine}`;case 'ARTIFACT_REGION':return `Binding ${source.binding}, pointer ${source.range.pointer||'(root)'}`;}}
