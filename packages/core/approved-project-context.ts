@@ -8,7 +8,7 @@ import { readBoundFile, withResourceGrant } from './file-access.ts';
 import { resolveGrant } from './security.ts';
 import { buildInstructionManifest, type HostAdmittedInstruction } from './instruction-manifest.ts';
 import { agentFilePolicyMatchers, resolvedAgentFilePolicy } from './agent-file-policy-store.ts';
-import { storedExecutionResources, storedExecutionThread } from './execution-context-state.ts';
+import { storedExecutionArchiveMarker, storedExecutionResources, storedExecutionThread } from './execution-context-state.ts';
 
 const FILENAMES = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'] as const;
 const LIMITS = { roots: 8, grants: 256, fileBytes: 64 * 1024, instructionBytes: 64 * 1024 } as const;
@@ -46,7 +46,7 @@ export async function withApprovedProjectContext<T>(store: Store, input: StartRu
   const currentBinding = () => {
     if (signal.aborted) throw new HarnessError('CANCELLED_RUN', 'Project context preparation was cancelled.');
     const thread = storedExecutionThread(store, input.threadId);
-    if (!thread || store.get('archivedThread', input.threadId) || thread.sideParentId || thread.kind === 'delegate' || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId || (thread.accountId ?? null) !== (input.accountId ?? null) || ['stopped', 'interrupted', 'failed'].includes(thread.status))
+    if (!thread || storedExecutionArchiveMarker(store, input.threadId) || thread.sideParentId || thread.kind === 'delegate' || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId || (thread.accountId ?? null) !== (input.accountId ?? null) || ['stopped', 'interrupted', 'failed'].includes(thread.status))
       throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project instruction owner changed.');
     const rows = storedExecutionResources(store, input.threadId);
     if (rows.length > LIMITS.grants || projectContextGrantDigest(rows) !== grantDigest)
