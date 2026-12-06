@@ -1,6 +1,6 @@
 import {useContext,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {useStateStore,type ComponentRenderProps,type ComponentRegistry} from '@json-render/react';
-import {ArrowRight,ArrowUpRight,Braces,FileCode2,GitBranch,Terminal} from 'lucide-react';
+import {ArrowRight,ArrowUpRight,Braces,FileCode2,GitBranch,ShieldCheck,Terminal} from 'lucide-react';
 import {SOFTWARE_DATA_SCHEMAS,SOFTWARE_SCHEMAS,type PipelineData,type SoftwareProps} from '../../../packages/ui-catalog/software-development';
 import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactDiffPrefs,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
@@ -202,4 +202,37 @@ function Pipeline({element:{props}}:ComponentRenderProps){
   </section>;
 }
 
-export const SOFTWARE_REGISTRY={Diagnostics,ChangeSet,ApiExplorer,Pipeline} satisfies ComponentRegistry;
+
+const dependencySeverityOrder=['critical','high','medium','low','unknown'];
+const dependencySeverityLabel:Record<string,string>={critical:'Critical',high:'High',medium:'Moderate',low:'Low',unknown:'Unknown'};
+function DependencyCheck({element:{props}}:ComponentRenderProps){
+ const p=SOFTWARE_SCHEMAS.DependencyCheck.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
+ const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {findings?:unknown}).findings)&&(raw as {findings:unknown[]}).findings.length<=500?SOFTWARE_DATA_SCHEMAS.DependencyCheck.safeParse(raw):null,[raw]);
+ const findings=useMemo(()=>parsed?.success?[...parsed.data.findings].sort((a,b)=>dependencySeverityOrder.indexOf(a.severity)-dependencySeverityOrder.indexOf(b.severity)):[],[parsed]);
+ const {selected,select}=useSelected(findings,p.stateKey),detail=useDetailMotion(selected?.id),panelId=useId();
+ if(!parsed?.success)return <Unavailable name="Dependency check"/>;
+ const status=parsed.data.status??'complete';
+ return <section className="software-surface software-dependency-check" aria-label={parsed.data.title??'Dependency check'}>
+  <Title title={parsed.data.title}><span className="software-counts">{findings.length} {findings.length===1?'finding':'findings'}</span></Title>
+  {selected?<div className="software-inspector software-dependency-inspector">
+   <SelectList items={findings.map(finding=>({id:finding.id,label:finding.packageName,ariaLabel:`${finding.packageName} ${dependencySeverityLabel[finding.severity]??finding.severity}`,icon:<span className={`software-dependency-severity dependency-severity-${finding.severity}`}><ShieldCheck size={12} aria-hidden="true"/>{dependencySeverityLabel[finding.severity]??finding.severity}</span>}))} selected={selected.id} select={select} label="Dependency findings" panelId={panelId}/>
+   <div ref={detail} className="software-detail" role="tabpanel" id={panelId} aria-label={`${selected.packageName} dependency finding`}>
+    <div className="software-detail-heading"><h4>{selected.packageName}</h4><span className={`software-dependency-severity dependency-severity-${selected.severity}`}><ShieldCheck size={13} aria-hidden="true"/>{dependencySeverityLabel[selected.severity]??selected.severity}</span></div>
+    <div className="software-dependency-version"><span>{selected.installedVersion}</span><ArrowRight size={13} aria-hidden="true"/><span>{selected.fixedVersions?.[0]??'No applicable fixed version reported'}</span></div>
+    <dl className="software-dependency-facts">
+     <div><dt>Ecosystem</dt><dd>{selected.ecosystem}</dd></div>
+     <div><dt>Directness</dt><dd>{selected.directness}</dd></div>
+     <div><dt>Lockfile</dt><dd>{selected.lockPath}</dd></div>
+    </dl>
+    {selected.detail&&<p className="software-stage-description">{selected.detail}</p>}
+    <div className="software-advisories"><span>Advisories</span>{selected.advisoryIds.map(advisory=><a key={advisory} href={`https://osv.dev/vulnerability/${encodeURIComponent(advisory)}`} target="_blank" rel="noreferrer">{advisory}<ArrowUpRight size={11} aria-hidden="true"/></a>)}</div>
+    {selected.fixedVersions?.length?<p className="software-fixed-versions">Fixed in {selected.fixedVersions.join(', ')}</p>:null}
+    <p className="software-empty">Scan status: {status}. Evidence review only; no dependency write is prepared by this component.</p>
+    <Action props={p} payload={{findingId:selected.id,packageName:selected.packageName,severity:selected.severity}} fallback="Review finding" unavailable="No dependency upgrade executor connected"/>
+   </div>
+  </div>:<p className="software-empty">No dependency findings reported.</p>}
+  <Source text={parsed.data.source}/>
+ </section>;
+}
+
+export const SOFTWARE_REGISTRY={Diagnostics,ChangeSet,ApiExplorer,Pipeline,DependencyCheck} satisfies ComponentRegistry;

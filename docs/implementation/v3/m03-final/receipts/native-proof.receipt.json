@@ -8,11 +8,11 @@
   ],
   "cwdIdentity": "C:\\m03-proof-run",
   "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
-  "startedAt": "2026-12-03T10:54:43.129Z",
-  "endedAt": "2026-12-03T11:01:50.817Z",
+  "startedAt": "2026-12-05T22:18:51.230Z",
+  "endedAt": "2026-12-05T22:24:44.500Z",
   "exitCode": 0,
   "termination": "NONE",
   "status": "PASS",
   "boundedLogRef": "docs/implementation/v3/m03-final/logs/native-proof.log",
-  "logDigest": "d25eef48309a1cfcc3f6e7170f38236ed93769003aec3ac97a33a66226abaa47"
+  "logDigest": "14dae15457432936de703b0691d6d476c84611eefb6b5f42c9ebee11f20918df"
 }

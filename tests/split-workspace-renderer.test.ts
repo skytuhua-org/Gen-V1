@@ -335,5 +335,35 @@ it('retries a revision conflict once then shows one friendly banner',async()=>{
   const text=await tab.getByRole('alert').innerText();expect(text).toContain("Couldn't apply that change");expect(text).not.toContain('revision changed');
  }finally{await tab.close();}
 });
+it('exposes clipped tabs through scroll controls, an all-tabs menu and arrow-key focus',async()=>{
+ const tab=await page();try{
+  for(const id of ['t3','t4','t5','t6','t7','t8','t9','t10','t11','t12','t13','t14'])await issue(tab,'view.open',{paneId:'right',view:{id,kind:'thread',binding:{authority:{kind:'local'},threadId:id}}});
+  const right=tab.locator('[data-split-pane="right"]'),strip=right.locator('.split-tab-strip');
+  await tab.waitForFunction(()=>{const node=document.querySelector('[data-split-pane="right"] .split-tab-strip');return Boolean(node&&node.scrollWidth>node.clientWidth);});
+  const scrollRight=right.getByRole('button',{name:'Scroll tabs right'});
+  expect(await scrollRight.isVisible()).toBe(true);
+  expect(await right.getByRole('button',{name:'Scroll tabs left'}).isVisible()).toBe(true);
+  // The last-opened tab starts active and the reveal effect pins the strip at max
+  // scroll, so exercise the left direction first: it is the only direction with travel.
+  const scrollLeftBtn=right.getByRole('button',{name:'Scroll tabs left'});
+  const before=await strip.evaluate(node=>node.scrollLeft);await scrollLeftBtn.click();
+  await tab.waitForFunction(start=>document.querySelector('[data-split-pane="right"] .split-tab-strip')!.scrollLeft<(start as number),before,{polling:100});
+  expect(await strip.evaluate(node=>node.scrollLeft)).toBeLessThan(before);
+  await right.getByRole('button',{name:'All tabs'}).click();
+  for(const id of ['two','t3','t4','t5','t6','t7','t8','t9','t10','t11','t12','t13','t14'])await tab.getByRole('menuitemcheckbox',{name:id,exact:true}).waitFor();
+  expect(await tab.getByRole('menuitemcheckbox',{name:'t14',exact:true}).getAttribute('aria-checked')).toBe('true');
+  await tab.getByRole('menuitemcheckbox',{name:'two',exact:true}).click();
+  await tab.waitForFunction(()=>(window as unknown as {currentLayout:{panes:Record<string,{activeViewId:string}>}}).currentLayout.panes['right']!.activeViewId==='two');
+  // Activating a clipped tab scrolls it into view.
+  await tab.waitForFunction(()=>{const node=document.querySelector('[data-split-pane="right"] [role="tab"][aria-selected="true"]') as HTMLElement;const stripEl=document.querySelector('[data-split-pane="right"] .split-tab-strip') as HTMLElement;return node.offsetLeft+node.offsetWidth>stripEl.scrollLeft&&node.offsetLeft<stripEl.scrollLeft+stripEl.clientWidth;});
+  const active=right.locator('[role="tab"][aria-selected="true"]');
+  expect(await active.getAttribute('tabindex')).toBe('0');
+  expect(await right.locator('[role="tab"][aria-selected="false"]').first().getAttribute('tabindex')).toBe('-1');
+  await active.focus();await tab.keyboard.press('ArrowRight');
+  await tab.waitForFunction(()=>(document.activeElement as HTMLElement|null)?.getAttribute('aria-selected')==='false');
+  // The newly focused tab is revealed even when it started clipped.
+  await tab.waitForFunction(()=>{const node=document.activeElement as HTMLElement;const stripEl=document.querySelector('[data-split-pane="right"] .split-tab-strip') as HTMLElement;return node.offsetLeft+node.offsetWidth>stripEl.scrollLeft&&node.offsetLeft<stripEl.scrollLeft+stripEl.clientWidth;});
+ }finally{await tab.close();}
+});
 });
 

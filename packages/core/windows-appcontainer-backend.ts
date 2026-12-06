@@ -1,4 +1,5 @@
 import {spawn,type ChildProcess} from 'node:child_process';
+import {z} from 'zod';
 import type {Readable,Writable} from 'node:stream';
 import {copyFile,lstat,mkdir,readdir,rm,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
@@ -131,12 +132,18 @@ async function forceKill(pid:number):Promise<void>{
 function processAlive(pid:number):boolean{
   try{process.kill(pid,0);return true;}catch(error){return (error as NodeJS.ErrnoException).code==='EPERM';}
 }
-type LauncherStatus={state:'RUNNING'|'EXITED';pid:number;launcherPid?:number;exitCode?:number;timedOut?:boolean;jobProcessesActive?:number;appContainerSid:string};
+const positiveSafeInteger=z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const nonNegativeSafeInteger=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const appContainerSidSchema=z.string().regex(/^S-1-15-2(?:-\d+){7}$/);
+export const windowsAppContainerLauncherStatusSchema=z.discriminatedUnion('state',[
+  z.strictObject({state:z.literal('RUNNING'),pid:positiveSafeInteger,launcherPid:positiveSafeInteger,appContainerSid:appContainerSidSchema,lpac:z.boolean()}),
+  z.strictObject({state:z.literal('EXITED'),pid:positiveSafeInteger,exitCode:z.number().int().min(0).max(4294967295),timedOut:z.boolean(),jobProcessesTotal:nonNegativeSafeInteger,jobProcessesActive:nonNegativeSafeInteger,appContainerSid:appContainerSidSchema}),
+]);
+type LauncherStatus=z.infer<typeof windowsAppContainerLauncherStatusSchema>;
 async function readStatus(path:string):Promise<LauncherStatus|null>{
   try{
-    const value=JSON.parse((await readBoundFile(path,64*1024)).toString('utf8')) as LauncherStatus;
-    if(!['RUNNING','EXITED'].includes(value.state)||!Number.isSafeInteger(value.pid)||value.pid<=0||!/^S-1-15-2(?:-\d+){7}$/.test(value.appContainerSid))return null;
-    return value;
+    const parsed=windowsAppContainerLauncherStatusSchema.safeParse(JSON.parse((await readBoundFile(path,64*1024)).toString('utf8')));
+    return parsed.success?parsed.data:null;
   }catch{return null;}
 }
 const pause=(ms:number)=>new Promise<void>(accept=>setTimeout(accept,ms));
@@ -369,7 +376,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
   }
 
   function observe(run:LauncherRun,started:LauncherStatus,statusFile:string,cleanup:()=>Promise<void>,signal:AbortSignal):LaunchedProcess{
-    const pid=started.pid,launcherPid=started.launcherPid??run.child.pid;
+    const pid=started.pid,launcherPid=started.state==='RUNNING'?started.launcherPid:run.child.pid;
     let terminated:Promise<void>|undefined,revoked=false;
     const wait=(async()=>{
       const launcherExit=await run.exit;
@@ -379,7 +386,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       if(!final||final.state!=='EXITED'||final.pid!==pid||final.jobProcessesActive!==0)
         backendError('VERIFICATION_BACKEND_FAILED','The AppContainer launcher did not confirm workload exit and job emptiness.',{launcherExit});
       if(final.timedOut)return{exitCode:null,termination:'TIMEOUT' as const};
-      return{exitCode:final.exitCode??launcherExit,termination:'NONE' as const};
+      return{exitCode:final.exitCode,termination:'NONE' as const};
     })();
     void wait.catch(()=>{});
     const terminate=():Promise<void>=>terminated??=(async()=>{

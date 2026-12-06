@@ -564,3 +564,15 @@ it('M16-G02 flags are registered default-off and never in UI preferences', async
   expect(capabilityEnabled('control.consentedBrowserV1')).toBe(false);
   expect(capabilityEnabled('control.selectedDesktopV1')).toBe(false);
 });
+
+it('bounds approved-driver target candidates before they become consent evidence', async () => {
+  const registry = new ControlDriverRegistry();
+  registry.register(registration('browser-tab'));
+  __setCapabilityFlagForTests('control.consentedBrowserV1', true);
+  const { store } = serviceFixture();
+  const host = new BrowserConsentHost(store, { registry });
+  const target = { kind: 'BROWSER_TAB' as const, creationIdentity: 'tab-1', sessionIdentity: 'nav-1', origin: 'https://approved.example' };
+  await expect(host.listTargets('CONSENTED_EXISTING_TAB', () => Array.from({ length: 33 }, () => ({ target, title: 'Tab' })))).rejects.toThrow();
+  await expect(host.listTargets('CONSENTED_EXISTING_TAB', () => [{ target, title: 'Tab', foreign: true }])).rejects.toThrow();
+  await expect(host.listTargets('CONSENTED_EXISTING_TAB', () => [{ target, title: 'Tab' }])).resolves.toEqual([{ target, title: 'Tab' }]);
+});

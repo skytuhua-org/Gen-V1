@@ -1,4 +1,6 @@
 import { authenticated, csrfToken, read } from "../api";
+import { checkedResponse } from "../response-validation";
+import { projectFileResponseSchema, type ProjectFileResponse } from "../../../../packages/contracts/project-files";
 import {
 	manualEditCapabilityV1,
 	manualEditSaveResponseV1,
@@ -7,18 +9,7 @@ import {
 	type ManualEditSaveResponseV1,
 } from "../../../../packages/contracts/manual-edit";
 
-/** The read response plus the flag-gated edit state added by T02. */
-export interface ProjectFileRead {
-	text: string | null;
-	binary: boolean;
-	sha256: string;
-	edit?: {
-		editable: boolean;
-		reason?: "binary" | "not_utf8" | "too_large" | "protected" | "not_regular";
-		bom: boolean;
-		lineSeparator: "lf" | "crlf" | "mixed";
-	};
-}
+export type ProjectFileRead = ProjectFileResponse;
 
 export function readProjectFile(
 	base: string,
@@ -34,7 +25,7 @@ export function readProjectFile(
 			cache: "no-store",
 			signal,
 		}),
-	).then(read<ProjectFileRead>);
+	).then(read<unknown>).then(value=>checkedResponse(projectFileResponseSchema,value,"The project file response is invalid."));
 }
 
 export function readEditCapability(
