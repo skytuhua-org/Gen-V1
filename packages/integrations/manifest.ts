@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {sha256Hex} from '../core/hash.ts';
 import {Sha256Hex} from '../contracts/hashing.ts';
 import {lstat,open} from 'node:fs/promises';
-import {relative,resolve} from 'node:path';
+import {isAbsolute,relative,resolve,sep} from 'node:path';
 import type {IntegrationId,IntegrationStatus} from '../contracts/integrations.ts';
 
 export interface IntegrationFile {path:string;bytes:number;sha256:string;source:string;gitBlob?:string;use?:'upstream-validator'|'reference-example'}
@@ -53,7 +53,7 @@ export const integrationManifestSchema=z.strictObject({
 export const sha256=sha256Hex;
 export function payloadPath(root:string,path:string){
  if(!path||path.includes('\\')||path.includes(':')||path.split('/').some(part=>!part||part==='.'||part==='..'))throw Error('Invalid integration payload path');
- const target=resolve(root,...path.split('/'));if(relative(resolve(root),target).startsWith('..'))throw Error('Integration payload leaves its root');return target;
+ const target=resolve(root,...path.split('/')),part=relative(resolve(root),target);if(part==='..'||part.startsWith('..'+sep)||isAbsolute(part))throw Error('Integration payload leaves its root');return target;
 }
 export async function ordinaryFile(path:string,maxBytes=64*1024*1024,allowPackageHardlinks=false){
  const info=await lstat(path);if(!info.isFile()||info.isSymbolicLink()||!allowPackageHardlinks&&info.nlink!==1||info.size>maxBytes)throw Error('Integration payload requires bounded ordinary files: '+path);

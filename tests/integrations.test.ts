@@ -43,6 +43,11 @@ it('only persists public Ponytail modes and never configuration secrets',async()
   await expect(manager.configure('humanizer',{mode:'full'},local)).rejects.toThrow(/Ponytail/i);
  }finally{await manager.dispose();}
 });
+it('keeps integration payload containment on exact path segments',()=>{
+ const root=resolve('.');
+ expect(payloadPath(root,'third-party/integrations/..visible/file.txt')).toBe(resolve(root,'third-party/integrations/..visible/file.txt'));
+ expect(()=>payloadPath(root,'third-party/integrations/../file.txt')).toThrow(/invalid integration payload path/i);
+});
 it('records original upstream payload hashes and keeps the later Impeccable hook separately pinned',async()=>{
  const manifest=JSON.parse(await readFile('third-party/integrations/manifest.json','utf8'));
  expect(manifest.integrations).toHaveLength(10);
