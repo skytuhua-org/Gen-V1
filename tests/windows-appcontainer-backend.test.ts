@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {sha256Hex as sha256} from '../packages/core/hash.ts';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
-import {createWindowsAppContainerBackend,windowsAppContainerConfigurationSha256,type WindowsAppContainerApprovedBackendConfiguration} from '../packages/core/windows-appcontainer-backend.ts';
+import {createWindowsAppContainerBackend,sweepWindowsAppContainerOrphans,windowsAppContainerConfigurationSha256,type WindowsAppContainerApprovedBackendConfiguration} from '../packages/core/windows-appcontainer-backend.ts';
 import {WindowsTaskSchedulerSupervisor} from '../packages/core/windows-task-scheduler-supervisor.ts';
 import {hasCurrentPlatformProof,selectBackend} from '../packages/core/execution-policy.ts';
 import {createApprovalFence} from '../packages/core/windows-appcontainer-approval-fence.ts';
@@ -192,6 +192,30 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     const profile=plan.argv[plan.argv.indexOf('--profile')+1]!;
     expect(existsSync(join(f.base,'staging',profile))).toBe(false);
     expect(existsSync(join(f.base,'staging','ledger',profile+'.ledger'))).toBe(false);
+  },120_000);
+  it('does not sweep live cross-session service grants',async()=>{
+    const f=await nativeFixture('service-live-sweep');
+    const crlf=String.fromCharCode(13,10);
+    await writeFile(join(f.workspace,'runwatch.cmd'),'@echo off'+crlf+'echo service-ready'+crlf+':loop'+crlf+'if exist go.txt ('+crlf+'echo swept-still-allowed>after-sweep.txt'+crlf+'exit'+crlf+')'+crlf+'goto loop'+crlf);
+    const cmd=join(process.env.SystemRoot??'C:/Windows','System32','cmd.exe');
+    const plan=await f.backend.prepareServiceLaunch(request({workId:'native-service-live-sweep-'+Date.now(),executable:cmd,executableSha256:sha256(readFileSync(cmd)),argv:['/c','runwatch.cmd'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never);
+    const schtasks=join(process.env.SystemRoot??'C:/Windows','System32','schtasks.exe');
+    const supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:join(f.base,'service-jobs'),expectedSchtasksSha256:createHash('sha256').update(readFileSync(schtasks)).digest('hex')});
+    const workId='native-appcontainer-live-sweep-'+Date.now()+'-'+Math.random().toString(16).slice(2);
+    let metadata:null|{adapterId:string;jobName:string;specDigest:string;registeredAt:string}=null;
+    const launched=await supervisor.launch({workId,spec:plan,deadlineMs:Date.now()+60_000,onJobRegistered:job=>{metadata=job;}});
+    for(let attempt=0;attempt<50;attempt++){
+      if((await launched.process.log()).text.includes('service-ready'))break;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    expect((await launched.process.log()).text).toContain('service-ready');
+    await expect(sweepWindowsAppContainerOrphans(launcher,join(f.base,'staging'))).resolves.toEqual({swept:0});
+    await writeFile(join(f.workspace,'go.txt'),'go');
+    for(let attempt=0;attempt<50&&!existsSync(join(f.workspace,'after-sweep.txt'));attempt++)await new Promise(resolve=>setTimeout(resolve,100));
+    expect(existsSync(join(f.workspace,'after-sweep.txt'))).toBe(true);
+    await launched.process.wait();
+    expect(metadata).not.toBeNull();
+    if(metadata)await supervisor.unregister(metadata);
   },120_000);
   it('builds byte-identical launchers from the same source',async()=>{
     const {buildWindowsAppContainerLauncher}=await import('../scripts/build-windows-appcontainer-launcher.ts');
