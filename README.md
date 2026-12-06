@@ -42,7 +42,7 @@
   <img src="docs/public/media/workspace-dark.png" width="100%" alt="Gen V1 workspace showing an inline trace waterfall and option comparison in dark and light themes" />
 </picture>
 
-<p><sub><em>Gen V1 v0.6.5 workspace captured from current source with sample data &mdash; automatically adapts to GitHub's light and dark themes.</em></sub></p>
+<p><sub><em>Gen V1 workspace preview from current source with sample data. The screenshot follows GitHub's light or dark theme.</em></sub></p>
 
 </div>
 

@@ -37,7 +37,7 @@ function snapshot(theme:'dark'|'light',withPlan:boolean):Snapshot{
  const value=taskFixture({root:'investigation',elements:{investigation:{type:'Stack',props:{gap:'md'},children:['trace','options']},trace:{type:'TraceWaterfall',props:{dataBinding:'trace',stateKey:'traceView'}},options:{type:'Comparison',props:{dataBinding:'alternatives',stateKey:'choice'}}}},{trace,alternatives},{choice:{selectedId:'single',differencesOnly:false}});
  value.settings={theme,modelId:models[0].id,preferences:{fontSize:14,learningEnabled:true,learningApproval:true,learningInterval:10,panelAnimations:true}};
  const base={...value.threads[0],modelId:models[0].id,sessionPath:null,createdAt:created,updatedAt:created};
- value.threads=[{...base,title:'Investigate payment retries',projectId:'checkout',projectName:'Checkout sample'},{...base,id:'release-thread',title:'Prepare a release checklist',projectId:'release',projectName:'Release sample'},{...base,id:'migration-thread',title:'Review a migration plan',projectId:'release',projectName:'Release sample'}];
+ value.threads=[{...base,title:'Investigate payment retries',...(!withPlan&&{projectId:'checkout',projectName:'Checkout sample'})},{...base,id:'release-thread',title:'Prepare a release checklist',projectId:'release',projectName:'Release sample'},{...base,id:'migration-thread',title:'Review a migration plan',projectId:'release',projectName:'Release sample'}];
  value.messages=[{id:'question',threadId:'task-thread',role:'user',content:'Check the checkout retry timing and compare two ways to meet the 1.2 s budget.',runId:null,createdAt:created},{id:'reply',threadId:'task-thread',role:'assistant',content:'**Sample UI.** This supplied trace finishes in **620 ms**, but its second payment attempt begins **1.8 s too early**. Compare a single attempt with an asynchronous continuation before choosing a change.',runId:null,createdAt:created}];
  Object.assign(value.artifacts[0],{title:'Checkout retry investigation',purpose:'Inspect one supplied sample and compare the next steps.',actions:{}});
  if(withPlan)value.data.push({id:planDataId('task-thread'),threadId:'task-thread',revision:1,provenance:PLANNING_PROVENANCE,value:structuredClone(plan),createdAt:created});
@@ -60,7 +60,6 @@ async function open(page:Page,theme:'dark'|'light',withPlan=false){
  await expect(page).toHaveTitle('Gen V1');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
  await expect(page.locator('[data-artifact-id="task-surface"]')).toBeVisible();await expect(page.getByText('Checkout latency',{exact:true})).toBeVisible();await page.evaluate(()=>document.fonts.ready);
 }
-const expandOverview=async(page:Page)=>{const button=page.getByRole('button',{name:'Expand Project overview',exact:true});if(await button.isVisible())await button.click();await page.waitForTimeout(400);};
 const [port]=await verificationPorts(),origin=`http://127.0.0.1:${port}`;
 const server=spawn(process.execPath,[join(root,'node_modules/vite/bin/vite.js'),'--host','127.0.0.1','--port',String(port),'--strictPort'],{cwd:root,env:{...process.env,GEN_E2E:'1'},windowsHide:true,stdio:'ignore',detached:process.platform!=='win32'});let browser:Browser|undefined;
 try{
@@ -79,7 +78,7 @@ try{
  await run('workspace-light.png',desktop,'light',async()=>{});
  await run('models.png',desktop,'dark',async page=>{await page.getByRole('combobox',{name:'Model',exact:true}).click();await expect(page.getByRole('listbox',{name:'Available models',exact:true})).toBeVisible();});
  await run('projects.png',desktop,'dark',async page=>{await page.locator('.composer').getByRole('button',{name:'Select project'}).click();await expect(page.getByRole('dialog',{name:'Select project'})).toBeVisible();});
- await run('plan-context.png',desktop,'dark',async page=>{await expandOverview(page);await expect(page.getByRole('region',{name:'Project overview window',exact:true}).getByText('Checkout retry investigation',{exact:true})).toBeVisible();},true);
+ await run('plan-context.png',desktop,'dark',async page=>{const overview=page.getByRole('button',{name:'Collapse Project overview',exact:true});if(await overview.isVisible())await overview.click();await expect(page.getByRole('button',{name:'Expand Project overview',exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'Task plan: Checkout retry investigation',exact:true})).toBeVisible();},true);
  await run('skills.png',desktop,'dark',async page=>{await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Skills & Integrations',exact:true}).click();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(page.getByRole('textbox',{name:'Instructions for verify-release',exact:true})).toHaveValue(detail.content);await page.getByRole('heading',{name:'Saved skills',exact:true}).evaluate(element=>element.scrollIntoView({block:'start'}));});
  await run('narrow.png',{width:390,height:844},'dark',async()=>{});
 }finally{
