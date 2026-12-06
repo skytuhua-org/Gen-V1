@@ -267,6 +267,13 @@ it('disposes a failed quick-ask generation and reuses a successful retry', async
     await flushMicrotasks();
 
     trigger();
+    const abandoned = fixture.windows.at(-1)!;
+    await fixture.invoke(channels.quickAskConfig, { enabled: false, shortcut: 'Alt+Space' });
+    expect(abandoned.isDestroyed()).toBe(true);
+    await expect(fixture.invoke(channels.ready, undefined, abandoned)).rejects.toThrow();
+    expect(abandoned.messages.filter(message => message.channel === channels.quickAskOpen)).toHaveLength(0);
+    await fixture.invoke(channels.quickAskConfig, { enabled: true, shortcut: 'Alt+Space' });
+    trigger();
     const healthy = fixture.windows.at(-1)!;
     expect(healthy).not.toBe(closed);
     expect(healthy.isVisible()).toBe(false);
