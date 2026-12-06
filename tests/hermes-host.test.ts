@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {createServer} from 'node:net';
 import {launchHost,type RunningHost} from '../apps/server/host.ts';
 import type {RuntimeAdapter,Snapshot} from '../packages/contracts/index.ts';
-import type {SkillDetail,SkillSummary} from '../packages/contracts/skills.ts';
+import {skillDetailResponseSchema,type SkillDetail,type SkillSummary} from '../packages/contracts/skills.ts';
 import {Store} from '../packages/storage/store.ts';
 import {applySkillOperations} from '../packages/core/skills.ts';
 async function freePort(){const server=createServer();await new Promise<void>(done=>server.listen(0,'127.0.0.1',done));const address=server.address();if(!address||typeof address==='string')throw Error('No test port');await new Promise<void>((done,reject)=>server.close(error=>error?reject(error):done()));return address.port;}
@@ -25,9 +25,9 @@ it('serves original source CRUD, approval-aware UI saves, archive/restore/histor
  try{
   host=await start();
   await bootstrap();
-  const preserved=await json('/api/skills/legacy-large?includeInactive=true') as SkillDetail;expect(preserved.skill.migrationError).toBeTruthy();expect(preserved.content).toContain('complete legacy body');expect(preserved.files).toHaveLength(20);
+  const preserved=await json('/api/skills/legacy-large?includeInactive=true') as SkillDetail;expect(skillDetailResponseSchema.safeParse(preserved).success).toBe(true);expect(preserved.skill.migrationError).toBeTruthy();expect(preserved.content).toContain('complete legacy body');expect(preserved.files).toHaveLength(20);
   await command('skill.manage',{operations:[{action:'create',name:'http-source',description:'Verify source-backed host behavior.',content:'Inspect the actual source and preserve verification receipts.',baseRevision:0}]});
-  let detail=await read();const initial=detail.skill.revision;expect(detail.document).toContain('name: http-source');
+  let detail=await read();expect(skillDetailResponseSchema.safeParse(detail).success).toBe(true);const initial=detail.skill.revision;expect(detail.document).toContain('name: http-source');
   await command('settings.update',{preferences:{learningApproval:true}});
   const saved=await command('skill.manage',{operations:[{action:'write_file',name:'http-source',path:'references/check.md',content:'A retained supporting source.',baseRevision:detail.skill.revision}]});expect(saved.result.status).toBe('applied');
   detail=await read();expect(detail.files).toContain('references/check.md');

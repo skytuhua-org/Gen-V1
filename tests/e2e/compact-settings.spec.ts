@@ -150,7 +150,7 @@ test('account defaults refresh the unbound model catalog and model selection kee
 });
 test('saved skill details use only the explicit endpoint when inspected', async ({page}) => {
   const host = await setup(page); let details = 0;
-  await page.route('**/api/skills/saved-skill*', route => {details++; return route.fulfill({json: {skill: host.model.skills[0], content: 'Exact saved instructions', files: [], versions: [], nextVersionOffset: null}});});
+  await page.route('**/api/skills/saved-skill*', route => {details++; return route.fulfill({json: {skill: {...host.model.skills[0], createdAt: '2026-11-06T00:00:00.000Z', updatedAt: '2026-11-06T00:00:00.000Z'}, content: 'Exact saved instructions', files: [], versions: [], nextVersionOffset: null}});});
   await host.open(); await host.nav.getByRole('tab', {name: 'Skills & Integrations', exact: true}).click(); expect(details).toBe(0);
   await host.dialog.getByRole('button', {name: 'Inspect saved-skill', exact: true}).click(); await expect(host.dialog.getByRole('textbox', {name: 'Instructions for saved-skill'})).toHaveValue('Exact saved instructions'); expect(details).toBe(1);
 });
