@@ -56,6 +56,21 @@ it('persists revision-bound diagnostics and separates introduced from baseline-e
  expect(listed.problems[0].existing.map((d:{message:string})=>d.message)).toEqual(['existing warning']);
 });
 
+
+it('rejects malformed durable diagnostic evidence before serving Problems',async()=>{
+ const f=await fixture(),path=join(f.root,'a.ts'),text='const alpha = 1;\n';
+ adapter.diagnostics=[{range:{start:{line:0,character:6},end:{line:0,character:11}},severity:2,message:'existing warning'}];
+ const created=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/diagnostics',payload:{threadId:'thread-a',language:'typescript',path,text,wait:'delayed'}});
+ expect(created.statusCode).toBe(200);
+ for(let attempt=0;attempt<40&&!f.service.store.db.prepare("SELECT id FROM entities WHERE kind='codeIntelligenceObservation'").all().length;attempt++)await wait(25);
+ const rows=f.service.store.db.prepare("SELECT id FROM entities WHERE kind='codeIntelligenceObservation'").all() as {id:string}[];
+ expect(rows).toHaveLength(1);
+ f.service.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run(JSON.stringify({version:2,id:rows[0]!.id}),'codeIntelligenceObservation',rows[0]!.id);
+ const listed=await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'});
+ expect(listed.statusCode).toBe(400);
+ expect(listed.json().error.code).toBe('CODE_INTELLIGENCE_STORE_INVALID');
+});
+
 it('a completed approved file write feeds the same Problems reader without blocking the write',async()=>{
  const f=await fixture(),path=join(f.root,'a.ts'),before='const alpha = 1;\n',after='const alpha = missing;\n';
  await writeFile(path,after);
