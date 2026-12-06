@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { History } from "lucide-react";
 import { ApiError, authenticated, csrfToken, read } from "../api";
 import { CopyButton } from "../CopyButton";
@@ -201,7 +201,7 @@ export function useLineAttribution({
 	);
 	// Navigation, refresh start, selection loss and a new accepted read all
 	// invalidate synchronously; nothing from a previous fence may commit.
-	useEffect(() => {
+	useLayoutEffect(() => {
 		abort();
 		setOutcome({ state: "idle" });
 		setFieldError("");

@@ -106,6 +106,21 @@ it.each(['missing event', 'missing receipt', 'missing receipt result', 'differen
   const response = await f.get(); expect(response.statusCode).toBe(400); expect(response.json().error.code).toBe('COMPACTION_USAGE_UNAVAILABLE');
 });
 
+it.each(['event payload', 'receipt body'])('returns controlled unavailability when admission witness JSON is malformed: %s', async target => {
+  const f = await fixture(); f.write(f.observation(1));
+  if (target === 'event payload') f.store.db.prepare("UPDATE events SET payload='{malformed' WHERE type='run.compact'").run();
+  else f.store.db.prepare("UPDATE receipts SET body='{malformed' WHERE id='admitted-compaction'").run();
+  const response = await f.get();
+  expect(response.statusCode).toBe(400); expect(response.json().error.code).toBe('COMPACTION_USAGE_UNAVAILABLE');
+});
+
+it('returns controlled unavailability when retained usage JSON is malformed', async () => {
+  const f = await fixture(); f.write(f.observation(1));
+  f.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='compactionModelRequest' AND thread_id=?").run(f.thread.id);
+  const response = await f.get();
+  expect(response.statusCode).toBe(400); expect(response.json().error.code).toBe('COMPACTION_USAGE_UNAVAILABLE');
+});
+
 it.each(['row identity', 'nested thread', 'nested run', 'nested epoch', 'provider', 'model', 'account', 'invalid cost', 'private ctx'])('refuses malformed or cross-owned stored observations: %s', async change => {
   const f = await fixture(), value = f.observation(1); let patch: Record<string, unknown> = {};
   if (change === 'row identity') patch = {id: 'other'};
