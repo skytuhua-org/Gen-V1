@@ -139,6 +139,58 @@ describe('blind quality evidence packaging', () => {
     expect(() => packageQualityEvidence(input({ rows: [{ ...firstRow, harnessCommit: 'b'.repeat(40) }] }))).toThrow('Harness commit mismatch');
   });
 
+  it('includes bounded initial and final changed-file evidence in blind artifacts', () => {
+    const pairSlots = slots();
+    const withFiles = (slot: QualityEvidenceSlot, answer: string) => ({
+      ...row(slot, answer),
+      evidence: {
+        ...row(slot, answer).evidence!,
+        captures: [...row(slot, answer).evidence!.captures, { channel: 'filesystem' as const, key: 'changedPaths', value: ['src/solve.mjs'] }],
+      },
+    });
+    const initial = 'export const solve = () => false;\n';
+    const final = `export const solve = xs => xs.includes(target); // Gen-V1 ${'x'.repeat(5000)}\n`;
+    const packaged = packageQualityEvidence(input({
+      cases: [{ ...task(), fixtures: { 'src/solve.mjs': initial } }],
+      rows: [withFiles(pairSlots[0]!, 'north'), withFiles(pairSlots[1]!, 'north')],
+      artifactFiles: Object.fromEntries(pairSlots.map(slot => [slot.id, { 'src/solve.mjs': final }])),
+    }));
+    const artifact = Object.values(packaged.blindPackages)[0] as {
+      artifact: {
+        changedFiles: [{
+          path: string;
+          initial: { text: string; sha256: string; truncated: boolean };
+          final: { text: string; bytes: number; sha256: string; truncated: boolean; omittedUtf8Bytes: number };
+        }];
+      };
+    };
+    const file = artifact.artifact.changedFiles[0]!;
+    expect(file.path).toBe('src/solve.mjs');
+    expect(file.initial).toMatchObject({ text: initial, sha256: hex(initial), truncated: false });
+    expect(file.final.bytes).toBe(Buffer.byteLength(final, 'utf8'));
+    expect(file.final.sha256).toBe(hex(final));
+    expect(file.final.truncated).toBe(true);
+    expect(file.final.omittedUtf8Bytes).toBeGreaterThan(0);
+    expect(file.final.text).toContain('[harness]');
+    expect(file.final.text).not.toContain('Gen-V1');
+  });
+
+  it('requires final evidence for every captured changed path and rejects unsafe or unknown file inputs', () => {
+    const pairSlots = slots();
+    const withChangedPath = {
+      ...row(pairSlots[0]!, 'north'),
+      evidence: {
+        ...row(pairSlots[0]!, 'north').evidence!,
+        captures: [...row(pairSlots[0]!, 'north').evidence!.captures, { channel: 'filesystem' as const, key: 'changedPaths', value: ['src/solve.mjs'] }],
+      },
+    };
+    expect(() => packageQualityEvidence(input({ rows: [withChangedPath, row(pairSlots[1]!, 'north')] }))).toThrow('Missing final artifact file evidence');
+    const artifactFiles = { [pairSlots[0]!.id]: { 'src/solve.mjs': 'final' }, 'unknown-slot': { 'src/solve.mjs': 'final' } };
+    expect(() => packageQualityEvidence(input({ rows: [withChangedPath, row(pairSlots[1]!, 'north')], artifactFiles }))).toThrow('unknown slot');
+    const unsafeFiles = { [pairSlots[0]!.id]: { '../solve.mjs': 'final' } };
+    expect(() => packageQualityEvidence(input({ rows: [withChangedPath, row(pairSlots[1]!, 'north')], artifactFiles: unsafeFiles }))).toThrow('Invalid artifact file path');
+  });
+
   it('is deterministic across input row ordering and preserves canonical artifact digests', () => {
     const pairSlots = slots();
     const first = row(pairSlots[0]!, 'north');
