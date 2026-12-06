@@ -236,7 +236,7 @@ export async function gradeBlindQualityPackages(options: {
 }
 
 export function terraGraderCostUsd(input: number, output: number, cacheRead: number, cacheWrite: number): number {
-  const uncached = input - cacheRead;
+  const uncached = input - cacheRead - cacheWrite;
   return (uncached * 1 + cacheRead * 0.05 + cacheWrite * 1.25 + output * 5) / 1_000_000;
 }
 

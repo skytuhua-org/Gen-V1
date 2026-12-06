@@ -82,7 +82,7 @@ describe('blind quality grader', () => {
   });
 
   it('uses documented Terra cache-write pricing in derived grading cost', () => {
-    expect(terraGraderCostUsd(100, 5, 20, 10)).toBeCloseTo(0.0001185);
+    expect(terraGraderCostUsd(100, 5, 20, 10)).toBeCloseTo(0.0001085);
   });
 
   it('parses completed OpenAI response streams without trusting incomplete streams', () => {
