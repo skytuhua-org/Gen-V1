@@ -567,7 +567,8 @@ export class ProjectTools{
     return{...after,undo:{undoneHead:eligibility.head!,head:after.head,message}};
    }
    else if(input.type==='stash-push'||input.type==='stash-apply'||input.type==='stash-pop'||input.type==='stash-drop'){
-    if(threadId){const thread=this.store.get<Thread>('thread',id.parse(threadId));if(thread&&(thread.status==='working'||thread.runId))throw new HarnessError('RUN_ACTIVE','Wait for the active run to finish before changing stashes.');}
+    const runActive=()=>this.workspaceBusy(binding)||isRunActive(threadId?storedWorkspaceCustodyThread(this.store,threadId):undefined);
+    if(runActive())throw new HarnessError('RUN_ACTIVE','Wait for the active run to finish before changing stashes.');
     const stashGit=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal,{LC_ALL:'C'});
     if(input.type==='stash-push'){
      if(current.files.length===0)throw new HarnessError('NOTHING_TO_STASH','There are no changes to stash.');
@@ -586,7 +587,12 @@ export class ProjectTools{
     const ref=`stash@{${index}}`;
     if((await stashGit(['rev-parse','--verify',ref])).trim()!==input.oid)throw new HarnessError('STASH_CHANGED','The stash entry moved. Refresh the list before retrying.');
     if(input.type==='stash-drop'){beforeWrite?.();await stashGit(['stash','drop',ref]);return{status:await this.status(metadata,path,signal,managed),result:{dropped:true}};}
+    // Runs are admitted without this lock, so re-fence immediately around the
+    // restore write just like undo. A run that starts during the write makes
+    // the outcome uncertain rather than confirming or dropping the stash.
+    if(runActive())throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.');
     beforeWrite?.();const result=await nativeGitResult(this.gitExecutable(),metadata,path,['stash','apply',ref],signal,{LC_ALL:'C'});
+    if(runActive())throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.');
     const fresh=await this.status(metadata,path,signal,managed);
     if(result.exitCode!==0){
      const unmerged=new Set(['DD','AU','UD','UA','DU','AA','UU']),conflicts=fresh.files.filter(file=>unmerged.has(file.index+file.worktree)).map(file=>file.path);

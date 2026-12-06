@@ -7,6 +7,15 @@ import {Store} from '../packages/storage/store.ts';
 import {ProjectTools} from '../packages/workspace/tools.ts';
 import {WorkspaceActionOutcomes} from '../packages/workspace/action-outcomes.ts';
 
+const stashApplyHook=vi.hoisted(()=>({current:undefined as undefined|(()=>void)}));
+vi.mock('../packages/workspace/git-storage.ts',async importOriginal=>{
+ const actual=await importOriginal<typeof import('../packages/workspace/git-storage.ts')>();
+ return{...actual,nativeGitResult:async(...args:Parameters<typeof actual.nativeGitResult>)=>{
+  if(args[3][0]==='stash'&&args[3][1]==='apply')stashApplyHook.current?.();
+  return actual.nativeGitResult(...args);
+ }};
+});
+
 // The native directory-guard broker is unavailable in this environment (the
 // real custody check is exercised in linux-path-guard.test.ts); stub it so the
 // stash flows run against real git worktrees.
@@ -82,6 +91,18 @@ it('lists every stash entry in newest-first order',async()=>{
  expect(list.entries.map(entry=>entry.message)).toEqual(['second stash','first stash']);
  expect(list.entries.every(entry=>/^[0-9a-f]{40}$/.test(entry.oid)&&entry.branch)).toBe(true);
  expect(list.entries[0]!.files.map(file=>file.path)).toEqual(['one.txt']);
+},60000);
+it('does not confirm or drop a restore when a run starts during the write',async()=>{
+ const{store,tools,projectId,managed}=await stashFixture();
+ await writeFile(join(managed.path,'dirty.txt'),'x\n');const dirty=await tools.gitStatus(projectId,'one');
+ const pushed=await tools.gitAction(projectId,'one',{type:'stash-push',revision:dirty.revision,message:'race'});
+ const list=await tools.stashList(projectId,'one'),fresh=await tools.gitStatus(projectId,'one');
+ expect(pushed.result.created.oid).toBe(list.entries[0]!.oid);
+ stashApplyHook.current=()=>store.internal('fixture',null,()=>{const current=store.get<{status:string;runId:string|null}>('thread','one')!;store.put('thread','one','one',{...current,status:'working',runId:'run-during-restore'});});
+ try{
+  await expect(tools.gitAction(projectId,'one',{type:'stash-pop',revision:fresh.revision,oid:list.entries[0]!.oid,stashRevision:list.stashRevision})).rejects.toMatchObject({code:'RUN_ACTIVE'});
+ }finally{stashApplyHook.current=undefined;}
+ expect((await tools.stashList(projectId,'one')).entries.map(entry=>entry.oid)).toContain(list.entries[0]!.oid); // never dropped without a confirmed clean restore
 },60000);
 it('keeps the entry and reports conflicts when apply does not merge cleanly',async()=>{
  const{tools,projectId,managed,git}=await stashFixture();
