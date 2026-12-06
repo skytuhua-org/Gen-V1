@@ -28,7 +28,7 @@ interface Worker {
 interface RunAuthority { ctx: RunContext; revoked: boolean; settled?: boolean; worker?: Worker }
 const failedTransport = () => new HarnessError("PI_WORKER_TRANSPORT_FAILED", "Pi worker transport failed before completing the request.");
 const piAttemptUsageSchema = attemptUsageInputV1Schema.pick({
-  attemptId: true, phase: true, attemptScope: true, dispatch: true, outcome: true, source: true, format: true, raw: true, pricing: true, measurementRef: true,
+  attemptId: true, phase: true, attemptScope: true, dispatch: true, outcome: true, source: true, format: true, raw: true, pricing: true, measurementRef: true, measurementCoverage: true,
 }).extend({ providerId: z.string().min(1).max(200), modelId: z.string().min(1).max(300) });
 
 export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,projectSemanticInput,retryDisabled }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean }): RuntimeAdapter {

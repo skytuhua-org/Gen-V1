@@ -90,6 +90,7 @@ async function initialize(command: Command) {
         // owning host must admit the private IPC message before joining it.
         if (context === workerOwner && !settled) send({ type: 'usage.attempt', ctx: workerOwner, attemptUsage });
       },
+      bounded || retryDisabled,
     );
   }
   if (shuttingDown) { session.dispose(); throw new Error("Pi run aborted during initialization."); }

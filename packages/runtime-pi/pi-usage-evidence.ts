@@ -9,7 +9,7 @@ type Outcome = AttemptUsageInputV1['outcome'];
 type Raw = AttemptUsageInputV1['raw'];
 
 export type PiAttemptUsage = Pick<AttemptUsageInputV1,
-  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'pricing' | 'measurementRef'
+  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'pricing' | 'measurementRef' | 'measurementCoverage'
 > & { providerId: string; modelId: string };
 
 const absentUsage: Readonly<Raw> = { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null, reportedCost: null };
@@ -54,7 +54,7 @@ function responseUsage(value: unknown): Raw {
 /** Observe the installed Pi stream hook without changing dispatch, retry, or
  * decoding. A stream invocation alone is not proof of a physical attempt.
  * Even on the known Responses shape, intermediate SDK retries may be hidden. */
-export function observePiAttemptUsage(stream: Stream, selected: Model, phase: () => Phase, emit: (receipt: PiAttemptUsage) => void): Stream {
+export function observePiAttemptUsage(stream: Stream, selected: Model, phase: () => Phase, emit: (receipt: PiAttemptUsage) => void, exactCoverage = false): Stream {
   const responseIds = new Set<string>();
   const binding = { providerId: selected.provider, modelId: `${selected.provider}/${selected.id}` };
   // The pinned adapter passes model.baseUrl straight to the OpenAI client.
@@ -68,9 +68,11 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
     const coverage: PiAttemptUsage = {
       ...binding, attemptId: randomUUID(), phase: currentPhase, attemptScope: 'unresolved',
       dispatch: 'dispatch_uncertain', outcome: 'unknown', source: 'unavailable', format: 'unknown',
-      raw: { ...absentUsage }, pricing: null, measurementRef: 'pi-ai@1.8.0:opaque-dispatch-coverage',
+      raw: { ...absentUsage }, pricing: null, measurementRef: exactCoverage ? 'pi-ai@1.8.0:exact-dispatch-coverage' : 'pi-ai@1.8.0:opaque-dispatch-coverage',
+      measurementCoverage: exactCoverage ? 'exact' : 'opaque',
     };
-    publish(coverage);
+    if (!exactCoverage) publish(coverage);
+    let physicalObserved = false;
     const active = new Map<string, PiAttemptUsage>();
     const observe = (frame: unknown, actual: Model) => {
       // Never infer a raw format from a provider name or a compatible route.
@@ -90,7 +92,9 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
           ...binding, attemptId: randomUUID(), phase: currentPhase, attemptScope: 'physical_attempt',
           dispatch: 'dispatched', outcome: 'unknown', source: 'provider_response', format: 'openai-responses',
           raw: { ...absentUsage }, pricing: null, measurementRef: 'pi-ai@1.8.0:openai@7.59.0:responses-provider-stream',
+          measurementCoverage: exactCoverage ? 'exact' : 'opaque',
         };
+        physicalObserved = true;
         if (type === 'response.created') {
           active.set(id, receipt);
           publish(receipt);
@@ -104,7 +108,7 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
     };
     const settle = (outcome: Outcome) => {
       if (outcome === 'unknown') return;
-      publish({ ...coverage, outcome });
+      if (!exactCoverage || !physicalObserved) publish({ ...coverage, outcome });
       if (outcome === 'completed') return;
       for (const receipt of active.values()) publish({ ...receipt, outcome });
       active.clear();
