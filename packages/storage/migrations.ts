@@ -115,23 +115,54 @@ export function restoreBackup(dataDir: string, backupFile: string): string {
     } finally {
       try { probe?.close(); } catch { /* Preserve the restore validation error. */ }
     }
-    // Restore intentionally discards the current store, but first fold any
-    // committed WAL writes into it. If publication then fails, the preserved
-    // store is still complete rather than silently truncated with its WAL.
+    // Restore intentionally discards the current store. Fold WAL writes into an
+    // intact store before replacement; when the store is already corrupt, restore
+    // must remain available as the recovery path instead of failing at that checkpoint.
+    let checkpointed = false;
     if (existsSync(target)) {
-      let current: DatabaseSync | undefined;
+      let current: DatabaseSync | undefined, intact = false;
       try {
         current = new DatabaseSync(target);
-        current.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+        const checks = current.prepare("PRAGMA quick_check").all() as { quick_check: string }[];
+        intact = checks.length === 1 && checks[0].quick_check === "ok";
+        if (intact) {
+          current.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+          checkpointed = true;
+        }
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        throw new HarnessError("RESTORE_FAILED", `Could not preserve the current store before restore: ${message}`, { cause: error });
+        if (intact) {
+          const message = error instanceof Error ? error.message : String(error);
+          throw new HarnessError("RESTORE_FAILED", `Could not preserve the current store before restore: ${message}`, { cause: error });
+        }
       } finally {
         try { current?.close(); } catch { /* Preserve the checkpoint error. */ }
       }
     }
-    for (const suffix of ["-wal", "-shm"]) { const stray = target + suffix; if (existsSync(stray)) rmSync(stray); }
-    renameSync(temporary, target);
+    const recovery = randomUUID(), preserved: { original: string; aside: string }[] = [];
+    for (const suffix of ["-wal", "-shm"]) {
+      const stray = target + suffix;
+      if (!existsSync(stray)) continue;
+      if (checkpointed) rmSync(stray);
+      else {
+        const aside = `${stray}.restore-${recovery}.tmp`;
+        renameSync(stray, aside);
+        preserved.push({ original: stray, aside });
+      }
+    }
+    let published = false;
+    try {
+      renameSync(temporary, target);
+      published = true;
+    } finally {
+      if (!published) {
+        for (const entry of [...preserved].reverse()) {
+          if (existsSync(entry.aside) && !existsSync(entry.original)) {
+            try { renameSync(entry.aside, entry.original); } catch { /* Retain the aside file for manual recovery. */ }
+          }
+        }
+      }
+    }
+    for (const entry of preserved) if (existsSync(entry.aside)) try { rmSync(entry.aside); } catch { /* A retained recovery artifact does not invalidate the completed restore. */ }
   } catch (error) {
     if (existsSync(temporary)) rmSync(temporary);
     if (error instanceof HarnessError) throw error;

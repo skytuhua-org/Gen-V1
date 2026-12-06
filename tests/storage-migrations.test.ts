@@ -98,6 +98,23 @@ describe("crash-safe migrations", () => {
     reopened.close();
   });
 
+  it("restores a valid backup when the current store header is damaged", () => {
+    const d = dir();
+    const seeded = new Store(d);
+    seeded.internal("fixture", null, () => seeded.put("data", "kept", null, { id: "kept", revision: 1, value: "before" }));
+    seeded.close();
+    const migrating = database(d);
+    applyMigrations(migrating, d, [v2], 2);
+    const backup = listBackups(d)[0];
+    migrating.close();
+
+    writeFileSync(join(d, "harness.sqlite"), "not a sqlite database");
+    restoreBackup(d, backup);
+    const reopened = new Store(d);
+    expect(reopened.get<{ value: string }>("data", "kept")?.value).toBe("before");
+    reopened.close();
+  });
+
   it.each(["../evil", "harness.sqlite", "harness-v1-pre-v1-badname.sqlite", "harness-v9-pre-v9-20990101T000000Z.sqlite"])(
     "rejects invalid or missing backup names: %s", name => {
       const d = dir();
