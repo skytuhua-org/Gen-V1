@@ -38,7 +38,7 @@ export const verificationCheckDetailsResponseSchema=z.strictObject({
 export const verificationPanelRowSchema=z.strictObject({
  requirement:z.string().min(1).max(200),
  checkId:boundedText(200).nullable(),
- check:z.string().min(1).max(200),
+ check:z.string().max(200),
  phase:verificationPhaseSchema.nullable(),
  sourceRevision:z.string().min(1).max(40),
  outcome:verificationCheckOutcomeSchema,

@@ -32,6 +32,12 @@ const reject=(value:unknown)=>expect(verificationPanelResponseSchema.safeParse(v
 
 it('accepts the canonical bounded verification response envelope',()=>accept(copy()));
 
+it('accepts a canonical unnamed cleanup row',()=>{
+ const cleanup=copy();
+ cleanup.verification.rows.push({...row,checkId:'cleanup-1',check:'',phase:'TEARDOWN',details:{...details,argv:[],observationKind:'cleanup'}});
+ accept(cleanup);
+});
+
 it('rejects foreign envelope and model fields',()=>{
  const foreignEnvelope=copy() as Record<string,unknown>; foreignEnvelope.foreign=true; reject(foreignEnvelope);
  const foreignModel=copy(); (foreignModel.verification as Record<string,unknown>).foreign=true; reject(foreignModel);
