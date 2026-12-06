@@ -572,10 +572,14 @@ export class ProjectTools{
     const stashGit=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal,{LC_ALL:'C'});
     if(input.type==='stash-push'){
      if(current.files.length===0)throw new HarnessError('NOTHING_TO_STASH','There are no changes to stash.');
+     const message=z.string().trim().min(1).max(200).parse(input.message);
+     const hasUntracked=current.files.some(file=>file.untracked);
      // .harness-directory-guard is a deny-delete pin the path guard plants in
      // writable directories: stashing it fails cleanup on Windows and a restore
-     // would break the next pin. It must never leave the worktree.
-     beforeWrite?.();await stashGit(['stash','push','--include-untracked','-m',z.string().trim().min(1).max(200).parse(input.message),'--',':!.harness-directory-guard',':!**/.harness-directory-guard']);
+     // would break the next pin. It must never leave the worktree. Omit
+     // --include-untracked and pathspecs when no untracked files exist so Git
+     // <2.45 does not fail with "No valid patches in input" on index-only edits.
+     beforeWrite?.();await stashGit(hasUntracked?['stash','push','--include-untracked','-m',message,'--',':!.harness-directory-guard',':!**/.harness-directory-guard']:['stash','push','-m',message]);
      const created=await this.stashEntries(stashGit),top=created[0];
      if(!top)throw new HarnessError('GIT_ERROR','The stash entry was not recorded.');
      const detail=await this.stashFiles(stashGit,top.oid);return{status:await this.status(metadata,path,signal,managed),result:{created:{...top,files:detail.files,filesTruncated:detail.truncated}}};
