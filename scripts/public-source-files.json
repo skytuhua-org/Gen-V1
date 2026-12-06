@@ -4153,6 +4153,7 @@
     "tests/e2e/plan-timeline.html",
     "tests/e2e/plan-timeline.spec.ts",
     "tests/e2e/planning-ui.spec.ts",
+    "tests/e2e/playwright-config-factory.ts",
     "tests/e2e/proactive-copy.spec.ts",
     "tests/e2e/progressive-fidelity.spec.ts",
     "tests/e2e/project-app-integration.playwright.config.ts",
