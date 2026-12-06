@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 import {GITHUB_DEVICE_URL,githubDevicePopup} from './github-device-policy.ts';
 import {createDesktopUpdater,type DesktopUpdater,type DesktopUpdateDriver,type UpdateStatus} from './updater.ts';
 import {checkInstalledCompatibility} from '../../packages/plugins/installation.ts';
-import {bindBrowserNavigationFence,createControlBridge,handleRegisterReply,loadWindowsWindowBridge,type BridgeBrowser} from './control-bridge.ts';
+import {bindBrowserNavigationFence,createControlBridge,loadWindowsWindowBridge,type BridgeBrowser} from './control-bridge.ts';
 import {resolve,join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {DESKTOP_CHANNELS as channels,desktopId,desktopSurfaceKey,parseDesktopSurface,parseDesktopLayout,parseDesktopProjectPathRequest,parseDesktopLoginItemChange,parseDesktopWindowControl,type DesktopLayout,type DesktopLayoutEntry,type DesktopSurface,type DesktopWindowInfo,type DesktopContext,type DesktopState,type DesktopBrowserState,type QuickAskConfig} from '../../packages/desktop-contract/index.ts';
@@ -535,7 +535,6 @@ async function attachControlBridge(child:ChildProcess,token:string){
  const receive=(value:unknown)=>{
    if(!value||typeof value!=='object'||Array.isArray(value))return;
    const input=value as Record<string,unknown>;
-   if(handleRegisterReply(input))return;
    void bridge.handleCall(input).catch(()=>{});
  };
  const close=()=>{
