@@ -141,6 +141,27 @@ it('M17-D03 VIEW_EVIDENCE requires separate explicit consent', () => {
   expect(confirmed.grant.scopes).toEqual(['VIEW_TASKS', 'VIEW_EVIDENCE']);
 });
 
+
+
+it('accepts canonical local project authority evidence during device approval', () => {
+  const { store, pairing } = fixture();
+  store.internal('fixture.local-project', null, () => {
+    store.put('workspaceProject', 'project-local', null, { id: 'project-local', name: 'Local', authority: { kind: 'local' }, createdAt: new Date().toISOString() });
+  });
+  const { grant } = pairDevice(pairing, IDENTITY, ['VIEW_TASKS'], ['project-local']);
+  expect(grant.approvedProjects).toEqual(['project-local']);
+});
+
+it('rejects malformed durable project authority evidence before device approval', () => {
+  const { store, pairing } = fixture();
+  store.internal('fixture.malformed-project', null, () => {
+    store.put('workspaceProject', 'project-malformed', null, { id: 'project-malformed', authority: { kind: 7 } });
+  });
+  const issued = pairing.issueChallenge('session:host');
+  const claimed = pairing.claimChallenge(issued.challenge, IDENTITY, { scopes: ['VIEW_TASKS'], projects: ['project-malformed'] }, 'remote:device');
+  expect(codeOf(() => pairing.confirmChallenge(claimed.pairingId, { scopes: ['VIEW_TASKS'], projects: ['project-malformed'] }, 'host-session-1'))).toBe('DEVICE_PAIRING_STORE_INVALID');
+});
+
 it('M17-U01 host surface lists devices with fingerprint, scopes and last-seen; approvals name the read/control split', () => {
   const { pairing } = fixture();
   const issued = pairing.issueChallenge('session:host');
