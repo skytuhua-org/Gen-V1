@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { packageQualityEvidence, type QualityEvidenceCase, type QualityEvidenceRow } from './quality-evidence.ts';
 
@@ -36,12 +36,21 @@ export function collectArtifactFiles(root: string, slots: readonly { id: string;
       throw new Error(`Invalid changedPaths capture for ${slot.id}`);
     }
     const workspace = workspaceFor(root, slot);
+    if (!existsSync(workspace) || !statSync(workspace).isDirectory()) {
+      throw new Error(`Missing archived workspace for ${slot.id}`);
+    }
+    const realWorkspace = realpathSync(workspace);
     const files: Record<string, string | null> = {};
     for (const path of capture.value as string[]) {
       const fullPath = join(workspace, ...path.split('/'));
       if (!existsSync(fullPath)) {
         files[path] = null;
         continue;
+      }
+      const realFile = realpathSync(fullPath);
+      const containment = relative(realWorkspace, realFile);
+      if (containment === '..' || containment.startsWith(`..${sep}`) || isAbsolute(containment)) {
+        throw new Error(`Changed artifact escapes the archived workspace for ${slot.id}: ${path}`);
       }
       const stat = lstatSync(fullPath);
       if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`Changed artifact is not an ordinary file for ${slot.id}: ${path}`);

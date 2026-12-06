@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -92,6 +92,13 @@ describe('offline blind quality evidence packaging', () => {
     const outDir = join(root, 'out');
     packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' });
     expect(() => packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' })).toThrow('already exists');
+  });
+
+  it('rejects an incomplete archive when a workspace is missing', () => {
+    const { root, slots } = fixtureRoot();
+    const candidate = slots.find(slot => slot.arm === 'candidate')!;
+    rmSync(join(root, 'gen-v1.fixtures', 'candidate', candidate.id), { recursive: true, force: true });
+    expect(() => packageOfflineQualityEvidence({ root, outDir: join(root, 'out'), largerTaskCategories: ['coding'], blindingKey: 'test-key' })).toThrow('Missing archived workspace');
   });
 
   it('requires an explicit larger-task category declaration', () => {
