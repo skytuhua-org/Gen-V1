@@ -20,6 +20,14 @@ function setup(){
   registerPluginRoutes(app,registry,'http://127.0.0.1:4317');return {app,seen};
 }
 describe('installed plugin routes',()=>{
+  it('bounds startup error evidence in the plug-in catalog response',async()=>{
+    const app=Fastify();apps.push(app);
+    const detail='x'.repeat(2048);
+    registerPluginRoutes(app,undefined,'http://127.0.0.1:4317',undefined,detail);
+    const body=(await app.inject('/api/plugins')).json();
+    expect(body.error).toHaveLength(1024);
+    expect(body.error).toBe(detail.slice(0,1024));
+  });
   it('omits the Extensions rows from the catalog while the isolated flag is off and keeps trusted plugins',async()=>{
     const app=Fastify();apps.push(app);
     const trusted={id:'sample-plugin',name:'Sample',version:'1.0.0',apiVersion:1,compatibleGenVersions:'^0.6.3',frontendEntry:'frontend/index.html',hostEntry:'host/main.mjs'};

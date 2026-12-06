@@ -51,7 +51,7 @@ const hash = (s: string | Buffer) => createHash("sha256").update(s).digest("hex"
 
 describe("trusted surface admission", () => {
   it("publishes strict schemas and valid examples for every requested component", () => {
-    expect(CAPABILITIES.map(c => c.name).sort()).toEqual("Stack Grid Split Tabs Panel Disclosure Text Markdown EvidenceList Metric Progress Timeline Table Chart Tree Form Input Select Toggle Button Code Diff Document Image ChoiceList Steps RelationshipGraph Status DocumentPreview SignaturePad MapView Diagnostics ChangeSet ApiExplorer Pipeline ImageCompare Stats Comparison CredentialEntry ReviewQueue EditableTable ParameterControls ImageAnnotator SchedulePicker LogExplorer WorkflowBoard ArchitectureCanvas TraceWaterfall".split(" ").sort());
+    expect(CAPABILITIES.map(c => c.name).sort()).toEqual("Stack Grid Split Tabs Panel Disclosure Text Markdown EvidenceList Metric Progress Timeline Table Chart Tree Form Input Select Toggle Button Code Diff Document Image ChoiceList Steps RelationshipGraph Status DocumentPreview SignaturePad MapView Diagnostics ChangeSet ApiExplorer Pipeline ImageCompare Stats Comparison CredentialEntry DependencyCheck ReviewQueue EditableTable ParameterControls ImageAnnotator SchedulePicker LogExplorer WorkflowBoard ArchitectureCanvas TraceWaterfall".split(" ").sort());
     for (const capability of CAPABILITIES) {
       expect(capability.props.additionalProperties).toBe(false);
       validateSurface({ root: "a", elements: { a: { type: capability.name, props: capability.example as Record<string, unknown> } } });
@@ -120,6 +120,12 @@ describe("domain permission wrapper and file operations", () => {
     expect(s.calls.every(call => !call.write)).toBe(true);
     const caseSensitive = await handleDomainTool("repository_search", { resourceId: "project", path: "large.log", query: "Needle", caseSensitive: true }, s.ctx) as DataRecord;
     expect((caseSensitive.value as any).matchCount).toBe(0);
+    const longName = `long-${"path".repeat(24)}.log`;
+    await writeFile(join(s.root, longName), "needle three");
+    const twoSources = await handleDomainTool("repository_search", { resourceId: "project", query: "needle", maxMatches: 10 }, s.ctx) as DataRecord;
+    expect((twoSources.value as any).sources).toHaveLength(2);
+    expect(twoSources.provenance.length).toBeGreaterThan(200);
+    expect(twoSources.provenance.length).toBeLessThanOrEqual(8192);
     await expect(handleDomainTool("repository_search", { resourceId: "project", query: "needle", shell: true }, s.ctx)).rejects.toThrow();
 
     await writeFile(join(s.root, "minified.json"), '{"first":"needle","second":"needle"}');

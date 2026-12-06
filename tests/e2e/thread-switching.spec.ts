@@ -3,6 +3,7 @@ import {mkdirSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {serveTaskFixture, taskFixture} from './task-interface-fixture';
+import {shellNavigationPage} from './shell-navigation-fixture';
 import type {Thread} from '../../packages/contracts';
 import type {PreferencePatch} from '../../packages/contracts/preferences';
 
@@ -25,10 +26,7 @@ async function fixture(page: Page, preferences: PreferencePatch = {}) {
     extra('delta', 'Delta thread'),
   );
   const served = await serveTaskFixture(page, snapshot);
-  await page.route('**/api/shell/navigation?*', route => route.fulfill({json: {
-    sequence: 1, total: snapshot.threads.length, items: snapshot.threads, nextCursor: null, order: 'created-desc',
-    stats: {pinned: 0, working: 0, waiting: 0, settled: 0, minOrder: 0, maxOrder: 0},
-  }}));
+  await page.route('**/api/shell/navigation?*', route => route.fulfill({json: shellNavigationPage(snapshot.threads)}));
   await page.route('**/api/plugins', route => route.fulfill({json: {plugins: []}}));
   await page.goto('/');
   await expect(page.getByRole('button', {name: /Bravo thread/}).first()).toBeVisible();
@@ -125,10 +123,7 @@ test('switcher evidence in light theme and reduced motion', async ({page}) => {
   snapshot.settings = {theme: 'light', modelId: 'test/model', preferences: {}};
   snapshot.threads.push(extra('bravo', 'Bravo thread'), extra('charlie', 'Charlie thread', {unread: true}));
   await serveTaskFixture(page, snapshot);
-  await page.route('**/api/shell/navigation?*', route => route.fulfill({json: {
-    sequence: 1, total: snapshot.threads.length, items: snapshot.threads, nextCursor: null, order: 'created-desc',
-    stats: {pinned: 0, working: 0, waiting: 0, settled: 0, minOrder: 0, maxOrder: 0},
-  }}));
+  await page.route('**/api/shell/navigation?*', route => route.fulfill({json: shellNavigationPage(snapshot.threads)}));
   await page.route('**/api/plugins', route => route.fulfill({json: {plugins: []}}));
   await page.goto('/');
   await expect(page.getByRole('button', {name: /Bravo thread/}).first()).toBeVisible();

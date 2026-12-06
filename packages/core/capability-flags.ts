@@ -60,6 +60,7 @@ const M08_FLAG_KEYS = [
   "workspace.restoreV1",
   "workspace.writeDelegateV1",
   "workspace.manualEditV1",
+  "workspace.dependencyCheckV1",
 ] as const;
 type M08FlagKey = (typeof M08_FLAG_KEYS)[number];
 
@@ -146,7 +147,14 @@ type DataFlagKey = (typeof DATA_FLAG_KEYS)[number];
 export const MEDIA_FLAG_KEYS = ["media.imageGenerationV1"] as const;
 export type MediaFlagKey = (typeof MEDIA_FLAG_KEYS)[number];
 
-export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M09FlagKey | M11FlagKey | M14FlagKey | M15FlagKey | M10FlagKey | M16FlagKey | M13FlagKey | M17FlagKey | M12FlagKey | M18FlagKey | PublishFlagKey | DataFlagKey | MediaFlagKey;
+// Secret-scan flag set: pre-write scanning of every Gen-performed commit and
+// push for likely secrets, with user-bound approvals. Off until the scanner,
+// enforcement call sites and review sheet each land their own proof; no
+// milestone claims this key yet.
+export const SECRET_SCAN_FLAG_KEYS = ["workspace.secretScanV1"] as const;
+export type SecretScanFlagKey = (typeof SECRET_SCAN_FLAG_KEYS)[number];
+
+export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M09FlagKey | M11FlagKey | M14FlagKey | M15FlagKey | M10FlagKey | M16FlagKey | M13FlagKey | M17FlagKey | M12FlagKey | M18FlagKey | SecretScanFlagKey | PublishFlagKey | DataFlagKey | MediaFlagKey;
 
 const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "ui.sourceWorkbenchV1", owner: "m15", description: "Owner-validated source selections and read-only operator workbench contributions." },
@@ -163,6 +171,7 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "workspace.restoreV1", owner: "m08", description: "Reviewed restore protocol with pre-restore checkpoint and per-file preimage checks." },
   { key: "workspace.writeDelegateV1", owner: "m08", description: "Write-capable child worktrees gated by the M03 child profile and an M02 approval." },
   { key: "workspace.manualEditV1", owner: "m08", description: "User-initiated text file edits from the Files surface with SHA precondition and guarded atomic save." },
+  { key: "workspace.dependencyCheckV1", owner: "m08", description: "Permissioned dependency vulnerability scan: sealed inventory, approved egress and bounded scoped evidence." },
   { key: "agents.workV1", owner: "m09", description: "Typed multi-agent work admission: role-gated child dispatch, ordered inputs, budget reservation and verified outputs." },
   { key: "models.requestMetricsV1", owner: "m11", description: "Publish measured per-request observations into the thread Usage dialog." },
   { key: "models.publicStreamingV1", owner: "m11", description: "Public streaming via a typed parser-approved delta channel; off until a real source parser integration exists." },
@@ -184,6 +193,7 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "workspace.publishV1", owner: "publish", description: "Reviewed publish operation: commit, push and draft-PR steps with receipts and recovery behind one approval." },
   { key: "data.databaseBrowserV1", owner: "data", description: "Database connections, schema browser, read-only queries and approved writes." },
   { key: "media.imageGenerationV1", owner: "media", description: "Image generation in threads over the signed-in ChatGPT/Codex subscription; off until the provider call path and tool gating are proven." },
+  { key: "workspace.secretScanV1", owner: "secret-scan", description: "Scan commits and pushes for secrets and require user approval for findings." },
 ];
 let hostFlags = createCapabilityFlags<CapabilityFlagKey>(hostDefinitions);
 let hostOwners = 0;

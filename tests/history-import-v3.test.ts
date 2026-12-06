@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import type { ServiceOptions } from '../packages/core/service.ts';
 import { serviceTestFixture } from './fixtures/server-test-app.ts';
-import type { RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
+import { mockedRecordingRuntime } from './fixtures/synthetic-runtime.ts';
+import type { Thread } from '../packages/contracts/index.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import { rejectsHarness, throwsHarness } from './fixtures/harness-error.ts';
 import {
@@ -23,11 +24,7 @@ afterEach(async () => {
 });
 
 async function fixture(options: ServiceOptions = {}) {
-  const runtime: RuntimeAdapter = {
-    configure() {}, models: vi.fn(async () => []),
-    start: vi.fn(async () => {}), followUp: vi.fn(async () => {}), cancel: vi.fn(async () => {}),
-    compact: vi.fn(async () => {}), history: vi.fn(async () => []), dispose: vi.fn(async () => {}),
-  };
+  const { runtime } = mockedRecordingRuntime({ models: [] });
   const { root: base, store, service } = serviceTestFixture('m14-import-', { runtime, serviceOptions: options, storePath: path => join(path, 'profile'), removeRoot: true });
   const send = (type: string, payload: Record<string, unknown> = {}, threadId?: string, id: string = crypto.randomUUID()) =>
     service.command({ id, type, threadId, payload });

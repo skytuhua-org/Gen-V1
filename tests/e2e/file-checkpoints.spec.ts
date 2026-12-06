@@ -41,7 +41,7 @@ test('Git history unavailable states are informational while real failures keep 
  await page.route('**/api/projects/project-one/git/history**',route=>{
   const path=new URL(route.request().url()).pathname;
   if(path.endsWith('/commit'))return route.fulfill({status:400,json:{error:failure}});
-  if(failure.code==='LIST_OK')return route.fulfill({json:{snapshotId:'snapshot-one',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
+  if(failure.code==='LIST_OK')return route.fulfill({json:{snapshotId:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
   return route.fulfill({status:400,json:{error:failure}});
  });
  await page.goto('/file-checkpoints');await page.getByRole('tab',{name:'Git history',exact:true}).click();

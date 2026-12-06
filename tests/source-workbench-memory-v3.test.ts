@@ -8,8 +8,9 @@ import {Service, type ServiceOptions} from '../packages/core/service.ts';
 import {SourceWorkbench} from '../packages/core/source-workbench.ts';
 import {__setCapabilityFlagForTests, registeredCapabilityFlags} from '../packages/core/capability-flags.ts';
 import {SUPPLEMENTAL_EVIDENCE_HEADER} from '../packages/core/request-custody.ts';
-import type {ArtifactRecord, DataRecord, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
+import type {ArtifactRecord, DataRecord, Thread} from '../packages/contracts/index.ts';
 import {memoryFixture, useTestModelThreads} from './project-memory-fixture.ts';
+import {recordingRuntime} from './fixtures/synthetic-runtime.ts';
 
 // Real Service, Store, source capture and ProjectMemory custody. The recording
 // adapter observes host dispatch only; it is not native Hermes/provider evidence.
@@ -26,21 +27,13 @@ afterEach(async () => {
 });
 
 function recordingService(root: string, store: Store, options: ServiceOptions = {}) {
-  const starts: StartRun[] = [], followUps: StartRun[] = [];
-  let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = {
-    configure(value) {callbacks = value;},
-    models: async () => [{id: 'test/model', provider: 'test', name: 'Combined custody fixture'}],
-    start: async input => {starts.push(input);},
-    followUp: async input => {followUps.push(input);},
-    cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
-  };
+  const {runtime, starts, followUps, callbacks} = recordingRuntime({modelName: 'Combined custody fixture'});
   const service = new Service(store, runtime, options);
   cleanups.push(async () => {
     try {await service.dispose();}
     finally {store.close(); rmSync(root, {recursive: true, force: true});}
   });
-  return {store, service, starts, followUps, callbacks: () => callbacks};
+  return {store, service, starts, followUps, callbacks};
 }
 
 function bareFixture(options: ServiceOptions = {}) {

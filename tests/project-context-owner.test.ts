@@ -31,7 +31,7 @@ vi.mock('../apps/web/src/api.ts', () => {
   };
 });
 
-import { useProjectContext } from '../apps/web/src/project-api';
+import { loadScriptSuggestions, useProjectContext } from '../apps/web/src/project-api';
 
 function render(project?: string, thread?: string) {
   fixture.cursor = 0;
@@ -40,7 +40,7 @@ function render(project?: string, thread?: string) {
 afterEach(() => { vi.unstubAllGlobals(); fixture.slots.length = 0; fixture.effect = undefined; });
 
 it('does not show one thread’s project context after selecting a different thread', async () => {
-  const context = { status: 'ready', title: 'Previous context', project: { id: 'project', name: 'Previous context' }, machineName: 'runner', editor: { available: false, label: '' }, branch: null, head: null, changes: { added: null, removed: null, files: null }, lineage: [], scripts: [], capabilities: { git: false, terminal: false, pullRequests: false } };
+  const context = { project: { id: 'project', name: 'Previous context', authority: { kind: 'local' }, createdAt: '2026-01-01T00:00:00.000Z' }, machineName: 'runner', editor: { available: false, label: '' }, branch: null, head: null, changes: { added: null, removed: null, files: null }, lineage: [], scripts: [], capabilities: { git: false, terminal: false, pullRequests: false } };
   vi.stubGlobal('fetch', vi.fn(async () => Response.json(context)));
   render('project', 'first'); fixture.effect!();
   await vi.waitFor(() => expect(render('project', 'first').context).toEqual(context));
@@ -67,7 +67,7 @@ it('rejects a semantically malformed context response instead of rendering it', 
 });
 
 it('keeps a well-formed context with typed counts and boolean capabilities', async () => {
-  const context = { project: { id: 'project', name: 'Demo' }, machineName: 'runner', editor: { available: true, label: 'Code' }, branch: 'main', head: 'abc', changes: { added: 3, removed: 1, files: 4 }, lineage: [{ id: 'one', title: 'T', status: 'open' }], scripts: [{ id: 's', name: 'build', command: 'b' }], capabilities: { git: true, terminal: true, pullRequests: false } };
+  const context = { project: { id: 'project', name: 'Demo', authority: { kind: 'local' }, createdAt: '2026-01-01T00:00:00.000Z' }, machineName: 'runner', editor: { available: true, label: 'Code' }, branch: 'main', head: 'a'.repeat(40), changes: { added: 3, removed: 1, files: 4 }, lineage: [{ id: 'one', title: 'T', status: 'open' }], scripts: [{ id: 's', name: 'build', command: 'b' }], capabilities: { git: true, terminal: true, pullRequests: false } };
   vi.stubGlobal('fetch', vi.fn(async () => Response.json(context)));
   render('project', 'first'); fixture.effect!();
   await vi.waitFor(() => expect(render('project', 'first').context).toEqual(context));
@@ -75,7 +75,7 @@ it('keeps a well-formed context with typed counts and boolean capabilities', asy
 });
 
 it('retries a revision-changed context read once and uses the fresh response', async () => {
-  const context = { project: { id: 'project', name: 'Demo' }, threadId: 'first', machineName: 'runner', editor: { available: true, label: 'Code' }, branch: 'main', head: 'abc', changes: { added: 0, removed: 0, files: 0 }, lineage: [], scripts: [], capabilities: { git: true, terminal: true, pullRequests: false } };
+  const context = { project: { id: 'project', name: 'Demo', authority: { kind: 'local' }, createdAt: '2026-01-01T00:00:00.000Z' }, threadId: 'first', machineName: 'runner', editor: { available: true, label: 'Code' }, branch: 'main', head: 'a'.repeat(40), changes: { added: 0, removed: 0, files: 0 }, lineage: [], scripts: [], capabilities: { git: true, terminal: true, pullRequests: false } };
   const failure = () => Response.json({ error: { code: 'REVISION_CHANGED', message: 'Conversation metadata changed. Retry the current thread.' } }, { status: 400 });
   const request = vi.fn().mockResolvedValueOnce(failure()).mockResolvedValueOnce(Response.json(context));
   vi.stubGlobal('fetch', request);
@@ -93,4 +93,16 @@ it('does not keep retrying a persistent revision conflict', async () => {
   await vi.waitFor(() => expect(render('project', 'first').error).toBe('Conversation metadata changed. Retry the current thread.'));
   expect(render('project', 'first').context).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('rejects malformed script suggestion responses instead of trusting them', async () => {
+  const malformed = { status: 'ok', runner: 'npm', runnerSource: 'default', multipleLockfiles: false, suggestions: [{ name: 'build', body: 'run build', command: 42 }], skipped: 0 };
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(malformed)));
+  await expect(loadScriptSuggestions('project')).rejects.toThrow('The project script suggestions response was malformed.');
+});
+
+it('keeps a well-formed script suggestion response', async () => {
+  const value = { status: 'ok', runner: 'pnpm', runnerSource: 'lockfile', multipleLockfiles: false, suggestions: [{ name: 'build', body: 'run build', command: 'pnpm build' }], skipped: 1 };
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(value)));
+  await expect(loadScriptSuggestions('project')).resolves.toEqual(value);
 });

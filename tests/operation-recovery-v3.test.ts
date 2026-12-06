@@ -20,7 +20,8 @@ async function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'operation-recovery-')), stateDir = join(dir, 'state');
   const calls: string[] = [];
   const executors: Record<string, (op: Operation, control: { signal: AbortSignal }) => Promise<unknown>> = { 'integration.synthetic': async (op: Operation) => { calls.push(op.id); return { ok: true }; } };
-  const options = { approvedWriteHooks: true, hostOperationExecutors: executors };
+  const hostOperationExecutors = { 'integration.synthetic': (op: Operation, control: { signal: AbortSignal }) => executors['integration.synthetic'](op, control) };
+  const options = { approvedWriteHooks: true, hostOperationExecutors };
   let store = new Store(stateDir), adapter = syntheticRuntime(), service = new Service(store, adapter.runtime, options);
   cleanups.push(async () => { try { await service.dispose(); } finally { store.close(); rmSync(dir, { recursive: true, force: true }); } });
   await service.recover();
@@ -191,4 +192,21 @@ it('retains a claimed write-hook receipt across restart without re-offering it',
   expect(delivered.inputIds).toContain(input.id);
   expect(delivered.completedWrites).toBeUndefined();
   expect(x.store.get<Record<string, unknown>>('outbox', input.id)).toMatchObject({ hookDiagnostic: { status: 'stale' } });
+});
+
+it('preserves an externally cancelled receipt when the in-flight host executor aborts', async () => {
+  const x = await setup();
+  let rejectExecution!: (error: Error) => void;
+  const blocked = new Promise((_, reject) => { rejectExecution = reject; });
+  blocked.catch(() => {});
+  x.executors['integration.synthetic'] = async op => { x.calls.push(op.id); await blocked; return { ok: true }; };
+  const op = x.seedOp({ approved: true });
+  const dispatched = x.service.dispatchOperation(op.id).catch(error => error);
+  await vi.waitFor(() => expect(x.calls).toEqual([op.id]));
+  const cancelled: Operation = { ...op, status: 'cancelled', approved: false };
+  x.store.internal('fixture.cancel', op.threadId, () => x.store.put('operation', op.id, op.threadId, cancelled));
+  rejectExecution(new Error('cancelled'));
+  await dispatched;
+  expect(x.store.get<Operation>('operation', op.id)).toMatchObject({ status: 'cancelled', approved: false });
+  expect(x.store.get<{value?: {status?: string}}>('data', op.id)?.value?.status).toBe('cancelled');
 });

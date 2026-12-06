@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags';
 import type { ResourceGrant, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts';
 import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
 
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -13,9 +14,7 @@ afterEach(async () => {
 });
 async function fixture() {
   __setCapabilityFlagForTests('context.compilerV1', true);
-  let callbacks!: RuntimeCallbacks, started!: StartRun;
-  const runtime: RuntimeAdapter = { configure: value => { callbacks = value; }, models: async () => [{ id: 'test/model', provider: 'test', name: 'Fixture model', thinkingLevels: ['medium', 'high'] }],
-    start: async input => { started = input; }, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const { runtime, starts, callbacks } = recordingRuntime({ models: [{ id: 'test/model', provider: 'test', name: 'Fixture model', thinkingLevels: ['medium', 'high'] }] });
   const { root: folder, store, service } = serviceTestFixture('m04-inference-admission-', { runtime, storePath: root => join(root, 'profile'), removeRoot: true, removeRootRetries: 5, cleanup });
   const file = join(folder, 'approved.txt'); writeFileSync(file, 'Original approved content');
   const identity = statSync(file, { bigint: true });
@@ -30,12 +29,13 @@ async function fixture() {
     store.put('outbox', 'input', 'thread', { id: 'input', threadId: 'thread', content: 'Keep the approved source private', status: 'persisted', runId: null });
   });
   await (Reflect.get(service, 'deliverOutbox') as (id: string) => Promise<void>).call(service, 'thread');
+  const started = starts[0]!;
   expect(started).toBeDefined();
-  expect(callbacks.onBeforeInference).toEqual(expect.any(Function));
+  expect(callbacks().onBeforeInference).toEqual(expect.any(Function));
   const request = (sequence = 1) => ({ ctx: { threadId: started.threadId, runId: started.runId, epoch: started.epoch },
     modelId: started.modelId, accountId: started.accountId ?? null, thinkingLevel: started.thinkingLevel ?? null, sequence, inputIds: ['input'] });
-  const admit = (value = request()) => Promise.resolve().then(() => callbacks.onBeforeInference!(value));
-  return { service, store, folder, file, grant, started, callbacks, update, request, admit };
+  const admit = (value = request()) => Promise.resolve().then(() => callbacks().onBeforeInference!(value));
+  return { service, store, folder, file, grant, started, callbacks: callbacks(), update, request, admit };
 }
 
 it('rechecks an admitted owner before each actual inference without reading task history or changing input', async () => {

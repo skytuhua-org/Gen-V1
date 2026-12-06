@@ -14,11 +14,21 @@ const pageInput = z.strictObject({limit: z.number().int().min(1).max(100).defaul
 const resourceInput = pageInput.extend({threadId: z.string().min(1).max(200).optional()});
 const navInput = pageInput.extend({archived: z.boolean().default(false), text: z.string().trim().max(200).default('')});
 type Owner = ThreadNavigationRow & Pick<Thread, 'sideParentId' | 'epoch'>;
+type StoredSkillSummary = Omit<SkillSummary, 'enabled' | 'protected' | 'managed' | 'sourceThreadId' | 'sourceRunId' | 'migrationError'> & {
+  enabled: unknown; protected: unknown; managed: unknown;
+  sourceThreadId: string | null; sourceRunId: string | null; migrationError: string | null;
+};
 const invalidCursor = () => new HarnessError('INVALID_CURSOR', 'Reload this metadata list.');
 const sqlJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
 const sqlJsonType = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_type(body,'${path}') END`;
 const known = <T extends object>(value: T, keys: readonly (keyof T)[]): T => Object.fromEntries(keys.filter(key => Object.hasOwn(value, key)).map(key => [key, value[key]])) as T;
 const objectRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const accountStamp = (value: string): string | null => {
+  if (z.iso.datetime({offset: true}).max(64).safeParse(value).success) return value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const time = Date.parse(value + 'T00:00:00.000Z');
+  return Number.isFinite(time) ? new Date(time).toISOString() : null;
+};
 const taskStatuses = new Set(['ready', 'working', 'awaiting_input', 'stopped', 'interrupted', 'completed', 'failed']);
 const supportedThread = (thread: Owner): Owner | null => {
   if (!objectRecord(thread) || typeof thread.id !== 'string' || typeof thread.title !== 'string' || typeof thread.createdAt !== 'string' || typeof thread.updatedAt !== 'string' || !taskStatuses.has(String(thread.status))) return null;
@@ -124,8 +134,8 @@ export class ShellReadModels {
     const count = (kind: string, extra = '') => Number((this.store.db.prepare('SELECT COUNT(*) AS n FROM entities WHERE kind=? AND json_valid(body) ' + where + extra).get(kind, JSON.stringify(ids)) as {n: number}).n);
     const stored = this.store.get<Snapshot['settings']>('settings', 'global') ?? {theme: 'dark', modelId: null};
     const settings: Snapshot['settings'] = {theme: stored.theme === 'light' || stored.theme === 'system' ? stored.theme : 'dark', modelId: typeof stored.modelId === 'string' ? stored.modelId : null, selectedAccounts: Object.fromEntries(Object.entries(stored.selectedAccounts ?? {}).filter(([key, value]) => isConnectionProviderId(key) && (value === null || typeof value === 'string'))), preferences: preferences.parse(getPreferences(stored))};
-    const accounts = this.records<ConnectionAccount>('account', ['id', 'providerId', 'label', 'enabled', 'createdAt', 'updatedAt']).map(row => ({...row, enabled: Boolean(row.enabled)}));
-    const skills = this.records<SkillSummary>('skill', ['name', 'description', 'category', 'revision', 'state', 'enabled', 'protected', 'origin', 'managed', 'author', 'sourceThreadId', 'sourceRunId', 'createdAt', 'updatedAt', 'lastUsedAt', 'useCount', 'patchCount', 'migrationError']).map(skill => {const usage = this.store.get<{count: number; lastUsedAt: string}>('skillUsage', skill.name); return {...skill, enabled: Boolean(skill.enabled), protected: Boolean(skill.protected), managed: Boolean(skill.managed), ...(usage ? {useCount: usage.count, lastUsedAt: usage.lastUsedAt} : {})};});
+    const accounts = this.records<ConnectionAccount>('account', ['id', 'providerId', 'label', 'enabled', 'createdAt', 'updatedAt']).flatMap(row => {const createdAt = accountStamp(row.createdAt), updatedAt = accountStamp(row.updatedAt);return createdAt && updatedAt ? [{...row, createdAt, updatedAt, enabled: Boolean(row.enabled)}] : [];});
+    const skills = this.records<StoredSkillSummary>('skill', ['name', 'description', 'category', 'revision', 'state', 'enabled', 'protected', 'origin', 'managed', 'author', 'sourceThreadId', 'sourceRunId', 'createdAt', 'updatedAt', 'lastUsedAt', 'useCount', 'patchCount', 'migrationError']).map(({enabled, protected: protectedFlag, managed, sourceThreadId, sourceRunId, migrationError, ...skill}) => {const usage = this.store.get<{count: number; lastUsedAt: string}>('skillUsage', skill.name); return {...skill, enabled: Boolean(enabled), protected: Boolean(protectedFlag), managed: Boolean(managed), ...(sourceThreadId === null ? {} : {sourceThreadId}), ...(sourceRunId === null ? {} : {sourceRunId}), ...(migrationError === null ? {} : {migrationError}), ...(usage ? {useCount: usage.count, lastUsedAt: usage.lastUsedAt} : {})};});
     const skillProposals = this.records<SkillProposalSummary>('skillProposal', ['id', 'createdAt', 'status', 'actor', 'targets'], `AND ${sqlJson('$.status')}='pending'`).map(proposal => ({...proposal, actor: known(proposal.actor, ['kind', 'threadId', 'runId', 'evidence'])}));
     const [learning] = this.records<LearningStatus>('learningStatus', ['supported', 'status', 'lastReview', 'lastCuratedAt'], 'AND id=?', ['global']);
     if (learning?.lastReview) {

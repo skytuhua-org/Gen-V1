@@ -1,8 +1,9 @@
 import {execFile, spawnSync} from 'node:child_process';
 import {z} from 'zod';
-import {lstatSync, readFileSync, writeFileSync} from 'node:fs';
+import {lstatSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {win32} from 'node:path';
+import {readFileSyncBounded} from './file-access.ts';
 import {APPROVAL_ROLES, approvalKeyIdLabel, canonicalJson, hostBindingSha256, unavailableApprovalVerifierDeps, type ApprovalAnchorKey, type ApprovalRole, type ApprovalTrustAnchor, type ApprovalVerifierDeps, type HostTokenState, type LedgerResult} from './windows-appcontainer-approval-verifier.ts';
 
 /** Windows host dependencies for the approval verifier (design r2, V2).
@@ -294,7 +295,7 @@ export function createWindowsApprovalLedger(dir: string = defaultApprovalLedgerD
       const entryProblem = ledgerEntryProblem(describe([entry])[0]!);
       if (entryProblem) return unavailable(`Ledger entry rejected as tampered: ${entryProblem}`);
       if (stat.size !== Buffer.byteLength(content, 'utf8')) return {status: 'REPLAY'};
-      return readFileSync(entry, 'utf8') === content ? {status: 'ACCEPTED'} : {status: 'REPLAY'};
+      return readFileSyncBounded(entry, Buffer.byteLength(content, 'utf8')).toString('utf8') === content ? {status: 'ACCEPTED'} : {status: 'REPLAY'};
     } catch (cause) { return unavailable(`Ledger failed: ${(cause as Error).message}`); }
   };
 }

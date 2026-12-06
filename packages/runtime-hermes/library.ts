@@ -138,7 +138,7 @@ export class HermesSourceLibrary {
  }
  private pendingProjection(row:NativePending,id=row.id):SkillProposal{
   const raw=(Array.isArray(row.payload.operations)?row.payload.operations:[row.payload]) as Record<string,unknown>[];
-  const operations=raw.map(op=>({action:op.action,name:op.name,baseRevision:this.store.get<SkillSummary>('skill',String(op.name))?.revision??0,...(op.content===undefined?{}:{content:op.content}),...(op.file_path===undefined?{}:{path:op.file_path}),...(op.file_content===undefined?{}:{content:op.file_content}),...(op.old_string===undefined?{}:{oldText:op.old_string,newText:op.new_string})})) as SkillOperation[];
+  const operations=raw.map(op=>({action:op.action,name:op.name,baseRevision:this.store.get<SkillSummary>('skill',String(op.name))?.revision??0,...(op.action==='create'&&op.description===undefined?{description:''}:{}),...(op.description===undefined?{}:{description:op.description}),...(op.content===undefined?{}:{content:op.content}),...(op.file_path===undefined?{}:{path:op.file_path}),...(op.file_content===undefined?{}:{content:op.file_content}),...(op.old_string===undefined?{}:{oldText:op.old_string,newText:op.new_string})})) as SkillOperation[];
   return{id,createdAt:new Date(row.created_at*1000).toISOString(),status:'pending',actor:{kind:row.origin==='background_review'?'agent':'user'},targets:[...new Set(operations.map(op=>op.name))],operations};
  }
  private async migrateProposals(){

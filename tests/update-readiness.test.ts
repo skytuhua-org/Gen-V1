@@ -1,15 +1,15 @@
 import {deferred} from './fixtures/deferred.ts';
 import {afterEach,expect,it,vi} from 'vitest';
 import {type ServiceOptions} from '../packages/core/service.ts';
-import type {Operation,RuntimeAdapter,RuntimeCallbacks,StartRun,Thread} from '../packages/contracts';
+import type {Operation,StartRun,Thread} from '../packages/contracts';
 import {serviceTestFixture} from './fixtures/server-test-app.ts';
+import {recordingRuntime} from './fixtures/synthetic-runtime.ts';
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanup.splice(0))await close();});
 const turn=()=>new Promise<void>(resolve=>setImmediate(resolve));
 function adapter(){
- let callbacks!:RuntimeCallbacks;const starts:StartRun[]=[];
- const runtime:RuntimeAdapter={configure:value=>{callbacks=value;},models:async()=>[{id:'openai/test',provider:'openai',name:'Synthetic model'}],start:async input=>{starts.push(input);},followUp:async input=>{starts.push(input);},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
- return{runtime,starts,get callbacks(){return callbacks;}};
+ const {runtime,starts,callbacks}=recordingRuntime({models:[{id:'openai/test',provider:'openai',name:'Synthetic model'}],followUpsIntoStarts:true});
+ return{runtime,starts,get callbacks(){return callbacks();}};
 }
 function setup(options:ServiceOptions={}){
  const primary=adapter(),{store,service}=serviceTestFixture('gen-update-idle-',{runtime:primary.runtime,serviceOptions:options,removeRoot:true,cleanup});

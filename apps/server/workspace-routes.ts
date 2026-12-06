@@ -4,7 +4,7 @@ import {z} from 'zod';
 import { Sha256Hex } from '../../packages/contracts/hashing.ts';
 import type {Service} from '../../packages/core/service.ts';
 import {HarnessError} from '../../packages/contracts/index.ts';
-import type {Thread} from '../../packages/contracts/index.ts';
+import type {Operation,Thread} from '../../packages/contracts/index.ts';
 import {MANUAL_EDIT_LIMITS,manualEditCapabilityV1,manualEditSaveRequestV1,manualEditSaveResponseV1} from '../../packages/contracts/manual-edit.ts';
 import {integrationIdSchema} from '../../packages/contracts/integrations.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,GitHistoryCommitQuerySchema,GitHistoryFileQuerySchema,GitHistoryQuerySchema} from '../../packages/contracts/code-review.ts';
@@ -57,6 +57,67 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   reply.header('Cache-Control','no-store');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=publishQuery.parse(request.query);
   return publish.read(projectId,threadId);
+ });
+ // Dependency vulnerability check (workspace.dependencyCheckV1): sealed local
+ // inventory, approved egress, scoped evidence. Everything gates on the flag.
+ const depScan=host.dependencyScan;
+ const depEnabled=()=>depScan!==undefined&&capabilityEnabled('workspace.dependencyCheckV1');
+ const depScope=async(projectId:string,threadId:string|undefined)=>{
+  const bound=await projects.binding(projectId,threadId);
+  return{root:bound.path,owner:workspaceOwnerScope(projectId,threadId,bound.workspace)};
+ };
+ const depGithubOrigin=async(projectId:string,threadId:string|undefined)=>{
+  try{const{repo}=await github.repo(projectId,threadId);const split=repo.split('/');return split.length===2?{owner:split[0],repo:split[1]}:null;}catch{return null;}
+ };
+ app.get('/api/projects/:projectId/dependency-check/capability',async request=>{
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=querySchema.parse(request.query);
+  if(!depEnabled())return{available:false};
+  await depScope(projectId,threadId);
+  return depScan!.capability(await depGithubOrigin(projectId,threadId));
+ });
+ app.post('/api/projects/:projectId/dependency-check/scan',{bodyLimit:64*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=z.strictObject({threadId:identifier,sources:z.strictObject({github:z.boolean().optional()}).optional()}).parse(request.body);
+  if(!depEnabled())throw new HarnessError('CAPABILITY_DENIED','Dependency check is disabled.');
+  const{root,owner}=await depScope(projectId,input.threadId);
+  const githubOrigin=input.sources?.github?await depGithubOrigin(projectId,input.threadId):null;
+  const op=await depScan!.prepare({projectId,threadId:input.threadId,binding:{root,owner},sources:{github:githubOrigin!=null},githubOrigin:githubOrigin??undefined});
+  depScan!.markStale(owner,op.preconditions.inputDigest!);
+  service.store.internal('operation.prepared',input.threadId,()=>{service.store.put('operation',op.id,input.threadId,op);return op;});
+  return op;
+ });
+ app.post('/api/projects/:projectId/dependency-check/scan/run',{bodyLimit:64*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=z.strictObject({threadId:identifier,operationId:identifier}).parse(request.body);
+  if(!depEnabled())throw new HarnessError('CAPABILITY_DENIED','Dependency check is disabled.');
+  const op=service.store.get<Operation>('operation',input.operationId);
+  if(!op||op.threadId!==input.threadId||op.kind!=='integration.dependency.scan'||!op.approved||!['prepared','running','succeeded','failed','cancelled','unknown'].includes(op.status))throw new HarnessError('APPROVAL_REQUIRED','Approve this prepared check first');
+  if((op.args as{owner?:{projectId?:string}}).owner?.projectId!==projectId)throw new HarnessError('CAPABILITY_DENIED','The check belongs to another project.');
+  if(op.status!=='prepared')return op;
+  void service.dispatchOperation(op.id).catch(()=>{});
+  return {...op,status:'running'};
+ });
+ app.get('/api/projects/:projectId/dependency-check/scan/status',async request=>{
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,operationId}=querySchema.extend({operationId:identifier}).parse(request.query);
+  if(!depEnabled())throw new HarnessError('CAPABILITY_DENIED','Dependency check is disabled.');
+  const op=service.store.get<Operation>('operation',operationId);
+  if(!op||op.threadId!==threadId||op.kind!=='integration.dependency.scan')throw new HarnessError('NOT_FOUND','Dependency check not found');
+  if((op.args as{owner?:{projectId?:string}}).owner?.projectId!==projectId)throw new HarnessError('CAPABILITY_DENIED','The check belongs to another project.');
+  return{id:op.id,status:op.status,...(op.error?{error:op.error}:{})};
+ });
+ app.post('/api/projects/:projectId/dependency-check/scan/cancel',{bodyLimit:64*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=z.strictObject({threadId:identifier,operationId:identifier}).parse(request.body);
+  if(!depEnabled())throw new HarnessError('CAPABILITY_DENIED','Dependency check is disabled.');
+  const op=depScan!.cancel(input.operationId,input.threadId);
+  if((op.args as{owner?:{projectId?:string}}).owner?.projectId!==projectId)throw new HarnessError('CAPABILITY_DENIED','The check belongs to another project.');
+  return op;
+ });
+ app.get('/api/projects/:projectId/dependency-check/result',async request=>{
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,...q}=querySchema.extend({scanId:identifier.optional(),cursor:z.string().max(64).optional()}).parse(request.query);
+  if(!depEnabled())return{available:false};
+  const{owner}=await depScope(projectId,threadId);
+  return depScan!.read(owner,{scanId:q.scanId,cursor:q.cursor});
  });
  // Read-only inspection uses POST so private journal payloads never enter URLs.
  app.post('/api/projects/:projectId/action-outcomes/inspect',{bodyLimit:1024*1024},async(request,reply)=>{

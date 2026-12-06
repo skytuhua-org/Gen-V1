@@ -2,13 +2,13 @@ import {deferred} from './fixtures/deferred.ts';
 import { afterEach, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
 import { serviceTestFixture } from './fixtures/server-test-app.ts';
-import type { Operation, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts/index.ts';
+import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
+import type { Operation, Thread } from '../packages/contracts/index.ts';
 import * as domain from '../packages/capabilities/index.ts';
 
 afterEach(() => {vi.restoreAllMocks();});
 async function fixture() {
-  let callbacks!: RuntimeCallbacks; const starts: StartRun[] = [];
-  const runtime: RuntimeAdapter = { configure: value => { callbacks = value; }, models: async () => [{ id: 'test/model', provider: 'test', name: 'Test' }], start: async input => { starts.push(input); }, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const { runtime, starts, callbacks } = recordingRuntime();
   const { store, service } = serviceTestFixture('harness-operation-queue-', { runtime, storePath: path => join(path, 'state'), removeRoot: true });
   const command = (type: string, threadId?: string, payload: Record<string, unknown> = {}) => service.command({ id: crypto.randomUUID(), type, payload, threadId });
   const first = (await command('thread.create')).result as Thread;
@@ -18,7 +18,7 @@ async function fixture() {
     store.internal('fixture.operation', threadId, () => store.put('operation', id, threadId, op));
     return op;
   }
-  return { service, store, command, first, second, operation, starts, get callbacks() { return callbacks; } };
+  return { service, store, command, first, second, operation, starts, get callbacks() { return callbacks(); } };
 }
 
 it('serializes approved effects across threads and executes a queued duplicate only once', async () => {

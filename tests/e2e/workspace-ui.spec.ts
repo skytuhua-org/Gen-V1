@@ -214,12 +214,12 @@ test('Git history file diff failure alerts and retries the patch read (#2769)',a
  await page.route('**/api/projects/project/git**',route=>{
   const path=new URL(route.request().url()).pathname;
   if(path.endsWith('/git'))return route.fulfill({json:{projectId:'project',threadId:'task-thread',workingCopyId:'work-one',head:'a'.repeat(40),revision:'rev-one',branch:'main',gitWrite:false,files:[],diff:'',stagedDiff:''}});
-  if(path.endsWith('/git/history'))return route.fulfill({json:{snapshotId:'snapshot-one',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
-  if(path.endsWith('/git/history/commit'))return route.fulfill({json:{comparisonId:'comparison-one',oid:'a'.repeat(40),parentOid:null,basis:'root',files:[file],filesTruncated:false}});
+  if(path.endsWith('/git/history'))return route.fulfill({json:{snapshotId:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
+  if(path.endsWith('/git/history/commit'))return route.fulfill({json:{comparisonId:'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',oid:'a'.repeat(40),parentOid:null,basis:'root',files:[file],filesTruncated:false}});
   if(path.endsWith('/git/history/file')){
    fileAttempts++;
    if(fileAttempts===1)return route.fulfill({status:500,json:{error:{code:'HTTP_ERROR',message:'Synthetic patch failure'}}});
-   return route.fulfill({json:{comparisonId:'comparison-one',file,state:'text',text:'--- a/src/fixture.ts\n+++ b/src/fixture.ts\n@@ -1 +1 @@\n-old\n+new'}});
+   return route.fulfill({json:{comparisonId:'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',file,state:'text',text:'--- a/src/fixture.ts\n+++ b/src/fixture.ts\n@@ -1 +1 @@\n-old\n+new'}});
   }
   return route.fulfill({status:404,json:{error:{code:'NOT_FOUND',message:'Unexpected fixture route'}}});
  });
@@ -533,9 +533,9 @@ test('Git history changed-file rows expose a rotating disclosure affordance (#27
  await page.route('**/api/projects/project/git**',route=>{
   const path=new URL(route.request().url()).pathname;
   if(path.endsWith('/git'))return route.fulfill({json:{projectId:'project',threadId:'task-thread',workingCopyId:'work-one',head:'a'.repeat(40),revision:'rev-one',branch:'main',gitWrite:false,files:[],diff:'',stagedDiff:''}});
-  if(path.endsWith('/git/history'))return route.fulfill({json:{snapshotId:'snapshot-one',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
-  if(path.endsWith('/git/history/commit'))return route.fulfill({json:{comparisonId:'comparison-one',oid:'a'.repeat(40),parentOid:null,basis:'root',files:[file],filesTruncated:false}});
-  if(path.endsWith('/git/history/file'))return route.fulfill({json:{comparisonId:'comparison-one',file,state:'text',text:'--- a/src/fixture.ts\n+++ b/src/fixture.ts\n@@ -1 +1 @@\n-old\n+new'}});
+  if(path.endsWith('/git/history'))return route.fulfill({json:{snapshotId:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
+  if(path.endsWith('/git/history/commit'))return route.fulfill({json:{comparisonId:'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',oid:'a'.repeat(40),parentOid:null,basis:'root',files:[file],filesTruncated:false}});
+  if(path.endsWith('/git/history/file'))return route.fulfill({json:{comparisonId:'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',file,state:'text',text:'--- a/src/fixture.ts\n+++ b/src/fixture.ts\n@@ -1 +1 @@\n-old\n+new'}});
   return route.fulfill({status:404,json:{error:{code:'NOT_FOUND',message:'Unexpected fixture route'}}});
  });
  const shell=page.locator('[data-panel-id="diff-panel"]');

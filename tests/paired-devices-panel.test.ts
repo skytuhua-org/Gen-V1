@@ -114,11 +114,26 @@ describe("paired devices panel", () => {
 		await open.close();
 	});
 
+	it("rejects malformed surface evidence before rendering device authority", async () => {
+		const page = await render({ surface: { ...emptySurface, devices: [{ ...device, scopes: ["CONTROL_HOST"] }] } });
+		await browserExpect(page.getByText("The paired devices response is invalid.")).toBeVisible();
+		await browserExpect(page.getByText("Test laptop")).toHaveCount(0);
+		await page.close();
+	});
+
+	it("rejects a malformed pairing challenge before displaying it", async () => {
+		const page = await render({ postResponse: { pairingId: "pair-9", challenge: "short", expiresAt: "2100-01-01T00:00:00.000Z" } });
+		await page.getByRole("button", { name: "Pair a device" }).click();
+		await browserExpect(page.getByText("The pairing challenge response is invalid.")).toBeVisible();
+		await browserExpect(page.locator("[data-challenge]")).toHaveCount(0);
+		await page.close();
+	});
+
 	it("issues a pairing challenge and shows the one-time code", async () => {
-		const page = await render({ postResponse: { pairingId: "pair-9", challenge: "X7-K2", expiresAt: "2100-01-01T00:00:00.000Z" } });
+		const page = await render({ postResponse: { pairingId: "pair-9", challenge: "a".repeat(64), expiresAt: "2100-01-01T00:00:00.000Z" } });
 		await page.getByRole("button", { name: "Pair a device" }).click();
 		await expect.poll(() => posts(page)).toContainEqual(expect.objectContaining({ url: "/api/device-pairing/challenges", method: "POST" }));
-		await browserExpect(page.locator("[data-challenge]")).toHaveText("X7-K2");
+		await browserExpect(page.locator("[data-challenge]")).toHaveText("a".repeat(64));
 		await page.close();
 	});
 });

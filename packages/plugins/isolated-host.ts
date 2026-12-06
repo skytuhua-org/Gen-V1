@@ -6,6 +6,7 @@ import {digestFileSha256,hasCurrentPlatformProof,selectBackend,type ExecutionBac
 import type {InteractiveBackendProcess,InteractiveExecutionBackend} from '../core/windows-container-backend.ts';
 import {processEnvironment} from '../capabilities/process.ts';
 import {canonical,inside} from '../core/security.ts';
+import {windowsSystemTool} from '../capabilities/windows-system-tools.ts';
 import {
  WORKER_DRAIN_SETTLE_MS,WORKER_FRAME_MAX_BYTES,WORKER_HANDSHAKE_DEADLINE_MS,WORKER_MAX_INFLIGHT_REQUESTS,WORKER_PROTOCOL_VERSION,WORKER_SHUTDOWN_GRACE_MS,
  workerErrorPayloadSchema,workerFrameV1Schema,workerHelloPayloadSchema,workerReadyPayloadSchema,workerResponsePayloadSchema,
@@ -143,7 +144,7 @@ class PipeWorkerTransport implements WorkerTransport{
   if(this.exitInfo)return true;
   try{
    if(this.child.pid){
-    if(process.platform==='win32')spawnSync('taskkill',['/pid',String(this.child.pid),'/T','/F'],{stdio:'ignore'});
+    if(process.platform==='win32')spawnSync(windowsSystemTool('taskkill.exe'),['/pid',String(this.child.pid),'/T','/F'],{stdio:'ignore'});
     else process.kill(-this.child.pid,'SIGKILL');
    }else this.child.kill('SIGKILL');
   }catch{try{this.child.kill('SIGKILL');}catch{/* already gone */}}

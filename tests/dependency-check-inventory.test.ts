@@ -1,5 +1,6 @@
-import {describe, it, expect, beforeEach, afterEach} from 'vitest';
-import {mkdtemp, mkdir, writeFile, symlink, rm} from 'node:fs/promises';
+import {describe, it, expect, beforeEach, afterEach, vi} from 'vitest';
+import fs, {mkdtemp, mkdir, writeFile, symlink, rm} from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {inventoryDependencies, INVENTORY_LIMITS, _internals} from '../packages/workspace/dependency-inventory.ts';
@@ -192,6 +193,32 @@ describe('enumeration bounds and provenance', () => {
     const snap = await inventoryDependencies(root);
     expect(snap.coverage.find(c => c.relativePath === 'package-lock.json')!.status).toBe('oversized');
     expect(snap.occurrences).toEqual([]);
+  });
+
+  it('treats opened-file size instability as unreadable instead of trusting the first stat', async () => {
+    await put('package-lock.json', npmLock({'node_modules/a': {version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz'}}));
+    const target = join(root, 'package-lock.json'), originalOpen = fs.open;
+    const opened = vi.spyOn(fs, 'open').mockImplementation((async (path: unknown, flags?: unknown) => {
+      const handle = await (originalOpen as (...args: unknown[]) => Promise<unknown>)(path, flags);
+      if (String(path) !== target) return handle;
+      const stat = (handle as {stat: () => Promise<{size: number}>}).stat.bind(handle), read = (handle as {read: (...args: unknown[]) => Promise<unknown>}).read.bind(handle), close = (handle as {close: () => Promise<void>}).close.bind(handle);
+      let stats = 0;
+      return {
+        stat: async () => {
+          stats += 1;
+          const info = await stat();
+          return stats > 1 ? Object.assign(Object.create(Object.getPrototypeOf(info)), info, {size: info.size + 1}) : info;
+        },
+        read: (...args: unknown[]) => read(...args),
+        close,
+      };
+    }) as never);
+    syncBuiltinESMExports();
+    try {
+      const snap = await inventoryDependencies(root);
+      expect(snap.coverage.find(c => c.relativePath === 'package-lock.json')).toMatchObject({status: 'unreadable', reason: 'read-failed'});
+      expect(snap.occurrences).toEqual([]);
+    } finally { opened.mockRestore(); syncBuiltinESMExports(); }
   });
 
   it('rejects custom registry config as private provenance', async () => {

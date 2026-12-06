@@ -5,6 +5,16 @@ import type {CommandReceipt} from '../../packages/contracts';
 import type {AgentSummary} from '../../packages/contracts/agent-inventory';
 const fixture = '/@fs/' + resolve('tests/e2e/agents-workspace-fixture.tsx').replaceAll('\\', '/');
 const agent = (id: string, patch: Partial<AgentSummary> = {}): AgentSummary => ({agentId: id, parentId: null, rootId: id, jobId: null, threadId: id, projectId: 'a', projectName: 'Alpha', title: id, status: 'working', modelId: 'test/model', currentAction: 'Reading project sources', reportedPercent: 35, createdAt: '2026-11-06', updatedAt: '2026-11-06', orderKey: id, revision: 1, archived: false, readOnly: false, metadata: 'thread', ...patch});
+const agentWorkRow = (patch: Record<string, unknown> = {}) => {
+ const base = {
+  role: 'QA', state: 'VERIFIED', failureReason: null, blockedReason: null, steerSupported: false, reportedOutcome: null, verification: 'NOT_REPORTED', outputStatus: 'none',
+  owner: {threadId: 'child-active', runId: null, epoch: 0}, worktree: null,
+  workspace: {repository: 'Fixture repository', repositoryId: 'project-1', branch: 'main', worktreeId: 'workspace-1', path: null, ownerThreadId: 'child-active', ownerKind: 'delegate', retained: false, allocationState: 'ACTIVE', allocationRevision: 1},
+  grants: [], budget: {tokens: null, ms: null}, outputRef: null, repairAttempts: 0, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: '2026-01-01T00:00:00Z', revision: 1,
+ };
+ const nested = (key: 'owner' | 'workspace' | 'budget' | 'evidence') => ({...base[key], ...((patch[key] ?? {}) as Record<string, unknown>)});
+ return {...base, ...patch, owner: nested('owner'), workspace: nested('workspace'), budget: nested('budget'), evidence: nested('evidence')};
+};
 async function setup(page: Page, candidate = false, burstHistory = false, delayed = false, empty = false, motion = '', theme = 'dark') {
  const requests: string[] = [], commands: {id: string; type: string; threadId: string; payload: {content?: string}}[] = [];
  const agents = empty ? [] : [agent('parent-00'), agent('child-active', {parentId: 'parent-00', rootId: 'parent-00', jobId: 'job', readOnly: true}), agent('child-done', {parentId: 'parent-00', rootId: 'parent-00', status: 'completed', readOnly: true}), ...Array.from({length: 32}, (_, i) => agent('parent-' + String(i + 1).padStart(2, '0'))), agent('beta-parent', {projectId: 'b', projectName: 'Beta'})];
@@ -15,7 +25,7 @@ async function setup(page: Page, candidate = false, burstHistory = false, delaye
  await page.route('**/api/**', async route => {
   const url = new URL(route.request().url()); requests.push(url.pathname + url.search);
   if (url.pathname === '/api/plugins') return route.fulfill({json: {plugins: []}});
-  if (url.pathname === '/api/shell/navigation') return route.fulfill({json: {items: [], total: 0, nextCursor: null, sequence: 10}});
+  if (url.pathname === '/api/shell/navigation') return route.fulfill({json: {items: [], total: 0, nextCursor: null, sequence: 10, order: 'created-desc', stats: {pinned: 0, working: 0, waiting: 0, settled: 0, minOrder: 0, maxOrder: 0}}});
   if (url.pathname === '/api/attention') return route.fulfill({json: {items: [], unreadCount: 0, sequence: 10}});
   if (url.pathname === '/api/bootstrap') return route.fulfill({json: {csrfToken: 'synthetic'}});
   if (url.pathname === '/api/shell-settings') return route.fulfill({json: {theme: 'dark', preferences: {}}});
@@ -109,12 +119,10 @@ test('a slower evidence request cannot replace the latest selected child', async
  let finish!: () => void;
  const delayed = new Promise<void>(resolve => {finish = resolve;});
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
-  enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: ['first', 'second'].map(id => ({
-   workId: id, role: 'QA', state: 'VERIFIED', owner: {threadId: id},
-   budget: {tokens: null}, evidence: {refs: 1, stale: 0},
-  })),
+  enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: ['first', 'second'].map(id => agentWorkRow({workId: id, owner: {threadId: id}, evidence: {refs: 1, stale: 0}})),
  }}));
- await page.route(/\/api\/agent-work\/(plan|messages)\?/, route => route.fulfill({json: {extension: false, messages: []}}));
+ await page.route('**/api/agent-work/plan?*', route => route.fulfill({json: {extension: false, planId: 'demo-plan'}}));
+ await page.route('**/api/agent-work/messages?*', route => route.fulfill({json: {messages: []}}));
  await page.route('**/api/agent-work/output?*', async route => {
   const workId = new URL(route.request().url()).searchParams.get('workId');
   if (workId === 'first') await delayed;
@@ -223,14 +231,15 @@ test('child follow-up uses the published parent/run target and current ticket th
 });
 test('agent evidence separates reported outcome from verification and explains unavailable or stale refs', async ({page}) => {
  const fixtureHost = await setup(page, false, false, true);
- const work = {
-  workId: 'evidence-work', role: 'QA', state: 'COMPLETED_REPORTED', reportedOutcome: 'BLOCKED', verification: 'REPORTED_BLOCKED', outputStatus: 'current',
-  owner: {threadId: 'child-active'}, budget: {tokens: null}, evidence: {refs: 2, stale: 1}, blockedReason: null,
- };
+ const work = agentWorkRow({
+  workId: 'evidence-work', state: 'COMPLETED_REPORTED', reportedOutcome: 'BLOCKED', verification: 'REPORTED_BLOCKED', outputStatus: 'current',
+  evidence: {refs: 2, stale: 1},
+ });
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
   enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [work],
  }}));
- await page.route(/\/api\/agent-work\/(plan|messages)\?/, route => route.fulfill({json: {extension: false, messages: []}}));
+ await page.route('**/api/agent-work/plan?*', route => route.fulfill({json: {extension: false, planId: 'demo-plan'}}));
+ await page.route('**/api/agent-work/messages?*', route => route.fulfill({json: {messages: []}}));
  await page.route('**/api/agent-work/output?*', route => route.fulfill({json: {
   workId: 'evidence-work', output: {outcome: 'BLOCKED', summary: 'Missing current proof'}, reportedOutcome: 'BLOCKED', verification: 'REPORTED_BLOCKED', outputStatus: 'current', lateArtifacts: 0,
   evidence: [
@@ -265,11 +274,11 @@ for (const fixture of [
  {status: 'current', label: 'reported outcome unavailable — not verified', detail: 'Reported outcome unavailable — not verified.'},
 ] as const) test(`an unreliable ${fixture.status} reported output cannot be described as a completed report`, async ({page}) => {
  const fixtureHost = await setup(page, false, false, true);
- await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [{
-  workId: fixture.status + '-output', role: 'QA', state: 'COMPLETED_REPORTED', reportedOutcome: null, verification: 'REPORTED_UNVERIFIED', outputStatus: fixture.status,
-  owner: {threadId: 'child-active'}, budget: {tokens: null}, evidence: {refs: 0, stale: 0}, blockedReason: null,
- }]}}));
- await page.route(/\/api\/agent-work\/(plan|messages)\?/, route => route.fulfill({json: {extension: false, messages: []}}));
+ await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [agentWorkRow({
+  workId: fixture.status + '-output', state: 'COMPLETED_REPORTED', verification: 'REPORTED_UNVERIFIED', outputStatus: fixture.status,
+ })]}}));
+ await page.route('**/api/agent-work/plan?*', route => route.fulfill({json: {extension: false, planId: 'demo-plan'}}));
+ await page.route('**/api/agent-work/messages?*', route => route.fulfill({json: {messages: []}}));
  await page.route('**/api/agent-work/output?*', route => route.fulfill({json: {
   workId: fixture.status + '-output', output: null, reportedOutcome: null, verification: 'REPORTED_UNVERIFIED', outputStatus: fixture.status, evidence: [], lateArtifacts: 0,
  }}));
@@ -290,10 +299,7 @@ for (const fixture of [
 test('agent task progress exposes its name and unknown share to assistive technology', async ({page}) => {
  const fixtureHost = await setup(page, false, false, true);
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
-  enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [{
-   workId: 'demo-progress', role: 'QA', state: 'VERIFIED', owner: {threadId: 'child-active'},
-   budget: {tokens: null}, evidence: {refs: 0},
-  }],
+  enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [agentWorkRow({workId: 'demo-progress'})],
  }}));
  await page.route('**/api/agent-work/plan?*', route => route.fulfill({json: {
   extension: true, planId: 'demo-plan', progress: {total: 10, completed: 3, pending: 5, unknown: 2},
@@ -343,12 +349,11 @@ test('a child input acknowledgement preserves a newer draft', async ({page}) => 
  const acknowledgement = new Promise<void>(resolve => {finish = resolve;});
  const sent: unknown[] = [];
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
-  enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [{
-   workId: 'demo-child', role: 'QA', state: 'RUNNING', steerSupported: true,
-   owner: {threadId: 'child-active'}, budget: {tokens: null}, evidence: {refs: 0},
-  }],
+  enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [agentWorkRow({workId: 'demo-child', state: 'RUNNING', steerSupported: true})],
  }}));
- await page.route(/\/api\/agent-work\/(plan|messages|inputs)\?/, route => route.fulfill({json: {extension: false, messages: [], inputs: []}}));
+ await page.route('**/api/agent-work/plan?*', route => route.fulfill({json: {extension: false, planId: 'demo-plan'}}));
+ await page.route('**/api/agent-work/messages?*', route => route.fulfill({json: {messages: []}}));
+ await page.route('**/api/agent-work/inputs?*', route => route.fulfill({json: {inputs: []}}));
  await page.route('**/api/commands', async route => {
   const command = route.request().postDataJSON();
   sent.push(command.payload);
@@ -385,12 +390,10 @@ test('a message board post acknowledgement preserves edits for the next post', a
  const acknowledgement = new Promise<void>(resolve => {finish = resolve;});
  const sent: unknown[] = [];
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
-  enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [{
-   workId: 'demo-child', role: 'QA', state: 'VERIFIED', owner: {threadId: 'child-active'},
-   budget: {tokens: null}, evidence: {refs: 0},
-  }],
+  enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [agentWorkRow({workId: 'demo-child'})],
  }}));
- await page.route(/\/api\/agent-work\/(plan|messages)\?/, route => route.fulfill({json: {extension: false, messages: []}}));
+ await page.route('**/api/agent-work/plan?*', route => route.fulfill({json: {extension: false, planId: 'demo-plan'}}));
+ await page.route('**/api/agent-work/messages?*', route => route.fulfill({json: {messages: []}}));
  await page.route('**/api/commands', async route => {
   const command = route.request().postDataJSON();
   sent.push(command.payload);

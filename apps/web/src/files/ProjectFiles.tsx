@@ -42,6 +42,8 @@ import {
 import { useFilesRead } from "./useFilesRead";
 import { readEditCapability } from "./manual-edit-api";
 import { editDisabledReason } from "./manual-edit-state";
+import { checkedResponse } from "../response-validation";
+import { projectFileResponseSchema, projectFolderResponseSchema, type ProjectFileResponse } from "../../../../packages/contracts/project-files";
 import {
 	ProjectFileEditor,
 	type EditorApi,
@@ -54,25 +56,10 @@ import {
 	type PreviewSlots,
 } from "./pinned-previews";
 
-interface ProjectFile {
-	text: string | null;
-	binary: boolean;
-	sha256: string;
-	bindingId?: string;
-	edit?: {
-		editable: boolean;
-		reason?: "binary" | "not_utf8" | "too_large" | "protected" | "not_regular";
-		bom: boolean;
-		lineSeparator: "lf" | "crlf" | "mixed";
-	};
-}
+type ProjectFile = ProjectFileResponse;
 type ProjectPreview =
 	| { kind: "text"; file: ProjectFile }
 	| { kind: "image"; image: ProjectImage };
-interface ProjectFolder {
-	entries: FilesEntry[];
-	bindingId?: string;
-}
 // Bound on rendered Markdown; larger documents stay in source view.
 const MARKDOWN_RENDER_LIMIT = 256 * 1024;
 interface ProjectFilesProps {
@@ -216,7 +203,7 @@ function ProjectFilesReader({
 					signal,
 				}),
 			)
-				.then(read<ProjectFolder>)
+				.then(read<unknown>).then(value=>checkedResponse(projectFolderResponseSchema,value,"The project folder response is invalid."))
 				.then((data) => {
 					adoptBinding(data.bindingId, true);
 					return data;
@@ -235,7 +222,7 @@ function ProjectFilesReader({
 					signal,
 				}),
 			)
-				.then(read<ProjectFile>)
+				.then(read<unknown>).then(value=>checkedResponse(projectFileResponseSchema,value,"The project file response is invalid."))
 				.then((data): ProjectPreview => {
 					adoptBinding(data.bindingId, false);
 					return { kind: "text", file: data };
