@@ -122,7 +122,7 @@ export async function importDraftTransfer(text:string,input:ReferenceInput,signa
   const group=match?(promptGroups.get(match[1])??[row]):[row];
   const error=group.map(member=>referenceError(member.key,member.record.value,snapshot,true)).find(Boolean);
   if(error){finish(group,'blocked',error);continue;}
-  if(group.some(member=>member.key.startsWith('draft:')&&localSources.some(source=>sourceThread(source.key)===member.key.slice(6)))){finish(group,'retained','Local source context already exists; its prompt was not replaced');continue;}
+  if(match&&localSources.some(source=>sourceThread(source.key)===match[1])){finish(group,'retained','Local source context already exists; its prompt was not replaced');continue;}
   const chipCompanions=group.filter(member=>member.key.startsWith('draft-pastes:')).map(member=>journalReadRecord('draft:'+member.key.slice('draft-pastes:'.length)));
   // Symmetrically, an omitted paste record must not let incoming text merge
   // into a local paste-only draft: read the local paste companion too.

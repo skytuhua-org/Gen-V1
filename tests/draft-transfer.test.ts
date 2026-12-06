@@ -94,6 +94,18 @@ it('imports text over the empty record a successful send leaves behind',async()=
  expect(journal.save).toHaveBeenCalledWith('draft:thread-1','gen-sent','incoming text');
 });
 
+it('retains chips-only backups when local source context exists for the conversation',async()=>{
+ // Regression: the source-context guard must cover the whole prompt group;
+ // chips imported beside a local source draft would mix into its next send.
+ const chip={version:1,id:'55555555-5555-4555-8555-555555555555',createdAt:'2026-01-01T00:00:00.000Z',text:'backup paste'};
+ const pastes=entry('draft-pastes:thread-1',[chip]);
+ journal.entries.mockResolvedValue([{key:'source-context:thread-1::',record:{value:{},generation:'gen-src',updatedAt:1}}]);
+ journal.read.mockResolvedValue(undefined);
+ const snap={threads:[{id:'thread-1'}],userStates:[],requests:[],skills:[]} as unknown as Snapshot;
+ expect(await importDraftTransfer(backup([pastes]),snap)).toEqual([{key:'draft-pastes:thread-1',status:'retained',reason:'Local source context already exists; its prompt was not replaced'}]);
+ expect(journal.save).not.toHaveBeenCalled();expect(journal.saveMany).not.toHaveBeenCalled();
+});
+
 it('retains local skill drafts and edits arriving during import',async()=>{
  journal.read.mockResolvedValueOnce({value:{...draft,content:'New local edit.'},generation:'new',updatedAt:2});
  expect((await importDraftTransfer(backup([entry()]),snapshot))[0].status).toBe('retained');expect(journal.save).not.toHaveBeenCalled();
