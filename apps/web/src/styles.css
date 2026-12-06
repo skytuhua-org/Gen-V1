@@ -44,7 +44,7 @@ kbd { font-size:10px; color:var(--muted); }
 hr { border:0; border-top:1px solid var(--border); width:100%; margin:12px 0; }
 summary { cursor:pointer; line-height:1.6; }
 .sr-only { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
-.skip-link { position:absolute; top:8px; left:8px; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; padding:8px 12px; border-radius:8px; background:var(--surface); color:var(--accent-fg); border:1px solid var(--border); box-shadow:var(--elevation); font-size:12px; }
+.skip-link { position:absolute; top:8px; left:8px; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; padding:8px 12px; border-radius:8px; background:var(--surface); color:var(--accent-fg); border:1px solid var(--control-border); box-shadow:var(--elevation); font-size:12px; }
 .skip-link:focus-visible { width:auto; height:auto; margin:0; overflow:visible; clip:auto; white-space:normal; outline:2px solid var(--ui-focus-ring); outline-offset:2px; }
 .app-shell[data-sidebar-collapsed="true"] .skip-link:focus-visible { left:44px; }
 @media(max-width:700px) { .skip-link:focus-visible { left:44px; } }
