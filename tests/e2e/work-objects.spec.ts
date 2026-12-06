@@ -26,7 +26,9 @@ test('workflow lane headers remain fully below the scroll viewport edge',async({
 
 test('shared board move keyboard commits the exact proposal and a source change disables an open choice',async({page})=>{
  const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
- await expect.poll(()=>page.locator('.workflow-board .work-object-footer').textContent()).toBe('Drag cards or use Alt + Left / Right Send move proposal');
+ const footer=page.locator('.workflow-board .work-object-footer');
+ await expect(footer).toContainText('Sends your local moves to the agent as a proposal.');
+ await expect(footer.getByRole('button',{name:/Send move/})).toBeDisabled();
  await page.getByRole('button',{name:'Keep retries ordered',exact:true}).click();
  const move=page.getByRole('combobox',{name:'Move selected card',exact:true});await move.focus();await move.press('ArrowDown');
  await expect(page.getByRole('listbox',{name:'Move selected card',exact:true})).toBeVisible();
@@ -171,6 +173,8 @@ test('pending proposal actions do not block local board movement or duplicate su
  let release!:()=>void;const pending=new Promise<void>(resolve=>{release=resolve;});const {host}=await fixture(page,'WorkflowBoard',suppliedBoard,{},async()=>{await pending;return {};});try{await page.goto('/');await page.getByRole('button',{name:'Keep retries ordered',exact:true}).click();await choose(page,'Move selected card','In review');await page.getByRole('button',{name:/Send move/,exact:true}).click();await expect(page.getByRole('button',{name:'Sending\u2026',exact:true})).toBeDisabled();await choose(page,'Move selected card','Prepared');await expect(page.getByRole('region',{name:'Prepared',exact:true})).toContainText('Keep retries ordered');expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);}finally{release();}
 });
 test('batched theme and narrow captures preserve distinct geometry and reduced motion',async({page},info)=>{
+ // This case captures three surfaces in three theme and viewport combinations.
+ test.setTimeout(90_000);
  const directory=resolve('.harness-work-objects-evidence');await mkdir(directory,{recursive:true});const captures:string[]=[];
  for(const [kind,data,selection] of [['WorkflowBoard',suppliedBoard,'Keep retries ordered'],['ArchitectureCanvas',suppliedGraph,'Bounded parser'],['TraceWaterfall',suppliedTrace,'Parse document']] as const){
   const {host}=await fixture(page,kind,data);for(const [theme,width] of [['light',1440],['dark',1440],['light',390]] as const){host.snapshot.settings.theme=theme;await page.emulateMedia({reducedMotion:'reduce',colorScheme:theme});await page.setViewportSize({width,height:1000});await page.goto('/');await page.getByRole(kind==='TraceWaterfall'?'treeitem':'button',{name:selection,exact:true}).click();const object=page.locator('.work-object');await expect(object).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);await expect.poll(()=>object.evaluate(node=>node.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);const file=`${kind}-${theme}-${width}.png`;await object.screenshot({path:resolve(directory,file),animations:'disabled'});captures.push(file);}
@@ -181,7 +185,7 @@ test('batched theme and narrow captures preserve distinct geometry and reduced m
 
 
 test('architecture pointer reselection refreshes source authority without replaying decoration',async({page})=>{
- const {host}=await fixture(page,'ArchitectureCanvas',suppliedGraph);await page.goto('/');const node=page.getByRole('button',{name:'Bounded parser',exact:true}),ask=page.getByRole('button',{name:'Ask about node',exact:true});
+ const {host}=await fixture(page,'ArchitectureCanvas',suppliedGraph);await page.goto('/');const node=page.getByRole('button',{name:'Bounded parser',exact:true}),ask=page.getByRole('button',{name:'Ask about this node',exact:true});
  await node.click();await expect(page.locator('.work-selection-halo')).toHaveCount(1);await expect(page.locator('.work-selection-halo')).toHaveCount(0);
  host.setInput('data',{...suppliedGraph,revision:'architecture-3'});await host.publish();await expect(ask).toBeDisabled();
  await node.click();await expect(ask).toBeEnabled();expect(await page.locator('.work-selection-halo').count()).toBe(0);
@@ -189,7 +193,7 @@ test('architecture pointer reselection refreshes source authority without replay
 });
 
 test('trace pointer reselection refreshes source authority without replaying decoration',async({page})=>{
- const {host}=await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');const span=page.getByRole('treeitem',{name:'Parse document',exact:true}),ask=page.getByRole('button',{name:'Ask about span',exact:true});
+ const {host}=await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');const span=page.getByRole('treeitem',{name:'Parse document',exact:true}),ask=page.getByRole('button',{name:'Ask about this step',exact:true});
  await span.click();await expect(page.locator('.work-selection-halo')).toHaveCount(1);await expect(page.locator('.work-selection-halo')).toHaveCount(0);
  host.setInput('data',{...suppliedTrace,revision:'trace-5'});await host.publish();await expect(ask).toBeDisabled();
  await span.click();await expect(ask).toBeEnabled();expect(await page.locator('.work-selection-halo').count()).toBe(0);
