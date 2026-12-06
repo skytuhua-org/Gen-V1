@@ -39,7 +39,7 @@ function storedRouteThread(store: Store, threadId: string): Thread | null {
 }
 const routeDataSchema = z.looseObject({
   id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(),
-  provenance: z.string(), createdAt: z.string(), value: z.unknown(),
+  provenance: z.string(), createdAt: z.string().optional(), value: z.unknown(),
 });
 function storedRouteData(store: Store, dataId: string): DataRecord | null {
   const row = agentWorkReadRow(store, 'data', dataId);

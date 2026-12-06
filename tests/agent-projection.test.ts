@@ -72,6 +72,14 @@ it('fails closed for exact malformed planning rows while isolating unrelated dat
   expect(() => exact.open()).toThrow(expect.objectContaining({ code: 'AGENT_PROJECTION_STORE_INVALID' }));
 });
 
+it('accepts untimestamped canonical legacy planning evidence', () => {
+  const x = setup(); x.putThread(thread('parent'));
+  x.store.internal('fixture.untimestamped-plan', 'parent', () => x.store.put('data', 'plan:parent', 'parent', {
+    id: 'plan:parent', threadId: 'parent', revision: 1, provenance: 'harness:plan', value: {version: 1, title: 'Plan', steps: [], agents: [job('legacy')]},
+  }));
+  expect(x.open().inventory({}).items.find(item => item.jobId === 'legacy')).toMatchObject({metadata: 'legacy_job'});
+});
+
 it('fails closed when valid JSON evidence violates the durable plan or transcript shape', () => {
   const malformedPlan = setup(); malformedPlan.putThread(thread('parent'));
   malformedPlan.putPlan('parent', [job('live')]);

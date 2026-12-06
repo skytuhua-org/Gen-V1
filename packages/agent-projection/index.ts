@@ -75,7 +75,7 @@ function storedProjectionProject(store: Store, projectId: string): {id: string; 
   if (project.id !== projectId || row.threadId !== null) invalidProjectionState();
   return project;
 }
-const projectionDataSchema = z.looseObject({id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(), provenance: z.string(), createdAt: z.string(), value: z.unknown()});
+const projectionDataSchema = z.looseObject({id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(), provenance: z.string(), createdAt: z.string().optional(), value: z.unknown()});
 const projectionMessageRowSchema = z.looseObject({
   row: z.number().int().positive(), id: z.string().min(1), threadId: z.string().min(1), role: z.enum(['user', 'assistant', 'activity']),
   createdAt: z.string(), runId: z.string().nullable(), content: z.string(), contentLength: z.number().int().nonnegative(),
