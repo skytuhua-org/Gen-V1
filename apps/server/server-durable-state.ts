@@ -75,7 +75,7 @@ export function readArtifactAuthority(store: Store, artifactId: string): Artifac
 
 const serverThreadSchema = z.looseObject({
   id: z.string().min(1), title: z.string().optional(), kind: z.enum(['main', 'side', 'delegate']).optional(),
-  projectId: z.string().nullable().optional(), projectName: z.string().optional(), workspaceId: z.string().nullable().optional(),
+  projectId: z.string().nullable().optional(), projectName: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(),
 });
 export function readServerThread(store: Store, threadId: string): Thread | null {
   const stored = row(store, 'thread', threadId);

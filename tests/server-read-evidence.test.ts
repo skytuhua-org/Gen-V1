@@ -14,7 +14,7 @@ async function fixture(){
 const input={version:1,sourceRefs:[],createdSeq:1,inputId:'in',taskId:'task',targetOwner:{threadId:'child',runId:'run',epoch:1},kind:'FOLLOW_UP',textRef:{id:'in',revision:1},order:1,delivery:'ACCEPTED',dedupeKey:'dedupe',createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z',revision:1};
 function seed(store:Store){
  store.internal('fixture.write',null,()=>{
-  store.put('thread','thread','thread',{id:'thread',title:'Thread',kind:'main',projectId:'project',workspaceId:'binding'});
+  store.put('thread','thread','thread',{id:'thread',title:'Thread',kind:'main',projectId:'project',projectName:null,workspaceId:'binding'});
   store.put('data','data','thread',{id:'data',threadId:'thread',revision:1,value:{ok:true},provenance:'test',createdAt:'2026-01-01T00:00:00Z'});
   store.put('resource','resource','thread',{id:'resource',threadId:'thread',kind:'project',path:'/tmp/project',label:'project',writable:true,createdAt:'2026-01-01T00:00:00Z'});
   store.put('workspaceProject','project',null,{id:'project',name:'project'});
