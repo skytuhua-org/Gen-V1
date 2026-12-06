@@ -87,7 +87,8 @@ export async function openLocalOpenAi(context: DriverContext, modelId: string | 
   if (!modelId || !discovered.some(model => model.id === `${PROVIDER}/${modelId}`)) throw new HarnessError('OFFICIAL_MODEL_UNAVAILABLE', 'The selected local model is not advertised by the loopback OpenAI-compatible endpoint.');
   const queue: WireInput[] = [];
   let closed = false, processing = false, controller: AbortController | undefined;
-  const assert = () => { if (closed || !context.current()) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'The local model run was revoked.'); };
+  const current = () => !closed && context.current();
+  const assert = () => { if (!current()) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'The local model run was revoked.'); };
   async function requestCompletion(text: string, wireMemory?: string) {
     assert();
     controller = new AbortController();
@@ -114,32 +115,40 @@ export async function openLocalOpenAi(context: DriverContext, modelId: string | 
     const usage = record(value.usage) ? value.usage : {};
     return { content: message.content, inputTokens: finite(usage.prompt_tokens), outputTokens: finite(usage.completion_tokens), contextTokens: finite(usage.total_tokens) };
   }
+  function reportError(error: unknown) {
+    if (!current()) return;
+    try { context.event('error', { message: error instanceof Error ? error.message : 'The local model endpoint failed.' }); }
+    catch { /* Notification cannot prevent settlement. */ }
+  }
   async function drain() {
     if (processing) return;
     processing = true;
     try {
-      while (queue.length) {
-        assert(); const wire = queue.shift()!;
-        let aborted = false, result: Awaited<ReturnType<typeof requestCompletion>> | undefined;
+      while (current() && queue.length) {
+        const wire = queue.shift()!;
+        let result: Awaited<ReturnType<typeof requestCompletion>> | undefined;
         try { result = await requestCompletion(wire.text, wire.memory); }
-        catch (error) {
-          aborted = controller?.signal.aborted === true;
-          if (!aborted) {
-            try { context.event('error', { message: error instanceof Error ? error.message : 'The local model endpoint failed.' }); } catch { /* Notification cannot prevent settlement. */ }
-          }
-        }
-        if (!aborted && result) {
+        catch (error) { reportError(error); }
+        if (!current()) break;
+        if (result) {
           await context.observed(wire.uuid);
+          if (!current()) break;
           if (result.content) context.event('assistant.message', { messageId: randomUUID(), content: result.content, inputIds: context.inputIds([wire.uuid]) });
         }
-        context.event('usage', { usage: { ...EMPTY_USAGE, inputTokens: result?.inputTokens ?? null, outputTokens: result?.outputTokens ?? null, contextTokens: result?.contextTokens ?? null, cost: 0, activity: queue.length ? 'running' : 'idle' } });
-        if (!queue.length) context.event('settled', { aborted });
+        if (current()) context.event('usage', { usage: { ...EMPTY_USAGE, inputTokens: result?.inputTokens ?? null, outputTokens: result?.outputTokens ?? null, contextTokens: result?.contextTokens ?? null, cost: 0, activity: queue.length ? 'running' : 'idle' } });
       }
-    } finally { processing = false; }
+    } catch (error) { reportError(error); }
+    finally {
+      queue.length = 0;
+      controller = undefined;
+      processing = false;
+      // OfficialRuntime.cancel owns the terminal notification for revoked runs.
+      if (current()) context.event('settled', { aborted: false });
+    }
   }
   const driver: OfficialDriver = {
     models: discovered,
-    async submit(wire) { assert(); queue.push(wire); void drain(); },
+    async submit(wire) { assert(); queue.push(wire); void drain().catch(reportError); },
     async compact() {
       assert();
       // The loopback transport is stateless: every request is already bounded and no

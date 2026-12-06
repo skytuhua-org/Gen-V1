@@ -93,3 +93,11 @@ it('validates parent owner and resource evidence before allocating a review fork
  await expect(second(work(malformedGrant.thread),new AbortController().signal)).resolves.toMatchObject({outcome:'FAILED',teardownConfirmed:true,advisory:null,error:expect.stringContaining('Durable idle-review evidence is invalid')});
  expect(secondAdmission).not.toHaveBeenCalled();
 });
+
+it('retains unconfirmed custody when the admitted fork has no runtime and disposal fails',async()=>{
+ const f=await fixture();
+ const fork={forkId:'missing-child',deadlineMs:Date.now()+1000,teardownConfirmed:false,cancel:vi.fn(async()=>{}),dispose:vi.fn(async()=>{throw Error('synthetic dispose failure');})};
+ const executor=createHermesIdleExecutor({store:f.store,runtime:f.runtime,service:()=>({backgroundWork:{admitReviewFork:()=>({status:'ADMITTED',forkId:fork.forkId,fork})}})});
+ await expect(executor(work(f.thread),new AbortController().signal)).resolves.toMatchObject({outcome:'FAILED',teardownConfirmed:false,error:expect.stringContaining('teardown remains unconfirmed')});
+ expect(fork.dispose).toHaveBeenCalledOnce();
+});

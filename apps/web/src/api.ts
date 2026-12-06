@@ -3,6 +3,7 @@ import type { CommandReceipt, HostCommand, Message, ModelInfo, Snapshot, Workspa
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
 import {networkProxyPublicStateSchema,type NetworkProxyDelete,type NetworkProxySave} from '../../../packages/contracts/network-proxy';
 import {skillDetailResponseSchema,skillProposalResponseSchema,type SkillDetail,type SkillProposal} from '../../../packages/contracts/skills.ts';
+import {toolEffectContextResponseSchema,toolEffectObservationResponseSchema} from '../../../packages/contracts/tool-effects.ts';
 
 export class ApiError extends Error {
   constructor(public code: string, message: string, public details?: unknown, public retryAfterMs?: number) { super(message); }
@@ -300,6 +301,9 @@ export function subscribe(after: number, accept: (event: WorkspaceEvent) => void
 export interface ToolEffectRecord {
   effectId: string;
   invocationId: string;
+  attemptId: number;
+  parentInvocationId: string | null;
+  threadId: string;
   toolId: string;
   state: string;
   publicRedactedSummary: string;
@@ -312,12 +316,12 @@ export interface ToolEffectRecord {
   transitions: { from: string | null; to: string; at: string; note?: string }[];
   outcome?: { value?: unknown; error?: string };
 }
-export interface ToolEffectApproval { approvalId: string; operationId: string; expiresAt: string; issuedAt: string; remainingUses: number; issuer: string }
+export interface ToolEffectApproval { approvalId: string; operationId: string; owner: { threadId: string; runId: string | null; epoch: number; projectId: string | null; workspaceId: string | null; accountBinding: string | null }; targetPreconditions: string[]; expiresAt: string; issuedAt: string; remainingUses: number; issuer: string }
 export interface ToolEffectObservation { effect: ToolEffectRecord | null; approval: ToolEffectApproval | null; freshness: 'CURRENT' | 'STALE' | 'INDETERMINATE'; coverage: string[] }
 export const getToolEffectObservation = async (threadId: string, invocationId: string): Promise<ToolEffectObservation> => {
-  const context = await authenticated(() => fetch(`/api/tool-effects/${encodeURIComponent(threadId)}`, { credentials: 'same-origin', cache: 'no-store' })).then(read<{ scopeKey: string; coverage: string[] }>);
+  const context = await authenticated(() => fetch(`/api/tool-effects/${encodeURIComponent(threadId)}`, { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(toolEffectContextResponseSchema));
   try {
-    const observation = await authenticated(() => fetch(`/api/tool-effects/${encodeURIComponent(threadId)}/observations?` + new URLSearchParams({ scopeKey: context.scopeKey, invocationId }), { credentials: 'same-origin', cache: 'no-store' })).then(read<{ effect: ToolEffectRecord; approval: ToolEffectApproval | null; freshness: ToolEffectObservation['freshness'] }>);
+    const observation = await authenticated(() => fetch(`/api/tool-effects/${encodeURIComponent(threadId)}/observations?` + new URLSearchParams({ scopeKey: context.scopeKey, invocationId }), { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(toolEffectObservationResponseSchema)).then(value=>value as {effect: ToolEffectRecord; approval: ToolEffectApproval | null; freshness: ToolEffectObservation['freshness']});
     return { ...observation, coverage: context.coverage };
   } catch (error) {
     if (error instanceof ApiError && error.code === 'NOT_FOUND')

@@ -5,7 +5,7 @@ import './composer-entry.css';
 import {TerminalExcerpt} from './TerminalExcerpt';
 import type {TimeFormat} from './time-format';
 import type {TerminalExcerpt as Excerpt} from './terminal-excerpts';
-import {animateTask} from './task-motion';
+import {animateTask,reducedMotion} from './task-motion';
 
 type Attachment = {id:string;resource:ResourceGrant;excerpt?:never}|{id:string;excerpt:Excerpt;resource?:never};
 function AttachmentItem({leaving,children,onExit}:{leaving:boolean;children:ReactNode;onExit:()=>void}) {
@@ -63,9 +63,17 @@ export function ComposerAttachments({resources,excerpts=[],disabled=false,onEdit
  };
  const current=new Set(attachments.map(item=>item.id));
  const retained=[...attachments,...[...cache.current.values()].filter(item=>!current.has(item.id))];
- const empty=!retained.length;
+ // The row itself exits on its own 180ms tween, slightly longer than a leaving chip.
+ // Arming during render keeps the same node mounted: a remounted band starts
+ // already-closed, so no transition runs and the row could never unmount.
+ const empty=!retained.length,[seenEmpty,setSeenEmpty]=useState(empty),[rowClosing,setRowClosing]=useState(false);
+ if(seenEmpty!==empty){
+  setSeenEmpty(empty);
+  const animated=!reducedMotion()&&document.querySelector('.app-shell')?.getAttribute('data-panel-animations')!=='false';
+  if(empty&&animated)setRowClosing(true);else if(rowClosing)setRowClosing(false);
+ }
  const removeTitle=removeBlocked==='read-only'?'Removal unavailable: thread is read-only':removeBlocked==='archived'?'Removal unavailable: thread is archived':'Remove resource';
- return <><span role="status" className="sr-only">{[removed,added].filter(Boolean).join(' ')}</span>{empty?null:<div className="composer-attachment-band" data-state="open" role="group" aria-label="Attachments"><div className="composer-attachment-clip"><div className="resource-strip">
+ return <><span role="status" className="sr-only">{[removed,added].filter(Boolean).join(' ')}</span>{empty&&!rowClosing?null:<div className="composer-attachment-band" data-state={empty?'closed':'open'} role="group" aria-label="Attachments" onTransitionEnd={event=>{if(event.propertyName==='grid-template-rows'&&empty)setRowClosing(false);}}><div className="composer-attachment-clip"><div className="resource-strip">
   {retained.map(item=>{const outgoing=!current.has(item.id);return <AttachmentItem key={item.id} leaving={outgoing} onExit={()=>{cache.current.delete(item.id);setLeaving(previous=>{const next=new Set(previous);next.delete(item.id);return next;});}}>{item.resource?<span className="resource-chip" data-leaving={outgoing||undefined} aria-hidden={outgoing||undefined} title={`${item.resource.path} · ${item.resource.writable?'Approved writes allowed':'Read only: the agent can view this file but cannot change it'}`}><File size={12}/>{item.resource.label}<span className="sr-only">{`${item.resource.path} · ${item.resource.writable?'Approved writes allowed':'Read only: the agent can view this file but cannot change it'}`}</span>{!item.resource.writable&&<Lock size={10} aria-label="Read only" className="resource-chip-readonly"/>}{onRemoveResource&&!outgoing&&<button type="button" className="resource-chip-remove" aria-label={`Remove resource ${item.resource.label}`} title={removeTitle} disabled={Boolean(removeBlocked)} aria-disabled={Boolean(removeBlocked)||undefined} onClick={()=>remove(item.resource!)}><X size={10}/></button>}</span>:<TerminalExcerpt excerpt={item.excerpt!} disabled={disabled||!onEditExcerpt||!onRemoveExcerpt} onEdit={text=>onEditExcerpt!(item.excerpt!.id,text)} onRemove={()=>onRemoveExcerpt!(item.excerpt!.id)} timeFormat={timeFormat}/>}</AttachmentItem>;})}
  </div></div></div>}</>;
 }
