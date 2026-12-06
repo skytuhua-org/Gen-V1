@@ -93,6 +93,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('pdf', ['document-preview.spec.ts']),
   suite('plan-presentation'),
   suite('project-app-integration', ['project-app-integration.spec.mjs']),
+  suite('publish-thread'),
   suite('project-picker'),
   suite('project-search'),
   suite('project-memory'),
