@@ -128,3 +128,24 @@ it('fails closed when a stored attention row names a different thread than its S
   store.internal('fixture.cross-custody-attention', 'other-thread', () => store.put('attentionItem', item.id, 'other-thread', row));
   expect(() => attention.read()).toThrowError(expect.objectContaining({code: 'ATTENTION_STORE_INVALID'}));
 });
+
+
+it('fails closed when the attention initialization marker has contradictory durable custody', () => {
+  const {store, attention} = setup();
+  attention.read();
+  store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','attentionMeta','initialized');
+  expect(() => attention.read()).toThrowError(expect.objectContaining({code:'ATTENTION_STORE_INVALID'}));
+});
+
+it('fails closed when a runtime-intent row has malformed evidence or contradictory custody', () => {
+  const {store, attention, thread} = setup();
+  const failure={threadId:thread.id,runId:'run-bad',epoch:1,projectId:thread.projectId ?? null,occurredAt:new Date().toISOString()};
+  store.internal('fixture.failure-and-intent',thread.id,()=>{
+    store.put('runFailure',failure.runId,thread.id,failure);
+    store.put('runtimeIntent',failure.runId,thread.id,{kind:42});
+  });
+  expect(() => attention.read()).toThrowError(expect.objectContaining({code:'ATTENTION_STORE_INVALID'}));
+  store.internal('fixture.valid-intent',thread.id,()=>store.put('runtimeIntent',failure.runId,thread.id,{kind:'compaction',previousStatus:'working'}));
+  store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','runtimeIntent',failure.runId);
+  expect(() => attention.read()).toThrowError(expect.objectContaining({code:'ATTENTION_STORE_INVALID'}));
+});
