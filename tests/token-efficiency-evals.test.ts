@@ -144,6 +144,12 @@ it('grounds the memory-conflict exact status in scenario evidence', () => {
   expect(task.turns[0]).toContain('Using only the current owned evidence, identify');
 });
 
+it('discloses the exact protected citation format in the task prompt', () => {
+  const task = cases.find(row => row.id === 'multi-protected-citation')!;
+  const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected as { citation: string };
+  expect(task.turns.join('\n')).toContain(expected.citation);
+});
+
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
   expect(cases).toHaveLength(180);
   expect(new Set(cases.map(row => row.id)).size).toBe(180);
