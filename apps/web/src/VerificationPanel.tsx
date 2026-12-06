@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { VerificationPanelModel as Model, VerificationPanelRow as Row } from '../../../packages/core/verification-read-models';
-import { authenticated, read } from './api';
+import type { VerificationFindingRow as FindingRow, VerificationPanelModel as Model, VerificationPanelRow as Row } from '../../../packages/core/verification-read-models';
+import { authenticated, command, read } from './api';
 import {VerificationArtifact, isRetainedVerificationArtifact} from './VerificationArtifact';
 
 /** M06 verification panel — additive read model. Columns: requirement,
@@ -68,34 +68,145 @@ function CheckDetails({row, id, threadId, close}: {row: Row; id: string; threadI
   </section>;
 }
 
+const FINDING_SOURCE_STATE: Record<FindingRow['sourceState'], string> = {
+  CURRENT: 'Current',
+  STALE: 'Stale: source edited since recording',
+  UNAVAILABLE: 'Source unavailable: custody missing',
+  INDETERMINATE: 'Freshness indeterminate: no attested source root',
+};
+
+
+const STOP_REASON: Record<string, string> = {
+  PASSED: 'Passed',
+  UNCHANGED_FAILURE: 'Unchanged failure',
+  BUDGET: 'Budget exhausted',
+  REVOKED: 'Revoked',
+  CONFLICT: 'Source or owner changed',
+  BLOCKED: 'Source or owner changed',
+  CANCELLED: 'Cancelled',
+};
+
+function RepairControls({threadId, workflow, refresh}: {threadId: string; workflow: NonNullable<Model['workflow']>; refresh: () => void}) {
+  const repair = workflow.repair;
+  const [seconds, setSeconds] = useState(() => String(Math.max(1, Math.ceil(workflow.suggestedBudget.ms / 1000))));
+  const [tokens, setTokens] = useState(() => String(workflow.suggestedBudget.tokens));
+  const [pending, setPending] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = async (kind: string, type: string, payload: Record<string, unknown>) => {
+    if (pending) return;
+    setPending(kind); setError(null);
+    try {
+      await command(type, payload, threadId);
+      refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Verification command failed.');
+    } finally { setPending(null); }
+  };
+  return <section className="verification-repair" aria-label="Bounded repair">
+    <h4>Bounded repair</h4>
+    {error && <p role="alert">{error}</p>}
+    {workflow.unavailableReason && <p>{workflow.unavailableReason}</p>}
+    {repair ? <>
+      <p>{repair.attempts} of {repair.maxAttempts} attempts used</p>
+      {repair.state === 'AWAITING_APPROVAL' && <p>Awaiting approval</p>}
+      {repair.state === 'RUNNING' && <p>Running</p>}
+      <p>{repair.remainingTokens} QA tokens remaining</p>
+      <p>{Math.ceil(repair.remainingMs / 1000)} seconds remaining</p>
+      {repair.stopped && <p>Stop reason: {STOP_REASON[repair.stopped] ?? repair.stopped}</p>}
+      {repair.stopDetail && repair.stopped !== 'BUDGET' && repair.stopped !== 'CANCELLED' && <p>{repair.stopDetail}</p>}
+      {repair.unavailableReason && <p>{repair.unavailableReason}</p>}
+      {repair.canContinue && <button type="button" disabled={pending !== null} onClick={() => void run('next', 'verification.repair.next', {planId: repair.planId, revision: repair.revision})}>Prepare next attempt</button>}
+      <button type="button" disabled={!repair.canStop || pending !== null} onClick={() => void run('stop', 'verification.repair.stop', {planId: repair.planId, revision: repair.revision})}>Stop repair</button>
+    </> : <>
+      <label>Repair time limit (seconds)<input type="number" min="1" max="1800" value={seconds} onChange={event => setSeconds(event.currentTarget.value)} /></label>
+      <label>Repair QA token budget<input type="number" min="0" max="300000" value={tokens} onChange={event => setTokens(event.currentTarget.value)} /></label>
+      <button type="button" disabled={!workflow.canStartRepair || pending !== null} onClick={() => void run('start', 'verification.repair.start', {executionId: workflow.executionId, budget: {tokens: Number(tokens) || 0, ms: Math.max(1000, Math.floor((Number(seconds) || 0) * 1000))}})}>Start bounded repair</button>
+    </>}
+    <button type="button" disabled={!workflow.canRerun || pending !== null} onClick={() => void run('rerun', 'verification.rerun', {executionId: workflow.executionId})}>Rerun checks</button>
+  </section>;
+}
+
+/** Scoped security evidence, owner-bounded and advisory only. Reproduction is
+ * rendered as a recorded-presence label, never an executable control, and no
+ * numeric severity or confidence is inferred. */
+function Findings({ findings }: { findings: Model['findings'] }) {
+  return <section className="verification-findings" aria-label="Security findings">
+    <h4>Security findings</h4>
+    {findings.omitted > 0 && <p role="status">{findings.omitted} further finding{findings.omitted === 1 ? '' : 's'} omitted (the list is bounded).</p>}
+    {findings.rows.length === 0 ? <p>No security findings recorded for this owner.</p> : <ul>
+      {findings.rows.map((finding) => <li key={`${finding.findingId}:${finding.blobRevision}`}>
+        <dl>
+          <DetailField label="Source"><code>{finding.path}{finding.line !== null ? `:${finding.line}` : ''}</code> at <code>{finding.blobRevision}</code></DetailField>
+          <DetailField label="Freshness">{FINDING_SOURCE_STATE[finding.sourceState]}</DetailField>
+          <DetailField label="Status">{finding.status}</DetailField>
+          <DetailField label="Authorized scope" wide>{finding.authorizedScope}</DetailField>
+          <DetailField label="Observation" wide>{finding.observation}</DetailField>
+          <DetailField label="Impact" wide>{finding.impact}</DetailField>
+          <DetailField label="Reproduction">{finding.reproductionRecorded ? 'Recorded (not executable here)' : 'None recorded'}</DetailField>
+          <DetailField label="Evidence quality">Advisory: recorded observation, not an executed check</DetailField>
+        </dl>
+      </li>)}
+    </ul>}
+  </section>;
+}
+
 export function VerificationPanel({ threadId }: { threadId: string }) {
   return <VerificationReadPanel key={threadId} threadId={threadId} />;
 }
 
 function VerificationReadPanel({ threadId }: { threadId: string }) {
+  const [refreshKey, setRefreshKey] = useState(0);
   const [state, setState] = useState<{threadId: string; model: Model | null; unavailable: boolean} | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null), opener = useRef<HTMLButtonElement | null>(null), id = useId();
   useEffect(() => {
-    const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let request: AbortController | null = null;
+    let generation = 0;
+    let disposed = false;
+    const visible = () => document.visibilityState === 'visible';
+    const clearTimer = () => { if (timer !== undefined) clearTimeout(timer); timer = undefined; };
     const load = async () => {
+      if (disposed || request || !visible()) return;
+      const controller = new AbortController();
+      const owner = ++generation;
+      request = controller;
+      const current = () => !disposed && owner === generation && !controller.signal.aborted && visible();
       try {
         const response = await authenticated(() => fetch(`/api/threads/${encodeURIComponent(threadId)}/verification`, {
           credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
         }));
         const body = await read<{verification: Model}>(response);
-        if (!controller.signal.aborted) setState({threadId, model: body.verification, unavailable: false});
+        if (current()) setState({threadId, model: body.verification, unavailable: false});
       } catch {
-        if (!controller.signal.aborted) setState({threadId, model: null, unavailable: true});
+        if (current()) setState({threadId, model: null, unavailable: true});
       } finally {
+        if (request === controller) request = null;
         // One read owns the next poll. A slower old response cannot replace a
         // newer source result, and a hidden owner has no outstanding request.
-        if (!controller.signal.aborted) timer = setTimeout(() => void load(), 4000);
+        if (current() && timer === undefined) timer = setTimeout(() => { timer = undefined; void load(); }, 4000);
       }
     };
-    void load();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [threadId]);
+    const visibility = () => {
+      if (visible()) {
+        if (!request && timer === undefined) void load();
+        return;
+      }
+      generation++;
+      clearTimer();
+      const active = request;
+      request = null;
+      active?.abort();
+    };
+    document.addEventListener('visibilitychange', visibility);
+    visibility();
+    return () => {
+      disposed = true;
+      generation++;
+      document.removeEventListener('visibilitychange', visibility);
+      clearTimer();
+      request?.abort();
+    };
+  }, [threadId, refreshKey]);
   // Render-time ownership matters: effects run after the newly selected owner
   // renders, so resetting state in an effect alone can show the prior result.
   const current = state?.threadId === threadId ? state : null;
@@ -104,14 +215,19 @@ function VerificationReadPanel({ threadId }: { threadId: string }) {
   if (current?.unavailable) return <section className="verification-panel" aria-label="Verification">
     <p role="status">Verification unavailable. The current evidence could not be refreshed.</p>
   </section>;
-  if (!model || (!model.label && !model.rows.length)) return null;
+  // Responses pre-dating the scoped-findings contract can omit the field;
+  // absent findings are unknown evidence, not an empty list, so the section
+  // is skipped rather than rendered as clean.
+  const findings = model?.findings as Model['findings'] | undefined;
+  if (!model || (!model.label && !model.rows.length && !findings?.rows.length)) return null;
   return (
     <section className="verification-panel" aria-label="Verification" tabIndex={0}>
       <header>
         <span className="verification-title">Verification</span>
-        {model.label && <span className={outcomeClass(model.label, model.staleBanner ? 'STALE' : 'CURRENT')}>{LABEL_TEXT[model.label]}</span>}
-        {model.staleBanner && <span className="verification-stale-banner">Stale results — evidence belongs to an earlier source</span>}
+        {model.label && <span className={outcomeClass(model.label, 'CURRENT')}>{LABEL_TEXT[model.label]}</span>}
+        {model.staleBanner && <span className="verification-stale-banner">Stale results: evidence belongs to an earlier source</span>}
       </header>
+      {model.workflow && <RepairControls threadId={threadId} workflow={model.workflow} refresh={() => setRefreshKey(value => value + 1)} />}
       {model.summary.missing.length > 0 && (
         <p className="verification-missing">Missing checks: {model.summary.missing.join('; ')}</p>
       )}
@@ -135,6 +251,7 @@ function VerificationReadPanel({ threadId }: { threadId: string }) {
         </tbody>
       </table></div>
       {expandedRow && <CheckDetails key={expanded} id={`${id}-details`} row={expandedRow} threadId={threadId} close={() => {setExpanded(null); opener.current?.focus();}} />}
+      {findings && <Findings findings={findings} />}
     </section>
   );
 }

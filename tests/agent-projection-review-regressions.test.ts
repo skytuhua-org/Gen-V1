@@ -1,20 +1,16 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {mkdtempSync,realpathSync,lstatSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join,resolve,sep} from 'node:path';
-import {Store} from '../packages/storage/store';
-import {Service} from '../packages/core/service';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 import {AgentProjection} from '../packages/agent-projection';
 import type {RuntimeCallbacks} from '../packages/contracts';
 
 const cleanups:(()=>Promise<void>)[]=[];afterEach(async()=>{for(const clean of cleanups.splice(0).reverse())await clean();});
 function setup(){
- const base=realpathSync(tmpdir()),dir=mkdtempSync(join(base,'agent-review-regression-')),store=new Store(dir);let callbacks:RuntimeCallbacks|undefined;
+ let callbacks:RuntimeCallbacks|undefined;
  const runtime={configure:(value:RuntimeCallbacks)=>{callbacks=value;},models:async()=>[],start:async()=>{},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
- const service=new Service(store,runtime),ctx={threadId:'parent',runId:'owned-run',epoch:1},stamp='2026-11-06T00:00:00.000Z';
+ const {store,service}=serviceTestFixture('agent-review-regression-',{runtime,removeRoot:true,removeRootRetries:5,guardRoot:true,cleanup:cleanups}),ctx={threadId:'parent',runId:'owned-run',epoch:1},stamp='2026-11-06T00:00:00.000Z';
  store.internal('fixture','parent',()=>store.put('thread','parent','parent',{...ctx,id:'parent',title:'Parent',kind:'main',projectName:null,status:'working',createdAt:stamp,updatedAt:stamp,modelId:'test/model',sessionPath:null}));
  callbacks!.onEvent({...ctx,type:'activity',messageId:'activity-before',content:'Previous activity'});callbacks!.onEvent({...ctx,type:'assistant.message',messageId:'history-long',content:'a'.repeat(10000)});
- const projection=new AgentProjection(store);cleanups.push(async()=>{projection.dispose();await service.dispose();store.close();if(resolve(dir)!==realpathSync(dir)||!dir.startsWith(base+sep)||lstatSync(dir).isSymbolicLink())throw Error('Unsafe fixture cleanup');rmSync(dir,{recursive:true,force:true,maxRetries:5});});
+ const projection=new AgentProjection(store);cleanups.push(async()=>{projection.dispose();});
  return{projection,service,store,ctx,callbacks:callbacks!};
 }
 it('observes real executor progress in both current activity and visible transcript invalidation',()=>{

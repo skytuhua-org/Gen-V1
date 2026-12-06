@@ -189,7 +189,7 @@ export const pluginMigrationPlanV1Schema = z.strictObject({
 /* ------------------------------------------------------------------ */
 
 const extensionHostKindSchema = z.enum(['trusted', 'isolated']);
-const extensionViewV1Schema = z.strictObject({
+export const extensionViewV1Schema = z.strictObject({
   pluginId: workerPluginIdSchema,
   name: boundedText(100),
   version: workerPluginVersionSchema,

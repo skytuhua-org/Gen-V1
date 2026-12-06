@@ -1,13 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { expect, it, vi } from 'vitest';
 import type { ArtifactRecord, InputRequest, Thread } from '../packages/contracts/index.ts';
-import { Service } from '../packages/core/service.ts';
-import { Store } from '../packages/storage/store.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import { createOfficialRuntime } from '../packages/runtime-official/index.ts';
 
 function stream<T>() {
@@ -16,28 +13,30 @@ function stream<T>() {
 }
 
 it('continues a durable host decision in the same official session through real Service callbacks and authenticated MCP', async () => {
-  const dataDir = await mkdtemp(join(tmpdir(), 'official-service-'));
-  const queries: Array<{ options: {mcpServers:{host:{url:string;headers:Record<string,string>}};sessionId?:string;resume?:string}; inputs: {uuid?:string;message?:{content:string}}[]; events: ReturnType<typeof stream<unknown>> }> = [];
-  const runtime = createOfficialRuntime({ dataDir }, {
-    claudeSdk: { query({ prompt, options }: { prompt: AsyncIterable<unknown>; options: {mcpServers:{host:{url:string;headers:Record<string,string>}};sessionId?:string;resume?:string} }) {
-      const events = stream<unknown>(); const state = { options, events, inputs: [] as {uuid?:string;message?:{content:string}}[] }; queries.push(state);
+  type HostConfig = {url: string; headers: Record<string, string>};
+  type State = { options: {sessionId?: string; resume?: string}; host?: HostConfig; inputs: {uuid?: string; message?: {content: string}}[]; events: ReturnType<typeof stream<unknown>> };
+  const queries: State[] = [];
+  const runtimeFor = (dataDir: string) => createOfficialRuntime({ dataDir }, {
+    claudeSdk: { query({ prompt, options }: { prompt: AsyncIterable<unknown>; options: State['options'] }) {
+      const events = stream<unknown>(); const state: State = { options, events, inputs: [] }; queries.push(state);
       void (async () => { for await (const input of prompt) state.inputs.push(input as {uuid?:string;message?:{content:string}}); })();
       return Object.assign(events[Symbol.asyncIterator](), {
         accountInfo: async () => ({ apiProvider: 'firstParty', subscriptionType: 'Claude Max', apiKeySource: 'none' }),
         supportedModels: async () => [{ value: 'official-fixture', displayName: 'Scripted official runtime fixture', description: '' }],
+        async setMcpServers({host}: {host: HostConfig}) { state.host = host; return {added: ['host'], removed: [], errors: {}}; },
         setModel: async () => {}, getContextUsage: async () => ({ totalTokens: 10, maxTokens: 100 }), interrupt: async () => undefined, close: () => events.close(),
       });
     } } as never,
     claudeHistory: async (_dir, manifest) => Object.entries(manifest.value.inputs).filter(([, receipt]) => receipt.observed).map(([uuid, receipt]) => ({ uuid, inputIds: receipt.inputIds })),
   });
   // Model metadata fixture avoids discovery-only queries; starts use the real adapter preflight.
-  runtime.models = async () => [{ id: 'claude-code/official-fixture', provider: 'claude-code', name: 'Scripted official runtime fixture' }];
-  const store = new Store(join(dataDir, 'state')); const service = new Service(store, runtime);
+  const { store, service, close } = serviceTestFixture('official-service-', { runtime: ({ root }) => Object.assign(runtimeFor(root), { models: async () => [{ id: 'claude-code/official-fixture', provider: 'claude-code', name: 'Scripted official runtime fixture' }] }), storePath: root => join(root, 'state'), removeRoot: true });
   const clients: Client[] = [];
   const send = (type: string, payload: Record<string, unknown>, threadId?: string) => service.command({ id: randomUUID(), type, payload, threadId });
   const tool = async (index: number, name: string, args: Record<string, unknown>) => {
+    await vi.waitFor(() => expect(queries[index]?.host).toBeDefined());
     const client = new Client({ name: 'scripted-official-service-client', version: '1' }); clients.push(client);
-    const config = queries[index].options.mcpServers.host;
+    const config = queries[index].host!;
     await client.connect(new StreamableHTTPClientTransport(new URL(config.url), { requestInit: { headers: config.headers } }));
     const result = await client.callTool({ name, arguments: args });
     if (result.isError) throw new Error(JSON.stringify(result));
@@ -66,5 +65,5 @@ it('continues a durable host decision in the same official session through real 
     expect(store.get<InputRequest>('request', created.requestId)?.status).toBe('accepted');
     expect(store.get<ArtifactRecord>('artifact', presented.artifactId)?.title).toBe('Kept decision');
     expect(store.all<{status?:string}>('outbox', thread.id).every(input => input.status === 'handled')).toBe(true);
-  } finally { await Promise.all(clients.map(client => client.close())); await service.dispose(); store.close(); }
+  } finally { await Promise.all(clients.map(client => client.close())); await close(); }
 });

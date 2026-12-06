@@ -4,6 +4,9 @@ import { AgentProgressSchema, DelegateSchema, PlanUpdateSchema } from '../contra
 /** Plan-specific guidance; lifecycle and acceptance remain host decisions, never model authority. */
 export const PLAN_RUNTIME_GUIDANCE = 'For multi-step work, publish plan_update at the start and update it at real task, assignment, blocker, check and result transitions. Preserve step/check IDs and objectives when replanning. Give useful objective/details, outputs and results; use dependsOn for real branch/join dependencies and describe independent work in parallel. Do not write UI metadata, collapse/focus/scroll instructions or presentation essays. Use baseRevision from the latest plan result (0 for a new plan); a stale response includes the current record for reconciliation. Use an explicit stable commandId for a retry of the same update. Canonical job assignment and execution are host-owned; do not invent or rebind jobs or employees. Requirements and reported checks describe evidence, never host verification. Completed, review_required and accepted differ: 100% is not acceptance. An approved plan does not grant execution permission; plan mode remains read-only.';
 
+/** Compact candidate wording; it preserves host ownership, read-only plan mode, revision/retry identity and the evidence/acceptance boundary. */
+export const PLAN_RUNTIME_GUIDANCE_COMPACT = 'For multi-step work, maintain plan_update at real transitions with stable step/check IDs, objectives, dependencies, outputs and results. Use the current baseRevision and a stable commandId for retries. Plans and reported evidence never grant execution, rebind ownership or prove host verification/acceptance; plan mode is read-only.';
+
 /** Data only: the Pi adapter converts these JSON schemas to its installed TypeBox tool ABI. */
 export const PLANNING_TOOLS = [
   { name: 'plan_update', description: PLAN_RUNTIME_GUIDANCE, parameters: z.toJSONSchema(PlanUpdateSchema) as Record<string, unknown> },

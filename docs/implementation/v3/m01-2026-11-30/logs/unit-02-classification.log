@@ -1,0 +1,10 @@
+argv: ["C:/Program Files/Python313/python.exe", "-X", "utf8", "C:/Users/Administrator/repos/m01-classify-baselines.py", "unit"]
+cwd: C:/Users/Administrator/repos
+executable: C:/Program Files/Python313/python.exe
+status: PASS
+termination: NONE
+exitCode: 0
+--- stdout ---
+{"classification": "local full-suite failure recorded; zero failure markers in M01-owned files; exact-base merge-queue shards 1-4 success", "m01FilesWithoutFailure": 12, "localSummary": "83 failed / 8521 passed / 200 skipped", "ciShards": ["Tests (shard 2/4)", "Tests (shard 3/4)", "Tests (shard 4/4)", "Tests (shard 1/4)"]}
+
+--- stderr ---

@@ -1,0 +1,71 @@
+##[group]Run python -B tests/memory_native_checkpoint_v3.py -v
+2026-12-01T03:59:28.8626513Z [36;1mpython -B tests/memory_native_checkpoint_v3.py -v[0m
+2026-12-01T03:59:28.8626729Z [36;1mif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }[0m
+2026-12-01T03:59:28.8626952Z [36;1mpython -B tests/memory_native_checkpoint_worker_v3.py -v[0m
+2026-12-01T03:59:28.8652357Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-01T03:59:28.8652561Z env:
+2026-12-01T03:59:28.8652673Z   GIT_CONFIG_COUNT: 1
+2026-12-01T03:59:28.8652812Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-12-01T03:59:28.8652956Z   GIT_CONFIG_VALUE_0: true
+2026-12-01T03:59:28.8653136Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-12-01T03:59:28.8653373Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:59:28.8653631Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-12-01T03:59:28.8653914Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:59:28.8654148Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:59:28.8654381Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:59:28.8654635Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-12-01T03:59:28.8654855Z ##[endgroup]
+2026-12-01T03:59:29.1960498Z test_capability_probes_the_actual_pinned_facade_and_api (__main__.NativeCheckpoint.test_capability_probes_the_actual_pinned_facade_and_api) ... ok
+2026-12-01T03:59:29.1961536Z test_receipt_failure_blocks_the_actual_native_facade_before_it_can_run (__main__.NativeCheckpoint.test_receipt_failure_blocks_the_actual_native_facade_before_it_can_run) ... ok
+2026-12-01T03:59:29.1962659Z test_success_preserves_original_native_arguments_result_and_order (__main__.NativeCheckpoint.test_success_preserves_original_native_arguments_result_and_order) ... ok
+2026-12-01T03:59:29.1963365Z test_unopted_source_uses_the_unchanged_native_method (__main__.NativeCheckpoint.test_unopted_source_uses_the_unchanged_native_method) ... ok
+2026-12-01T03:59:29.1966169Z test_unsupported_missing_malformed_or_stale_receipts_never_call_native (__main__.NativeCheckpoint.test_unsupported_missing_malformed_or_stale_receipts_never_call_native) ... ok
+2026-12-01T03:59:29.1966630Z 
+2026-12-01T03:59:29.1966763Z ----------------------------------------------------------------------
+2026-12-01T03:59:29.1966978Z Ran 5 tests in 0.001s
+2026-12-01T03:59:29.1967066Z 
+2026-12-01T03:59:29.1967116Z OK
+2026-12-01T03:59:32.8348079Z test_actual_native_summary_runs_after_the_matching_host_receipt (__main__.NativeCheckpointWorker.test_actual_native_summary_runs_after_the_matching_host_receipt) ... ok
+2026-12-01T03:59:36.3119721Z test_cancellation_while_persistence_is_pending_blocks_native_compaction (__main__.NativeCheckpointWorker.test_cancellation_while_persistence_is_pending_blocks_native_compaction) ... ok
+2026-12-01T03:59:39.6593254Z test_persistence_failure_prevents_native_inference_and_preserves_exact_history (__main__.NativeCheckpointWorker.test_persistence_failure_prevents_native_inference_and_preserves_exact_history) ... ok
+2026-12-01T03:59:39.6593868Z 
+2026-12-01T03:59:39.6593999Z ----------------------------------------------------------------------
+2026-12-01T03:59:39.6594219Z Ran 3 tests in 10.352s
+2026-12-01T03:59:39.6594307Z 
+2026-12-01T03:59:39.6594358Z OK
+2026-12-01T03:59:39.7588598Z Post job cleanup.
+2026-12-01T03:59:39.7592132Z ##[start-action display=Cache pinned Python test dependencies;id=__94bce5c0-1720-4023-b0af-9802b42bd709.python-deps]
+2026-12-01T03:59:39.8346215Z Post job cleanup.
+2026-12-01T03:59:39.9174466Z Cache hit occurred on the primary key python-deps-Windows-f9b7df50b101ad45727a3f9d86de28dcba48e79b1f3cc748a7136baa64cbb7b3, not saving cache.
+2026-12-01T03:59:39.9175661Z (node:3308) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-01T03:59:39.9176152Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-01T03:59:39.9251338Z ##[end-action id=__94bce5c0-1720-4023-b0af-9802b42bd709.python-deps;outcome=success;conclusion=success;duration_ms=165]
+2026-12-01T03:59:39.9253318Z ##[start-action display=Install Python;id=__94bce5c0-1720-4023-b0af-9802b42bd709.__actions_setup-python]
+2026-12-01T03:59:39.9338917Z Post job cleanup.
+2026-12-01T03:59:40.0266352Z Cache hit occurred on the primary key setup-python-Windows-x64-python-3.14.10-pip-a8e36e868cde4dbf6db59ca8bf48ae894cd0c25bd0ed230fea4bc5618a032ef6, not saving cache.
+2026-12-01T03:59:40.0339662Z ##[end-action id=__94bce5c0-1720-4023-b0af-9802b42bd709.__actions_setup-python;outcome=success;conclusion=success;duration_ms=108]
+2026-12-01T03:59:40.0341468Z ##[start-action display=Install Node.js;id=__94bce5c0-1720-4023-b0af-9802b42bd709.__actions_setup-node]
+2026-12-01T03:59:40.0434633Z Post job cleanup.
+2026-12-01T03:59:40.1314416Z Cache hit occurred on the primary key node-cache-Windows-x64-pnpm-4150e42b33c23ceee461a3abe016ff26aa741fbb6df557172f5296a223ae5b8c, not saving cache.
+2026-12-01T03:59:40.1388154Z ##[end-action id=__94bce5c0-1720-4023-b0af-9802b42bd709.__actions_setup-node;outcome=success;conclusion=success;duration_ms=104]
+2026-12-01T03:59:40.1389845Z ##[start-action display=Install pnpm;id=__94bce5c0-1720-4023-b0af-9802b42bd709.__pnpm_action-setup]
+2026-12-01T03:59:40.1468270Z Post job cleanup.
+2026-12-01T03:59:40.2506290Z Pruning is unnecessary.
+2026-12-01T03:59:40.2595957Z ##[end-action id=__94bce5c0-1720-4023-b0af-9802b42bd709.__pnpm_action-setup;outcome=success;conclusion=success;duration_ms=120]
+2026-12-01T03:59:40.2697025Z Post job cleanup.
+2026-12-01T03:59:40.3716715Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-01T03:59:40.3906562Z git version 2.56.1.windows.1
+2026-12-01T03:59:40.3943150Z Temporarily overriding HOME='D:\a\_temp\9cebe0f3-14ea-4823-b1f2-6dd8d23ad61f' before making global git config changes
+2026-12-01T03:59:40.3943576Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-01T03:59:40.3949760Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\Gen-V1\Gen-V1
+2026-12-01T03:59:40.4146116Z Removing SSH command configuration
+2026-12-01T03:59:40.4152621Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-01T03:59:40.4359252Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-01T03:59:40.8296594Z Removing HTTP extra header
+2026-12-01T03:59:40.8304084Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-01T03:59:40.8506050Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-01T03:59:41.2055403Z Removing includeIf entries pointing to credentials config files
+2026-12-01T03:59:41.2064009Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-01T03:59:41.2264064Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-01T03:59:41.5973480Z Cleaning up orphan processes
+2026-12-01T03:59:41.6399500Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830, pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

@@ -2,6 +2,7 @@ import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type CSSPropert
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowRight,Check,ChevronDown,ChevronRight,Database,Focus,GripVertical,Layers,Monitor,Search,Server,Workflow} from 'lucide-react';
 import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,readBoardDraft,boardDraftMatchesSource,boardProposal,type WorkflowData,type ArchitectureData,type TraceData} from '../../../packages/ui-catalog/work-objects';
+import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {MotionRegion,animateTask} from './task-motion';
 import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
@@ -13,7 +14,7 @@ function Heading({title,caption}:{title?:string;caption:string}){
  const outer=useContext(ArtifactTitle);
  return <header className="work-object-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}<span>{caption}</span></header>;
 }
-function Source({text}:{text?:string}){return text?<details className="work-object-source"><summary>Source</summary><p>{text}</p></details>:null;}
+function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="work-object-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function ActionError({error}:{error:string}){return error?<p className="error-text" role="status">{error}</p>:null;}
 
 type Cause='pointer'|'keyboard'|'program';
@@ -105,7 +106,7 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
    {data.lanes.map((lane)=>{
     const cards=data.cards.filter(card=>placements.get(card.id)===lane.id);
     return <section key={lane.id} role="region" aria-label={lane.label} className="workflow-lane" data-drop-target={dropLane===lane.id} onDragOver={event=>{if(!dragged.current||stale)return;event.preventDefault();event.dataTransfer.dropEffect='move';setDropLane(lane.id);}} onDragLeave={event=>{if(!(event.relatedTarget instanceof Node)||!event.currentTarget.contains(event.relatedTarget))setDropLane(null);}} onDrop={event=>{event.preventDefault();const cardId=dragged.current;dragged.current=null;setDropLane(null);if(cardId)move(cardId,lane.id,'pointer');}}>
-     <header><span className={`workflow-lane-mark mark-${cards.length&&cards.every(card=>placements.get(card.id)!==card.laneId)?2:cards.some(card=>placements.get(card.id)!==card.laneId)?1:0}`} aria-hidden="true"/><h4>{lane.label}</h4><span className="workflow-lane-count">{cards.length}</span></header>{lane.detail&&<p className="workflow-lane-description">{lane.detail}</p>}
+     <header><span className={`workflow-lane-mark mark-${cards.length&&cards.every(card=>placements.get(card.id)!==card.laneId)?2:cards.some(card=>placements.get(card.id)!==card.laneId)?1:0}`} aria-hidden="true"/><h4>{lane.label}</h4>{' '}<span className="workflow-lane-count">{cards.length}</span></header>{lane.detail&&<p className="workflow-lane-description">{lane.detail}</p>}
      <div className="workflow-lane-cards">{cards.map(card=><article key={card.id} className="workflow-card" data-work-card={card.id} data-selected={selected?.id===card.id} draggable={!stale} onDragStart={event=>{if(stale){event.preventDefault();return;}dragged.current=card.id;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',card.id);select(card.id);}} onDragEnd={()=>{dragged.current=null;setDropLane(null);}}>
       <button type="button" className="workflow-card-select" data-card-select={card.id} aria-label={card.title} aria-pressed={selected?.id===card.id} onClick={()=>select(card.id)} onKeyDown={event=>keyboard(event,card)}><span className="workflow-card-tag">{card.tag??'Work item'}<GripVertical size={12} aria-hidden="true"/></span><strong>{card.title}</strong><span className="workflow-card-owner">{card.owner?<><span className="workflow-avatar" aria-hidden="true">{card.owner.slice(0,1).toUpperCase()}</span>{card.owner}</>:<span>Unassigned</span>}{placements.get(card.id)!==card.laneId&&<span className="workflow-local">Moved — not sent</span>}</span></button>
      </article>)}{!cards.length&&<p className="workflow-lane-empty">Drop a card here</p>}</div>
@@ -115,7 +116,7 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
   <p className="work-object-legend" id={hintId}>Drag cards or use Alt + Left / Right</p>
   <MotionRegion open={Boolean(selected)}><div className="workflow-selected">{selected&&<><div><strong>{selected.title}</strong>{selected.detail&&<p>{selected.detail}</p>}</div><label><span>Change lane</span><span className="workflow-move-select" onPointerDownCapture={()=>{selectCause.current='pointer';}} onKeyDownCapture={()=>{selectCause.current='keyboard';}}><Select aria-label="Move selected card" value={placements.get(selected.id)??''} disabled={stale} onValueChange={laneId=>{const cause=selectCause.current??'program';selectCause.current=null;move(selected.id,laneId,cause);}} options={data.lanes.map(lane=>({value:lane.id,label:lane.label}))}/></span></label></>}</div></MotionRegion>
   {stale&&<div className="workflow-stale"><p>The source moved on — your local move is out of date. Reset to the source or re-do the move.</p><button type="button" className="secondary" onClick={()=>{const {previous,...checkpoint}=current();save({sourceRevision:data.revision,selectedId:null,placements:data.cards.map(card=>({cardId:card.id,laneId:card.laneId})),previous:checkpoint});}}>Reset to source</button></div>}
-  <footer className="work-object-footer"><span className="work-object-footer-caption">Sends your local moves to the agent as a proposal.</span><span>{proposal?`${proposal.moves.length} unsent ${proposal.moves.length===1?'move':'moves'}`:''}</span>{p.actionId&&<button type="button" className="primary" disabled={action.busy||!proposal||stale} onClick={submit}>{action.busy?'Sending…':p.actionLabel??`Send move (${proposal?proposal.moves.length:0} card${proposal&&proposal.moves.length===1?'':'s'})`}</button>}</footer>
+  <footer className="work-object-footer"><span className="work-object-footer-caption">Sends your local moves to the agent as a proposal.</span><span>{proposal?`${proposal.moves.length} unsent ${proposal.moves.length===1?'move':'moves'}`:''}</span>{p.actionId&&<>{' '}<button type="button" className="primary" disabled={action.busy||!proposal||stale} onClick={submit}>{action.busy?'Sending…':p.actionLabel??`Send move (${proposal?proposal.moves.length:0} card${proposal&&proposal.moves.length===1?'':'s'})`}</button></>}</footer>
   <ActionError error={selectionError||action.error}/><Source text={data.source}/>
  </section>;
 }
@@ -151,7 +152,7 @@ function architectureLayout(data:ArchitectureData,availableWidth?:number){
  const positions=new Map<string,{x:number;y:number}>();groups.forEach((nodes,index)=>nodes.forEach((node,row)=>positions.set(node.id,{x:30+index*190,y:60+row*100})));
  return {width,height,positions,labels:new Map(data.layers.map((layer,index)=>[layer.id,{x:30+index*190,y:19}]))};
 }
-export function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
+function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
  const selectionHalo=useSelectionHalo();
  const inline=useContext(ArtifactInline),viewport=useRef<HTMLDivElement>(null),[availableWidth,setAvailableWidth]=useState(360);
  const p=WORK_OBJECT_SCHEMAS.ArchitectureCanvas.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),markerId=useId().replace(/[^a-zA-Z0-9_-]/g,''),stage=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState('');
@@ -162,8 +163,9 @@ export function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
  if(!data||!layout)return <p role="status" className="work-object-empty">Architecture data is unavailable from the connected source.</p>;
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');const current=object(store.get(statePath(p.stateKey)));store.set(statePath(p.stateKey),{...current,sourceRevision:patch.selectedId!==undefined?data.revision:current.sourceRevision??data.revision,...patch});};
  const select=(nodeId:string,cause:Cause)=>{
+  const reselect=saved.selectedId===nodeId;
   save({selectedId:nodeId});detailMotion.current=cause!=='keyboard';
-  if(cause==='pointer')selectionHalo(stage.current?.querySelector<HTMLElement>(`[data-architecture-node="${nodeId}"]`)??null,140);
+  if(cause==='pointer'&&!reselect)selectionHalo(stage.current?.querySelector<HTMLElement>(`[data-architecture-node="${nodeId}"]`)??null,140);
  };
  const keyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{
   if(!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?data.nodes.length-1:Math.max(0,Math.min(data.nodes.length-1,index+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)));const node=data.nodes[next];select(node.id,'keyboard');stage.current?.querySelector<HTMLButtonElement>(`[data-architecture-node="${node.id}"]`)?.focus({preventScroll:true});
@@ -188,7 +190,7 @@ export function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
   </div></div>
   <MotionRegion open={Boolean(selected)} animate={detailMotion.current}>{selected&&<div className="architecture-detail"><div className="architecture-detail-copy"><h4>{selected.label}</h4>{selected.detail&&<p>{selected.detail}</p>}{selected.facts&&<dl>{selected.facts.map((fact,index)=><div key={index}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}</div><div className="architecture-connections"><h5 className="architecture-connections-label">Connected nodes</h5>{data.edges.filter(edge=>edge.from===selected.id||edge.to===selected.id).map(edge=>{const outgoing=edge.from===selected.id,node=data.nodes.find(node=>node.id===(outgoing?edge.to:edge.from))!;return <button type="button" key={JSON.stringify([edge.from,edge.to])} onClick={event=>select(node.id,event.detail>0?'pointer':'keyboard')}><span>{node.label}<small>{edge.label?`${outgoing?'\u2192':'\u2190'} ${edge.label}`:outgoing?'\u2192 outgoing':'\u2190 incoming'}</small></span><ArrowRight size={13}/></button>;})}{!data.edges.some(edge=>edge.from===selected.id||edge.to===selected.id)&&<p>No connections in the supplied map.</p>}</div></div>}</MotionRegion>
   {!data.nodes.length&&<p className="work-object-empty">No architecture nodes were supplied.</p>}
-  {p.actionId&&<footer className="work-object-footer"><span className="work-object-footer-caption">Tells the agent you want to discuss the selected node.</span><span>{selected&&saved.sourceRevision!==data.revision?'Select a node again after the source changed.':'Select a node to inspect its connections.'}</span><button type="button" className="primary" disabled={action.busy||!selected||saved.sourceRevision!==data.revision} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Ask about this node'}</button></footer>}
+  {p.actionId&&<footer className="work-object-footer"><span className="work-object-footer-caption">Tells the agent you want to discuss the selected node.</span><span>{selected&&saved.sourceRevision!==data.revision?'Select a node again after the source changed.':'Select a node to inspect its connections.'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||saved.sourceRevision!==data.revision} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Ask about this node'}</button></footer>}
   <ActionError error={selectionError||action.error}/><Source text={data.source}/>
  </section>;
 }
@@ -206,7 +208,7 @@ function traceLayout(spans:Span[],query:string,status:string,collapsed:Set<strin
 }
 const durationFormat=new Intl.NumberFormat(undefined,{maximumFractionDigits:2});
 const milliseconds=(value:number)=>`${durationFormat.format(value)} ms`;
-export function TraceWaterfall({element:{props}}:ComponentRenderProps){
+function TraceWaterfall({element:{props}}:ComponentRenderProps){
  const selectionHalo=useSelectionHalo();
  const inline=useContext(ArtifactInline);
  const p=WORK_OBJECT_SCHEMAS.TraceWaterfall.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),tree=useRef<HTMLDivElement>(null),scroll=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState(''),[viewportWidth,setViewportWidth]=useState(0);
@@ -238,7 +240,7 @@ export function TraceWaterfall({element:{props}}:ComponentRenderProps){
   }
   save({collapsedIds:[...next]});
  };
- const select=(span:Span,cause:Cause='program')=>{save({selectedId:span.id});detailMotion.current=cause!=='keyboard';const target=tree.current?.querySelector<HTMLButtonElement>(`[data-trace-span="${span.id}"]`);if(cause==='pointer'){const bar=target?.querySelector<HTMLElement>('.trace-bar');if(bar)selectionHalo(bar,120);else accent(target?.querySelector('.trace-status'),[{backgroundColor:'var(--ui-focus-ring,#808080)'}],120);}else if(cause==='keyboard'){target?.scrollIntoView({block:'nearest'});target?.focus({preventScroll:true});}anchor.current=target?{id:span.id,top:target.getBoundingClientRect().top}:anchor.current;};
+ const select=(span:Span,cause:Cause='program')=>{const reselect=saved.selectedId===span.id;save({selectedId:span.id});detailMotion.current=cause!=='keyboard';const target=tree.current?.querySelector<HTMLButtonElement>(`[data-trace-span="${span.id}"]`);if(cause==='pointer'&&!reselect){const bar=target?.querySelector<HTMLElement>('.trace-bar');if(bar)selectionHalo(bar,120);else accent(target?.querySelector('.trace-status'),[{backgroundColor:'var(--ui-focus-ring,#808080)'}],120);}else if(cause==='keyboard'){target?.scrollIntoView({block:'nearest'});target?.focus({preventScroll:true});}anchor.current=target?{id:span.id,top:target.getBoundingClientRect().top}:anchor.current;};
  const keyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{
   if(!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();
   const row=layout.rows[index];
@@ -271,7 +273,7 @@ export function TraceWaterfall({element:{props}}:ComponentRenderProps){
    {!layout.rows.length&&<p className="work-object-empty">{data.spans.length?'No steps match these filters.':'No steps in this trace record.'}</p>}
   </div></div>
   <MotionRegion open={Boolean(selected)} animate={detailMotion.current}>{selected&&<div className="trace-detail"><div><h4>{selected.name}</h4>{selected.service&&<span className="trace-detail-service">{selected.service}</span>}{selected.detail&&<p>{selected.detail}</p>}</div><dl><div><dt>Status</dt><dd className={`trace-detail-status is-${selected.status}`}>{selected.status}</dd></div><div><dt>Relative start</dt><dd>{selected.startMs===undefined?'No timing in this record':milliseconds(selected.startMs)}</dd></div><div><dt>Duration</dt><dd>{selected.durationMs===undefined?'No timing in this record':milliseconds(selected.durationMs)}</dd></div></dl></div>}</MotionRegion>
-  {p.actionId&&<footer className="work-object-footer"><span className="work-object-footer-caption">Tells the agent you want to discuss the selected step.</span><span>{selected&&saved.sourceRevision!==data.revision?'Select a step again after the source changed.':'Times come from the trace record.'}</span><button type="button" className="primary" disabled={action.busy||!selected||saved.sourceRevision!==data.revision} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Ask about this step'}</button></footer>}
+  {p.actionId&&<footer className="work-object-footer"><span className="work-object-footer-caption">Tells the agent you want to discuss the selected step.</span><span>{selected&&saved.sourceRevision!==data.revision?'Select a step again after the source changed.':'Times come from the trace record.'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||saved.sourceRevision!==data.revision} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Ask about this step'}</button></footer>}
   <ActionError error={selectionError||action.error}/><Source text={data.source}/>
  </section>;
 }

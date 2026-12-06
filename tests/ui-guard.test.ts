@@ -199,7 +199,7 @@ it('scans every public frontend and trusted receiver root, including new untrack
     'packages/widgets/receiver.ts', 'packages/plugins/frontend.ts', 'plugins/personal-visuals/src/New.tsx',
     'apps/web/index.html', 'apps/web/src/new.css'];
   for (const path of paths) source(path, path.endsWith('.css') ? '.new-surface { position: fixed; z-index: 100; }'
-    : path.endsWith('.html') ? '<!doctype html><html><body><dialog>New modal</dialog></body></html>'
+    : path.endsWith('.html') ? '<!doctype html><meta charset="utf-8"><html><body><dialog>New modal</dialog></body></html>'
     : path.endsWith('.tsx') ? 'export const Bad = <dialog/>;' : "document.createElement('dialog');");
   const result = scanUi(root);
   expect(result.files).toEqual(expect.arrayContaining(paths));
