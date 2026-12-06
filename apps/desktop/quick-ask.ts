@@ -69,7 +69,7 @@ export function createQuickAskHost(deps:QuickAskHostDeps) {
   if(!resolved){setRegistration('invalid');hide();return registration;}
   accelerator=resolved;
   let registered=false;
-  try{registered=deps.register(accelerator,()=>void trigger());}catch{registered=false;}
+  try{registered=deps.register(accelerator,()=>{void trigger().catch(()=>console.warn('Quick ask could not open. Try the shortcut again.'));});}catch{registered=false;}
   if(!registered)accelerator='';
   setRegistration(registered?'ready':'in-use');
   return registration;

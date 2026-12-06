@@ -262,11 +262,14 @@ async function createQuickAskWindow():Promise<QuickAskWindow>{
  native.webContents.setWindowOpenHandler(()=>({action:'deny'}));native.webContents.on('will-attach-webview',event=>event.preventDefault());native.webContents.once('did-finish-load',()=>{if(!native.isDestroyed())native.webContents.setZoomFactor(appZoom);});watchZoomKeys(native.webContents,()=>record);
  native.webContents.on('will-navigate',(event,next)=>{if(next!==url)event.preventDefault();});native.webContents.on('will-redirect',(event,next)=>{if(next!==url)event.preventDefault();});
  native.webContents.session.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));native.webContents.session.setPermissionCheckHandler(()=>false);
- native.on('close',event=>{if(!quitting){event.preventDefault();native.hide();}});
- native.on('closed',()=>{clearTimeout(record.readyTimer);windows.delete(id);});
+ native.on('close',event=>{if(record.ready&&!quitting){event.preventDefault();native.hide();}});
+ native.on('closed',()=>{clearTimeout(record.readyTimer);windows.delete(id);if(!record.settled){record.settled=true;record.rejectReady(Error('The quick-ask window closed before it was ready.'));}});
  native.on('blur',()=>{if(!native.isDestroyed()&&!quitting)quickAsk?.hide();});
- await native.loadURL(url);
- return {window:native,webContents:native.webContents};
+ try{
+  void native.loadURL(url).catch(()=>{if(!record.settled){record.settled=true;record.rejectReady(Error('The quick-ask window failed to load.'));}});
+  await readyPromise;
+  return {window:native,webContents:native.webContents};
+ }catch(error){if(!native.isDestroyed())native.destroy();throw error;}
 }
 const quickAskCacheFile=()=>join(app.getPath('userData'),'quick-ask.json');
 async function readQuickAskCache():Promise<QuickAskConfig|null>{
