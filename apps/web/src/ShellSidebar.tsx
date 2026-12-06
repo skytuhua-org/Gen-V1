@@ -657,7 +657,7 @@ export function ShellSidebar({
           >
             <ChevronRight size={11} />
             {opts.project && (
-              <span className="thread-project-monogram thread-group-monogram" style={{ color: projectColor({ kind: 'local' }, opts.project.projectId, preferences.projectColors) }} aria-hidden="true">
+              <span className="thread-project-monogram thread-group-monogram" style={{ color: projectColor({ kind: 'local' }, opts.project.projectId ?? undefined, preferences.projectColors) }} aria-hidden="true">
                 {projectMonogram(opts.project.name)}
               </span>
             )}
