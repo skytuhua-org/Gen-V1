@@ -1,7 +1,7 @@
 import {app,BrowserWindow,WebContentsView,globalShortcut,ipcMain,session,screen,dialog,Menu,Tray,nativeImage,powerMonitor,shell,type IpcMainInvokeEvent,type Session} from 'electron';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
-import {writeFile,mkdir,lstat} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,rename,stat,lstat} from 'node:fs/promises';
 import {mkdirSync,existsSync,writeSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {GITHUB_DEVICE_URL,githubDevicePopup} from './github-device-policy.ts';
@@ -10,13 +10,14 @@ import {checkInstalledCompatibility} from '../../packages/plugins/installation.t
 import {bindBrowserNavigationFence,createControlBridge,handleRegisterReply,loadWindowsWindowBridge,type BridgeBrowser} from './control-bridge.ts';
 import {resolve,join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {DESKTOP_CHANNELS as channels,desktopId,desktopSurfaceKey,parseDesktopSurface,parseDesktopLayout,parseDesktopProjectPathRequest,parseDesktopLoginItemChange,parseDesktopWindowControl,type DesktopLayout,type DesktopLayoutEntry,type DesktopSurface,type DesktopWindowInfo,type DesktopContext,type DesktopState,type DesktopBrowserState,type QuickAskConfig} from '../../packages/desktop-contract/index.ts';
+import {DESKTOP_CHANNELS as channels,desktopId,desktopSurfaceKey,parseDesktopSurface,parseDesktopLayout,parseDesktopProjectPathRequest,parseDesktopLoginItemChange,parseDesktopWindowControl,type DesktopLayout,type DesktopLayoutEntry,type DesktopSurface,type DesktopWindowInfo,type DesktopContext,type DesktopState,type DesktopBrowserState,type DesktopBrowserBookmark,type QuickAskConfig} from '../../packages/desktop-contract/index.ts';
 import {createLoginItem,LOGIN_ITEM_ARG} from './login-item.ts';
 import {runProjectPath} from './project-path.ts';
 import {allowRemoteBrowserUrl,clampDesktopBounds,pluginDesktopChannelAllowed,externalLinkUrl,pluginDesktopRequiresGrant,nativeTitlebarOptions,nativeTitlebarTheme,needsEditorHandoff,desktopSurfaceAllowed,isTrustedDesktopSender,parseBrowserCommand,remoteBrowserUrl,surfaceSize,trustedDesktopUrl,trustedDesktopSubframe,type DesktopBounds} from './window-policy.ts';
 import {createBrowserProxy,type BrowserProxy} from './browser-proxy.ts';
 import {createBackendStderrTail,createStartupOutputCapture,finishBackendStartup,nodeSidecarArguments,requestBackendShutdown,startupErrorDiagnostic,waitForBackendReady,writeStartupDiagnostic,type StartupDiagnostic,type StartupObservation} from './backend-policy.ts';
 import {releaseOwnedBrowsers,detachOwnedBrowser} from './browser-lifecycle.ts';
+import {addBookmark,BOOKMARK_LIMIT,BOOKMARK_STORE_MAX_BYTES,normalizeBookmarkUrl,parseBookmarkStore,removeBookmark,restoreBookmark,serializeBookmarkStore,updateBookmark} from './browser-bookmarks.ts';
 import {ensureMainDockedBrowser} from './docked-browser.ts';
 import {nativeBrowserBounds,nativeBrowserPreviewBounds} from './browser-bounds.ts';
 import {nextZoom,parseSavedZoom,zoomCommandFor,type ZoomCommand} from './app-zoom.ts';
@@ -42,7 +43,7 @@ const DESKTOP_STATE_MAX_BYTES=128*1024;
 const persistence=createPersistenceQueue();
 
 interface BrowserRecord {id:string;view:WebContentsView;state:DesktopBrowserState;owner?:WindowRecord;generation:number;navigationGeneration:number;networkReady:Promise<void>;lastCssBounds?:{x:number;y:number;width:number;height:number}}
-interface WindowRecord extends NativeCloseOwner {zoomPassthrough?:boolean;id:string;surface:DesktopSurface;window:BrowserWindow;url:string;ready:boolean;settled:boolean;visible:boolean;launchHidden?:boolean;normalBounds:ReturnType<typeof createNormalBounds>;placement?:DesktopPlacement;appliedBounds?:DesktopBounds;monitorRescued?:boolean;recoveries?:number;resolveReady:(value:DesktopWindowInfo)=>void;rejectReady:(error:Error)=>void;readyPromise:Promise<DesktopWindowInfo>;readyTimer:ReturnType<typeof setTimeout>;browser?:BrowserRecord;dockedBrowser?:BrowserRecord}
+interface WindowRecord extends NativeCloseOwner {zoomPassthrough?:boolean;id:string;surface:DesktopSurface;window:BrowserWindow;url:string;ready:boolean;settled:boolean;visible:boolean;launchHidden?:boolean;normalBounds:ReturnType<typeof createNormalBounds>;placement?:DesktopPlacement;appliedBounds?:DesktopBounds;monitorRescued?:boolean;recoveries?:number;browserOverlay?:boolean;resolveReady:(value:DesktopWindowInfo)=>void;rejectReady:(error:Error)=>void;readyPromise:Promise<DesktopWindowInfo>;readyTimer:ReturnType<typeof setTimeout>;browser?:BrowserRecord;dockedBrowser?:BrowserRecord}
 interface SavedWindow {surface:DesktopSurface;bounds:DesktopBounds;placement?:DesktopPlacement;open:boolean;visible?:boolean;alwaysOnTop?:boolean;dockedBrowserId?:string}
 const windows=new Map<string,WindowRecord>(),browsers=new Map<string,BrowserRecord>();
 const testData=process.env.HARNESS_DESKTOP_TEST_DATA_DIR;
@@ -56,6 +57,8 @@ app.setName('Gen V1');
 const profileRoot=testData?resolve(testData,'desktop-profile'):join(app.getPath('appData'),'GenerativeHarnessDesktop');mkdirSync(profileRoot,{recursive:true});mkdirSync(join(profileRoot,'session'),{recursive:true});app.setPath('userData',profileRoot);app.setPath('sessionData',join(profileRoot,'session'));
 app.commandLine.appendSwitch('disable-quic');app.commandLine.appendSwitch('disable-features','WebTransport,DirectSockets');
 const stateFile=join(app.getPath('userData'),'desktop-windows.json');
+const bookmarkFile=join(app.getPath('userData'),'browser-bookmarks.json');
+let bookmarks:DesktopBrowserBookmark[]=[],bookmarkRevision=0,bookmarkNotice:string|undefined;
 let saved:SavedWindow[]=[],saveTimer:ReturnType<typeof setTimeout>|undefined,backend:ChildProcess|undefined,backendOrigin='',backendError:string|undefined,launchToken='',quitting=false,quitPending=false,restarting=false;
 let updater:DesktopUpdater|undefined,osSessionEnding=false,restartForUpdate=false;
 let updateStatus:UpdateStatus={state:'unavailable',message:'Install Gen to receive automatic updates.'};
@@ -100,7 +103,7 @@ function displays():DesktopDisplay[]{const primary=screen.getPrimaryDisplay(),al
 function info(record:WindowRecord):DesktopWindowInfo{return {id:record.id,surface:record.surface,ready:record.ready,minimized:record.window.isMinimized(),visible:record.visible,alwaysOnTop:record.window.isAlwaysOnTop(),bounds:record.window.getNormalBounds(),displayId:record.placement?.displayId};}
 function persistedVisible(record:WindowRecord){return record.launchHidden?saved.find(entry=>desktopSurfaceKey(entry.surface)===desktopSurfaceKey(record.surface))?.visible!==false:record.visible;}
 function captureLayout():DesktopLayout{return {version:1,windows:[...windows.values()].filter(record=>!record.window.isDestroyed()&&record.surface.kind!=='quick-ask').map(record=>({surface:record.surface,bounds:record.normalBounds.read(),visible:persistedVisible(record),alwaysOnTop:record.window.isAlwaysOnTop(),...(record.dockedBrowser?{dockedBrowserId:record.dockedBrowser.id}:{}),...(record.placement?{displayId:record.placement.displayId,placement:record.placement}:{})}))};}
-function snapshot(record:WindowRecord):DesktopState{return {windows:[...windows.values()].filter(entry=>entry.surface.kind!=='quick-ask').map(info),...(record.browser?{browser:record.browser.state}:{}),...(record.dockedBrowser?{dockedBrowser:{browserId:record.dockedBrowser.id,state:record.dockedBrowser.state}}:{}),...(backendError?{backendError}:{}),...(layoutError?{layoutError}:{}),update:updateStatus,nativeTitleBar:process.platform==='win32',appZoom:{factor:appZoom,sequence:zoomSequence}};}
+function snapshot(record:WindowRecord):DesktopState{return {windows:[...windows.values()].filter(entry=>entry.surface.kind!=='quick-ask').map(info),...(record.browser?{browser:record.browser.state}:{}),...(record.dockedBrowser?{dockedBrowser:{browserId:record.dockedBrowser.id,state:record.dockedBrowser.state}}:{}),...(record.surface.kind==='main'||record.surface.kind==='browser'?{browserBookmarks:{revision:bookmarkRevision,items:bookmarks,limit:BOOKMARK_LIMIT,...(bookmarkNotice?{notice:bookmarkNotice}:{})}}:{}),...(backendError?{backendError}:{}),...(layoutError?{layoutError}:{}),update:updateStatus,nativeTitleBar:process.platform==='win32',appZoom:{factor:appZoom,sequence:zoomSequence}};}
 function broadcast(focusSurface?:DesktopSurface,zoomOrigin?:string){
  for(const record of windows.values()){
   if(record.window.isDestroyed())continue;
@@ -132,6 +135,29 @@ function remember(record:WindowRecord,open=true){if(record.window.isDestroyed()|
  if(!awaitingRescue)record.placement=retainDesktopPlacement(bounds,record.placement,record.appliedBounds,all);
  if(record.placement&&all.some(display=>display.id===record.placement!.displayId))record.monitorRescued=false;
  const value={surface:record.surface,bounds,placement:record.placement,open,visible:persistedVisible(record),alwaysOnTop:record.window.isAlwaysOnTop(),...(record.dockedBrowser?{dockedBrowserId:record.dockedBrowser.id}:{})};saved=[...saved.filter(entry=>desktopSurfaceKey(entry.surface)!==key),value];if(saved.length>24){const live=new Set([...windows.values()].map(item=>desktopSurfaceKey(item.surface)));saved=[...saved.filter(entry=>live.has(desktopSurfaceKey(entry.surface))),...saved.filter(entry=>!live.has(desktopSurfaceKey(entry.surface)))].slice(0,24);}persist();}
+function writeBookmarks(change:()=>DesktopBrowserBookmark[]):Promise<void>{
+ return persistence.enqueue(async()=>{
+  const next=change(),body=serializeBookmarkStore(next);
+  if(Buffer.byteLength(body,'utf8')>BOOKMARK_STORE_MAX_BYTES)throw Error('The bookmark storage limit is reached. Remove a saved page first.');
+  try{await mkdir(dirname(bookmarkFile),{recursive:true});const tmp=bookmarkFile+'.tmp';await writeFile(tmp,body,{encoding:'utf8',mode:0o600});await rename(tmp,bookmarkFile);}
+  catch{bookmarkNotice='Bookmarks could not be saved to this device.';broadcast();throw Error(bookmarkNotice);}
+  bookmarks=next;bookmarkRevision++;broadcast();
+ });
+}
+async function loadBookmarks(){
+ if(!existsSync(bookmarkFile))return;
+ try{
+  if((await stat(bookmarkFile)).size>BOOKMARK_STORE_MAX_BYTES)throw Error('oversize');
+  const text=await readFile(bookmarkFile,'utf8');if(Buffer.byteLength(text,'utf8')>BOOKMARK_STORE_MAX_BYTES)throw Error('oversize');
+  const parsed=parseBookmarkStore(text);
+  if('invalid' in parsed)throw Error('invalid');
+  bookmarks=parsed.items;
+  if(parsed.dropped)bookmarkNotice=(parsed.dropped===1?'1 saved bookmark':String(parsed.dropped)+' saved bookmarks')+' could not be read and were removed.';
+ }catch{
+  try{await rename(bookmarkFile,bookmarkFile.replace(/\.json$/,'.invalid-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json'));}catch{}
+  bookmarkNotice='Saved bookmarks could not be read. The old file was kept as a backup.';
+ }
+}
 async function loadSaved(){try{const bytes=(await readBoundFile(stateFile,DESKTOP_STATE_MAX_BYTES)).toString('utf8');const raw=JSON.parse(bytes);if(raw.version!==1||!Array.isArray(raw.windows)||raw.windows.length>24)return;startHiddenAtLogin=raw.startHiddenAtLogin===true;appZoom=parseSavedZoom(raw.appZoom);for(const entry of raw.windows){try{const surface=parseDesktopSurface(entry.surface);if(!desktopSurfaceAllowed(surface))continue;if(entry.bounds&&typeof entry.bounds==='object')saved.push({surface,bounds:clampDesktopBounds(entry.bounds,workAreas(),surfaceSize(surface)),placement:parseDesktopPlacement(entry.placement),open:entry.open===true,visible:entry.visible!==false,alwaysOnTop:entry.alwaysOnTop===true,...(surface.kind==='main'&&desktopId(entry.dockedBrowserId)?{dockedBrowserId:entry.dockedBrowserId}:{})});}catch{/* A malformed window entry is skipped. */}}}catch{/* A missing or corrupt state file just yields no saved layout. */}}
 function applyPlacement(record:WindowRecord,bounds:DesktopBounds,preferred=record.placement){if(record.window.isDestroyed())return;record.placement=preferred;record.appliedBounds=bounds;record.normalBounds.apply(bounds);record.window.setBounds(bounds);remember(record);}
 function resetWindowPosition(record:WindowRecord){const all=displays(),current=captureDesktopPlacement(record.window.getBounds(),all),target=all.find(display=>display.id===current.displayId)!;const bounds=placeOnDesktopDisplay(surfaceSize(record.surface),target);applyPlacement(record,bounds,captureDesktopPlacement(bounds,all));}
@@ -147,7 +173,7 @@ function setAppZoom(factor:number,origin?:WindowRecord){
    record.window.webContents.setZoomFactor(factor);
    const docked=record.dockedBrowser;
    if(docked?.lastCssBounds)try{docked.view.setBounds(nativeBrowserBounds(docked.lastCssBounds,record.window.getContentSize(),factor));}catch{try{docked.view.setBounds({x:0,y:0,width:0,height:0});}catch{}}
-   if(record.browser&&!record.browser.view.webContents.isDestroyed())try{const [width,height]=record.window.getContentSize(),chrome=Math.round(96*factor);record.browser.view.setBounds({x:0,y:chrome,width,height:Math.max(0,height-chrome)});}catch{}
+   if(record.browser&&!record.browser.view.webContents.isDestroyed())try{const [width,height]=record.window.getContentSize(),chrome=Math.round(96*factor);record.browser.view.setBounds(record.browserOverlay?{x:0,y:0,width:0,height:0}:{x:0,y:chrome,width,height:Math.max(0,height-chrome)});}catch{}
   }
  }
  persist();broadcast(undefined,origin?.id);
@@ -226,7 +252,7 @@ async function openSurface(raw:unknown,sourceBounds?:DesktopBounds):Promise<Desk
  if(surface.kind==='main'){const reset=()=>openProjectDelivery.rendererNotReady();native.webContents.on('did-navigate',reset);native.webContents.on('render-process-gone',reset);native.on('closed',reset);}
  native.on('close',event=>{if(!quitting){event.preventDefault();void requestClose(record).then(allow=>{if(allow)destroyWindow(record);else cancelClose(record);}).catch(()=>cancelClose(record));}});
  native.on('closed',()=>{clearTimeout(record.readyTimer);if(surface.kind==='main')openProjectDelivery.rendererNotReady();if(!record.settled){record.settled=true;record.rejectReady(Error('The detached window closed before it was ready'));}windows.delete(id);if(record.closeRequest){clearTimeout(record.closeRequest.timer);record.closeRequest.resolve(false);}if(!quitting&&!quitPending&&!windows.size)attentionPopups?.stop();broadcast();});
- const resized=()=>{remember(record);if(record.browser){const [width,height]=native.getContentSize(),chrome=Math.round(96*native.webContents.getZoomFactor());record.browser.view.setBounds({x:0,y:chrome,width,height:Math.max(0,height-chrome)});}};
+ const resized=()=>{remember(record);if(record.browser&&!record.browserOverlay){const [width,height]=native.getContentSize(),chrome=Math.round(96*native.webContents.getZoomFactor());record.browser.view.setBounds({x:0,y:chrome,width,height:Math.max(0,height-chrome)});}};
  const manuallyPlaced=(_event:unknown,next:DesktopBounds)=>{
   if(!record.ready||native.isMaximized()||native.isMinimized()||native.isFullScreen())return;
   record.normalBounds.observe(next,{manual:true,normal:true});record.placement=captureDesktopPlacement(record.normalBounds.read(),displays());record.appliedBounds=record.normalBounds.read();record.monitorRescued=false;remember(record);
@@ -394,6 +420,34 @@ function registerIpc(){
  handle(channels.openExternal,(_record,value)=>shell.openExternal(externalLinkUrl(value).href,{activate:true}));
  handle(channels.browser,async(record,raw)=>{
   const command=parseBrowserCommand(raw);
+  if(command.type==='bookmark-notice-dismiss'){if(bookmarkNotice){bookmarkNotice=undefined;broadcast();}return;}
+  if(command.type==='overlay'){
+   record.browserOverlay=command.open;const attached=record.browser;
+   if(attached&&!attached.view.webContents.isDestroyed()){const [width,height]=record.window.getContentSize(),chrome=Math.round(96*record.window.webContents.getZoomFactor());attached.view.setBounds(command.open?{x:0,y:0,width:0,height:0}:{x:0,y:chrome,width,height:Math.max(0,height-chrome)});}
+   broadcast();return;
+  }
+  if(command.type==='bookmark-add'){
+   const browser=record.browser??record.dockedBrowser;if(!browser)throw Error('No browser is attached to this window');
+   const url=normalizeBookmarkUrl(browser.view.webContents.isDestroyed()?'':browser.view.webContents.getURL()||browser.state.url,command.keepQuery===true);
+   if(!url||url==='about:blank')throw Error('Only open pages can be bookmarked.');
+   const input={url,title:(browser.state.title||'Untitled').trim()||'Untitled',now:new Date().toISOString(),id:randomUUID()};
+   return writeBookmarks(()=>{
+    const next=addBookmark(bookmarks,input);
+    if(typeof next==='string')throw Error(next==='limit'?'The bookmark limit is reached. Remove a saved page first.':next==='duplicate'?'This page is already bookmarked.':'This page cannot be bookmarked.');
+    return next;
+   });
+  }
+  if(command.type==='bookmark-update'||command.type==='bookmark-remove'||command.type==='bookmark-restore'){
+   const browser=record.browser??record.dockedBrowser,page=browser&&!browser.view.webContents.isDestroyed()?browser.view.webContents.getURL()||browser.state.url:undefined;
+   return writeBookmarks(()=>{
+    const change={now:new Date().toISOString()} as {title?:string;url?:string;now:string};
+    if(command.type==='bookmark-update'&&command.title!==undefined)change.title=command.title;
+    if(command.type==='bookmark-update'&&command.keepQuery!==undefined&&page){const current=bookmarks.find(item=>item.id===command.id);if(current&&(current.url===normalizeBookmarkUrl(page,false)||current.url===normalizeBookmarkUrl(page,true))){const next=normalizeBookmarkUrl(page,command.keepQuery);if(next&&next!==current.url)change.url=next;}}
+    const next=command.type==='bookmark-update'?updateBookmark(bookmarks,command.id,change):command.type==='bookmark-remove'?removeBookmark(bookmarks,command.id):restoreBookmark(bookmarks,command.bookmark);
+    if(typeof next==='string')throw Error(next==='limit'?'The bookmark limit is reached. Remove a saved page first.':next==='duplicate'?'Another bookmark already opens this page.':next==='missing'?'The bookmark is no longer saved.':'This bookmark cannot be stored.');
+    return next;
+   });
+  }
   if(command.type==='open')return handoff(async()=>{
    if(quitting||quitPending||record.window.isDestroyed()||windows.get(record.id)!==record)throw Error('The workspace is closing.');
    const browser=ensureMainDockedBrowser(record,()=>browserRecord(randomUUID()),browser=>{moveBrowser(browser,record,true);browser.view.setBounds({x:0,y:0,width:0,height:0});},browser=>{
@@ -414,7 +468,11 @@ function registerIpc(){
   const browser=record.browser??record.dockedBrowser;if(!browser)throw Error('No browser is attached to this window');const contents=browser.view.webContents;
   if(command.type==='bounds'){if(!record.dockedBrowser)throw Error('Only the docked browser can set content bounds');if(command.widthPreset===undefined){browser.lastCssBounds=command.bounds;browser.view.setBounds(nativeBrowserBounds(command.bounds,record.window.getContentSize(),record.window.webContents.getZoomFactor()));return;}const ownerZoom=record.window.webContents.getZoomFactor(),preview=nativeBrowserPreviewBounds(command.bounds,record.window.getContentSize(),ownerZoom,contents.getZoomFactor(),command.widthPreset);browser.view.setBounds({x:preview.x,y:preview.y,width:preview.width,height:preview.height});return {kind:'bounds' as const,requested:command.widthPreset,effective:preview.effective,bounds:{x:preview.x/ownerZoom,y:preview.y/ownerZoom,width:preview.width/ownerZoom,height:preview.height/ownerZoom},actualWidth:preview.actualWidth,availableWidth:preview.availableWidth,availability:preview.availability,hidden:preview.hidden,...(preview.fallback?{fallback:preview.fallback}:{})};}
   await browser.networkReady;const generation=++browser.generation;
-  if(command.type==='navigate'){if(!await allowRemoteBrowserUrl(command.url))throw Error('Only public HTTP and HTTPS pages are allowed. Local and private-network requests are blocked.');if(generation!==browser.generation)return;browser.state.error=undefined;await contents.loadURL(remoteBrowserUrl(command.url).href).catch(error=>{if(generation===browser.generation){browser.state.error=error instanceof Error?error.message:'The page could not be loaded';browserState(browser);}});}
+  if(command.type==='navigate'||command.type==='bookmark-open'){
+   const url=command.type==='navigate'?command.url:bookmarks.find(item=>item.id===command.id)?.url;
+   if(!url)throw Error('The bookmark is no longer saved.');
+   if(!await allowRemoteBrowserUrl(url))throw Error('Only public HTTP and HTTPS pages are allowed. Local and private-network requests are blocked.');if(generation!==browser.generation)return;browser.state.error=undefined;await contents.loadURL(remoteBrowserUrl(url).href).catch(error=>{if(generation===browser.generation){browser.state.error=error instanceof Error?error.message:'The page could not be loaded';browserState(browser);}});
+  }
   else if(command.type==='back'&&contents.navigationHistory.canGoBack())contents.navigationHistory.goBack();
   else if(command.type==='forward'&&contents.navigationHistory.canGoForward())contents.navigationHistory.goForward();
   else if(command.type==='reload'){browser.state.error=undefined;contents.reload();}
@@ -605,7 +663,7 @@ if(!app.requestSingleInstanceLock()){app.exit(0);}else{
  void app.whenReady().then(async()=>{
   startupDiagnostic('app-ready');
   if(!Number.isInteger(backendPort)||backendPort<1024||backendPort>65535||(!Number.isInteger(widgetPort)||widgetPort<1024||widgetPort>65535||backendPort===widgetPort))throw Error('Desktop backend ports are invalid');
-  await loadSaved();startupDiagnostic('layout-ready');registerIpc();
+  await loadSaved();await loadBookmarks();startupDiagnostic('layout-ready');registerIpc();
   powerMonitor.on('shutdown',()=>{osSessionEnding=true;});
   installApplicationMenu();installTray();startupDiagnostic('shell-ready');
   hiddenLaunch=process.argv.includes(LOGIN_ITEM_ARG)&&startHiddenAtLogin&&tray!==undefined;if(hiddenLaunch)startupDiagnostic('hidden-start');
