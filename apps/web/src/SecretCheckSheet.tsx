@@ -206,7 +206,7 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
     <div className="secret-check-footer">
       {primaryBlocked && hasHigh && (
         <label className="secret-check-acknowledge">
-          <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} disabled={busy} />
+          <input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} disabled={busy} />{' '}
           I’ve checked these and they’re not real secrets
         </label>
       )}
