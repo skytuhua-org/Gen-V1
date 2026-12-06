@@ -8,6 +8,22 @@
 .workspace-switcher>.workspace-control-wrap:first-of-type>.ui-action-trigger:hover:not(:disabled){background:var(--hover)}
 @media(max-width:700px){.canvas-filter{order:3;width:100%}.workspace-switcher{flex-wrap:nowrap;gap:1px;height:36px;min-height:36px;padding:3px 8px}.workspace-switcher>button,.workspace-control-wrap>button{padding:5px}.workspace-switcher-spacer{display:none}.workspace-switcher .workspace-control-wrap{margin-left:auto}.workspace-switcher .workspace-control-wrap+.workspace-control-wrap{margin-left:0}.workspace-switcher .workspace-overview-trigger,.workspace-switcher .workspace-panel-toggle,.workspace-switcher .workspace-layouts-trigger{width:28px;height:28px;min-height:28px;padding:0;justify-content:center;gap:0;overflow:hidden;--settings-row-height:28px;--ui-row-touch:28px}.workspace-switcher .workspace-overview-trigger>span,.workspace-switcher .workspace-layouts-label,.workspace-switcher .workspace-layouts-chevron{display:none}.canvas-panel-header{padding:0 4px}}
 @media(prefers-reduced-motion:reduce){.workspace-canvas-shell *{scroll-behavior:auto}}
+/* E6: canvas panels fade in scaling from .96 and fade back out. */
+@keyframes canvas-panel-in{from{opacity:0;transform:scale(.96)}}
+@keyframes canvas-panel-out{to{opacity:0;transform:scale(.96)}}
+/* E6: panels assemble staggered on preset apply — --panel-enter-delay set inline per panel. */
+.canvas-panel{transform-origin:center top;animation:canvas-panel-in var(--ui-motion-panel-enter) var(--ui-ease-enter) backwards}
+/* Height tweens run as a measured WAAPI FLIP during collapse/expand only —
+   a blanket CSS transition would animate every resize, and attribute gating
+   cannot be ordered against the React commit that writes the height. */
+.workspace-canvas-interaction .canvas-panel{transition:none}
+.canvas-panel[data-leaving]{pointer-events:none;animation:canvas-panel-out var(--ui-motion-panel-exit) var(--ui-ease-move) both}
+/* E7: the collapsed body row tweens 1fr→0fr while fading. */
+.canvas-panel-collapse{display:grid;grid-template-rows:minmax(0,1fr);flex:1;min-width:0;min-height:0;transition:grid-template-rows var(--ui-motion-popup-enter) var(--ui-ease-move),opacity var(--ui-motion-popup-enter) var(--ui-ease-move)}
+.canvas-panel-collapse[data-collapsed=true]{grid-template-rows:0fr;opacity:0;transition-duration:var(--ui-motion-popup-exit),var(--ui-motion-popup-exit)}
+.canvas-panel-collapse>.canvas-panel-body{min-height:0}
+.canvas-panel-collapse[data-collapsed=true]>.canvas-panel-body{overflow:hidden}
+@media(prefers-reduced-motion:reduce){.canvas-panel{animation-name:ui-popover-fade;animation-duration:var(--ui-motion-press);animation-delay:0ms;transition:none}.canvas-panel-collapse{transition:none}}
 .canvas-side-composer{padding:10px;border-top:1px solid var(--border)}.canvas-side-composer textarea{width:100%;min-height:72px;max-height:150px;resize:vertical;border:1px solid var(--control-border);border-radius:8px;padding:9px;background:var(--canvas);color:var(--text);font:inherit;font-size:13px}.canvas-side-composer>div{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:7px}.canvas-side-composer small{font-size:10px;color:var(--muted)}.canvas-side-composer p{font-size:11px}
 .canvas-panel-browser .desktop-browser-native{margin-bottom:28px}
 

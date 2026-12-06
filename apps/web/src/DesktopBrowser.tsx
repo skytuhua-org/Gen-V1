@@ -37,11 +37,24 @@ export function DesktopBrowserSlot({sizing}:{sizing?:BrowserSlotSizing}){
 export function DesktopBrowserDock(){
  const desktop=useDesktop(),docked=desktop?.state.dockedBrowser;
  const prevBrowser=useRef<string|undefined>(undefined);const [preset,setPreset]=useState<DesktopBrowserWidthPreset>('fit'),[attempt,setAttempt]=useState(0),[ack,setAck]=useState<DesktopBrowserBoundsResult>(),[pending,setPending]=useState(false),[stale,setStale]=useState(false),[notice,setNotice]=useState('');
+ const[exit,setExit]=useState({open:Boolean(docked),leaving:false}),section=useRef<HTMLElement>(null),lastDocked=useRef(docked);
+ if(docked)lastDocked.current=docked;
+ if(exit.open!==Boolean(docked))setExit({open:Boolean(docked),leaving:!docked&&Boolean(lastDocked.current)});
+ const leaving=exit.leaving&&!docked;
+ useLayoutEffect(()=>{
+  if(!leaving)return;
+  const done=()=>setExit(current=>current.leaving?{...current,leaving:false}:current);
+  const running=section.current?.getAnimations?.()??[];
+  if(!running.length){done();return;}
+  let cancelled=false;
+  void Promise.allSettled(running.map(animation=>animation.finished)).then(()=>{if(!cancelled)done();});
+  return()=>{cancelled=true;};
+ },[leaving]);
  useEffect(()=>{const id=docked?.browserId;if(!id||id===prevBrowser.current){if(id)prevBrowser.current=id;return;}const had=prevBrowser.current;prevBrowser.current=id;if(had===undefined)return;setPreset('fit');setAttempt(0);setAck(undefined);setPending(false);setStale(false);setNotice('');},[docked?.browserId]);
- if(!docked)return null;
+ if(!docked&&!leaving)return null;
  const onMetrics=({pending:wait,result,error}:{pending?:boolean;result?:DesktopBrowserBoundsResult;error?:true})=>{if(error){setStale(true);return;}if(wait!==undefined)setPending(wait);if(!result)return;setAck(result);setStale(false);setPending(false);if(result.effective!==preset&&result.fallback){setPreset('fit');setNotice(`${result.requested} px no longer fits. Switched to Fit.`);}};
  const select=(next:DesktopBrowserWidthPreset)=>{setPreset(next);setAttempt(value=>value+1);setPending(true);setNotice('');};
  const reasons=[390,768].filter(option=>ack?.availability[option as 390|768]===false).map(option=>`${option} px needs ${option} px; available ${Math.floor(ack?.availableWidth??0)} px`).join(' · ');
  const sizing:BrowserSizingView={preset,availability:ack?.availability,reasons,notice:notice||(stale?'Preview size could not be updated.':''),readout:pending?'Updating':!ack?'Updating':ack.hidden?'Preview hidden':ack.effective==='fit'?`Fit · ${Math.round(ack.actualWidth)} px actual`:`${ack.effective} px actual`,select};
- return <section className="desktop-browser-dock" aria-label="Docked browser"><DesktopBrowserToolbar state={docked.state} sizing={sizing}/><DesktopBrowserSlot sizing={{preset,attempt,ack,onMetrics}}/></section>;
+ return <section ref={section} className="desktop-browser-dock" aria-label="Docked browser" data-state={leaving?"closed":undefined} inert={leaving||undefined}><DesktopBrowserToolbar state={(docked??lastDocked.current)!.state} sizing={sizing}/><DesktopBrowserSlot sizing={{preset,attempt,ack,onMetrics}}/></section>;
 }
