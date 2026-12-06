@@ -110,7 +110,9 @@ it('storeThreadAttachment keeps the upload layout and duplicate detection', asyn
   const { grant, created } = await storeThreadAttachment({ dataDir }, 't1', 'cmd-9', 'My File.png', png());
   expect(created).toBe(true);
   expect(grant).toMatchObject({ id: 'cmd-9', kind: 'attachment', writable: false, label: 'My File.png' });
-  expect(grant.path.endsWith(join('t1', 'cmd-9-My File.png'))).toBe(true);
+  const uploadKey = createHash('sha256').update('cmd-9').digest('hex');
+  expect(grant.path.endsWith(join('t1', `${uploadKey}-My File.png`))).toBe(true);
+  expect(grant.path).not.toContain('cmd-9');
   const same = await storeThreadAttachment({ dataDir }, 't1', 'cmd-9', 'My File.png', png());
   expect(same.created).toBe(false);
   await expect(storeThreadAttachment({ dataDir }, 't1', 'cmd-9', 'My File.png', jpeg())).rejects.toMatchObject({ code: 'DUPLICATE_COMMAND' });

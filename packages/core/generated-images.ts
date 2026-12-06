@@ -135,7 +135,7 @@ async function writeThreadAttachment(
 }
 
 // Shared by `resource.upload` (service) and `storeGeneratedImages`: keeps the
-// original upload filename layout `<commandId>-<name>` unless `fileName` is set.
+// original upload filename layout `<sha256(commandId)>-<name>` unless `fileName` is set.
 export async function storeThreadAttachment(
   store: ThreadAttachmentStore,
   threadId: string,
@@ -145,7 +145,8 @@ export async function storeThreadAttachment(
   extra?: { id?: string; fileName?: string; provenance?: ResourceGrant["provenance"] },
 ): Promise<StoredAttachment> {
   const label = safeName(name);
-  return writeThreadAttachment(store, threadId, extra?.fileName ?? `${commandId}-${label}`, label, data, extra?.id ?? commandId, extra?.provenance);
+  const uploadKey = createHash("sha256").update(commandId).digest("hex");
+  return writeThreadAttachment(store, threadId, extra?.fileName ?? `${uploadKey}-${label}`, label, data, extra?.id ?? commandId, extra?.provenance);
 }
 
 export interface GeneratedImageProvenance {
