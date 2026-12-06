@@ -78,7 +78,7 @@ button:has(>svg.lucide-x):hover:not(:disabled),button:has(>svg.lucide-circle-x):
 .thread-group { margin-bottom:14px; }
 .thread-group h2 { display:flex; align-items:center; gap:6px; font-weight:450; font-size:10.5px; color:var(--muted); padding:5px 6px 5px; letter-spacing:0; }
 .thread-group h2 svg:first-child { width:10px; }
-.thread-item { display:flex; flex-direction:column; align-items:stretch; gap:3px; text-align:left; padding:7px 9px; width:100%; border-radius:7px; margin-bottom:2px; }
+.thread-item { display:flex; flex-direction:column; align-items:stretch; gap:3px; text-align:left; padding:7px 9px; width:100%; border-radius:7px; margin-bottom:2px; transition:background-color var(--ui-motion-hover) var(--ui-ease-move); }
 .thread-item:hover { background:var(--hover); }
 .thread-item.active { background:var(--hover); }
 .thread-item-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; line-height:1.4; }
