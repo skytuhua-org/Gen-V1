@@ -7,6 +7,7 @@ import { readBoundFile, withResourceGrant } from './file-access.ts';
 import { resolveGrant } from './security.ts';
 import { repositoryMapArgs } from './repository-map-tool.ts';
 import { storedAuthorityResource } from './authority-entity-state.ts';
+import { storedExecutionArchiveMarker } from './execution-context-state.ts';
 import type { RepoMappedFile } from '../workspace/repo-map.ts';
 
 const LIMITS = { fileBytes: 64 * 1024, readBytes: 256 * 1024, resultBytes: 15 * 1024, cacheEntries: 64, calls: 4 } as const;
@@ -34,7 +35,7 @@ export function createRepositoryMapReader() {
         const current = () => {
           if (signal.aborted) throw new HarnessError('CANCELLED_RUN', 'Repository map read was cancelled.');
           const owner = access.owner();
-          if (owner.id !== ctx.threadId || owner.runId !== ctx.runId || owner.epoch !== ctx.epoch || !['working', 'awaiting_input'].includes(owner.status) || owner.sideParentId || owner.kind === 'delegate' || store.get('archivedThread', ctx.threadId))
+          if (owner.id !== ctx.threadId || owner.runId !== ctx.runId || owner.epoch !== ctx.epoch || !['working', 'awaiting_input'].includes(owner.status) || owner.sideParentId || owner.kind === 'delegate' || storedExecutionArchiveMarker(store, ctx.threadId))
             throw new HarnessError('CANCELLED_RUN', 'Repository map owner changed.');
           return digest([store.dataDir, owner.id, owner.runId, owner.epoch, owner.modelId, owner.accountId ?? null, owner.thinkingLevel ?? null, owner.mode ?? null,
             owner.sessionPath, owner.projectId ?? null, owner.workspaceId ?? null, storedAuthorityResource(store, grant.id),
