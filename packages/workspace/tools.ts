@@ -591,8 +591,20 @@ export class ProjectTools{
     // restore write just like undo. A run that starts during the write makes
     // the outcome uncertain rather than confirming or dropping the stash.
     if(runActive())throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.');
-    beforeWrite?.();const result=await nativeGitResult(this.gitExecutable(),metadata,path,['stash','apply',ref],signal,{LC_ALL:'C'});
+    beforeWrite?.();let result=await nativeGitResult(this.gitExecutable(),metadata,path,['stash','apply','--index',ref],signal,{LC_ALL:'C'});
     if(runActive())throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.',{writeStarted:true});
+    if(result.exitCode!==0&&result.stderr.includes('conflicts in index')){
+     const distinctIndex=await this.distinctStashIndexPaths(stashGit,input.oid);
+     if(distinctIndex.length===0){
+      if(runActive())throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.');
+      result=await nativeGitResult(this.gitExecutable(),metadata,path,['stash','apply',ref],signal,{LC_ALL:'C'});
+      if(runActive())throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.',{writeStarted:true});
+     }else{
+      const fresh=await this.status(metadata,path,signal,managed);
+      if(fresh.revision===current.revision)throw new HarnessError('STASH_WOULD_OVERWRITE','Applying this stash would conflict with the index and discard distinct staged changes.',{paths:distinctIndex});
+      throw new HarnessError('GIT_ERROR','Git operation did not complete.',result);
+     }
+    }
     const fresh=await this.status(metadata,path,signal,managed);
     if(result.exitCode!==0){
      const unmerged=new Set(['DD','AU','UD','UA','DU','AA','UU']),conflicts=fresh.files.filter(file=>unmerged.has(file.index+file.worktree)).map(file=>file.path);
@@ -667,18 +679,30 @@ export class ProjectTools{
   }
   return entries;
  }
+ private async distinctStashIndexPaths(git:(args:string[])=>Promise<string>,oid:string):Promise<string[]>{
+  try{
+   const staged=new Set((await git(['diff','--no-renames','--name-only','-z',oid+'^1',oid+'^2'])).split('\0').filter(Boolean));
+   if(staged.size===0)return[];
+   return(await git(['diff','--no-renames','--name-only','-z',oid+'^2',oid])).split('\0').filter(name=>name&&staged.has(name));
+  }catch{return[];}
+ }
  private async stashFiles(git:(args:string[])=>Promise<string>,oid:string):Promise<{files:StashFile[];truncated:boolean}>{
-  const untracked=new Set<string>();
+  const untracked=new Set<string>(),seen=new Set<string>(),files:StashFile[]=[];
   try{for(const name of (await git(['ls-tree','-r','-z','--name-only',oid+'^3'])).split('\0'))if(name)untracked.add(name);}catch{/* No untracked parent. */}
-  const files:StashFile[]=[],fields=(await git(['stash','show','--name-status','-z','--include-untracked',oid])).split('\0');
-  for(let i=0;i<fields.length;i++){
-   const status=fields[i];if(!status)continue;const letter=status[0]!;
-   const path=fields[++i];if(!path)break;
-   if(letter==='R'||letter==='C'){const oldPath=path,next=fields[++i];if(!next)break;files.push({path:next,oldPath,status:'R',untracked:untracked.has(next)});}
-   else if(letter==='A'||letter==='M'||letter==='D'||letter==='T')files.push({path,status:letter==='T'?'M':letter,untracked:untracked.has(path)});
-   // R-caps: at most 1000 files per entry; the caller reports truncation honestly.
-   if(files.length>=1000)return{files,truncated:true};
-  }
+  const add=(raw:string)=>{
+   const fields=raw.split('\0');
+   for(let i=0;i<fields.length;i++){
+    const status=fields[i];if(!status)continue;const letter=status[0]!;
+    const path=fields[++i];if(!path)break;
+    if(letter==='R'||letter==='C'){const oldPath=path,next=fields[++i];if(!next)break;if(seen.has(next))continue;seen.add(next);files.push({path:next,oldPath,status:'R',untracked:untracked.has(next)});}
+    else if(letter==='A'||letter==='M'||letter==='D'||letter==='T'){if(seen.has(path))continue;seen.add(path);files.push({path,status:letter==='T'?'M':letter,untracked:untracked.has(path)});}
+    // R-caps: at most 1000 files per entry; the caller reports truncation honestly.
+    if(files.length>=1000)return true;
+   }
+   return false;
+  };
+  if(add(await git(['stash','show','--name-status','-z','--include-untracked',oid])))return{files,truncated:true};
+  try{if(add(await git(['diff','--name-status','-z',oid+'^1',oid+'^2'])))return{files,truncated:true};}catch{/* No index parent. */}
   return{files,truncated:false};
  }
  async stashList(projectId:string,threadId?:string):Promise<StashList>{

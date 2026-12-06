@@ -182,3 +182,49 @@ it('classifies interrupted stash writes from readback evidence',async()=>{
  const recoveredDrop=await outcomes.execute(projectId,{id:idd,type:'stash-drop',threadId:'one',payload:{revision:fresh2.revision,expectedHead:fresh2.head,oid:victim.oid,stashRevision:list2.stashRevision}});
  expect(recoveredDrop.state).toBe('confirmed');
 },120000);
+
+it('preserves index-only staged edits on stash pop and refuses destructive index-conflict fallbacks',async()=>{
+ const{tools,projectId,managed,git}=await stashFixture();
+ const outcomes=new WorkspaceActionOutcomes(tools,{} as never);
+ // Edit and stage one.txt, then restore the worktree copy to HEAD so the edit
+ // exists only in the index (status MM).
+ await writeFile(join(managed.path,'one.txt'),'staged-only\n');
+ git('add','one.txt');
+ git('restore','--source=HEAD','--worktree','--','one.txt');
+ const dirty=await tools.gitStatus(projectId,'one');
+ const pushed=await tools.gitAction(projectId,'one',{type:'stash-push',revision:dirty.revision,message:'index-only'});
+ expect(pushed.result.created.files.map(file=>file.path)).toEqual(['one.txt']);
+ const list1=await tools.stashList(projectId,'one'),clean1=await tools.gitStatus(projectId,'one');
+ const popped=await tools.gitAction(projectId,'one',{type:'stash-pop',revision:clean1.revision,oid:list1.entries[0]!.oid,stashRevision:list1.stashRevision});
+ expect(popped.result).toEqual({restored:'clean',conflicts:[],dropped:true});
+ expect((await readFile(join(managed.path,'one.txt'),'utf8')).replace(/\r\n/g,'\n')).toBe('first\n');
+ expect(git('show',':one.txt')).toBe('staged-only');
+ expect((await tools.stashList(projectId,'one')).entries).toEqual([]);
+
+ // Re-stash the index-only edit, then commit a conflicting edit on one.txt:
+ // --index fails with conflicts in index, and falling back to plain apply
+ // would discard the index-only edit, so pop must refuse and keep the stash.
+ const dirty2=await tools.gitStatus(projectId,'one');
+ const pushed2=await tools.gitAction(projectId,'one',{type:'stash-push',revision:dirty2.revision,message:'index-only-conflict'});
+ await writeFile(join(managed.path,'one.txt'),'committed-conflict\n');
+ git('commit','-aqm','conflicting commit');
+ const list2=await tools.stashList(projectId,'one'),status2=await tools.gitStatus(projectId,'one');
+ const refused=await outcomes.execute(projectId,{id:'stash-index-conflict',type:'stash-pop',threadId:'one',payload:{revision:status2.revision,expectedHead:status2.head,oid:pushed2.result.created.oid,stashRevision:list2.stashRevision}});
+ expect(refused).toMatchObject({state:'not-applied',error:{code:'STASH_WOULD_OVERWRITE',details:{paths:['one.txt']}}});
+ expect((await tools.stashList(projectId,'one')).entries.map(entry=>entry.oid)).toContain(pushed2.result.created.oid);
+ expect((await readFile(join(managed.path,'one.txt'),'utf8')).replace(/\r\n/g,'\n')).toBe('committed-conflict\n');
+
+ // When a staged edit matches the stashed worktree (no distinct index-only
+ // bytes), an index conflict safely falls back to plain apply and surfaces
+ // standard merge conflicts while keeping the stash entry.
+ await writeFile(join(managed.path,'one.txt'),'staged-same\n');
+ git('add','one.txt');
+ const dirty3=await tools.gitStatus(projectId,'one');
+ const pushed3=await tools.gitAction(projectId,'one',{type:'stash-push',revision:dirty3.revision,message:'staged-same-conflict'});
+ await writeFile(join(managed.path,'one.txt'),'committed-conflict-2\n');
+ git('commit','-aqm','conflicting commit 2');
+ const list3=await tools.stashList(projectId,'one'),status3=await tools.gitStatus(projectId,'one');
+ const conflicted=await tools.gitAction(projectId,'one',{type:'stash-pop',revision:status3.revision,oid:pushed3.result.created.oid,stashRevision:list3.stashRevision});
+ expect(conflicted.result).toEqual({restored:'conflicts',conflicts:['one.txt'],dropped:false});
+ expect((await tools.stashList(projectId,'one')).entries.map(entry=>entry.oid)).toContain(pushed3.result.created.oid);
+},120000);

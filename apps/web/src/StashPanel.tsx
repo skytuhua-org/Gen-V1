@@ -155,7 +155,7 @@ function StashCreate({ anchor, open, setOpen, input, name, setName, busy, onSubm
   return <Popover anchor={anchor} open={open} width={280} height={132} preferredSide="below" align="end" initialFocus={input} onDismiss={() => { if (!busy) { setOpen(false); setName(''); } }} className="stash-create-popover">
     <form onSubmit={event => { event.preventDefault(); if (name.trim()) void onSubmit(); }} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setOpen(false); } }}>
       <label>Name<input ref={input} value={name} maxLength={200} required disabled={busy} onChange={event => setName(event.target.value)} placeholder="Describe the stash" /></label>
-      <small>Includes untracked files. Staged changes come back unstaged.</small>
+      <small>Includes untracked files and preserves staged changes.</small>
       <button type="submit" aria-busy={busy || undefined} disabled={busy || !name.trim()}>{busy ? 'Stashing…' : 'Stash changes'}</button>
     </form>
   </Popover>;
