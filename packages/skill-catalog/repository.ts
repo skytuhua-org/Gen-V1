@@ -44,7 +44,8 @@ const catalogInventorySchema=z.strictObject({sources:z.array(skillCatalogSourceS
 export function validateCatalogInventory(value:unknown):CatalogInventory{
  const parsed=catalogInventorySchema.safeParse(value);
  if(!parsed.success)fail('INVALID_SKILL_CATALOG','Skill catalog inventory evidence is invalid.');
- return parsed.data as CatalogInventory;
+ // Strict validation proves the shape; return the original object because custody hashes bind exact producer key order.
+ return value as CatalogInventory;
 }
 
 
