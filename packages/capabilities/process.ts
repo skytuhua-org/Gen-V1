@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import { StringDecoder } from 'node:string_decoder';
 import { HarnessError } from "../contracts/index.ts";
 import type { LaunchedProcess } from "../core/project-verification.ts";
-export interface ProcessResult { status: "succeeded" | "failed" | "cancelled"; exitCode: number | null; signal: string | null; cancelled: boolean; timedOut: boolean; stdout: string; stderr: string; truncated: boolean; pid: number | undefined; transferred?: boolean; transferWorkId?: string }
+export interface ProcessResult { status: "succeeded" | "failed" | "cancelled"; exitCode: number | null; signal: string | null; cancelled: boolean; timedOut: boolean; stdout: string; stderr: string; stdoutBytes?: Buffer; truncated: boolean; pid: number | undefined; transferred?: boolean; transferWorkId?: string }
 export interface ForegroundProcessTimeoutOffer {
   command: string; args: string[]; cwd: string; pid: number | undefined; startedAtMs: number;
   process: LaunchedProcess;
@@ -23,7 +23,7 @@ export function processEnvironment(): NodeJS.ProcessEnv {
   for (const name of ["PATH", "Path", "SystemRoot", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"]) if (process.env[name]) env[name] = process.env[name];
   return { ...env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null", GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1" };
 }
-export async function runProcess(command: string, args: string[], cwd: string, signal: AbortSignal, progress: (message: string) => void, timeoutMs = 120_000, environment:NodeJS.ProcessEnv={},outputLimit=256*1024, input?:string, foregroundTimeout?:(offer: ForegroundProcessTimeoutOffer)=>Promise<ForegroundProcessTimeoutDecision>): Promise<ProcessResult> {
+export async function runProcess(command: string, args: string[], cwd: string, signal: AbortSignal, progress: (message: string) => void, timeoutMs = 120_000, environment:NodeJS.ProcessEnv={},outputLimit=256*1024, input?:string, foregroundTimeout?:(offer: ForegroundProcessTimeoutOffer)=>Promise<ForegroundProcessTimeoutDecision>, options: {rawStdout?: boolean}={}): Promise<ProcessResult> {
   if (input!==undefined&&Buffer.byteLength(input)>4*1024*1024) throw new HarnessError("RESOURCE_LIMIT", "Process input exceeds its byte limit");
   if (signal.aborted) throw new HarnessError("CANCELLED", "Operation cancelled before process start");
   return new Promise((resolve, reject) => {
@@ -81,8 +81,8 @@ export async function runProcess(command: string, args: string[], cwd: string, s
       }
       if (evicted) stripOrphanedUtf8Continuations();
     };
-    const capture = (stream: NodeJS.ReadableStream, streamIndex: 0 | 1) => {
-      let text = '', bytes = 0, full = false;
+    const capture = (stream: NodeJS.ReadableStream, streamIndex: 0 | 1, raw = false) => {
+      let text = '', bytes = 0, full = false; const chunks: Buffer[] = [];
       const decoder = new StringDecoder('utf8');
       stream.on('data', (data: Buffer) => {
         pushOutputEvent(streamIndex, data);
@@ -91,11 +91,11 @@ export async function runProcess(command: string, args: string[], cwd: string, s
         if (data.length > remaining) { truncated = true; full = true; data = data.subarray(0, remaining); }
         if (!data.length) return;
         bytes += data.length;
-        text += decoder.write(data);
+        if (raw) chunks.push(data); else text += decoder.write(data);
       });
-      return { current: () => text, final: () => text + (full ? "" : decoder.end()) };
+      return { current: () => text, final: () => text + (full ? "" : decoder.end()), bytes: () => Buffer.concat(chunks) };
     };
-    const stdout = capture(child.stdout!, 0), stderr = capture(child.stderr!, 1);
+    const stdout = capture(child.stdout!, 0, options.rawStdout === true), stderr = capture(child.stderr!, 1);
     if (input!==undefined) {
       child.stdin!.on("error", () => { /* Process exit supplies the command result. */ });
       child.stdin!.end(input);
@@ -148,7 +148,7 @@ export async function runProcess(command: string, args: string[], cwd: string, s
           if (settled) return;
           if (decision.action === 'continue' && !offer.settled() && child.pid) {
             transferred = true; transferWorkId = decision.workId; clearTimeout(timer); signal.removeEventListener('abort', onAbort);
-            resolve({ status: 'succeeded', exitCode: null, signal: null, cancelled: false, timedOut: true, stdout: stdout.final(), stderr: stderr.final(), truncated, pid: child.pid, transferred: true, ...(transferWorkId ? { transferWorkId } : {}) });
+            resolve({ status: 'succeeded', exitCode: null, signal: null, cancelled: false, timedOut: true, stdout: stdout.final(), stderr: stderr.final(), stdoutBytes: options.rawStdout === true ? stdout.bytes() : undefined, truncated, pid: child.pid, transferred: true, ...(transferWorkId ? { transferWorkId } : {}) });
           } else { timedOut = true; stop(); }
         })
         .catch(() => { if (!settled) { timedOut = true; stop(); } });
@@ -159,7 +159,7 @@ export async function runProcess(command: string, args: string[], cwd: string, s
     child.once("close", async (exitCode, terminationSignal) => {
       if (transferred) return;
       cleanup(); await treeKill; settled = true; report(`Process exited: ${exitCode ?? terminationSignal ?? "unknown"}`);
-      resolve({ status: cancelled ? "cancelled" : !timedOut && exitCode === 0 ? "succeeded" : "failed", exitCode, signal: terminationSignal, cancelled, timedOut, stdout: stdout.final(), stderr: stderr.final(), truncated, pid: child.pid });
+      resolve({ status: cancelled ? "cancelled" : !timedOut && exitCode === 0 ? "succeeded" : "failed", exitCode, signal: terminationSignal, cancelled, timedOut, stdout: stdout.final(), stderr: stderr.final(), stdoutBytes: options.rawStdout === true ? stdout.bytes() : undefined, truncated, pid: child.pid });
     });
   });
 }
