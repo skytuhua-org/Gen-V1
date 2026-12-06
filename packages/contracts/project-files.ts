@@ -13,6 +13,7 @@ export const projectFileEntrySchema = z.strictObject({
   path: projectPath,
   kind: z.enum(['file', 'directory']),
   bytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+  terminalDirectoryProof: z.string().min(1).max(2048).optional(),
 });
 export const projectFolderResponseSchema = z.strictObject({
   // Legacy host implementations may omit folder metadata that the browser does
@@ -21,6 +22,7 @@ export const projectFolderResponseSchema = z.strictObject({
   bindingId: identifier.optional(),
   entries: z.array(projectFileEntrySchema).max(500),
   truncated: z.boolean().optional(),
+  terminalDirectoryProof: z.string().min(1).max(2048).optional(),
 });
 export const projectFileResponseSchema = z.strictObject({
   text: z.string().max(1024 * 1024).nullable(),
