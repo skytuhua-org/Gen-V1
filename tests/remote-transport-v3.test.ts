@@ -6,8 +6,9 @@ import { request as httpsRequest, type RequestOptions } from 'node:https';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Service } from '../packages/core/service.ts';
-import type { RuntimeAdapter, StartRun, Thread } from '../packages/contracts/index.ts';
+import type { StartRun, Thread } from '../packages/contracts/index.ts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
+import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
 import { createM17RemoteFixture, registerM17RemoteCleanup } from './fixtures/m17-remote.ts';
 import { ReadSyncHost } from '../packages/core/read-sync.ts';
 import { buildRemoteReadSyncServer } from '../apps/server/device-pairing.ts';
@@ -196,7 +197,6 @@ it('M17-S08/T02/T04 owned-test TLS remote input: durable idempotent admission an
   let service!: Service;
   const { store, pairing } = fixture({ submitInputAvailable: () => service?.remoteDurableInputAvailable() === true && service.remoteExactOperationApprovalAvailable() });
   const now = { value: 1_700_000_000_000 };
-  const starts: StartRun[] = [], followUps: StartRun[] = [];
   const queuedDispatch: Record<string, unknown>[] = [];
   let providerNetworkCalls = 0;
   const runtimeEntry = (input: StartRun, calls: StartRun[]) => {
@@ -207,13 +207,9 @@ it('M17-S08/T02/T04 owned-test TLS remote input: durable idempotent admission an
     providerNetworkCalls += 1;
     calls.push(input);
   };
-  const runtime: RuntimeAdapter = {
-    configure: () => {},
-    models: async () => [{ id: 'test/model', provider: 'test', name: 'Test Model' }],
-    start: async input => runtimeEntry(input, starts),
-    followUp: async input => runtimeEntry(input, followUps),
-    cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
-  };
+  const { runtime, starts } = recordingRuntime({ modelName: 'Test Model' });
+  runtime.start = async input => runtimeEntry(input, starts);
+  runtime.followUp = async input => runtimeEntry(input, []);
   service = new Service(store, runtime, {
     toolEffectFlags: { 'audit.effectsV1': true, 'security.authorityV1': true },
     toolEffectAuthenticator: testEffectAuthenticator(),
