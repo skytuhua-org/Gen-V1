@@ -3,8 +3,8 @@ import { Sha256Hex } from './hashing.ts';
 import { manualEditFileStateV1 } from './manual-edit.ts';
 
 const identifier = z.string().regex(/^[A-Za-z0-9_.:-]{1,200}$/);
-export const PROJECT_FOLDER_PATH_MAX = 1024;
-export const PROJECT_FILE_NAME_MAX = 512;
+const PROJECT_FOLDER_PATH_MAX = 1024;
+const PROJECT_FILE_NAME_MAX = 512;
 /** Browsing joins a bounded folder path, one separator and one bounded entry name. */
 export const PROJECT_ENTRY_PATH_MAX = PROJECT_FOLDER_PATH_MAX + 1 + PROJECT_FILE_NAME_MAX;
 const fileName = z.string().min(1).max(PROJECT_FILE_NAME_MAX);
