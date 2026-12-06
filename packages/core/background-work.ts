@@ -56,6 +56,22 @@ export interface BackgroundWorkRecord extends BackgroundWorkV1 {
 export interface OwnedCommandSpec { executable: string; argv: string[]; cwd: string; environment?: Record<string, string> }
 export interface ExitReceipt { pid: number; creationToken: string | null; exitCode: number | null; signal: string | null; observedAt: string }
 interface IdleExecutionResult { outcome: BackgroundOutcome; teardownConfirmed: boolean; advisory?: unknown; error?: string }
+
+async function executeIdle(
+  executor: NonNullable<BackgroundWorkOptions["idleExecutor"]>, work: BackgroundWorkRecord, signal: AbortSignal,
+): Promise<IdleExecutionResult> {
+  let execution: Promise<IdleExecutionResult>;
+  try {
+    execution = executor(work, signal);
+  } catch {
+    return { outcome: "FAILED", teardownConfirmed: true, error: "Idle executor could not start." };
+  }
+  try {
+    return await execution;
+  } catch {
+    return { outcome: "FAILED", teardownConfirmed: false, error: "Idle executor rejected after dispatch. Confirm native teardown before retrying." };
+  }
+}
 type ObservedBackend = ExecutionBackend & {
   launchObserved?: (request: ApprovedLaunch & {
     environment: Readonly<Record<string, string>>; timeoutMs: number; rootIdentities: readonly RootIdentity[];
@@ -97,6 +113,7 @@ export interface BackgroundWorkOptions {
   gate?: ModelRequestGate;
   /** M03 approved-launch gate; absent means commands stay HOLD_EXECUTION_PROFILE. */
   executionGate?: (request: { profileId: string; spec: OwnedCommandSpec }) => Promise<ExecutionGateDecision>;
+  /** A synchronous throw means no native work started. After dispatch, return a teardown receipt. */
   idleExecutor?: (work: BackgroundWorkRecord, signal: AbortSignal) => Promise<IdleExecutionResult>;
   /** Callable fork API exposed by the pinned Hermes wrapper; absent means
    * review/idle forks stay UNSUPPORTED_FORK and REVIEW admits hold. */
@@ -363,7 +380,7 @@ export class BackgroundWorkCoordinator {
   private readonly serviceSupervisor?: ServiceSupervisorAdapter | null;
   private readonly outputPublished = new Set<string>();
   private readonly sessions = new Map<string, CommandSession>();
-  private readonly permits = new Map<string, { release: () => void; teardownConfirmed: boolean }>();
+  private readonly permits = new Map<string, { release: () => void; awaitingConfirmation: boolean }>();
   private readonly idleControls = new Map<string, AbortController>();
   private readonly executorWork = new Set<Promise<unknown>>();
   private readonly starting = new Map<string, Promise<BackgroundWorkRecord>>();
@@ -1095,40 +1112,50 @@ export class BackgroundWorkCoordinator {
     // organization proposals only, behind the idle flag and permit custody.
     if (!this.idleExecutor) return { status: "BLOCKED", blockedReason: BACKGROUND_HOLD_REASONS.forkApi };
     const control = new AbortController();
+    if (this.idleControls.has(work.workId) || this.permits.has(work.workId)) return { status: "BLOCKED", blockedReason: "IDLE_LIMIT" };
     this.idleControls.set(work.workId, control);
     const timer = setTimeout(() => control.abort(), Math.max(1, work.deadlineMs - this.now()));
     timer.unref?.();
-    let permit: { release: () => void } | null = null;
+    let permit: { release: () => void; awaitingConfirmation: boolean } | undefined;
+    let dispatched = false;
     try {
       if (this.gate) {
         const release = await this.gate.acquire("background", work.owner.accountBinding, control.signal);
-        permit = { release };
-        this.permits.set(work.workId, { release, teardownConfirmed: false });
+        permit = { release, awaitingConfirmation: false };
+        this.permits.set(work.workId, permit);
       }
-      this.store.internal("background.work.running", null, () => {
+      const admission = this.revalidateDelivery(delivery);
+      if (!admission.ok || control.signal.aborted) {
+        this.releasePermitIfConfirmed(work.workId, true);
+        return { status: "BLOCKED", blockedReason: admission.ok ? "CANCELLED" : admission.blockedReason };
+      }
+      const running = this.store.internal("background.work.running", null, () => {
         const current = this.requireWork(work.workId);
-        if (current.state !== "SETTLED" || current.outcome === "FAILED") this.transition(current, "RUNNING", { startedAtMs: current.startedAtMs ?? this.now(), lastRunAtMs: this.now(), outcome: null, settledAtMs: null });
-      });
-      const execution = this.idleExecutor(this.requireWork(work.workId), control.signal);
+        return this.transition(current, "RUNNING", { startedAtMs: current.startedAtMs ?? this.now(), lastRunAtMs: this.now(), outcome: null, settledAtMs: null });
+      }) as BackgroundWorkRecord;
+      const execution = executeIdle(this.idleExecutor, running, control.signal);
+      dispatched = true;
       this.executorWork.add(execution);
-      void execution.catch(() => {}).finally(() => this.executorWork.delete(execution));
-      const result = await execution;
-      if (permit) this.permits.set(work.workId, { release: permit.release, teardownConfirmed: result.teardownConfirmed });
-      this.store.internal("background.idle.settled", null, () => {
-        const current = this.requireWork(work.workId);
-        if (current.state === "SETTLED") return;
-        // Advisory output stays separate from foreground messages; the idle
-        // job itself remains admitted for its next interval occurrence.
-        this.store.put("backgroundAdvisory", `${work.workId}:${delivery.occurrence.occurrenceKey}`, work.owner.threadId, { workId: work.workId, occurrenceKey: delivery.occurrence.occurrenceKey, advisory: result.advisory ?? null, invalidated: current.invalidated, createdAt: iso(this.now()) });
-        const failed = result.outcome === "FAILED";
-        if (!result.teardownConfirmed) this.transition(current, "UNKNOWN", { error: result.error ?? "Idle teardown was not confirmed." });
-        else this.transition(current, control.signal.aborted || failed ? "SETTLED" : "RUNNING", control.signal.aborted ? { outcome: "CANCELLED", settledAtMs: this.now() } : failed ? { outcome: "FAILED", settledAtMs: this.now(), error: result.error ?? "Idle execution failed." } : { lastRunAtMs: this.now(), error: null });
-        this.releasePermitIfConfirmed(work.workId, result.teardownConfirmed);
-      });
+      const result = await execution.finally(() => this.executorWork.delete(execution));
+      try {
+        this.store.internal("background.idle.settled", null, () => {
+          const current = this.requireWork(work.workId);
+          if (current.state === "SETTLED" || current.state === "UNKNOWN") return;
+          // Advisory output stays separate from foreground messages; the idle
+          // job itself remains admitted for its next interval occurrence.
+          this.store.put("backgroundAdvisory", `${work.workId}:${delivery.occurrence.occurrenceKey}`, work.owner.threadId, { workId: work.workId, occurrenceKey: delivery.occurrence.occurrenceKey, advisory: result.advisory ?? null, invalidated: current.invalidated, createdAt: iso(this.now()) });
+          const failed = result.outcome === "FAILED";
+          if (!result.teardownConfirmed) this.transition(current, "UNKNOWN", { error: result.error ?? "Idle teardown was not confirmed." });
+          else this.transition(current, control.signal.aborted || failed ? "SETTLED" : "RUNNING", control.signal.aborted ? { outcome: "CANCELLED", settledAtMs: this.now() } : failed ? { outcome: "FAILED", settledAtMs: this.now(), error: result.error ?? "Idle execution failed." } : { lastRunAtMs: this.now(), error: null });
+        });
+      } finally {
+        if (permit && this.permits.get(work.workId) === permit) this.releasePermitIfConfirmed(work.workId, result.teardownConfirmed);
+      }
       if (!result.teardownConfirmed) return { status: "UNCERTAIN", reason: result.error ?? "Idle teardown was not confirmed." };
       if (result.outcome === "FAILED") return { status: "FAILED", error: result.error ?? "Idle execution failed." };
       return { status: "DELIVERED", receiptRef: work.workId };
     } catch (error) {
+      if (!dispatched && permit && this.permits.get(work.workId) === permit) this.releasePermitIfConfirmed(work.workId, true);
       const code = (error as HarnessError)?.code;
       if (code === "MODEL_REQUEST_CANCELLED") return { status: "BLOCKED", blockedReason: "CANCELLED" };
       return { status: "FAILED", error: error instanceof Error ? error.message : String(error) };
@@ -1143,13 +1170,13 @@ export class BackgroundWorkCoordinator {
   private releasePermitIfConfirmed(workId: string, teardownConfirmed: boolean): void {
     const permit = this.permits.get(workId);
     if (!permit) return;
-    if (!teardownConfirmed) { permit.teardownConfirmed = false; return; }
+    if (!teardownConfirmed) { permit.awaitingConfirmation = true; return; }
     this.permits.delete(workId);
     permit.release();
   }
   confirmTeardown(workId: string): void {
     this.store.internal("background.teardown.confirmed", null, () => {
-      this.releasePermitIfConfirmed(workId, true);
+      if (this.permits.get(workId)?.awaitingConfirmation) this.releasePermitIfConfirmed(workId, true);
     });
   }
   permitHeld(workId: string): boolean { return this.permits.has(workId); }
@@ -1463,7 +1490,7 @@ export class BackgroundWorkCoordinator {
   }
 
   get busy(): boolean {
-    return this.scheduler.busy || this.sessions.size > 0 || this.executorWork.size > 0 || [...this.permits.values()].some(permit => !permit.teardownConfirmed);
+    return this.scheduler.busy || this.sessions.size > 0 || this.executorWork.size > 0 || this.permits.size > 0;
   }
 
   closeSummary(): { serviceSupervisorProven: boolean; runWorkStopsWithApp: boolean; uncertainWork: number; activeWork: number } {
