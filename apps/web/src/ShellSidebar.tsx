@@ -213,14 +213,13 @@ export function ShellSidebar({
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [reorderNotice, setReorderNotice] = useState<string | undefined>();
   const reorderNoticeFrame = useRef<number>(0);
-  const [transitionNotice, setTransitionNotice] = useState('');
   const transitionNoticeTimer = useRef<number>(0);
   // Announces a user-triggered thread state transition in the persistent status
   // region; resetting the text first so identical consecutive messages re-announce.
   const announceTransition = (text: string) => {
     window.clearTimeout(transitionNoticeTimer.current);
-    setTransitionNotice('');
-    transitionNoticeTimer.current = window.setTimeout(() => setTransitionNotice(text), 30);
+    setLiveStatus('');
+    transitionNoticeTimer.current = window.setTimeout(() => setLiveStatus(text), 30);
   };
   useEffect(() => () => window.clearTimeout(transitionNoticeTimer.current), []);
   useEffect(() => {
@@ -314,6 +313,10 @@ export function ShellSidebar({
     ? (search ? (filter === 'all' ? 'No matching threads.' : `No matching ${filter} threads.`) : filter === 'working' ? 'No working threads right now.' : filter === 'waiting' ? 'No threads waiting for your input.' : 'Your threads will appear here.')
     : search.trim() ? `${visibleMatching.length} matching ${visibleMatching.length === 1 ? 'thread' : 'threads'}`
     : filter === 'all' ? 'Showing all threads' : `Showing ${filter} threads`;
+  const [liveStatus, setLiveStatus] = useState(searchStatus);
+  useEffect(() => {
+    setLiveStatus(current => current === searchStatus ? current : searchStatus);
+  }, [searchStatus]);
   const reorderPauseId = useId();
   const rowShortcuts = ariaKeyShortcuts([
     ...(onPlaceThread ? ['thread-place' as const] : []),
@@ -727,7 +730,7 @@ export function ShellSidebar({
       {/* Persistent live region: announcements must update an existing
           element — mounting a status region is missed by some screen readers. */}
       <div className="sr-only" role="status" aria-atomic="true">
-        {reorderNotice ?? (transitionNotice || searchStatus)}
+        {reorderNotice ?? liveStatus}
       </div>
       <div className="sidebar-search-meta" aria-hidden="true">{locked ? `${searchStatus} · Reordering paused` : searchStatus}</div>
       {filter !== 'all' && (
