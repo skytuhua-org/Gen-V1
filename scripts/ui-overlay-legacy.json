@@ -269,13 +269,13 @@
     },
     {
       "file": "apps/web/src/work-objects.css",
-      "line": 8,
-      "column": 3735,
+      "line": 9,
+      "column": 1088,
       "rule": "ad-hoc-overlay",
       "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
-      "fingerprint": "c8569ffbdb7b7bd9bc8af7b96af600bf3c39a207387b1e066bbd121612baba40",
+      "fingerprint": "58bb354d0094af537f98c7a4ccdf6a57d9cb656ecb7f8ca57c467ca9c79189b8",
       "reason": "Retained geometry: trace-local collapse control, not a popup.",
-      "evidence": ".trace-collapse{position:absolute;top:12px;width:18px;height:23px;z-index:3;padding:0;color:var(--muted);display:grid;place-items:center}.trace-collapse:disabled{pointer-events:none;visibility:hidden}.trace-span:focus-vi",
+      "evidence": ".trace-collapse{position:absolute;top:5px;width:18px;height:19px;z-index:3;padding:0;color:var(--muted);display:grid;place-items:center}.trace-collapse:disabled{pointer-events:none;visibility:hidden}.trace-span:focus-vi",
       "disposition": "retained-geometry"
     },
     {

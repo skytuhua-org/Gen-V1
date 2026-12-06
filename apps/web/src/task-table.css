@@ -45,7 +45,7 @@
 .task-table input[type=checkbox] { margin:0; vertical-align:middle; }
 .task-table-filter { margin-left:auto; display:flex; align-items:center; gap:6px; min-width:0; }
 .task-table-filter-field { display:flex; align-items:center; gap:6px; height:28px; padding:0 8px; border:1px solid var(--control-border); border-radius:6px; background:var(--surface); }
-.task-table-filter-field[data-active=true] { border-color:var(--accent-fg,var(--accent)); color:var(--accent-fg,var(--accent)); background:var(--accent-bg,color-mix(in srgb,var(--accent) 14%,var(--surface))); }
+.task-table-filter-field[data-active=true] { border-color:var(--text); color:var(--text); background:var(--subtle); }
 .task-table .task-table-filter input { width:96px; min-width:0; padding:0; height:auto; border:0; border-radius:0; background:transparent; color:var(--text); font:inherit; }
 .task-table .task-table-clear { flex:none; border:0; padding:5px 4px; background:transparent; color:var(--text); font:inherit; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
 .task-table .task-table-follow { position:static; margin-top:8px; }

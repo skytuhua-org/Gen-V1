@@ -2,7 +2,6 @@ import {useContext,useEffect,useId,useMemo,useRef,type KeyboardEvent} from 'reac
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowUpRight,Check,Minus} from 'lucide-react';
 import {EVERYDAY_SCHEMAS,EVERYDAY_DATA_SCHEMAS,boundedEverydayData,type StatsData,type CredentialEntryProps} from '../../../packages/ui-catalog/everyday';
-import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {animateTask} from './task-motion';
 import {CredentialEntry} from './CredentialEntry';
@@ -20,7 +19,6 @@ function metricValue(metric:StatsData['metrics'][number],value=metric.value){
   if(metric.format==='currency'){const code=metric.currency!;let format=currencyFormats.get(code);if(!format){format=new Intl.NumberFormat(undefined,{style:'currency',currency:code,maximumFractionDigits:2});currencyFormats.set(code,format);}return format.format(value);}
   return number(value)+(metric.format==='percent'?'%':'');
 }
-function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="everyday-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function useSelectionMotion(identity:string|undefined){
   const ref=useRef<HTMLDivElement>(null),previous=useRef(identity);
   useEffect(()=>{const changed=previous.current!==identity;previous.current=identity;if(!changed)return;const animation=animateTask(ref.current,[{opacity:.7,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],200);return()=>animation?.cancel();},[identity]);return ref;
@@ -50,7 +48,7 @@ function Stats({element:{props}}:ComponentRenderProps){
     <div className="everyday-selected-stat" ref={detail} role="region" aria-label="Selected statistic" id={`${id}-selected`}>
       <p className="everyday-stat-label">{selected.label}</p><div className="everyday-stat-result"><strong className="everyday-stat-value">{metricValue(selected)}</strong>{selected.value!==null&&selected.unit&&selected.format!=='percent'&&<span>{selected.unit}</span>}</div>
       {delta&&<p className={`everyday-stat-comparison${delta.favorable===true?' is-favorable':delta.favorable===false?' is-unfavorable':''}`}><span>{delta.value===null?'Change unavailable':`${delta.value>0?'+':''}${number(delta.value)}${delta.unit==='percent'?'%':delta.unit==='percentage-points'?' pp':''}`}</span>{delta.label}</p>}<Trend metric={selected}/>
-    </div><Source text={parsed.data.source}/></section>;
+    </div></section>;
 }
 type ComparisonState={selectedId:string;differencesOnly:boolean};
 const comparisonValue=(value:string|number|boolean|null|undefined)=>value==null?'Unavailable':typeof value==='boolean'?(value?'Yes':'No'):typeof value==='number'?number(value):value;
@@ -70,6 +68,6 @@ export function Comparison({element:{props}}:ComponentRenderProps){
     <div className="everyday-diff" ref={detail} role="table" aria-label="Compare options" style={{gridTemplateColumns:`minmax(110px,auto) repeat(${options.length},minmax(0,1fr))`}}><div className="everyday-diff-row is-head" role="row"><span role="columnheader"/><>{options.map(option=><span key={option.id} role="columnheader" className={option.id===selected.id?'is-selected':''}>{option.label}</span>)}</></div>{criteria.map(criterion=><div className="everyday-diff-row" role="row" key={criterion.id}><span role="rowheader" className="everyday-diff-label">{criterion.label}{criterion.unit&&<small>{criterion.unit}</small>}</span>{options.map(option=><span key={option.id} role="cell" className={`${option.id===selected.id?'is-selected ':''}${option.values[criterion.id]==null?'is-unavailable':''} ${typeof option.values[criterion.id]==='number'?'number':''}`}>{comparisonValue(option.values[criterion.id])}</span>)}</div>)}</div>
     {!criteria.length&&<p className="everyday-empty"><Minus size={13}/>The supplied values are the same for every option.</p>}
     {p.actionId&&<footer className="everyday-comparison-footer"><button type="button" className="primary" disabled={action.busy} onClick={()=>void action.run(p.actionId!,{optionId:selected.id,label:selected.label})}>{action.busy?'Submitting…':p.actionLabel??`Continue with ${selected.label}`}<ArrowUpRight size={13}/></button></footer>}
-    {action.error&&<p className="error-text" role="status">{action.error}</p>}<Source text={parsed.data.source}/></section>;
+    {action.error&&<p className="error-text" role="status">{action.error}</p>}</section>;
 }
 export const EVERYDAY_REGISTRY:ComponentRegistry={Stats,Comparison,CredentialEntry:({element:{props}})=><CredentialEntry {...props as CredentialEntryProps}/>};

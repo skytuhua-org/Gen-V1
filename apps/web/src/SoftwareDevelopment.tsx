@@ -2,7 +2,6 @@ import {useContext,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type 
 import {useStateStore,type ComponentRenderProps,type ComponentRegistry} from '@json-render/react';
 import {ArrowRight,ArrowUpRight,Braces,FileCode2,GitBranch,ShieldCheck,Terminal} from 'lucide-react';
 import {SOFTWARE_DATA_SCHEMAS,SOFTWARE_SCHEMAS,type PipelineData,type SoftwareProps} from '../../../packages/ui-catalog/software-development';
-import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactDiffPrefs,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {annotateUnified} from './intraline-diff';
 import {DiffText} from './DiffText';
@@ -42,7 +41,6 @@ function useDetailMotion<T extends HTMLElement=HTMLDivElement>(selected:string|u
   },[]);return ref;
 }
 function Title({title,children}:{title?:string;children?:ReactNode}){const outer=useContext(ArtifactTitle);return <header className="software-heading">{title&&title!==outer&&<h4>{title}</h4>}{children}</header>;}
-function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="software-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function Unavailable({name}:{name:string}){return <p className="task-unavailable">{name} data is unavailable. Ask the agent to refresh its source.</p>;}
 type ListItem={id:string;label:string;ariaLabel?:string;meta?:ReactNode;icon?:ReactNode};
 function SelectList({items,selected,select,label,panelId,className=''}:{items:ListItem[];selected?:string;select:(id:string)=>void;label:string;panelId:string;className?:string}){
@@ -78,7 +76,6 @@ function Diagnostics({element:{props}}:ComponentRenderProps){
       </div>
       <SelectList className="software-check-inventory" items={items.map(item=>({id:item.id,label:item.title,icon:<span className={`software-diagnostic-node software-state-${item.status}`}><StatusIcon status={statusKind[item.status]}/></span>,meta:<><span>{item.file}{item.line?`:${item.line}`:''}</span><span className={`software-state-${item.status}`}>{statusLabel[item.status]}</span></>}))} selected={selected.id} select={select} label="Diagnostics" panelId={panelId}/>
     </div>:<p className="software-empty">No diagnostics reported.</p>}
-    <Source text={parsed.data.source}/>
   </section>;
 }
 
@@ -122,7 +119,6 @@ function ChangeSet({element:{props}}:ComponentRenderProps){
         <Action props={p} payload={{fileId:selected.id,path:selected.path,status:selected.status}} fallback="Review change"/>
       </div>
     </div>:<p className="software-empty">No changed files reported.</p>}
-    <Source text={parsed.data.source}/>
   </section>;
 }
 
@@ -151,7 +147,6 @@ function ApiExplorer({element:{props}}:ComponentRenderProps){
         <Action props={p} payload={{endpointId:selected.id,method:selected.method,path:selected.path}} fallback="Review endpoint" unavailable="No API executor connected"/>
       </div>
     </div>:<p className="software-empty">No endpoints in this contract.</p>}
-    <Source text={parsed.data.source}/>
   </section>;
 }
 
@@ -198,7 +193,6 @@ function Pipeline({element:{props}}:ComponentRenderProps){
         <Action props={p} payload={{stageId:selected.id,name:selected.name,command:selected.command,status:selected.status}} fallback="Inspect stage" unavailable="No build or release executor connected"/>
       </div>
     </div>:<p className="software-empty">No stages reported.</p>}
-    <Source text={parsed.data.source}/>
   </section>;
 }
 
@@ -231,7 +225,6 @@ function DependencyCheck({element:{props}}:ComponentRenderProps){
     <Action props={p} payload={{findingId:selected.id,packageName:selected.packageName,severity:selected.severity}} fallback="Review finding" unavailable="No dependency upgrade executor connected"/>
    </div>
   </div>:<p className="software-empty">No dependency findings reported.</p>}
-  <Source text={parsed.data.source}/>
  </section>;
 }
 
