@@ -3194,6 +3194,7 @@
     "evals/project-memory-study.ts",
     "evals/review.ts",
     "evals/runner.ts",
+    "evals/smoke.ts",
     "evals/token-efficiency/README.md",
     "evals/token-efficiency/answer-artifact.ts",
     "evals/token-efficiency/cache-protocol.ts",
