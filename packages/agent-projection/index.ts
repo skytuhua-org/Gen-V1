@@ -54,9 +54,9 @@ function checkedProjectionState<T>(schema: z.ZodType<T>, value: unknown): T {
   return parsed.data as T;
 }
 const projectionThreadSchema = z.looseObject({
-  id: z.string().min(1), title: z.string(), projectName: z.string().nullable(), createdAt: z.string(), updatedAt: z.string(),
-  status: z.enum(['ready', 'working', 'awaiting_input', 'stopped', 'interrupted', 'completed', 'failed']), epoch: z.number().int().nonnegative(),
-  runId: z.string().nullable(), modelId: z.string().nullable(), sessionPath: z.string().nullable(), accountId: z.string().nullable().optional(),
+  id: z.string().min(1), title: z.string(), projectName: z.string().nullable().optional(), createdAt: z.string(), updatedAt: z.string(),
+  status: z.enum(['ready', 'working', 'awaiting_input', 'stopped', 'interrupted', 'completed', 'failed']), epoch: z.number().int().nonnegative().optional(),
+  runId: z.string().nullable().optional(), modelId: z.string().nullable().optional(), sessionPath: z.string().nullable().optional(), accountId: z.string().nullable().optional(),
   mode: z.enum(['plan', 'build']).optional(), kind: z.enum(['main', 'side', 'delegate']).optional(), parentThreadId: z.string().optional(),
   jobId: z.string().optional(), projectId: z.string().optional(), workspaceId: z.string().optional(), sideParentId: z.string().optional(),
 });

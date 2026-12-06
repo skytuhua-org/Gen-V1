@@ -62,6 +62,14 @@ it('fails closed with controlled errors when thread inventory JSON is malformed'
   expect(() => x.open()).toThrow(expect.objectContaining({ code: 'AGENT_PROJECTION_STORE_INVALID' }));
 });
 
+it('accepts legacy conversations without newer optional thread metadata', () => {
+  const x = setup();
+  const legacy = thread('legacy-parent', { status: 'completed', runId: null }) as Partial<Thread>;
+  delete legacy.projectName; delete legacy.epoch; delete legacy.runId; delete legacy.modelId; delete legacy.sessionPath;
+  x.putThread(legacy as Thread); x.putMessage('legacy-parent', 'legacy-message', 'visible');
+  expect(x.open().inventory({}).items).toEqual([expect.objectContaining({ threadId: 'legacy-parent', projectName: null, modelId: null })]);
+});
+
 it('fails closed for exact malformed planning rows while isolating unrelated data corruption', () => {
   const isolated = setup(); isolated.putThread(thread('parent'));
   isolated.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('data', 'foreign-plan', 'foreign', '{malformed');
