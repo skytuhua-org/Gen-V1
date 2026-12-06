@@ -17,15 +17,16 @@ afterEach(() => {
   spawn.mockReset();
 });
 
-function guard() {
+function guard(options?: { closeOnEnd?: boolean; closeOnKill?: boolean }) {
   const requests: { id: string; command: string }[] = [];
   const child = Object.assign(new EventEmitter(), {
     stdout: new PassThrough(), stderr: new PassThrough(),
     stdin: new Writable({
       write(bytes, _encoding, done) { requests.push(JSON.parse(String(bytes))); done(); },
-      final(done) { queueMicrotask(() => close(0)); done(); },
+      final(done) { if (options?.closeOnEnd !== false) queueMicrotask(() => close(0)); done(); },
     }),
-    kill: vi.fn(() => { close(1); return true; }),
+    kill: vi.fn(() => { if (options?.closeOnKill !== false) close(1); return true; }),
+    unref: vi.fn(),
   });
   let closed = false;
   function close(code: number) { if (!closed) { closed = true; child.emit('exit', code, null); child.emit('close', code, null); } }
@@ -41,9 +42,26 @@ function observe<T>(operation: Promise<T>) {
   return { result, settled: () => settled };
 }
 
-it('admits a valid first acquisition after the observed cold-start delay and closes its guard', async () => {
-  const g = guard(), action = vi.fn(async () => 'guarded');
+function startupCase(options?: Parameters<typeof guard>[0], action: (manifest: readonly GuardEntry[]) => Promise<unknown> = vi.fn(async () => undefined)) {
+  const g = guard(options);
   const observed = observe(startupGuard([path], signal(), action));
+  return { g, action, observed };
+}
+
+async function expectDenied(observed: ReturnType<typeof observe>, action: unknown, g: ReturnType<typeof guard>, expected: Record<string, unknown> = { code: 'CAPABILITY_DENIED' }, stdinEnded = true) {
+  expect((await observed.result).error).toMatchObject(expected);
+  expect(action).not.toHaveBeenCalled();
+  if (stdinEnded) expect(g.child.stdin.writableEnded).toBe(true);
+}
+
+async function advancePastDeadline(observed: ReturnType<typeof observe>, beforeMs: number, finalMs = 1) {
+  await vi.advanceTimersByTimeAsync(beforeMs);
+  expect(observed.settled()).toBe(false);
+  await vi.advanceTimersByTimeAsync(finalMs);
+}
+
+it('admits a valid first acquisition after the observed cold-start delay and closes its guard', async () => {
+  const { g, action, observed } = startupCase(undefined, vi.fn(async () => 'guarded'));
   await vi.advanceTimersByTimeAsync(31_944);
   expect(action).not.toHaveBeenCalled();
   expect(observed.settled()).toBe(false);
@@ -55,14 +73,9 @@ it('admits a valid first acquisition after the observed cold-start delay and clo
 });
 
 it('denies a silent first acquisition at its bounded startup deadline without entering the action', async () => {
-  const g = guard(), action = vi.fn(async () => undefined);
-  const observed = observe(startupGuard([path], signal(), action));
-  await vi.advanceTimersByTimeAsync(44_999);
-  expect(observed.settled()).toBe(false);
-  await vi.advanceTimersByTimeAsync(1);
-  expect((await observed.result).error).toMatchObject({ code: 'CAPABILITY_DENIED' });
-  expect(action).not.toHaveBeenCalled();
-  expect(g.child.stdin.writableEnded).toBe(true);
+  const { g, action, observed } = startupCase();
+  await advancePastDeadline(observed, 44_999);
+  await expectDenied(observed, action, g);
 });
 
 it('ignores a nested startup opt-in and keeps its acquisition deadline at fifteen seconds', async () => {
@@ -72,13 +85,9 @@ it('ignores a nested startup opt-in and keeps its acquisition deadline at fiftee
   g.reply(0);
   await vi.advanceTimersByTimeAsync(0);
   expect(g.requests.map(request => request.command)).toEqual(['acquire', 'acquire']);
-  await vi.advanceTimersByTimeAsync(14_999);
-  expect(observed.settled()).toBe(false);
-  await vi.advanceTimersByTimeAsync(1);
+  await advancePastDeadline(observed, 14_999);
   expect(observed.settled()).toBe(true);
-  expect((await observed.result).error).toMatchObject({ code: 'CAPABILITY_DENIED' });
-  expect(nested).not.toHaveBeenCalled();
-  expect(g.child.stdin.writableEnded).toBe(true);
+  await expectDenied(observed, nested, g);
 });
 
 it('keeps the later release deadline at fifteen seconds', async () => {
@@ -89,9 +98,7 @@ it('keeps the later release deadline at fifteen seconds', async () => {
   await vi.advanceTimersByTimeAsync(0);
   expect(nested).toHaveBeenCalledOnce();
   expect(g.requests.map(request => request.command)).toEqual(['acquire', 'acquire', 'release']);
-  await vi.advanceTimersByTimeAsync(14_999);
-  expect(observed.settled()).toBe(false);
-  await vi.advanceTimersByTimeAsync(1);
+  await advancePastDeadline(observed, 14_999);
   expect((await observed.result).error).toMatchObject({ code: 'CAPABILITY_DENIED' });
   expect(g.child.stdin.writableEnded).toBe(true);
 });
@@ -99,32 +106,31 @@ it('keeps the later release deadline at fifteen seconds', async () => {
 it('preserves the separately bounded metadata import deadline', async () => {
   const g = guard(), action = vi.fn(async () => undefined);
   const observed = observe(startupGuard([{ ...path, tree: true, readOnly: true, gitMetadataImport: true }], signal(), action));
-  await vi.advanceTimersByTimeAsync(119_999);
-  expect(observed.settled()).toBe(false);
-  await vi.advanceTimersByTimeAsync(1);
-  expect((await observed.result).error).toMatchObject({ code: 'CAPABILITY_DENIED' });
-  expect(action).not.toHaveBeenCalled();
-  expect(g.child.stdin.writableEnded).toBe(true);
+  await advancePastDeadline(observed, 119_999);
+  await expectDenied(observed, action, g);
 });
 
 it('still denies a mismatched first response immediately', async () => {
-  const g = guard(), action = vi.fn(async () => undefined);
-  const observed = observe(startupGuard([path], signal(), action));
+  const { g, action, observed } = startupCase();
   await vi.advanceTimersByTimeAsync(0);
   g.child.stdout.write('wrong-request-id\n');
-  expect((await observed.result).error).toMatchObject({ code: 'CAPABILITY_DENIED' });
-  expect(action).not.toHaveBeenCalled();
-  expect(g.child.stdin.writableEnded).toBe(true);
+  await expectDenied(observed, action, g);
 });
 
 it('still denies native acquisition failure immediately and retains its numeric code', async () => {
-  const g = guard(), action = vi.fn(async () => undefined);
-  const observed = observe(startupGuard([path], signal(), action));
+  const { g, action, observed } = startupCase();
   await vi.advanceTimersByTimeAsync(0);
   g.child.stderr.write('GUARD_NATIVE_ERROR:32\n'); g.close(1);
-  expect((await observed.result).error).toMatchObject({ code: 'CAPABILITY_DENIED', details: { nativeCode: '32' } });
-  expect(action).not.toHaveBeenCalled();
-  expect(g.child.stdin.writableEnded).toBe(true);
+  await expectDenied(observed, action, g, { code: 'CAPABILITY_DENIED', details: { nativeCode: '32' } });
+});
+
+it('retains native details written between process exit and stream close', async () => {
+  const { g, action, observed } = startupCase();
+  await vi.advanceTimersByTimeAsync(0);
+  g.child.emit('exit', 1, null);
+  g.child.stderr.write('GUARD_NATIVE_ERROR:32\n');
+  g.child.emit('close', 1, null);
+  await expectDenied(observed, action, g, { code: 'CAPABILITY_DENIED', details: { nativeCode: '32' } }, false);
 });
 
 it('does not enter the action if cancelled while waiting for a valid startup reply', async () => {
@@ -132,32 +138,118 @@ it('does not enter the action if cancelled while waiting for a valid startup rep
   const observed = observe(startupGuard([path], controller.signal, action));
   await vi.advanceTimersByTimeAsync(31_944);
   controller.abort(); g.reply(0);
-  expect((await observed.result).error).toMatchObject({ code: 'CANCELLED' });
-  expect(action).not.toHaveBeenCalled();
-  expect(g.child.stdin.writableEnded).toBe(true);
+  await expectDenied(observed, action, g, { code: 'CANCELLED' });
 });
 
-it('keeps unrelated first acquisitions at fifteen seconds', async () => {
+it('bounds unrelated first acquisitions at the cold-start deadline', async () => {
   const g = guard(), action = vi.fn(async () => undefined);
   const observed = observe(withPathGuard([path], signal(), action));
+  // Every freshly spawned guard is cold regardless of caller context: PowerShell
+  // startup and C# initialization affect its first round-trip, so the cold
+  // budget applies even without the startup opt-in (issue #2741).
   await vi.advanceTimersByTimeAsync(14_999);
   expect(observed.settled()).toBe(false);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(observed.settled()).toBe(false);
   await vi.advanceTimersByTimeAsync(1);
-  expect((await observed.result).error).toMatchObject({ code: 'CAPABILITY_DENIED' });
-  expect(action).not.toHaveBeenCalled();
-  expect(g.child.stdin.writableEnded).toBe(true);
+  await expectDenied(observed, action, g);
 });
 
-
-it('rejects late sixteen-second replies on each fresh ordinary guard', async () => {
+it('admits a slow cold first reply but rejects replies past the cold deadline on each fresh ordinary guard', async () => {
   for (let attempt = 0; attempt < 2; attempt++) {
     const g = guard(), action = vi.fn(async () => 'guarded');
     const observed = observe(withPathGuard([path], signal(), action));
-    await vi.advanceTimersByTimeAsync(14_999);
+    // A reply inside the cold budget is accepted even beyond fifteen seconds.
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(observed.settled()).toBe(false); expect(action).not.toHaveBeenCalled();
+    g.reply(0);
+    expect(await observed.result).toEqual({ value: 'guarded', error: undefined });
+    expect(action).toHaveBeenCalledOnce();
+    expect(g.child.stdin.writableEnded).toBe(true);
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const g = guard(), action = vi.fn(async () => 'guarded');
+    const observed = observe(withPathGuard([path], signal(), action));
+    await vi.advanceTimersByTimeAsync(44_999);
     expect(observed.settled()).toBe(false); expect(action).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1_001); g.reply(0);
-    expect((await observed.result).error).toMatchObject({code: 'CAPABILITY_DENIED'});
-    expect(action).not.toHaveBeenCalled(); expect(g.child.stdin.writableEnded).toBe(true);
+    await expectDenied(observed, action, g);
   }
-  expect(spawn).toHaveBeenCalledTimes(2);
+  expect(spawn).toHaveBeenCalledTimes(4);
+});
+
+it('settles a denied startup acquisition inside the bounded close when the child never exits', async () => {
+  const { g, action, observed } = startupCase({ closeOnEnd: false, closeOnKill: false }, vi.fn(async () => 'guarded'));
+  const stdoutClosed = vi.fn();
+  g.child.stdout.once('close', stdoutClosed);
+  await vi.advanceTimersByTimeAsync(45_000);
+  expect(observed.settled()).toBe(false);
+  expect(action).not.toHaveBeenCalled();
+  expect(g.child.stdin.writableEnded).toBe(true);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(g.child.kill).toHaveBeenCalledTimes(1);
+  expect(observed.settled()).toBe(false);
+  await vi.advanceTimersByTimeAsync(1_999);
+  expect(observed.settled()).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  await expectDenied(observed, action, g, { code: 'CAPABILITY_DENIED' }, false);
+  expect(g.child.kill).toHaveBeenCalledTimes(1);
+  expect(g.child.unref).toHaveBeenCalledTimes(1);
+  expect(g.child.stdin.destroyed).toBe(true);
+  expect(g.child.listenerCount('close')).toBe(0);
+  g.child.stdout.emit('close');
+  expect(stdoutClosed).toHaveBeenCalledOnce();
+  expect(() => g.child.emit('error', new Error('late child shutdown error'))).not.toThrow();
+  expect(() => g.child.stdin.emit('error', new Error('late pipe shutdown error'))).not.toThrow();
+  g.child.stdout.write('late-reply\n');
+  expect((await observed.result).error).toMatchObject({ code: 'CAPABILITY_DENIED' });
+});
+
+it('fails closed when a fulfilled action cannot confirm the guard child closed', async () => {
+  const { g, observed } = startupCase({ closeOnEnd: false, closeOnKill: false }, async () => 'guarded');
+  await vi.advanceTimersByTimeAsync(0);
+  g.reply(0);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(observed.settled()).toBe(false);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(g.child.kill).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1_999);
+  expect(observed.settled()).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect((await observed.result).error).toMatchObject({ code: 'CAPABILITY_DENIED' });
+  expect(g.child.unref).toHaveBeenCalledTimes(1);
+});
+
+it('still returns the action value when the close is confirmed after one kill attempt', async () => {
+  const { g, observed } = startupCase({ closeOnEnd: false }, async () => 'guarded');
+  await vi.advanceTimersByTimeAsync(0);
+  g.reply(0);
+  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(g.child.kill).toHaveBeenCalledTimes(1);
+  expect(await observed.result).toEqual({ value: 'guarded', error: undefined });
+  expect(g.child.unref).not.toHaveBeenCalled();
+});
+
+it('classifies native diagnostics that arrive after exit grace but before close', async () => {
+  const { g, action, observed } = startupCase({ closeOnEnd: false, closeOnKill: false });
+  await vi.advanceTimersByTimeAsync(0);
+  g.child.emit('exit', 1, null);
+  await vi.advanceTimersByTimeAsync(250);
+  g.child.stderr.write('GUARD_NATIVE_ERROR:32\nGUARD_NATIVE_MESSAGE:Replacement destination bytes changed\n');
+  g.close(1);
+  await expectDenied(observed, action, g, { code: 'PRECONDITION_FAILED', details: { nativeCode: '32' } }, false);
+});
+
+it('keeps the denied error and its native details through an unconfirmed close', async () => {
+  const { g, action, observed } = startupCase({ closeOnEnd: false, closeOnKill: false });
+  await vi.advanceTimersByTimeAsync(0);
+  g.child.stderr.write('GUARD_NATIVE_ERROR:32\n'); g.child.emit('exit', 1, null);
+  await vi.advanceTimersByTimeAsync(249);
+  expect(observed.settled()).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(g.child.kill).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(2_000);
+  await expectDenied(observed, action, g, { code: 'CAPABILITY_DENIED', details: { nativeCode: '32' } }, false);
 });

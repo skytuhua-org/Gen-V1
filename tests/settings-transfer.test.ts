@@ -22,7 +22,7 @@ describe('buildSettingsFile',()=>{
   expect(Object.keys(parsed.preferences).sort()).toEqual([...PORTABLE_PREFERENCE_KEYS].sort());
   expect(parsed.preferences.backgroundStyle).toBe('solid');
   expect(parsed.preferences).not.toHaveProperty('browserStartUrl');
-  expect(Object.keys(parsed.preferences.keybindings)).toHaveLength(6);
+  expect(Object.keys(parsed.preferences.keybindings)).toHaveLength(Object.keys(DEFAULT_PREFERENCES.keybindings).length);
  });
  it('drops unknown stored fields',()=>{
   const prefs = getPreferences({preferences:{zzz:1} as never});

@@ -1,6 +1,7 @@
 import { afterEach,expect, it } from 'vitest';
 import { join } from 'node:path';
-import {mkdtempSync,mkdirSync,renameSync,rmSync,symlinkSync,linkSync,unlinkSync,writeFileSync,readFileSync,readdirSync,existsSync} from 'node:fs';
+import { createHash } from 'node:crypto';
+import {mkdtempSync,mkdirSync,renameSync,rmdirSync,rmSync,symlinkSync,linkSync,unlinkSync,writeFileSync,readFileSync,readdirSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import { accountProfileRoot, providerAccountKey,withAccountProfile } from '../packages/runtime/account-profile.ts';
 import type { ConnectionAccount } from '../packages/contracts/accounts.ts';
@@ -63,6 +64,23 @@ it('keeps each writable account directory nonempty with a pinned ordinary marker
   const auth=join(profile,'pi','auth.json'),next=auth+'.next';writeFileSync(next,'synthetic');renameSync(next,auth);
   expect(readFileSync(auth,'utf8')).toBe('synthetic');
   expect(existsSync(join(parent,'.harness-directory-guard'))).toBe(false);
+ },undefined,thread);
+});
+
+it('leaves transient proper-lockfile directories removable inside writable account storage',async()=>{
+ const root=directory(),profile=accountProfileRoot(root,account),lock=join(profile,'pi','auth.json.lock');mkdirSync(lock,{recursive:true});
+ await withAccountProfile(root,account,async()=>{
+  expect(existsSync(join(lock,'.harness-directory-guard'))).toBe(false);
+  rmdirSync(lock);
+  expect(existsSync(lock)).toBe(false);
+ });
+});
+
+it('keeps deep hashed task profiles available beyond the legacy Win32 path limit',async()=>{
+ const parent=directory(),root=join(parent,'data-'+'x'.repeat(80));mkdirSync(root);const thread='long-path-thread';
+ await withAccountProfile(root,account,async profile=>{
+  const task=createHash('sha256').update(thread).digest('hex'),deep=join(profile,'pi','tasks',task),marker=join(deep,'.harness-directory-guard');
+  expect(marker.length).toBeGreaterThan(260);expect(existsSync(marker)).toBe(true);
  },undefined,thread);
 });
 

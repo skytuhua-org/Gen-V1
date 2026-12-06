@@ -11,6 +11,7 @@ const LABELS: Record<string, string> = {
   motionDuration: 'Motion duration', panelAnimations: 'Panel animations', timeFormat: 'Time format', wordWrap: 'Code line wrap',
   sendShortcut: 'Send shortcut', composerPredictions: 'Suggest my next message',
   showComposerContext: 'Composer context', showThreadDetails: 'Thread details',
+  imageGeneration: 'Image generation', secretScan: 'Secret scan', quickAskEnabled: 'Quick ask',
   projectGrouping: 'Group threads by project', projectOrder: 'Project order', showWorkingSection: 'Working section',
   archiveConfirmation: 'Archive confirmation', deleteConfirmation: 'Delete confirmation', unpinConfirmation: 'Unpin confirmation',
   diffLayout: 'Diff layout', hideWhitespace: 'Hide whitespace changes', diffDefaultExpanded: 'Expand diffs', diffColors: 'Diff colors',

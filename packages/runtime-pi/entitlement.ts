@@ -1,0 +1,56 @@
+/** Bounded authenticated account checks. Credentials, provider bodies and issued tokens never leave the probe. */
+import { networkProxyFetch } from '../core/network-proxy-transport.ts';
+export type EntitlementOutcome = 'accepted' | 'rejected' | 'unconfirmed';
+class ProbeHttpError extends Error { constructor(readonly status: number) { super(`HTTP ${status}`); } }
+
+function beforeDeadline<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => { signal.removeEventListener('abort', abort); reject(new Error('Account check deadline reached.')); };
+    if (signal.aborted) abort(); else signal.addEventListener('abort', abort, { once: true });
+    operation.then(value => { signal.removeEventListener('abort', abort); resolve(value); }, error => { signal.removeEventListener('abort', abort); reject(error); });
+  });
+}
+export function cancelBody(response: Response) { void response.body?.cancel().catch(() => {}); }
+
+/** One GET with a ten-second deadline, no redirects, a JSON content type and a byte ceiling. */
+export async function fetchBoundedJson(url: string, headers: Record<string, string>, maxBytes: number, signal?: AbortSignal): Promise<unknown> {
+  const timeout = AbortSignal.timeout(10_000), bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const response = await beforeDeadline(networkProxyFetch(url, { headers: { ...headers, Accept: 'application/json' }, redirect: 'error', signal: bounded }), bounded);
+  if (!response.ok || response.redirected) { cancelBody(response); throw new ProbeHttpError(response.status); }
+  if (!response.headers.get('content-type')?.toLowerCase().includes('application/json')) { cancelBody(response); throw new Error(); }
+  const length = response.headers.get('content-length');
+  if (length && (!/^\d+$/.test(length) || Number(length) > maxBytes)) { cancelBody(response); throw new Error(); }
+  if (!response.body) throw new Error();
+  const reader = response.body.getReader(), decoder = new TextDecoder('utf-8', { fatal: true });
+  let bytes = 0, text = '';
+  try {
+    for (;;) {
+      const chunk = await beforeDeadline(reader.read(), bounded); if (chunk.done) break;
+      bytes += chunk.value.byteLength; if (bytes > maxBytes) throw new Error();
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+    text += decoder.decode();
+  } finally { void reader.cancel().catch(() => {}); reader.releaseLock(); }
+  return JSON.parse(text);
+}
+
+/** Only an explicit authentication refusal counts as rejected; timeouts, quota and provider errors stay unconfirmed. */
+export function entitlementFailure(error: unknown, signal: AbortSignal | undefined, rejected: readonly number[] = [401, 403]): EntitlementOutcome {
+  signal?.throwIfAborted();
+  return error instanceof ProbeHttpError && rejected.includes(error.status) ? 'rejected' : 'unconfirmed';
+}
+
+const COPILOT_HEADERS = { 'User-Agent': 'GitHubCopilotChat/0.35.0', 'Editor-Version': 'vscode/1.107.0', 'Editor-Plugin-Version': 'copilot-chat/0.35.0', 'Copilot-Integration-Id': 'vscode-chat' };
+/** The same Copilot token exchange the pinned SDK performs before every request; the issued token is validated and discarded, never stored. */
+export async function probeCopilotEntitlement(credential: { refresh?: unknown; enterpriseUrl?: unknown }, signal?: AbortSignal): Promise<EntitlementOutcome> {
+  // Only github.com: a saved enterpriseUrl could otherwise redirect the GitHub token to another host.
+  if (typeof credential.refresh !== 'string' || !credential.refresh || (credential.enterpriseUrl !== undefined && credential.enterpriseUrl !== null && credential.enterpriseUrl !== '')) return 'unconfirmed';
+  try {
+    const result = await fetchBoundedJson('https://api.github.com/copilot_internal/v2/token', { Authorization: `Bearer ${credential.refresh}`, ...COPILOT_HEADERS }, 64 * 1024, signal);
+    const token = (result as { token?: unknown } | null)?.token, expiresAt = (result as { expires_at?: unknown } | null)?.expires_at;
+    // expires_at is unix seconds; a non-finite, past or missing expiry means the issued token is not usable.
+    if (typeof token !== 'string' || !token || typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt * 1000 <= Date.now()) return 'unconfirmed';
+    return 'accepted';
+  // api.github.com answers bad credentials with 401; 403/429 on this exchange are throttling or policy, not proof the saved sign-in was refused.
+  } catch (error) { return entitlementFailure(error, signal, [401]); }
+}

@@ -3,6 +3,7 @@ import type {Session, WebContents} from 'electron';
 import type {DesktopSettingsExportResult, DesktopSurface} from '../../packages/desktop-contract/index.ts';
 import {parseSettingsFile, SETTINGS_FILE_LIMIT} from '../../packages/contracts/settings-transfer.ts';
 import type {DownloadPermit} from './memory-export.ts';
+import {addExportDownloadPending} from './export-download-pending.ts';
 
 const MAX_PENDING = 4, ADMISSION_MS = 10_000, SAVE_MS = 300_000;
 const WORLD = 1702;
@@ -72,6 +73,7 @@ export function createSettingsExportDownloads(host?: {guard(session: Session): v
       let settled = false;
       const navigation = (details: {isMainFrame?: boolean}, _url?: string, _inPlace?: boolean, mainFrame?: boolean) => {if (details?.isMainFrame ?? mainFrame) entry.finish(error('the owning document navigated.'));};
       const destroyed = () => entry.finish(error('the owning window closed.'));
+      const releasePending = addExportDownloadPending(owner.contents);
       const entry: DownloadPermit = {
         owner, frame, origin, url, admitted: false, refusal: 'NO_OWNED_EVENT',
         receipt: {admitted: true, filename: prepared.filename, bytes: prepared.bytes, sha256: prepared.sha256},
@@ -79,6 +81,7 @@ export function createSettingsExportDownloads(host?: {guard(session: Session): v
         timer: setTimeout(() => entry.finish(error('the native download was not admitted before expiry (refusal=' + entry.refusal + ').')), ADMISSION_MS),
         finish(cause, status) {
           if (settled) return; settled = true;
+          releasePending();
           clearTimeout(entry.timer); pending.delete(owner.contents); entry.url = '';
           owner.contents.removeListener('did-start-navigation', navigation); owner.contents.removeListener('destroyed', destroyed);
           if (entry.item) {entry.item.removeListener('done', entry.done); if (cause) {try {entry.item.cancel();} catch { /* already closed */ }}}

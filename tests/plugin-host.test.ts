@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {sha256Hex as hash} from '../packages/core/hash.ts';
 import fs,{mkdtemp,mkdir,readFile,writeFile,symlink,rm} from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
 import {tmpdir} from 'node:os';
@@ -6,9 +6,9 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {describe,expect,it,vi} from 'vitest';
 import {installPluginPackage,loadInstalledPlugins,removePlugin,type PluginRegistry} from '../packages/plugins/host.ts';
+import {verifyPluginPackage} from '../packages/plugins/installation.ts';
 import {pluginManifestSchema,pluginSurfaceSchema} from '../packages/plugins/contracts.ts';
 
-const hash=(value:string|Uint8Array)=>createHash('sha256').update(value).digest('hex');
 const manifest={id:'example-company',name:'Example company',version:'1.0.0',apiVersion:1,compatibleGenVersions:'>=0.6.3 <0.7.0',frontendEntry:'frontend/index.html',hostEntry:'host/main.mjs'};
 async function fixture(options:{manifest?:Record<string,unknown>;host?:string;frontend?:string}={}){
  const directory=await mkdtemp(join(tmpdir(),'gen-plugin-')),source=join(directory,'source'),root=join(directory,'plugins');await mkdir(source);await mkdir(join(source,'frontend'));await mkdir(join(source,'host'));
@@ -31,6 +31,31 @@ describe('trusted separately installed plug-ins',()=>{
   await writeFile(join(g.root,'.registry-lock'),JSON.stringify({pid:process.pid,at:Date.now()}));
   await expect(installPluginPackage(g.source,g.root,g.digest,'0.6.3')).rejects.toThrow(/busy/i);
  });
+ it('recovers an interrupted install whose version was promoted without an index entry',async()=>{
+  const f=await fixture();
+  const installed=await installPluginPackage(f.source,f.root,f.digest,'0.6.3');
+  // Promotion completed but index publication did not: the immutable version
+  // directory exists while active.json has no entry. A retry must recover,
+  // not report "already exists".
+  await writeFile(join(f.root,'active.json'),JSON.stringify({version:1,plugins:[]}));
+  const orphan=join(f.root,'.install-'+crypto.randomUUID());
+  await mkdir(orphan);await writeFile(join(orphan,'partial.txt'),'interrupted staging');
+  await writeFile(join(f.root,'.active-backup.json'),'{"version":1,"plugins":[]}');
+  const recovered=await installPluginPackage(f.source,f.root,f.digest,'0.6.3');
+  expect(recovered.directory).toBe(installed.directory);
+  expect(await readFile(join(recovered.directory,'plugin.json'),'utf8')).toBe(JSON.stringify(manifest));
+  const registry=await loadInstalledPlugins(f.root,'0.6.3');
+  expect(registry.list()).toEqual([manifest]);
+  await registry.close();
+  // An unpromoted staging directory is reclaimed; unrelated files survive.
+  await expect(fs.access(orphan)).rejects.toThrow();
+  expect(await readFile(join(f.root,'.active-backup.json'),'utf8')).toBe('{"version":1,"plugins":[]}');
+  const stale=await fixture();
+  await mkdir(join(stale.root,manifest.id),{recursive:true});
+  await mkdir(join(stale.root,manifest.id,manifest.version));
+  await writeFile(join(stale.root,manifest.id,manifest.version,'plugin.json'),'{"corrupt":true}');
+  await expect(installPluginPackage(stale.source,stale.root,stale.digest,'0.6.3')).rejects.toThrow(/conflicting/i);
+});
  it('rejects undeclared files and inventory traversal',async()=>{const f=await fixture();await writeFile(join(f.source,'unlisted.txt'),'extra');await expect(installPluginPackage(f.source,f.root,f.digest,'0.6.3')).rejects.toThrow(/undeclared/i);const g=await fixture();g.inventory.files[0].path='../outside';const raw=JSON.stringify(g.inventory);await writeFile(join(g.source,'plugin-files.json'),raw);await expect(installPluginPackage(g.source,g.root,hash(raw),'0.6.3')).rejects.toThrow();});
  it('rejects linked package files without following them',async()=>{const f=await fixture();await symlink(f.source,join(f.source,'linked'),'junction');await expect(installPluginPackage(f.source,f.root,f.digest,'0.6.3')).rejects.toThrow(/link/i);});
  it('rechecks installed integrity before loading or serving and never serves host source',async()=>{const f=await fixture(),installed=await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3');await writeFile(join(installed.directory,'frontend/index.html'),'changed');await expect(registry.readAsset(manifest.id,'frontend/index.html')).rejects.toThrow(/integrity/i);const fresh=await loadInstalledPlugins(f.root,'0.6.3');expect(fresh.list()).toEqual([]);expect(fresh.failures().map(failure=>failure.id)).toEqual([manifest.id]);await fresh.close();await registry.close();});
@@ -65,6 +90,31 @@ describe('trusted separately installed plug-ins',()=>{
 
 it('checks a newly installed plugin against an already loaded registry without activating it twice',async()=>{const f=await fixture();const registry=await loadInstalledPlugins(f.root,'0.6.3');await installPluginPackage(f.source,f.root,f.digest,'0.6.3');expect(await registry.compatibleWith('0.7.0')).toMatchObject({compatible:false});await registry.close();});
 it('counts a dispatch as busy while its package verification is still pending',async()=>{const f=await fixture();await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3');const result=registry.dispatch(manifest.id,'echo',{},new AbortController().signal);expect(await registry.isBusy()).toBe(true);await result;await registry.close();});
+
+it('rejects inventory opened-file size and EOF instability while preserving a valid package',async()=>{
+ const f=await fixture();
+ for(const mode of ['initial-size','final-size','short-read'] as const){
+  const g=await fixture(),originalOpen=fs.open;
+  const opened=vi.spyOn(fs,'open').mockImplementation((async(path:string)=>{
+   const handle=await originalOpen(path,'r');
+   if(String(path)!==join(g.source,'plugin-files.json'))return handle;
+   const stat=handle.stat.bind(handle),read=handle.read.bind(handle),close=handle.close.bind(handle);let stats=0;
+   return {
+    stat:async(...statArgs:unknown[])=>{stats++;const info=await stat(...statArgs as []);if(mode==='initial-size'||(mode==='final-size'&&stats>1))return Object.assign(Object.create(Object.getPrototypeOf(info)),info,{size:info.size+1});return info;},
+    read:async(buffer:Buffer,offset:number,length:number,position:number)=>{
+     if(mode==='short-read'&&position===0)return{bytesRead:0,buffer};
+     return read(buffer,offset,length,position);
+    },
+    close,
+   } as never;
+  }) as never);
+  syncBuiltinESMExports();
+  try{await expect(verifyPluginPackage(g.source,g.digest)).rejects.toThrow(/integrity/i);}
+  finally{opened.mockRestore();syncBuiltinESMExports();await rm(g.directory,{recursive:true,force:true});}
+ }
+ await expect(verifyPluginPackage(f.source,f.digest)).resolves.toMatchObject({manifest,digest:f.digest});
+ await rm(f.directory,{recursive:true,force:true});
+});
 
 it('verifies payload files twice during dispatch without reading them into whole-file buffers',async()=>{
  const f=await fixture({frontend:'<p>Company records</p>\n'.repeat(4000)});
@@ -101,14 +151,14 @@ it('refuses to return a dispatch result after a same-length asset change during 
 });
 
 const shutdownError='A plug-in host could not confirm shutdown.';
-const shutdownHost=(synchronousFailure=false)=>`
+const shutdownHost=(synchronousFailure=false,transientFailure=false)=>`
  function deferred(){let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};}
   export const control={gate:deferred(),entered:deferred(),request:deferred(),busy:deferred(),checking:deferred(),holdBusy:false,closes:0,aborted:false};
  control.gate.promise.catch(()=>{});
  export default {async activate(){return {
   operations:{wait:async(_input,signal)=>{control.request.resolve();return new Promise(resolve=>signal.addEventListener('abort',()=>{control.aborted=true;resolve(null);},{once:true}));}},
   validateSurface:async()=>true,isBusy:async()=>{if(control.holdBusy){control.checking.resolve();await control.busy.promise;}return false;},
-  close(){control.closes++;control.entered.resolve();${synchronousFailure?"throw Error('SYNTHETIC_PRIVATE_CLOSE_DETAIL');":"return control.gate.promise;"}}
+  close(){control.closes++;control.entered.resolve();${transientFailure?"if(control.closes===1)return Promise.reject(Error('SYNTHETIC_PRIVATE_CLOSE_DETAIL'));":""}${synchronousFailure?"throw Error('SYNTHETIC_PRIVATE_CLOSE_DETAIL');":"return control.gate.promise;"}}
  };}};
 `;
 interface ShutdownControl {
@@ -145,8 +195,29 @@ it('keeps pending and failed registry shutdown busy',async()=>{
   control.gate.reject(Error('SYNTHETIC_PRIVATE_CLOSE_DETAIL'));
   for(const result of await Promise.all([first.result,second.result]))expect(result?.message).toBe(shutdownError);
   expect((await observeClose(registry).result)?.message).toBe(shutdownError);
-  expect(await registry.isBusy()).toBe(true);expect(control.closes).toBe(1);await expectAdmissionRevoked(registry);
+  expect(await registry.isBusy()).toBe(true);expect(control.closes).toBe(2);await expectAdmissionRevoked(registry);
  }finally{control?.gate.resolve();await registry?.close().catch(()=>{});await rm(f.directory,{recursive:true,force:true});}
+});
+
+it('retries a rejected host close without repeating confirmed shutdown',async()=>{
+ const failedFixture=await fixture({manifest:{id:'shutdown-retry'},host:shutdownHost(false,true)});
+ let confirmedFixture:Awaited<ReturnType<typeof fixture>>|undefined,registry:PluginRegistry|undefined,retryHost:ShutdownControl|undefined,confirmedHost:ShutdownControl|undefined;
+ try{
+  confirmedFixture=await fixture({manifest:{id:'shutdown-confirmed'},host:shutdownHost()});
+  retryHost=await installShutdownHost(failedFixture);confirmedHost=await installShutdownHost(confirmedFixture,failedFixture.root);
+  registry=await loadInstalledPlugins(failedFixture.root,'0.6.3');
+  const first=observeClose(registry);await retryHost.entered.promise;await confirmedHost.entered.promise;
+  confirmedHost.gate.resolve();
+  expect((await first.result)?.message).toBe(shutdownError);
+  expect(await registry.isBusy()).toBe(true);expect(retryHost.closes).toBe(1);expect(confirmedHost.closes).toBe(1);await expectAdmissionRevoked(registry);
+  const retry=observeClose(registry);retryHost.gate.resolve();
+  expect(await retry.result).toBeUndefined();
+  expect(await registry.isBusy()).toBe(false);expect(retryHost.closes).toBe(2);expect(confirmedHost.closes).toBe(1);await expectAdmissionRevoked(registry);
+  await registry.close();expect(retryHost.closes).toBe(2);expect(confirmedHost.closes).toBe(1);
+ }finally{
+  retryHost?.gate.resolve();confirmedHost?.gate.resolve();await registry?.close().catch(()=>{});
+  await rm(failedFixture.directory,{recursive:true,force:true});if(confirmedFixture)await rm(confirmedFixture.directory,{recursive:true,force:true});
+ }
 });
 
 it('successful registry shutdown is idempotent and idle',async()=>{
@@ -186,7 +257,7 @@ it.each([false,true])('waits for every host and preserves aggregate shutdown fai
   secondHost.gate.resolve();
   for(const result of await Promise.all([first.result,second.result]))expect(result?.message).toBe(shutdownError);
   expect((await observeClose(registry).result)?.message).toBe(shutdownError);
-  expect(await registry.isBusy()).toBe(true);expect(firstHost.closes).toBe(1);expect(secondHost.closes).toBe(1);
+  expect(await registry.isBusy()).toBe(true);expect(firstHost.closes).toBe(2);expect(secondHost.closes).toBe(1);
  }finally{
   firstHost?.gate.resolve();secondHost?.gate.resolve();await registry?.close().catch(()=>{});
   await rm(firstFixture.directory,{recursive:true,force:true});if(secondFixture)await rm(secondFixture.directory,{recursive:true,force:true});
