@@ -46,7 +46,7 @@ describe('parseBypassEntry / canonicalizeBypass', () => {
     }
   });
   it('rejects malformed IP and port evidence instead of silently mis-matching it', () => {
-    for (const bad of ['[:::]', '[1:2:3:4:5:6:7:8:9]', 'host:0', '[fd00::1]:0', '010.0.0.1', '127.000.0.1']) {
+    for (const bad of ['[:::]', '[1:2:3:4:5:6:7:8:9]', 'host:0', '[fd00::1]:0', '010.0.0.1', '127.000.0.1', '[fd00::\t1]', '[fd00::\n1]']) {
       expect(() => parseBypassEntry(bad), bad).toThrowError();
     }
   });

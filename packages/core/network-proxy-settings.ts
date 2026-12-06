@@ -42,7 +42,7 @@ const decodeURIComponentSafe = (v: string) => { try { return decodeURIComponent(
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 const HOSTNAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
 const canonicalIPv6 = (value: string): string | null => {
-  if (!value || /[%\[\]]/.test(value)) return null;
+  if (!value || !/^[0-9a-fA-F:.]+$/.test(value)) return null;
   try {
     const host = new URL(`http://[${value}]`).hostname;
     return host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : null;
