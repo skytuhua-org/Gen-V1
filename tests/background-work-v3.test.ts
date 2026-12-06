@@ -76,15 +76,16 @@ function directObservedBackend() {
       child.stdout?.on("data", chunk => { const bytes = new Uint8Array(chunk); outputEvents.push({ stream: 0, bytes }); text += Buffer.from(bytes).toString("utf8"); });
       child.stderr?.on("data", chunk => { const bytes = new Uint8Array(chunk); outputEvents.push({ stream: 1, bytes }); text += Buffer.from(bytes).toString("utf8"); });
       const closed = new Promise<void>(resolve => child.once("close", () => resolve()));
+      let termination: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" = "NONE";
       const waiting = new Promise<{ exitCode: number | null; termination: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" }>(resolve => {
-        child.once("exit", exitCode => resolve({ exitCode, termination: "NONE" }));
+        child.once("exit", exitCode => resolve({ exitCode, termination }));
         child.once("error", () => resolve({ exitCode: null, termination: "SPAWN_ERROR" }));
       });
       return {
         pid: child.pid ?? 0,
         tree: async () => [child.pid ?? 0],
         wait: () => waiting,
-        terminate: async () => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); },
+        terminate: async () => { if (child.exitCode === null && child.signalCode === null) { termination = "CANCELLED"; child.kill("SIGKILL"); } },
         log: async () => ({ text, truncated: false }),
         stdioClosed: closed,
         outputEvents: async () => ({ start: 0, streamStart: [0, 0] as [number, number], events: outputEvents }),
