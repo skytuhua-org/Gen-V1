@@ -43,6 +43,13 @@ async function fixture() {
   return { root, store, project, service, owner };
 }
 
+async function checkpointFixture(files: Record<string, string | Buffer>) {
+  const result = await fixture();
+  for (const [path, bytes] of Object.entries(files)) await writeFile(join(result.project, path), bytes);
+  const checkpoint = await result.service.create({ owner: result.owner, root: result.project, paths: Object.keys(files) });
+  return { ...result, checkpoint };
+}
+
 const adapter = (owner: CheckpointOwner) => owner;
 
 it("captures approved files and keeps excluded files visible as outside coverage", async () => {
@@ -67,9 +74,7 @@ it("captures approved files and keeps excluded files visible as outside coverage
 });
 
 it("reviews a checkpoint with bounded side-by-side diffs", async () => {
-  const { project, service, owner } = await fixture();
-  await writeFile(join(project, "code.ts"), "old\nshared\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["code.ts"] });
+  const { project, service, owner, checkpoint } = await checkpointFixture({ "code.ts": "old\nshared\n" });
   await writeFile(join(project, "code.ts"), "new\nshared\n");
   const detail = readCheckpointDetail(await service.detail(owner, checkpoint.id), adapter(owner), (await service.list(owner)).items[0]!);
   const review = readCheckpointReview(await service.review(owner, checkpoint.id, { paths: ["code.ts"], root: project }), adapter(owner), detail.checkpoint, ["code.ts"]);
@@ -81,10 +86,7 @@ it("reviews a checkpoint with bounded side-by-side diffs", async () => {
 });
 
 it("restores selected paths exactly with a recorded pre-restore checkpoint", async () => {
-  const { project, service, owner, store } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  await writeFile(join(project, "b.txt"), "b-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt", "b.txt"] });
+  const { project, service, owner, store, checkpoint } = await checkpointFixture({ "a.txt": "a-old\n", "b.txt": "b-old\n" });
   await writeFile(join(project, "a.txt"), "a-new\n");
   await writeFile(join(project, "b.txt"), "b-new\n");
   const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt"], approvalId: "approval-1" });
@@ -99,10 +101,7 @@ it("restores selected paths exactly with a recorded pre-restore checkpoint", asy
 });
 
 it("rolls written files back on a conflict and reports CONFLICT", async () => {
-  const { project, service, owner } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  await writeFile(join(project, "b.txt"), "b-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt", "b.txt"] });
+  const { project, service, owner, checkpoint } = await checkpointFixture({ "a.txt": "a-old\n", "b.txt": "b-old\n" });
   const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt", "b.txt"], approvalId: "approval-2" });
   // External change lands between preview and apply on the second file only.
   await writeFile(join(project, "b.txt"), "b-external\n");
@@ -115,9 +114,7 @@ it("rolls written files back on a conflict and reports CONFLICT", async () => {
 });
 
 it("recreates a file the working copy deleted", async () => {
-  const { project, service, owner } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt"] });
+  const { project, service, owner, checkpoint } = await checkpointFixture({ "a.txt": "a-old\n" });
   await rm(join(project, "a.txt"));
   const review = await service.review(owner, checkpoint.id, { paths: ["a.txt"], root: project });
   expect(review.files[0]!.status).toBe("missing");
@@ -129,10 +126,7 @@ it("recreates a file the working copy deleted", async () => {
 });
 
 it("conflicts rather than overwrite content the recovery checkpoint cannot hold", async () => {
-  const { project, service, owner } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  await writeFile(join(project, "b.txt"), "b-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt", "b.txt"] });
+  const { project, service, owner, checkpoint } = await checkpointFixture({ "a.txt": "a-old\n", "b.txt": "b-old\n" });
   // a.txt is now binary: the pre-restore checkpoint cannot back it up.
   await writeFile(join(project, "a.txt"), Buffer.from([0, 1, 2, 0, 3]));
   const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt", "b.txt"], approvalId: "approval-bin" });
@@ -144,17 +138,13 @@ it("conflicts rather than overwrite content the recovery checkpoint cannot hold"
 });
 
 it("requires the exact approval for a restore plan", async () => {
-  const { project, service, owner } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt"] });
+  const { project, service, owner, checkpoint } = await checkpointFixture({ "a.txt": "a-old\n" });
   const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt"], approvalId: "approval-3" });
   await expect(service.applyRestore(owner, { planId: plan.id, approvalId: "wrong", root: project })).rejects.toMatchObject({ code: "CAPABILITY_DENIED" });
 });
 
 it("refuses restore of a checkpoint whose blobs expired and reports MISSING blobs", async () => {
-  const { project, service, owner, store, root } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt"] });
+  const { project, service, owner, store, root, checkpoint } = await checkpointFixture({ "a.txt": "a-old\n" });
   const blob = join(root, "state", "checkpoint-store", "blobs", checkpoint.files[0]!.blobRef);
   await rm(blob);
   const detail = await service.detail(owner, checkpoint.id);
@@ -164,9 +154,7 @@ it("refuses restore of a checkpoint whose blobs expired and reports MISSING blob
 });
 
 it("collects unreferenced blobs only", async () => {
-  const { project, service, owner, store } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt"] });
+  const { service, store, checkpoint } = await checkpointFixture({ "a.txt": "a-old\n" });
   const orphan = join(store.dataDir, "checkpoint-store", "blobs", "0".repeat(64));
   await mkdir(join(store.dataDir, "checkpoint-store", "blobs"), { recursive: true });
   await writeFile(orphan, "orphan");
@@ -212,10 +200,7 @@ it("selects exactly one repository or an approved recipe in a group", async () =
 });
 
 it("stops on cancellation after the first write and reports PARTIAL_RECOVERY_REQUIRED", async () => {
-  const { project, service, owner, store } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  await writeFile(join(project, "b.txt"), "b-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt", "b.txt"] });
+  const { project, service, owner, store, checkpoint } = await checkpointFixture({ "a.txt": "a-old\n", "b.txt": "b-old\n" });
   await writeFile(join(project, "a.txt"), "a-new\n");
   await writeFile(join(project, "b.txt"), "b-new\n");
   const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt", "b.txt"], approvalId: "approval-cancel" });
@@ -235,10 +220,7 @@ it("stops on cancellation after the first write and reports PARTIAL_RECOVERY_REQ
 });
 
 it("preserves both versions and reports PARTIAL_RECOVERY_REQUIRED when a write is edited during rollback", async () => {
-  const { project, service, owner } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  await writeFile(join(project, "b.txt"), "b-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt", "b.txt"] });
+  const { project, service, owner, checkpoint } = await checkpointFixture({ "a.txt": "a-old\n", "b.txt": "b-old\n" });
   const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt", "b.txt"], approvalId: "approval-race" });
   // External change lands between preview and apply on b.txt (conflict), and a
   // second writer edits a.txt the instant this restore's write lands.
@@ -258,9 +240,7 @@ it("preserves both versions and reports PARTIAL_RECOVERY_REQUIRED when a write i
 });
 
 it("refuses to re-apply a plan left APPLYING by a killed process", async () => {
-  const { project, service, owner, store } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt"] });
+  const { project, service, owner, store, checkpoint } = await checkpointFixture({ "a.txt": "a-old\n" });
   const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt"], approvalId: "approval-kill" });
   // A process kill mid-apply leaves the durable plan APPLYING; a second apply
   // must refuse rather than blindly retry.
@@ -274,9 +254,7 @@ it("refuses to re-apply a plan left APPLYING by a killed process", async () => {
 });
 
 it("preserves a destination created between preview and apply instead of clobbering it", async () => {
-  const { project, service, owner } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt"] });
+  const { project, service, owner, checkpoint } = await checkpointFixture({ "a.txt": "a-old\n" });
   await rm(join(project, "a.txt"));
   const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt"], approvalId: "approval-appear" });
   // Another writer lands the path between preview and apply; those bytes have
@@ -290,9 +268,7 @@ it("preserves a destination created between preview and apply instead of clobber
 });
 
 it("reports a conflict when a selected path disappears between preview and apply", async () => {
-  const { project, service, owner } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt"] });
+  const { project, service, owner, checkpoint } = await checkpointFixture({ "a.txt": "a-old\n" });
   const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt"], approvalId: "approval-vanish" });
   await rm(join(project, "a.txt"));
   const applied = await service.applyRestore(owner, { planId: plan.id, approvalId: "approval-vanish", root: project });
@@ -302,9 +278,7 @@ it("reports a conflict when a selected path disappears between preview and apply
 });
 
 it("lets at most one of two outstanding restores write the same paths", async () => {
-  const { project, service, owner } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt"] });
+  const { project, service, owner, checkpoint } = await checkpointFixture({ "a.txt": "a-old\n" });
   await writeFile(join(project, "a.txt"), "a-new\n");
   // Both plans were approved against the same recorded preimage.
   const first = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt"], approvalId: "approval-dual-1" });
@@ -320,9 +294,7 @@ it("lets at most one of two outstanding restores write the same paths", async ()
 });
 
 it("refuses a restore plan under a different scope", async () => {
-  const { project, service, owner } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt"] });
+  const { project, service, owner, checkpoint } = await checkpointFixture({ "a.txt": "a-old\n" });
   const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt"], approvalId: "approval-scope" });
   const other = checkpointScope({ projectId: "project", threadId: "thread", workingCopyId: "wc-2", binding: { path: project } });
   await expect(service.applyRestore(other, { planId: plan.id, approvalId: "approval-scope", root: project })).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -330,9 +302,7 @@ it("refuses a restore plan under a different scope", async () => {
 });
 
 it("keeps recorded file identities durable across a store reopen", async () => {
-  const { project, service, owner, store } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt"] });
+  const { owner, store, checkpoint } = await checkpointFixture({ "a.txt": "a-old\n" });
   expect(checkpoint.files[0]!.identity).toBeTruthy();
   // Take the store out of shared cleanup before the reopen: close() is not idempotent.
   stores.splice(stores.indexOf(store), 1);
@@ -406,9 +376,7 @@ it.runIf(process.platform === "win32")("reuses a natively pinned blob and atomic
 });
 
 it.runIf(process.platform === "win32")("demotes a blob rejected by native hardlink custody before its read callback", async () => {
-  const { project, service, owner, store } = await fixture();
-  await writeFile(join(project, "linked.txt"), "retained bytes\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["linked.txt"] });
+  const { project, service, owner, store, checkpoint } = await checkpointFixture({ "linked.txt": "retained bytes\n" });
   const blob = join(store.dataDir, "checkpoint-store", "blobs", checkpoint.files[0]!.blobRef);
   const twin = join(store.dataDir, "checkpoint-store", "twin");
   await link(blob, twin);
