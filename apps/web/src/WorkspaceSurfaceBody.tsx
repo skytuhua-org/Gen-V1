@@ -5,6 +5,7 @@ import {GitPullRequest} from 'lucide-react';
 import {isRunActive,type Snapshot} from '../../../packages/contracts/index.ts';
 import type {PanelBinding,WorkspacePanelKind} from '../../../packages/contracts/workspace.ts';
 import {workspaceActionEnvelopeSchema,workspaceActionPayloadSchemas,createdPullRequestResultSchema} from '../../../packages/contracts/workspace-action-outcomes';
+import {projectPullRequestListResponseSchema} from '../../../packages/contracts/workspace';
 import type {GitFile,GitStatus} from '../../../packages/workspace/tools.ts';
 import {Modal} from '../../../packages/ui-shell/Modal';
 import {toast} from '../../../packages/ui-shell/Toast';
@@ -35,9 +36,9 @@ import {panelLabels} from './WorkspaceControls';
 const get=<T,>(url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<T>);
 const post=<T,>(url:string,body:unknown,isCurrent?:()=>boolean)=>authenticated(()=>{if(isCurrent&&!isCurrent())throw new ApiError('CAPABILITY_DENIED','The owning workspace changed.');return fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)});}).then(read<T>);
 const message=(error:unknown)=>error instanceof Error?error.message:'The project tool could not complete this request.';
-function useProjectRequest<T>(url:string,active:boolean){
+function useProjectRequest<T>(url:string,active:boolean,schema?:z.ZodType<T>){
  const[value,setValue]=useState<T|null>(null),[error,setError]=useState(''),[errorCode,setErrorCode]=useState(''),generation=useRef(0),pending=useRef<AbortController|null>(null),activeLoad=useRef<(()=>Promise<void>)|null>(null);
- const load=useCallback(async():Promise<void>=>{if(activeLoad.current!==load)return;const captured=++generation.current;pending.current?.abort();const controller=new AbortController();pending.current=controller;setError('');setErrorCode('');try{const next=await get<T>(url,controller.signal);if(captured===generation.current)setValue(next);}catch(error){if(captured===generation.current&&!controller.signal.aborted){setError(message(error));setErrorCode(error instanceof ApiError?error.code:'');}}finally{if(pending.current===controller)pending.current=null;}},[url]);
+ const load=useCallback(async():Promise<void>=>{if(activeLoad.current!==load)return;const captured=++generation.current;pending.current?.abort();const controller=new AbortController();pending.current=controller;setError('');setErrorCode('');try{const raw=await get<unknown>(url,controller.signal);let next:T;if(schema){const parsed=schema.safeParse(raw);if(!parsed.success)throw Error('The project response is invalid.');next=parsed.data;}else next=raw as T;if(captured===generation.current)setValue(next);}catch(error){if(captured===generation.current&&!controller.signal.aborted){setError(message(error));setErrorCode(error instanceof ApiError?error.code:'');}}finally{if(pending.current===controller)pending.current=null;}},[url,schema]);
  activeLoad.current=load;
  useEffect(()=>{activeLoad.current=load;setValue(null);if(active)void load();return()=>{activeLoad.current=null;generation.current++;pending.current?.abort();pending.current=null;};},[load,active]);return{value,error,errorCode,load,setError};
 }
@@ -168,7 +169,7 @@ const checkSummary=(checks:CheckRow[])=>([['fail','failed'],['pending','running'
 export const validateLinkNumber=(raw:string):number|null=>{const trimmed=raw.trim();if(!/^\d{1,10}$/.test(trimmed))return null;const n=Number(trimmed);return n>=1&&n<=2147483647?n:null;};
 export function PullRequestsBody({base,query,active,threadId,journalKey,linked,reviewRequest,onReviewHandled,onConnect,connectable=true,timeFormat}:{base:string;query:URLSearchParams;active:boolean;threadId?:string;journalKey:string;linked:boolean;reviewRequest?:ReviewRequest;onReviewHandled?:(id:number)=>void;onConnect?:()=>void;connectable?:boolean;timeFormat:TimeFormat}){
  const listQuery=new URLSearchParams(query);if(linked)listQuery.set('linked','1');
- const{value,error,errorCode,load,setError}=useProjectRequest<{repo:string;items:{number:number;title:string;url:string;state:string}[]}>(base+'/pull-requests?'+listQuery,active),git=useProjectRequest<GitStatus>(base+'/git?'+query,active);
+ const{value,error,errorCode,load,setError}=useProjectRequest(base+'/pull-requests?'+listQuery,active,projectPullRequestListResponseSchema),git=useProjectRequest<GitStatus>(base+'/git?'+query,active);
  const[saved,setSaved]=useState<PRJournal>(emptyPRJournal),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[details,setDetails]=useState<PRDetails|null>(null),[detailReload,setDetailReload]=useState(0),[recovery,setRecovery]=useState(0);
  const[linkError,setLinkError]=useState(''),[linkConfirmed,setLinkConfirmed]=useState<number|null>(null);
  const latest=useRef(saved),hydrated=useRef(false),mounted=useRef(true),pendingAction=useRef(false),refreshRequested=useRef(false);
