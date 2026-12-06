@@ -127,11 +127,16 @@ function storedDiagnosticRecord(store: Service['store'], id: string): Diagnostic
   return row ? checkedDiagnosticRecord(row.value, id, row.threadId) : null;
 }
 function scanDiagnosticRecords(store: Service['store'], projectId: string): DiagnosticRecordV1[] {
-  return (store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND (json_valid(body)<>1 OR json_type(body)<>'object' OR json_type(body,'$.projectId') IS NULL OR json_extract(body,'$.projectId')=?) ORDER BY rowid").all(diagnosticRecordKind, projectId) as { id: string; threadId: string | null; body: string }[]).map(row => {
+  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(diagnosticRecordKind) as { id: string; threadId: string | null; body: string }[]).flatMap(row => {
     let value: unknown;
     try { value = JSON.parse(row.body); }
     catch { invalidCodeIntelligenceState(); }
-    return checkedDiagnosticRecord(value, row.id, row.threadId);
+    // `projectId` is the diagnostic ownership boundary; `threadId` is only
+    // attribution. Rows validly owned by another project are outside this scan,
+    // while missing/malformed ownership remains fail-closed evidence.
+    const attribution = z.looseObject({ projectId: identifier }).safeParse(value);
+    if (attribution.success && attribution.data.projectId !== projectId) return [];
+    return [checkedDiagnosticRecord(value, row.id, row.threadId)];
   });
 }
 const previewOperationEvidenceSchema = z.strictObject({
