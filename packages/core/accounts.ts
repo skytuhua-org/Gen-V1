@@ -163,9 +163,7 @@ export function changeAccount(store:Store,command:HostCommand):unknown {
  }
  strict(p,command.type==='account.rename'?['accountId','label']:['accountId']);
  if(!['account.rename','account.remove','account.restore'].includes(command.type))throw new HarnessError('INVALID_INPUT','Unknown account command.');
- const saved=account(store,p.accountId),next={...saved,updatedAt:new Date().toISOString(),...(command.type==='account.rename'?{label:label(p.label)}:{enabled:command.type==='account.restore'})};store.put('account',saved.id,null,next);
- if(command.type==='account.remove'){
-  const settings=storedAccountSettings(store);if(settings?.selectedAccounts?.[saved.providerId]===saved.id)store.put('settings','global',null,{...settings,selectedAccounts:{...settings.selectedAccounts,[saved.providerId]:null}});
- }
+ const saved=account(store,p.accountId),settings=command.type==='account.remove'?storedAccountSettings(store):null,next={...saved,updatedAt:new Date().toISOString(),...(command.type==='account.rename'?{label:label(p.label)}:{enabled:command.type==='account.restore'})};store.put('account',saved.id,null,next);
+ if(command.type==='account.remove'&&settings?.selectedAccounts?.[saved.providerId]===saved.id)store.put('settings','global',null,{...settings,selectedAccounts:{...settings.selectedAccounts,[saved.providerId]:null}});
  return next;
 }

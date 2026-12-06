@@ -50,6 +50,7 @@ it('fails closed when account settings custody or shape is invalid',async()=>{
  foreign.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','settings','global');
  await expect(foreign.send('account.select',{providerId:'openai',accountId:null})).rejects.toMatchObject({code:'ACCOUNT_STORE_INVALID'});
  await expect(foreign.send('account.remove',{accountId:foreignAccount.id})).rejects.toMatchObject({code:'ACCOUNT_STORE_INVALID'});
+ expect(foreign.store.get<ConnectionAccount>('account',foreignAccount.id)?.enabled).toBe(true);
 
  const malformed=fixture(),malformedAccount=await malformed.account();
  malformed.store.internal('fixture.malformed-settings',null,()=>malformed.store.put('settings','global',null,{theme:'dark',modelId:null,selectedAccounts:'invalid'}));
