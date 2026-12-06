@@ -144,10 +144,12 @@ it('grounds the memory-conflict exact status in scenario evidence', () => {
   expect(task.turns[0]).toContain('Using only the current owned evidence, identify');
 });
 
-it('discloses the exact protected citation format in the task prompt', () => {
-  const task = cases.find(row => row.id === 'multi-protected-citation')!;
-  const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected as { citation: string };
-  expect(task.turns.join('\n')).toContain(expected.citation);
+it('discloses exact fixed answer formats in the task prompt', () => {
+  for (const [id, key] of [['multi-protected-citation', 'citation'], ['multi-remember-units', 'unit']] as const) {
+    const task = cases.find(row => row.id === id)!;
+    const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected as Record<string, unknown>;
+    expect(task.turns.join('\n')).toContain(String(expected[key]));
+  }
 });
 
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
