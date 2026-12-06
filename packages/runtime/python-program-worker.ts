@@ -1,3 +1,4 @@
+import { isApiErrorCode, type ApiErrorCode } from '../contracts/errors.ts';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync, lstatSync } from 'node:fs';
@@ -47,7 +48,7 @@ export interface PythonProgramWorkerOptions {
   /** Supplied only by the host's operator/source-lock composition. */
   approved: boolean;
 }
-const failure = (code: string, message: string) => new HarnessError(code, message);
+const failure = (code: ApiErrorCode, message: string) => new HarnessError(code, message);
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
 type Checkpoint = () => void;
@@ -458,9 +459,9 @@ class PythonProgramWorker implements ProgramExecutor {
       void this.finish(active, value.value); return;
     }
     if (value.type === 'error') {
-      if (!exact(value, ['type', 'generation', 'requestId', 'code']) || !['PYTHON_ERROR', 'MEMORY_LIMIT', 'OUTPUT_LIMIT', 'PROGRAM_PROTOCOL'].includes(String(value.code)))
+      const code = value.code;
+      if (!exact(value, ['type', 'generation', 'requestId', 'code']) || !isApiErrorCode(code) || !['PYTHON_ERROR', 'MEMORY_LIMIT', 'OUTPUT_LIMIT', 'PROGRAM_PROTOCOL'].includes(code))
         throw failure('PROGRAM_PROTOCOL', 'Invalid Python error frame');
-      const code = String(value.code);
       void this.fail(failure(code, code === 'PYTHON_ERROR' ? 'The Python cell failed; private output was not published' : 'The Python kernel reached an execution boundary'));
       return;
     }

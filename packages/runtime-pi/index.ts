@@ -1,3 +1,4 @@
+import { toApiErrorCode } from '../contracts/errors.ts';
 import { spawn, type ChildProcess } from "node:child_process";
 import { networkProxyChildEnv } from '../core/network-proxy-transport.ts';
 import { randomUUID } from "node:crypto";
@@ -99,7 +100,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,p
         const pending = worker.pending.get(message.requestId);
         if (!pending) return;
         worker.pending.delete(message.requestId); clearTimeout(pending.timer);
-        if (typeof message.error === "string") pending.reject(new HarnessError(typeof message.code === "string" ? message.code : "PI_WORKER_ERROR", message.error)); else pending.resolve(message.value);
+        if (typeof message.error === "string") pending.reject(new HarnessError(toApiErrorCode(typeof message.code === "string" ? message.code : "PI_WORKER_ERROR"), message.error)); else pending.resolve(message.value);
       } else if (message.type === "ready" && worker.ctx && sameContext(message.ctx, worker.ctx) && current(worker)) {
         worker.allowed = new Set(modelOnly?[]:message.tools);
       } else if (message.type === "event" && worker.ctx && sameContext(message.ctx, worker.ctx) && sameContext(message.event, worker.ctx) && current(worker)) {

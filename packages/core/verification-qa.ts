@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from '../contracts/errors.ts';
 import {z} from 'zod';
 import {HarnessError, type RunContext, type RuntimeAdapter, type RuntimeEvent, type StartRun, type Thread, type ToolCall} from '../contracts/index.ts';
 import {AGENT_WORK_TERMINAL_STATES, QaResultV1Schema, type AgentWorkAdmissionV1, type AgentWorkV1, type QaResultV1} from '../contracts/agent-work.ts';
@@ -21,7 +22,7 @@ export interface VerificationQaRuntimePolicy {hostTools: {name: string; descript
 export type VerificationQaRuntimeFactory = (policy: VerificationQaRuntimePolicy) => RuntimeAdapter | Promise<RuntimeAdapter>;
 const policy = (): VerificationQaRuntimePolicy => ({hostTools: tools.map(tool => ({name: tool.name, description: tool.description, parameters: z.toJSONSchema(tool.schema) as Record<string, unknown>})),
   systemPrompt: 'You are the read-only QA role. Invoke qa_run for the exact approved parent-owned checks, inspect qa_observe and qa_context, then submit qa_result. Your review is ADVISORY. You have no shell, browser, filesystem write, delegation, approval or recipe-edit tools. Do not claim a model-generated PASS is executed evidence.'});
-const failure = (code: string, message: string) => new HarnessError(code, message);
+const failure = (code: ApiErrorCode, message: string) => new HarnessError(code, message);
 function deferred<T>() {let resolve!: (value: T) => void, reject!: (reason: unknown) => void; const promise = new Promise<T>((yes, no) => {resolve = yes; reject = no;}); void promise.catch(() => {}); return {promise, resolve, reject};}
 function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(signal.reason ?? failure('CANCELLED_RUN', 'QA was cancelled.'));

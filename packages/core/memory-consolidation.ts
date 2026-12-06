@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from '../contracts/errors.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Sha256Hex } from '../contracts/hashing.ts';
@@ -16,7 +17,7 @@ const accessSchema = z.strictObject({ profileId: identity, ...memoryScopeSchema.
 const sourceLimit = PROJECT_MEMORY_LIMITS.sourceBytes;
 const tokenUsageSchema = z.strictObject({ inputTokens: z.number().int().nonnegative().nullable().optional(), outputTokens: z.number().int().nonnegative().nullable().optional(), cost: z.number().nonnegative().finite().nullable().optional() });
 const providerOutputSchema = z.strictObject({ refs: z.array(memoryRevisionRefSchema).max(PROJECT_MEMORY_LIMITS.items), usage: tokenUsageSchema.optional() });
-const fail = (message: string, code = 'INVALID_MEMORY_CONSOLIDATION'): never => { throw new HarnessError(code, message); };
+const fail = (message: string, code: ApiErrorCode = 'INVALID_MEMORY_CONSOLIDATION'): never => { throw new HarnessError(code, message); };
 const order = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 const refOrder = (a: MemoryRevisionRef, b: MemoryRevisionRef) => order(a.itemId, b.itemId) || a.revision - b.revision;
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value), 'utf8');

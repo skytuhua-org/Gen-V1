@@ -1,3 +1,4 @@
+import { type ApiErrorCode, toApiErrorCode } from '../contracts/errors.ts';
 import {randomBytes} from 'node:crypto';
 import {spawn,spawnSync,type ChildProcess} from 'node:child_process';
 import {dirname} from 'node:path';
@@ -30,7 +31,7 @@ const cloneJson=(value:unknown,maxBytes:number):unknown=>{
  if(text===undefined||Buffer.byteLength(text)>maxBytes)throw new HarnessError('INVALID_INPUT','The plug-in request is too large.');
  return JSON.parse(text);
 };
-const sessionError=(code:string,message:string)=>new HarnessError(code,message);
+const sessionError=(code:ApiErrorCode,message:string)=>new HarnessError(code,message);
 
 /* ------------------------------------------------------------------ */
 /* WorkerFrameV1 codec: 4-byte unsigned little-endian byte-length       */
@@ -579,7 +580,7 @@ export class IsolatedExtensionHost{
    if(record.lease!==failedLease&&record.lease&&['STARTING','ACTIVE','DRAINING','UNKNOWN'].includes(record.lease.state))throw new HarnessError('INVALID_STATE','The isolated extension already has a writable generation.');
   }
   const gate=this.admission();
-  if(!gate.ok){record.blocked=gate.hold;throw new HarnessError(gate.hold,gate.reason);}
+  if(!gate.ok){record.blocked=gate.hold;throw new HarnessError(toApiErrorCode(gate.hold),gate.reason);}
   const generation=this.nextGeneration(pluginId);record.blocked=null;
   const lease:PluginLeaseV1=pluginLeaseV1Schema.parse({pluginId:record.manifest.pluginId,version:record.manifest.version,generation,ownerScopes:record.ownerScopes,activeCalls:[],registrations:[],state:'STARTING'});
   record.lease=lease;

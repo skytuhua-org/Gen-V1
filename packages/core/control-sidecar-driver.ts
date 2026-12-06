@@ -1,3 +1,4 @@
+import { toApiErrorCode } from '../contracts/errors.ts';
 import { randomUUID } from 'node:crypto';
 import { HarnessError } from '../contracts/index.ts';
 import {
@@ -64,7 +65,7 @@ export function createControlSidecarChannel(deps: { send: SidecarSend; token: st
       clearTimeout(entry.timer);
       if (value.error && typeof value.error === 'object') {
         const error = value.error as { code?: unknown; message?: unknown };
-        entry.reject(new HarnessError(typeof error.code === 'string' && error.code ? error.code : 'DRIVER_ERROR', typeof error.message === 'string' ? error.message : 'The control driver operation failed.'));
+        entry.reject(new HarnessError(toApiErrorCode(typeof error.code === 'string' && error.code ? error.code : 'DRIVER_ERROR'), typeof error.message === 'string' ? error.message : 'The control driver operation failed.'));
       } else if (value.error) {
         entry.reject(new HarnessError('DRIVER_ERROR', String(value.error).slice(0, 500)));
       } else {

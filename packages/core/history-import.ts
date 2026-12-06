@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from '../contracts/errors.ts';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { HarnessError } from '../contracts/index.ts';
@@ -26,7 +27,7 @@ import { digest, type Store } from '../storage/store.ts';
  * historical data only — it never dispatches tools, approvals, memory or
  * file effects. */
 
-const error = (code: string, message: string, details?: unknown) => new HarnessError(code, message, details);
+const error = (code: ApiErrorCode, message: string, details?: unknown) => new HarnessError(code, message, details);
 function invalidImportState(): never { throw error('IMPORT_STORE_INVALID', 'Durable import state is invalid.'); }
 function checkedImportState<T>(schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }, value: unknown): T {
   const parsed = schema.safeParse(value);

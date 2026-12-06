@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from '../contracts/errors.ts';
 import { constants, closeSync, existsSync, fstatSync, fsyncSync, lstatSync, openSync, readSync, realpathSync, renameSync, writeSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { sha256Hex } from './hash.ts';
@@ -67,7 +68,7 @@ export function projectMemoryAuxiliaryRecoveryRows(store: Store): { id: string; 
 const sqlJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
 const sqlEntityJson = (path: string): string => `CASE WHEN json_valid(entity.body)=1 THEN json_extract(entity.body,'${path}') END`;
 const stamp = () => new Date().toISOString();
-function fail(message: string, code = 'INVALID_MEMORY'): never { throw new HarnessError(code, message); }
+function fail(message: string, code: ApiErrorCode = 'INVALID_MEMORY'): never { throw new HarnessError(code, message); }
 
 function checkedText(text: string): string {
   if (!text.trim() || Buffer.byteLength(text) > LIMITS.textBytes || memoryContainsSecret(text) || text.includes('\0')) fail('Keep memory under 2 KiB and omit credentials and private keys.');

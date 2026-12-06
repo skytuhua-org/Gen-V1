@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from '../contracts/errors.ts';
 import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
@@ -28,7 +29,7 @@ export function deniedItem(sourceId:string,key:string,reason:Extract<SkillAvaila
  const fallback=key.split('/').at(-1)??key;
  return{entry:{id:sourceId+':'+catalogHash(key),sourceId,name:Array.from(fallback).slice(0,200).join('')||'Unavailable skill',description:'',files:0,availability:unavailable(reason),ref:null}};
 }
-const fail=(code:string,message:string):never=>{throw new HarnessError(code,message);};
+const fail=(code:ApiErrorCode,message:string):never=>{throw new HarnessError(code,message);};
 const hash=Sha256Hex;
 const custodyIdentitySchema=z.strictObject({dev:z.string().regex(/^\d{1,20}$/),ino:z.string().regex(/^\d{1,20}$/)});
 const catalogPathSchema=z.string().min(1).max(4096).refine(path=>!/[\x00-\x1f]/.test(path)&&!path.includes('\\')&&!path.startsWith('/')&&!/^[A-Za-z]:/.test(path)&&!path.split('/').some(part=>!part||part==='.'||part==='..'));

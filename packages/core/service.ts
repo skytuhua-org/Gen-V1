@@ -1,3 +1,4 @@
+import { toApiErrorCode } from '../contracts/errors.ts';
 import {attestVerificationArtifacts} from './verification-artifacts.ts';
 import { AttentionRepository } from "./attention.ts";
 import type { ForegroundProcessTimeoutDecision, ForegroundProcessTimeoutOffer } from '../capabilities/process.ts';
@@ -3176,7 +3177,7 @@ export class Service {
   private async executeOperation(id: string, control: AbortController): Promise<unknown> {
     const op = this.store.get<Operation>("operation", id);
     if (!op) throw new HarnessError("NOT_FOUND", "Operation unavailable");
-    if (op.status === "failed" && op.result === undefined && isVerificationOperation(op) && (op.args.intent as {repair?: unknown} | undefined)?.repair) throw new HarnessError(op.errorCode ?? "OPERATION_FAILED", op.error ?? "Operation failed");
+    if (op.status === "failed" && op.result === undefined && isVerificationOperation(op) && (op.args.intent as {repair?: unknown} | undefined)?.repair) throw new HarnessError(toApiErrorCode(op.errorCode ?? "OPERATION_FAILED"), op.error ?? "Operation failed");
     if (["succeeded", "failed", "cancelled"].includes(op.status)) return op;
     if (op.status !== "prepared") {
       if (!isVerificationOperation(op) || op.status !== "running") {

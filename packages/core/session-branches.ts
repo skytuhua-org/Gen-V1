@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from '../contracts/errors.ts';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { HarnessError, normalizeThreadTitle, type Message, type Thread } from '../contracts/index.ts';
@@ -29,7 +30,7 @@ import type { ImportedConversationV1 } from '../contracts/session-branch.ts';
  * proves a tested native fork API. None of these paths replays tool calls,
  * restores approvals or changes files. */
 
-const error = (code: string, message: string, details?: unknown) => new HarnessError(code, message, details);
+const error = (code: ApiErrorCode, message: string, details?: unknown) => new HarnessError(code, message, details);
 
 function invalidHistoryState(): never { throw error('HISTORY_STORE_INVALID', 'Durable session history state is invalid.'); }
 function checkedHistoryState<T>(schema: z.ZodType<T>, value: unknown): T {

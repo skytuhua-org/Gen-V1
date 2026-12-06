@@ -1,3 +1,4 @@
+import {sendError} from './errors.ts';
 import {resolve,join,dirname,basename} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {homedir} from 'node:os';
@@ -196,8 +197,8 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   widgets=await make.buildWidgetServer(service,mounts,widgetPort);
   // Own both ports before recovering durable runs. A collision must not alter
   // another live host's task authority, and early clients must wait for recovery.
-  app.addHook('onRequest',async(_request,reply)=>{if(!accepting)return reply.code(503).send({error:'The local harness is starting. Try again shortly.'});});
-  widgets.addHook('onRequest',async(_request,reply)=>{if(!accepting)return reply.code(503).send({error:'The local harness is starting. Try again shortly.'});});
+  app.addHook('onRequest',async(_request,reply)=>{if(!accepting)return sendError(reply, 'HOST_STARTING', 'The local harness is starting. Try again shortly.');});
+  widgets.addHook('onRequest',async(_request,reply)=>{if(!accepting)return sendError(reply, 'HOST_STARTING', 'The local harness is starting. Try again shortly.');});
   await app.listen({host:'127.0.0.1',port:hostPort});
   await widgets.listen({host:'127.0.0.1',port:widgetPort});
   if(options.remoteTransport!==undefined&&capabilityEnabled('remote.readSyncV1')){
@@ -205,7 +206,7 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
     const remoteCommands={command:(command:import('../../packages/contracts/index.ts').HostCommand)=>service!.command(command),durableInputAvailable:()=>service!.remoteDurableInputAvailable(),exactOperationApprovalAvailable:()=>service!.remoteExactOperationApprovalAvailable()};
     const pairingHost=new DevicePairingHost(store!,{submitInputAvailable:()=>service!.remoteDurableInputAvailable()&&service!.remoteExactOperationApprovalAvailable()});
     const remote=await buildRemoteReadSyncServer(pairingHost,new ReadSyncHost(store!,{},remoteCommands),options.remoteTransport);
-    remote.addHook('onRequest',async(_request,reply)=>{if(!accepting)return reply.code(503).send({error:'The remote harness is starting. Try again shortly.'});});
+    remote.addHook('onRequest',async(_request,reply)=>{if(!accepting)return sendError(reply, 'HOST_STARTING', 'The remote harness is starting. Try again shortly.');});
     const config=options.remoteTransport as {host:string;port:number};
     await remote.listen({host:config.host,port:config.port});
     remoteApp=remote;

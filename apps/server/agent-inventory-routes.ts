@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { z } from 'zod';
 import { HarnessError } from '../../packages/contracts/index.ts';
 import { agentStatuses, type PersonalAgentInventory, type UpdatesQuery } from '../../packages/contracts/agent-inventory.ts';
+import { sendError } from './errors.ts';
 
 const cursor = z.string().min(1).max(2048);
 const id = z.string().min(1).max(500);
@@ -39,13 +40,13 @@ export function registerAgentInventoryRoutes(app: FastifyInstance, provider: Per
   });
   app.get('/api/agents/updates', async (request, reply) => reply.header('Cache-Control', 'no-store').send(provider.updates(parseUpdates(request.query))));
   app.get('/api/agents/events', async (request, reply) => {
-    if (closing) return reply.code(503).send({ error: { code: 'HOST_CLOSING', message: 'Inventory streaming is closing' } });
+    if (closing) return sendError(reply, 'HOST_CLOSING', 'Inventory streaming is closing');
     const query = parseUpdates(request.query);
     const last = request.headers['last-event-id'];
     if (last !== undefined) query.after = z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).parse(last);
     // Validate the scoped checkpoint before hijacking, so all errors use the normal host handler.
     let initial: ReturnType<PersonalAgentInventory['updates']> | undefined = provider.updates(query);
-    if (streams.size >= 32) return reply.code(429).send({ error: { code: 'STREAM_LIMIT', message: 'Too many inventory readers' } });
+    if (streams.size >= 32) return sendError(reply, 'STREAM_LIMIT', 'Too many inventory readers');
     reply.hijack();
     const response = reply.raw, controller = new AbortController();
     if (response.destroyed || response.writableEnded) return;

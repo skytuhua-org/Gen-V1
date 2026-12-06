@@ -1,3 +1,4 @@
+import {sendError} from './errors.ts';
 import Fastify, {type FastifyReply} from "fastify";
 import fastifyRateLimit from "@fastify/rate-limit";
 import type { Socket } from "node:net";
@@ -69,8 +70,7 @@ const desktopLimits = {
 } satisfies Record<DesktopRequestBudget, number>;
 
 function tooManyRequests(reply: FastifyReply, retryAfter: number) {
-  return reply.header('Retry-After', retryAfter).header('Cache-Control', 'no-store').code(429)
-    .send({ error: { code: 'RATE_LIMITED', message: 'Too many requests. Wait before retrying.' } });
+  return sendError(reply.header('Retry-After', retryAfter).header('Cache-Control', 'no-store'), 'RATE_LIMITED', 'Too many requests. Wait before retrying.');
 }
 
 // Build output resolves beside this module; the launch directory is not trusted input.
@@ -113,9 +113,9 @@ export async function buildServer(service: Service, options: ServerOptions) {
     const known = error instanceof HarnessError, malformed = error instanceof z.ZodError || error instanceof URIError;
     const native = typeof (error as { statusCode?: unknown }).statusCode === "number" ? (error as { statusCode: number }).statusCode : undefined;
     const code = native === 429 ? "RATE_LIMITED" : known ? error.code : malformed ? "INVALID_INPUT" : native === 413 ? "RESOURCE_LIMIT" : "HOST_ERROR";
-    const status = code === "NOT_FOUND" ? 404 : code === "EXPORT_TOO_LARGE" ? 413 : ["CAPABILITY_DENIED", "AUTH_REQUIRED"].includes(code) ? 403 : known || malformed ? 400 : native !== undefined && native >= 400 && native < 500 ? native : 500;
+    const status = !known && !malformed && native !== undefined && native >= 400 && native < 500 ? native : undefined;
     const message = native === 429 ? "Too many requests. Wait before retrying." : known ? error.message : error instanceof z.ZodError ? "Command envelope is invalid" : error instanceof URIError ? "The request path is invalid" : code === "RESOURCE_LIMIT" ? "The request exceeds its byte limit" : "The host could not complete this request";
-    reply.code(status).send({ error: { code, message, ...(known && error.details ? { details: error.details } : {}) } });
+    sendError(reply, code, message, { ...(known && error.details ? { details: error.details } : {}), status });
   });
   // Precise workload budgets below remain authoritative; this is a coarse per-socket ceiling.
   await app.register(fastifyRateLimit, { max: 5000, timeWindow: "1 minute" });
@@ -124,9 +124,9 @@ export async function buildServer(service: Service, options: ServerOptions) {
   app.addHook("onRequest", async (request, reply) => {
     reply.header("X-Content-Type-Options", "nosniff").header("Referrer-Policy", "no-referrer");
     if(/^\/api\/artifacts\/[^/?]+\/credentials\//.test(request.url))reply.header('Cache-Control','no-store');
-    if (!hosts.has(String(request.headers.host))) return reply.code(403).send({ error: { code: "INVALID_HOST", message: "Host is not allowed" } });
+    if (!hosts.has(String(request.headers.host))) return sendError(reply, "INVALID_HOST", "Host is not allowed");
     const origin = request.headers.origin;
-    if (origin && !origins.has(String(origin))) return reply.code(403).send({ error: { code: "INVALID_ORIGIN", message: "Origin is not allowed" } });
+    if (origin && !origins.has(String(origin))) return sendError(reply, "INVALID_ORIGIN", "Origin is not allowed");
     const group = request.routeOptions.config?.desktopRequestBudget;
     const budget = group ? desktopBudgets.get(group) : undefined;
     const socketKey = request.raw.socket.remoteAddress ?? 'unknown';
@@ -145,14 +145,14 @@ export async function buildServer(service: Service, options: ServerOptions) {
     if (!session || session.expiresAt < Date.now()) {
       const retry = protectedGroup ? rejectedRequests.retryAfter(socketKey, 20) : null;
       if (retry !== null) return tooManyRequests(reply, retry);
-      return reply.code(401).send({ error: { code: "AUTH_REQUIRED", message: "Reconnect to the local host" } });
+      return sendError(reply, "AUTH_REQUIRED", "Reconnect to the local host");
     }
     if (request.method !== "GET" && request.method !== "HEAD") {
       const csrf = Buffer.from(String(request.headers["x-harness-csrf"] ?? "")), expected = Buffer.from(session.csrf);
       if (csrf.length !== expected.length || !timingSafeEqual(csrf, expected)) {
         const retry = protectedGroup ? rejectedRequests.retryAfter(socketKey, 20) : null;
         if (retry !== null) return tooManyRequests(reply, retry);
-        return reply.code(403).send({ error: { code: "CSRF_REQUIRED", message: "Refresh the local session before sending commands" } });
+        return sendError(reply, "CSRF_REQUIRED", "Refresh the local session before sending commands", { status: 403 });
       }
     }
     if (protectedGroup && budget) {
@@ -167,7 +167,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
       const presented = request.headers["x-harness-launch"];
       const expected = Buffer.from(options.launchToken);
       const supplied = typeof presented === "string" ? Buffer.from(presented) : Buffer.alloc(0);
-      if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return reply.code(403).send({ error: { code: "LAUNCH_TOKEN_REQUIRED", message: "Open Gen V1 from its desktop app to connect to this host." } });
+      if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return sendError(reply, "LAUNCH_TOKEN_REQUIRED", "Open Gen V1 from its desktop app to connect to this host.", { status: 403 });
     }
     const existing = /(?:^|;\s*)harness_session=([a-f0-9]+)/.exec(request.headers.cookie ?? "")?.[1];
     let token = existing, session = token ? sessions.get(token) : undefined;
@@ -430,7 +430,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     if (rawAfter !== undefined && (typeof rawAfter !== "string" || !rawAfter || /\D/.test(rawAfter))) throw new HarnessError("INVALID_INPUT", "Event cursor is invalid");
     const after = Number(rawAfter ?? 0);
     if (!Number.isSafeInteger(after) || after < 0) throw new HarnessError("INVALID_INPUT", "Event cursor is invalid");
-    if (streams.size >= 32) return reply.code(429).send({ error: { code: "STREAM_LIMIT", message: "Too many event readers" } });
+    if (streams.size >= 32) return sendError(reply, "STREAM_LIMIT", "Too many event readers");
     reply.hijack(); reply.raw.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
     registerEventStream(streams, reply.raw, service.store, after);
   });

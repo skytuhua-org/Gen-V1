@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from '../contracts/errors.ts';
 import {randomUUID} from 'node:crypto';
 import {HarnessError, type Operation, type Thread} from '../contracts/index.ts';
 import {z} from 'zod';
@@ -12,7 +13,7 @@ import {ownerFor, type ToolEffectLedger} from './tool-effects.ts';
 import type {ManagedVerificationRecord, VerificationWorkflow} from './verification-workflow.ts';
 
 const now = () => new Date().toISOString();
-const denied = (code: string, message: string) => new HarnessError(code, message);
+const denied = (code: ApiErrorCode, message: string) => new HarnessError(code, message);
 const scopeOf = (intent: VerificationIntent) => digest({recipe: intent.recipe, binding: intent.binding, requirements: intent.requirements,
   sourceFiles: intent.sourceFiles, dependencyFiles: intent.dependencyFiles, readiness: intent.readiness, checklist: intent.checklist,
   qa: intent.qa ? {prompt: intent.qa.admission.prompt, model: intent.qa.model} : null});

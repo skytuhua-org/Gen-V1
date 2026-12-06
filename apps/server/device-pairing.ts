@@ -1,3 +1,4 @@
+import {sendError} from './errors.ts';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyRateLimit from '@fastify/rate-limit';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -379,10 +380,8 @@ export async function buildRemoteReadSyncServer(pairing: DevicePairingHost, sync
     const known = error instanceof HarnessError, malformed = error instanceof z.ZodError;
     const rateLimited = (error as { statusCode?: unknown }).statusCode === 429;
     const code = rateLimited ? 'RATE_LIMITED' : known ? error.code : malformed ? 'INVALID_INPUT' : 'HOST_ERROR';
-    const status = rateLimited ? 429 : code === 'NOT_FOUND' ? 404
-      : code === 'REMOTE_INPUT_DISABLED' || code === 'CAPABILITY_DENIED' || code === 'DEVICE_GRANT_REVOKED' ? 403
-      : known || malformed ? 400 : 500;
-    reply.code(status).send({ error: { code, message: rateLimited ? 'Too many remote requests. Wait before retrying.' : known || malformed ? error.message : 'The remote host could not complete this request' } });
+    sendError(reply, code, rateLimited ? 'Too many remote requests. Wait before retrying.' : known || malformed ? error.message : 'The remote host could not complete this request',
+      code === 'REMOTE_INPUT_DISABLED' ? {status: 403} : undefined);
   });
   // Precise pairing, credential and grant budgets below remain authoritative; this is a coarse per-socket ceiling.
   await app.register(fastifyRateLimit, { max: 5000, timeWindow: '1 minute' });
@@ -391,8 +390,7 @@ export async function buildRemoteReadSyncServer(pairing: DevicePairingHost, sync
   const missingCredentialRate = new RequestRateLimit(rateWindowMs);
   const lookupRate = new RequestRateLimit(rateWindowMs);
   const grantRate = new RequestRateLimit(rateWindowMs);
-  const limited = (reply: FastifyReply) => reply.header('Retry-After', Math.ceil(rateWindowMs / 1000)).code(429)
-    .send({ error: { code: 'RATE_LIMITED', message: 'Too many remote requests. Wait before retrying.' } });
+  const limited = (reply: FastifyReply) => sendError(reply.header('Retry-After', Math.ceil(rateWindowMs / 1000)), 'RATE_LIMITED', 'Too many remote requests. Wait before retrying.');
   app.addHook('onRequest', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     if (request.url === '/remote/pair/claim') {
@@ -402,7 +400,7 @@ export async function buildRemoteReadSyncServer(pairing: DevicePairingHost, sync
     const token = /^Bearer ([a-f0-9]{64})$/.exec(String(request.headers.authorization ?? ''))?.[1];
     if (!token) {
       if (!missingCredentialRate.consume(request.ip, 30)) return limited(reply);
-      return reply.code(401).send({ error: { code: 'AUTH_REQUIRED', message: 'A device credential is required.' } });
+      return sendError(reply, 'AUTH_REQUIRED', 'A device credential is required.');
     }
     // Bound credential lookups before reading the Store. The larger socket budget
     // leaves room for multiple granted devices to share one local or NAT address.
@@ -411,7 +409,7 @@ export async function buildRemoteReadSyncServer(pairing: DevicePairingHost, sync
     try { grant = pairing.authenticateDevice(token); }
     catch (error) {
       const code = error instanceof HarnessError ? error.code : 'CAPABILITY_DENIED';
-      return reply.code(code === 'DEVICE_GRANT_REVOKED' ? 403 : 401).send({ error: { code, message: error instanceof Error ? error.message : 'The device credential was rejected.' } });
+      return sendError(reply, code, error instanceof Error ? error.message : 'The device credential was rejected.', { status: code === 'DEVICE_GRANT_REVOKED' ? 403 : 401 });
     }
     if (!grantRate.consume(grant.grantId, 120)) return limited(reply);
     (request as FastifyRequest & { deviceGrant?: DeviceGrantV1 }).deviceGrant = grant;

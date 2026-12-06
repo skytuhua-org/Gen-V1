@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from '../contracts/errors.ts';
 import { isAbsolute, resolve } from 'node:path';
 import { HarnessError } from '../contracts/index.ts';
 import { executionProfileV1Schema, isTrustedHostProfile, projectTrustV1Schema, type ExecutionProfileV1, type ProjectTrustV1 } from '../contracts/execution-profile.ts';
@@ -33,7 +34,7 @@ export interface PythonProgramProviderOptions {
 export type PythonProgramProvider = NonNullable<ToolProgramHostOptions['python']>;
 interface Selection { identity: PythonKernelIdentity; configuration: PythonHostConfiguration }
 
-const failure = (code: string, message: string) => new HarnessError(code, message);
+const failure = (code: ApiErrorCode, message: string) => new HarnessError(code, message);
 const resetRequired = () => failure('KERNEL_RESET_REQUIRED', 'The Python kernel requires an explicit reset');
 
 /** Compose one installed, explicitly pinned Python implementation with the

@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from '../contracts/errors.ts';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {copyFile,lstat,mkdir,readdir,rm,stat,writeFile} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
@@ -66,7 +67,7 @@ const WINDOWS_ABSOLUTE=/^(?:[a-zA-Z]:[\\/]|\\\\)/;
 const MAX_MOUNT_SCAN_FILES=200_000;
 const MAX_MOUNT_SCAN_DIRECTORIES=30_000;
 
-function backendError(code:string,message:string):never{throw new HarnessError(code,message);}
+function backendError(code:ApiErrorCode,message:string):never{throw new HarnessError(code,message);}
 function text(value:Buffer):string{return value.toString('utf8').trim();}
 function pause(ms:number):Promise<void>{return new Promise(resolve=>setTimeout(resolve,ms));}
 function digestBytes(bytes:Buffer):string{return createHash('sha256').update(bytes).digest('hex');}

@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from '../contracts/errors.ts';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {HarnessError, type ResourceGrant} from '../contracts/index.ts';
@@ -17,7 +18,7 @@ const qaFindingProposalSchema = z.strictObject({
   observation: securityFindingV1Schema.shape.observation, impact: securityFindingV1Schema.shape.impact, reproduction: securityFindingV1Schema.shape.reproduction,
 });
 export const qaObservationArgsSchema = z.strictObject({finding: qaFindingProposalSchema.optional()});
-const denied = (code: string, message: string) => new HarnessError(code, message);
+const denied = (code: ApiErrorCode, message: string) => new HarnessError(code, message);
 export function boundedQaResult<T>(value: T, trim: () => boolean): T {
   while (Buffer.byteLength(JSON.stringify(value)) > QA_SOURCE_RESULT_BYTES) if (!trim()) throw denied('RESOURCE_LIMIT', 'QA context exceeds its bounded result contract.');
   return value;

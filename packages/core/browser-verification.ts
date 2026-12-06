@@ -1,3 +1,4 @@
+import { toApiErrorCode } from '../contracts/errors.ts';
 import { randomUUID } from 'node:crypto';
 import { HarnessError } from '../contracts/index.ts';
 import type { ToolOwner } from '../contracts/tool-effects.ts';
@@ -87,7 +88,7 @@ async function bounded<T>(action: () => Promise<T>, timeoutMs: number, code: str
   try {
     if (signal?.aborted) throw new HarnessError('CANCELLED_RUN', 'Browser verification was cancelled');
     const cancelled = new Promise<never>((_, reject) => {aborted = () => reject(new HarnessError('CANCELLED_RUN', 'Browser verification was cancelled')); signal?.addEventListener('abort', aborted, {once: true});});
-    const timeout = new Promise<never>((_, reject) => {timer = setTimeout(() => reject(new HarnessError(code, 'Browser verification exceeded its deadline')), timeoutMs);});
+    const timeout = new Promise<never>((_, reject) => {timer = setTimeout(() => reject(new HarnessError(toApiErrorCode(code), 'Browser verification exceeded its deadline')), timeoutMs);});
     return await Promise.race([action(), timeout, cancelled]);
   } finally {clearTimeout(timer); signal?.removeEventListener('abort', aborted);}
 }

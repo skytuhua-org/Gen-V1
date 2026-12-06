@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from '../contracts/errors.ts';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
@@ -45,7 +46,7 @@ function storedSkillUse(store:Store,key:string):{name:string;useId:string}|null{
 function storedSkillProposal(store:Store,id:string):SkillProposal|null{const value=skillValue(store,'skillProposal',id);if(value===null)return null;const proposal=checkedSkillState(skillProposalSchema,value) as SkillProposal;if(proposal.id!==id)invalidSkillState();return proposal;}
 function storedSkillSummaries(store:Store):SkillSummary[]{return skillRows(store,'skill').map(({id,value})=>checkedSkillSummary(value,id));}
 function storedSkillProposals(store:Store):SkillProposal[]{return skillRows(store,'skillProposal').map(({id,value})=>{const proposal=checkedSkillState(skillProposalSchema,value) as SkillProposal;if(proposal.id!==id)invalidSkillState();return proposal;});}
-const fail=(message:string,code='INVALID_SKILL'):never=>{throw new HarnessError(code,message);};
+const fail=(message:string,code: ApiErrorCode='INVALID_SKILL'):never=>{throw new HarnessError(code,message);};
 const at=(value?:string)=>{const date=value??new Date().toISOString();if(!Number.isFinite(Date.parse(date)))fail('Choose a valid skill timestamp.');return date;};
 function nameOf(value:string){if(!/^[a-z0-9][a-z0-9-]{0,63}$/.test(value)||unsafeKeys.has(value))fail('Choose a lowercase skill name of at most 64 letters, digits or dashes.');return value;}
 function text(value:unknown,label:string,max:number,empty=false){if(typeof value!=='string'||(!empty&&!value.trim())||Buffer.byteLength(value)>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(value)||secret.test(value))fail(`Keep ${label} within its size limit and omit credentials or control characters.`);return value as string;}

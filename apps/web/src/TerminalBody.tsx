@@ -1,3 +1,4 @@
+import {errorText} from './error-recovery.ts';
 import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {Search} from 'lucide-react';
 import { storageKeyFor, readString, writeString, remove } from './local-store';
@@ -17,7 +18,7 @@ export interface TerminalExcerptComposer {projectId:string;threadId:string;readO
 
 type TerminalRead=TerminalReadResponse;
 type Phase='starting'|'running'|'read-interrupted'|'ended'|'unconfirmed';
-const message=(error:unknown)=>error instanceof Error?error.message:'The project tool could not complete this request.';
+const message=(error:unknown)=>errorText(error,'The project tool could not complete this request.');
 const FIND_HIGHLIGHT_LIMIT=1000;
 const FIND_DECORATIONS={
  matchBackground:'#4a3b12',

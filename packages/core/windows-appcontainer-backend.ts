@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from '../contracts/errors.ts';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {z} from 'zod';
 import type {Readable,Writable} from 'node:stream';
@@ -55,7 +56,7 @@ const MAX_LOG_BYTES=1024*1024;
 const MAX_SCAN_FILES=200_000,MAX_SCAN_DIRECTORIES=30_000;
 const ENV_NAME=/^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
-function backendError(code:string,message:string,details?:Record<string,unknown>):never{throw new HarnessError(code,message,details);}
+function backendError(code:ApiErrorCode,message:string,details?:Record<string,unknown>):never{throw new HarnessError(code,message,details);}
 export function windowsAppContainerConfigurationSha256(configuration:WindowsAppContainerApprovedBackendConfiguration):string{
   return createHash('sha256').update(stableJson(configuration),'utf8').digest('hex');
 }

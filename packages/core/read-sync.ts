@@ -1,3 +1,4 @@
+import type { ApiErrorCode } from '../contracts/errors.ts';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { HarnessError, type CommandReceipt, type HostCommand } from '../contracts/index.ts';
@@ -123,7 +124,7 @@ function storedSyncOperation(store: Store, operationId: string): z.infer<typeof 
   return operation;
 }
 
-const denied = (code: string, message: string) => new HarnessError(code, message);
+const denied = (code: ApiErrorCode, message: string) => new HarnessError(code, message);
 const invalidCursor = () => denied('INVALID_CURSOR', 'The sync cursor is invalid for this device grant.');
 const resync = () => denied('RESYNC_REQUIRED', 'The retained source history or schema changed; fetch a new authorized snapshot.');
 

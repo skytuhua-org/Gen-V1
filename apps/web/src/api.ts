@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { toApiErrorCode, type ApiErrorCode } from '../../../packages/contracts/errors.ts';
+import { recoveryMessage } from './error-recovery.ts';
 import type { CommandReceipt, HostCommand, Message, ModelInfo, Snapshot, WorkspaceEvent } from '../../../packages/contracts';
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
 import {networkProxyPublicStateSchema,type NetworkProxyDelete,type NetworkProxySave} from '../../../packages/contracts/network-proxy';
@@ -6,7 +8,13 @@ import {skillDetailResponseSchema,skillProposalResponseSchema,type SkillDetail,t
 import {toolEffectContextResponseSchema,toolEffectObservationResponseSchema} from '../../../packages/contracts/tool-effects.ts';
 
 export class ApiError extends Error {
-  constructor(public code: string, message: string, public details?: unknown, public retryAfterMs?: number) { super(message); }
+  public readonly code: ApiErrorCode;
+  constructor(code: string, message: string, public details?: unknown, public retryAfterMs?: number) {
+    super(message);
+    this.code = toApiErrorCode(code);
+  }
+
+  get recovery(): string { return recoveryMessage(this.code); }
 }
 
 // A same-origin endpoint bug or hostile response must not grow renderer memory

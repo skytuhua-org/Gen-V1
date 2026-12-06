@@ -1,3 +1,4 @@
+import { toApiErrorCode } from '../contracts/errors.ts';
 import {randomUUID} from 'node:crypto';
 import Ajv from 'ajv';
 import {z} from 'zod';
@@ -470,7 +471,7 @@ export class AgentWorkCoordinator {
     const parentGrants = storedAgentResources(this.hooks.store, ctx.threadId);
     const selected = spec.grantSubset.map(id => {
       const grant = parentGrants.find(item => item.id === id);
-      if (!grant) throw new HarnessError(denyCode, `Grant ${id} is not a parent-thread resource`);
+      if (!grant) throw new HarnessError(toApiErrorCode(denyCode), `Grant ${id} is not a parent-thread resource`);
       return grant;
     });
     const readOnly = spec.role === 'PLAN_READ' || spec.role === 'RESEARCH_READ';
