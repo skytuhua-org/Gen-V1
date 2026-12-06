@@ -9,6 +9,7 @@ import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
 import { ToolEffectLedger, createToolEffectFlags, type ToolEffectFlag } from '../packages/core/tool-effects.ts';
 import { EffectAdmissionPolicy } from '../packages/core/effect-admission-policy.ts';
+import { disableEffects } from '../packages/core/effect-recovery.ts';
 import type { ApprovalV1, ToolEffectRecord } from '../packages/contracts/tool-effects.ts';
 import type { Operation, RunContext, Thread, ToolCall } from '../packages/contracts/index.ts';
 import * as domain from '../packages/capabilities/index.ts';
@@ -243,6 +244,25 @@ it('fails closed when effect, approval, or policy SQL custody contradicts its ow
   clean.store.internal('fixture.policy', null, () => clean.store.put('toolEffectAdmissionPolicy', 'global', 'foreign-thread', { version: 1, mode: 'AUDIT' }));
   const policy = new EffectAdmissionPolicy(clean.store, createToolEffectFlags({ 'audit.effectsV1': true }));
   expect(() => policy.assertEnabled()).toThrowError(expect.objectContaining({ code: 'EFFECT_ADMISSIONS_DISABLED' }));
+});
+
+it('does not let foreign-custody terminal effect residue block rollback of live effects', async () => {
+  const { store, ledger, authority } = await ledgerFixture();
+  const owner = { threadId: 'thread-1', runId: 'run-1', epoch: 1, projectId: null, workspaceId: null, accountBinding: null };
+  const live = ledger.admit({
+    call: { name: 'repository_read', args: { invocationId: 'rollback-live', resourceId: 'r' } },
+    owner,
+    definition: authority.require('repository_read'),
+  });
+  const terminal = ledger.admit({
+    call: { name: 'repository_read', args: { invocationId: 'rollback-terminal', resourceId: 'r' } },
+    owner,
+    definition: authority.require('repository_read'),
+  });
+  ledger.settle(terminal.invocationId, { value: true }, 'SUCCEEDED');
+  store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'toolEffect', terminal.invocationId);
+  expect(disableEffects(store).marked).toEqual([live.invocationId]);
+  expect(ledger.get(live.invocationId)?.state).toBe('UNKNOWN_EXTERNAL_OUTCOME');
 });
 
 it('binds learning invocations to the thread\'s current owner after the run settles', async () => {

@@ -48,10 +48,6 @@ function parseEffectJson(body: string): unknown {
   try { return JSON.parse(body); }
   catch { invalidEffectState(); }
 }
-function effectRows(store: Store, kind: string): { id: string; threadId: string | null; value: unknown }[] {
-  return (store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid").all(kind) as { id: string; threadId: string | null; body: string }[])
-    .map(row => ({ id: row.id, threadId: row.threadId, value: parseEffectJson(row.body) }));
-}
 function effectValue(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
   const row = store.db.prepare("SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?").get(kind, id) as { threadId: string | null; body: string } | undefined;
   return row === undefined ? null : { threadId: row.threadId, value: parseEffectJson(row.body) };
@@ -69,10 +65,27 @@ export function storedToolEffect(store: Store, invocationId: string): ToolEffect
   return effect;
 }
 export function storedToolEffects(store: Store): ToolEffectRecord[] {
-  return effectRows(store, "toolEffect").map(({ id, threadId, value }) => {
-    const effect = checkedToolEffect(value, threadId);
-    if (effect.invocationId !== id) invalidEffectState();
-    return effect;
+  return (store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='toolEffect' ORDER BY rowid").all() as { id: string; threadId: string | null; body: string }[]).flatMap(row => {
+    let value: unknown;
+    try { value = JSON.parse(row.body); } catch { return []; }
+    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+    const state = (value as { state?: unknown }).state;
+    // Terminal receipts carry no positive rollback authority. Preserve valid
+    // inventory rows, but malformed terminal residue cannot block recovery of
+    // unrelated live effects; live rows below remain strict.
+    if (state !== "PREPARED" && state !== "DISPATCHED") {
+      try {
+        const effect = checkedToolEffect(value, row.threadId);
+        if (effect.invocationId !== row.id) invalidEffectState();
+        return [effect];
+      } catch (error) {
+        if (error instanceof HarnessError && error.code === "EFFECT_STORE_INVALID") return [];
+        throw error;
+      }
+    }
+    const effect = checkedToolEffect(value, row.threadId);
+    if (effect.invocationId !== row.id) invalidEffectState();
+    return [effect];
   });
 }
 /** Startup recovery only interprets live PREPARED/DISPATCHED rows. Malformed
