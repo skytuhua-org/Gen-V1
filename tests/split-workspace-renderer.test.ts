@@ -206,6 +206,8 @@ it('announces measured divider bounds and keeps the current value inside them',a
   await expect.poll(async()=>Number(await divider.getAttribute('aria-valuemin'))).toBeCloseTo(320/694*100,3);
   minimum=Number(await divider.getAttribute('aria-valuemin'));maximum=Number(await divider.getAttribute('aria-valuemax'));
   expect(Number(await divider.getAttribute('aria-valuenow'))).toBeCloseTo(minimum,5);
+  const mainBox=await tab.locator('[data-split-pane="pane-main"]').boundingBox(),rightBox=await tab.locator('[data-split-pane="right"]').boundingBox();
+  expect(mainBox!.width).toBeGreaterThanOrEqual(319);expect(rightBox!.width).toBeGreaterThanOrEqual(319);
   await divider.focus();await divider.press('End');
   await tab.waitForFunction(()=>Math.abs((window as unknown as {currentLayout:{root:{ratio:number}}}).currentLayout.root.ratio-(54/100))<.01);
   expect(Number(await divider.getAttribute('aria-valuenow'))).toBeCloseTo(maximum,5);
