@@ -212,6 +212,7 @@ it('preserves read-only automatic skill admission in a direct lane when active s
     createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', lastUsedAt: null, useCount: 0, patchCount: 0,
   });
   store.internal('fixture.skills', null, () => {
+    store.put('settings', 'global', null, { preferences: { learningEnabled: true, learningInterval: 7 } });
     store.put('skill', 'release-marker', null, skill('release-marker'));
     store.put('skill', 'disabled-sibling', null, skill('disabled-sibling', false));
   });
@@ -222,7 +223,8 @@ it('preserves read-only automatic skill admission in a direct lane when active s
   const lane = await hermesSettings(store, plainInput, optedIn);
   expect(lane.plainAnswerLane).toBe(true);
   expect(lane.hostTools).toEqual([]);
-  expect(lane.skillPolicy).toMatchObject({ enabled: true, allowWrites: false, disabledNames: ['disabled-sibling'] });
+  expect(lane.config?.skills).toMatchObject({ creation_nudge_interval: 0 });
+  expect(lane.skillPolicy).toMatchObject({ enabled: true, allowWrites: false, backgroundReview: false, disabledNames: ['disabled-sibling'] });
 });
 
 it('admits an exact self-contained lane continuation without reopening host capabilities', async () => {
