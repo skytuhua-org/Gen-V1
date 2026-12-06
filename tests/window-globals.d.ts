@@ -68,6 +68,7 @@ interface Window {
 	__genWidgetLeaseHeartbeatMs: number;
 	productionReady: boolean;
 	deferEditorChoice: boolean;
+	commandFault?: string;
 	delayReads: boolean;
 	emptyMain: boolean;
 	failReads: boolean;
@@ -118,6 +119,11 @@ interface Window {
 		pluginRequest(method: string, payload?: unknown): Promise<{ private?: unknown }>;
 	};
 	GenPluginUI: { pluginFlush(): Promise<unknown> };
+
+	// Agent-work-panel harness probes.
+	__works: unknown[];
+	__sent: { type?: string; payload?: Record<string, unknown> }[];
+	__failList: boolean;
 
 	// Editor and misc.
 	retainedEditor: Element;

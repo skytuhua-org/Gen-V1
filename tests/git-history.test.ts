@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Store } from "../packages/storage/store.ts";
 import { ProjectTools } from "../packages/workspace/tools.ts";
-import type { GitHistoryPage } from "../packages/contracts/code-review.ts";
+import { GIT_HISTORY_LIMITS, type GitHistoryPage } from "../packages/contracts/code-review.ts";
 import {
   GitHistorySnapshots,
   readHistoryCommit,
@@ -69,6 +69,42 @@ it("reads pages, details and patches directly against a plain repository", async
   const rootPatch = await readHistoryFile(context, snapshots, rootDetail.comparisonId, "one.txt");
   expect(rootPatch.state).toBe("text");
   expect(rootPatch.text).toContain("+base");
+});
+
+it("renews a history snapshot on an active patch read and expires it after idling", async () => {
+  const { commit, context, snapshots } = await plainRepo();
+  await commit("history.txt", "one\n", "First");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+  try {
+    const page = await readHistoryPage(context, snapshots);
+    const detail = await readHistoryCommit(context, snapshots, page.snapshotId!, page.commits[0].oid);
+    clock.mockReturnValue(GIT_HISTORY_LIMITS.idleMs - 1);
+    expect((await readHistoryFile(context, snapshots, detail.comparisonId, "history.txt")).state).toBe("text");
+    clock.mockReturnValue(GIT_HISTORY_LIMITS.idleMs + 1);
+    const afterActivity = await readHistoryFile(context, snapshots, detail.comparisonId, "history.txt");
+    expect(afterActivity.state).toBe("text");
+    clock.mockReturnValue(2 * GIT_HISTORY_LIMITS.idleMs + 2);
+    await expect(readHistoryFile(context, snapshots, detail.comparisonId, "history.txt")).rejects.toMatchObject({
+      code: "HISTORY_EXPIRED",
+    });
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+it.each(["per-owner", "global"])("keeps recently used snapshots when the %s cap is full", (cap) => {
+  const snapshots = new GitHistorySnapshots();
+  const total = cap === "per-owner" ? GIT_HISTORY_LIMITS.snapshotsPerOwner : GIT_HISTORY_LIMITS.snapshotsGlobal;
+  const owner = (index: number) => cap === "per-owner" ? "owner" : "owner-" + index;
+  const save = (index: number) => snapshots.save({
+    owner: owner(index), id: "snapshot-" + index, headOid: "a".repeat(40), branch: "main",
+    upstreamRef: null, upstreamOid: null, unpushed: null, served: new Set(), comparisons: new Map(),
+  });
+  for (let i = 0; i < total; i++) save(i);
+  snapshots.get(owner(0), "snapshot-0");
+  save(total);
+  expect(snapshots.get(owner(0), "snapshot-0").id).toBe("snapshot-0");
+  expect(() => snapshots.get(owner(1), "snapshot-1")).toThrow("Refresh history");
 });
 
 it("scopes a deleted file's patch away from same-named directory contents", async () => {
@@ -228,9 +264,8 @@ it("pages without gaps or repeats and rejects a tampered cursor", async () => {
   const git = (...args: string[]) =>
     execFileSync("git", ["-C", path, ...args], { encoding: "utf8", windowsHide: true }).trim();
   for (let i = 0; i < 60; i++) {
-    await writeFile(join(path, `file-${String(i).padStart(2, "0")}.txt`), `${i}\n`);
-    git("add", ".");
-    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", `Commit ${i}`);
+    await writeFile(join(path, "one.txt"), `${i}\n`);
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.autocrlf=false", "commit", "-a", "-m", `Commit ${i}`);
   }
   const first = await tools.gitHistory(projectId, "main", {});
   expect(first.commits.length).toBe(50);
@@ -299,9 +334,8 @@ it("refuses continuation after the tip moves and expires served snapshots", asyn
   const git = (...args: string[]) =>
     execFileSync("git", ["-C", path, ...args], { encoding: "utf8", windowsHide: true }).trim();
   for (let i = 0; i < 55; i++) {
-    await writeFile(join(path, `f${i}.txt`), `${i}\n`);
-    git("add", ".");
-    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", `c${i}`);
+    await writeFile(join(path, "one.txt"), `${i}\n`);
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.autocrlf=false", "commit", "-a", "-m", `c${i}`);
   }
   const first = await tools.gitHistory(projectId, "main", {});
   await writeFile(join(path, "new.txt"), "new\n");
@@ -324,4 +358,44 @@ it("never marks commits unpushed without a locally known upstream", async () => 
   const { tools, projectId } = await fixture();
   const page = await tools.gitHistory(projectId, "main", {});
   expect(page.commits[0].pushState === "unpushed" || page.commits[0].pushState === "unknown").toBe(true);
+});
+
+it("preserves author and subject metadata containing Git's former field separator across pages", async () => {
+  const { git, context, snapshots } = await plainRepo();
+  const author = "Fixture\x1fQA", subject = "Import\x1fnotes";
+  git("-c", "user.name=" + author, "commit", "--allow-empty", "-m", subject);
+  const rootOid = git("rev-parse", "HEAD"), authoredAt = git("show", "-s", "--format=%aI", rootOid);
+  for (let i = 0; i < 50; i++) git("commit", "--allow-empty", "-m", "Next " + i);
+  const first = await readHistoryPage(context, snapshots);
+  expect(first.commits).toHaveLength(50);
+  expect(first.commits[0].subject).toBe("Next 49");
+  expect(first.nextCursor).toBeTruthy();
+  const next = await readHistoryPage(context, snapshots, first.nextCursor!);
+  expect(next.commits).toEqual([expect.objectContaining({oid: rootOid, author, authoredAt, subject})]);
+  expect(next.nextCursor).toBeNull();
+});
+
+it("invalidates detail and patch reads when the locally known upstream moves", async () => {
+  const { git, commit, context, snapshots } = await plainRepo();
+  await commit("file.txt", "first\n", "First");
+  const first = git("rev-parse", "HEAD");
+  await commit("file.txt", "second\n", "Second");
+  const head = git("rev-parse", "HEAD");
+  const upstream = "refs/remotes/origin/" + git("branch", "--show-current");
+  git("update-ref", upstream, first);
+  const page = await readHistoryPage(context, snapshots);
+  expect(page.commits[0]).toMatchObject({ oid: head, pushState: "unpushed" });
+  const detail = await readHistoryCommit(context, snapshots, page.snapshotId!, head);
+  expect((await readHistoryFile(context, snapshots, detail.comparisonId, "file.txt")).state).toBe("text");
+
+  git("update-ref", upstream, head);
+  expect(git("rev-parse", "HEAD")).toBe(head);
+  const results = await Promise.allSettled([
+    readHistoryCommit(context, snapshots, page.snapshotId!, head),
+    readHistoryFile(context, snapshots, detail.comparisonId, "file.txt"),
+  ]);
+  expect(results).toMatchObject([
+    { status: "rejected", reason: { code: "HISTORY_CHANGED" } },
+    { status: "rejected", reason: { code: "HISTORY_CHANGED" } },
+  ]);
 });

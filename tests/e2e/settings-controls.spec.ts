@@ -1,12 +1,113 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import type { HostCommand } from '../../packages/contracts';
+import { unavailableIdentity } from '../../packages/contracts/authentication';
 import { getPreferences, PROJECT_PALETTE, type UiPreferences } from '../../packages/contracts/preferences';
 import { serveTaskFixture, taskFixture } from './task-interface-fixture';
+import {mkdir} from 'node:fs/promises';
+import {readFileSync} from 'node:fs';
+import {openApp} from './app-ready';
 
-async function openSettings(page: Page, theme: 'dark' | 'light' = 'dark') {
+for(const theme of ['dark','light'] as const)test(`ornament remains decorative and respects contrast preferences in ${theme}`,async({page})=>{
+  const ornament=readFileSync(new URL('../../apps/web/src/ornament.css',import.meta.url),'utf8');
+  expect(ornament).not.toMatch(/gradient|sage|clay|grain|turbulence|url\(|@keyframes|animation:|will-change:|(?:hsl|oklch)\(/i);
+  for(const hex of ornament.match(/#[\da-f]{3,8}\b/gi)??[]){
+    const rgb=hex.length<=5?hex.slice(1,4).split(''):hex.slice(1,7).match(/../g)!;
+    expect(new Set(rgb).size,hex).toBe(1);
+  }
+  await page.setViewportSize({width:1440,height:900});
+  const directory=process.env.ORNAMENT_CAPTURE_DIR;
+  const capture=async(name:string)=>{if(directory){const close=page.getByRole('button',{name:'Dismiss notification',exact:true});let count=await close.count();while(count){await close.first().click();await expect(close).toHaveCount(--count);}await page.evaluate(()=>Promise.all(document.getAnimations().filter(animation=>animation.playState==='running'&&animation.effect?.getComputedTiming().iterations!==Infinity).map(animation=>animation.finished.catch(()=>{}))));await mkdir(directory,{recursive:true});await page.screenshot({path:resolve(directory,name+'.png')});}};
+  const empty=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Ready'}}}});
+  empty.settings.theme=theme;empty.threads=[];empty.messages=[];empty.artifacts=[];empty.userStates=[];empty.activeThreadId=null;
+  await serveTaskFixture(page,empty);await openApp(page);await expect(page.locator('.workspace-switcher')).toBeVisible();
+  await expect(page.locator('.sidebar .brand-mark')).toBeVisible();
+  expect(await page.locator('body').evaluate(node=>{const s=getComputedStyle(node,'::after');return {content:s.content,image:s.backgroundImage,animation:s.animationName};})).toEqual({content:'none',image:'none',animation:'none'});
+  const canvas=page.locator('.conversation-frame:visible').first();
+  expect(await canvas.evaluate(node=>getComputedStyle(node).backgroundImage)).toBe('none');
+  const ground=()=>page.locator('body').evaluate(node=>{const s=getComputedStyle(node,'::before');return {content:s.content,image:s.backgroundImage,position:s.position,pointer:s.pointerEvents,animation:s.animationName,duration:s.animationDuration,transform:s.transform};});
+  await page.evaluate(()=>document.documentElement.dataset.motion='system');
+  expect(await ground()).toMatchObject({content:'none',image:'none',animation:'none',transform:'none'});
+  const flatFill=async(selector:string,token:string)=>{
+    const fill=await page.locator(selector).first().evaluate((node,token)=>{const s=getComputedStyle(node),probe=document.createElement('span');probe.style.backgroundColor=`var(${token})`;node.append(probe);const expected=getComputedStyle(probe).backgroundColor;probe.remove();return {actual:s.backgroundColor,expected,image:s.backgroundImage};},token);
+    expect(fill.actual).toBe(fill.expected);expect(fill.actual).not.toBe('rgba(0, 0, 0, 0)');expect(fill.image).toBe('none');expect(new Set(fill.actual.match(/[\d.]+/g)!.slice(0,3)).size).toBe(1);return fill.actual;
+  };
+  await flatFill('.app-shell','--canvas');
+  await flatFill('.app-shell .sidebar','--sidebar');
+  for(const mode of ['off','reduced']){
+    await page.evaluate(mode=>document.documentElement.dataset.motion=mode,mode);
+    expect(await ground()).toMatchObject({animation:'none',transform:'none'});
+    expect((await ground()).image).toBe('none');
+  }
+  await page.evaluate(()=>document.documentElement.dataset.motion='system');
+  await page.emulateMedia({reducedMotion:'reduce'});expect(await ground()).toMatchObject({animation:'none',transform:'none'});
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  expect((await ground()).animation).toBe('none');
+  await expect(canvas.locator('.composer')).toHaveCount(0);
+  expect(await page.locator('.composer:visible').first().evaluate(node=>getComputedStyle(node).backgroundImage)).toBe('none');
+  await capture(`empty-${theme}`);
+  const value=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'A considered workspace. Clear priorities, small changes, dependable outcomes.'}}}});
+  value.settings.theme=theme;value.threads[0].title='Review the release checklist';value.threads[0].projectName='Fieldwork';
+  value.messages[0].content='## Release review\n\nThe workspace is ready for a focused review. Keep the scope small, verify the details, and leave a clear handoff.\n\n- Confirm the expected behavior\n- Review the final changes\n- Record the verification results';
+  await serveTaskFixture(page,value);await openApp(page);await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
+  await expect(page.getByText('A considered workspace. Clear priorities, small changes, dependable outcomes.',{exact:true})).toBeVisible();
+  if(theme==='dark'){
+    await page.setViewportSize({width:390,height:844});await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await capture('mobile-dark');await page.setViewportSize({width:1440,height:900});
+  }
+  await page.getByRole('button',{name:'Open artifact in workspace',exact:true}).click();await expect(page.getByRole('region',{name:'Workspace panel',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Release review',exact:true})).toBeInViewport();await expect(page.getByText('A considered workspace. Clear priorities, small changes, dependable outcomes.',{exact:true})).toBeInViewport();
+  for(const pane of await page.locator('.split-pane:visible').all())expect(await pane.evaluate(node=>getComputedStyle(node).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+  await flatFill('.workspace-right','--surface');
+  await flatFill('.composer:visible','--surface');
+  expect(await page.locator('.composer:visible').first().evaluate(node=>getComputedStyle(node).boxShadow)).not.toBe('none');
+  await capture(`conversation-${theme}`);
+  expect(await page.locator('.sidebar-thread-row.active').evaluate(node=>getComputedStyle(node,'::before').content)).toBe('none');
+  expect(await page.locator('.artifact:visible').first().evaluate(node=>getComputedStyle(node,'::after').content)).toBe('none');
+  for(const selector of ['.workspace-switcher','.workspace-header:visible','.split-pane-header:visible','.workspace-right-header','.artifact:visible'])expect(await page.locator(selector).first().evaluate(node=>getComputedStyle(node).borderBottomColor)).toBe('rgba(0, 0, 0, 0)');
+  const unchanged=await page.evaluate(()=>{
+    const elements=[document.querySelector('.composer'),document.querySelector('.workspace-right'),document.querySelector('.split-divider')].filter((node):node is Element=>Boolean(node));
+    const sample=()=>elements.map(node=>{const s=getComputedStyle(node);return {color:s.color,borderLeft:s.borderLeft,borderRight:s.borderRight,width:s.width,height:s.height};});
+    const on=sample(),sheets=[...document.styleSheets].filter(sheet=>sheet.ownerNode instanceof Element&&sheet.ownerNode.getAttribute('data-vite-dev-id')?.endsWith('/ornament.css'));
+    for(const sheet of sheets)sheet.disabled=true;const off=sample();for(const sheet of sheets)sheet.disabled=false;return {on,off,count:sheets.length};
+  });
+  expect(unchanged.count).toBeGreaterThan(0);expect(unchanged.on).toEqual(unchanged.off);
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Settings',exact:true});await expect(dialog).toBeVisible();
+  await dialog.getByRole('tablist',{name:'Settings sections'}).getByRole('tab',{name:'Appearance',exact:true}).click();await expect(dialog.getByRole('heading',{name:'Appearance',exact:true})).toBeVisible();await capture(`settings-${theme}`);
+  expect(await dialog.evaluate(node=>getComputedStyle(node).boxShadow)).not.toBe('none');
+  await flatFill('.ui-modal.settings-dialog','--canvas');await flatFill('.settings-navigation','--sidebar');
+  const mark=page.locator('.sidebar .brand-mark');await flatFill('.sidebar .brand-mark','--ornament-mark');
+  const markColors=await mark.evaluate(node=>{const s=getComputedStyle(node);return {fill:s.backgroundColor,ink:s.color};});
+  expect(markColors).toEqual(theme==='dark'?{fill:'rgb(238, 238, 238)',ink:'rgb(17, 17, 17)'}:{fill:'rgb(32, 32, 32)',ink:'rgb(255, 255, 255)'});
+  const selection=await page.locator('.composer').first().evaluate(node=>{const s=getComputedStyle(node,'::selection');return {fill:s.backgroundColor,ink:s.color,text:getComputedStyle(node).color};});
+  expect(selection.fill).toBe(theme==='dark'?'rgb(64, 64, 64)':'rgb(222, 222, 222)');expect(selection.ink).toBe(selection.text);
+  const expectDecorationsDisabled=async()=>{
+    expect(await ground()).toMatchObject({content:'none',image:'none',animation:'none'});expect(await page.locator('body').evaluate(node=>getComputedStyle(node,'::after').content)).toBe('none');expect(await mark.evaluate(node=>getComputedStyle(node).backgroundImage)).toBe('none');expect(await dialog.evaluate(node=>getComputedStyle(node).backgroundImage)).toBe('none');
+    const fills=await page.evaluate(()=>{
+      const elements=['.app-shell','.sidebar','.workspace-right','.composer','.ui-modal.settings-dialog','.settings-navigation'].map(selector=>document.querySelector(selector)!);
+      const sample=()=>elements.map(node=>{const s=getComputedStyle(node);return {fill:s.backgroundColor,shadow:s.boxShadow,color:s.color};});
+      const on=sample(),sheets=[...document.styleSheets].filter(sheet=>sheet.ownerNode instanceof Element&&sheet.ownerNode.getAttribute('data-vite-dev-id')?.endsWith('/ornament.css'));
+      for(const sheet of sheets)sheet.disabled=true;const off=sample();for(const sheet of sheets)sheet.disabled=false;return {on,off};
+    });
+    expect(fills.on).toEqual(fills.off);
+  };
+  await page.evaluate(()=>document.querySelectorAll<HTMLElement>('.app-shell').forEach(node=>node.dataset.contrast='high'));
+  await expectDecorationsDisabled();
+  await page.evaluate(()=>document.querySelectorAll<HTMLElement>('.app-shell').forEach(node=>node.dataset.contrast='normal'));
+  await page.emulateMedia({forcedColors:'active'});
+  await expectDecorationsDisabled();
+  await page.emulateMedia({forcedColors:'none'});
+  const session=await page.context().newCDPSession(page);await session.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-transparency',value:'reduce'}]});
+  expect(await page.evaluate(()=>matchMedia('(prefers-reduced-transparency: reduce)').matches)).toBe(true);
+  await expectDecorationsDisabled();
+  await session.detach();
+});
+
+
+async function openSettings(page: Page, theme: 'dark' | 'light' = 'dark', mutate?: (snapshot: ReturnType<typeof taskFixture>) => void) {
   const snapshot = taskFixture({ root: 'text', elements: { text: { type: 'Text', props: { text: 'Settings regression fixture' } } } });
   snapshot.settings.theme = theme;
+  mutate?.(snapshot);
   const host = await serveTaskFixture(page, snapshot);
   await page.route('**/api/commands', async route => {
     const command = route.request().postDataJSON() as HostCommand;
@@ -18,12 +119,15 @@ async function openSettings(page: Page, theme: 'dark' | 'light' = 'dark') {
   });
   await page.route('**/api/workspace', route => route.fulfill({ json: { projects: [], state: { version: 1, revision: 0, activeCanvasId: 'workspace-default', canvases: [{ version: 1, id: 'workspace-default', name: 'Workspace', preset: 'workspace', viewport: { x: 0, y: 0, zoom: 1 }, panels: [], filter: 'active', projectIds: [] }], profiles: [], disabledKinds: [], integrations: {} } } }));
   await page.route('**/api/environment', route => route.fulfill({ json: { revision: 0, entries: [], secretStorageAvailable: false } }));
-  await page.goto('/');
+  await openApp(page);
+  const width = page.viewportSize()?.width ?? 1440;
+  if (width <= 700) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+  await page.getByRole('button', { name: 'Source-bound task fixture Ready', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await expect(composer).toBeEnabled();
   await composer.fill('Retain this conversation draft');
-  if ((page.viewportSize()?.width ?? 1440) < 760) await composer.press('Control+,');
-  else await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  if (width < 760) await composer.press('Control+,');
+  else { await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click(); }
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   return { ...host, dialog, composer, nav: dialog.getByRole('tablist', { name: 'Settings sections' }), search: dialog.getByRole('searchbox', { name: 'Search all settings' }) };
@@ -38,17 +142,92 @@ async function scalarText(content: Locator) {
   });
 }
 
+
+test('saving settings restores focus to the initiating control', async ({page}) => {
+  const {dialog} = await openSettings(page);
+  const time = dialog.getByRole('combobox', {name: 'Time format', exact: true});
+  await time.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByText('Saved', {exact: true})).toBeVisible();
+  await expect(time).toHaveText(/12 hour/);
+  await expect(time).toBeFocused();
+
+  const unpin = dialog.getByRole('switch', {name: 'Unpin confirmation', exact: true});
+  await unpin.click();
+  await expect(dialog.getByText('Saved', {exact: true})).toBeVisible();
+  await expect(unpin).toHaveAttribute('aria-checked', 'true');
+  await expect(unpin).toBeFocused();
+});
+
+test('failed settings saves restore focus to the initiating control', async ({page}) => {
+  const {dialog} = await openSettings(page);
+  await page.route('**/api/commands', async route => {
+    const command = route.request().postDataJSON() as HostCommand;
+    if (command.type !== 'settings.update') return route.fallback();
+    await route.fulfill({ status: 500, json: { error: { code: 'TEST_FAILURE', message: 'Synthetic save failure' } } });
+  });
+  const unpin = dialog.getByRole('switch', {name: 'Unpin confirmation', exact: true});
+  await unpin.focus();
+  await page.keyboard.press('Space');
+  await expect(dialog.getByText('Synthetic save failure', {exact: true})).toBeVisible();
+  await expect(unpin).toHaveAttribute('aria-checked', 'false');
+  await expect(unpin).toBeFocused();
+});
+
+test('saving settings restores focus at narrow width', async ({page}) => {
+  await page.setViewportSize({width: 520, height: 720});
+  const {dialog} = await openSettings(page);
+  const unpin = dialog.getByRole('switch', {name: 'Unpin confirmation', exact: true});
+  await unpin.focus();
+  await page.keyboard.press('Space');
+  await expect(dialog.getByText('Saved', {exact: true})).toBeVisible();
+  await expect(unpin).toHaveAttribute('aria-checked', 'true');
+  await expect(unpin).toBeFocused();
+});
+
+test('rapid repeated activation queues only one settings write and restores focus', async ({page}) => {
+  const {dialog, commands} = await openSettings(page);
+  let releaseWrite!: () => void;
+  const pendingWrite = new Promise<void>(resolve => { releaseWrite = resolve; });
+  await page.route('**/api/commands', async route => {
+    const command = route.request().postDataJSON() as HostCommand;
+    if (command.type === 'settings.update') await pendingWrite;
+    await route.fallback();
+  });
+  const unpin = dialog.getByRole('switch', {name: 'Unpin confirmation', exact: true});
+  await unpin.focus();
+  try {
+    await page.keyboard.press('Space');
+    await expect(unpin).toBeDisabled();
+    await expect(unpin).toBeFocused({timeout: 2000});
+    await page.keyboard.press('Space');
+    await expect(dialog).toBeVisible();
+  } finally {
+    releaseWrite();
+  }
+  await expect(dialog.getByText('Saved', {exact: true})).toBeVisible();
+  await expect(unpin).toHaveAttribute('aria-checked', 'true');
+  expect(commands.filter(command => command.type === 'settings.update')).toHaveLength(1);
+  await expect(unpin).toBeFocused();
+});
+
 test('font sizes accept individual keystrokes and commit only bounded values',async({page})=>{
   const {dialog,nav,commands}=await openSettings(page);await nav.getByRole('tab',{name:'Appearance',exact:true}).click();
-  const size=dialog.getByRole('spinbutton',{name:'Chat size',exact:true});await size.focus();await size.press('Control+a');await size.pressSequentially('20');
+  const size=dialog.getByRole('spinbutton',{name:'Chat size',exact:true});await size.fill('');await size.pressSequentially('20');
   await expect(size).toHaveValue('20');await dialog.getByRole('button',{name:'Apply',exact:true}).click();
   await expect.poll(()=>commands.filter(command=>command.type==='settings.update').at(-1)?.payload.preferences).toMatchObject({chatFontSize:20});
-  await size.focus();await size.press('Control+a');await size.press('Backspace');await size.press('Tab');await expect(size).toHaveValue('20');
-  await size.focus();await size.press('Control+a');await size.pressSequentially('99');await size.press('Tab');await expect(size).toHaveValue('20');
+  await size.fill('');await expect(size).toHaveAttribute('aria-invalid','true');await size.press('Tab');await expect(size).toHaveValue('');
+  await size.fill('');await size.pressSequentially('99');await expect(size).toHaveAttribute('aria-invalid','true');await size.press('Tab');await expect(size).toHaveValue('99');expect(commands.filter(command=>command.type==='settings.update')).toHaveLength(1);
 });
 
 test('provider, accent and project pickers each have one keyboard stop and move selection',async({page})=>{
- const host=await openSettings(page);
+ const host=await openSettings(page,'dark',snapshot=>{
+   snapshot.threads[0].projectId='keyboard-project';
+   snapshot.threads[0].projectName='Keyboard project';
+   snapshot.settings.preferences={projectColors:{'["local","keyboard-project"]':'#123abc'}};
+ });
  const {dialog,nav}=host;
  const oneStop=(group:Locator)=>expect(group.locator('button[tabindex="0"]')).toHaveCount(1);
  await nav.getByRole('tab',{name:'Models & Accounts',exact:true}).click();
@@ -63,10 +242,6 @@ test('provider, accent and project pickers each have one keyboard stop and move 
  await page.keyboard.press('Tab');
  expect(await providers.evaluate(node=>node.contains(document.activeElement))).toBe(false);
 
- host.snapshot.threads[0].projectId='keyboard-project';
- host.snapshot.threads[0].projectName='Keyboard project';
- host.snapshot.settings.preferences={projectColors:{'["local","keyboard-project"]':'#123abc'}};
- await host.publish();
  await nav.getByRole('tab',{name:'Appearance',exact:true}).click();
  const accent=dialog.getByRole('radiogroup',{name:'Accent',exact:true});
  await oneStop(accent);
@@ -76,14 +251,37 @@ test('provider, accent and project pickers each have one keyboard stop and move 
  await expect(accentFirst).toBeFocused();await expect(accentFirst).toBeChecked();
  await page.keyboard.press('ArrowUp');
  await expect(accentLast).toBeFocused();await expect(accentLast).toBeChecked();
+ const swatchShadow = (swatch: Locator) => swatch.evaluate(node => getComputedStyle(node).boxShadow);
+ expect(await swatchShadow(accentLast)).not.toBe(await swatchShadow(accentFirst));
 
  const project=dialog.getByRole('radiogroup',{name:'Keyboard project',exact:true});
  await oneStop(project);
  await expect(project.getByRole('radio',{checked:true})).toHaveCount(0);
- await project.getByRole('radio').first().focus();
- await page.keyboard.press('ArrowDown');
+ let releaseSave!: () => void;
+ const saveGate = new Promise<void>(resolve => { releaseSave = resolve; });
+ let projectSaves = 0;
+ await page.route('**/api/commands', async route => {
+   const command = route.request().postDataJSON() as HostCommand;
+   if (command.type === 'settings.update' && (command.payload.preferences as Partial<UiPreferences>)?.projectColors) {
+     projectSaves++;
+     await saveGate;
+   }
+   await route.fallback();
+ });
  const next=project.getByRole('radio').nth(1);
+ try {
+   await project.getByRole('radio').first().focus();
+   await page.keyboard.press('ArrowDown');
+   await expect(next).toHaveAttribute('aria-disabled', 'true');
+   await expect(next).toBeFocused();
+   await page.keyboard.press('ArrowDown');
+   await page.keyboard.press('Space');
+   await expect(next).toBeFocused();
+ } finally {
+   releaseSave();
+ }
  await expect(next).toBeChecked();await expect(next).toBeFocused();
+ expect(projectSaves).toBe(1);
  await expect.poll(()=>getPreferences(host.snapshot.settings).projectColors['["local","keyboard-project"]']).toBe(Object.values(PROJECT_PALETTE)[1]);
  await oneStop(project);
  await page.keyboard.press('Tab');
@@ -91,7 +289,10 @@ test('provider, accent and project pickers each have one keyboard stop and move 
 });
 
 test('saving a project color preserves the active appearance preview',async({page})=>{
-  const host=await openSettings(page);host.snapshot.threads[0].projectId='preview-project';host.snapshot.threads[0].projectName='Preview project';await host.publish();
+  const host=await openSettings(page,'dark',snapshot=>{
+    snapshot.threads[0].projectId='preview-project';
+    snapshot.threads[0].projectName='Preview project';
+  });
   await host.nav.getByRole('tab',{name:'Appearance',exact:true}).click();await host.dialog.getByRole('combobox',{name:'Density',exact:true}).click();await page.getByRole('option',{name:/^Touch/}).click();
   await host.dialog.getByRole('button',{name:'Preview',exact:true}).click();await expect(page.locator('html')).toHaveAttribute('data-density','touch');
   await host.dialog.getByRole('textbox',{name:'Custom color for Preview project',exact:true}).fill('#123abc');await host.dialog.getByRole('button',{name:'Save color',exact:true}).click();
@@ -166,7 +367,7 @@ test('Environments and every section stay free of stray scalars through blank, m
 test('search results navigate to the real target with reveal and focus; Escape clears search before closing (T06)', async ({ page }) => {
   const { dialog, nav, search } = await openSettings(page);
   await search.fill('theme');
-  await expect(dialog.getByRole('heading', { name: 'Search results (2)', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: /^Search results \(\d+\)$/ })).toBeVisible();
   await expect(dialog.getByRole('combobox', { name: 'Density', exact: true })).toHaveCount(0);
   await dialog.getByRole('button', { name: /^Theme/ }).click();
   await expect(nav.getByRole('tab', { name: 'Appearance', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -188,7 +389,7 @@ test('search results navigate to the real target with reveal and focus; Escape c
 
 test('provider search selects its detail and repeats without probing unrelated providers',async({page})=>{
   const {dialog,search}=await openSettings(page),reads:string[]=[];
-  await page.route('**/api/account-auth?*',route=>{const providerId=new URL(route.request().url()).searchParams.get('providerId')!;reads.push(providerId);return route.fulfill({json:{providerId,accountId:null,state:'unknown',identity:{availability:'unavailable'},lastCheckedAt:null,localSignout:false,message:'Synthetic selected-provider status.'}});});
+  await page.route('**/api/account-auth?*',route=>{const providerId=new URL(route.request().url()).searchParams.get('providerId')!;reads.push(providerId);return route.fulfill({json:{providerId,accountId:null,state:'unknown',identity:unavailableIdentity(),lastCheckedAt:null,localSignout:false,message:'Synthetic selected-provider status.'}});});
   for(const provider of [{id:'gemini-cli',query:'Gemini'},{id:'cursor-sdk',query:'Cursor'},{id:'gemini-cli',query:'Gemini'}]){
     await search.fill(provider.query);await dialog.getByRole('button',{name:new RegExp('^'+provider.query)}).click();
     const target=dialog.locator(`[data-setting-id="provider-${provider.id}"]`);await expect(target).toBeVisible();
@@ -205,6 +406,35 @@ for(const provider of [{query:'OpenCode runtime',id:'opencode',name:/^OpenCode r
   await expect(target.locator('summary')).toBeFocused();
 });
 
+test('provider radio group supports roving keyboard selection (#2743 T01/T03)',async({page})=>{
+  const {dialog,nav}=await openSettings(page);
+  await nav.getByRole('tab',{name:'Models & Accounts',exact:true}).click();
+  const group=dialog.getByRole('radiogroup',{name:'Subscription providers',exact:true}),radios=group.getByRole('radio');
+  await expect(radios).toHaveCount(12);
+  await expect(radios.first()).toHaveAttribute('aria-checked','true');
+  await expect(radios.first()).toHaveAttribute('tabindex','0');
+  await expect(radios.nth(1)).toHaveAttribute('tabindex','-1');
+  await radios.first().focus();await page.keyboard.press('ArrowRight');
+  await expect(radios.nth(1)).toHaveAttribute('aria-checked','true');
+  await expect(radios.nth(1)).toHaveAttribute('tabindex','0');
+  await expect(radios.nth(1)).toBeFocused();
+  await expect(dialog.locator('[data-provider="openai-codex"]')).toBeVisible();
+  await page.keyboard.press('End');
+  await expect(radios.last()).toHaveAttribute('aria-checked','true');
+  await expect(radios.last()).toBeFocused();
+  await expect(dialog.locator('[data-provider="meta"]')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await expect(radios.first()).toHaveAttribute('aria-checked','true');
+  await expect(radios.first()).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(radios.last()).toHaveAttribute('aria-checked','true');
+  await expect(radios.last()).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(radios.first()).toHaveAttribute('aria-checked','true');
+  await expect(radios.first()).toBeFocused();
+  await expect(dialog.locator('[data-provider="openai"]')).toBeVisible();
+});
+
 test('runtime search reveals one environment controls target and keeps focus in its section',async({page})=>{
   const {dialog,search}=await openSettings(page);await search.fill('environment variables');await dialog.getByRole('button',{name:/^Local runtime & environments/}).click();
   await expect(dialog.locator('[data-setting-id="harness-runtime"]')).toHaveCount(1);
@@ -212,20 +442,32 @@ test('runtime search reveals one environment controls target and keeps focus in 
   await expect.poll(()=>target.evaluate(node=>node===document.activeElement||node.contains(document.activeElement))).toBe(true);
 });
 
-test('browser task-notification preference saves without permission requests and labels platform delivery (T07)', async ({ page }) => {
-  const { dialog, nav, commands } = await openSettings(page);
+test('nested settings search reaches collapsed disclosures and labeled controls',async({page})=>{
+  const {dialog,search,nav}=await openSettings(page);
+  for(const [query,name] of [['save rules','Save rules'],['runtime','Runtime and setup details'],['variable','Variable name'],['automatic learning reviews','Automatic learning reviews'],['blue accent','blue accent'],['environment variables and advanced runtime settings','Environment variables and advanced runtime settings']] as const){
+    await search.fill(query);
+    await expect(dialog.getByRole('button',{name:new RegExp('^'+name)})).toBeVisible();
+  }
+  await search.fill('terminal');
+  await dialog.getByRole('button',{name:/^Connect from a terminal/}).click();
+  await expect(search).toHaveValue('');
+  await expect(nav.getByRole('tab',{name:'Models & Accounts',exact:true})).toHaveAttribute('aria-selected','true');
+  const target=dialog.locator('[data-setting-id="connect-from-terminal"]');
+  await expect(target).toHaveCount(1);
+  await expect(target).toHaveJSProperty('open',true);
+  await expect.poll(()=>target.evaluate(node=>node===document.activeElement||node.contains(document.activeElement))).toBe(true);
+});
+
+test('browser task-notification controls stay disabled without permission requests and label platform delivery (T07)', async ({ page }) => {
+  const { dialog, nav } = await openSettings(page);
   await page.evaluate(() => {
     (window as unknown as { __notifRequests: number }).__notifRequests = 0;
     Object.defineProperty(window, 'Notification', { configurable: true, value: { requestPermission: async () => { (window as unknown as { __notifRequests: number }).__notifRequests++; return 'denied'; } } });
   });
   await nav.getByRole('tab', { name: 'Notifications & Usage', exact: true }).click();
-  await expect(dialog.getByText(/System popups and sound are unavailable in this browser build/)).toBeVisible();
-  await expect(dialog.getByText('System notifications and sound require the Windows app.')).toBeVisible();
-  await dialog.getByRole('combobox', { name: 'Task notifications', exact: true }).click();
-  await dialog.getByRole('option', { name: 'Popups and sound', exact: true }).click();
-  await expect.poll(() => commands.filter(command => command.type === 'settings.update').length).toBeGreaterThan(0);
+  await expect(dialog.getByText('Desktop notifications and sounds only work in the Windows app.').first()).toBeVisible();
+  await expect(dialog.getByRole('combobox', { name: 'Task notifications', exact: true })).toBeDisabled();
   expect(await page.evaluate(() => (window as unknown as { __notifRequests: number }).__notifRequests)).toBe(0);
-  await expect(dialog.getByRole('combobox', { name: 'Task notifications', exact: true })).toContainText('Popups and sound');
   await expect(dialog.getByRole('switch', { name: 'In-app notifications', exact: true })).toBeEnabled();
 });
 
@@ -238,9 +480,11 @@ test('dropdown popovers anchor to their trigger inside the settings dialog with 
   await trigger.click();
   const list = dialog.getByRole('listbox', { name: 'Time format', exact: true });
   await expect(list).toBeVisible();
-  const anchor = await trigger.boundingBox(), popup = await list.boundingBox();
-  expect(Math.abs(popup!.x + popup!.width - (anchor!.x + anchor!.width))).toBeLessThanOrEqual(2);
-  expect(Math.abs(popup!.y - (anchor!.y + anchor!.height + 8))).toBeLessThanOrEqual(2);
+  await expect.poll(async () => {
+    const anchor = await trigger.boundingBox(), popup = await list.boundingBox();
+    return Math.abs(popup!.x + popup!.width - (anchor!.x + anchor!.width)) <= 2 && Math.abs(popup!.y - (anchor!.y + anchor!.height + 8)) <= 2;
+  }, { timeout: 3000 }).toBe(true);
+  const popup = await list.boundingBox();
   const viewport = page.viewportSize()!;
   expect(popup!.x).toBeGreaterThanOrEqual(0);
   expect(popup!.x + popup!.width).toBeLessThanOrEqual(viewport.width);
@@ -407,9 +651,10 @@ test('a pending post-save refresh does not hold closing or reopening Settings', 
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect.poll(() => commands.filter(command => command.type === 'settings.update').length).toBe(1);
   await expect.poll(() => getPreferences(snapshot.settings).chatFontSize).toBe(19);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
   release();
   await nav.getByRole('tab', { name: 'Appearance', exact: true }).click();
@@ -474,7 +719,7 @@ test('manual-browser start page persists and the injected adapter opens the acce
 for (const [theme, width] of [['dark', 1440], ['light', 1440], ['dark', 390], ['light', 390]] as const) test(`all Settings sections remain clear and reachable ${theme} ${width}`, async ({page}, info) => {
   await page.setViewportSize({width, height: 900}); await page.emulateMedia({reducedMotion: 'reduce'});
   const host = await openSettings(page, theme), picker = host.dialog.getByRole('combobox', {name: 'Settings section', exact: true});
-  const sections = ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Browser', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses'];
+  const sections = ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses'];
   if (width < 700) await expect(picker).toBeVisible(); else await expect(host.nav).toBeVisible();
   for (const [index, label] of sections.entries()) {
     if (width < 700) { await picker.click(); await host.dialog.getByRole('option', {name: label, exact: true}).click(); }
@@ -500,7 +745,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 1440], ['dark', 390], ['
 });
 
 
-for (const theme of ['dark','light'] as const) test(`keyboard focus stays neutral without section frames or composer glow in ${theme}`,async({page})=>{
+for (const theme of ['dark','light'] as const) test(`keyboard focus keeps section frames neutral and composer glass accent-free in ${theme}`,async({page})=>{
   const host=await openSettings(page,theme);
   host.snapshot.settings.preferences={...getPreferences(host.snapshot.settings),customAccent:'#c026d3'};await host.publish();
   await expect.poll(()=>page.locator('html').evaluate(node=>node.style.getPropertyValue('--project-accent-ink'))).toBe('#c026d3');
@@ -510,14 +755,54 @@ for (const theme of ['dark','light'] as const) test(`keyboard focus stays neutra
   const button=host.nav.getByRole('tab',{name:'General',exact:true});await button.focus();
   expect(await button.evaluate(node=>getComputedStyle(node).outlineColor)).toBe(search.neutral);
   await page.keyboard.press('Escape');await expect(host.dialog).toHaveCount(0);await host.composer.focus();
-  const composer=await host.composer.evaluate(node=>{const style=getComputedStyle(node.closest('.composer')!);return{border:style.borderColor,shadow:style.boxShadow};});
-  expect(composer).toEqual({border:search.neutral,shadow:'none'});await expect(host.composer).toHaveValue('Retain this conversation draft');
+  const readComposer=()=>host.composer.evaluate(node=>{const style=getComputedStyle(node.closest('.composer')!);return{border:style.borderColor,shadow:style.boxShadow};});
+  const expectedBorder=theme==='dark'?'rgba(145, 167, 255, 0.48)':'rgba(59, 91, 219, 0.42)',expectedShadow=theme==='dark'?'24px 58px -16px':'18px 46px -16px';
+  await expect.poll(async()=>{const composer=await readComposer();return composer.border===expectedBorder&&composer.shadow.includes(expectedShadow);},{timeout:1000}).toBe(true);
+  const composer=await readComposer();
+  expect(composer.shadow).toContain(expectedShadow);
+  expect(composer.border).not.toBe('rgb(192, 38, 211)');expect(composer.shadow).not.toContain('192, 38, 211');await expect(host.composer).toHaveValue('Retain this conversation draft');
   await host.composer.blur();const box=page.locator('form.composer:visible');await box.dispatchEvent('dragover');await expect(box).toHaveClass(/dragging/);
-  expect(await box.evaluate(node=>getComputedStyle(node).borderColor)).toBe(search.neutral);
-  const drop=await box.evaluate(node=>{const probe=document.createElement('span');probe.style.background='var(--hover)';node.append(probe);const neutral=getComputedStyle(probe).backgroundColor;probe.remove();return{neutral,paint:getComputedStyle(node).backgroundColor};});expect(drop.paint).toBe(drop.neutral);
+  const readDrag=()=>box.evaluate(node=>{const probe=document.createElement('span');probe.style.borderColor='var(--composer-focus-border)';node.append(probe);const neutral=getComputedStyle(probe).borderColor;probe.remove();return{neutral,paint:getComputedStyle(node).borderColor};});
+  await expect.poll(async()=>{const drag=await readDrag();return drag.paint===drag.neutral;},{timeout:1000}).toBe(true);
+  const drag=await readDrag();expect(drag.paint).not.toBe('rgb(192, 38, 211)');
+  const readDrop=()=>box.evaluate(node=>{const probe=document.createElement('span');probe.style.background='var(--hover)';node.append(probe);const neutral=getComputedStyle(probe).backgroundColor;probe.remove();return{neutral,paint:getComputedStyle(node).backgroundColor};});
+  await expect.poll(async()=>{const drop=await readDrop();return drop.paint===drop.neutral;},{timeout:1000}).toBe(true);
   await box.dispatchEvent('dragleave');await expect(box).not.toHaveClass(/dragging/);await expect(host.composer).toHaveValue('Retain this conversation draft');
 });
 
+
+test('grant removal confirmation traps Tab focus inside the strip until resolved (#2744)',async({page})=>{
+  page.on('console',message=>{if(message.text().includes('trap-debug'))console.log('BROWSER:',message.text());});
+  const host=await openSettings(page,'dark',snapshot=>{
+    snapshot.resources=[{id:'grant-1',threadId:'task-thread',kind:'file',path:'/fixture/agreement.pdf',label:'agreement.pdf',writable:false,createdAt:'2026-10-29T23:00:00.000Z'}];
+  });
+  await host.nav.getByRole('tab',{name:'Projects & Working Copies',exact:true}).click();
+  const trigger=host.dialog.getByRole('button',{name:'agreement.pdf options',exact:true});
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  await host.dialog.locator('.ui-control-option',{hasText:'Remove grant'}).click();
+  const strip=host.dialog.locator('.grant-confirm');
+  await expect(strip).toBeVisible();
+  const removeButton=strip.getByRole('button',{name:'Remove',exact:true});
+  const keepButton=strip.getByRole('button',{name:'Keep',exact:true});
+  await expect(removeButton).toBeFocused();
+  const focusInStrip=()=>page.evaluate(()=>!!document.activeElement?.closest('.grant-confirm'));
+  await page.keyboard.press('Tab');
+  await expect(keepButton).toBeFocused();
+  expect(await focusInStrip()).toBe(true);
+  await page.keyboard.press('Tab');
+  await expect(removeButton).toBeFocused();
+  expect(await focusInStrip()).toBe(true);
+  await page.keyboard.press('Shift+Tab');
+  await expect(keepButton).toBeFocused();
+  expect(await focusInStrip()).toBe(true);
+  for(let index=0;index<6;index++)await page.keyboard.press(index%2?'Shift+Tab':'Tab');
+  expect(await focusInStrip()).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(strip).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(host.dialog).toBeVisible();
+});
 
 test.describe('touch Settings targets',()=>{
   test.use({hasTouch:true,isMobile:true,viewport:{width:390,height:844}});

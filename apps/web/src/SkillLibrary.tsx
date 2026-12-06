@@ -77,7 +77,7 @@ function ReviewIntervalField({value,locked,update}:{value:number;locked:boolean;
  return <section className="settings-row">
   <div className="settings-row-copy"><h2>Review after model iterations</h2><p>Each model response counts once; 0 disables automatic reviews.</p></div>
   <div className="skill-review-interval">
-   <input ref={input} type="number" aria-label="Review after model iterations" min={0} max={100} defaultValue={value} disabled={locked}
+   <input ref={input} data-setting-id="skill-review-after-model-iterations" type="number" aria-label="Review after model iterations" min={0} max={100} defaultValue={value} disabled={locked}
     aria-invalid={invalid||undefined} aria-describedby={invalid?hint:undefined} onInput={event=>{
      submitted.current=null;
      setDraft(event.currentTarget.value);

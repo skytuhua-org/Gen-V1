@@ -19,6 +19,21 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    # bun 1.4.5 stable removed the builtin lint command used by `pnpm lint`;
+    # keep the canary pin manual until a stable release restores it.
+    # These exclusions are hard-pinned by the repo itself: runtime-pi
+    # credential storage pins the Pi SDK, the Cursor gate pins its distribution,
+    # and third-party/integrations pins exact Node package versions with lockfile
+    # hashes. Group bumps moving them fail CI structurally (see #3357 evidence);
+    # they only move in intentional migration PRs.
+    ignore:
+      - dependency-name: "bun"
+      - dependency-name: "@earendil-works/pi-coding-agent"
+      - dependency-name: "@cursor/sdk"
+      - dependency-name: "@biomejs/biome"
+      - dependency-name: "@biomejs/cli-win32-x64"
+      - dependency-name: "@upstash/context7-mcp"
+      - dependency-name: "promptfoo"
     groups:
       npm-minor-patch:
         update-types: ["minor", "patch"]

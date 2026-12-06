@@ -228,6 +228,18 @@ describe('searchSessions', () => {
   });
 });
 
+  it('excludes malformed and nonconforming stored rows from recall matches', () => {
+    const { store, write } = fixture();
+    write('t', () => {
+      store.put('message', 'm1', 'thread-a', message('m1', 'valid fox evidence', 'user'));
+      store.put('message', 'bad-shape', 'thread-a', { threadId: 'thread-a', role: 'user', content: 'fox with missing id', createdAt: 't', runId: null });
+      store.put('message', 'bad-json', 'thread-a', message('bad-json', 'placeholder', 'user'));
+    });
+    store.db.prepare("UPDATE entities SET body='not json' WHERE kind='message' AND id='bad-json'").run();
+    expect(searchSessions(store, { query: 'fox' }).matches.map(row => row.messageId)).toEqual(['m1']);
+    expect(store.get<Message>('message', 'm1')?.content).toBe('valid fox evidence');
+  });
+
 describe('learningReviewPrompt', () => {
   it('applies the shared credential screen to the learning transcript', () => {
     const { store, write } = fixture();
@@ -254,6 +266,24 @@ describe('learningReviewPrompt', () => {
     expect(prompt).not.toContain('heartbeat');
     expect(prompt).not.toContain('sk-' + 'b'.repeat(25));
     expect(prompt).toContain('[redacted credential]');
+  });
+  it('excludes malformed and nonconforming stored rows from review evidence', () => {
+    const { store, write } = fixture();
+    write('t', () => {
+      store.put('message', 'm1', 'thread-a', message('m1', 'valid review evidence', 'user'));
+      store.put('message', 'bad-message-shape', 'thread-a', { id: 'bad-message-shape', threadId: 'thread-a', role: 'user', content: 42, createdAt: 't', runId: null });
+      store.put('message', 'bad-message-json', 'thread-a', message('bad-message-json', 'placeholder', 'user'));
+      store.put('operation', 'o1', 'thread-a', { id: 'o1', kind: 'write', status: 'succeeded', description: 'valid operation evidence' });
+      store.put('operation', 'bad-operation-shape', 'thread-a', { id: 'bad-operation-shape', kind: 'write', description: 'nonconforming operation evidence' });
+      store.put('operation', 'bad-operation-json', 'thread-a', { id: 'bad-operation-json', kind: 'write', status: 'succeeded', description: 'placeholder' });
+    });
+    store.db.prepare("UPDATE entities SET body='not json' WHERE kind='message' AND id='bad-message-json'").run();
+    store.db.prepare("UPDATE entities SET body='not json' WHERE kind='operation' AND id='bad-operation-json'").run();
+    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'r', epoch: 1 }, '');
+    expect(prompt).toContain('valid review evidence');
+    expect(prompt).toContain('valid operation evidence');
+    expect(prompt).not.toContain('nonconforming operation evidence');
+    expect(store.get<Message>('message', 'm1')?.content).toBe('valid review evidence');
   });
   it('drops oldest messages until the packet fits the byte budget', () => {
     const { store, write } = fixture();

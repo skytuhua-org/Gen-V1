@@ -1,0 +1,10 @@
+argv: ["C:/hostedtoolcache/node/24.22.2/x64/node.exe", "--import", "tsx", "C:/Users/Administrator/repos/m01-build-benchmark-report.mjs", "C:/Users/Administrator/repos/m01-evidence-run-r2/offline-benchmark-input.json", "C:/Users/Administrator/repos/m01-evidence-run-r2/offline-benchmarks.json", "C:/Users/Administrator/repos/m01-evidence-run-r2/offline-benchmarks.html"]
+cwd: C:/Users/Administrator/repos/Gen-V1-m01-current
+executable: C:/hostedtoolcache/node/24.22.2/x64/node.exe
+status: PASS
+termination: NONE
+exitCode: 0
+--- stdout ---
+{"receipts":8,"fixtures":["cancellation","concurrent-edits","large-ui-history","long-session","memory-conflict","oversized-output","tool-catalog-100","tool-catalog-500"]}
+
+--- stderr ---

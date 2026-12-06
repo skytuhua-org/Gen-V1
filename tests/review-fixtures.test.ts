@@ -9,7 +9,7 @@ describe('recorded review fixture coverage', () => {
   it('uses typed declarative review, editable-record and parameter fixtures',()=>{validateSurface(interactionSpec());for(const name of ['ReviewQueue','EditableTable','ParameterControls'] as const)expect(INTERACTION_DATA_SCHEMAS[name].safeParse(INTERACTION_REVIEW_DATA[name]).success).toBe(true);});
   it('covers every advertised catalog entry through one reusable renderer', () => {
     expect(assertCatalogCoverage(catalogSpec('pdf-resource', 'png-resource'))).toEqual(CAPABILITIES.map(item=>item.name).sort());
-    expect(CAPABILITIES).toHaveLength(48);
+    expect(CAPABILITIES).toHaveLength(49);
   });
   it('covers typed statistics, selection and a declared private credential without embedding token bytes',()=>{
     expect(()=>validateSurface(everydaySpec())).not.toThrow();
@@ -48,7 +48,7 @@ describe('recorded review fixture coverage', () => {
   });
   it('offers a contextual custom notice address instead of a permanent duplicate field', () => {
     const spec = signingSpec('pdf-resource');
-    expect(spec.elements.emails.props.custom).toEqual({ label: 'Something else', placeholder: 'An email address' });
+    expect(spec.elements.emails.props.custom).toEqual({ label: 'Something else', placeholder: 'An email address', inputType: 'email' });
     expect(spec.elements.email).toBeUndefined();
   });
   it('keeps protected task forms for notes and signing without an automatic question footer', () => {

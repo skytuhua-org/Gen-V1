@@ -1,10 +1,11 @@
 import {it,expect} from 'vitest';
-import {DebugRegistry,type DebugAdapter,type DebugRecipe} from '../packages/core/debug-session.ts';
+import {DebugRegistry,debugOwnerKey,type DebugAdapter,type DebugRecipe} from '../packages/core/debug-session.ts';
 import {debugSessionV1Schema} from '../packages/contracts/code-intelligence.ts';
 import type {ExecutionBackend,PlatformProof} from '../packages/core/execution-policy.ts';
 import {HarnessError} from '../packages/contracts/index.ts';
 
 const signal=()=>new AbortController().signal;
+const admit=()=>{};
 const recipe:DebugRecipe={recipeId:'recipe-1',executableDigest:'a'.repeat(64),confinementProfile:'workspace-execute-no-network'};
 const proof=(status:PlatformProof['status']):PlatformProof=>({platformProofRef:'proof-1',platform:process.platform,status,recordedAt:new Date().toISOString()});
 const backend=(id:string,over:Partial<ExecutionBackend>={}):ExecutionBackend=>({backendId:id,platform:process.platform,installed:true,approved:true,proof:proof('PASS'),launch:async()=>({id:'h-1',terminate:async()=>{}}),...over});
@@ -23,6 +24,14 @@ class FakeDebug implements DebugAdapter{
  state(){return this.st;}
  async terminate(){this.terminated++;this.st='STOPPED';}
 }
+
+it('owner keys are fenced by run generation',()=>{
+ const base={projectId:'project-1',threadId:'thread-1',runId:'run-1',epoch:1};
+ expect(debugOwnerKey(base)).toBe(debugOwnerKey(base));
+ expect(debugOwnerKey(base)).not.toBe(debugOwnerKey({...base,epoch:2}));
+ expect(debugOwnerKey(base)).not.toBe(debugOwnerKey({...base,runId:'run-2'}));
+ expect(debugOwnerKey(base)).not.toBe(debugOwnerKey({projectId:'project-1'}));
+});
 
 it('launch requires the approved backend with a PASS platform proof',async()=>{
  const registry=new DebugRegistry([backend('ok')],'ok',()=>new FakeDebug());
@@ -55,13 +64,25 @@ it('launch controls and evaluate are effectful commands, separated from inspect'
  const adapter=new FakeDebug();
  const registry=new DebugRegistry([backend('ok')],'ok',()=>adapter);
  const session=await registry.launch({owner:'acct-1',recipe,signal:signal()});
- await registry.effect(session.sessionId,'acct-1','continue',{},signal());
+ let admissions=0;
+ const counted=()=>{admissions++;};
+ await registry.effect(session.sessionId,'acct-1','continue',{},signal(),counted);
  expect(adapter.effects).toContain('continue');
- await registry.effect(session.sessionId,'acct-1','next',{},signal());
- await registry.effect(session.sessionId,'acct-1','evaluate',{expression:'1+1'},signal());
+ await registry.effect(session.sessionId,'acct-1','next',{},signal(),counted);
+ await registry.effect(session.sessionId,'acct-1','evaluate',{expression:'1+1'},signal(),counted);
  expect(adapter.effects).toContain('evaluate');
+ expect(admissions).toBe(3);
  // Oversized expressions are rejected rather than passed through.
  await expect(registry.effect(session.sessionId,'acct-1','evaluate',{expression:'x'.repeat(5000)},signal())).rejects.toThrowError(/bound/i);
+});
+
+it('a denied current admission causes zero adapter effects',async()=>{
+ const adapter=new FakeDebug();
+ const registry=new DebugRegistry([backend('ok')],'ok',()=>adapter);
+ const session=await registry.launch({owner:'acct-1',recipe,signal:signal()});
+ const denied=()=>{throw new HarnessError('APPROVAL_REQUIRED','The current effect admission was denied.');};
+ await expect(registry.effect(session.sessionId,'acct-1','continue',{},signal(),denied)).rejects.toMatchObject({code:'APPROVAL_REQUIRED'});
+ expect(adapter.effects).toEqual([]);
 });
 
 it('sessions are owner-scoped and revoke terminates owned resources',async()=>{
@@ -106,7 +127,7 @@ it('re-validates the backend platform proof on every effectful command',async()=
  const approved=backend('ok');
  const registry=new DebugRegistry([approved],'ok',()=>adapter);
  const session=await registry.launch({owner:'acct-1',recipe,signal:signal()});
- await registry.effect(session.sessionId,'acct-1','next',{},signal());
+ await registry.effect(session.sessionId,'acct-1','next',{},signal(),admit);
  expect(adapter.effects).toContain('next');
  // The backend's proof is revoked mid-session: further effects are denied,
  // they do not ride the stale launch admission.
@@ -143,7 +164,32 @@ it('dispose retains a session whose teardown was not confirmed',async()=>{
  const registry=new DebugRegistry([backend('ok')],'ok',()=>adapter);
  const session=await registry.launch({owner:'acct-1',recipe,signal:signal()});
  await registry.dispose(signal());
- // The possibly-still-running process stays addressable for revocation.
- expect(registry.get(session.sessionId,'acct-1')).not.toBeNull();
+ // The possibly-still-running process stays addressable and truthful.
+ expect(registry.get(session.sessionId,'acct-1')?.state).toBe('UNKNOWN');
  expect(await registry.revoke('acct-1',signal())).toEqual({terminated:0,failed:1});
+ expect(registry.get(session.sessionId,'acct-1')?.state).toBe('UNKNOWN');
+});
+
+// Issue #2023 T02 boundary freeze: active desired-contract regressions for
+// the T03 core contract repair.
+it('effectful commands after launch require a fresh effect admission, not only launch ownership',async()=>{
+ const adapter=new FakeDebug();
+ const registry=new DebugRegistry([backend('ok')],'ok',()=>adapter);
+ const session=await registry.launch({owner:'acct-1',recipe,signal:signal()});
+ // No per-effect approval/admission is supplied: the boundary requires an
+ // explicit APPROVAL_REQUIRED denial and zero adapter effects.
+ await expect(registry.effect(session.sessionId,'acct-1','continue',{},signal())).rejects.toMatchObject({code:'APPROVAL_REQUIRED'});
+ expect(adapter.effects).toEqual([]);
+});
+
+it('bounded Unicode variable values never expose a split surrogate pair',async()=>{
+ const adapter=new FakeDebug();
+ adapter.vars=[{name:'unicode-\u{1f600}',value:'a'.repeat(4095)+'\u{1f600}',variablesReference:0}];
+ const registry=new DebugRegistry([backend('ok')],'ok',()=>adapter);
+ const session=await registry.launch({owner:'acct-1',recipe,signal:signal()});
+ const result=await registry.inspect(session.sessionId,'acct-1','variables',{},signal()) as {variables:{value:string}[]};
+ expect(result.variables[0]!.value.length).toBeLessThanOrEqual(4096);
+ // A bounded string must remain valid Unicode scalar text. Truncating between
+ // UTF-16 surrogates would silently corrupt the value instead of bounding it.
+ expect(result.variables[0]!.value).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/);
 });

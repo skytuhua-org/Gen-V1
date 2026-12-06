@@ -1,5 +1,5 @@
 import {afterEach, expect, it} from 'vitest';
-import {buildServer} from '../apps/server/server.ts';
+import {serverTestApp} from './fixtures/server-test-app.ts';
 import {Service} from '../packages/core/service.ts';
 import type {RuntimeAdapter} from '../packages/contracts/index.ts';
 import {digest, Store} from '../packages/storage/store.ts';
@@ -10,9 +10,8 @@ afterEach(async () => {for (const close of cleanups.splice(0).reverse()) await c
 const runtime: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
 
 it('rejects retired research commands without writing records or replaying old receipts', async () => {
-  const f = await researchFixture(); const service = new Service(f.store, runtime);
-  const app = await buildServer(service, {port: 4317, dev: false});
-  cleanups.push(async () => {await app.close(); await service.dispose(); await f.close();});
+  const f = await researchFixture();
+  const { app, service, headers } = await serverTestApp('research-http-', { existingStore: f, runtime, removeRoot: 'guarded' });
   const c = textSource(), seq = f.store.sequence;
   await expect(service.command(c)).rejects.toMatchObject({code: 'UNKNOWN_COMMAND'});
   for (const type of ['source.bookmark', 'document.save']) {
@@ -22,8 +21,7 @@ it('rejects retired research commands without writing records or replaying old r
   expect(f.store.all('researchSource')).toEqual([]);
   f.store.command(c, () => ({sourceId: 'old', revision: 1}));
   await expect(service.command(c)).rejects.toMatchObject({code: 'UNKNOWN_COMMAND'});
-  const boot = await app.inject({url: '/api/bootstrap', headers: {host: '127.0.0.1:4317'}});
-  const headers = {host: '127.0.0.1:4317', cookie: String(boot.headers['set-cookie']).split(';')[0], 'x-harness-csrf': boot.json().csrfToken};
+
   expect((await app.inject({method: 'POST', url: '/api/research/commands', headers, payload: c})).statusCode).toBe(404);
   expect((await app.inject({method: 'POST', url: '/api/commands', headers, payload: c})).statusCode).not.toBe(200);
 });

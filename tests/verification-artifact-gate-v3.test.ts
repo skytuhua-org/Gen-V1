@@ -1,32 +1,22 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {png} from './fixtures/verification-artifact.ts';
+import {lstatSync, mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {tmpdir} from 'node:os';
-import {crc32, deflateSync} from 'node:zlib';
-import {Store} from '../packages/storage/store.ts';
-import {Service} from '../packages/core/service.ts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {sourceDigestSync} from '../packages/core/project-verification.ts';
-import {computeAssessment, type AssessmentInput} from '../packages/core/verification-gate.ts';
+import {computeAssessment, SecurityFindingLedger, type AssessmentInput} from '../packages/core/verification-gate.ts';
+import {createHash} from 'node:crypto';
 import {attestVerificationArtifacts, VerificationArtifactStore, VERIFICATION_ARTIFACT_LIMITS} from '../packages/core/verification-artifacts.ts';
 import {verificationPanelModel} from '../packages/core/verification-read-models.ts';
-import type {RuntimeAdapter, Thread} from '../packages/contracts/index.ts';
+import type {Thread} from '../packages/contracts/index.ts';
 import type {DeliverableAssessmentV1, VerificationDeclarationV1, VisualObservationV1} from '../packages/contracts/verification.ts';
 
-const cleanups: (() => void | Promise<void>)[] = [];
-afterEach(async () => {vi.restoreAllMocks(); for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); vi.unstubAllEnvs(); __setCapabilityFlagForTests('ui.sourceWorkbenchV1', undefined);});
-function png() {
-  const chunk = (type: string, data: Buffer) => {const bytes = Buffer.alloc(data.length + 12); bytes.writeUInt32BE(data.length); bytes.write(type, 4); data.copy(bytes, 8); bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4); return bytes;};
-  const header = Buffer.alloc(13); header.writeUInt32BE(1); header.writeUInt32BE(1, 4); header[8] = 8; header[9] = 6;
-  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header), chunk('IDAT', deflateSync(Buffer.alloc(5))), chunk('IEND', Buffer.alloc(0))]);
-}
+afterEach(async () => {vi.restoreAllMocks(); vi.unstubAllEnvs(); __setCapabilityFlagForTests('ui.sourceWorkbenchV1', undefined);});
 function fixture() {
   vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1', '1'); __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true);
-  const directory = mkdtempSync(join(tmpdir(), 'verification-artifact-gate-')), root = join(directory, 'project'); mkdirSync(root); writeFileSync(join(root, 'app.ts'), 'export const ready = true;\n');
-  const store = new Store(join(directory, 'state'));
-  const runtime: RuntimeAdapter = {configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-  const service = new Service(store, runtime, {});
-  cleanups.push(async () => {await service.dispose(); store.close(); rmSync(directory, {recursive: true, force: true});});
+  const {root: directory, store, service} = serviceTestFixture('verification-artifact-gate-', {storePath: path => join(path, 'state'), serviceOptions: {}, removeRoot: true}), root = join(directory, 'project');
+  mkdirSync(root); writeFileSync(join(root, 'app.ts'), 'export const ready = true;\n');
   const stamp = new Date().toISOString(), ctx = {threadId: 'artifact-task', runId: 'run-1', epoch: 1};
   const thread: Thread = {id: ctx.threadId, title: 'Artifact task', projectName: 'Project', projectId: 'p1', kind: 'main', mode: 'build', status: 'working', createdAt: stamp, updatedAt: stamp, modelId: null, sessionPath: null, runId: ctx.runId, epoch: ctx.epoch};
   const owner = {...ctx, projectId: 'p1', workspaceId: null, accountBinding: null}, executionId = 'observed-execution', physical = lstatSync(root, {bigint: true});
@@ -121,5 +111,83 @@ describe('current artifact custody in the verification gate', () => {
     const attestations = attestVerificationArtifacts(f.store, observations, requirements);
     expect(attestations).toHaveLength(VERIFICATION_ARTIFACT_LIMITS.assessmentCount);
     expect(computeAssessment({...f.input, observations, requirements, artifactAttestations: attestations}).label).toBe('BLOCKED');
+  });
+});
+describe('bounded scoped security findings in the panel read model', () => {
+  const blobSha = (bytes: Buffer) => {const hash = createHash('sha1'); hash.update(`blob ${bytes.length}\0`); hash.update(bytes); return hash.digest('hex');};
+  const record = (f: ReturnType<typeof fixture>, overrides: Record<string, unknown> = {}, thread = f.thread.id) => {
+    const bytes = Buffer.from((overrides.content as string) ?? 'export const ready = true;\n');
+    return new SecurityFindingLedger(f.store).record({
+      version: 1, findingId: (overrides.findingId as string) ?? 'f-1',
+      source: {path: (overrides.path as string) ?? 'app.ts', blobSha: (overrides.blobSha as string) ?? blobSha(bytes), line: 1},
+      authorizedScope: 'local fixture project only',
+      observation: 'Fixture observation', impact: 'Fixture impact', status: 'OPEN',
+      reproduction: null, createdAt: new Date().toISOString(),
+    } as never, thread);
+  };
+
+  it('shows same-owner detail with source, scope, status and advisory quality', async () => {
+    const f = fixture();
+    record(f);
+    const model = await verificationPanelModel(f.store, f.thread.id);
+    expect(model.findings.rows).toHaveLength(1);
+    expect(model.findings.rows[0]).toMatchObject({
+      findingId: 'f-1', path: 'app.ts', line: 1, sourceState: 'CURRENT',
+      authorizedScope: 'local fixture project only', status: 'OPEN',
+      reproductionRecorded: false, evidenceQuality: 'ADVISORY',
+    });
+    expect(model.findings.rows[0].blobRevision).toHaveLength(12);
+    expect(model.findings.omitted).toBe(0);
+  });
+
+  it('marks a finding stale when the source file changed after recording', async () => {
+    const f = fixture();
+    record(f);
+    const root = f.store.get<{rootPath: string}>('verificationDeclaration', f.thread.id)!.rootPath;
+    writeFileSync(join(root, 'app.ts'), 'export const ready = false;\n');
+    expect((await verificationPanelModel(f.store, f.thread.id)).findings.rows[0].sourceState).toBe('STALE');
+  });
+
+  it('reports unavailable custody when the source file is missing', async () => {
+    const f = fixture();
+    record(f);
+    const root = f.store.get<{rootPath: string}>('verificationDeclaration', f.thread.id)!.rootPath;
+    rmSync(join(root, 'app.ts'));
+    expect((await verificationPanelModel(f.store, f.thread.id)).findings.rows[0].sourceState).toBe('UNAVAILABLE');
+  });
+
+  it('never leaks findings across owners', async () => {
+    const f = fixture();
+    record(f, {}, 'foreign-thread');
+    expect((await verificationPanelModel(f.store, f.thread.id)).findings.rows).toHaveLength(0);
+    expect((await verificationPanelModel(f.store, 'foreign-thread')).findings.rows).toHaveLength(1);
+  });
+
+  it('bounds the list with an omission count', async () => {
+    const f = fixture();
+    for (let index = 0; index < 55; index++) record(f, {findingId: `f-${index}`});
+    const model = await verificationPanelModel(f.store, f.thread.id);
+    expect(model.findings.rows).toHaveLength(50);
+    expect(model.findings.omitted).toBe(5);
+  });
+
+  it('orders mixed-precision timestamps chronologically at the cap boundary', async () => {
+    const f = fixture();
+    const ledger = new SecurityFindingLedger(f.store);
+    const bytes = Buffer.from('export const ready = true;\n');
+    const base = {version: 1 as const, source: {path: 'app.ts', blobSha: blobSha(bytes), line: null}, authorizedScope: 'fixture', observation: 'o', impact: 'i', status: 'OPEN' as const, reproduction: null};
+    ledger.record({...base, findingId: 'whole-second', createdAt: '2026-01-01T00:00:00Z'}, f.thread.id);
+    ledger.record({...base, findingId: 'fractional-later', createdAt: '2026-01-01T00:00:00.500Z'}, f.thread.id);
+    const rows = (await verificationPanelModel(f.store, f.thread.id)).findings.rows;
+    expect(rows[0].findingId).toBe('fractional-later');
+    expect(rows[1].findingId).toBe('whole-second');
+  });
+
+  it('records reproduction as a non-executable presence label', async () => {
+    const f = fixture();
+    const ledger = new SecurityFindingLedger(f.store);
+    const bytes = Buffer.from('export const ready = true;\n');
+    ledger.record({version: 1, findingId: 'f-repro', source: {path: 'app.ts', blobSha: blobSha(bytes), line: null}, authorizedScope: 'fixture', observation: 'o', impact: 'i', status: 'MITIGATED', reproduction: 'steps text', createdAt: new Date().toISOString()}, f.thread.id);
+    expect((await verificationPanelModel(f.store, f.thread.id)).findings.rows[0].reproductionRecorded).toBe(true);
   });
 });

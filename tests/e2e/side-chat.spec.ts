@@ -73,10 +73,46 @@ test('side history stays disabled while its exact selected conversation is sendi
   expect(host.commands.filter(command=>command.type==='message.send').map(command=>command.threadId)).toEqual(['side-earlier']);expect(host.commands.some(command=>command.type==='thread.create')).toBe(false);
  }finally{release?.();}
 });
+test('main and side messages expose absolute local send-time metadata',async({page})=>{
+ const host=await fixture(page);host.snapshot.settings.preferences={...host.snapshot.settings.preferences,timeFormat:'24h'};host.snapshot.messages.unshift({...host.snapshot.messages[0],id:'prior-day-user',role:'user',content:'Earlier question',createdAt:'2026-10-28T23:00:00.000Z'});await page.goto('/');
+ const divider=page.locator('.conversation-day-divider').first();await expect(divider).toBeVisible();expect(await divider.evaluate(el=>getComputedStyle(el).position)).toBe('sticky');expect(await divider.evaluate(el=>getComputedStyle(el).display)).toBe('flex');expect(await divider.locator('.conversation-day-label').evaluate(el=>getComputedStyle(el).borderRadius)).toBe('12px');
+ const mainTime=page.locator('.message[data-message-id="reply"] time[data-message-time]');await expect(mainTime).toBeVisible();expect(await mainTime.evaluate(el=>getComputedStyle(el).opacity)).toBe('0');await page.locator('.message[data-message-id="reply"]').hover();await expect.poll(async()=>mainTime.evaluate(el=>getComputedStyle(el).opacity)).toBe('1');
+ expect((await mainTime.textContent())??'').toMatch(/^\d{1,2}:\d{2}$/);expect(await mainTime.getAttribute('datetime')).toBe('2026-10-29T23:00:00.000Z');expect(await mainTime.getAttribute('title')).toContain('2026');expect(await mainTime.getAttribute('aria-label')).toBe(await mainTime.getAttribute('title'));expect(await mainTime.textContent()).not.toContain('ago');
+ const main=page.getByRole('textbox',{name:'Message',exact:true});await main.fill('/btw Why does this fail?');await main.press('Enter');
+ const side=page.getByRole('region',{name:'Side conversation window',exact:true}),sideMessage=side.locator('.side-message').first(),sideTime=sideMessage.locator('time[data-message-time]');await expect(sideTime).toBeVisible();
+ expect((await sideTime.textContent())??'').toMatch(/^\d{1,2}:\d{2}$/);expect(await sideTime.getAttribute('datetime')).toBeTruthy();expect(await sideTime.getAttribute('title')).toContain('20');expect(await sideTime.getAttribute('aria-label')).toBe(await sideTime.getAttribute('title'));
+ const html=await sideMessage.innerHTML();expect(html.indexOf('Why does this fail?')).toBeLessThan(html.indexOf('data-message-time'));
+ const sideTextBox=await sideMessage.locator('.markdown').boundingBox(),sideTimeBox=await sideTime.boundingBox();expect(sideTextBox&&sideTimeBox&&sideTimeBox.y>=sideTextBox.y+sideTextBox.height-0.5).toBe(true);
+ const mainUser=page.locator('.message[data-message-id="prior-day-user"]'),mainUserTextBox=await mainUser.locator('.message-content').boundingBox(),mainUserTimeBox=await mainUser.locator('time[data-message-time]').boundingBox();expect(mainUserTextBox&&mainUserTimeBox&&mainUserTimeBox.y>=mainUserTextBox.y+mainUserTextBox.height-0.5).toBe(true);
+ await sideMessage.hover();await expect.poll(async()=>sideTime.evaluate(el=>getComputedStyle(el).opacity)).toBe('1');
+ host.snapshot.settings.preferences={...host.snapshot.settings.preferences,timeFormat:'12h'};await page.reload();
+ await expect(page.locator('.message[data-message-id="reply"] time[data-message-time]')).toHaveText(/^\d{1,2}:\d{2}\s[AP]M$/);
+ await main.fill('/side');await main.press('Enter');
+ await expect(side.locator('.side-message').first().locator('time[data-message-time]')).toHaveText(/^\d{1,2}:\d{2}\s[AP]M$/);
+});
+
+test('timestamp design remains readable in light theme at narrow width',async({page})=>{
+ const host=await fixture(page);host.snapshot.settings.theme='light';host.snapshot.messages.unshift({...host.snapshot.messages[0],id:'prior-day-user',role:'user',content:'Earlier question',createdAt:'2026-10-28T23:00:00.000Z'});await page.setViewportSize({width:520,height:700});await page.goto('/');
+ const row=page.locator('.message[data-message-id="reply"]'),time=row.locator('time[data-message-time]');await row.hover();await expect.poll(async()=>time.evaluate(el=>getComputedStyle(el).opacity)).toBe('1');
+ const colors=await time.evaluate(el=>{const style=getComputedStyle(el),text=el.closest('.message')?.querySelector('.message-content');return{text:style.color,content:text?getComputedStyle(text).color:''};});expect(colors.text).not.toBe(colors.content);expect(colors.text).not.toBe('rgba(0, 0, 0, 0)');
+ const userTime=page.locator('.message[data-message-id="prior-day-user"] time[data-message-time]');expect(await userTime.evaluate(el=>getComputedStyle(el).textAlign)).toBe('right');
+ const dividerBox=await page.locator('.conversation-day-divider').first().boundingBox();expect(dividerBox&&dividerBox.width>0&&dividerBox.width<=520).toBe(true);await expect(page.locator('.conversation-day-label').first()).toBeVisible();
+});
+
+test('activity rows do not render send-time metadata',async({page})=>{
+ const host=await fixture(page);host.snapshot.messages.push({...host.snapshot.messages[0],id:'activity-row',role:'activity',content:'Worked in the workspace',createdAt:'2026-10-29T23:05:00.000Z'});await page.goto('/');
+ await expect(page.locator('.message[data-message-id="activity-row"]')).toBeVisible();await expect(page.locator('.message[data-message-id="activity-row"] time[data-message-time]')).toHaveCount(0);
+});
+
+test('invalid main message timestamps render no time or day divider',async({page})=>{
+ const host=await fixture(page);host.snapshot.messages[0].createdAt='not-a-date';await page.goto('/');
+ await expect(page.locator('.message[data-message-id="reply"]')).toBeVisible();await expect(page.locator('.message[data-message-id="reply"]>.sr-only')).toHaveText('Assistant');await expect(page.locator('.message[data-message-id="reply"] .message-meta')).toHaveCount(0);await expect(page.locator('.message[data-message-id="reply"] time[data-message-time]')).toHaveCount(0);await expect(page.locator('.conversation-day-divider')).toHaveCount(0);
+});
+
 test('/btw opens independent floating conversation while the main run and Stop remain available',async({page})=>{
  const host=await fixture(page);await page.goto('/');const main=page.getByRole('textbox',{name:'Message',exact:true});await main.fill('/btw Why does this fail?');await main.press('Enter');
  const side=page.getByRole('region',{name:'Side conversation window',exact:true});await expect(side).toBeVisible();await expect(side.getByText('Why does this fail?',{exact:true})).toBeVisible();
- await expect(main).toHaveValue('');await expect(page.getByRole('button',{name:'Stop agent',exact:true})).toBeVisible();await expect(page.locator('.breadcrumb')).toContainText('Source-bound task fixture');
+ await expect(main).toHaveValue('');await expect(page.getByRole('button',{name:'Stop agent',exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'Reusable task surfaces / Source-bound task fixture',exact:true})).toBeVisible();
  expect(host.commands.find(command=>command.type==='thread.create')?.payload.sideParentId).toBe('task-thread');expect(host.commands.find(command=>command.type==='message.send')?.threadId).toBe('side-1');
  await side.getByRole('button',{name:'Stop side response',exact:true}).click();expect(host.commands.filter(command=>command.type==='run.stop').map(command=>command.threadId)).toEqual(['side-1']);
  expect(await page.locator('.sidebar .thread-list').innerText()).not.toContain('Side question');
