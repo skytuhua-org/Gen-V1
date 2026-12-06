@@ -7,6 +7,8 @@ import { Store, digest } from '../storage/store.ts';
 import { readBoundFile, withResourceGrant } from './file-access.ts';
 import { resolveGrant } from './security.ts';
 import { buildInstructionManifest, type HostAdmittedInstruction } from './instruction-manifest.ts';
+import { agentFilePolicyMatchers, resolvedAgentFilePolicy } from './agent-file-policy-store.ts';
+import { storedExecutionResources, storedExecutionThread } from './execution-context-state.ts';
 
 const FILENAMES = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'] as const;
 const LIMITS = { roots: 8, grants: 256, fileBytes: 64 * 1024, instructionBytes: 64 * 1024, enhanceBytes: 8 * 1024 } as const;
@@ -34,7 +36,7 @@ interface Captured { captures: Capture[]; texts: Map<string, string>; exclusions
 /** Shared guarded capture for both run-scoped and idle readers. Nested native
  * guards remain held until `finish` (the dispatch callback) completes. `fits`
  * decides whether a candidate source still fits the caller's byte budget. */
-async function captureApprovedInstructions<T>(store: Store, candidates: ResourceGrant[], assertCurrent: () => void, signal: AbortSignal,
+async function captureApprovedInstructions<T>(store: Store, projectId: string | null, candidates: ResourceGrant[], assertCurrent: () => void, signal: AbortSignal,
   fits: (captures: readonly Capture[], source: Capture) => boolean, finish: (captured: Captured) => Promise<T>): Promise<T> {
   // resolveGrant below requires every admitted root to be canonical and keeps
   // its existing physical identity checks. Ordering grants adds no file reads.
@@ -45,12 +47,14 @@ async function captureApprovedInstructions<T>(store: Store, candidates: Resource
     scope: 'resource-' + hash(resource.id).slice(0, 16), precedence: directories.indexOf(scopeRoot(resource)),
   }))).sort((a, b) => a.precedence - b.precedence || compare(a.filename, b.filename) || compare(a.resource.id, b.resource.id));
   const captured: Captured = { captures: [], texts: new Map<string, string>(), exclusions: [], roots };
+  const filePolicy = agentFilePolicyMatchers(store, projectId);
   async function visit(index: number): Promise<T> {
     assertCurrent();
     const file = files[index];
     if (!file) return finish(captured);
     let done = false, resolved = false, acquired = false;
     const exclude = (reason: Exclusion['reason']) => captured.exclusions.push({ filename: file.filename, resourceId: file.resource.id, reason });
+    if (filePolicy.denies(file.relative ?? basename(file.resource.path))) { exclude('DENIED_SOURCE'); done = true; return visit(index + 1); }
     try {
       await resolveGrant(file.resource, file.relative, false, store.dataDir);
       resolved = true;
@@ -80,7 +84,7 @@ async function captureApprovedInstructions<T>(store: Store, candidates: Resource
       }, { readOnly: true });
     } catch (error) {
       // Never catch/retry the dispatch callback or a deeper source's owner failure.
-      if (done || error instanceof HarnessError && ['STALE_REQUEST_CONTEXT', 'CANCELLED_RUN'].includes(error.code)) throw error;
+      if (done || error instanceof HarnessError && ['STALE_REQUEST_CONTEXT', 'CANCELLED_RUN', 'EXECUTION_CONTEXT_STORE_INVALID'].includes(error.code)) throw error;
       exclude(error instanceof HarnessError && error.code === 'RESOURCE_LIMIT' ? 'SOURCE_TOO_LARGE' :
         error instanceof HarnessError && error.code === 'CAPABILITY_DENIED' ? resolved && !acquired && process.platform !== 'win32' ? 'UNAVAILABLE_CUSTODY' : 'DENIED_SOURCE' : 'UNAVAILABLE_SOURCE');
       return visit(index + 1);
@@ -103,14 +107,14 @@ export async function withApprovedProjectContext<T>(store: Store, input: StartRu
   const grantDigest = projectContextGrantDigest(resources);
   const currentBinding = () => {
     if (signal.aborted) throw new HarnessError('CANCELLED_RUN', 'Project context preparation was cancelled.');
-    const thread = store.get<Thread>('thread', input.threadId);
+    const thread = storedExecutionThread(store, input.threadId);
     if (!thread || store.get('archivedThread', input.threadId) || thread.sideParentId || thread.kind === 'delegate' || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId || (thread.accountId ?? null) !== (input.accountId ?? null) || ['stopped', 'interrupted', 'failed'].includes(thread.status))
       throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project instruction owner changed.');
-    const rows = store.db.prepare("SELECT body FROM entities WHERE kind='resource' AND thread_id=? ORDER BY id LIMIT 257").all(input.threadId) as { body: string }[];
-    if (rows.length > LIMITS.grants || projectContextGrantDigest(rows.map(row => JSON.parse(row.body) as ResourceGrant)) !== grantDigest)
+    const rows = storedExecutionResources(store, input.threadId);
+    if (rows.length > LIMITS.grants || projectContextGrantDigest(rows) !== grantDigest)
       throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project instruction grants changed.');
     return digest([thread.projectId ?? null, thread.workspaceId ?? null, thread.thinkingLevel ?? null, thread.mode ?? null, thread.sideParentId ?? null, thread.kind ?? null,
-      thread.projectId ? store.get('workspaceProjectRoot', thread.projectId) : null, thread.workspaceId ? store.get('workspaceBinding', thread.workspaceId) : null]);
+      thread.projectId ? store.get('workspaceProjectRoot', thread.projectId) : null, thread.workspaceId ? store.get('workspaceBinding', thread.workspaceId) : null, resolvedAgentFilePolicy(store, thread.projectId ?? null).revision]);
   };
   const binding = currentBinding();
   const assertCurrent = () => { if (currentBinding() !== binding) throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project instruction scope changed.'); };
@@ -123,7 +127,7 @@ export async function withApprovedProjectContext<T>(store: Store, input: StartRu
     }
     return blocks.length ? HEADER + blocks.join('\n') : '';
   };
-  return captureApprovedInstructions(store, candidates, assertCurrent, signal,
+  return captureApprovedInstructions(store, storedExecutionThread(store, input.threadId)?.projectId ?? null, candidates, assertCurrent, signal,
     (list, source) => Buffer.byteLength(frame([...list, source])) <= LIMITS.instructionBytes,
     async ({ captures, texts, exclusions, roots }) => {
       const projected = buildInstructionManifest(captures, capture => texts.get(capture.physicalId)!);
@@ -168,14 +172,15 @@ export async function withIdleApprovedProjectContext<T>(store: Store, input: { t
     if (rows.length > LIMITS.grants || projectContextGrantDigest(rows) !== grantDigest)
       throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project instruction grants changed.');
     return digest([thread.projectId ?? null, thread.workspaceId ?? null, thread.thinkingLevel ?? null, thread.mode ?? null, thread.sideParentId ?? null, thread.kind ?? null,
-      thread.projectId ? store.get('workspaceProjectRoot', thread.projectId) : null, thread.workspaceId ? store.get('workspaceBinding', thread.workspaceId) : null]);
+      thread.projectId ? store.get('workspaceProjectRoot', thread.projectId) : null, thread.workspaceId ? store.get('workspaceBinding', thread.workspaceId) : null, resolvedAgentFilePolicy(store, thread.projectId ?? null).revision]);
   };
   const binding = currentBinding();
   const assertCurrent = () => { if (currentBinding() !== binding) throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project instruction scope changed.'); };
   const candidates = resources.filter(resource => resource.kind === 'project' || ['file', 'attachment'].includes(resource.kind) && recognizedName(resource.path));
   if (!candidates.length) return action(undefined, assertCurrent);
   const noteBytes = (list: readonly Capture[]) => list.reduce((total, source) => total + Buffer.byteLength(source.filename) + Buffer.byteLength(source.text), 0);
-  return captureApprovedInstructions(store, candidates, assertCurrent, signal, (list, source) => {
+  const projectId = store.get<Thread>('thread', input.threadId)?.projectId ?? null;
+  return captureApprovedInstructions(store, projectId, candidates, assertCurrent, signal, (list, source) => {
     if (list.some(previous => previous.physicalId === source.physicalId)) return false;
     const available = LIMITS.enhanceBytes - noteBytes(list) - Buffer.byteLength(source.filename);
     if (available <= 0) return false;

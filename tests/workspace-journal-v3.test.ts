@@ -1,17 +1,13 @@
-import { afterEach, expect, it } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { expect, it } from "vitest";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../packages/storage/store.ts";
+import { registerStoreCleanup } from "./fixtures/store-cleanup.ts";
 import { editReceiptV1Schema } from "../packages/contracts/workspace-checkpoints.ts";
 import { checkpointScope, EditJournal, sha256hex } from "../packages/workspace/edit-journal.ts";
 
-const roots: string[] = [];
-const stores: Store[] = [];
-afterEach(async () => {
-  for (const store of stores.splice(0)) store.close();
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 5 });
-});
+const { roots, stores } = registerStoreCleanup();
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "harness-journal-v3-"));
@@ -82,6 +78,14 @@ it("leaves a prepared marker as recovery evidence when no write completed", asyn
   const pending = journal.pendingPrepared(owner);
   expect(pending).toHaveLength(1);
   expect(pending[0]).toMatchObject({ invocationId: "inv-crash", path: "src/crashed.ts" });
+});
+
+it("bounds stored journal blob reads by their evidence byte cap", async () => {
+  const { store, journal } = await fixture();
+  const oversizedRef = sha256hex("oversized-journal-blob");
+  await mkdir(join(store.dataDir, "journal-blobs"), { recursive: true });
+  await writeFile(join(store.dataDir, "journal-blobs", oversizedRef), Buffer.alloc(8 * 1024 * 1024 + 1, 1));
+  expect(journal.readBlob(oversizedRef)).toBeNull();
 });
 
 it("rejects receipts that miss their scope or write journal state outside a transaction", async () => {

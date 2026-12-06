@@ -41,6 +41,104 @@ function nativeSdk(modelOnly=false) {
 const wire = { uuid: 'wire-uuid', text: '[harness-input:v1] {"inputId":"input-1","inputIds":["input-1"],"threadId":"thread","runId":"run-host","epoch":3}\n{"prompt":"hello","resources":[]}', inputIds: ['input-1'] };
 
 describe('Cursor private SDK worker', () => {
+  it('keeps terminal usage at the opaque SDK-run scope and leaves legacy turn usage unchanged', async () => {
+    const f = await fixture(), native = nativeSdk();
+    const events: { type: string }[] = [];
+    const turnUsage = { inputTokens: 12, outputTokens: 4, cacheReadTokens: 2, cacheWriteTokens: 0, reasoningTokens: 1, totalTokens: 16 };
+    native.agent.send = vi.fn(async () => ({
+      id: 'run-native', agentId: 'agent-native',
+      async *stream() {
+        yield { type: 'usage', agent_id: 'agent-native', run_id: 'run-native', request_id: 'vendor-request', usage: turnUsage };
+        yield { type: 'usage', agent_id: 'agent-native', run_id: 'run-native', request_id: 'vendor-request', usage: turnUsage };
+      },
+      wait: async () => ({ id: 'run-native', status: 'finished', usage: {
+        inputTokens: 21, outputTokens: 6, cacheReadTokens: 5, cacheWriteTokens: 0, totalTokens: 27,
+      } }),
+      cancel: vi.fn(),
+    })) as typeof native.agent.send;
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: {
+      url: 'http://127.0.0.1:3031/mcp', headers: { Authorization: 'Bearer token' }, names: [],
+    } }, event => events.push(event), async () => native.sdk);
+    try {
+      await controller!.submit(wire);
+      expect(events.filter(event => event.type === 'usage')).toEqual([
+        { type: 'usage', uuid: wire.uuid, inputTokens: 12, outputTokens: 4 },
+      ]);
+      expect(events.filter(event => event.type === 'usage-evidence')).toEqual([{
+        type: 'usage-evidence', uuid: wire.uuid, sessionId: 'agent-native', outcome: 'completed', source: 'sdk_session_aggregate',
+        raw: { input: 21, output: 6, cacheRead: 5, cacheWrite: 0, reasoning: null },
+      }]);
+    } finally { await controller!.close(); }
+  });
+
+  it.each([['error', 'failed'], ['cancelled', 'cancelled']] as const)('retains the owned %s terminal result without inventing counters', async (status, outcome) => {
+    const f = await fixture(), native = nativeSdk();
+    const events: { type: string }[] = [];
+    native.agent.send = vi.fn(async () => ({
+      id: 'run-native', agentId: 'agent-native', async *stream() {}, cancel: vi.fn(),
+      wait: async () => ({ id: 'run-native', status, error: { message: 'private-native-diagnostic' } }),
+    })) as unknown as typeof native.agent.send;
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: {
+      url: 'http://127.0.0.1:3031/mcp', headers: { Authorization: 'Bearer token' }, names: [],
+    } }, event => events.push(event), async () => native.sdk);
+    try {
+      await expect(controller!.submit(wire)).rejects.toMatchObject({ code: 'OFFICIAL_CURSOR_FAILED' });
+      expect(events.filter(event => event.type === 'usage-evidence')).toEqual([{
+        type: 'usage-evidence', uuid: wire.uuid, sessionId: 'agent-native', outcome, source: 'unavailable',
+        raw: { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null },
+      }]);
+      expect(JSON.stringify(events)).not.toContain('private-native-diagnostic');
+    } finally { await controller!.close(); }
+  });
+
+  it('leaves usage unknown when the terminal run reports a different model', async () => {
+    const f = await fixture(), native = nativeSdk();
+    const events: { type: string }[] = [];
+    native.agent.send = vi.fn(async () => ({
+      id: 'run-native', agentId: 'agent-native', async *stream() {}, cancel: vi.fn(),
+      wait: async () => ({ id: 'run-native', status: 'finished', model: { id: 'foreign-model' }, usage: {
+        inputTokens: 400, outputTokens: 50, cacheReadTokens: 20, cacheWriteTokens: 2, totalTokens: 452,
+      } }),
+    })) as typeof native.agent.send;
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: {
+      url: 'http://127.0.0.1:3031/mcp', headers: { Authorization: 'Bearer token' }, names: [],
+    } }, event => events.push(event), async () => native.sdk);
+    try {
+      await controller!.submit(wire);
+      expect(events.find(event => event.type === 'usage')).toMatchObject({ inputTokens: 400, outputTokens: 50 });
+      expect(events.filter(event => event.type === 'usage-evidence')).toEqual([{
+        type: 'usage-evidence', uuid: wire.uuid, sessionId: 'agent-native', outcome: 'completed', source: 'unavailable',
+        raw: { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null },
+      }]);
+    } finally { await controller!.close(); }
+  });
+
+  it.each(['stream', 'wait', 'history'] as const)('captures unavailable usage once when an owned run fails during %s', async stage => {
+    const f = await fixture(), native = nativeSdk();
+    const events: { type: string }[] = [];
+    const error = new Error('private-sdk-error');
+    if (stage === 'history') native.sdk.Agent.messages.list.mockRejectedValue(error);
+    native.agent.send = vi.fn(async () => ({
+      id: 'run-native', agentId: 'agent-native', cancel: vi.fn(),
+      async *stream() { if (stage === 'stream') throw error; },
+      async wait() {
+        if (stage === 'wait') throw error;
+        return { id: 'run-native', status: 'finished', usage: { inputTokens: 9, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 11 } };
+      },
+    })) as typeof native.agent.send;
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: {
+      url: 'http://127.0.0.1:3031/mcp', headers: { Authorization: 'Bearer token' }, names: [],
+    } }, event => events.push(event), async () => native.sdk);
+    try {
+      await expect(controller!.submit(wire)).rejects.toBe(error);
+      expect(events.filter(event => event.type === 'usage-evidence')).toEqual([{
+        type: 'usage-evidence', uuid: wire.uuid, sessionId: 'agent-native', outcome: 'failed', source: 'unavailable',
+        raw: { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null },
+      }]);
+      expect(JSON.stringify(events)).not.toContain('private-sdk-error');
+    } finally { await controller!.close(); }
+  });
+
   it('cancels oversized prediction output during streaming before waiting for completion',async()=>{
     const f=await fixture(),native=nativeSdk(true),cancel=vi.fn(async()=>{}),wait=vi.fn(async()=>({id:'run-native',status:'finished'}));
     native.agent.send=vi.fn(async()=>({id:'run-native',agentId:'agent-native',async *stream(){yield{type:'assistant',agent_id:'agent-native',run_id:'run-native',message:{role:'assistant',content:[{type:'text',text:'x'.repeat(4097)}]}};},wait,cancel})) as any;
