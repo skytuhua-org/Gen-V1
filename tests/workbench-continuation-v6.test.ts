@@ -1,5 +1,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {installStorage} from './fixtures/workbench-storage.ts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
+import {recordingRuntime} from './fixtures/synthetic-runtime.ts';
 import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
@@ -10,18 +12,15 @@ import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts'
 import {WorkspaceRepository} from '../packages/core/workspace-layout.ts';
 import {WORKSPACE_PRESETS, isSupportedWorkspacePreset} from '../packages/contracts/workspace.ts';
 import {mapSelectedText} from '../apps/web/src/SourceSelectionActions.tsx';
-import type {Message, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
+import type {Message, RuntimeAdapter, RuntimeCallbacks, Thread} from '../packages/contracts/index.ts';
 import type {LogicalOwnerV1} from '../packages/contracts/source-selection.ts';
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {vi.unstubAllGlobals(); vi.resetModules(); vi.restoreAllMocks(); for (const close of cleanup.splice(0).reverse()) await close(); try {__setCapabilityFlagForTests('ui.sourceWorkbenchV1', undefined);} catch {/* The flag predates this fixture. */}});
 
 function fixture(options: ServiceOptions = {}, seedAssistant = true) {
-  const root = mkdtempSync(join(tmpdir(), 'm15-v6-')), store = new Store(join(root, 'data'));
-  const starts: StartRun[] = [], followUps: StartRun[] = []; let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = {configure(value) {callbacks = value;}, models: async () => [{id: 'test/model', provider: 'test', name: 'Test'}], start: async input => {starts.push(input);}, followUp: async input => {followUps.push(input);}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-  const service = new Service(store, runtime, options);
-  cleanup.push(async () => {try {await service.dispose();} catch {/* Already disposed by a restart custody check. */} try {store.close();} catch {/* Already closed by a restart custody check. */} rmSync(root, {recursive: true, force: true});});
+  const {runtime, starts, followUps, callbacks} = recordingRuntime();
+  const {root, store, service} = serviceTestFixture('m15-v6-', {runtime, serviceOptions: options, storePath: root => join(root, 'data'), removeRoot: true, ignoreServiceDisposeError: true, ignoreStoreCloseError: true, cleanup});
   const thread: Thread = {id: 'thread-a', title: 'Task', projectName: null, createdAt: '2026-11-15T10:00:00.000Z', updatedAt: '2026-11-15T10:00:00.000Z', status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: null};
   const assistant: Message = {id: 'message-a', threadId: thread.id, role: 'assistant', content: 'A😀B\nSecond line', runId: null, createdAt: thread.createdAt};
   store.internal('fixture', thread.id, () => {store.put('thread', thread.id, thread.id, thread); if (seedAssistant) store.put('message', assistant.id, thread.id, assistant);});
@@ -29,7 +28,7 @@ function fixture(options: ServiceOptions = {}, seedAssistant = true) {
   const source = {kind: 'MESSAGE' as const, sourceId: assistant.id, sourceRevision: sha(assistant.content), contentDigest: sha(assistant.content), logicalOwner: owner, capturedAt: thread.createdAt, range: {encoding: 'UTF16' as const, start: 1, end: 3, selectedTextDigest: sha('😀')}};
   const workbench = () => {expect(service, 'M15 must use a host source service').toHaveProperty('sourceWorkbench'); __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true); return service.sourceWorkbench;};
   const send = (id: string, sourceRefs: unknown[], sendMode = 'NOW', threadId = thread.id) => service.command({id, type: 'message.send', threadId, payload: {content: 'Explain the source', modelId: 'test/model', sourceRefs, sendMode}});
-  return {root, store, service, runtime, starts, followUps, thread, assistant, owner, source, workbench, send, event: (event: Record<string, unknown>) => callbacks.onEvent(event as Parameters<RuntimeCallbacks['onEvent']>[0])};
+  return {root, store, service, runtime, starts, followUps, thread, assistant, owner, source, workbench, send, event: (event: Record<string, unknown>) => callbacks().onEvent(event as Parameters<RuntimeCallbacks['onEvent']>[0])};
 }
 
 const sourceRef = (owner: LogicalOwnerV1, suffix = 'a') => ({captureId: 'capture-' + suffix, keepCaptured: false, source: {

@@ -30,8 +30,9 @@ window.__mountSecrets = () => {
 
 const owner = {threadId: 'thread-1', runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null};
 const pending = {consentId: 'consent-1', owner, mode: 'FRESH_VERIFICATION_BROWSER', requestedObserve: true, requestedOperations: ['CLICK'], allowedOrigins: ['https://example.com'], state: 'PENDING', reason: null, createdAtMs: 1, resolvedAtMs: null};
-const grant = {grantId: 'grant-1', owner, mode: 'CONSENTED_EXISTING_TAB', target: {kind: 'BROWSER_TAB', creationIdentity: 'tab-1', sessionIdentity: 'session-1', origin: 'https://example.com'}, permittedOperations: ['CLICK'], allowedOrigins: ['https://example.com'], capturePermission: true, issuedAtMs: 1, expiresAtMs: 600000, revocationGeneration: 0};
-const model = (overrides: Record<string, unknown>) => ({control: {state: 'unavailable', liveControlActive: false, modes: [], permissions: {observe: false, interact: false}, expiryMs: null, activeGrant: null, pendingConsent: null, stopAvailable: false, reason: null, ...overrides}});
+const grant = {grantId: 'grant-1', owner, deviceIdentity: {deviceId: 'device-1', sessionId: 'driver-session-1'}, mode: 'CONSENTED_EXISTING_TAB', target: {kind: 'BROWSER_TAB', creationIdentity: 'tab-1', sessionIdentity: 'session-1', origin: 'https://example.com'}, permittedOperations: ['CLICK'], allowedOrigins: ['https://example.com'], capturePermission: true, issuedAtMs: 1, expiresAtMs: 600000, revocationGeneration: 0};
+const surface = (overrides: Record<string, unknown> = {}) => ({state: 'unavailable', liveControlActive: false, modes: [], permissions: {observe: false, interact: false}, expiryMs: null, activeGrant: null, pendingConsent: null, stopAvailable: false, reason: null, ...overrides});
+const model = (overrides: Record<string, unknown>) => ({seq: 1, control: surface(overrides)});
 const respond = (value: unknown) => `window.__respond = () => new Response(${JSON.stringify(JSON.stringify(value))}, {status: 200, headers: {'Content-Type': 'application/json'}})`;
 
 describe('web panel surfaces (#1360)', () => {
@@ -100,7 +101,7 @@ describe('web panel surfaces (#1360)', () => {
   it('shows the active grant and Stop revokes it through the command channel', async () => {
     const target = await page();
     try {
-      const active = JSON.stringify(model({state: 'active', liveControlActive: true, expiryMs: 120000, activeGrant: grant, stopAvailable: true})), after = JSON.stringify(model({reason: 'Revoked'})), receipt = JSON.stringify({commandId: 'receipt-1', result: JSON.parse(after), seq: 2});
+      const active = JSON.stringify(model({state: 'active', liveControlActive: true, expiryMs: 120000, activeGrant: grant, stopAvailable: true})), after = JSON.stringify(model({reason: 'Revoked'})), receipt = JSON.stringify({commandId: 'receipt-1', result: {control: surface({reason: 'Revoked'})}, seq: 2});
       await target.evaluate(`window.__stopped = false; window.__respond = (url) => url === '/api/commands' ? (window.__stopped = true, new Response(${JSON.stringify(receipt)}, {status: 200, headers: {'Content-Type': 'application/json'}})) : new Response(window.__stopped ? ${JSON.stringify(after)} : ${JSON.stringify(active)}, {status: 200, headers: {'Content-Type': 'application/json'}})`);
       await target.evaluate('window.__mountConsent()');
       const section = target.locator('section');

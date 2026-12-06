@@ -105,7 +105,9 @@ export async function openLocalOpenAi(context: DriverContext, modelId: string | 
     const textBody = await response.text();
     if (Buffer.byteLength(textBody) > MAX_BODY_BYTES) throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned an oversized response.');
     if (!response.ok) throw new HarnessError('LOCAL_OPENAI_UNAVAILABLE', 'The local model endpoint rejected inference.');
-    const value: unknown = JSON.parse(textBody);
+    let value: unknown;
+    try { value = JSON.parse(textBody); }
+    catch { throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned unreadable JSON.'); }
     if (!record(value) || !Array.isArray(value.choices) || !record(value.choices[0])) throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned no completion choice.');
     const message = value.choices[0].message;
     if (!record(message) || typeof message.content !== 'string') throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned no text content.');

@@ -1,6 +1,7 @@
 import {lstat} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {HarnessError} from '../contracts/index.ts';
+import {windowsSystemTool} from '../capabilities/windows-system-tools.ts';
 
 const fail=()=>new HarnessError('TRASH_FAILED',"Couldn't move the file to the Recycle Bin. It was not changed.");
 
@@ -12,7 +13,7 @@ const fail=()=>new HarnessError('TRASH_FAILED',"Couldn't move the file to the Re
  */
 export async function moveToRecycleBin(target:string,signal:AbortSignal):Promise<void>{
  if(process.platform!=='win32')throw new HarnessError('TRASH_UNAVAILABLE','The Recycle Bin is only available on Windows. The file was not changed.');
- const shell=(process.env.SystemRoot??'C:/Windows')+'/System32/WindowsPowerShell/v1.0/powershell.exe';
+ const shell=windowsSystemTool('WindowsPowerShell','v1.0','powershell.exe');
  await new Promise<void>((accept,reject)=>{
   const child=spawn(shell,['-NoLogo','-NoProfile','-NonInteractive','-Command',"Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($env:GEN_TRASH_PATH, 'OnlyErrorDialogs', 'SendToRecycleBin')"],{windowsHide:true,stdio:'ignore',env:{...process.env,GEN_TRASH_PATH:target}});
   const timer=setTimeout(()=>{child.kill();reject(fail());},10_000);

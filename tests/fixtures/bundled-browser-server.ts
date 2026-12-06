@@ -14,9 +14,9 @@ export function useBundledBrowserServer(contents:string,options:Options={}):Bund
   const script=bundle.outputFiles[0]!.text;
   server=createServer((request,response)=>{
    const pathname=new URL(request.url??'/','http://localhost').pathname;
-   if(options.scriptPath!==null&&request.url===(options.scriptPath??'/bundle.js')){response.setHeader('Content-Type','text/javascript');response.end(script);return}
+   if(options.scriptPath!==null&&request.url===(options.scriptPath??'/bundle.js')){response.setHeader('Content-Type','text/javascript; charset=utf-8');response.end(script);return}
    if(options.notFound&&pathname!=='/'){response.writeHead(404).end();return}
-   response.setHeader('Content-Type',options.htmlContentType??'text/html');response.end(typeof options.html==='function'?options.html(script):options.html??'<!doctype html><div id="root"></div><script src="/bundle.js"></script>');
+   response.setHeader('Content-Type',(options.htmlContentType??'text/html')+(options.htmlContentType&&options.htmlContentType.includes('charset')?'':'; charset=utf-8'));response.end(typeof options.html==='function'?options.html(script):options.html??'<!doctype html><div id="root"></div><script src="/bundle.js"></script>');
   });
   await new Promise<void>(resolve=>server!.listen(0,'127.0.0.1',resolve));fixture.origin=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   fixture.browser=await chromium.launch({headless:true,...(options.edgeOnWindows&&process.platform==='win32'?{channel:'msedge'}:{})});

@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import {splitWorkspaceLayoutSchema,type SplitWorkspaceLayout,type SplitWorkspaceNode} from '../packages/contracts/split-workspace.ts';
-import {applySplitWorkspaceCommand,createSplitWorkspaceLayout,minimumSplitSize,splitDropEdge} from '../packages/core/split-workspace-layout.ts';
+import {applySplitWorkspaceCommand,createSplitWorkspaceLayout,minimumSplitSize,minimumViewSize,splitDropEdge} from '../packages/core/split-workspace-layout.ts';
 import type {SurfaceRef} from '../packages/contracts/workspace.ts';
 
 const view=(id:string,threadId=id):SurfaceRef=>({id,kind:'thread',binding:{authority:{kind:'local'},threadId}});
@@ -71,6 +71,9 @@ describe('durable split workspace',()=>{
   expect(layout.views['private-view']!.binding.authority.kind).toBe('plugin');
  });
  it('computes usable minimum sizes and bounded edge previews',()=>{
+  expect(minimumViewSize()).toEqual({width:240,height:180});
+  expect(minimumViewSize({id:'workspace-panel',kind:'workspace',binding:{authority:{kind:'local'}}})).toEqual({width:240,height:180});
+  expect(minimumViewSize(view('chat'))).toEqual({width:320,height:220});
   let layout=open(createSplitWorkspaceLayout(),'one');expect(minimumSplitSize(layout)).toEqual({width:320,height:220});
   layout=split(layout,'right',{view:{id:'diff',kind:'diff',binding:{authority:{kind:'local'}}}});
   expect(minimumSplitSize(layout).width).toBeGreaterThanOrEqual(680);

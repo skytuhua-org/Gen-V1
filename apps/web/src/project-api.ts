@@ -1,9 +1,21 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ApiError,authenticated,csrfToken,read} from './api.ts';
-import type {ProjectContext,ProjectScriptSuggestions} from '../../../packages/contracts/workspace.ts';
+import {projectContextSchema,projectScriptSuggestionsSchema,type ProjectContext,type ProjectScriptSuggestions} from '../../../packages/contracts/workspace.ts';
+
+const invalidResponse=(message:string)=>new Error(message);
+const readContextResponse=async(response:Response):Promise<ProjectContext>=>{
+ const parsed=projectContextSchema.safeParse(await read<unknown>(response));
+ if(!parsed.success)throw invalidResponse('The project context response was malformed.');
+ return parsed.data;
+};
+const readSuggestionsResponse=async(response:Response):Promise<ProjectScriptSuggestions>=>{
+ const parsed=projectScriptSuggestionsSchema.safeParse(await read<unknown>(response));
+ if(!parsed.success)throw invalidResponse('The project script suggestions response was malformed.');
+ return parsed.data;
+};
 
 export async function loadScriptSuggestions(projectId:string,threadId?:string,signal?:AbortSignal):Promise<ProjectScriptSuggestions>{
- return authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/script-suggestions${threadId?'?threadId='+encodeURIComponent(threadId):''}`,{credentials:'same-origin',cache:'no-store',signal})).then(read<ProjectScriptSuggestions>);
+ return authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/script-suggestions${threadId?'?threadId='+encodeURIComponent(threadId):''}`,{credentials:'same-origin',cache:'no-store',signal})).then(readSuggestionsResponse);
 }
 
 
@@ -14,7 +26,7 @@ function loadProjectContext(projectId:string,threadId:string|undefined,signal:Ab
  let entry=projectContextReads.get(key);
  if(!entry){
   const controller=new AbortController();
-  const promise=authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/context${query}`,{credentials:'same-origin',cache:'no-store',signal:controller.signal})).then(read<ProjectContext>);
+  const promise=authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/context${query}`,{credentials:'same-origin',cache:'no-store',signal:controller.signal})).then(readContextResponse);
   entry={promise,controller,waiting:0};projectContextReads.set(key,entry);
   const cleanup=()=>{if(projectContextReads.get(key)===entry)projectContextReads.delete(key);};
   promise.then(cleanup,cleanup);
@@ -29,20 +41,6 @@ function loadProjectContext(projectId:string,threadId:string|undefined,signal:Ab
  });
 }
 
-function isProjectContext(value:unknown):value is ProjectContext{
- if(!value||typeof value!=='object')return false;
- const next=value as Record<string,unknown>,project=next.project as Record<string,unknown>|undefined,capabilities=next.capabilities as Record<string,unknown>|undefined,changes=next.changes as Record<string,unknown>|undefined,editor=next.editor as Record<string,unknown>|undefined;
- const stringOrNull=(field:unknown)=>typeof field==='string'||field===null,countOrNull=(field:unknown)=>typeof field==='number'||field===null;
- if(!project||typeof project!=='object'||typeof project.id!=='string'||typeof project.name!=='string')return false;
- if(typeof next.machineName!=='string'||!editor||typeof editor!=='object'||typeof editor.available!=='boolean'||typeof editor.label!=='string')return false;
- if(!stringOrNull(next.branch)||!stringOrNull(next.head))return false;
- if(!changes||typeof changes!=='object'||!countOrNull(changes.added)||!countOrNull(changes.removed)||!countOrNull(changes.files))return false;
- if(!capabilities||typeof capabilities!=='object'||typeof capabilities.git!=='boolean'||typeof capabilities.terminal!=='boolean'||typeof capabilities.pullRequests!=='boolean')return false;
- if(!Array.isArray(next.lineage)||!next.lineage.every(item=>item&&typeof item==='object'&&typeof(item as Record<string,unknown>).id==='string'&&typeof(item as Record<string,unknown>).title==='string'&&typeof(item as Record<string,unknown>).status==='string'))return false;
- if(!Array.isArray(next.scripts)||!next.scripts.every(item=>item&&typeof item==='object'&&typeof(item as Record<string,unknown>).id==='string'&&typeof(item as Record<string,unknown>).name==='string'&&typeof(item as Record<string,unknown>).command==='string'))return false;
- return true;
-}
-
 export function useProjectContext(projectId?:string,threadId?:string,workspaceId?:string,threadEpoch?:number){
  const owner=projectId?JSON.stringify([projectId,threadId,workspaceId]):'';
  const [state,setState]=useState<{owner:string;context:ProjectContext|null;loading:boolean;error:string}>({owner:'',context:null,loading:false,error:''}),generation=useRef(0);
@@ -53,7 +51,7 @@ export function useProjectContext(projectId?:string,threadId?:string,workspaceId
   setState(previous=>({owner,context:previous.owner===owner?previous.context:null,loading:true,error:''}));
   for(let attempt=0;attempt<2;attempt++){
    const controller=new AbortController();pending.current=controller;
-   try{const next=await loadProjectContext(projectId,threadId,controller.signal);if(captured!==generation.current)return;const malformed=!isProjectContext(next);setState({owner,context:malformed?null:next,loading:false,error:malformed?'The project context response was malformed.':''});return;}
+   try{const next=await loadProjectContext(projectId,threadId,controller.signal);if(captured!==generation.current)return;setState({owner,context:next,loading:false,error:''});return;}
    catch(reason){
     if(captured!==generation.current||controller.signal.aborted)return;
     if(attempt===0&&reason instanceof ApiError&&reason.code==='REVISION_CHANGED')continue;

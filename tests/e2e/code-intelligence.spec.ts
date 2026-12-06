@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 const fixtureRoot=encodeURI('/@fs/'+process.cwd().replaceAll('\\','/'));
 test.beforeEach(async({page})=>{
- await page.route('**/code-intelligence-check',route=>route.fulfill({contentType:'text/html',body:`<html><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${fixtureRoot}/tests/e2e/code-intelligence-fixture.tsx');</script></body></html>`}));
+ await page.route('**/code-intelligence-check*',route=>route.fulfill({contentType:'text/html',body:`<html><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${fixtureRoot}/tests/e2e/code-intelligence-fixture.tsx');</script></body></html>`}));
  await page.goto('/code-intelligence-check');
 });
 test('supported code intelligence surface separates problems previews navigation rename recovery and debugger effects',async({page})=>{
@@ -17,4 +17,9 @@ test('supported code intelligence surface separates problems previews navigation
  await page.getByLabel('Rename plan ID',{exact:true}).fill('00000000-0000-4000-8000-000000000000');await expect(page.getByRole('list',{name:'Rename journal result'})).toBeHidden();
  const debug=page.getByRole('region',{name:'Debugger'});await expect(debug).toContainText('Inspect');await expect(debug).toContainText('Run / Continue / Step');
  await expect(debug.getByRole('button',{name:'Run'})).toBeDisabled();await expect(debug.getByRole('button',{name:'Threads'})).toBeDisabled();
+});
+
+test('rejects malformed problem evidence before rendering',async({page})=>{
+ await page.goto('/code-intelligence-check?malformedProblems=1');
+ await expect(page.getByRole('region',{name:'Code intelligence'})).toContainText('The code intelligence response is invalid.');
 });

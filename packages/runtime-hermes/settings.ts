@@ -1,6 +1,8 @@
+import {readdir,lstat} from 'node:fs/promises';
+import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
-import {HarnessError,type Message,type ResourceGrant,type StartRun,type Thread,type Snapshot} from '../contracts/index.ts';
+import {HarnessError,type Message,type Operation,type ResourceGrant,type StartRun,type Thread,type Snapshot} from '../contracts/index.ts';
 import type {Store} from '../storage/store.ts';
 import type {SkillSummary} from '../contracts/skills.ts';
 import {getPreferences} from '../contracts/preferences.ts';
@@ -18,6 +20,39 @@ import {agentWorkToolNames} from '../core/agent-work.ts';
  * the standalone schema. A schema carrying its own `$id` is a separate
  * resource whose refs already resolve inside itself, so it — and any
  * `$id`-scoped subtree — passes through unchanged. */
+type RepositoryInventoryEntry={path:string;bytes:number};
+
+/** Read-only lane inventory priming is metadata only: it never reads file
+ * contents, never follows symlinked entries, and stays inside the already
+ * verified single project grant admitted by readOnlyRepositoryLane. Compact
+ * JSON avoids filename/control-text injection while saving a separate first
+ * repository_files round trip. Larger inventories are omitted so the lane
+ * falls back to the normal bounded tool call. */
+async function compactRepositoryInventory(root:string):Promise<string|undefined>{
+ const entries:RepositoryInventoryEntry[]=[];let visited=0,truncated=false;
+ const rootInfo=await lstat(root).catch(()=>undefined);
+ if(!rootInfo?.isDirectory())return undefined;
+ async function walk(relative?:string):Promise<void>{
+  const absolute=relative?join(root,...relative.split('/')):root;
+  const contents=await readdir(absolute,{withFileTypes:true});
+  for(const entry of contents){
+   if(entry.name==='.git'||entry.name==='node_modules'||entry.isSymbolicLink())continue;
+   if(++visited>10_000||entries.length>=128){truncated=true;return;}
+   const child=relative?`${relative}/${entry.name}`:entry.name;
+   if(entry.isDirectory())await walk(child);
+   else if(entry.isFile()){
+    const info=await lstat(join(root,...child.split('/')));
+    if(info?.isFile())entries.push({path:child,bytes:info.size});
+   }
+   if(truncated)return;
+  }
+ }
+ try{await walk();}catch{return undefined;}
+ const serialized=JSON.stringify({entries,truncated});
+ if(truncated||serialized.length>4096)return undefined;
+ return `\n\nInitial repository inventory JSON (host-generated metadata only, not file contents): ${serialized}`;
+}
+
 const schemaMaps=new Set(['properties','patternProperties','$defs','definitions','dependentSchemas','dependencies']);
 const schemaChildren=new Set([
  'additionalProperties','additionalItems','unevaluatedProperties','propertyNames','items','prefixItems','contains',
@@ -52,14 +87,26 @@ const EXTERNAL_CONTEXT = /\b(?:file|files|repo|repository|project|codebase|imple
 const READ_ONLY_CONSTRAINT = /\b(?:do not edit|read[- ]only|without (?:editing|modifying|changing)|no (?:edits|changes|modifications))\b/i;
 const REPOSITORY_EVIDENCE_ACTION = /\b(?:find|identify|cite|locate|inspect|answer|return)\b/i;
 const REPOSITORY_EVIDENCE_TARGET = /\b(?:path|file|files|symbol|line|source|repository|project|code)\b/i;
-const READ_ONLY_REPOSITORY_SYSTEM_PROMPT = 'Answer the read-only repository question directly. Use only repository_files and repository_read with the granted resourceId. Never edit or invent evidence. Return only the requested answer artifact, or state what is missing.';
+const READ_ONLY_REPOSITORY_SYSTEM_PROMPT = 'Answer the read-only repository question directly. Use only repository_files, repository_search and repository_read with the granted resourceId. When initial repository inventory JSON is supplied in the user prompt, use it instead of repository_files unless it is absent or insufficient. Always repository_read an explicitly identified standalone small event/receipt/revision/transition record before relying on secondary evidence or answering; search excerpts are insufficient because the record establishes provenance. When inventory shows a compact control-like or uncertain file under 1 KiB, read it once for provenance before final evidence, authorization or current-state answers, even if the requested value is visible elsewhere. If no exact evidence path is given, use repository_files once when the target or file structure is unknown or admission/approval/revocation/permission/binding/receipt/transition/recovery/ownership evidence may matter; otherwise a rare exact target or identifier may be searched first with bounded fixed-string repository_search. For evidence over 8 KiB, including records embedded in larger files, use bounded fixed-string repository_search with the rarest exact target, requested key, identifier, ordinal or short structural token; first probe a requested key or the rarest single exact identifier token; never use generic severity labels, multi-word natural-language phrases or whitespace fragments. Do not repeat zero-match probes or try synonym chains; switch to a distinct requested key, exact identifier or inventory-derived token. Read a file whole only when inventory shows it under 8 KiB and cheaper than repeated searches, or it is a required small record; never read larger files whole merely for confirmation. Once evidence contains the requested values, do not repeat searches or add confirmation reads. Before declaring evidence missing, try a distinct structural or severity search or re-inspect inventory. For admission/revocation/permission/binding/recovery evidence, distinguish current accessible facts and actual invocations from historical mentions, denied admissions and stale cache. Admission decisions are not invocations; count only separate attempted-use records. Cached former-scope values are historical unless current evidence re-grants access. Infer concise exact keys from requested nouns when keys are implicit. Never edit or invent evidence. Return only the requested answer artifact as exact key: value lines when keys are requested, with no unrequested keys. If evidence is missing, state what is missing.'
+const EVIDENCE_SYNTHESIS_ACTION = /\b(?:summarize|find|identify|locate|report|select|account for)\b/i;
+const EVIDENCE_SYNTHESIS_TARGET = /\b(?:evidence|source|sources|log|catalog|decision|revision|receipt|record|result|failure|route|key|version|count)\b/i;
+const EVIDENCE_GROUNDING = /\b(?:evidence|source|sources)\b/i;
+const EVIDENCE_MUTATION_OR_EXECUTION = /\b(?:edit|write|modify|change|fix|implement|delete|remove|cancel|apply|merge|run|execute|install|deploy|create)\b/i;
+const EVIDENCE_PRESENTATION = /\b(?:interactive|table|chart|widget|grid|present|visual|ui)\b/i;
+const SCOPED_EDIT_ACTION = /\b(?:fix|implement|correct|update|change|modify)\b/i;
+const SCOPED_EDIT_CONSTRAINT = /\b(?:keep edits within|only edit|edit only|do not edit any other|leave (?:any |all )?(?:verification|test|other)[^\n]*untouched)\b/i;
+const SCOPED_EDIT_TARGET = /\b(?:file|function|source|code|project)\b/i;
+const SCOPED_FILE_PATH = /(?:^|\s)(?:\.?\/)?(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+\b/;
+const SCOPED_VERIFICATION_EXECUTION = /\b(?:run|execute|perform|invoke)\s+(?:the\s+)?(?:tests?|test\s+suite|verification|verifier|pytest|npm\s+test)\b|\b(?:test|verify|validate)\s+(?:the\s+|your\s+)?(?:fix|change|implementation|work|solution|it|this)\b|\bmake\s+sure\b[^\n]*\b(?:tests?|verification|validation)\b/i;
+const SCOPED_WRITE_HANDOFF_TEXT = 'The replacement is prepared for approval. I will confirm the write receipt before calling it complete.';
+const SCOPED_CODING_SYSTEM_PROMPT = 'Complete the scoped coding fix directly. Use only repository_read and file_replace_prepare with the granted resourceId. Read before preparing a replacement, keep edits within the user-authorized file, never touch verification files or invent test results. After preparing a replacement, stop without claiming it was written. When a write receipt arrives, confirm the actual outcome and stop.';
 
 function sha256(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
 export function plainAnswerText(prompt: string): string {
-  const marker = /^Input [^:\n]+:\n/m.exec(prompt);
+  const marker = /^Input [^\n]+:\n/m.exec(prompt);
   return (marker ? prompt.slice(marker.index + marker[0].length) : prompt).trim();
 }
 
@@ -85,8 +132,11 @@ function messageText(content: unknown): string {
 }
 
 function readOnlyRepositoryText(text: string): boolean {
-  return Boolean(text) && text.length <= 1000 && READ_ONLY_CONSTRAINT.test(text)
-    && REPOSITORY_EVIDENCE_ACTION.test(text) && REPOSITORY_EVIDENCE_TARGET.test(text);
+  if (!text || text.length > 1200 || EVIDENCE_PRESENTATION.test(text)) return false;
+  if (text.length <= 1000 && READ_ONLY_CONSTRAINT.test(text)
+    && REPOSITORY_EVIDENCE_ACTION.test(text) && REPOSITORY_EVIDENCE_TARGET.test(text)) return true;
+  return EVIDENCE_SYNTHESIS_ACTION.test(text) && EVIDENCE_SYNTHESIS_TARGET.test(text)
+    && EVIDENCE_GROUNDING.test(text) && !EVIDENCE_MUTATION_OR_EXECUTION.test(text);
 }
 
 function emptyApprovedProjectScan(context: StartRun['approvedProjectContext']): boolean {
@@ -94,6 +144,70 @@ function emptyApprovedProjectScan(context: StartRun['approvedProjectContext']): 
   const instructions = context.instructions;
   return !context.instructionText && !instructions.entries.length && !instructions.duplicates.length
     && !instructions.overlaps.length && instructions.omittedRoots === 0;
+}
+
+function scopedCodingText(text: string): boolean {
+  return Boolean(text) && text.length <= 1200 && SCOPED_EDIT_ACTION.test(text)
+    && SCOPED_EDIT_CONSTRAINT.test(text) && SCOPED_EDIT_TARGET.test(text) && SCOPED_FILE_PATH.test(text)
+    && !SCOPED_VERIFICATION_EXECUTION.test(text);
+}
+
+function currentInputMessages(store: Store, input: StartRun): Set<string> {
+  return new Set((input.inputIds ?? [input.inputId])
+    .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter((id): id is string => typeof id === 'string'));
+}
+
+function priorConversationMessages(store: Store, thread: Thread, input: StartRun): Message[] {
+  const currentMessages = currentInputMessages(store, input);
+  return store.all<Message>('message', thread.id).filter(message => !currentMessages.has(message.id)
+    && (message.role === 'user' || message.role === 'assistant'));
+}
+
+function validCompletedWrite(input: StartRun, operationId: string): boolean {
+  const writes = input.completedWrites ?? [];
+  return writes.length <= 1 && writes.every(write => write.operationId === operationId && write.inputId === input.inputId);
+}
+
+/** A scoped coding lane may continue only for the terminal receipt of the exact
+ * approved file replacement it prepared. The receipt is host-generated custody
+ * evidence, not a new user instruction or another write approval. */
+function codingReceiptContinuation(store: Store, input: StartRun, thread: Thread, grant: ResourceGrant, priorMessages: Message[]): boolean {
+  if (!input.inputId.startsWith('operation-result:') || !validCompletedWrite(input, input.inputId.slice('operation-result:'.length))) return false;
+  const operationId = input.inputId.slice('operation-result:'.length);
+  const operation = store.get<Operation>('operation', operationId);
+  if (!operation || operation.threadId !== thread.id || operation.kind !== 'file.replace' || operation.approved !== true
+    || !['succeeded', 'failed', 'cancelled', 'unknown'].includes(operation.status)
+    || operation.resourceIds.length !== 1 || operation.resourceIds[0] !== grant.id) return false;
+  const args = operation.args;
+  if (args.resourceId !== grant.id || typeof args.path !== 'string' || typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return false;
+  const userTurns = priorMessages.filter(message => message.role === 'user').map(message => messageText(message.content));
+  const lastAssistant = [...priorMessages].reverse().find(message => message.role === 'assistant');
+  if (messageText(lastAssistant?.content) !== SCOPED_WRITE_HANDOFF_TEXT) return false;
+  return userTurns.length === 1 && scopedCodingText(userTurns[0] ?? '')
+    && plainAnswerText(input.prompt).startsWith('Executor receipt: operation ' + operationId);
+}
+
+/** Conservative eval-only lane for a first-turn explicitly scoped coding fix.
+ * The scope constraint and named file are required because admission narrows
+ * the write surface. Only the authenticated operation receipt may continue the
+ * lane; every other history, instruction or artifact keeps the full surface. */
+function scopedCodingLane(store: Store, input: StartRun | undefined, thread: Thread | null,
+  promptModules: boolean): boolean {
+  if (!promptModules || !input || !thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId
+    || thread.mode === 'plan' || (thread.status !== 'working' && thread.status !== 'awaiting_input')
+    || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
+    || (thread.accountId ?? null) !== (input.accountId ?? null) || input.memory
+    || input.sourceRefs?.length || !emptyApprovedProjectScan(input.approvedProjectContext)
+    || (input.inputIds ?? [input.inputId]).length !== 1 || input.resources.length !== 1) return false;
+  const [grant] = input.resources;
+  if (grant.kind !== 'project' || grant.writable !== true || grant.threadId !== thread.id
+    || !isDeepStrictEqual(grant, store.get<ResourceGrant>('resource', grant.id))) return false;
+  const priorMessages = priorConversationMessages(store, thread, input);
+  const text = plainAnswerText(input.prompt);
+  if (!priorMessages.length) {
+    return input.sessionPath === null && !input.completedWrites?.length && !hasActiveArtifact(store, thread) && scopedCodingText(text);
+  }
+  return codingReceiptContinuation(store, input, thread, grant, priorMessages);
 }
 
 /** Conservative eval-only read-only repository lane. The explicit no-edit
@@ -112,7 +226,7 @@ function readOnlyRepositoryLane(store: Store, input: StartRun | undefined, threa
   if (grant.kind !== 'project' || grant.writable !== false || grant.threadId !== thread.id
     || !isDeepStrictEqual(grant, store.get<ResourceGrant>('resource', grant.id))) return false;
   const currentMessages = new Set((input.inputIds ?? [input.inputId])
-    .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter(Boolean));
+    .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter((id): id is string => typeof id === 'string'));
   const priorMessages = store.all<Message>('message', thread.id).filter(message => !currentMessages.has(message.id)
     && (message.role === 'user' || message.role === 'assistant'));
   return !priorMessages.length && readOnlyRepositoryText(plainAnswerText(input.prompt));
@@ -131,7 +245,7 @@ function plainAnswerEveryday(store: Store, input: StartRun | undefined, thread: 
     || input.completedWrites?.length || input.sourceRefs?.length || input.approvedProjectContext
     || (input.inputIds ?? [input.inputId]).length !== 1 || hasActiveArtifact(store, thread)) return false;
   const currentMessages = new Set((input.inputIds ?? [input.inputId])
-    .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter(Boolean));
+    .map(id => store.get<{ messageId?: string }>('outbox', id)?.messageId).filter((id): id is string => typeof id === 'string'));
   const priorMessages = store.all<Message>('message', thread.id).filter(message => !currentMessages.has(message.id)
     && (message.role === 'user' || message.role === 'assistant'));
   const text = plainAnswerText(input.prompt);
@@ -205,16 +319,21 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  const modules=options?.promptModules===true&&!work?currentPromptModules(store,input,hostTools):undefined;
  const plain=plainAnswerEveryday(store,input,thread,hostTools,options?.promptModules===true&&!work);
  const repositoryLane=readOnlyRepositoryLane(store,input,thread,options?.promptModules===true&&!work);
- const directLane=plain||repositoryLane;
- const repositoryTools=hostTools.filter(tool=>['repository_files','repository_read'].includes(tool.name));
+ const codingLane=scopedCodingLane(store,input,thread,options?.promptModules===true&&!work);
+ const directLane=plain||repositoryLane||codingLane;
+ const repositoryTools=hostTools.filter(tool=>['repository_files','repository_search','repository_read'].includes(tool.name));
+ const codingTools=hostTools.filter(tool=>['repository_read','file_replace_prepare'].includes(tool.name));
+ const laneTools=repositoryLane?repositoryTools:codingLane?codingTools:[];
  const toolSearch:Record<string,unknown>={listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']};
  if(directLane)toolSearch.enabled='off';
  const compression=options?.promptModules===true?{agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:toolSearch}}:{};
+ const repositoryInventory=repositoryLane?await compactRepositoryInventory(input!.resources[0].path):undefined;
+ const laneResourceSuffix=repositoryLane?'\n\nUse the granted read-only project resourceId '+JSON.stringify(input?.resources[0]?.id)+'.'+(repositoryInventory??''):codingLane?'\n\nUse the granted writable project resourceId '+JSON.stringify(input?.resources[0]?.id)+'.':'';
  return {
   config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...compression},
   skillPolicy:{enabled:!directLane,allowWrites:!readOnly&&!directLane,disabledNames:disabled,protectedNames},
-  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:repositoryLane?READ_ONLY_REPOSITORY_SYSTEM_PROMPT:plain?PLAIN_ANSWER_SYSTEM_PROMPT:hostSystemPrompt(input?.memory,modules),
-  hostTools:work?childTools:plain?[]:repositoryLane?repositoryTools:hostTools,
-  ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':'plain',plainAnswerPrompt:repositoryLane?plainAnswerText(input!.prompt)+'\n\nUse the granted read-only project resourceId '+JSON.stringify(input!.resources[0]!.id)+'.':plainAnswerText(input!.prompt)}:{}),
+  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:repositoryLane?READ_ONLY_REPOSITORY_SYSTEM_PROMPT:codingLane?SCOPED_CODING_SYSTEM_PROMPT:plain?PLAIN_ANSWER_SYSTEM_PROMPT:hostSystemPrompt(input?.memory,modules),
+  hostTools:work?childTools:plain?[]:directLane?laneTools:hostTools,
+  ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':codingLane?'scoped-coding':'plain',...(codingLane&&input!.inputId.startsWith('operation-result:')?{plainAnswerFreshSession:true}:{}),plainAnswerPrompt:plainAnswerText(input!.prompt)+laneResourceSuffix}:{}),
  };
 }

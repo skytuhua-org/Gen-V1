@@ -75,7 +75,7 @@ describe('real browser worker isolation', () => {
       else if (request.url === '/widget-harness.js') { response.writeHead(200, { 'Content-Type': 'text/javascript' }); response.end(component.outputFiles[0]!.text); }
       else if (request.url === '/widget') { response.writeHead(200, { 'Content-Type': 'text/html', 'Content-Security-Policy': WIDGET_SHELL_CSP }); response.end(widgetShellDocument('a')); }
       else if (request.url === '/production-widget') { response.writeHead(200, { 'Content-Type': 'text/html', 'Content-Security-Policy': productionCSP }); response.end(productionShell); }
-      else if (request.url === '/') { response.writeHead(200, { 'Content-Type': 'text/html' }); response.end('<!doctype html><button onclick="document.querySelector(\'dialog\').showModal()">Settings</button><dialog>Host controls respond</dialog><script src="/controller.js"></script>'); }
+      else if (request.url === '/') { response.writeHead(200, { 'Content-Type': 'text/html' }); response.end('<!doctype html><meta charset="utf-8"><button onclick="document.querySelector(\'dialog\').showModal()">Settings</button><dialog>Host controls respond</dialog><script src="/controller.js"></script>'); }
       else { attempts.push(request.url ?? ''); response.writeHead(404); response.end('No network capability'); }
     });
     await new Promise<void>(resolve => server.listen(0, resolve));

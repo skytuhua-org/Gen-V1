@@ -206,7 +206,11 @@ it('announces measured divider bounds and keeps the current value inside them',a
   await expect.poll(async()=>Number(await divider.getAttribute('aria-valuemin'))).toBeCloseTo(320/694*100,3);
   minimum=Number(await divider.getAttribute('aria-valuemin'));maximum=Number(await divider.getAttribute('aria-valuemax'));
   expect(Number(await divider.getAttribute('aria-valuenow'))).toBeCloseTo(minimum,5);
-  await divider.focus();await divider.press('End');
+  const mainBox=await tab.locator('[data-split-pane="pane-main"]').boundingBox(),rightBox=await tab.locator('[data-split-pane="right"]').boundingBox();
+  expect(mainBox!.width).toBeGreaterThanOrEqual(319);expect(rightBox!.width).toBeGreaterThanOrEqual(319);
+  await divider.focus();await divider.press('ArrowRight');
+  await expect.poll(async()=>Number(await divider.getAttribute('aria-valuenow'))).toBeGreaterThan(minimum);
+  await divider.press('End');
   await tab.waitForFunction(()=>Math.abs((window as unknown as {currentLayout:{root:{ratio:number}}}).currentLayout.root.ratio-(54/100))<.01);
   expect(Number(await divider.getAttribute('aria-valuenow'))).toBeCloseTo(maximum,5);
   await issue(tab,'pane.join',{paneId:'right'});
@@ -249,6 +253,23 @@ it('opens the area menu from the corner button and marks the focused pane',async
   await tab.getByRole('menu').waitFor({state:'visible'});
   await tab.keyboard.press('Escape');await tab.getByRole('menu').waitFor({state:'detached'});
   await tab.waitForFunction(()=>document.activeElement?.classList.contains('split-corner'));
+ }finally{await tab.close();}
+});
+it('does not let a cancelled corner drag swallow fresh click or keyboard activation',async()=>{
+ const tab=await page();try{
+  const corner=tab.locator('[data-split-pane="pane-main"]').getByRole('button',{name:'Split or open area menu'});
+  await tab.evaluate(()=>{const w=window as unknown as {cornerPointerId:number|null};w.cornerPointerId=null;document.addEventListener('pointerdown',event=>{if((event.target as HTMLElement).closest('.split-corner'))w.cornerPointerId=event.pointerId;},true);});
+  const cancelDrag=async()=>{
+   const box=await corner.boundingBox();if(!box)throw Error('Missing corner');const x=box.x+box.width/2,y=box.y+box.height/2;
+   await tab.mouse.move(x,y);await tab.mouse.down();await tab.mouse.move(x+80,y,{steps:5});
+   const pointerId=await tab.evaluate(()=>(window as unknown as {cornerPointerId:number|null}).cornerPointerId);if(pointerId===null)throw Error('Missing corner pointer');
+   await corner.dispatchEvent('pointercancel',{pointerId,bubbles:true});await tab.mouse.up();await tab.waitForTimeout(30);
+  };
+  await cancelDrag();expect(await tab.getByRole('menu').count()).toBe(0);
+  await corner.click();await tab.getByRole('menu').waitFor({state:'visible'});
+  await tab.keyboard.press('Escape');await tab.getByRole('menu').waitFor({state:'detached'});
+  await cancelDrag();expect(await tab.getByRole('menu').count()).toBe(0);
+  await corner.press('Enter');await tab.getByRole('menu').waitFor({state:'visible'});
  }finally{await tab.close();}
 });
 it('retains layout when draft flush fails and restores desktop geometry after narrow mode',async()=>{
@@ -312,6 +333,36 @@ it('retries a revision conflict once then shows one friendly banner',async()=>{
   expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(2);
   expect(await tab.getByRole('alert').count()).toBe(1);
   const text=await tab.getByRole('alert').innerText();expect(text).toContain("Couldn't apply that change");expect(text).not.toContain('revision changed');
+ }finally{await tab.close();}
+});
+it('exposes clipped tabs through scroll controls, an all-tabs menu and arrow-key focus',async()=>{
+ const tab=await page();try{
+  for(const id of ['t3','t4','t5','t6','t7','t8','t9','t10','t11','t12','t13','t14'])await issue(tab,'view.open',{paneId:'right',view:{id,kind:'thread',binding:{authority:{kind:'local'},threadId:id}}});
+  const right=tab.locator('[data-split-pane="right"]'),strip=right.locator('.split-tab-strip');
+  await tab.waitForFunction(()=>{const node=document.querySelector('[data-split-pane="right"] .split-tab-strip');return Boolean(node&&node.scrollWidth>node.clientWidth);});
+  const scrollRight=right.getByRole('button',{name:'Scroll tabs right'});
+  expect(await scrollRight.isVisible()).toBe(true);
+  expect(await right.getByRole('button',{name:'Scroll tabs left'}).isVisible()).toBe(true);
+  // The last-opened tab starts active and the reveal effect pins the strip at max
+  // scroll, so exercise the left direction first: it is the only direction with travel.
+  const scrollLeftBtn=right.getByRole('button',{name:'Scroll tabs left'});
+  const before=await strip.evaluate(node=>node.scrollLeft);await scrollLeftBtn.click();
+  await tab.waitForFunction(start=>document.querySelector('[data-split-pane="right"] .split-tab-strip')!.scrollLeft<(start as number),before,{polling:100});
+  expect(await strip.evaluate(node=>node.scrollLeft)).toBeLessThan(before);
+  await right.getByRole('button',{name:'All tabs'}).click();
+  for(const id of ['two','t3','t4','t5','t6','t7','t8','t9','t10','t11','t12','t13','t14'])await tab.getByRole('menuitemcheckbox',{name:id,exact:true}).waitFor();
+  expect(await tab.getByRole('menuitemcheckbox',{name:'t14',exact:true}).getAttribute('aria-checked')).toBe('true');
+  await tab.getByRole('menuitemcheckbox',{name:'two',exact:true}).click();
+  await tab.waitForFunction(()=>(window as unknown as {currentLayout:{panes:Record<string,{activeViewId:string}>}}).currentLayout.panes['right']!.activeViewId==='two');
+  // Activating a clipped tab scrolls it into view.
+  await tab.waitForFunction(()=>{const node=document.querySelector('[data-split-pane="right"] [role="tab"][aria-selected="true"]') as HTMLElement;const stripEl=document.querySelector('[data-split-pane="right"] .split-tab-strip') as HTMLElement;return node.offsetLeft+node.offsetWidth>stripEl.scrollLeft&&node.offsetLeft<stripEl.scrollLeft+stripEl.clientWidth;});
+  const active=right.locator('[role="tab"][aria-selected="true"]');
+  expect(await active.getAttribute('tabindex')).toBe('0');
+  expect(await right.locator('[role="tab"][aria-selected="false"]').first().getAttribute('tabindex')).toBe('-1');
+  await active.focus();await tab.keyboard.press('ArrowRight');
+  await tab.waitForFunction(()=>(document.activeElement as HTMLElement|null)?.getAttribute('aria-selected')==='false');
+  // The newly focused tab is revealed even when it started clipped.
+  await tab.waitForFunction(()=>{const node=document.activeElement as HTMLElement;const stripEl=document.querySelector('[data-split-pane="right"] .split-tab-strip') as HTMLElement;return node.offsetLeft+node.offsetWidth>stripEl.scrollLeft&&node.offsetLeft<stripEl.scrollLeft+stripEl.clientWidth;});
  }finally{await tab.close();}
 });
 });

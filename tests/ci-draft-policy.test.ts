@@ -289,20 +289,18 @@ it('qualifies ready PRs and explicit manual runs without scheduling draft or clo
   for(const draft of [true,false])expect(purgeJobs({name:'pull_request',action:'closed',draft})).toBeNull();
   expect(purgeJobs({name:'workflow_dispatch'})).toEqual(['qualification']);
 });
-it('cancels conflicted, closed or draft purge PRs through a trusted runnerless event',()=>{
+it('cancels conflicted, closed or draft purge PRs through a trusted no-op event',()=>{
   expect(purgeCleanupWorkflow).toMatch(/^on:\n  pull_request_target:\n    types: \[closed, converted_to_draft\]\n/m);
   expect(purgeCleanupWorkflow).toMatch(/^permissions: \{\}$/m);
   expect(purgeCleanupWorkflow).toMatch(/^  cancel-in-progress: true$/m);
   const cleanupJobs=purgeCleanupWorkflow.split(/^jobs:\n/m)[1]??'';
-  expect(cleanupJobs.trim()).toBe("cleanup:\n    if: ${{ false }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 1\n    steps:\n      - run: ':'");
+  expect(cleanupJobs.trim()).toBe("cleanup:\n    runs-on: ubuntu-latest\n    timeout-minutes: 1\n    steps:\n      - run: ':'");
   expect(purgeCleanupWorkflow).not.toMatch(/\buses:|\bscript:|\bsecrets\b|\bgithub\.token\b|head\.sha|head_sha|paths:|mergeable/);
   for(const action of ['closed','converted_to_draft'])for(const number of [42,43]){
     const event:PurgeEvent={name:'pull_request_target',action,number,draft:true};
     expect(purgeGroup(event,purgeCleanupWorkflow)).toBe(purgeGroup({name:'pull_request',number}));
     expect(purgeGroup(event,purgeCleanupWorkflow)).not.toBe(purgeGroup({name:'pull_request',number:number+1}));
     expect(purgeGroup(event,purgeCleanupWorkflow)).not.toBe(purgeGroup({name:'workflow_dispatch'}));
-    const condition=/^    if:\s*(.+)$/m.exec(cleanupJobs)?.[1]??'true';
-    expect(purgeEvaluate(condition,event)).toBe(false);
   }
   for(const path of ['.github/workflows/m05-purge-pr-cleanup.yml','.github/workflows/m05-purge-qualification.yml']){
     expect(publicSourceAllowed(path),path).toBe(true);

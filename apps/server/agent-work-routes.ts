@@ -80,9 +80,9 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
     const allocation = store.all<{workId: string; state: string; revision: number}>('managedChildWorkspace').find(item => item.workId === work.workId) ?? null;
     const writable = grants.find(grant => grant.writable)?.path ?? null;
     return {
-      workId: work.workId, role: work.role, state: work.state, failureReason: work.failureReason,
+      workId: work.workId, role: work.role, state: work.state, failureReason: work.failureReason ?? null,
       reportedOutcome: output.reportedOutcome, verification: output.verification, outputStatus: output.outputStatus,
-      owner: work.childOwner, parentThreadId: work.parentOwner.threadId,
+      owner: work.childOwner,
       worktree: writable,
       workspace: {
         repository: project?.name ?? childThread?.projectName ?? childThread?.projectId ?? 'unknown repository',
@@ -132,11 +132,15 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
     taskThread(taskId);
     // Queued entries plus the recent non-queued history so the UI shows the
     // actual delivery status — never an optimistic Delivered.
-    const all = (store.all<{inputId: string; taskId: string; targetOwner: {threadId: string}; kind: string; order: number; delivery: string; dedupeKey: string; error?: string; createdAt: string; updatedAt: string}>('agentInputV1'))
+    const all = (store.all<{inputId: string; taskId: string; targetOwner: {threadId: string}; kind: string; order: number; delivery: string; dedupeKey: string; error?: string; createdAt: string; updatedAt: string; revision: number}>('agentInputV1'))
       .filter(record => record.taskId === taskId && record.targetOwner.threadId === targetThreadId)
       .sort((a, b) => a.order - b.order || a.inputId.localeCompare(b.inputId))
       .slice(-24);
-    return {inputs: all.map(record => ({...record, text: service.agentWork.inbox.text(record.inputId), editable: record.delivery === 'ACCEPTED'}))};
+    return {inputs: all.map(record => ({
+      inputId: record.inputId, targetOwner: {threadId: record.targetOwner.threadId}, kind: record.kind, order: record.order,
+      delivery: record.delivery, ...(record.error ? {error: record.error} : {}), text: service.agentWork.inbox.text(record.inputId),
+      editable: record.delivery === 'ACCEPTED', createdAt: record.createdAt, revision: record.revision,
+    }))};
   });
   app.get('/api/agent-work/messages', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
@@ -144,7 +148,10 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
     taskThread(taskId);
     const title = (threadId: string) => store.get<Thread>('thread', threadId)?.title ?? threadId;
     return {messages: service.agentWork.inbox.messages(taskId).map(message => ({
-      ...message, senderTitle: title(message.senderOwner.threadId), recipientTitle: title(message.recipientOwner.threadId),
+      messageId: message.messageId, taskId: message.taskId,
+      senderOwner: {threadId: message.senderOwner.threadId}, recipientOwner: {threadId: message.recipientOwner.threadId},
+      senderTitle: title(message.senderOwner.threadId), recipientTitle: title(message.recipientOwner.threadId),
+      topic: message.topic, text: message.text, receipt: message.receipt, createdAt: message.createdAt,
     }))};
   });
   app.get('/api/agent-work/plan', async (request, reply) => {

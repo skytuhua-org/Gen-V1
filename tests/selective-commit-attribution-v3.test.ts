@@ -73,6 +73,23 @@ async function fixture() {
   return { root, worktree, store, journal, scope, service };
 }
 
+function recordProven(f: Awaited<ReturnType<typeof fixture>>, invocationId: string, before: Buffer, after: Buffer) {
+  f.journal.recordProvenEdit({
+    invocationId,
+    owner: f.scope,
+    workspaceIdentity: sha256hex("workspace"),
+    repositoryId: "repo",
+    path: "many.txt",
+    beforeIdentity: null,
+    beforeDigest: sha256hex(before),
+    afterDigest: sha256hex(after),
+    boundedBlobRefs: [
+      { ref: f.journal.writeBlob(before), bytes: before.length, retention: "AVAILABLE" },
+      { ref: f.journal.writeBlob(after), bytes: after.length, retention: "AVAILABLE" },
+    ],
+  });
+}
+
 // Two separated hunks in one file: an out-of-journal foreign write edits the
 // top region, then the journal's proven edit covers the bottom region. The
 // receipt preserves its bounded pre/post images: its preimage already
@@ -88,20 +105,7 @@ async function provenPlusForeignHunks(f: Awaited<ReturnType<typeof fixture>>) {
   const before = Buffer.from(beforeLines.join("\n") + "\n");
   await writeFile(path, lines.join("\n") + "\n");
   const after = await readFile(path);
-  f.journal.recordProvenEdit({
-    invocationId: "inv-proven",
-    owner: f.scope,
-    workspaceIdentity: sha256hex("workspace"),
-    repositoryId: "repo",
-    path: "many.txt",
-    beforeIdentity: null,
-    beforeDigest: sha256hex(before),
-    afterDigest: sha256hex(after),
-    boundedBlobRefs: [
-      { ref: f.journal.writeBlob(before), bytes: before.length, retention: "AVAILABLE" },
-      { ref: f.journal.writeBlob(after), bytes: after.length, retention: "AVAILABLE" },
-    ],
-  });
+  recordProven(f, "inv-proven", before, after);
 }
 
 it("attributes only the proven hunk to the journal owner; a foreign hunk in the same file stays unattributed", async () => {
@@ -128,20 +132,7 @@ it("keeps a wholly proven file auto-selectable and an out-of-journal-only file g
   const before = Buffer.from(Array.from({ length: 40 }, (_, i) => `line-${i}`).join("\n") + "\n");
   await writeFile(join(f.worktree, "many.txt"), Array.from({ length: 40 }, (_, i) => `owned-${i}`).join("\n") + "\n");
   const after = await readFile(join(f.worktree, "many.txt"));
-  f.journal.recordProvenEdit({
-    invocationId: "inv-all",
-    owner: f.scope,
-    workspaceIdentity: sha256hex("workspace"),
-    repositoryId: "repo",
-    path: "many.txt",
-    beforeIdentity: null,
-    beforeDigest: sha256hex(before),
-    afterDigest: sha256hex(after),
-    boundedBlobRefs: [
-      { ref: f.journal.writeBlob(before), bytes: before.length, retention: "AVAILABLE" },
-      { ref: f.journal.writeBlob(after), bytes: after.length, retention: "AVAILABLE" },
-    ],
-  });
+  recordProven(f, "inv-all", before, after);
   // Negative control: a second file edited outside the journal entirely.
   await writeFile(join(f.worktree, "two.txt"), "foreign\n");
   const preview = await f.service.preview("project", "thread", f.scope);
@@ -155,7 +146,7 @@ it("keeps a wholly proven file auto-selectable and an out-of-journal-only file g
 
 // A receipt that deleted one copy of a duplicated line must not cover a
 // foreign hunk deleting the other copy: removed lines are matched by HEAD
-// preimage position, mapped through the foreign delta — never by content.
+// preimage position, mapped through the foreign delta â€” never by content.
 it("does not credit a foreign deletion of identical content elsewhere in the file", async () => {
   const f = await fixture();
   const path = join(f.worktree, "many.txt");
@@ -173,20 +164,7 @@ it("does not credit a foreign deletion of identical content elsewhere in the fil
   postimageLines.splice(1, 1);
   await writeFile(path, postimageLines.join("\n") + "\n");
   const after = await readFile(path);
-  f.journal.recordProvenEdit({
-    invocationId: "inv-dup",
-    owner: f.scope,
-    workspaceIdentity: sha256hex("workspace"),
-    repositoryId: "repo",
-    path: "many.txt",
-    beforeIdentity: null,
-    beforeDigest: sha256hex(preimage),
-    afterDigest: sha256hex(after),
-    boundedBlobRefs: [
-      { ref: f.journal.writeBlob(preimage), bytes: preimage.length, retention: "AVAILABLE" },
-      { ref: f.journal.writeBlob(after), bytes: after.length, retention: "AVAILABLE" },
-    ],
-  });
+  recordProven(f, "inv-dup", preimage, after);
   const preview = await f.service.preview("project", "thread", f.scope);
   const hunks = preview.candidates.filter((candidate) => candidate.path === "many.txt");
   expect(hunks.length).toBeGreaterThanOrEqual(2);
@@ -216,20 +194,7 @@ it("does not let a foreign replacement consume the proven deletion's claim", asy
   postimageLines.splice(9, 1);
   await writeFile(path, postimageLines.join("\n") + "\n");
   const after = await readFile(path);
-  f.journal.recordProvenEdit({
-    invocationId: "inv-dup-replace",
-    owner: f.scope,
-    workspaceIdentity: sha256hex("workspace"),
-    repositoryId: "repo",
-    path: "many.txt",
-    beforeIdentity: null,
-    beforeDigest: sha256hex(preimage),
-    afterDigest: sha256hex(after),
-    boundedBlobRefs: [
-      { ref: f.journal.writeBlob(preimage), bytes: preimage.length, retention: "AVAILABLE" },
-      { ref: f.journal.writeBlob(after), bytes: after.length, retention: "AVAILABLE" },
-    ],
-  });
+  recordProven(f, "inv-dup-replace", preimage, after);
   const preview = await f.service.preview("project", "thread", f.scope);
   const hunks = preview.candidates.filter((candidate) => candidate.path === "many.txt");
   expect(hunks.length).toBeGreaterThanOrEqual(2);
@@ -242,7 +207,7 @@ it("does not let a foreign replacement consume the proven deletion's claim", asy
 // An approved edit deleting one of two adjacent identical blocks is the same
 // deletion whichever copy a diff engine names: the receipt's coverage sits on
 // one copy and the staged hunk names the other, so every unmatched line
-// borrows the covered position at one uniform shift — deleting either set
+// borrows the covered position at one uniform shift â€” deleting either set
 // leaves identical survivors.
 it("attributes a proven deletion when the hunk names the other copy of a repeated block", async () => {
   const f = await fixture();
@@ -255,20 +220,7 @@ it("attributes a proven deletion when the hunk names the other copy of a repeate
   const postimage = Buffer.from(["lead", "A", "B", "C", "tail"].join("\n") + "\n");
   await writeFile(path, postimage);
   const after = await readFile(path);
-  f.journal.recordProvenEdit({
-    invocationId: "inv-block",
-    owner: f.scope,
-    workspaceIdentity: sha256hex("workspace"),
-    repositoryId: "repo",
-    path: "many.txt",
-    beforeIdentity: null,
-    beforeDigest: sha256hex(preimage),
-    afterDigest: sha256hex(after),
-    boundedBlobRefs: [
-      { ref: f.journal.writeBlob(preimage), bytes: preimage.length, retention: "AVAILABLE" },
-      { ref: f.journal.writeBlob(after), bytes: after.length, retention: "AVAILABLE" },
-    ],
-  });
+  recordProven(f, "inv-block", preimage, after);
   // util.diff covers the receipt's removal at HEAD positions 5..7 (the
   // second copy); a patch engine may describe the same edit at 2..4.
   expect(
@@ -277,7 +229,7 @@ it("attributes a proven deletion when the hunk names the other copy of a repeate
       added: new Set(),
     }),
   ).toBe("proven");
-  // Deleting positions 2 and 7 is not a copy swap — it leaves different
+  // Deleting positions 2 and 7 is not a copy swap â€” it leaves different
   // survivors and must stay unattributed.
   expect(
     f.journal.hunkAttribution(f.scope, "many.txt", after, preimage, {
@@ -304,20 +256,7 @@ it("attributes a mid-file line-ending change without covering a foreign final-ne
   const postimage = Buffer.from("l1\nl2\r\n" + headLines.slice(2).join("\n"));
   await writeFile(path, postimage);
   const after = await readFile(path);
-  f.journal.recordProvenEdit({
-    invocationId: "inv-eol",
-    owner: f.scope,
-    workspaceIdentity: sha256hex("workspace"),
-    repositoryId: "repo",
-    path: "many.txt",
-    beforeIdentity: null,
-    beforeDigest: sha256hex(preimage),
-    afterDigest: sha256hex(after),
-    boundedBlobRefs: [
-      { ref: f.journal.writeBlob(preimage), bytes: preimage.length, retention: "AVAILABLE" },
-      { ref: f.journal.writeBlob(after), bytes: after.length, retention: "AVAILABLE" },
-    ],
-  });
+  recordProven(f, "inv-eol", preimage, after);
   const preview = await f.service.preview("project", "thread", f.scope);
   const hunks = preview.candidates.filter((candidate) => candidate.path === "many.txt");
   expect(hunks.length).toBeGreaterThanOrEqual(2);
@@ -345,20 +284,7 @@ it("attributes a proven replacement when an earlier insertion shifts preimage li
   const preimage = Buffer.from(preimageLines.join("\n") + "\n");
   await writeFile(path, afterLines.join("\n") + "\n");
   const after = await readFile(path);
-  f.journal.recordProvenEdit({
-    invocationId: "inv-shifted",
-    owner: f.scope,
-    workspaceIdentity: sha256hex("workspace"),
-    repositoryId: "repo",
-    path: "many.txt",
-    beforeIdentity: null,
-    beforeDigest: sha256hex(preimage),
-    afterDigest: sha256hex(after),
-    boundedBlobRefs: [
-      { ref: f.journal.writeBlob(preimage), bytes: preimage.length, retention: "AVAILABLE" },
-      { ref: f.journal.writeBlob(after), bytes: after.length, retention: "AVAILABLE" },
-    ],
-  });
+  recordProven(f, "inv-shifted", preimage, after);
   const preview = await f.service.preview("project", "thread", f.scope);
   const proven = preview.candidates.find((candidate) => candidate.path === "many.txt" && candidate.patch.includes("proven-30"))!;
   const foreign = preview.candidates.find((candidate) => candidate.path === "many.txt" && candidate.patch.includes("foreign-inserted"))!;
@@ -374,20 +300,7 @@ it("keeps a trailing-newline-only proven write attributable", async () => {
   const before = await readFile(path);
   await writeFile(path, before.toString("utf8").replace(/\n$/, ""));
   const after = await readFile(path);
-  f.journal.recordProvenEdit({
-    invocationId: "inv-eol",
-    owner: f.scope,
-    workspaceIdentity: sha256hex("workspace"),
-    repositoryId: "repo",
-    path: "many.txt",
-    beforeIdentity: null,
-    beforeDigest: sha256hex(before),
-    afterDigest: sha256hex(after),
-    boundedBlobRefs: [
-      { ref: f.journal.writeBlob(before), bytes: before.length, retention: "AVAILABLE" },
-      { ref: f.journal.writeBlob(after), bytes: after.length, retention: "AVAILABLE" },
-    ],
-  });
+  recordProven(f, "inv-eol", before, after);
   const preview = await f.service.preview("project", "thread", f.scope);
   const hunk = preview.candidates.find((candidate) => candidate.path === "many.txt")!;
   expect(hunk.attribution).toBe("proven");

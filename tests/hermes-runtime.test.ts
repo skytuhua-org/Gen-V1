@@ -189,6 +189,18 @@ it('sends the exact plain-answer user projection only inside its guarded eval la
  }finally{await f.runtime.dispose();}
 });
 
+it('passes scoped coding lane controls to the owned source',async()=>{
+ const f=await fixture({settings:()=>({systemPrompt:'scoped coding lane',hostTools:[],skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Fix src/solve.mjs.',answerLane:'scoped-coding',plainAnswerFreshSession:true})});
+ try{
+  await f.runtime.start(run());
+  expect(f.start()).toMatchObject({answerLane:'scoped-coding',maxIterations:2,plainAnswerLane:true,plainAnswerFreshSession:true,prompt:'Fix src/solve.mjs.'});
+  const input=run();
+  await expect(f.runtime.followUp({...input,inputId:'broadened',prompt:'Input input:\nFix src/solve.mjs and run the full verification suite.'})).rejects.toMatchObject({code:'HERMES_STEER_REJECTED'});
+  expect(f.source().calls.some(call=>call.method==='agent.followUp')).toBe(false);
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
 it('routes the loopback local provider through its direct native adapter without opening a Hermes worker',async()=>{
  const f=await fixture(),input=run({modelId:'local-openai/qwen3-4b.gguf'}),start=vi.fn(async()=>{}),follow=vi.fn(async()=>{}),cancel=vi.fn(async()=>{});
  Object.assign(f.catalog,{start,followUp:follow,cancel});
@@ -228,9 +240,16 @@ it('bounds app-owned Hermes session and input receipt recovery reads',async()=>{
   const file=join(sessions,createHash('sha256').update('thread').digest('hex')+'.json'),receipts=file+'.inputs.jsonl';
   const writeValid=async()=>{
    await writeFile(file,JSON.stringify({format:'hermes-source-session-v1',sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',sessionId:'thread',ownership:{threadId:'thread',accountId:null,sessionPath:file,sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7'},messages:[]}));
-   await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:['first']})+String.fromCharCode(10)+JSON.stringify({threadId:'thread',accountId:null,inputIds:['second']})+String.fromCharCode(10));
+   const batch=Array.from({length:65},(_,index)=>'batch-'+index);
+   await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:['first']})+String.fromCharCode(10)+JSON.stringify({threadId:'thread',accountId:null,inputIds:batch})+String.fromCharCode(10)+JSON.stringify({threadId:'thread',accountId:null,inputIds:['second']})+String.fromCharCode(10));
   };
-  await writeValid();expect(await f.runtime.history(file,null)).toEqual(['first','second']);
+  await writeValid();expect(await f.runtime.history(file,null)).toEqual(['first',...Array.from({length:65},(_,index)=>'batch-'+index),'second']);
+  await writeFile(file,'{');
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
+  await writeValid();await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:[]})+String.fromCharCode(10));
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
+  await writeValid();await writeFile(receipts,'{');
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
   await writeValid();let opened=unstableOpen(file,'growth');
   try{await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'RESOURCE_LIMIT'});}finally{restore(opened);}
   await writeValid();opened=unstableOpen(receipts,'short-read');

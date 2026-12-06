@@ -6,13 +6,14 @@ import './terminal-read.css';
 import {ariaKeyShortcuts} from './keyboard-bindings';
 import {TerminalFind} from './TerminalFind';
 import {captureTerminalExcerpt,type TerminalExcerpt} from './terminal-excerpts';
-import {terminalNameHasForbidden,TERMINAL_NAME_MAX,TERMINAL_NAME_RAW_MAX} from '../../../packages/contracts/terminal-session.ts';
+import {terminalNameHasForbidden,terminalReadResponseSchema,TERMINAL_NAME_MAX,TERMINAL_NAME_RAW_MAX,type TerminalReadResponse} from '../../../packages/contracts/terminal-session.ts';
+import {checkedResponse} from './response-validation';
 import {throttleLatest} from './coalesced-updates';
 import './terminal-excerpts.css';
 import {ConnectFolderNotice} from './ConnectFolderNotice';
 export interface TerminalExcerptComposer {projectId:string;threadId:string;readOnly?:boolean;addExcerpt:(excerpt:TerminalExcerpt)=>Promise<void>}
 
-interface TerminalRead{id:string;projectId:string;threadId?:string;output:string;start:number;cursor:number;exited:boolean;exitCode:number|null;name?:string|null;nameRevision?:number}
+type TerminalRead=TerminalReadResponse;
 type Phase='starting'|'running'|'read-interrupted'|'ended'|'unconfirmed';
 const message=(error:unknown)=>error instanceof Error?error.message:'The project tool could not complete this request.';
 const FIND_HIGHLIGHT_LIMIT=1000;
@@ -24,10 +25,10 @@ const FIND_DECORATIONS={
  activeMatchBorder:'#ffd166',
  activeMatchColorOverviewRuler:'#ffd166',
 } as const;
-const post=<T,>(url:string,body:unknown,isCurrent:()=>boolean)=>authenticated(()=>{
+const post=(url:string,body:unknown,isCurrent:()=>boolean)=>authenticated(()=>{
  if(!isCurrent())throw new ApiError('CAPABILITY_DENIED','The owning workspace changed.');
  return fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)});
-}).then(read<T>);
+}).then(read<unknown>).then(value=>checkedResponse(terminalReadResponseSchema,value,'The terminal response is invalid.'));
 
 export function TerminalBody({projectId,threadId,terminalId,active,openAnother,isCurrent,excerptComposer,onConnect,connectable=true}:{projectId:string;threadId?:string;terminalId?:string;active:boolean;openAnother?:()=>void|Promise<void>;isCurrent?:()=>boolean;excerptComposer?:TerminalExcerptComposer;onConnect?:()=>void;connectable?:boolean}){
  const [selection,setSelection]=useState<TerminalExcerpt|null>(null),[adding,setAdding]=useState(false);
@@ -67,7 +68,7 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    if(value.nameRevision===undefined||value.nameRevision<nameRevRef.current)return;
    nameRevRef.current=value.nameRevision;setTermName(value.name??null);
   };
-  const command=(body:Record<string,unknown>)=>post<TerminalRead>(`/api/terminals/${encodeURIComponent(confirmedId!)}/commands`,{projectId,...(threadId?{threadId}:{}),...body},()=>ownerCurrent()&&!!confirmedId);
+  const command=(body:Record<string,unknown>)=>post(`/api/terminals/${encodeURIComponent(confirmedId!)}/commands`,{projectId,...(threadId?{threadId}:{}),...body},()=>ownerCurrent()&&!!confirmedId);
   const append=(value:TerminalRead)=>{
    if(value.start>cursor)instance!.writeln('\r\n[Earlier output expired from the bounded host buffer]\r\n');
    // Stop returns the whole host buffer; only append output beyond our cursor.
@@ -82,7 +83,7 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
     const next=await authenticated(()=>{
      if(!ownerCurrent()||sequence!==readSequence)throw new ApiError('CAPABILITY_DENIED','The owning workspace changed.');
      return fetch(`/api/terminals/${encodeURIComponent(confirmedId!)}?`+params,{credentials:'same-origin',cache:'no-store',signal:controller.signal});
-    }).then(read<TerminalRead>);
+    }).then(read<unknown>).then(value=>checkedResponse(terminalReadResponseSchema,value,'The terminal response is invalid.'));
     if(!ownerCurrent()||sequence!==readSequence)return;
     matches(next,confirmedId);syncMeta(next);append(next);interrupted=false;clearError();
     if(!ended)timer=setTimeout(()=>void poll(),500);
@@ -148,7 +149,7 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    pendingId.current={key,id:requestedId};
    // The host deduplicates caller IDs; retain an unconfirmed attempt on remount.
    if(!terminalId&&!saved&&!writeString(key+':pending',requestedId))throw new Error('Could not retain the terminal start ID. Open a terminal from the workspace.');
-   const first=await post<TerminalRead>('/api/terminals',{projectId,...(threadId?{threadId}:{}),terminalId:requestedId,cols:instance.cols,rows:instance.rows},ownerCurrent);
+   const first=await post('/api/terminals',{projectId,...(threadId?{threadId}:{}),terminalId:requestedId,cols:instance.cols,rows:instance.rows},ownerCurrent);
    if(!ownerCurrent())return;
    matches(first,requestedId);syncMeta(first);confirmedId=first.id;setAcknowledged(true);
    writeString(key,first.id);remove(key+':pending');

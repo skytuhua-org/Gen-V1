@@ -63,7 +63,7 @@ export const REQUIRED_RUNTIME_FILES=[
  'host/node_modules/@google/gemini-cli/bundle/gemini.js','host/node_modules/@modelcontextprotocol/sdk/package.json',
  'host/node_modules/typescript/lib/typescript.js','host/node_modules/typescript/package.json',
  'host/node_modules/typescript/LICENSE.txt','host/node_modules/typescript/ThirdPartyNoticeText.txt',
- 'host/packages/core/windows-path-guard.ps1','host/packages/core/windows-credential-lease.node',CONTROL_ADDON_RESOURCE,'host/packages/capabilities/sqlite-worker.mjs','host/dist/web/index.html'
+'host/packages/core/windows-path-guard.ps1','host/packages/core/windows-path-guard.cs','host/packages/core/windows-service-worker.mjs','host/packages/core/windows-credential-lease.node',CONTROL_ADDON_RESOURCE,'host/packages/capabilities/sqlite-worker.mjs','host/dist/web/index.html'
 ] as const;
 
 /** Called after Electron Builder has copied the native addon and assembled the app archive. */

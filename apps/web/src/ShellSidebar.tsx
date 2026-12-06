@@ -489,6 +489,7 @@ export function ShellSidebar({
               </span>
               <span className="thread-item-title">
                 {item.presentation?.unread && <span className="unread-dot" aria-hidden="true" />}
+                {item.presentation?.completionAlertsMuted === true && <span className="thread-completion-muted-icon" title="Completion alerts muted"><BellOff size={12} aria-hidden="true" /><span className="sr-only">Completion alerts muted</span></span>}
                 <span className="thread-item-title-text">{threadSearchTitleParts(displayThreadTitle(item), search).map((part, index) => part.marked ? <mark key={index} className="thread-search-hit">{part.text}</mark> : part.text)}</span>
               </span>
               <span className="thread-item-meta" data-thread-state={item.runId ? 'working' : item.status}>
@@ -513,7 +514,6 @@ export function ShellSidebar({
                       ) : <span className="thread-item-status-label">{threadStatus(item)}</span>}
                     </span>
                   )}
-                  {item.presentation?.completionAlertsMuted === true && <span className="thread-completion-muted-icon" title="Completion alerts muted"><BellOff size={11} aria-hidden="true" /></span>}
                   <time dateTime={item.updatedAt}>{threadAge(item.updatedAt, now)}</time>
                 </span>
               </span>

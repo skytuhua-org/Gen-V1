@@ -1,5 +1,5 @@
 import { afterEach, vi } from 'vitest';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { lstatSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
@@ -96,22 +96,36 @@ type ServiceTestFixtureOptions = {
   removeRootRetries?: number;
   removeRootRetryDelay?: number;
   ignoreServiceDisposeError?: boolean;
+  afterServiceDispose?: () => void | Promise<void>;
+  ignoreStoreCloseError?: boolean;
   realpath?: boolean;
+  guardRoot?: boolean;
+  keepRootOnClose?: boolean;
 };
 
 export function serviceTestFixture(prefix: string, options: ServiceTestFixtureOptions = {}) {
-  const root = mkdtempSync(join(options.realpath ? realpathSync(tmpdir()) : tmpdir(), prefix)), store = new Store(options.storePath?.(root) ?? root);
+  const base = options.realpath || options.guardRoot ? realpathSync(tmpdir()) : tmpdir();
+  const root = mkdtempSync(join(base, prefix)), store = new Store(options.storePath?.(root) ?? root);
   const runtime = (typeof options.runtime === 'function' ? options.runtime({ root, store }) : options.runtime) ?? emptyRuntime(), service = new Service(store, runtime, options.serviceOptions);
-  (options.cleanup ?? close).push(async () => {
+  let closed = false;
+  const closeResources = async () => {
+    if (closed) return;
+    closed = true;
     try {
       if (options.disposeService !== false) {
         if (options.ignoreServiceDisposeError) await service.dispose().catch(() => {}); else await service.dispose();
       }
+      await options.afterServiceDispose?.();
     } finally {
-      store.close();
-      const removal = { recursive: true, force: true, ...(options.removeRootRetries === undefined ? {} : { maxRetries: options.removeRootRetries }), ...(options.removeRootRetryDelay === undefined ? {} : { retryDelay: options.removeRootRetryDelay }) } as const;
-      if (options.removeRoot) rmSync(root, removal);
+      if (options.ignoreStoreCloseError) { try { store.close(); } catch { /* already closed */ } } else store.close();
     }
-  });
-  return { root, store, runtime, service };
+  };
+  const closeFixture = async () => {
+    await closeResources();
+    if (options.guardRoot && (realpathSync(root) !== resolve(root) || !root.startsWith(base + sep) || lstatSync(root).isSymbolicLink())) throw Error('Unsafe fixture cleanup');
+    const removal = { recursive: true, force: true, ...(options.removeRootRetries === undefined ? {} : { maxRetries: options.removeRootRetries }), ...(options.removeRootRetryDelay === undefined ? {} : { retryDelay: options.removeRootRetryDelay }) } as const;
+    if (options.removeRoot) rmSync(root, removal);
+  };
+  (options.cleanup ?? close).push(closeFixture);
+  return { root, store, runtime, service, close: options.keepRootOnClose ? closeResources : closeFixture };
 }
