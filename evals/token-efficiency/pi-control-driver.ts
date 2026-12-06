@@ -328,14 +328,17 @@ function observeUsage(session: AgentSession, slotId: string, model: Parameters<t
   };
 }
 
-async function promptWithTimeout(session: AgentSession, content: string, timeoutMs: number): Promise<'completed' | 'timeout' | 'failed'> {
+async function promptWithTimeout(session: AgentSession, content: string, timeoutMs: number): Promise<{ status: 'completed' | 'timeout' | 'failed'; error?: string }> {
   let timer: NodeJS.Timeout | undefined;
   try {
     const outcome = await Promise.race([
-      session.prompt(content).then(() => 'completed' as const, () => 'failed' as const),
-      new Promise<'timeout'>(resolvePromise => { timer = setTimeout(() => resolvePromise('timeout'), timeoutMs); }),
+      session.prompt(content).then(
+        () => ({ status: 'completed' as const }),
+        (error: unknown) => ({ status: 'failed' as const, error: (error instanceof Error ? error.message : String(error)).slice(0, 1000) }),
+      ),
+      new Promise<{ status: 'timeout' }>(resolvePromise => { timer = setTimeout(() => resolvePromise({ status: 'timeout' }), timeoutMs); }),
     ]);
-    if (outcome === 'timeout') {
+    if (outcome.status === 'timeout') {
       await session.abort().catch(() => undefined);
       await session.waitForIdle().catch(() => undefined);
     }
@@ -397,7 +400,7 @@ async function runPiCacheWarmup(options: {
     return {
       usage: usage.exported.map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })),
       usageCoverage: cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage,
-      settled: terminal === 'completed',
+      settled: terminal.status === 'completed',
       settledAtMs: Date.now(),
     };
   } catch {
@@ -486,9 +489,12 @@ async function runPiSlot(options: {
     const finishUsage = observeUsage(session, slot.id, options.model, () => compaction ? 'compaction' : 'foreground');
     let settledUserTurns = 0;
     let terminal: 'completed' | 'timeout' | 'failed' = 'completed';
+    let terminalError: string | undefined;
     for (const [turnIndex, turn] of task.turns.entries()) {
       if (turnIndex === 0 && cacheControl.mode === 'controlled' && slot.cache === 'warm' && warmupSettledAtMs !== null && Date.now() - warmupSettledAtMs > cacheControl.maxAgeMs) warmupAgeExceeded = true;
-      terminal = await promptWithTimeout(session, artifactClarifiedTurn(task, turn, turnIndex), options.timeoutMs);
+      const prompted = await promptWithTimeout(session, artifactClarifiedTurn(task, turn, turnIndex), options.timeoutMs);
+      terminal = prompted.status;
+      terminalError = prompted.error;
       if (terminal !== 'completed') break;
       settledUserTurns++;
     }
@@ -506,6 +512,7 @@ async function runPiSlot(options: {
       elapsedMs: Math.max(0, Date.now() - started),
       startedAt: new Date(started).toISOString(),
       settledAt: new Date().toISOString(),
+      ...(terminalError ? { error: terminalError } : {}),
     }, cacheReceipt };
   } catch (error) {
     return { row: {
