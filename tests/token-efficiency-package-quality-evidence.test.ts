@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { packageOfflineQualityEvidence } from '../evals/token-efficiency/package-quality-evidence.ts';
 
 const hex = (value: string) => createHash('sha256').update(value).digest('hex');
+const hashJson = (value: unknown) => hex(JSON.stringify(value));
 const commit = 'a'.repeat(40);
 
 function writeJson(path: string, value: unknown): void {
@@ -36,12 +37,7 @@ function fixtureRoot() {
     usageCoverage: 'complete',
     elapsedMs: 100,
   });
-  writeJson(join(root, 'manifest', 'manifest.json'), {
-    digest: hex('manifest'),
-    slots,
-    options: { config: { arms: { baseline: { commit }, candidate: { commit } } } },
-  });
-  writeJson(join(root, 'manifest', 'cases.json'), {
+  const casesDocument = {
     cases: [{
       id: caseId,
       category: 'coding',
@@ -53,9 +49,21 @@ function fixtureRoot() {
         { channel: 'filesystem', key: 'changedPaths', expected: ['src/solve.mjs'], critical: true },
       ],
     }],
-  });
-  writeJson(join(root, 'manifest', 'fixtures.json'), [{ id: caseId, files: { 'src/solve.mjs': 'export const solve = () => false;\n' }, fileDigests: {} }]);
-  writeJson(join(root, 'pi-control', 'combined-rows.json'), { manifestDigest: hex('manifest'), rows: slots.map(row) });
+    codingVerifierInputs: [],
+  };
+  const fixturesDocument = [{ id: caseId, files: { 'src/solve.mjs': 'export const solve = () => false;' + String.fromCharCode(10) }, fileDigests: {} }];
+  const manifestBody = {
+    slots,
+    options: { config: { arms: { baseline: { commit }, candidate: { commit } } } },
+    casesDigest: hashJson(casesDocument.cases),
+    fixturesDigest: hashJson(fixturesDocument),
+    codingInputsDigest: hashJson(casesDocument.codingVerifierInputs),
+  };
+  const manifest = { ...manifestBody, digest: hashJson(manifestBody) };
+  writeJson(join(root, 'manifest', 'manifest.json'), manifest);
+  writeJson(join(root, 'manifest', 'cases.json'), casesDocument);
+  writeJson(join(root, 'manifest', 'fixtures.json'), fixturesDocument);
+  writeJson(join(root, 'pi-control', 'combined-rows.json'), { manifestDigest: manifest.digest, rows: slots.map(row) });
   for (const slot of slots) {
     const workspace = slot.arm === 'candidate'
       ? join(root, 'gen-v1.fixtures', 'candidate', slot.id)
@@ -85,6 +93,10 @@ describe('offline blind quality evidence packaging', () => {
     expect(batch.cases[0]).toMatchObject({ largerTask: true });
     expect(batch.executions).toHaveLength(2);
     expect(readFileSync(join(outDir, 'blinding-key.secret'), 'utf8')).toBe('test-key');
+    if (process.platform !== 'win32') {
+      expect(statSync(join(outDir, 'pregrader-batch.json')).mode & 0o077).toBe(0);
+      expect(statSync(outDir).mode & 0o077).toBe(0);
+    }
   });
 
   it('refuses to overwrite an existing output directory', () => {
@@ -92,6 +104,42 @@ describe('offline blind quality evidence packaging', () => {
     const outDir = join(root, 'out');
     packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' });
     expect(() => packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' })).toThrow('already exists');
+  });
+
+  it('preserves a UTF-8 BOM so packaged digests describe the complete file', () => {
+    const { root, slots } = fixtureRoot();
+    const candidate = slots.find(slot => slot.arm === 'candidate')!;
+    const finalText = String.fromCharCode(0xfeff) + 'export const solve = () => true;' + String.fromCharCode(10);
+    writeFileSync(join(root, 'gen-v1.fixtures', 'candidate', candidate.id, 'src', 'solve.mjs'), finalText);
+    const outDir = join(root, 'out');
+    packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' });
+    const packages = JSON.parse(readFileSync(join(outDir, 'blind-packages.json'), 'utf8'));
+    const artifacts = Object.values(packages) as Array<{ artifact: { changedFiles: [{ final: { text: string; sha256: string; bytes: number } }] } }>;
+    const bomArtifact = artifacts.find(artifact => artifact.artifact.changedFiles[0]!.final.text.startsWith(String.fromCharCode(0xfeff)))!;
+    expect(bomArtifact.artifact.changedFiles[0]!.final.bytes).toBe(Buffer.byteLength(finalText, 'utf8'));
+    expect(bomArtifact.artifact.changedFiles[0]!.final.sha256).toBe(hex(finalText));
+  });
+
+  it('rejects an incomplete archive when a workspace is missing', () => {
+    const { root, slots } = fixtureRoot();
+    const candidate = slots.find(slot => slot.arm === 'candidate')!;
+    rmSync(join(root, 'gen-v1.fixtures', 'candidate', candidate.id), { recursive: true, force: true });
+    expect(() => packageOfflineQualityEvidence({ root, outDir: join(root, 'out'), largerTaskCategories: ['coding'], blindingKey: 'test-key' })).toThrow('Missing archived workspace');
+  });
+
+  it('rejects frozen sidecars that drifted from the manifest digests', () => {
+    const { root } = fixtureRoot();
+    const casesPath = join(root, 'manifest', 'cases.json');
+    const casesDocument = JSON.parse(readFileSync(casesPath, 'utf8'));
+    casesDocument.cases[0].turns[0] = 'Tampered instruction.';
+    writeFileSync(casesPath, JSON.stringify(casesDocument));
+    expect(() => packageOfflineQualityEvidence({ root, outDir: join(root, 'out'), largerTaskCategories: ['coding'], blindingKey: 'test-key' })).toThrow('sidecars');
+  });
+
+  it('rejects unknown or duplicate larger-task category declarations', () => {
+    const { root } = fixtureRoot();
+    expect(() => packageOfflineQualityEvidence({ root, outDir: join(root, 'typo'), largerTaskCategories: ['codding'], blindingKey: 'test-key' })).toThrow('Unknown or duplicate');
+    expect(() => packageOfflineQualityEvidence({ root, outDir: join(root, 'duplicate'), largerTaskCategories: ['coding', 'coding'], blindingKey: 'test-key' })).toThrow('Unknown or duplicate');
   });
 
   it('requires an explicit larger-task category declaration', () => {
