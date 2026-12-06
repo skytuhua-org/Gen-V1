@@ -44,6 +44,17 @@ it('announces an accepted pin in the persistent status region',async()=>{
  }finally{await page.close();}
 });
 
+it('keeps search feedback live after a transition announcement',async()=>{
+ const page=await browserFixture.browser.newPage();try{
+  await page.goto(`${browserFixture.origin}/`);
+  await page.getByRole('button',{name:'Options for Alpha'}).click();
+  await page.getByRole('menuitem',{name:'Pin thread'}).click();
+  await expect.poll(()=>status(page).innerText()).toBe('"Alpha" pinned');
+  await page.getByLabel('Search threads').fill('Alpha');
+  await expect.poll(()=>status(page).innerText()).toBe('1 matching thread');
+ }finally{await page.close();}
+});
+
 it('stays silent when the write is rejected',async()=>{
  const page=await browserFixture.browser.newPage();try{
   await page.goto(`${browserFixture.origin}/`);
