@@ -92,12 +92,13 @@ for (const contract of evidence.dependencyContracts) {
 // default-off in the host registry.
 assert.ok(evidence.flags.every(flag => flag.enabled === false));
 
-// Completion honesty: native fork, external formats and platform gates remain
-// non-PASS — the bundle must not claim PASS while holds exist.
+// Completion honesty: unsupported native fork and unadmitted external formats
+// are passing expected-negative gates. Broad platform evidence may be PASS or
+// FAIL, but it must never be represented as a blocked native-fork/format gate.
 const status = bundleStatus(evidence.phases);
-assert.ok(status !== 'PASS' && status !== 'BLOCKED', `Unexpected bundle status ${status}`);
-assert.ok(evidence.phases.some(phase => phase.id === 'INTEGRATION.M14-native-fork' && phase.status === 'BLOCKED'));
-assert.ok(evidence.phases.some(phase => phase.id === 'INTEGRATION.M14-external-format' && phase.status === 'BLOCKED'));
+assert.notEqual(status, 'BLOCKED', `Unexpected bundle status ${status}`);
+assert.ok(evidence.phases.some(phase => phase.id === 'INTEGRATION.M14-native-fork' && phase.status === 'PASS' && phase.requiredCases.some(item => item.status === 'EXPECTED_NEGATIVE')));
+assert.ok(evidence.phases.some(phase => phase.id === 'INTEGRATION.M14-external-format' && phase.status === 'PASS' && phase.requiredCases.some(item => item.status === 'EXPECTED_NEGATIVE')));
 assert.ok(evidence.phases.some(phase => phase.id === 'INTEGRATION.M14-admitted-acceptance' && phase.status === 'PASS'));
 assert.equal(evidence.reviewerApproval, false);
 

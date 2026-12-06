@@ -6,12 +6,8 @@ import type { ModelInfo } from "../packages/contracts/index.ts";
 import type { Service } from "../packages/core/service.ts";
 import { createPiRuntime } from "../packages/runtime-pi/index.ts";
 import * as processTree from "../packages/runtime-pi/process-tree.ts";
-import { buildServer } from "../apps/server/server.ts";
+import { serverTestApp } from "./fixtures/server-test-app.ts";
 import { getModels } from "../apps/web/src/api.ts";
-import {Store} from '../packages/storage/store';
-import {mkdtempSync,rmSync} from 'node:fs';
-import {join} from 'node:path';
-import {tmpdir} from 'node:os';
 
 vi.mock("node:child_process", async original => ({ ...await original<typeof import("node:child_process")>() }));
 vi.mock("node:fs/promises", async original => ({ ...await original<typeof import("node:fs/promises")>() }));
@@ -197,12 +193,10 @@ describe("Pi model discovery cache", () => {
 
 async function modelServer() {
   const models = vi.fn(async (_options?: { refresh?: boolean; threadId?: string }) => catalog);
-  const path=mkdtempSync(join(tmpdir(),'model-server-')),store=new Store(path);
-  cleanups.push(async()=>{store.close();rmSync(path,{recursive:true,force:true});});
-  const app = await buildServer({ models,store } as unknown as Service, { port: 4317, dev: true });
-  cleanups.push(() => app.close());
-  const boot = await app.inject({ url: "/api/bootstrap", headers: { host: "127.0.0.1:4317" } });
-  const headers = { host: "127.0.0.1:4317", cookie: String(boot.headers["set-cookie"]).split(";")[0] };
+  const { app, headers } = await serverTestApp('model-server-', {
+    service: ({ store }) => ({ models, store }) as unknown as Service,
+    disposeService: false, serverOptions: { dev: true }, csrf: false, removeRoot: true,
+  });
   return { app, models, headers };
 }
 
@@ -217,9 +211,23 @@ describe("model refresh API", () => {
   });
   it('includes the exact legacy auth target in the existing abortable browser model request',async()=>{
     const urls:string[]=[],controller=new AbortController();
-    vi.stubGlobal('fetch',async(url:string,options:RequestInit)=>{if(url==='/api/bootstrap')return Response.json({csrfToken:'test-session'});urls.push(url);expect(options.signal).toBe(controller.signal);return Response.json({models:catalog});});
+    vi.stubGlobal('fetch',async(url:string,options:RequestInit)=>{if(url==='/api/bootstrap')return Response.json({csrfToken:'test-session'});urls.push(url);expect(options.signal).toBeInstanceOf(AbortSignal);return Response.json({models:catalog});});
     await getModels(true,undefined,controller.signal,{providerId:'openai',accountId:null});
     expect(urls).toEqual(['/api/models?refresh=1&providerId=openai&accountId=']);
+  });
+  it('rejects an aborted caller without cancelling the shared in-flight catalog read',async()=>{
+    const controller=new AbortController();
+    let resolveFetch!:(value:Response)=>void;
+    vi.stubGlobal('fetch',(url:string)=>{
+      if(url==='/api/bootstrap')return Promise.resolve(Response.json({csrfToken:'test-session'}));
+      return new Promise<Response>(resolve=>{resolveFetch=resolve;});
+    });
+    const first=getModels(false,undefined,controller.signal);
+    const second=getModels();
+    controller.abort();
+    await expect(first).rejects.toMatchObject({name:'AbortError'});
+    resolveFetch(Response.json({models:catalog}));
+    await expect(second).resolves.toEqual({models:catalog});
   });
   it.each(["1", "true"])("accepts refresh=%s and forwards explicit refresh", async value => {
     const { app, models, headers } = await modelServer();

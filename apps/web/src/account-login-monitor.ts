@@ -1,5 +1,5 @@
 import type {DesktopBridge} from '../../../packages/desktop-contract';
-import type {AccountLoginFlow} from '../../../packages/contracts/authentication';
+import {accountLoginFlowSchema,type AccountLoginFlow} from '../../../packages/contracts/authentication';
 import type {ConnectionProviderId} from '../../../packages/contracts/connections';
 import {getAccountAuth,type AccountAuthChanged} from './account-api';
 
@@ -10,8 +10,11 @@ export function createAccountLoginMonitor(bridge:DesktopBridge,changed:(flows:Re
   let flows:Record<string,AccountLoginFlow>={},disposed=false,sequence=0;
   const versions=new Map<string,number>(),notified=new Set<string>(),control=new AbortController();
   const publish=()=>{if(!disposed)changed({...flows});};
-  const accept=(flow:AccountLoginFlow,replace=false)=>{
+  const accept=(input:AccountLoginFlow,replace=false)=>{
     if(disposed)return;
+    const parsed=accountLoginFlowSchema.safeParse(input);
+    if(!parsed.success)throw new Error('The account sign-in response is invalid.');
+    const flow=parsed.data;
     const key=accountTargetKey(flow.providerId,flow.accountId),previous=flows[key];
     if(previous&&previous.id!==flow.id&&!replace)return;
     sequence++;flows={...flows,[key]:{...flow}};publish();

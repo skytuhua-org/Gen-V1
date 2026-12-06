@@ -1,3 +1,4 @@
+import {z} from 'zod';
 import {digest,type Store} from '../storage/store.ts';
 import {HarnessError,type ArtifactRecord,type Thread} from '../contracts/index.ts';
 
@@ -5,6 +6,26 @@ export type CredentialScope={artifactId:string;threadId:string;revision:number};
 export type CredentialMetadata={present:boolean;version:number;expiresAt:number|null};
 type Slot=CredentialScope&{slotKey:string;declaration:string;bytes:Buffer;expiresAt:number};
 const unavailable=()=>new HarnessError('CAPABILITY_DENIED','This credential slot is unavailable. Refresh the interface.');
+
+function invalidCredentialState(): never {throw new HarnessError('CREDENTIAL_STORE_INVALID','Durable credential interface state is invalid.');}
+function credentialJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidCredentialState();}}
+function credentialRow(store:Store,kind:string,id:string):{threadId:string|null;value:unknown}|null{
+ const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind,id) as {threadId:string|null;body:string}|undefined;
+ return row===undefined?null:{threadId:row.threadId,value:credentialJson(row.body)};
+}
+function checkedCredentialState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidCredentialState();return parsed.data;}
+const credentialArtifactSchema=z.looseObject({id:z.string().min(1),threadId:z.string().min(1),revision:z.number().int().positive(),lifecycle:z.enum(['active','archived']),kind:z.enum(['structured','widget']),spec:z.looseObject({root:z.string().min(1),elements:z.record(z.string(),z.looseObject({type:z.string().min(1),props:z.record(z.string(),z.unknown()),children:z.array(z.string()).optional()}))}).nullable()});
+function storedCredentialArtifact(store:Store,artifactId:string):ArtifactRecord|null{
+ const row=credentialRow(store,'artifact',artifactId);if(!row)return null;
+ const artifact=checkedCredentialState(credentialArtifactSchema,row.value) as unknown as ArtifactRecord;
+ if(artifact.id!==artifactId||artifact.threadId!==row.threadId)invalidCredentialState();return artifact;
+}
+const credentialThreadSchema=z.looseObject({id:z.string().min(1)});
+function storedCredentialThread(store:Store,threadId:string):Thread|null{
+ const row=credentialRow(store,'thread',threadId);if(!row)return null;
+ const thread=checkedCredentialState(credentialThreadSchema,row.value) as unknown as Thread;
+ if(thread.id!==threadId||row.threadId!==threadId)invalidCredentialState();return thread;
+}
 const validKey=(value:string)=>/^[a-zA-Z_][a-zA-Z0-9_-]{0,127}$/.test(value)&&!['__proto__','prototype','constructor'].includes(value);
 
 /** No credential read API exists. Native entry is isolated from task projections,
@@ -21,7 +42,7 @@ export class SessionCredentials{
   private key(scope:CredentialScope,slotKey:string){return JSON.stringify([scope.threadId,scope.artifactId,slotKey]);}
   private declaration(scope:CredentialScope,slotKey:string,exact=true):string{
     if(this.closed||!validKey(slotKey))throw unavailable();
-    const artifact=this.store.get<ArtifactRecord>('artifact',scope.artifactId),thread=this.store.get<Thread>('thread',scope.threadId);
+    const artifact=storedCredentialArtifact(this.store,scope.artifactId),thread=storedCredentialThread(this.store,scope.threadId);
     if(!thread||this.store.get('archivedThread',scope.threadId)||!artifact||artifact.threadId!==scope.threadId||artifact.lifecycle!=='active'||artifact.kind!=='structured')throw unavailable();
     if(exact&&artifact.revision!==scope.revision)throw new HarnessError('STALE_REVISION','The interface changed. Refresh before entering a credential.');
     const nodes=Object.values(artifact.spec?.elements??{}).filter(node=>node.type==='CredentialEntry'&&node.props.slotKey===slotKey);

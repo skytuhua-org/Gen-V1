@@ -1,27 +1,21 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {lstatSync, mkdirSync, renameSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {tmpdir} from 'node:os';
-import {Store} from '../packages/storage/store';
-import {Service} from '../packages/core/service';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 import {sourceDigestSync} from '../packages/core/project-verification';
 import {computeAssessment} from '../packages/core/verification-gate';
 import {verificationPanelModel} from '../packages/core/verification-read-models';
-import type {RuntimeAdapter, Thread} from '../packages/contracts';
+import type {Thread} from '../packages/contracts';
 import type {CheckObservationV1, VerificationDeclarationV1} from '../packages/contracts/verification';
 
-const cleanup: (() => void)[] = [];
-afterEach(() => { vi.unstubAllEnvs(); for (const dispose of cleanup.splice(0).reverse()) dispose(); });
+afterEach(() => {vi.unstubAllEnvs();});
 const ctx = {threadId: 't1', runId: 'r1', epoch: 1};
 function fixture() {
   vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1', '1');
-  const directory = mkdtempSync(join(tmpdir(), 'verification-authority-'));
-  cleanup.push(() => rmSync(directory, {recursive: true, force: true}));
+  const {root: directory, store, service} = serviceTestFixture('verification-authority-', {storePath: path => join(path, 'state'), serviceOptions: {}, removeRoot: true, disposeService: false});
   const root = join(directory, 'project'), outside = join(directory, 'outside');
   for (const path of [root, outside]) { mkdirSync(path); writeFileSync(join(path, 'app.ts'), 'export const value = 1;\n'); }
-  const store = new Store(join(directory, 'state')); cleanup.push(() => store.close());
-  const runtime: RuntimeAdapter = {configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-  const service = new Service(store, runtime, {}), stamp = new Date().toISOString();
+  const stamp = new Date().toISOString();
   const thread: Thread = {id: ctx.threadId, title: 'Verification', projectName: 'Project', projectId: 'p1', kind: 'main', mode: 'build', status: 'working', createdAt: stamp, updatedAt: stamp, modelId: 'test/model', sessionPath: null, runId: ctx.runId, epoch: ctx.epoch};
   const stat = lstatSync(root, {bigint: true});
   store.internal('test.fixture', ctx.threadId, () => {
@@ -52,7 +46,7 @@ it('rejects a model-supplied root outside the current approved project', async (
 
 it('accepts the exact attested project root', async () => {
   const f = fixture(); await expect(f.declare()).resolves.toEqual({requirements: 1});
-  f.saveEvidence(); expect(verificationPanelModel(f.store, ctx.threadId).label).toBe('VERIFIED');
+  f.saveEvidence(); expect((await verificationPanelModel(f.store, ctx.threadId)).label).toBe('VERIFIED');
 });
 
 it.each(['side', 'delegate'] as const)('does not lend the project root to a %s thread', async kind => {
@@ -76,10 +70,10 @@ it('uses the current working copy rather than the project parent when a workspac
   await expect(f.declare(f.outside)).resolves.toEqual({requirements: 1});
 });
 
-it('does not keep a saved result current after the project directory is replaced by equal bytes', () => {
+it('does not keep a saved result current after the project directory is replaced by equal bytes', async () => {
   const f = fixture(); f.saveEvidence();
   renameSync(f.root, join(f.directory, 'previous')); mkdirSync(f.root); writeFileSync(join(f.root, 'app.ts'), 'export const value = 1;\n');
-  const model = verificationPanelModel(f.store, ctx.threadId);
+  const model = await verificationPanelModel(f.store, ctx.threadId);
   expect(model.label).toBe('COMPLETED_UNVERIFIED');
   expect(model.rows[0].freshness).toBe('INDETERMINATE');
 });
