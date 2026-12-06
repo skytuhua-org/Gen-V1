@@ -286,4 +286,24 @@ describe('private result durable state validation', () => {
     f.store.internal('fixture.corrupt-grant', REPLAY_OWNER.threadId, () => f.store.put('resource', grant.id, REPLAY_OWNER.threadId, { ...grant, writable: 'no' }));
     await expect(f.results.captureGrants(REPLAY_OWNER, [{ resourceId: grant.id }])).rejects.toMatchObject({ code: 'RESULT_ACCESS_DENIED' });
   });
+
+  it('fails closed when SQL custody contradicts result, access, or resource owners', async () => {
+    const f = privateFixture();
+    const ref = await f.results.save({ owner: REPLAY_OWNER, programId: 'program', invocationId: 'call', status: 'SUCCEEDED', value: 7, grants: [] });
+    f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'privateToolResult', ref);
+    expect(() => f.results.recoveryMetadata(REPLAY_OWNER, ref, { programId: 'program', invocationId: 'call' })).toThrowError(expect.objectContaining({ code: 'RESULT_INTEGRITY' }));
+    await expect(f.results.save({ owner: REPLAY_OWNER, programId: 'program', status: 'SUCCEEDED', value: 8, grants: [] })).rejects.toMatchObject({ code: 'RESULT_INTEGRITY' });
+
+    const clean = privateFixture();
+    const cleanRef = await clean.results.save({ owner: REPLAY_OWNER, programId: 'program', status: 'SUCCEEDED', value: 7, grants: [] });
+    await clean.results.authorizeInput(REPLAY_OWNER, cleanRef, 'target-program');
+    const key = digest({ owner: REPLAY_OWNER, resultRef: cleanRef, programId: 'target-program' });
+    clean.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'privateToolResultAccess', key);
+    await expect(clean.results.read(REPLAY_OWNER, cleanRef, { programId: 'target-program' })).rejects.toMatchObject({ code: 'RESULT_ACCESS_DENIED' });
+
+    const grant = { id: 'grant-custody', threadId: REPLAY_OWNER.threadId, kind: 'file', path: '/tmp/x', label: 'x', writable: false, createdAt: '' };
+    clean.store.internal('fixture.grant-custody', REPLAY_OWNER.threadId, () => clean.store.put('resource', grant.id, REPLAY_OWNER.threadId, grant));
+    clean.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'resource', grant.id);
+    await expect(clean.results.captureGrants(REPLAY_OWNER, [{ resourceId: grant.id }])).rejects.toMatchObject({ code: 'RESULT_ACCESS_DENIED' });
+  });
 });

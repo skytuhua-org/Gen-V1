@@ -89,26 +89,26 @@ export class PrivateToolResults {
     try { return JSON.parse(body); }
     catch { throw failure(); }
   }
-  private storedValue(kind: string, key: string, failure: () => HarnessError): unknown | null {
-    const row = this.store.db.prepare('SELECT body FROM entities WHERE kind=? AND id=?').get(kind, key) as { body: string } | undefined;
-    return row === undefined ? null : this.parseStoredJson(row.body, failure);
+  private storedValue(kind: string, key: string, failure: () => HarnessError): { threadId: string | null; value: unknown } | null {
+    const row = this.store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, key) as { threadId: string | null; body: string } | undefined;
+    return row === undefined ? null : { threadId: row.threadId, value: this.parseStoredJson(row.body, failure) };
   }
-  private checkedResultRecord(value: unknown, resultRef: string): PrivateRecord {
+  private checkedResultRecord(value: unknown, resultRef: string, rowThreadId: string | null): PrivateRecord {
     const parsed = recordSchema.safeParse(value);
-    if (!parsed.success || parsed.data.resultRef !== resultRef || parsed.data.ownerDigest !== digest(parsed.data.owner)) throw integrity();
+    if (!parsed.success || parsed.data.resultRef !== resultRef || parsed.data.ownerDigest !== digest(parsed.data.owner) || rowThreadId !== parsed.data.owner.threadId) throw integrity();
     return parsed.data;
   }
   private resultRecord(resultRef: string): PrivateRecord | null {
-    const value = this.storedValue(KIND, resultRef, integrity);
-    return value === null ? null : this.checkedResultRecord(value, resultRef);
+    const row = this.storedValue(KIND, resultRef, integrity);
+    return row === null ? null : this.checkedResultRecord(row.value, resultRef, row.threadId);
   }
   private resultRows(threadId: string): PrivateRecordMetadata[] {
     // Byte accounting must validate the retained metadata without copying every
     // immutable payload out of SQLite inside the settlement write transaction.
     const paths = ['$.version', '$.resultRef', '$.revision', '$.owner', '$.ownerDigest', '$.programId', '$.invocationId', '$.sha256', '$.bytes', '$.status', '$.contentType', '$.grants', '$.createdAt'];
-    let rows: { id: string; metadataJson: string | null; base64Type: string | null; invocationType: string | null }[];
+    let rows: { id: string; custody: string | null; metadataJson: string | null; base64Type: string | null; invocationType: string | null }[];
     try {
-      rows = this.store.db.prepare(`SELECT id, CASE WHEN json_valid(body)=1 THEN json_extract(body,${paths.map(() => '?').join(',')}) END AS metadataJson, CASE WHEN json_valid(body)=1 THEN json_type(body,'$.base64') END AS base64Type, CASE WHEN json_valid(body)=1 THEN json_type(body,'$.invocationId') END AS invocationType FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid`).all(...paths, KIND, threadId) as typeof rows;
+      rows = this.store.db.prepare(`SELECT id, thread_id AS custody, CASE WHEN json_valid(body)=1 THEN json_extract(body,${paths.map(() => '?').join(',')}) END AS metadataJson, CASE WHEN json_valid(body)=1 THEN json_type(body,'$.base64') END AS base64Type, CASE WHEN json_valid(body)=1 THEN json_type(body,'$.invocationId') END AS invocationType FROM entities WHERE kind=? AND (thread_id=? OR (CASE WHEN json_valid(body)=1 THEN json_extract(body,'$.owner.threadId') END) = ?) ORDER BY rowid`).all(...paths, KIND, threadId, threadId) as typeof rows;
     } catch { throw integrity(); }
     return rows.map(row => {
       if (row.metadataJson === null || row.base64Type !== 'text') throw integrity();
@@ -118,15 +118,15 @@ export class PrivateToolResults {
         version: values[0], resultRef: values[1], revision: values[2], owner: values[3], ownerDigest: values[4], programId: values[5],
         ...(row.invocationType === null ? {} : { invocationId: values[6] }), sha256: values[7], bytes: values[8], status: values[9], contentType: values[10], grants: values[11], createdAt: values[12],
       });
-      if (!parsed.success || parsed.data.resultRef !== row.id || parsed.data.ownerDigest !== digest(parsed.data.owner) || parsed.data.owner.threadId !== threadId) throw integrity();
+      if (!parsed.success || parsed.data.resultRef !== row.id || parsed.data.ownerDigest !== digest(parsed.data.owner) || parsed.data.owner.threadId !== threadId || row.custody !== threadId) throw integrity();
       return parsed.data;
     });
   }
   private accessRecord(key: string): AccessRecord | null {
-    const value = this.storedValue(ACCESS_KIND, key, denied);
-    if (value === null) return null;
-    const parsed = accessRecordSchema.safeParse(value);
-    if (!parsed.success || digest({ owner: parsed.data.owner, resultRef: parsed.data.resultRef, programId: parsed.data.programId }) !== key) throw denied();
+    const row = this.storedValue(ACCESS_KIND, key, denied);
+    if (row === null) return null;
+    const parsed = accessRecordSchema.safeParse(row.value);
+    if (!parsed.success || row.threadId !== parsed.data.owner.threadId || digest({ owner: parsed.data.owner, resultRef: parsed.data.resultRef, programId: parsed.data.programId }) !== key) throw denied();
     return parsed.data;
   }
   private assertOwner(owner: ToolOwner): void {
@@ -135,9 +135,9 @@ export class PrivateToolResults {
     if (!sameToolOwner(owner, current)) throw denied();
   }
   private grantRecord(owner: ToolOwner, witness: ToolResultGrantV1): ResourceGrant {
-    const value = this.storedValue('resource', witness.resourceId, denied);
-    const parsed = resourceGrantSchema.safeParse(value);
-    if (!parsed.success || parsed.data.id !== witness.resourceId) throw denied();
+    const row = this.storedValue('resource', witness.resourceId, denied);
+    const parsed = resourceGrantSchema.safeParse(row?.value);
+    if (!parsed.success || parsed.data.id !== witness.resourceId || row?.threadId !== parsed.data.threadId) throw denied();
     const grant: ResourceGrant = parsed.data;
     if (grant.threadId !== owner.threadId || digest(grant) !== witness.grantDigest) throw denied();
     return grant;
@@ -167,9 +167,9 @@ export class PrivateToolResults {
       const key = parsed.data.resourceId + '\0' + (parsed.data.path ?? '');
       if (found.has(key)) continue;
       found.add(key);
-      const value = this.storedValue('resource', parsed.data.resourceId, denied);
-      const grantParsed = resourceGrantSchema.safeParse(value);
-      if (!grantParsed.success || grantParsed.data.id !== parsed.data.resourceId || grantParsed.data.threadId !== owner.threadId) throw denied();
+      const row = this.storedValue('resource', parsed.data.resourceId, denied);
+      const grantParsed = resourceGrantSchema.safeParse(row?.value);
+      if (!grantParsed.success || grantParsed.data.id !== parsed.data.resourceId || grantParsed.data.threadId !== owner.threadId || row?.threadId !== owner.threadId) throw denied();
       const grant: ResourceGrant = grantParsed.data;
       witnesses.push({ ...parsed.data, grantDigest: digest(grant) });
     }
