@@ -29,6 +29,10 @@ beforeAll(async()=>{
 afterAll(async()=>{await browser?.close();});
 async function page(headers=false){const page=await browser.newPage({viewport:{width:1440,height:900}});await page.setContent('<html><head></head><body style="margin:0"><div id="root" style="display:flex;height:100vh"></div></body></html>');await page.addStyleTag({content:'*{box-sizing:border-box}'+css});await page.evaluate(headers=>{(window as unknown as {useChatHeader:boolean}).useChatHeader=headers;},headers);await page.addScriptTag({content:script});await page.getByRole('textbox',{name:'Draft one'}).waitFor({state:'visible'});return page;}
 async function issue(page:Page,type:string,payload:Record<string,unknown>){await page.evaluate(({type,payload})=>(window as unknown as {issue:(type:string,payload:Record<string,unknown>)=>void}).issue(type,payload),{type,payload});}
+async function pauseResizeClock(page:Page){
+ const time=new Date('2026-01-01T00:00:00Z');
+ await page.clock.install({time});await page.clock.pauseAt(new Date(time.getTime()+1000));
+}
 
 it('uses the shared area menu for keyboard editor selection, Escape and outside dismissal',async()=>{
  const tab=await page();try{
@@ -184,8 +188,7 @@ it('supports keyboard divider movement and cancels pointer previews without a co
 it('accumulates rapid keyboard divider presses into one debounced commit',async()=>{
  const tab=await page();try{
   const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();
-  const time=new Date('2026-01-01T00:00:00Z');
-  await tab.clock.install({time});await tab.clock.pauseAt(new Date(time.getTime()+1000));
+  await pauseResizeClock(tab);
   for(let i=0;i<10;i++)await divider.press('ArrowRight');
   // Optimistic: aria-valuenow and the % tooltip already reflect the preview.
   expect(await divider.getAttribute('aria-valuenow')).toBe('60');
@@ -238,11 +241,12 @@ it('announces measured divider bounds and keeps the current value inside them',a
 it('cancels a pending keyboard resize preview on Escape without a command',async()=>{
  const tab=await page();try{
   const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();
+  await pauseResizeClock(tab);
   const before=await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length);
   await divider.press('ArrowRight');await divider.press('ArrowRight');
   await tab.keyboard.press('Escape');
   expect(await divider.getAttribute('aria-valuenow')).toBe('50');
-  await tab.waitForTimeout(400);
+  await tab.clock.runFor(400);
   expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(before);
  }finally{await tab.close();}
 });
