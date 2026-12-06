@@ -174,6 +174,18 @@ static class Program {
     catch { return CustodyEvidence.Unknown; }
   }
 
+  // A custody probe briefly holds the same exclusive file lock it is testing.
+  // Before cleanup fails closed, require the lock to stay unavailable long
+  // enough that a concurrent probe cannot masquerade as the launcher itself.
+  static CustodyEvidence ConfirmedFileCustody(string profile, string ledgerDir) {
+    var deadline = DateTime.UtcNow.AddMilliseconds(500);
+    while (true) {
+      var custody = FileCustody(profile, ledgerDir);
+      if (custody != CustodyEvidence.Live || DateTime.UtcNow >= deadline) return custody;
+      Thread.Sleep(25);
+    }
+  }
+
   static string LedgerPath(Options o) { return Path.Combine(o.Ledger, o.Profile + ".ledger"); }
   static void WriteLedger(Options o) {
     var path = LedgerPath(o);
@@ -358,7 +370,7 @@ static class Program {
     // External cleanup is not the launcher's own finalizer. Refuse to destroy
     // ledger/root evidence while another live launcher still owns custody.
     if (o.Mode != "run" && File.Exists(livePath)) {
-      var initialCustody = FileCustody(o.Profile, o.Ledger);
+      var initialCustody = ConfirmedFileCustody(o.Profile, o.Ledger);
       if (initialCustody != CustodyEvidence.Dead) {
         Console.Error.WriteLine("GEN_APPC_CLEANUP_FAILURE " + livePath + ": launcher custody is " + (initialCustody == CustodyEvidence.Live ? "still live" : "unknown"));
         return 4;
@@ -383,7 +395,7 @@ static class Program {
     // RunConfined still owns its own lock here; its finalizer removes that file.
     if (o.Mode != "run") {
       if (File.Exists(livePath)) {
-        var custody = FileCustody(o.Profile, o.Ledger);
+        var custody = ConfirmedFileCustody(o.Profile, o.Ledger);
         if (custody == CustodyEvidence.Dead) {
           try { File.Delete(livePath); } catch (Exception e) { failures.Add(livePath + ": liveness cleanup failed: " + e.Message); }
         } else failures.Add(livePath + ": launcher custody is " + (custody == CustodyEvidence.Live ? "still live" : "unknown"));
