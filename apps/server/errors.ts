@@ -7,7 +7,7 @@ import {isApiErrorCode,statusForError,type ApiErrorCode,type ErrorBody} from '..
 // the taxonomy map and must be preserved.
 export function sendError(reply:FastifyReply,code:ApiErrorCode,message:string,options?:{status?:number;details?:unknown}) {
   const known = isApiErrorCode(code);
-  const error: ErrorBody['error'] = known
+  const error: ErrorBody['error'] = known && code !== 'HOST_ERROR'
     ? {code, message, ...(options?.details !== undefined ? {details: options.details} : {})}
     : {code: 'HOST_ERROR', message: 'The host could not complete this request'};
   const status = known ? options?.status ?? statusForError(code) : 500;

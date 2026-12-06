@@ -76,10 +76,12 @@ it('serializes typed host failures with the mapped status and preserves native r
   const native = await app.inject(request);
   expect(native.statusCode).toBe(422);
   expect(errorBodySchema.parse(native.json()).error.message).not.toContain('Private');
-  command.mockRejectedValueOnce(new HarnessError(toApiErrorCode('FUTURE_PROVIDER_CODE'), 'Private provider text', { private: true }));
-  const unknown = await app.inject(request);
-  expect(unknown.statusCode).toBe(500);
-  expect(errorBodySchema.parse(unknown.json()).error).toEqual({ code: 'HOST_ERROR', message: 'The host could not complete this request' });
+  for (const incoming of ['FUTURE_PROVIDER_CODE', 'malformed-provider-code', 'HOST_ERROR']) {
+    command.mockRejectedValueOnce(new HarnessError(toApiErrorCode(incoming), 'Private provider text', {private: true}));
+    const unknown = await app.inject(request);
+    expect(unknown.statusCode).toBe(500);
+    expect(errorBodySchema.parse(unknown.json()).error).toEqual({code: 'HOST_ERROR', message: 'The host could not complete this request'});
+  }
 });
 
 it('provides typed recovery guidance without losing client retry metadata', async () => {
