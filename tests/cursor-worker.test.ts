@@ -40,6 +40,14 @@ function nativeSdk(modelOnly=false) {
 }
 const wire = { uuid: 'wire-uuid', text: '[harness-input:v1] {"inputId":"input-1","inputIds":["input-1"],"threadId":"thread","runId":"run-host","epoch":3}\n{"prompt":"hello","resources":[]}', inputIds: ['input-1'] };
 
+const hostMcp = (names: string[] = []) => ({ url: 'http://127.0.0.1:3031/mcp', headers: { Authorization: 'Bearer token' }, names });
+function expectUnavailableUsage(events: { type: string }[], outcome: string) {
+  expect(events.filter(event => event.type === 'usage-evidence')).toEqual([{
+    type: 'usage-evidence', uuid: wire.uuid, sessionId: 'agent-native', outcome, source: 'unavailable',
+    raw: { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null },
+  }]);
+}
+
 describe('Cursor private SDK worker', () => {
   it('keeps terminal usage at the opaque SDK-run scope and leaves legacy turn usage unchanged', async () => {
     const f = await fixture(), native = nativeSdk();
@@ -56,9 +64,7 @@ describe('Cursor private SDK worker', () => {
       } }),
       cancel: vi.fn(),
     })) as typeof native.agent.send;
-    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: {
-      url: 'http://127.0.0.1:3031/mcp', headers: { Authorization: 'Bearer token' }, names: [],
-    } }, event => events.push(event), async () => native.sdk);
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: hostMcp() }, event => events.push(event), async () => native.sdk);
     try {
       await controller!.submit(wire);
       expect(events.filter(event => event.type === 'usage')).toEqual([
@@ -78,15 +84,10 @@ describe('Cursor private SDK worker', () => {
       id: 'run-native', agentId: 'agent-native', async *stream() {}, cancel: vi.fn(),
       wait: async () => ({ id: 'run-native', status, error: { message: 'private-native-diagnostic' } }),
     })) as unknown as typeof native.agent.send;
-    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: {
-      url: 'http://127.0.0.1:3031/mcp', headers: { Authorization: 'Bearer token' }, names: [],
-    } }, event => events.push(event), async () => native.sdk);
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: hostMcp() }, event => events.push(event), async () => native.sdk);
     try {
       await expect(controller!.submit(wire)).rejects.toMatchObject({ code: 'OFFICIAL_CURSOR_FAILED' });
-      expect(events.filter(event => event.type === 'usage-evidence')).toEqual([{
-        type: 'usage-evidence', uuid: wire.uuid, sessionId: 'agent-native', outcome, source: 'unavailable',
-        raw: { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null },
-      }]);
+      expectUnavailableUsage(events, outcome);
       expect(JSON.stringify(events)).not.toContain('private-native-diagnostic');
     } finally { await controller!.close(); }
   });
@@ -100,16 +101,11 @@ describe('Cursor private SDK worker', () => {
         inputTokens: 400, outputTokens: 50, cacheReadTokens: 20, cacheWriteTokens: 2, totalTokens: 452,
       } }),
     })) as typeof native.agent.send;
-    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: {
-      url: 'http://127.0.0.1:3031/mcp', headers: { Authorization: 'Bearer token' }, names: [],
-    } }, event => events.push(event), async () => native.sdk);
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: hostMcp() }, event => events.push(event), async () => native.sdk);
     try {
       await controller!.submit(wire);
       expect(events.find(event => event.type === 'usage')).toMatchObject({ inputTokens: 400, outputTokens: 50 });
-      expect(events.filter(event => event.type === 'usage-evidence')).toEqual([{
-        type: 'usage-evidence', uuid: wire.uuid, sessionId: 'agent-native', outcome: 'completed', source: 'unavailable',
-        raw: { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null },
-      }]);
+      expectUnavailableUsage(events, 'completed');
     } finally { await controller!.close(); }
   });
 
@@ -126,15 +122,10 @@ describe('Cursor private SDK worker', () => {
         return { id: 'run-native', status: 'finished', usage: { inputTokens: 9, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 11 } };
       },
     })) as typeof native.agent.send;
-    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: {
-      url: 'http://127.0.0.1:3031/mcp', headers: { Authorization: 'Bearer token' }, names: [],
-    } }, event => events.push(event), async () => native.sdk);
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: hostMcp() }, event => events.push(event), async () => native.sdk);
     try {
       await expect(controller!.submit(wire)).rejects.toBe(error);
-      expect(events.filter(event => event.type === 'usage-evidence')).toEqual([{
-        type: 'usage-evidence', uuid: wire.uuid, sessionId: 'agent-native', outcome: 'failed', source: 'unavailable',
-        raw: { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null },
-      }]);
+      expectUnavailableUsage(events, 'failed');
       expect(JSON.stringify(events)).not.toContain('private-sdk-error');
     } finally { await controller!.close(); }
   });

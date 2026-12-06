@@ -160,7 +160,7 @@ export async function serveTaskSplitLayout(page: Page, initial?: string | Snapsh
   await page.route('**/api/split-workspace/commands', route => {
     const command = route.request().postDataJSON();
     layout = taskSplitCommand(layout, command, snapshot);
-    return route.fulfill({json: {commandId: command.id, seq: layout.revision, result: layout}});
+    return route.fulfill({json: {commandId: command.id, eventSeq: layout.revision, result: layout}});
   });
 }
 export const branchGraphSpec = (orientation: 'vertical' | 'horizontal'): TaskSpec => ({ root: 'graph', elements: { graph: { type: 'RelationshipGraph', props: { dataBinding: 'graph', stateKey: 'selectedCommit', label: 'Release branches', orientation } } } });

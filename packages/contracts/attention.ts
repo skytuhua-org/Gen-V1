@@ -7,7 +7,12 @@ export const attentionItemSchema=z.strictObject({
  destination:z.strictObject({threadId:identity,projectId:identity.optional(),requestId:identity.optional(),operationId:identity.optional()}),
 });
 export type AttentionItem=z.infer<typeof attentionItemSchema>;
-export interface AttentionEnvelope {items:AttentionItem[];unread:number;sequence:number}
+export const attentionEnvelopeSchema=z.strictObject({
+ items:z.array(attentionItemSchema).max(1000),
+ unread:z.number().int().nonnegative().max(1000),
+ sequence:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+}).refine(value=>value.unread===value.items.filter(item=>!item.read).length);
+export type AttentionEnvelope=z.infer<typeof attentionEnvelopeSchema>;
 export const attentionCommandSchema=z.strictObject({id:identity,eventId:identity,type:z.enum(['read','unread','dismiss-popup'])});
 export type AttentionCommand=z.infer<typeof attentionCommandSchema>;
 export interface AttentionDelivery {items:AttentionItem[];preferences:{threadNotifications:'off'|'notifications'|'sound'|'both';inAppNotifications:boolean;volume:number;preview:'full'|'title'|'private';quietHours:{enabled:boolean;start:string;end:string}}}

@@ -9,6 +9,12 @@ import {
 import {digest, type Store} from '../storage/store.ts';
 import {currentResearchGrant, researchDenied, researchHash} from './capture.ts';
 
+const researchCursorPayloadSchema=z.strictObject({binding:researchHashSchema,after:z.string().regex(/^[a-f0-9]{64}:[A-Za-z0-9:_-]{1,200}$/)});
+/** Validate signed cursor payload fields before keyset paging arithmetic. */
+export function parseResearchCursorPayload(value:unknown):z.infer<typeof researchCursorPayloadSchema>|null{
+ const parsed=researchCursorPayloadSchema.safeParse(value);
+ return parsed.success?parsed.data:null;
+}
 const invalidResearchState = (): never => {throw new HarnessError('RESEARCH_STORE_INVALID', 'Durable research state is invalid.');};
 const researchId = z.string().min(1).max(200).regex(/^[A-Za-z0-9:_-]+$/);
 const sourceIdentitySchema = z.discriminatedUnion('kind', [
@@ -131,8 +137,8 @@ export class PersonalResearchRepository implements ResearchProvider {
       const expected = createHmac('sha256', this.cursorSecret).update(payload ?? '').digest('base64url');
       if (!signature || extra !== undefined || signature.length !== expected.length || !/^[A-Za-z0-9_-]+$/.test(signature) || !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) throw new HarnessError('INVALID_CURSOR', 'Choose a current research page.');
       try {
-        const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-        if (decoded.binding !== binding || typeof decoded.after !== 'string' || !/^[a-f0-9]{64}:[A-Za-z0-9:_-]{1,200}$/.test(decoded.after)) throw Error();
+        const decoded = parseResearchCursorPayload(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')));
+        if (!decoded || decoded.binding !== binding) throw Error();
         after = decoded.after;
       } catch {throw new HarnessError('INVALID_CURSOR', 'Choose a current research page.');}
     }
