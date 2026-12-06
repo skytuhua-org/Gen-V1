@@ -865,7 +865,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect(work.state).toBe("QUEUED");
       const started = await f.coordinator.startCommand(work.workId);
       work = started;
-      // A non-interactive short service command may legitimately finish before
+      // A short service command may legitimately finish before
       // the launch admission call returns; both states must carry the same job.
       expect(["RUNNING", "SETTLED"]).toContain(started.state);
       expect(started.launchAdmission?.serviceJob?.adapterId).toBe("windows-task-scheduler-v1");
