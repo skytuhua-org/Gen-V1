@@ -59,6 +59,20 @@ it('canonicalizes legacy date-only account timestamps and filters invalid accoun
   expect(accounts.some((row: {id: string}) => row.id === '22222222-2222-4222-8222-222222222222')).toBe(false);
 });
 
+it('canonicalizes a valid unused skill and filters malformed proposal rows without hiding valid metadata', async () => {
+  const f = await fixture();
+  f.store.internal('skill-filter.fixture', null, () => {
+    f.store.put('skill', 'unused-skill', null, {name: 'unused-skill', description: 'Never used', category: 'general', revision: 1, state: 'active', enabled: true, protected: false, origin: 'user', managed: false, author: 'user', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', patchCount: 0});
+    f.store.put('skillProposal', 'malformed-proposal', null, {id: 'malformed-proposal', createdAt: '', status: 'pending', targets: ['read-case'], actor: {kind: 'agent', threadId: 'empty'}});
+    f.store.put('skillProposal', 'valid-proposal', null, {id: 'valid-proposal', createdAt: '2026-11-06T00:00:00Z', status: 'pending', targets: ['read-case'], actor: {kind: 'agent', threadId: 'empty'}});
+  });
+  const response = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
+  expect(response.statusCode).toBe(200);
+  expect(shellSettingsReadModelSchema.safeParse(response.json()).success).toBe(true);
+  expect(response.json().skills.find((item: {name: string}) => item.name === 'unused-skill')).toMatchObject({useCount: 0, lastUsedAt: null});
+  expect(response.json().skillProposals.map((item: {id: string}) => item.id)).toEqual(['valid-proposal']);
+});
+
 it('projects upstream Hermes skill rows with ISO offsets and absent optional metadata canonically', async () => {
   const f = await fixture();
   f.store.internal('skill.fixture', null, () => f.store.put('skill', 'upstream-skill', null, {
@@ -150,7 +164,7 @@ it('withholds unknown nested learning and usage fields while keeping reported re
 
 it('withholds unknown retained proposal actor fields without reading proposal operations', async () => {
   const f = await fixture();
-  f.store.internal('proposal.fixture', null, () => f.store.put('skillProposal', 'proposal', null, {id: 'proposal', createdAt: '', status: 'pending', targets: ['read-case'], actor: {kind: 'agent', threadId: 'empty', credential: 'NESTED_ACTOR_PRIVATE'}, operations: [{content: 'PROPOSAL_BODY_PRIVATE'}]}));
+  f.store.internal('proposal.fixture', null, () => f.store.put('skillProposal', 'proposal', null, {id: 'proposal', createdAt: '2026-11-06T00:00:00Z', status: 'pending', targets: ['read-case'], actor: {kind: 'agent', threadId: 'empty', credential: 'NESTED_ACTOR_PRIVATE'}, operations: [{content: 'PROPOSAL_BODY_PRIVATE'}]}));
   const response = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
   expect(response.statusCode).toBe(200);
   expect(response.json().skillProposals).toMatchObject([{id: 'proposal', actor: {kind: 'agent', threadId: 'empty'}}]);
@@ -207,7 +221,7 @@ it('keeps valid shell rows usable when stored projections contain legacy or malf
  const archive = await f.app.inject({url: '/api/shell/archive', headers: f.headers});
  expect(archive.statusCode).toBe(200); expect(archive.json()).toMatchObject({total: 2}); expect(archive.json().items.map((item: {id: string}) => item.id)).toContain('legacy-valid');
  const settings = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
- expect(settings.statusCode).toBe(200); expect(settings.json().learning.lastReview.usage).toMatchObject({inputTokens: 12}); expect(settings.json().learning.lastReview.usage).not.toHaveProperty('contextBreakdown'); expect(settings.json().counts).toMatchObject({threads: 3, archivedThreads: 2});
+ expect(settings.statusCode).toBe(200); expect(settings.json().learning.lastReview).toBeNull(); expect(settings.json().counts).toMatchObject({threads: 3, archivedThreads: 2});
  const retry = await f.app.inject({url: '/api/shell/navigation', headers: f.headers});
  expect(retry.statusCode).toBe(200); expect(retry.json()).toMatchObject({total: navigation.json().total});
  expect(f.store.get<{title: string}>('thread', 'incomplete')).toMatchObject({title: 'Incomplete legacy row'});
