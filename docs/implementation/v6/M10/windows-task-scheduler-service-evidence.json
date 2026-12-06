@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T15:18:15Z",
+  "generatedAt": "2026-12-06T16:18:58.964721Z",
   "platform": {
     "platform": "win32",
     "release": "10.0.20348",
@@ -192,6 +192,82 @@
         "osRestart": false
       },
       "interpretation": "A disconnected but still logged-on RDP session continued the exact confined worker heartbeat. Logging the user off stopped heartbeat advancement; no exact terminal receipt was produced, the task registration remained Ready, reconnect returned no custody, and the orphan registration was manually deleted. This is a negative boundary proof, not a termination-receipt or restart-survival proof."
+    },
+    {
+      "name": "controlled-fault-injection",
+      "mode": "exact packaged candidate production-composition proof as non-administrator GenM10Host",
+      "candidateOnly": true,
+      "candidateSource": "exact candidate package built from local branch devin/m10-task-scheduler-interactive; final evidence must be regenerated if the merged source differs",
+      "accountBoundary": "exact same non-administrator interactive GenM10Host account; administrator was used only to inject the controlled payload kill and receipt loss faults",
+      "abruptPayloadTermination": {
+        "job": {
+          "adapterId": "windows-task-scheduler-v1",
+          "jobName": "GenV1-M10-0089be82eb1ad448fd675e879d41fa6d",
+          "specDigest": "972d9fd696fa7bc88442b85004c0f7cb2aa992e95d747fd37c0c960e1a89c2cc",
+          "registeredAt": "2026-12-06T16:14:13.671Z"
+        },
+        "workerTree": [
+          24504,
+          1536
+        ],
+        "payload": "payload:25688",
+        "heartbeatBeforeKill": "1796573659780",
+        "heartbeatAfterKill": "1796573659986",
+        "registrationAfterExit": "Ready",
+        "reconnectReturnedTerminalCustody": true,
+        "terminal": {
+          "exitCode": 1,
+          "termination": "NONE"
+        },
+        "unregistered": true,
+        "interpretation": "killing the exact confined payload produced a worker terminal receipt with exitCode 1 and termination NONE; reconnect reconciled exact terminal evidence and no foreign/reused process was signaled"
+      },
+      "lostTerminalReceipt": {
+        "job": {
+          "adapterId": "windows-task-scheduler-v1",
+          "jobName": "GenV1-M10-82e0ff3cf4310dd9b3ab3f6528ddc29c",
+          "specDigest": "f26758f97c161bd12a709ef043de631d24fce373d40157fed0daec42e046d0bf",
+          "registeredAt": "2026-12-06T16:15:16.625Z"
+        },
+        "workerTree": [
+          20084,
+          20300
+        ],
+        "payload": "payload:8276",
+        "heartbeatAfterKill": "1796573721870",
+        "backupReceiptSha256": "2bc241d56e7546b9c6515740e99983d41f8736c14109583cd4ca9bf91095edb6",
+        "reconnectReturnedTerminalCustody": true,
+        "terminalRead": {
+          "errorCode": "VERIFICATION_BACKEND_FAILED",
+          "errorMessage": "The service worker terminal receipt is missing or malformed."
+        },
+        "unregistered": true,
+        "interpretation": "with the exact exit receipt deliberately removed, terminal reconciliation failed closed as VERIFICATION_BACKEND_FAILED instead of inventing an outcome or signaling a foreign process; the dead exact registration could still be removed after reconciliation"
+      },
+      "failedReconnect": {
+        "job": {
+          "adapterId": "windows-task-scheduler-v1",
+          "jobName": "GenV1-M10-099af666fab1176db33265b56c1cc86e",
+          "specDigest": "20502958e45d943e7425981e7f7eb4e3c7da424eabb81bb65372843fdb6ff1f3",
+          "registeredAt": "2026-12-06T16:16:58.933Z"
+        },
+        "workerTree": [
+          20440,
+          29188
+        ],
+        "registrationDuringTamper": "Running",
+        "reconnectedWhileDigestTampered": false,
+        "foreignControlAvoided": true,
+        "postRestoreTerminal": {
+          "exitCode": 1,
+          "termination": "TIMEOUT"
+        },
+        "unregisteredAfterExactRecovery": true,
+        "interpretation": "mutating the immutable spec made reconnect refuse custody while the original task remained Running; no stop request or terminate was issued during ambiguity, and only after the original spec was restored did exact terminal reconciliation/unregister proceed"
+      },
+      "orphanSweepAfterCleanup": "GEN_APPC_SWEEP_OK 0; ledger contained only acl.lock after the controlled scenarios",
+      "survivalProven": false,
+      "interpretation": "controlled faults fail closed with exact receipts or explicit verification failure; none proves service restart, OS restart, logoff survival, arbitrary payload compatibility, or cross-account custody"
     }
   ]
 }
