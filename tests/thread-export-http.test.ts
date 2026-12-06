@@ -54,6 +54,14 @@ describe('thread markdown export route', () => {
     }
   });
 
+  it('exports canonical untitled artifacts accepted by the host', async () => {
+    const f = await fixture(1);
+    f.store.internal('fixture.untitled-artifact', 'export-me', () => f.store.put('artifact', 'artifact-empty-title', 'export-me', {id: 'artifact-empty-title', threadId: 'export-me', title: '', purpose: 'Untitled interface', kind: 'structured'}));
+    const response = await f.app.inject({url: path, headers: f.headers});
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain('### Artifact');
+  });
+
   it('fails closed when durable message evidence is malformed', async () => {
     const f = await fixture(1);
     const message = f.store.get<Message>('message', 'm-0')!;

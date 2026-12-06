@@ -33,7 +33,7 @@ const exportRequestSchema = z.looseObject({
   status: z.enum(['pending', 'accepted', 'withdrawn', 'superseded']), response: z.unknown().optional(),
 });
 const exportArtifactSchema = z.looseObject({
-  id, threadId: id, title: z.string().min(1).max(1000), purpose: z.string(), kind: z.enum(['structured', 'widget']),
+  id, threadId: id, title: z.string().max(1000), purpose: z.string(), kind: z.enum(['structured', 'widget']),
 });
 const exportResourceSchema = z.looseObject({
   id, threadId: id, kind: z.enum(['project', 'file', 'database', 'export', 'attachment']), label: z.string(), path: z.string().min(1).max(32768),
