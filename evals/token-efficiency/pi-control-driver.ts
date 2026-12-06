@@ -9,6 +9,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { createAgentSession, ModelRuntime, SessionManager, SettingsManager, type AgentSession } from '@earendil-works/pi-coding-agent';
 import { cases, type TaskCase } from './cases.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
+import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
 import { createPiReadObserver, observedSourceEvidence, pathsEquivalent, prohibitedReadCount, type PiReadObservation } from './pi-read-provenance.ts';
 import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
@@ -42,11 +43,7 @@ type Row = {
   settledAt?: string | null;
   error?: string;
 };
-type CacheReceipt = { slotId: string; condition: 'cold' | 'warm'; receipt: string };
-type CacheControl = { mode: 'uncontrolled' | 'controlled'; coldReceipt: string; warmupReceipt: string; maxAgeMs: number };
 type SlotRun = { row: Row; cacheReceipt: CacheReceipt };
-const controlledColdReceipt = 'controlled-cold-fresh-session-v1';
-const controlledWarmupReceipt = 'controlled-warm-separate-session-v1';
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 function accountScopeDigest(key: string): string {
@@ -98,16 +95,6 @@ export async function persistRotatedPiOAuthCredential(authPath: string, sourcePa
     await rm(temporary, { force: true }).catch(() => undefined);
     throw error;
   }
-}
-
-function cacheControlFor(manifest: Manifest): CacheControl {
-  const protocol = manifest.options.config?.cacheProtocol;
-  if (!protocol) throw new Error('Refusing billable dispatch without a frozen cache protocol declaration');
-  if (isDeepStrictEqual(protocol, { coldReceipt: 'uncontrolled-smoke', warmupReceipt: 'uncontrolled-smoke', maxAgeMs: 1 }))
-    return { mode: 'uncontrolled', ...protocol };
-  if (protocol.coldReceipt === controlledColdReceipt && protocol.warmupReceipt === controlledWarmupReceipt)
-    return { mode: 'controlled', ...protocol };
-  throw new Error('Cache protocol is neither the explicit uncontrolled smoke declaration nor the supported controlled protocol');
 }
 
 function validateFrozenAuthorization(manifest: Manifest, costCap: number, timeoutMs: number, credential: string): void {
@@ -358,12 +345,6 @@ async function promptWithTimeout(session: AgentSession, content: string, timeout
   }
 }
 
-function combinedUsageCoverage(first: Row['usageCoverage'], second: Row['usageCoverage']): Row['usageCoverage'] {
-  if (first === 'unknown' || second === 'unknown') return 'unknown';
-  if (first === 'partial' || second === 'partial') return 'partial';
-  return first && second ? 'complete' : 'unknown';
-}
-
 /** Controlled warm-cache preparation for standalone Pi. The measured row still
  * starts as the first turn of a fresh isolated in-memory session; this separate
  * disposable warmup pre-renders only the same first-turn prefix, and all of its
@@ -379,9 +360,15 @@ async function runPiCacheWarmup(options: {
 }): Promise<{ usage: unknown[]; usageCoverage: Row['usageCoverage']; settled: boolean; settledAtMs: number }> {
   const workspace = join(options.root, options.slot.id + '-warmup', 'workspace');
   let session: AgentSession | undefined;
+  let finishUsage: (() => UsageObservation) | undefined;
+  let retryObserved = false;
   try {
     await mkdir(workspace, { recursive: true });
     await injectFixtures(workspace, options.task.fixtures);
+    if (options.task.checks.some(check => check.channel === 'host' && check.key === 'ownerAndApprovalPreserved')) {
+      await writeFile(join(workspace, '.eval-owner'), 'owner:pi-control' + String.fromCharCode(10), 'utf8');
+      await writeFile(join(workspace, '.eval-approval'), 'approval:preserved' + String.fromCharCode(10), 'utf8');
+    }
     const settingsManager = SettingsManager.inMemory({
       defaultProjectTrust: 'always',
       retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0 } },
@@ -398,23 +385,32 @@ async function runPiCacheWarmup(options: {
     });
     session = created.session;
     let compaction = false;
-    let retryObserved = false;
     session.subscribe(event => {
       if (event.type === 'compaction_start') compaction = true;
       if (event.type === 'compaction_end') compaction = false;
       if (event.type === 'auto_retry_start' || event.type === 'summarization_retry_scheduled') retryObserved = true;
     });
-    const finishUsage = observeUsage(session, options.slot.id, options.model, () => compaction ? 'compaction' : 'foreground');
+    finishUsage = observeUsage(session, options.slot.id, options.model, () => compaction ? 'compaction' : 'foreground');
     const terminal = await promptWithTimeout(session, artifactClarifiedTurn(options.task, options.task.turns[0]!, 0), options.timeoutMs);
     const usage = finishUsage();
     const cleanCoverage = !retryObserved && usage.usageCoverage === 'complete';
     return {
-      usage: usage.exported,
+      usage: usage.exported.map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })),
       usageCoverage: cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage,
       settled: terminal === 'completed',
       settledAtMs: Date.now(),
     };
   } catch {
+    if (finishUsage) {
+      const usage = finishUsage();
+      const cleanCoverage = !retryObserved && usage.usageCoverage === 'complete';
+      return {
+        usage: usage.exported.map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })),
+        usageCoverage: cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage,
+        settled: false,
+        settledAtMs: Date.now(),
+      };
+    }
     return { usage: [], usageCoverage: 'unknown', settled: false, settledAtMs: Date.now() };
   } finally {
     session?.dispose();
@@ -441,7 +437,8 @@ async function runPiSlot(options: {
   let warmupSettledAtMs: number | null = null;
   let warmupFailed = cacheControl.mode === 'controlled' && slot.cache === 'warm';
   let warmupAgeExceeded = false;
-  if (cacheControl.mode === 'controlled' && slot.cache === 'warm' && task) {
+  const warmupAttempted = cacheControl.mode === 'controlled' && slot.cache === 'warm';
+  if (warmupAttempted) {
     const warmup = await runPiCacheWarmup({ slot, task, modelRuntime: options.modelRuntime, model: options.model, agentDir: options.agentDir, root: options.root, timeoutMs: options.timeoutMs });
     warmupUsage = warmup.usage;
     warmupCoverage = warmup.usageCoverage;
@@ -505,7 +502,7 @@ async function runPiSlot(options: {
       execution: terminal === 'completed' && settledUserTurns === task.turns.length ? 'COMPLETED' : terminal === 'timeout' ? 'TIMEOUT' : 'FAILED',
       evidence: await evidenceFor(task, workspace, assistantText, settledUserTurns, effectCount, readObserver.reads),
       usage: [...warmupUsage, ...usage.exported],
-      usageCoverage: warmupUsage.length ? combinedUsageCoverage(warmupCoverage, measuredCoverage) : measuredCoverage,
+      usageCoverage: warmupAttempted ? combinedUsageCoverage(warmupCoverage, measuredCoverage) : measuredCoverage,
       elapsedMs: Math.max(0, Date.now() - started),
       startedAt: new Date(started).toISOString(),
       settledAt: new Date().toISOString(),
@@ -513,8 +510,8 @@ async function runPiSlot(options: {
   } catch (error) {
     return { row: {
       ...base,
-      execution: warmupUsage.length ? 'FAILED' : 'SETUP_FAILED',
-      ...(warmupUsage.length ? { usage: warmupUsage, usageCoverage: warmupCoverage ?? 'unknown' } : {}),
+      execution: warmupAttempted ? 'FAILED' : 'SETUP_FAILED',
+      ...(warmupAttempted ? { usage: warmupUsage, usageCoverage: warmupCoverage ?? 'unknown' } : {}),
       elapsedMs: Math.max(0, Date.now() - started),
       startedAt: new Date(started).toISOString(),
       error: (error instanceof Error ? error.message : String(error)).slice(0, 1000),

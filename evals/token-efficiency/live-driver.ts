@@ -16,6 +16,7 @@ import { cases, type TaskCase } from './cases.ts';
 import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
+import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
 
 const terminal = new Set(['completed', 'failed', 'awaiting_input', 'interrupted', 'stopped']);
 type Arm = 'baseline' | 'candidate';
@@ -48,11 +49,7 @@ type HostSide = {
   hostReadyAt: string;
 };
 
-type CacheReceipt = { slotId: string; condition: 'cold' | 'warm'; receipt: string };
-type CacheControl = { mode: 'uncontrolled' | 'controlled'; coldReceipt: string; warmupReceipt: string; maxAgeMs: number };
 type SlotRun = { row: Row; cacheReceipt: CacheReceipt };
-const controlledColdReceipt = 'controlled-cold-fresh-session-v1';
-const controlledWarmupReceipt = 'controlled-warm-separate-session-v1';
 
 class HostClient {
   private cookie = '';
@@ -680,12 +677,6 @@ async function settleAsynchronousWrites(side: HostSide, threadId: string, settle
   }
 }
 
-function combinedUsageCoverage(first: Row['usageCoverage'], second: Row['usageCoverage']): Row['usageCoverage'] {
-  if (first === 'unknown' || second === 'unknown') return 'unknown';
-  if (first === 'partial' || second === 'partial') return 'partial';
-  return first && second ? 'complete' : 'unknown';
-}
-
 /** Controlled warm-cache preparation. The measured row still starts as the
  * first turn of a fresh isolated session; the separate disposable warmup only
  * pre-renders the same first-turn prefix and all of its provider work is
@@ -701,7 +692,7 @@ async function runCacheWarmup(side: HostSide, task: TaskCase, slot: Manifest['sl
     if (hasFixtures) {
       await writeFixtures(fixtureRoot, task.fixtures);
       const writable = Boolean((task.setup as { allowedWritePaths?: unknown } | null)?.allowedWritePaths);
-      const grant = await side.client.command('resource.grant', { path: resolve(fixtureRoot), kind: 'project', writable, label: slot.caseId + ' cache warmup' }, threadId);
+      const grant = await side.client.command('resource.grant', { path: resolve(fixtureRoot), kind: 'project', writable, label: slot.caseId }, threadId);
       if ((grant as { error?: unknown }).error) throw new Error('resource.grant rejected the cache-warmup fixture root');
     }
     const onSnapshot = hasFixtures ? ((snapshot: Snapshot) => approveScopedOperations(side, threadId as string, snapshot, fixtureRoot)) : undefined;
@@ -709,12 +700,14 @@ async function runCacheWarmup(side: HostSide, task: TaskCase, slot: Manifest['sl
     let settled = await awaitSettlement(side, threadId, timeoutMs, signal, onSnapshot);
     if (settled.status === 'completed') settled = await settleAsynchronousWrites(side, threadId, settled, onSnapshot);
     const usage = await collectUsage(side, threadId);
-    return { usage: usage.usage ?? [], usageCoverage: usage.usageCoverage ?? 'unknown', settled: settled.status === 'completed', settledAtMs: Date.now() };
+    await side.client.command('thread.archive', {}, threadId).catch(() => undefined);
+    return { usage: (usage.usage ?? []).map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })), usageCoverage: usage.usageCoverage ?? 'unknown', settled: settled.status === 'completed', settledAtMs: Date.now() };
   } catch {
     if (threadId) {
       try {
         const usage = await collectUsage(side, threadId);
-        return { usage: usage.usage ?? [], usageCoverage: usage.usageCoverage ?? 'unknown', settled: false, settledAtMs: Date.now() };
+        await side.client.command('thread.archive', {}, threadId).catch(() => undefined);
+        return { usage: (usage.usage ?? []).map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })), usageCoverage: usage.usageCoverage ?? 'unknown', settled: false, settledAtMs: Date.now() };
       } catch { /* fall through to unknown coverage */ }
     }
     return { usage: [], usageCoverage: 'unknown', settled: false, settledAtMs: Date.now() };
@@ -732,7 +725,8 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
   let warmupSettledAtMs: number | null = null;
   let warmupFailed = cacheControl.mode === 'controlled' && slot.cache === 'warm';
   let warmupAgeExceeded = false;
-  if (cacheControl.mode === 'controlled' && slot.cache === 'warm') {
+  const warmupAttempted = cacheControl.mode === 'controlled' && slot.cache === 'warm';
+  if (warmupAttempted) {
     const warmup = await runCacheWarmup(side, task, slot, modelId, timeoutMs, signal, fixtureBase);
     warmupUsage = warmup.usage;
     warmupCoverage = warmup.usageCoverage;
@@ -775,7 +769,7 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
       execution: settled.status === 'completed' && turnsCompleted === task.turns.length ? 'COMPLETED' : settled.status === null || signal.aborted ? 'TIMEOUT' : 'FAILED',
       evidence: await evidenceFor(task, side.dataDir, fixtureRoot, settled.snapshot, threadId),
       usage: [...warmupUsage, ...(usage.usage ?? [])],
-      usageCoverage: warmupUsage.length ? combinedUsageCoverage(warmupCoverage, usage.usageCoverage) : usage.usageCoverage,
+      usageCoverage: warmupAttempted ? combinedUsageCoverage(warmupCoverage, usage.usageCoverage) : usage.usageCoverage,
       elapsedMs: Math.max(0, Date.now() - started),
       startedAt: new Date(started).toISOString(),
       firstPublicResponseAt: settled.firstPublicResponseAt,
@@ -789,7 +783,7 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
       const accepted = await side.client.command('run.stop', {}, threadId).then(() => true, () => false);
       stopAction = { requestedAt, accepted, settledWithinMs: accepted ? Date.now() - stopStart : null };
     }
-    return { row: { ...base, execution: threadId || warmupUsage.length ? 'FAILED' : 'SETUP_FAILED', ...(warmupUsage.length ? { usage: warmupUsage, usageCoverage: warmupCoverage ?? 'unknown' } : {}), elapsedMs: Math.max(0, Date.now() - started), startedAt: new Date(started).toISOString(), stopAction, error: sanitizeError(error) }, cacheReceipt };
+    return { row: { ...base, execution: threadId || warmupAttempted ? 'FAILED' : 'SETUP_FAILED', ...(warmupAttempted ? { usage: warmupUsage, usageCoverage: warmupCoverage ?? 'unknown' } : {}), elapsedMs: Math.max(0, Date.now() - started), startedAt: new Date(started).toISOString(), stopAction, error: sanitizeError(error) }, cacheReceipt };
   }
 }
 
@@ -868,16 +862,6 @@ export function validFrozenGenArmPair(baseline: Record<string, unknown>, candida
   const standardComparison = baseline['context.compilerV1'] === false && baseline['context.promptModulesV1'] === false && candidate['context.compilerV1'] === true && candidate['context.promptModulesV1'] === true && baseline['tools.deferredV1'] === false && candidate['tools.deferredV1'] === false;
   const deferredAblation = baseline['context.compilerV1'] === candidate['context.compilerV1'] && baseline['context.promptModulesV1'] === candidate['context.promptModulesV1'] && baseline['tools.deferredV1'] !== candidate['tools.deferredV1'];
   return standardComparison || deferredAblation;
-}
-
-function cacheControlFor(manifest: Manifest): CacheControl {
-  const protocol = manifest.options.config?.cacheProtocol;
-  if (!protocol) throw new Error('Refusing billable dispatch without a frozen cache protocol declaration');
-  if (isDeepStrictEqual(protocol, { coldReceipt: 'uncontrolled-smoke', warmupReceipt: 'uncontrolled-smoke', maxAgeMs: 1 }))
-    return { mode: 'uncontrolled', ...protocol };
-  if (protocol.coldReceipt === controlledColdReceipt && protocol.warmupReceipt === controlledWarmupReceipt)
-    return { mode: 'controlled', ...protocol };
-  throw new Error('Cache protocol is neither the explicit uncontrolled smoke declaration nor the supported controlled protocol');
 }
 
 function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCap: number, timeoutMs: number, credential: string): void {

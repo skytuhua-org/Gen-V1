@@ -143,6 +143,8 @@ export function replay(manifest: Manifest, input: unknown) {
   const cacheBySlot = new Map<string, NonNullable<typeof recording.cacheReceipts>[number]>();
   for (const receipt of recording.cacheReceipts ?? []) {
     if (!scheduled.has(receipt.slotId) || cacheBySlot.has(receipt.slotId)) throw new Error('Unexpected or duplicate cache receipt');
+    const row = rowBySlot.get(receipt.slotId);
+    if (!row || row.execution === 'SETUP_FAILED') throw new Error('Cache receipt does not belong to a valid measured start');
     cacheBySlot.set(receipt.slotId, receipt);
   }
   const cacheProtocol = { verified: 0, unverified: 0, mismatched: 0 };
