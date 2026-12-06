@@ -129,7 +129,18 @@ function tokenSizing(clusters: readonly TokenCluster[], assumptions: HoldoutSizi
   const keys = ['candidateTokens', 'candidateSuccesses', 'baselineTokens', 'baselineSuccesses'] as const;
   const means = Object.fromEntries(keys.map(key => [key, mean(clusters.map(row => row[key]))])) as Record<typeof keys[number], number>;
   if (means.candidateTokens <= 0 || means.candidateSuccesses <= 0 || means.baselineTokens <= 0 || means.baselineSuccesses <= 0)
-    throw new Error('Aggregate token and success means must be positive; exact ratio sizing is unavailable');
+    return {
+      clusterCount: clusters.length,
+      observedRatio: null,
+      logRatioInfluenceVariance: null,
+      conservativeVarianceInflation: assumptions.varianceInflation,
+      assumedTrueRatio: assumptions.token.assumedTrueRatio,
+      requiredClustersAtAssumedTrueRatio: null,
+      boundaryRatio: assumptions.token.boundaryRatio,
+      requiredClustersAtBoundaryRatio: null,
+      requiredClusters: null,
+      unavailable: 'aggregate token and success means must be positive; exact ratio sizing is unavailable',
+    };
   const influence = clusters.map(row =>
     (row.candidateTokens - means.candidateTokens) / means.candidateTokens
     - (row.candidateSuccesses - means.candidateSuccesses) / means.candidateSuccesses
@@ -153,6 +164,7 @@ function tokenSizing(clusters: readonly TokenCluster[], assumptions: HoldoutSizi
     boundaryRatio: assumptions.token.boundaryRatio,
     requiredClustersAtBoundaryRatio: boundary,
     requiredClusters: assumed !== null && boundary !== null ? Math.max(assumed, boundary) : null,
+    unavailable: null,
   };
 }
 

@@ -50,6 +50,18 @@ describe('final holdout sizing', () => {
     expect(result.incompleteReasons.join(' ')).toContain('quality');
   });
 
+  it('reports token sizing unavailable rather than aborting when an arm has no verified successes', () => {
+    const result = sizeFinalHoldout({
+      version: 1, screeningDigest, assumptions, qualityClusters,
+      tokenClusters: tokenClusters.map(row => ({ ...row, candidateSuccesses: 0 })),
+    });
+    expect(result.status).toBe('HOLD_INPUT_INCOMPLETE');
+    expect(result.token.requiredClusters).toBeNull();
+    expect(result.token.unavailable).toContain('aggregate token and success means');
+    expect(result.quality.overall.requiredClusters).toBeGreaterThanOrEqual(2);
+    expect(result.requiredPairedTaskClusters).toBeNull();
+  });
+
   it('retains zero-success clusters because failed verified work still informs the ratio', () => {
     const result = sizeFinalHoldout({
       version: 1, screeningDigest, assumptions,
