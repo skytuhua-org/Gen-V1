@@ -20,7 +20,7 @@ import type { WorkspaceActionOutcomes } from './action-outcomes.ts';
 import { checkedWorkspaceCustodyState, storedWorkspaceCustodyThread } from './workspace-custody-state.ts';
 
 const kind = 'workspacePublish';
-const publishDataRecordSchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(), provenance: z.string().min(1), createdAt: z.string().min(1), value: z.unknown() });
+const publishDataRecordSchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(), provenance: z.string().min(1), createdAt: z.string().min(1).optional(), value: z.unknown() });
 
 function invalidPublishState(): never {
   throw new HarnessError('WORKSPACE_PUBLISH_STORE_INVALID', 'Durable workspace publish state is invalid.');
