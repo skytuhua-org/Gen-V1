@@ -5,7 +5,7 @@ import {chromium, type Browser} from '@playwright/test';
 describe('overlay entry motion', () => {
   let browser: Browser, css: string;
   beforeAll(async () => {
-    const paths = ['packages/ui-shell/tokens.css', 'packages/ui-shell/controls.css', 'apps/web/src/styles.css',
+    const paths = ['packages/ui-shell/tokens.css', 'packages/ui-shell/popover-motion.css', 'packages/ui-shell/controls.css', 'apps/web/src/styles.css',
       'apps/web/src/shell.css', 'apps/web/src/settings.css', 'apps/web/src/appearance.css',
       'apps/web/src/thread-hover/thread-hover.css', 'apps/web/src/relationship-graph.css'];
     css = (await Promise.all(paths.map(path => readFile(path, 'utf8')))).map(source => source.replace(/@import[^;]+;/g, '')).join('\n');
@@ -20,7 +20,8 @@ describe('overlay entry motion', () => {
       await page.addStyleTag({content: css});
       const entries = await page.evaluate(() => ['thread-hover-card', 'task-node-popover'].map(className => {
         const card = document.createElement('div');
-        card.className = className;
+        card.className = className === 'task-node-popover' ? `ui-popover ${className}` : className;
+        if (className === 'task-node-popover') card.dataset.popoverMotion = '';
         card.dataset.state = 'open';
         card.dataset.side = 'below';
         card.textContent = 'Readable details';
@@ -47,21 +48,31 @@ describe('overlay entry motion', () => {
       for (const entry of entries) {
         expect(entry.exitingOpacity, entry.className).toBeGreaterThan(0);
         expect(entry.exitingOpacity, entry.className).toBeLessThan(1);
-        expect(entry.samples, entry.className).toEqual(Array(7).fill('1'));
+        if (entry.className === 'task-node-popover') {
+          // The shared popover contract intentionally fades in; the exit-interruption
+          // assertion above remains the opacity-continuity guard.
+          expect(Number(entry.samples[0]), entry.className).toBe(0);
+          expect(Number(entry.samples[3]), entry.className).toBeGreaterThan(0);
+        } else {
+          expect(entry.samples, entry.className).toEqual(Array(7).fill('1'));
+        }
       }
       await page.emulateMedia({reducedMotion: 'reduce'});
       const reduced = await page.evaluate(() => ['thread-hover-card', 'task-node-popover'].flatMap(className => ['open', 'closed'].map(state => {
         const card = document.createElement('div');
-        card.className = className;
+        card.className = className === 'task-node-popover' ? `ui-popover ${className}` : className;
+        if (className === 'task-node-popover') card.dataset.popoverMotion = '';
         card.dataset.state = state;
         document.body.append(card);
-        const style = getComputedStyle(card), result = {animation: style.animationName,
+        const style = getComputedStyle(card), result = {className, animation: style.animationName,
           transitionMs: Math.max(...style.transitionDuration.split(',').map(value => parseFloat(value) * 1000))};
         card.remove();
         return result;
       })));
       for (const style of reduced) {
-        expect(style.animation).toBe('none');
+        // Reduced-motion popovers keep the approved opacity-only fade; bespoke
+        // cards such as thread-hover disable animation entirely.
+        expect(style.animation, style.className).toBe(style.className === 'task-node-popover' ? 'ui-popover-fade' : 'none');
         expect(style.transitionMs).toBeLessThanOrEqual(80);
       }
     } finally {await page.close();}
