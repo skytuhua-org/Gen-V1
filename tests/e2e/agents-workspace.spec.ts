@@ -22,6 +22,7 @@ async function setup(page: Page, candidate = false, burstHistory = false, delaye
  let release!: () => void;
  let gate = delayed ? new Promise<void>(resolve => {release = resolve;}) : Promise.resolve();
  const target = {authority: 'personal', parentThreadId: 'parent-00', jobId: 'job', parentRun: {runId: 'parent-run', epoch: 1}, childRun: {threadId: 'child-active', runId: 'child-run', epoch: 1}};
+ const ticketTarget = {parentThreadId: target.parentThreadId, jobId: target.jobId, parentRun: target.parentRun, childRun: target.childRun};
  await page.route('**/api/**', async route => {
   const url = new URL(route.request().url()); requests.push(url.pathname + url.search);
   if (url.pathname === '/api/plugins') return route.fulfill({json: {plugins: []}});
@@ -31,7 +32,7 @@ async function setup(page: Page, candidate = false, burstHistory = false, delaye
   if (url.pathname === '/api/shell-settings') return route.fulfill({json: {theme: 'dark', preferences: {}}});
   if (url.pathname === '/api/workspace') return route.fulfill({json: {state: {version: 1, revision: 1, activeCanvasId: 'agents', canvases: [{id: 'agents', name: 'All Agents', preset: 'all-agents', version: 1, panels: [], filter: 'all', projectIds: [], viewport: {x: 0, y: 0, zoom: 1}}], profiles: [], disabledKinds: [], integrations: {}}, projects: []}});
   if (url.pathname === '/api/agents/follow-up-target') return route.fulfill({json: target});
-  if (url.pathname.startsWith('/api/agents/inputs/')) return route.fulfill({json: {...target, id: url.pathname.split('/').at(-1), messageId: 'child-input', status: ticketStatus, createdAt: '2026-11-06', updatedAt: '2026-11-06'}});
+  if (url.pathname.startsWith('/api/agents/inputs/')) return route.fulfill({json: {...ticketTarget, id: url.pathname.split('/').at(-1), messageId: 'child-input', status: ticketStatus, createdAt: '2026-11-06', updatedAt: '2026-11-06'}});
   if (url.pathname === '/api/commands') {
    commands.push(route.request().postDataJSON());
    if (failSend) return route.fulfill({status: 503, json: {error: {code: 'TEMPORARY', message: 'Send interrupted. Retry.'}}});
@@ -126,7 +127,7 @@ test('a slower evidence request cannot replace the latest selected child', async
  await page.route('**/api/agent-work/output?*', async route => {
   const workId = new URL(route.request().url()).searchParams.get('workId');
   if (workId === 'first') await delayed;
-  await route.fulfill({json: {workId, output: workId === 'first' ? 'Older selection' : 'Latest selection', reportedOutcome: 'COMPLETED', verification: 'VERIFIED', outputStatus: 'current', evidence: [], lateArtifacts: 0}});
+  await route.fulfill({json: {workId, outputRef: null, output: workId === 'first' ? 'Older selection' : 'Latest selection', reportedOutcome: 'COMPLETED', verification: 'VERIFIED', outputStatus: 'current', evidence: [], lateArtifacts: 0}});
  });
  try {
   fixtureHost.release();
@@ -241,7 +242,7 @@ test('agent evidence separates reported outcome from verification and explains u
  await page.route('**/api/agent-work/plan?*', route => route.fulfill({json: {extension: false, planId: 'demo-plan'}}));
  await page.route('**/api/agent-work/messages?*', route => route.fulfill({json: {messages: []}}));
  await page.route('**/api/agent-work/output?*', route => route.fulfill({json: {
-  workId: 'evidence-work', output: {outcome: 'BLOCKED', summary: 'Missing current proof'}, reportedOutcome: 'BLOCKED', verification: 'REPORTED_BLOCKED', outputStatus: 'current', lateArtifacts: 0,
+  workId: 'evidence-work', outputRef: null, output: {outcome: 'BLOCKED', summary: 'Missing current proof'}, reportedOutcome: 'BLOCKED', verification: 'REPORTED_BLOCKED', outputStatus: 'current', lateArtifacts: 0,
   evidence: [
    {id: 'ev-current', revision: 1, currentRevision: 1, status: 'current', provenance: 'harness:verification', outcome: 'PASS', requirementIds: ['r1'], reason: null},
    {id: 'ev-stale', revision: 1, currentRevision: 2, status: 'stale', provenance: 'harness:verification', outcome: 'PASS', requirementIds: ['r1'], reason: 'durable revision is 2, not claimed revision 1'},
@@ -280,7 +281,7 @@ for (const fixture of [
  await page.route('**/api/agent-work/plan?*', route => route.fulfill({json: {extension: false, planId: 'demo-plan'}}));
  await page.route('**/api/agent-work/messages?*', route => route.fulfill({json: {messages: []}}));
  await page.route('**/api/agent-work/output?*', route => route.fulfill({json: {
-  workId: fixture.status + '-output', output: null, reportedOutcome: null, verification: 'REPORTED_UNVERIFIED', outputStatus: fixture.status, evidence: [], lateArtifacts: 0,
+  workId: fixture.status + '-output', outputRef: null, output: null, reportedOutcome: null, verification: 'REPORTED_UNVERIFIED', outputStatus: fixture.status, evidence: [], lateArtifacts: 0,
  }}));
  try {
   fixtureHost.release();
