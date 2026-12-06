@@ -53,6 +53,58 @@ it('discovers loopback models and completes with wire memory and zero monetary c
 });
 
 
+it.each([false, true])('reads model discovery with split UTF-8 and the exact byte limit (oversize %s)', async oversize => {
+ const prefix = Buffer.from('\uFEFF{"data":[{"id":"');
+ const suffix = Buffer.from('😀"}]}');
+ const chunks = [prefix, suffix.subarray(0, 2), suffix.subarray(2), Buffer.alloc(1024 * 1024 - prefix.length - suffix.length + Number(oversize), 32)];
+ const cancel = vi.fn();
+ const stream = new ReadableStream<Uint8Array>({
+   start(controller) { for (const chunk of chunks) controller.enqueue(chunk); if (!oversize) controller.close(); },
+   cancel,
+ });
+ const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(stream));
+ try {
+   const models = await discoverLocalOpenAiModels({ GEN_LOCAL_OPENAI_BASE_URL:'http://localhost:8080/v1' } as NodeJS.ProcessEnv);
+   expect(models.map(model => model.id)).toEqual(oversize ? [] : ['local-openai/😀']);
+   expect(stream.locked).toBe(false);
+   expect(cancel).toHaveBeenCalledTimes(Number(oversize));
+ } finally { fetch.mockRestore(); }
+});
+
+it.each(['oversize', 'deadline', 'stop'] as const)('bounds the local completion stream on %s', async mode => {
+ const cancel = vi.fn();
+ const stream = new ReadableStream<Uint8Array>({ start(controller) {
+   controller.enqueue(new Uint8Array(mode === 'oversize' ? 1024 * 1024 + 1 : 1));
+ }, cancel });
+ const calls = vi.spyOn(globalThis, 'fetch')
+   .mockResolvedValueOnce(Response.json({ data: [{ id: 'model.gguf' }] }))
+   .mockResolvedValueOnce(new Response(stream));
+ let settled: boolean | undefined;
+ const errors: unknown[] = [];
+ const context: DriverContext = {
+   dataDir:'data',taskDir:'task',manifest:{} as never,mcp:{} as never,memory:'',modelOnly:true,purpose:'memory-extraction',
+   current:()=>true, event(type,value) {
+     if (type === 'error') errors.push(value?.message);
+     if (type === 'settled') settled = Boolean(value?.aborted);
+   }, observed:async()=>[], inputIds:()=>[], own:()=>{}, ready:()=>{},
+ };
+ vi.useFakeTimers();
+ try {
+   const driver = await openLocalOpenAi(context, 'model.gguf', { GEN_LOCAL_OPENAI_BASE_URL:'http://localhost:8080/v1' } as NodeJS.ProcessEnv);
+   await driver.submit({ uuid:'wire', text:'synthetic', inputIds:[] });
+   await vi.advanceTimersByTimeAsync(0);
+   if (mode === 'deadline') await vi.advanceTimersByTimeAsync(15 * 60_000);
+   if (mode === 'stop') await driver.close();
+   await vi.advanceTimersByTimeAsync(0);
+   expect(cancel).toHaveBeenCalledTimes(1);
+   expect(settled).toBe(mode === 'stop');
+   expect(errors).toEqual(mode === 'stop' ? [] : [mode === 'deadline' ? 'The local model endpoint timed out.' : 'The local model endpoint returned an oversized response.']);
+   expect(stream.locked).toBe(false);
+   expect(vi.getTimerCount()).toBe(0);
+   await driver.close();
+ } finally { calls.mockRestore(); vi.useRealTimers(); }
+});
+
 it('classifies malformed completion JSON instead of leaking a raw parser failure',async()=>{
  const base=await endpoint((_body,path)=>path==='/v1/models'?[200,{data:[{id:'model.gguf'}]}]:[200,null,'{']);
  const env={GEN_LOCAL_OPENAI_BASE_URL:base} as NodeJS.ProcessEnv;
