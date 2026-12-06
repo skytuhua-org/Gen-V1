@@ -4706,6 +4706,7 @@
     "tests/signature-approval.test.ts",
     "tests/signature-pdf.test.ts",
     "tests/skill-catalog-contract.test.ts",
+    "tests/skill-catalog-evidence-validation.test.ts",
     "tests/skill-catalog-paging-v3.test.ts",
     "tests/skill-materialize.test.ts",
     "tests/skill-response-validation.test.ts",

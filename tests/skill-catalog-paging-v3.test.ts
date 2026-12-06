@@ -10,7 +10,7 @@ import { applySkillOperations } from "../packages/core/skills.ts";
 // Reuse is safe only when the provider can prove that its inventory and
 // authority have not changed. Unversioned providers must always be read live.
 const source = (label: string) => ({ id: "s:" + label, kind: "personal" as const, label, availability: { status: "available" as const } });
-const item = (label: string, key: string) => catalogItem("s:" + label, key, { name: key, description: "d" }, { kind: "filesystem", files: [{ path: `${key}/SKILL.md`, bytes: 1, digest: catalogHash(key) }], binding: "b" });
+const item = (label: string, key: string) => catalogItem("s:" + label, key, { name: key, description: "d" }, { kind: "filesystem", root: "/catalog-root", path: "/catalog-root", identity: {dev: "1", ino: "2"}, files: [{ path: `${key}/SKILL.md`, bytes: 1, digest: catalogHash(key) }], binding: catalogHash(key) });
 
 const ordered = (label: string, keys: string[]) => keys.map((key) => "s:" + label + ":" + catalogHash(key)).sort();
 
