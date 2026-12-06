@@ -52,6 +52,22 @@ it('budgets admit before dispatch and reconcile measured spend only',()=>{
  const noUsage=new RequestBudget({maxCalls:1});noUsage.reconcile(null);
  expect(()=>noUsage.admit()).toThrowError(expect.objectContaining({code:'MODEL_BUDGET_EXCEEDED'}));
 });
+it('treats attempt evidence as cumulative and never spends the same report twice',()=>{
+ const report=(dispatched:number,inputTokens:number,outputTokens:number)=>({
+  dispatched,dispatchUncertain:0,unknownAttemptCoverage:0,
+  logicalInput:{knownSubtotal:inputTokens,completeTotal:inputTokens},
+  totalOutput:{knownSubtotal:outputTokens,completeTotal:outputTokens},
+ });
+ const budget=new RequestBudget({maxCalls:10,maxInputTokens:100,maxOutputTokens:100});
+ budget.reconcileEvidence(report(1,40,5));
+ budget.reconcileEvidence(report(1,40,5));
+ expect(budget.spent).toEqual({calls:1,inputTokens:40,outputTokens:5});
+ budget.reconcileEvidence(report(2,70,12));
+ expect(budget.spent).toEqual({calls:2,inputTokens:70,outputTokens:12});
+ budget.reconcileEvidence(report(1,70,12));
+ expect(()=>budget.admit()).toThrowError(expect.objectContaining({code:'MODEL_BUDGET_UNVERIFIED'}));
+ expect(()=>new RequestScheduler(1,50,0)).toThrow(/delay bound/i);
+});
 it('stateless pooling requires exact keys, clears owner state, expires idle transports and invalidates on change',async()=>{
  let tick=0;const pool=new StatelessTransportPool(()=>tick);
  const item=transport();expect(pool.offer(key(),item)).toBe(true);

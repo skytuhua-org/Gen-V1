@@ -35,6 +35,7 @@ export class RequestScheduler {
   constructor(private readonly limit = 2, private readonly agingMs = 5_000, private readonly delayBound = 256) {
     if (!Number.isInteger(limit) || limit < 1) throw new Error('Capacity must be positive');
     if (!(agingMs > 0)) throw new Error('Aging bound must be positive');
+    if (!Number.isInteger(delayBound) || delayBound < 1) throw new Error('Queue delay bound must be positive');
   }
 
   acquire(providerId: string, accountId: string | null, signal?: AbortSignal, meta: RequestAdmission = {}): Promise<ModelPermit> {
@@ -116,6 +117,7 @@ export class RequestBudget {
   private calls = 0;
   private inputTokens = 0;
   private outputTokens = 0;
+  private evidence = { dispatched: 0, inputTokens: 0, outputTokens: 0 };
   private unresolvedEvidence = false;
   constructor(private readonly limits: ModelRequestBudgetV1) {}
 
@@ -142,21 +144,36 @@ export class RequestBudget {
       throw new HarnessError('MODEL_BUDGET_EXCEEDED', 'The model output-token budget is exhausted.');
   }
 
-  /** Opt-in accounting carries unknown spend forward instead of assuming
-   * the previous dispatch left the declared optional allowance intact. */
+  /** Reconcile the caller's cumulative attempt-evidence report. Repeating a
+   * report is idempotent; only growth since the last consistent report spends
+   * budget. Unknown spend carries forward, and regressing evidence blocks later
+   * admission rather than being treated as a zero-cost correction. */
   reconcileEvidence(usage: {
     dispatched: number; dispatchUncertain: number; unknownAttemptCoverage: number;
     logicalInput: { knownSubtotal: number | null; completeTotal: number | null };
     totalOutput: { knownSubtotal: number | null; completeTotal: number | null };
   }): void {
-    this.calls += usage.dispatched;
-    this.inputTokens += usage.logicalInput.knownSubtotal ?? 0;
-    this.outputTokens += usage.totalOutput.knownSubtotal ?? 0;
+    const inputTokens = usage.logicalInput.knownSubtotal, outputTokens = usage.totalOutput.knownSubtotal;
+    const valid = (value: number | null): value is number => value !== null && Number.isSafeInteger(value) && value >= 0;
+    if (!Number.isSafeInteger(usage.dispatched) || usage.dispatched < this.evidence.dispatched
+      || !valid(inputTokens) || inputTokens < this.evidence.inputTokens
+      || !valid(outputTokens) || outputTokens < this.evidence.outputTokens) {
+      this.unresolvedEvidence = true;
+    } else {
+      this.calls += usage.dispatched - this.evidence.dispatched;
+      this.inputTokens += inputTokens - this.evidence.inputTokens;
+      this.outputTokens += outputTokens - this.evidence.outputTokens;
+      this.evidence = { dispatched: usage.dispatched, inputTokens, outputTokens };
+    }
     this.unresolvedEvidence ||= Boolean(
       (this.limits.maxCalls !== undefined && (usage.dispatchUncertain || usage.unknownAttemptCoverage)) ||
       (this.limits.maxInputTokens !== undefined && usage.logicalInput.completeTotal === null) ||
       (this.limits.maxOutputTokens !== undefined && usage.totalOutput.completeTotal === null)
     );
+    if (this.limits.maxInputTokens !== undefined && this.inputTokens > this.limits.maxInputTokens)
+      throw new HarnessError('MODEL_BUDGET_EXCEEDED', 'The model input-token budget is exhausted.');
+    if (this.limits.maxOutputTokens !== undefined && this.outputTokens > this.limits.maxOutputTokens)
+      throw new HarnessError('MODEL_BUDGET_EXCEEDED', 'The model output-token budget is exhausted.');
   }
 
   get spent(): { calls: number; inputTokens: number; outputTokens: number } {
