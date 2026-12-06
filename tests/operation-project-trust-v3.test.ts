@@ -4,13 +4,14 @@ import { appendFile, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { HarnessError, type Operation, type RuntimeAdapter, type StartRun, type Thread } from '../packages/contracts/index.ts';
+import { HarnessError, type Operation, type Thread } from '../packages/contracts/index.ts';
 import { resolveGrant } from '../packages/core/security.ts';
 import { Service } from '../packages/core/service.ts';
 import { Store } from '../packages/storage/store.ts';
 import { ProjectTrustLedger } from '../packages/core/project-trust.ts';
 import { operationProjectTrustReviewSchema, operationProjectTrustReceiptSchema, operationProjectTrustStatusSchema } from '../packages/contracts/operation-project-trust.ts';
 import * as domain from '../packages/capabilities/index.ts';
+import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
 
 // Only native path leases are replaced. Store, public Service commands, owning
 // runs, grant resolution, exact byte binding and the owned Node child are real.
@@ -54,12 +55,7 @@ async function fixture(enabled = true) {
   const executable = join(root, process.platform === 'win32' ? 'owned-node.exe' : 'owned-node');
   await copyFile(realNode, executable, constants.COPYFILE_FICLONE); process.execPath = executable;
   let store = new Store(join(root, 'state'));
-  const starts: StartRun[] = [];
-  const runtime: RuntimeAdapter = {
-    configure: () => {}, models: async () => [{ id: 'test/model', provider: 'test', name: 'Owned trust fixture' }],
-    start: async input => { starts.push(input); }, followUp: async () => {}, cancel: async () => {},
-    compact: async () => {}, history: async () => [], dispose: async () => {},
-  };
+  const { runtime, starts } = recordingRuntime({ modelName: 'Owned trust fixture' });
   let service = new Service(store, runtime);
   cleanup.push(async () => { await service.dispose(); store.close(); await rm(root, { recursive: true, force: true, maxRetries: 5 }); });
   const command = (type: string, threadId?: string, payload: Record<string, unknown> = {}) =>

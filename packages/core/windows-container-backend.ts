@@ -7,6 +7,7 @@ import type {ApprovedLaunch,ExecutionBackend,PlatformProof} from './execution-po
 import type {ObservedVerificationBackend} from './verification-executor-binding.ts';
 import type {LaunchedProcess} from './project-verification.ts';
 import {canonical,fileSha256,inside,stableJson} from './security.ts';
+import {windowsSystemTool} from '../capabilities/windows-system-tools.ts';
 
 /** Windows Docker container execution backend. This is a separately named
  * container boundary, not native restricted-token proof. The backend never
@@ -130,7 +131,7 @@ export async function runBackendCommand(file:string,args:readonly string[],optio
         if(options.terminateTree){
           try{options.terminateTree(child.pid);}catch{child.kill();}
         }else{
-          killer=spawn('taskkill',['/pid',String(child.pid),'/t','/f'],{windowsHide:true,stdio:'ignore'});
+          killer=spawn(windowsSystemTool('taskkill.exe'),['/pid',String(child.pid),'/t','/f'],{windowsHide:true,stdio:'ignore'});
           killer.on('error',()=>{child.kill();});
           killer.on('close',()=>{child.kill();});
         }

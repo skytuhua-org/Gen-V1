@@ -2,13 +2,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { HarnessError, type RuntimeAdapter, type RuntimeCallbacks, type StartRun } from '../packages/contracts/index.ts';
+import { HarnessError, type StartRun } from '../packages/contracts/index.ts';
 import type { AttemptUsageInputV1 } from '../packages/contracts/token-efficiency.ts';
 import { createHermesBroker } from '../packages/runtime-hermes/broker.ts';
 import { TaskAttemptEvidenceLog } from '../packages/runtime/request-metrics.ts';
 import { RequestBudget, RequestScheduler } from '../packages/runtime/request-scheduler.ts';
 import { Store } from '../packages/storage/store.ts';
 import { Service } from '../packages/core/service.ts';
+import { mockedRecordingRuntime } from './fixtures/synthetic-runtime.ts';
 
 const input: StartRun = {
   threadId: 'task-outer', runId: 'outer-run', epoch: 3, inputId: 'input',
@@ -22,19 +23,8 @@ const sample = {
 } as const;
 
 function native() {
-  let callbacks!: RuntimeCallbacks;
-  let owner!: StartRun;
-  const runtime: RuntimeAdapter = {
-    configure(value) { callbacks = value; },
-    models: async () => [],
-    start: vi.fn(async next => { owner = next; }),
-    followUp: async () => {},
-    cancel: async () => {},
-    compact: async () => {},
-    history: async () => [],
-    dispose: async () => {},
-  };
-  return { runtime, get callbacks() { return callbacks; }, get owner() { return owner; } };
+  const { runtime, starts, callbacks } = mockedRecordingRuntime({ models: [] });
+  return { runtime, get callbacks() { return callbacks(); }, get owner() { return starts[0]!; } };
 }
 
 it('joins each native attempt once to the outer broker request and retains opaque coverage', async () => {

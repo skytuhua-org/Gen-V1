@@ -16,12 +16,13 @@ export const GROUPS: Record<string, string> = {
  notifications: 'Notifications & usage', browser: 'Browser', keybindings: 'Keyboard', maintenance: 'Data & recovery', about: 'About & licenses',
 };
 // Rows whose effect only exists on one platform; everything else is cross-platform.
-const PLATFORM_OVERRIDES: Record<string, SettingPlatform> = { 'start-at-sign-in': 'desktop', 'quick-ask-enabled': 'desktop', 'quick-ask-shortcut': 'desktop', 'browser-start-page':'desktop','browser-save-start-page':'desktop','browser-open-browser':'desktop','connect-from-terminal':'browser' };
+const PLATFORM_OVERRIDES: Record<string, SettingPlatform> = { 'start-at-sign-in': 'desktop', 'quick-ask-enabled': 'desktop', 'quick-ask-shortcut': 'desktop', 'explorer-integration': 'desktop', 'browser-start-page': 'desktop', 'browser-save-start-page': 'desktop', 'browser-open-browser': 'desktop', 'connect-from-terminal': 'browser' };
 
 // Rows gated behind a host capability flag: hidden everywhere — the section
 // list and search — until the host reports the flag on via shell-settings.
 export const FLAGGED_SETTINGS: Record<string, string> = {
   'image-generation': 'media.imageGenerationV1',
+  'secret-scan': 'workspace.secretScanV1',
 };
 
 export function settingVisible(item: { id: string }, flags: Readonly<Record<string, boolean | undefined>>): boolean {

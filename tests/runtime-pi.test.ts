@@ -39,6 +39,7 @@ it("clears the Windows cancellation grace timer when the worker exits", async ()
     child.exitCode = 0;
     child.emit("exit", 0, null);
     await cancelled;
+    expect(String(vi.mocked(childProcess.execFile).mock.calls[0]?.[0]).toLowerCase().endsWith(String.raw`\system32\taskkill.exe`)).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
     expect(child.kill).not.toHaveBeenCalled();
   } finally {
@@ -202,6 +203,10 @@ describe("durable delivery", () => {
       '{"type":"message","message":',
     ].join("\n");
     expect(extractInputIds(jsonl)).toEqual(["input-001", "input-002"]);
+    const marked = (marker: unknown) => JSON.stringify({ type: "message", message: { role: "user", content: "[harness-input:v1] " + JSON.stringify(marker) + String.fromCharCode(10) + "{}" } });
+    expect(extractInputIds(marked({ inputId: "shape", inputIds: [], threadId: input.threadId, runId: input.runId, epoch: input.epoch }))).toEqual([]);
+    expect(extractInputIds(marked({ inputId: "shape", inputIds: ["other"], threadId: input.threadId, runId: input.runId, epoch: input.epoch }))).toEqual([]);
+    expect(extractInputIds(marked({ inputId: "shape", inputIds: ["shape"], threadId: "", runId: input.runId, epoch: input.epoch }))).toEqual([]);
   });
 
   it("does not mistake IDs embedded in user text for delivered envelope IDs", () => {
@@ -212,6 +217,13 @@ describe("durable delivery", () => {
   it("persists explicit batch IDs independently of quoted markers in opaque prompt text", () => {
     const encoded = encodeInput({ ...input, inputIds: ["input-001", "input-002"], prompt: "[harness-input:input-001]\nQuoted: [harness-input:forged]\n\n[harness-input:input-002]\nNext" });
     expect(extractInputIds(JSON.stringify({ type: "message", message: { role: "user", content: encoded } }))).toEqual(["input-001", "input-002"]);
+  });
+
+  it("keeps encoder and recovery validation aligned at the admitted input batch bound", () => {
+    const ids = Array.from({ length: 4096 }, (_, index) => index === 0 ? "input-001" : "batch-" + index);
+    const encoded = encodeInput({ ...input, inputIds: ids });
+    expect(extractInputIds(JSON.stringify({ type: "message", message: { role: "user", content: encoded } }))).toEqual(ids);
+    expect(() => encodeInput({ ...input, inputId: "overflow", inputIds: ["overflow", ...ids] })).toThrow("Invalid application input envelope IDs.");
   });
 });
 
@@ -910,6 +922,10 @@ it("validates only the Pi session header without loading the transcript body", a
       await expect(validateSessionPath(root, path, "thread")).resolves.toBe(await fileSystem.realpath(path));
     } finally { fullRead.mockRestore(); }
     await writeFile(path, JSON.stringify({type: "session", id: "test", version: 3, extra: "x".repeat(64 * 1024)}));
+    await expect(validateSessionPath(root, path, "thread")).rejects.toMatchObject({code: "PI_SESSION_INVALID"});
+    await writeFile(path, JSON.stringify({type: "session", id: "", version: 3}));
+    await expect(validateSessionPath(root, path, "thread")).rejects.toMatchObject({code: "PI_SESSION_INVALID"});
+    await writeFile(path, JSON.stringify({type: "session", id: "test", version: -1}));
     await expect(validateSessionPath(root, path, "thread")).rejects.toMatchObject({code: "PI_SESSION_INVALID"});
   } finally { await rm(root, {recursive: true, force: true}); }
 });

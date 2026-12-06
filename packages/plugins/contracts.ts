@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {pluginSkillsMetadataSchema} from '../contracts/skill-catalog.ts';
+import {extensionViewV1Schema} from '../contracts/plugin-worker.ts';
 
 /** Package identity: 1–80 lowercase letters/digits with single hyphens between
  * segments, starting with a letter. `data`, `host`, `frontend`, `constructor`
@@ -32,6 +33,18 @@ export const pluginManifestSchema=z.strictObject({
  workspaces:pluginWorkspacesSchema.optional(),
  skills:pluginSkillsMetadataSchema.optional(),
 });
+/** Browser-facing plug-in catalog read model. Extension rows are the bounded
+ * isolated-worker view; host-side executable paths and secret configuration are
+ * deliberately absent. */
+export const pluginCatalogResponseSchema=z.strictObject({
+ plugins:z.array(pluginManifestSchema).max(64),
+ extensions:z.array(extensionViewV1Schema).max(64).optional(),
+ theme:z.enum(['light','dark','system']).optional(),
+ error:z.string().max(1024).optional(),
+});
+export type PluginCatalogResponse=z.infer<typeof pluginCatalogResponseSchema>;
+export const pluginFrameBootstrapResponseSchema=z.strictObject({ok:z.literal(true)});
+
 /** Strict package manifest accepted by `pluginManifestSchema`. */
 export type PluginManifest=z.infer<typeof pluginManifestSchema>;
 /** Public native-window reference handed to a plug-in: kind is always

@@ -1,23 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
 import { AttentionRepository } from '../packages/core/attention.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import type { RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
 function setup() {
-  const dir = mkdtempSync(join(tmpdir(), 'gen-mute-'));
-  const store = new Store(dir);
   const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime);
+  const { store, service } = serviceTestFixture('gen-mute-', { runtime, removeRoot: true, removeRootRetries: 20, removeRootRetryDelay: 100, cleanup: cleanups });
   const attention = new AttentionRepository(store);
-  cleanups.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
   const thread: Thread = { id: 'thread-a', title: 'Busy monitor', projectName: 'P', projectId: 'p1', status: 'working', epoch: 1, runId: 'run-a', modelId: null, sessionPath: null, createdAt: '2026-11-04T00:00:00.000Z', updatedAt: '2026-11-04T00:00:00.000Z' };
   store.internal('fixture.thread', thread.id, () => store.put('thread', thread.id, thread.id, thread));
   const send = (type: string, payload: Record<string, unknown> = {}, threadId = thread.id, id = randomUUID()) => service.command({ id, type, payload, threadId });

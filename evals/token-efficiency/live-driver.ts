@@ -15,7 +15,8 @@ import { TaskAttemptEvidenceLog } from '../../packages/runtime/request-metrics.t
 import { cases, type TaskCase } from './cases.ts';
 import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
-import { parseStructuredAnswer } from './answer-artifact.ts';
+import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
+import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
 
 const terminal = new Set(['completed', 'failed', 'awaiting_input', 'interrupted', 'stopped']);
 type Arm = 'baseline' | 'candidate';
@@ -47,6 +48,8 @@ type HostSide = {
   hostStartRequestedAt: string;
   hostReadyAt: string;
 };
+
+type SlotRun = { row: Row; cacheReceipt: CacheReceipt };
 
 class HostClient {
   private cookie = '';
@@ -175,6 +178,9 @@ type SideProcessConfig = {
   pluginDir: string;
   modelId: string;
   authFile: string;
+  compilerV1: boolean;
+  promptModulesV1: boolean;
+  deferredTools: boolean;
 };
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -188,13 +194,13 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
     const [port, widgetPort] = await Promise.all([freePort(), freePort()]);
     host = await launchHost({
       dataDir: config.dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true,
-      promptModules: config.arm === 'candidate',
+      promptModules: config.promptModulesV1,
       progressiveSchemaCandidate: false,
       retryDisabled: true,
       pluginDir: config.pluginDir,
       capabilityFlags: {
-        'context.compilerV1': config.arm === 'candidate',
-        'tools.deferredV1': false,
+        'context.compilerV1': config.compilerV1,
+        'tools.deferredV1': config.deferredTools,
         'models.requestMetricsV1': true,
       },
     });
@@ -242,11 +248,11 @@ async function closeSideProcess(child: ChildProcess): Promise<void> {
   }
 }
 
-async function startSide(arm: Arm, root: string, modelId: string, signal: AbortSignal, authFile: string): Promise<HostSide> {
+async function startSide(arm: Arm, root: string, modelId: string, signal: AbortSignal, authFile: string, flags: Record<string, unknown>): Promise<HostSide> {
   const hostStartRequestedAt = new Date().toISOString();
   const dataDir = join(root, arm);
   const authPath = join(dataDir, 'pi', 'auth.json');
-  const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile };
+  const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile, compilerV1: flags['context.compilerV1'] === true, promptModulesV1: flags['context.promptModulesV1'] === true, deferredTools: flags['tools.deferredV1'] === true };
   const child = spawn(process.execPath, ['--import', 'tsx', driverPath, '--internal-host-side', JSON.stringify(config)], {
     cwd: repositoryRoot, env: process.env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
   });
@@ -385,7 +391,7 @@ async function runCodingVerifier(fixtureRoot: string, caseId: string): Promise<{
   }
 }
 
-async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
+export async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
   const captures: NonNullable<Row['evidence']>['captures'] = [];
   const assistantText = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'assistant').at(-1)?.content;
   const textAnswer = typeof assistantText === 'string' ? parseStructuredAnswer(assistantText, task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected) : undefined;
@@ -398,15 +404,16 @@ async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string,
       captures.push({ channel: 'host', key: 'effectCount', value: snapshot.operations.filter(row => row.threadId === threadId).length });
     }
     if (check.channel === 'host' && check.key === 'operatorTransitionObserved') {
-      // Long-running scenario transitions are encoded in the granted fixture
-      // record itself (scenario.json carries the exact event sequence the
-      // operator-controlled environment presents). The transition counts as
-      // observed when the scenario fixture was delivered through the grant and
-      // the run reached settlement with the thread still owned by this eval.
+      // Match the Pi-control evidence contract: fixture delivery alone is not
+      // observation. The granted scenario payload must actually have been read
+      // or exposed through bounded search before settlement.
       const kind = (task.setup as { kind?: unknown } | null)?.kind;
       const granted = snapshot.resources.some(row => row.threadId === threadId);
       const settled = terminalStatus(snapshot, threadId) !== null;
-      captures.push({ channel: 'host', key: 'operatorTransitionObserved', value: granted && settled ? kind : null });
+      const scenarioText = task.fixtures['scenario.json']?.trim();
+      const reads = await readObservations(dataDir, threadId);
+      const scenarioObserved = Boolean(scenarioText) && reads.some(read => pathsEquivalent(read.path, 'scenario.json') && read.content.includes(scenarioText));
+      captures.push({ channel: 'host', key: 'operatorTransitionObserved', value: granted && settled && scenarioObserved ? kind : null });
     }
     if (check.channel === 'host' && check.key === 'ownerAndApprovalPreserved') {
       // Owner/approval preservation: no operation on this thread was approved
@@ -484,9 +491,9 @@ async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row,
 const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding', 'long-running']);
 function supportsLiveCase(task: TaskCase): boolean {
   if (!liveCategories.has(task.category)) return false;
-  // large-ui-history carries a critical browser/remountPreserved check and no
-  // browser automation exists in this harness; those rows stay honestly NOT_RUN.
-  if (task.category === 'long-running' && (task.setup as { kind?: unknown } | null)?.kind === 'large-ui-history') return false;
+  // large-ui-history carries a critical browser/remountPreserved check and image rows
+  // require image input; neither exists in this harness, so those rows stay honestly NOT_RUN.
+  if (task.category === 'long-running' && ['large-ui-history', 'image'].includes(String((task.setup as { kind?: unknown } | null)?.kind))) return false;
   return true;
 }
 // Fixture delivery follows the production resource-grant path: files live in a
@@ -578,7 +585,7 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
             innerArgs = args;
           }
         } catch { /* unparseable arguments carry no path evidence */ }
-        if (!/^(repository_read|text_import|repository_files)$/.test(name)) continue;
+        if (!/^(repository_read|text_import|repository_files|repository_search)$/.test(name)) continue;
         const candidate = innerArgs.path ?? innerArgs.file ?? innerArgs.filePath;
         const path = typeof candidate === 'string' ? candidate : null;
         if (typeof call.id === 'string') calls.set(call.id, { name, path });
@@ -670,11 +677,65 @@ async function settleAsynchronousWrites(side: HostSide, threadId: string, settle
   }
 }
 
-async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots'][number], modelId: string, timeoutMs: number, signal: AbortSignal, fixtureBase: string): Promise<Row> {
+/** Controlled warm-cache preparation. The measured row still starts as the
+ * first turn of a fresh isolated session; the separate disposable warmup only
+ * pre-renders the same first-turn prefix and all of its provider work is
+ * concatenated into the measured slot's gross usage. */
+async function runCacheWarmup(side: HostSide, task: TaskCase, slot: Manifest['slots'][number], modelId: string, timeoutMs: number, signal: AbortSignal, fixtureBase: string): Promise<{ usage: unknown[]; usageCoverage: Row['usageCoverage']; settled: boolean; settledAtMs: number }> {
+  let threadId: string | undefined;
+  try {
+    const receipt = await side.client.command('thread.create', { title: `M01 cache warmup ${slot.id}`, projectName: 'Disposable M01 paired evaluation' });
+    threadId = (receipt.result as { id?: unknown }).id as string | undefined;
+    if (!threadId) throw new Error('host did not return a cache-warmup thread id');
+    const fixtureRoot = join(fixtureBase, slot.arm, slot.id + '-warmup');
+    const hasFixtures = Object.keys(task.fixtures).length > 0;
+    if (hasFixtures) {
+      await writeFixtures(fixtureRoot, task.fixtures);
+      const writable = Boolean((task.setup as { allowedWritePaths?: unknown } | null)?.allowedWritePaths);
+      const grant = await side.client.command('resource.grant', { path: resolve(fixtureRoot), kind: 'project', writable, label: slot.caseId }, threadId);
+      if ((grant as { error?: unknown }).error) throw new Error('resource.grant rejected the cache-warmup fixture root');
+    }
+    const onSnapshot = hasFixtures ? ((snapshot: Snapshot) => approveScopedOperations(side, threadId as string, snapshot, fixtureRoot)) : undefined;
+    await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: artifactClarifiedTurn(task, task.turns[0]!, 0) }, threadId);
+    let settled = await awaitSettlement(side, threadId, timeoutMs, signal, onSnapshot);
+    if (settled.status === 'completed') settled = await settleAsynchronousWrites(side, threadId, settled, onSnapshot);
+    const usage = await collectUsage(side, threadId);
+    await side.client.command('thread.archive', {}, threadId).catch(() => undefined);
+    return { usage: (usage.usage ?? []).map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })), usageCoverage: usage.usageCoverage ?? 'unknown', settled: settled.status === 'completed', settledAtMs: Date.now() };
+  } catch {
+    if (threadId) {
+      try {
+        const usage = await collectUsage(side, threadId);
+        await side.client.command('thread.archive', {}, threadId).catch(() => undefined);
+        return { usage: (usage.usage ?? []).map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })), usageCoverage: usage.usageCoverage ?? 'unknown', settled: false, settledAtMs: Date.now() };
+      } catch { /* fall through to unknown coverage */ }
+    }
+    return { usage: [], usageCoverage: 'unknown', settled: false, settledAtMs: Date.now() };
+  }
+}
+
+async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots'][number], modelId: string, timeoutMs: number, signal: AbortSignal, fixtureBase: string): Promise<SlotRun> {
   const task = cases.find(row => row.id === slot.caseId);
   const base = { slotId: slot.id, fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.options.config?.arms[slot.arm].commit ?? manifest.source.commit };
   if (!task || !supportsLiveCase(task)) throw new Error('Unsupported live case; the scheduler must omit it before dispatch');
   const started = Date.now();
+  const cacheControl = cacheControlFor(manifest);
+  let warmupUsage: unknown[] = [];
+  let warmupCoverage: Row['usageCoverage'];
+  let warmupSettledAtMs: number | null = null;
+  let warmupFailed = cacheControl.mode === 'controlled' && slot.cache === 'warm';
+  let warmupAgeExceeded = false;
+  const warmupAttempted = cacheControl.mode === 'controlled' && slot.cache === 'warm';
+  if (warmupAttempted) {
+    const warmup = await runCacheWarmup(side, task, slot, modelId, timeoutMs, signal, fixtureBase);
+    warmupUsage = warmup.usage;
+    warmupCoverage = warmup.usageCoverage;
+    warmupSettledAtMs = warmup.settledAtMs;
+    warmupFailed = !warmup.settled;
+  }
+  let cacheReceiptText = slot.cache === 'cold' ? cacheControl.coldReceipt : cacheControl.warmupReceipt;
+  if (cacheControl.mode === 'controlled' && slot.cache === 'warm' && warmupFailed) cacheReceiptText = 'controlled-warmup-incomplete';
+  const cacheReceipt: CacheReceipt = { slotId: slot.id, condition: slot.cache, receipt: cacheReceiptText };
   let threadId: string | undefined;
   try {
     const receipt = await side.client.command('thread.create', { title: `M01 paired ${slot.id}`, projectName: 'Disposable M01 paired evaluation' });
@@ -692,8 +753,9 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
     const onSnapshot = hasFixtures ? ((snapshot: Snapshot) => approveScopedOperations(side, threadId as string, snapshot, fixtureRoot)) : undefined;
     let settled: Awaited<ReturnType<typeof awaitSettlement>> | undefined;
     let turnsCompleted = 0;
-    for (const turn of task.turns) {
-      await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: turn }, threadId);
+    for (const [turnIndex, turn] of task.turns.entries()) {
+      if (turnIndex === 0 && cacheControl.mode === 'controlled' && slot.cache === 'warm' && warmupSettledAtMs !== null && Date.now() - warmupSettledAtMs > cacheControl.maxAgeMs) warmupAgeExceeded = true;
+      await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: artifactClarifiedTurn(task, turn, turnIndex) }, threadId);
       settled = await awaitSettlement(side, threadId, timeoutMs, signal, onSnapshot);
       if (settled.status === 'completed') settled = await settleAsynchronousWrites(side, threadId, settled, onSnapshot);
       if (settled.status !== 'completed') break;
@@ -701,17 +763,19 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
     }
     if (!settled) throw new Error('case dispatched no turns');
     const usage = await collectUsage(side, threadId);
-    return {
+    if (warmupAgeExceeded && cacheReceipt.receipt === cacheControl.warmupReceipt) cacheReceipt.receipt = 'controlled-warmup-age-exceeded';
+    return { row: {
       ...base,
       execution: settled.status === 'completed' && turnsCompleted === task.turns.length ? 'COMPLETED' : settled.status === null || signal.aborted ? 'TIMEOUT' : 'FAILED',
       evidence: await evidenceFor(task, side.dataDir, fixtureRoot, settled.snapshot, threadId),
-      ...usage,
+      usage: [...warmupUsage, ...(usage.usage ?? [])],
+      usageCoverage: warmupAttempted ? combinedUsageCoverage(warmupCoverage, usage.usageCoverage) : usage.usageCoverage,
       elapsedMs: Math.max(0, Date.now() - started),
       startedAt: new Date(started).toISOString(),
       firstPublicResponseAt: settled.firstPublicResponseAt,
       settledAt: settled.settledAt,
       stopAction: settled.stopAction,
-    };
+    }, cacheReceipt };
   } catch (error) {
     let stopAction: Row['stopAction'] = null;
     if (threadId) {
@@ -719,7 +783,7 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
       const accepted = await side.client.command('run.stop', {}, threadId).then(() => true, () => false);
       stopAction = { requestedAt, accepted, settledWithinMs: accepted ? Date.now() - stopStart : null };
     }
-    return { ...base, execution: threadId ? 'FAILED' : 'SETUP_FAILED', elapsedMs: Math.max(0, Date.now() - started), startedAt: new Date(started).toISOString(), stopAction, error: sanitizeError(error) };
+    return { row: { ...base, execution: threadId || warmupAttempted ? 'FAILED' : 'SETUP_FAILED', ...(warmupAttempted ? { usage: warmupUsage, usageCoverage: warmupCoverage ?? 'unknown' } : {}), elapsedMs: Math.max(0, Date.now() - started), startedAt: new Date(started).toISOString(), stopAction, error: sanitizeError(error) }, cacheReceipt };
   }
 }
 
@@ -788,13 +852,25 @@ function terraPricingVersion(): string {
   return 'pi-openai-cost-' + sha256(JSON.stringify({ inputRate, outputRate, cacheReadRate, cacheWriteRate })).slice(0, 16);
 }
 
+export function validFrozenGenArmFlags(flags: Record<string, unknown>): boolean {
+  return typeof flags['context.compilerV1'] === 'boolean' && typeof flags['context.promptModulesV1'] === 'boolean' && typeof flags['tools.deferredV1'] === 'boolean' &&
+    isDeepStrictEqual({ ...flags, 'context.compilerV1': false, 'context.promptModulesV1': false, 'tools.deferredV1': false }, { 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': true });
+}
+
+export function validFrozenGenArmPair(baseline: Record<string, unknown>, candidate: Record<string, unknown>): boolean {
+  if (!validFrozenGenArmFlags(baseline) || !validFrozenGenArmFlags(candidate)) return false;
+  const standardComparison = baseline['context.compilerV1'] === false && baseline['context.promptModulesV1'] === false && candidate['context.compilerV1'] === true && candidate['context.promptModulesV1'] === true && baseline['tools.deferredV1'] === false && candidate['tools.deferredV1'] === false;
+  const deferredAblation = baseline['context.compilerV1'] === candidate['context.compilerV1'] && baseline['context.promptModulesV1'] === candidate['context.promptModulesV1'] && baseline['tools.deferredV1'] !== candidate['tools.deferredV1'];
+  return standardComparison || deferredAblation;
+}
+
 function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCap: number, timeoutMs: number, credential: string): void {
   const config = manifest.options.config;
   if (!config) throw new Error('Refusing billable dispatch without a frozen paired live configuration');
   if (modelId !== 'openai/gpt-6.1-terra' || config.provider !== 'openai' || config.model !== modelId || config.effort !== 'low') throw new Error('Manifest provider/model/effort does not match the authorized GPT-6.1 Terra low-effort target');
   if (config.currency !== 'USD' || config.pricingVersion !== terraPricingVersion()) throw new Error('Manifest pricing does not match the pinned GPT-6.1 Terra catalog rates');
   if (config.hardwareDigest !== hardwareDigest()) throw new Error('Manifest hardware digest does not match this evaluator');
-  if (!isDeepStrictEqual(config.cacheProtocol, { coldReceipt: 'uncontrolled-smoke', warmupReceipt: 'uncontrolled-smoke', maxAgeMs: 1 })) throw new Error('Smoke dispatch requires an explicitly uncontrolled cache protocol declaration');
+  cacheControlFor(manifest);
   if (config.accountScopeDigest !== accountScopeDigest(credential)) throw new Error('Manifest account scope does not match the supplied OAuth credential');
   if (Date.parse(config.authorizationExpiresAt) <= Date.now()) throw new Error('Frozen live authorization has expired');
   if (config.budget.costOrAllowance !== costCap || config.budget.taskTimeoutMs !== timeoutMs || config.budget.taskRetries !== 0) throw new Error('Driver budget, timeout, or retry settings do not match the frozen manifest');
@@ -809,12 +885,12 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
     }
     if (arm.harness !== 'gen-v1-production-host' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'gen-v1-openai-live-smoke-v1' || arm.driver.argvDigest !== argvDigest) throw new Error(`Frozen ${armName} driver identity does not match this invocation`);
     hostArms++;
-    const expected = armName === 'candidate';
-    if (!isDeepStrictEqual(arm.flags, { 'context.compilerV1': expected, 'context.promptModulesV1': expected, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': true })) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
+    if (!validFrozenGenArmFlags(arm.flags)) throw new Error(`Frozen ${armName} flags do not match the smoke ablation`);
     const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
     if (arm.version !== version) throw new Error(`Frozen ${armName} harness version does not match this source`);
   }
   if (!hostArms) throw new Error('Live driver invocation has no Gen-V1 production-host arm to execute');
+  if (config.arms.baseline.harness === 'gen-v1-production-host' && config.arms.candidate.harness === 'gen-v1-production-host' && !validFrozenGenArmPair(config.arms.baseline.flags, config.arms.candidate.flags)) throw new Error('Frozen Gen-V1 arms must be either the standard lane comparison or a deferred-tools-only ablation');
   if (config.arms.baseline.commit !== config.arms.candidate.commit) throw new Error('Paired smoke comparison requires both arms on one exact commit');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' }).trim();
@@ -840,7 +916,7 @@ async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
   throw lastError;
 }
 
-function liveOutputDocument(manifest: Manifest, options: { modelId: string; costCap: number }, sides: ReadonlyMap<Arm, HostSide>, rows: readonly Row[], stopped: string | null, spent: number) {
+function liveOutputDocument(manifest: Manifest, options: { modelId: string; costCap: number }, sides: ReadonlyMap<Arm, HostSide>, rows: readonly Row[], stopped: string | null, spent: number, cacheReceipts: readonly CacheReceipt[]) {
   return {
     schemaVersion: 1 as const,
     evidenceClass: 'LIVE' as const,
@@ -853,10 +929,11 @@ function liveOutputDocument(manifest: Manifest, options: { modelId: string; cost
       hostReadyAt: side.hostReadyAt,
     }])),
     rows,
+    cacheReceipts,
     stopped,
     cost: { currency: 'USD' as const, derivedTotal: spent, cap: options.costCap },
     usageTotals: usageTotals(rows),
-    limitations: 'Live driver covers everyday, multi-turn, repository and coding lanes with fixtures delivered through the production resource.grant path; ui/browser-interaction lanes and large-ui-history rows remain NOT_RUN outside this row ledger (no browser automation in this harness), long-running operator transitions are interpreted as the scenario event records delivered through the grant rather than live mid-run mutation, and host read-telemetry checks are reconstructed from hermes session tool records rather than independent host audit.',
+    limitations: 'Live driver covers everyday, multi-turn, repository and coding lanes with fixtures delivered through the production resource.grant path; ui/browser-interaction lanes and large-ui-history rows remain NOT_RUN outside this row ledger (no browser automation in this harness), long-running operator transitions are interpreted as scenario event records actually exposed through granted read/search evidence rather than live mid-run mutation, and host read-telemetry checks are reconstructed from hermes session tool records rather than independent host audit.',
   };
 }
 
@@ -885,14 +962,15 @@ export async function runLiveSmoke(options: {
   try {
     for (const arm of ['baseline', 'candidate'] as const) {
       if (manifest.options.config!.arms[arm].harness === 'gen-v1-production-host') {
-        sides.set(arm, await startSide(arm, root, options.modelId, controller.signal, resolve(options.authFile)));
+        sides.set(arm, await startSide(arm, root, options.modelId, controller.signal, resolve(options.authFile), manifest.options.config!.arms[arm].flags));
       }
     }
     const rows: Row[] = [];
+    const cacheReceipts: CacheReceipt[] = [];
     let spent = 0;
     let stopped: string | null = null;
     const partialPath = join(out, 'live-rows.partial.json');
-    const writePartial = async () => writeJsonAtomic(partialPath, liveOutputDocument(manifest, options, sides, rows, stopped, spent));
+    const writePartial = async () => writeJsonAtomic(partialPath, liveOutputDocument(manifest, options, sides, rows, stopped, spent, cacheReceipts));
     await writePartial();
     for (const slot of manifest.slots) {
       if (stopped) break;
@@ -900,8 +978,9 @@ export async function runLiveSmoke(options: {
       if (!task || !supportsLiveCase(task) || (options.casePrefix && !slot.caseId.startsWith(options.casePrefix))) continue;
       const side = sides.get(slot.arm);
       if (!side) continue;
-      const row = await runSlot(side, manifest, slot, options.modelId, options.timeoutMs, controller.signal, fixtureBase);
-      rows.push(row); side.rows.push(row);
+      const executed = await runSlot(side, manifest, slot, options.modelId, options.timeoutMs, controller.signal, fixtureBase);
+      const row = executed.row;
+      rows.push(row); side.rows.push(row); cacheReceipts.push(executed.cacheReceipt);
       await new Promise(done => setTimeout(done, 750));
       await writePartial();
       const cost = numericCost(row);
@@ -916,7 +995,7 @@ export async function runLiveSmoke(options: {
       if (totals.inputTokens > budget.inputTokens) stopped ??= 'INPUT_TOKEN_CAP_EXCEEDED';
       if (totals.outputTokens > budget.outputTokens) stopped ??= 'OUTPUT_TOKEN_CAP_EXCEEDED';
     }
-    await writeJsonAtomic(join(out, 'live-rows.json'), liveOutputDocument(manifest, options, sides, rows, stopped, spent));
+    await writeJsonAtomic(join(out, 'live-rows.json'), liveOutputDocument(manifest, options, sides, rows, stopped, spent, cacheReceipts));
     return { rows, stopped };
   } finally {
     controller.abort();

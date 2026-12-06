@@ -49,6 +49,89 @@ function fixture() {
   return { store, coordinator, followUps, owner, work, request, advance: (ms: number) => { clock += ms; } };
 }
 
+function brokerRequest(source: { start?: Record<string, unknown> }, sessionId: string, prompt: string) {
+  return fetch(String(source.start!.brokerURL), {
+    method: "POST",
+    headers: { authorization: "Bearer " + String(source.start!.jobKey), "content-type": "application/json" },
+    body: JSON.stringify({ sessionId, modelId: "openai/model", prompt }),
+  });
+}
+
+function productionHermesFixture(prefix: string, followUpError: string, once = false) {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), prefix));
+  const store = new Store(join(root, "state"));
+  const sources: { options: ConstructorParameters<typeof HermesClient>[0]; start?: Record<string, unknown> }[] = [];
+  const natives: { callbacks?: RuntimeCallbacks; input?: StartRun }[] = [];
+  const createRuntime = hermes.createHermesRuntime;
+  // Only the external Hermes source process is synthetic. Production Service
+  // composition, source admission, the owned broker, native receipt mapping,
+  // durable outbox custody, replay protection, and teardown all run.
+  const implementation = (options: Parameters<typeof hermes.createHermesRuntime>[0]) => createRuntime(options, {
+    createClient(sourceOptions) {
+      const source: typeof sources[number] = { options: sourceOptions };
+      sources.push(source);
+      return {
+        async request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+          if (method === "hello") return { protocolVersion: 1, engineClass: "run_agent.AIAgent", sourceCommit: "c627ec84664d43e0b18b95d9d86d8963747d56c7" } as T;
+          if (method === "agent.start") {
+            source.start = params;
+            const ctx = params.ctx as { threadId: string; accountId?: string | null };
+            const sessionPath = String(params.sessionPath);
+            writeFileSync(sessionPath, JSON.stringify({ format: "hermes-source-session-v1", sourceCommit: "c627ec84664d43e0b18b95d9d86d8963747d56c7", ownership: { threadId: ctx.threadId, accountId: ctx.accountId ?? null, sessionPath, sourceCommit: "c627ec84664d43e0b18b95d9d86d8963747d56c7" }, messages: [] }));
+          }
+          if (method === "skills.list") return { skills: [], archived: [], usage: {} } as T;
+          if (method === "skills.proposals") return [] as T;
+          if (method === "skills.snapshot") return { catalog: { skills: [], archived: [], usage: {} }, inspections: {}, proposals: [] } as T;
+          return { accepted: true } as T;
+        },
+        async dispose() {},
+      };
+    },
+    createNativeRuntime() {
+      const record = {} as typeof natives[number];
+      const adapter: RuntimeAdapter = {
+        configure: value => { record.callbacks = value; },
+        models: async () => [],
+        start: async input => { record.input = input; },
+        followUp: async () => { throw new Error(followUpError); },
+        cancel: async () => {},
+        compact: async () => {},
+        history: async () => [],
+        dispose: async () => {},
+      };
+      natives.push(record);
+      return adapter;
+    },
+  });
+  const spy = vi.spyOn(hermes, "createHermesRuntime");
+  if (once) spy.mockImplementationOnce(implementation); else spy.mockImplementation(implementation);
+  const nativeCatalog: RuntimeAdapter = { configure() {}, models: async () => [{ id: "openai/model", provider: "openai", name: "OpenAI model" }], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const service = createHermesService(store, nativeCatalog);
+  cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+  return { store, sources, natives, nativeCatalog, service };
+}
+
+function handoffRuntime(options: { sessionPath: () => string; followUp: "record" | "restart"; processing: "every" | "first"; history: "inputs" | "first" }) {
+  const starts: StartRun[] = [], followUps: StartRun[] = [];
+  let callbacks: RuntimeCallbacks | undefined;
+  const emit = (input: StartRun, type: string, fields: Record<string, unknown> = {}) =>
+    callbacks!.onEvent({ threadId: input.threadId, runId: input.runId, epoch: input.epoch, type, ...fields });
+  const runtime: RuntimeAdapter = {
+    configure: value => { callbacks = value; },
+    models: async () => [{ id: "test/model", provider: "test", name: "Test" }],
+    start: async input => {
+      starts.push(input);
+      emit(input, "session", { sessionPath: options.sessionPath() });
+      if (options.processing === "every" || starts.length === 1) emit(input, "input.processing", { inputIds: input.inputIds });
+    },
+    followUp: options.followUp === "record" ? async input => { followUps.push(input); } : async () => { throw new Error("restart must begin a new owned run"); },
+    cancel: async () => {}, compact: async () => {},
+    history: options.history === "inputs" ? async () => starts.flatMap(input => input.inputIds ?? [input.inputId]) : async () => starts.length ? [starts[0]!.inputId] : [],
+    dispose: async () => {},
+  };
+  return { runtime, starts, followUps, emit };
+}
+
 describe("M10-S05/T04 human handoff correlation", () => {
   it("pauses the work and blocks automatic retry while a step is pending", async () => {
     const f = fixture();
@@ -168,21 +251,7 @@ describe("M10 human handoff host binding", () => {
     expect(store.get<{ status: string }>("outbox", inputId)!.status).toBe("processing");
   });
   it("binds one human follow-up to exact runtime acknowledgment and handling without a duplicate", async () => {
-    const starts: StartRun[] = [], followUps: StartRun[] = [];
-    let callbacks: RuntimeCallbacks | undefined;
-    const emit = (input: StartRun, type: string, fields: Record<string, unknown> = {}) =>
-      callbacks!.onEvent({ threadId: input.threadId, runId: input.runId, epoch: input.epoch, type, ...fields });
-    const runtime: RuntimeAdapter = {
-      configure: value => { callbacks = value; },
-      models: async () => [{ id: "test/model", provider: "test", name: "Test" }],
-      start: async input => {
-        starts.push(input);
-        emit(input, "session", { sessionPath: join(root, "session.json") });
-        emit(input, "input.processing", { inputIds: input.inputIds });
-      },
-      followUp: async input => { followUps.push(input); },
-      cancel: async () => {}, compact: async () => {}, history: async () => starts.flatMap(input => input.inputIds ?? [input.inputId]), dispose: async () => {},
-    };
+    const { runtime, starts, followUps, emit } = handoffRuntime({ sessionPath: () => join(root, "session.json"), followUp: "record", processing: "every", history: "inputs" });
     const { root, store, service } = serviceTestFixture("m10-human-native-ack-", { runtime, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 8, removeRootRetryDelay: 150, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     __setCapabilityFlagForTests("jobs.backgroundV1", true);
     const thread = (await service.command(command("thread.create", { title: "Native handoff" }))).result as Thread;
@@ -218,55 +287,7 @@ describe("M10 human handoff host binding", () => {
 
 
   it("production Hermes composition binds a human follow-up to broker-native acknowledgment and handling", async () => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-human-production-native-"));
-    const store = new Store(join(root, "state"));
-    const sources: { options: ConstructorParameters<typeof HermesClient>[0]; start?: Record<string, unknown> }[] = [];
-    const natives: { callbacks?: RuntimeCallbacks; input?: StartRun; adapter: RuntimeAdapter }[] = [];
-    const createRuntime = hermes.createHermesRuntime;
-    // Only the external Hermes source process is synthetic. Production Service
-    // composition, source admission, the owned broker, native receipt mapping,
-    // durable outbox custody, replay protection, and teardown all run.
-    vi.spyOn(hermes, "createHermesRuntime").mockImplementationOnce(options => createRuntime(options, {
-      createClient(sourceOptions) {
-        const source: typeof sources[number] = { options: sourceOptions };
-        sources.push(source);
-        return {
-          async request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-            if (method === "hello") return { protocolVersion: 1, engineClass: "run_agent.AIAgent", sourceCommit: "c627ec84664d43e0b18b95d9d86d8963747d56c7" } as T;
-            if (method === "agent.start") {
-              source.start = params;
-              const ctx = params.ctx as { threadId: string; accountId?: string | null };
-              const sessionPath = String(params.sessionPath);
-              writeFileSync(sessionPath, JSON.stringify({ format: "hermes-source-session-v1", sourceCommit: "c627ec84664d43e0b18b95d9d86d8963747d56c7", ownership: { threadId: ctx.threadId, accountId: ctx.accountId ?? null, sessionPath, sourceCommit: "c627ec84664d43e0b18b95d9d86d8963747d56c7" }, messages: [] }));
-            }
-            if (method === "skills.list") return { skills: [], archived: [], usage: {} } as T;
-            if (method === "skills.proposals") return [] as T;
-            if (method === "skills.snapshot") return { catalog: { skills: [], archived: [], usage: {} }, inspections: {}, proposals: [] } as T;
-            return { accepted: true } as T;
-          },
-          async dispose() {},
-        };
-      },
-      createNativeRuntime() {
-        const record = { adapter: undefined as unknown as RuntimeAdapter } as typeof natives[number];
-        const adapter: RuntimeAdapter = {
-          configure: value => { record.callbacks = value; },
-          models: async () => [],
-          start: async input => { record.input = input; },
-          followUp: async () => { throw new Error("broker-native runtime must not receive a source follow-up"); },
-          cancel: async () => {},
-          compact: async () => {},
-          history: async () => [],
-          dispose: async () => {},
-        };
-        record.adapter = adapter;
-        natives.push(record);
-        return adapter;
-      },
-    }));
-    const nativeCatalog: RuntimeAdapter = { configure() {}, models: async () => [{ id: "openai/model", provider: "openai", name: "OpenAI model" }], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-    const service = createHermesService(store, nativeCatalog);
-    cleanups.push(async () => { await service.dispose().catch(() => {}); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+    const { store, sources, natives, service } = productionHermesFixture("m10-human-production-native-", "broker-native runtime must not receive a source follow-up", true);
     __setCapabilityFlagForTests("jobs.backgroundV1", true);
     const thread = (await service.command(command("thread.create", { title: "Production native handoff" }))).result as Thread;
     store.internal("fixture.model", thread.id, () => store.put("thread", thread.id, thread.id, { ...thread, modelId: "openai/model", accountId: null }));
@@ -282,11 +303,7 @@ describe("M10 human handoff host binding", () => {
     expect(source.start!.prompt).toContain("production native go");
     const supplied = { ...(source.start!.ctx as Record<string, unknown>), phase: "foreground" };
     source.options.onEvent?.({ event: "model_request", ctx: supplied, data: { sequence: 1, inputIds: [inputId] } });
-    const responsePromise = fetch(String(source.start!.brokerURL), {
-      method: "POST",
-      headers: { authorization: "Bearer " + String(source.start!.jobKey), "content-type": "application/json" },
-      body: JSON.stringify({ sessionId: "native-human", modelId: "openai/model", prompt: "Handle the admitted human response." }),
-    });
+    const responsePromise = brokerRequest(source, "native-human", "Handle the admitted human response.");
     await vi.waitFor(() => expect(natives).toHaveLength(1));
     const native = natives[0]!;
     await vi.waitFor(() => expect(native.input).toBeDefined());
@@ -312,53 +329,7 @@ describe("M10 human handoff host binding", () => {
 
 
   it("production Hermes restart custody reconciles a broker-acknowledged human follow-up without blind resubmission", async () => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-human-production-restart-"));
-    const store = new Store(join(root, "state"));
-    const sources: { options: ConstructorParameters<typeof HermesClient>[0]; start?: Record<string, unknown> }[] = [];
-    const natives: { callbacks?: RuntimeCallbacks; input?: StartRun; adapter: RuntimeAdapter }[] = [];
-    const createRuntime = hermes.createHermesRuntime;
-    vi.spyOn(hermes, "createHermesRuntime").mockImplementation(options => createRuntime(options, {
-      createClient(sourceOptions) {
-        const source: typeof sources[number] = { options: sourceOptions };
-        sources.push(source);
-        return {
-          async request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-            if (method === "hello") return { protocolVersion: 1, engineClass: "run_agent.AIAgent", sourceCommit: "c627ec84664d43e0b18b95d9d86d8963747d56c7" } as T;
-            if (method === "agent.start") {
-              source.start = params;
-              const ctx = params.ctx as { threadId: string; accountId?: string | null };
-              const sessionPath = String(params.sessionPath);
-              writeFileSync(sessionPath, JSON.stringify({ format: "hermes-source-session-v1", sourceCommit: "c627ec84664d43e0b18b95d9d86d8963747d56c7", ownership: { threadId: ctx.threadId, accountId: ctx.accountId ?? null, sessionPath, sourceCommit: "c627ec84664d43e0b18b95d9d86d8963747d56c7" }, messages: [] }));
-            }
-            if (method === "skills.list") return { skills: [], archived: [], usage: {} } as T;
-            if (method === "skills.proposals") return [] as T;
-            if (method === "skills.snapshot") return { catalog: { skills: [], archived: [], usage: {} }, inspections: {}, proposals: [] } as T;
-            return { accepted: true } as T;
-          },
-          async dispose() {},
-        };
-      },
-      createNativeRuntime() {
-        const record = { adapter: undefined as unknown as RuntimeAdapter } as typeof natives[number];
-        const adapter: RuntimeAdapter = {
-          configure: value => { record.callbacks = value; },
-          models: async () => [],
-          start: async input => { record.input = input; },
-          followUp: async () => { throw new Error("restart custody must begin a new owned broker run"); },
-          cancel: async () => {},
-          compact: async () => {},
-          history: async () => [],
-          dispose: async () => {},
-        };
-        record.adapter = adapter;
-        natives.push(record);
-        return adapter;
-      },
-    }));
-    const nativeCatalog: RuntimeAdapter = { configure() {}, models: async () => [{ id: "openai/model", provider: "openai", name: "OpenAI model" }], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-    const service = createHermesService(store, nativeCatalog);
-    cleanups.push(async () => { await service.dispose().catch(() => {}); });
-    cleanups.push(async () => { store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
+    const { store, sources, natives, nativeCatalog, service } = productionHermesFixture("m10-human-production-restart-", "restart custody must begin a new owned broker run");
     __setCapabilityFlagForTests("jobs.backgroundV1", true);
     const thread = (await service.command(command("thread.create", { title: "Production restart handoff" }))).result as Thread;
     store.internal("fixture.model", thread.id, () => store.put("thread", thread.id, thread.id, { ...thread, modelId: "openai/model", accountId: null }));
@@ -370,11 +341,7 @@ describe("M10 human handoff host binding", () => {
     const firstSource = sources.find(item => item.start)!;
     const firstCtx = { ...(firstSource.start!.ctx as Record<string, unknown>), phase: "foreground" };
     firstSource.options.onEvent?.({ event: "model_request", ctx: firstCtx, data: { sequence: 1, inputIds: [inputId] } });
-    const firstResponse = fetch(String(firstSource.start!.brokerURL), {
-      method: "POST",
-      headers: { authorization: "Bearer " + String(firstSource.start!.jobKey), "content-type": "application/json" },
-      body: JSON.stringify({ sessionId: "native-restart", modelId: "openai/model", prompt: "Acknowledge but do not finish before host restart." }),
-    }).catch(() => null);
+    const firstResponse = brokerRequest(firstSource, "native-restart", "Acknowledge but do not finish before host restart.").catch(() => null);
     await vi.waitFor(() => expect(natives).toHaveLength(1));
     await vi.waitFor(() => expect(natives[0]!.input).toBeDefined());
     natives[0]!.callbacks!.onEvent({ ...natives[0]!.input!, type: "input.processing", inputIds: [natives[0]!.input!.inputId] });
@@ -394,11 +361,7 @@ describe("M10 human handoff host binding", () => {
     expect(secondSource.start!.prompt).not.toContain("human-step-response");
     const secondCtx = { ...(secondSource.start!.ctx as Record<string, unknown>), phase: "foreground" };
     secondSource.options.onEvent?.({ event: "model_request", ctx: secondCtx, data: { sequence: 1, inputIds: [inputId] } });
-    const secondResponsePromise = fetch(String(secondSource.start!.brokerURL), {
-      method: "POST",
-      headers: { authorization: "Bearer " + String(secondSource.start!.jobKey), "content-type": "application/json" },
-      body: JSON.stringify({ sessionId: "native-resume", modelId: "openai/model", prompt: "Finish the previously acknowledged human input." }),
-    });
+    const secondResponsePromise = brokerRequest(secondSource, "native-resume", "Finish the previously acknowledged human input.");
     await vi.waitFor(() => expect(natives).toHaveLength(2));
     await vi.waitFor(() => expect(natives[1]!.input).toBeDefined());
     natives[1]!.callbacks!.onEvent({ ...natives[1]!.input!, type: "input.processing", inputIds: [natives[1]!.input!.inputId] });
@@ -417,21 +380,7 @@ describe("M10 human handoff host binding", () => {
   });
 
   it("restart custody reconciles an acknowledged unhandled human follow-up without blind resubmission", async () => {
-    const starts: StartRun[] = [];
-    let callbacks: RuntimeCallbacks | undefined;
-    const emit = (input: StartRun, type: string, fields: Record<string, unknown> = {}) =>
-      callbacks!.onEvent({ threadId: input.threadId, runId: input.runId, epoch: input.epoch, type, ...fields });
-    const runtime: RuntimeAdapter = {
-      configure: value => { callbacks = value; },
-      models: async () => [{ id: "test/model", provider: "test", name: "Test" }],
-      start: async input => {
-        starts.push(input);
-        emit(input, "session", { sessionPath: join(root, "session.json") });
-        if (starts.length === 1) emit(input, "input.processing", { inputIds: input.inputIds });
-      },
-      followUp: async () => { throw new Error("restart must begin a new owned run"); },
-      cancel: async () => {}, compact: async () => {}, history: async () => starts.length ? [starts[0]!.inputId] : [], dispose: async () => {},
-    };
+    const { runtime, starts, emit } = handoffRuntime({ sessionPath: () => join(root, "session.json"), followUp: "restart", processing: "first", history: "first" });
     const { root, store, service } = serviceTestFixture("m10-human-native-restart-", { runtime, storePath: root => join(root, "state"), removeRoot: true, removeRootRetries: 8, removeRootRetryDelay: 150, ignoreServiceDisposeError: true, realpath: true, cleanup: cleanups });
     __setCapabilityFlagForTests("jobs.backgroundV1", true);
     const thread = (await service.command(command("thread.create", { title: "Restart handoff" }))).result as Thread;

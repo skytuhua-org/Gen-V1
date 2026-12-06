@@ -42,7 +42,8 @@ function Fixture() {
         presentation={async(thread,value)=>{calls.push({presentation:thread,value});const mode=window.sidebarPresentation.mode;
           if(mode==='reject')throw Error('Presentation was rejected.');
           if(mode==='hold')await new Promise<void>((resolve,reject)=>{window.sidebarPresentation.accept=resolve;window.sidebarPresentation.reject=()=>reject(Error('Presentation was rejected.'));});
-          if(mode==='hold')setRows(current=>current.map(row=>row.id===thread.id?{...row,presentation:{...row.presentation,...value}}:row));return true;
+          const update=()=>setRows(current=>current.map(row=>row.id===thread.id?{...row,presentation:{...row.presentation,...value}}:row));
+          if(mode==='hold')update();else if(Object.hasOwn(value,'completionAlertsMuted'))setTimeout(update,0);return true;
         }} rename={thread => calls.push({rename: thread})}
         archive={id => calls.push({archive: id})} detachThread={() => calls.push({detach: true})}
         {...(!query.has('custom') ? {onPlaceThread: (thread: ThreadNavigationRow) => calls.push({place: thread})} : {})}/>

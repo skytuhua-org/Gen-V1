@@ -1,7 +1,6 @@
 import { HarnessError } from '../contracts/index.ts';
-import { isConnectionProviderId, isOfficialRuntimeProviderId } from '../contracts/connections.ts';
-import { isAccountId } from '../contracts/accounts.ts';
-import { unavailableIdentity, type AccountAuthStatus, type AccountAuthTarget } from '../contracts/authentication.ts';
+import { isOfficialRuntimeProviderId } from '../contracts/connections.ts';
+import { accountAuthTargetSchema, unavailableIdentity, type AccountAuthStatus, type AccountAuthTarget } from '../contracts/authentication.ts';
 import { accountResolver, beginAccountLogin, endAccountLogin, holdAccountLogin, holdAccountUse, liveAccountLease } from '../core/accounts.ts';
 import type { Store } from '../storage/store.ts';
 import { withAccountProfile } from './account-profile.ts';
@@ -14,10 +13,9 @@ import { cursorAccountStatus, cursorLocalSignout } from '../runtime-official/cur
 import { claudeAccountStatus } from '../runtime-official/claude-account.ts';
 
 export function parseAccountAuthTarget(value: unknown): AccountAuthTarget {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HarnessError('INVALID_INPUT', 'Choose a provider and explicit account target.');
-  const row = value as Record<string, unknown>;
-  if (Object.keys(row).length !== 2 || !Object.hasOwn(row, 'providerId') || !Object.hasOwn(row, 'accountId') || !isConnectionProviderId(row.providerId) || (row.accountId !== null && !isAccountId(row.accountId))) throw new HarnessError('INVALID_INPUT', 'Choose a provider and explicit account target.');
-  return { providerId: row.providerId, accountId: row.accountId };
+  const parsed = accountAuthTargetSchema.safeParse(value);
+  if (!parsed.success) throw new HarnessError('INVALID_INPUT', 'Choose a provider and explicit account target.');
+  return parsed.data;
 }
 function resolveTarget(store: Store, target: AccountAuthTarget) {
   parseAccountAuthTarget(target);

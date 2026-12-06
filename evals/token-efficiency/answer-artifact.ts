@@ -9,8 +9,20 @@ function jsonAnswer(text: string): unknown {
 
 function scalarValue(raw: string, expected: unknown): unknown {
   let value = raw.trim();
-  if (!value || /^[{[]/.test(value)) return undefined;
+  if (Array.isArray(expected)) {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      return Array.isArray(parsed) ? parsed : undefined;
+    } catch { return undefined; }
+  }
+  if (!value) return undefined;
   if (value.length >= 2 && value.startsWith('`') && value.endsWith('`')) value = value.slice(1, -1);
+  if (typeof expected === 'string' && /^[{[]/.test(value)) {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      if (parsed && typeof parsed === 'object') return undefined;
+    } catch { /* A bracket-leading scalar is still plain text when it is not JSON. */ }
+  }
   if (typeof expected === 'number') {
     if (!/^-?(?:\d+|\d*\.\d+)$/.test(value)) return undefined;
     const parsed = Number(value);
@@ -55,4 +67,20 @@ export function parseStructuredAnswer(text: string, expected?: unknown): unknown
   const flatShape = lines.length > 0 && lines.every(line => /^[A-Za-z][A-Za-z0-9_-]*:\s*.+$/.test(line));
   if (flatShape) return flatObjectAnswer(text, expected);
   return jsonAnswer(text);
+}
+/** Shared final-turn output clarification used identically by both live drivers.
+ * It discloses the evaluator's exact key schema in the requested artifact shape
+ * and never mutates non-final turns. */
+export function artifactClarifiedTurn(task: { turns: readonly string[]; checks: readonly { channel: string; key: string; expected: unknown }[] }, turn: string, turnIndex: number): string {
+  if (turnIndex !== task.turns.length - 1) return turn;
+  const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected;
+  if (!expected || typeof expected !== 'object' || Array.isArray(expected)) return turn;
+  const keys = Object.keys(expected).sort().join(', ');
+  const values = Object.values(expected);
+  const arrayNote = values.some(Array.isArray) ? ' Use compact JSON arrays for array values.' : '';
+  const booleanNote = values.some(value => typeof value === 'boolean') ? ' Use lowercase true or false for boolean values, never null.' : '';
+  const nullNote = values.some(value => value === null) ? ' Use literal null for null, unavailable, or absent values.' : '';
+  if (/\bjson\b/i.test(turn))
+    return turn + String.fromCharCode(10) + 'The answer artifact must be one JSON object containing exactly these keys: ' + keys + '.' + arrayNote + booleanNote + nullNote;
+  return turn + String.fromCharCode(10) + 'The answer artifact must contain only exact key: value lines using exactly these keys: ' + keys + '.' + arrayNote + booleanNote + nullNote;
 }

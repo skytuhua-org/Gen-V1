@@ -20,7 +20,7 @@ describe('math renderer',()=>{
   page=await browser.newPage();
   // The isolated entry needs an origin and DOM. Booting the app would let
   // unrelated dependency discovery reload the first render's execution context.
-  await page.route(fixture,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="en"><body><script type="module">import {renderMath} from "/src/math-renderer.ts"; window.fixtureRenderMath=renderMath;</script></body></html>'}));
+  await page.route(fixture,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset="utf-8"><html lang="en"><body><script type="module">import {renderMath} from "/src/math-renderer.ts"; window.fixtureRenderMath=renderMath;</script></body></html>'}));
   await page.goto(fixture);
   await page.waitForFunction(()=>typeof Reflect.get(window,'fixtureRenderMath')==='function');
  });

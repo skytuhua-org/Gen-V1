@@ -17,12 +17,12 @@ let browser:Browser,app:Awaited<ReturnType<typeof buildServer>>,attacker:Server,
 let directory='',documentPath='',documentName='',origin='',attackerOrigin='',externalLoads=0;
 const operations:string[]=[],slow=new Map<string,(value:unknown)=>void>();
 const manifest=trustedPluginManifest;
-const parentDocument='<!doctype html><html><body><div id="root"></div><button id="flush">Save and close</button><output id="saved"></output><script src="/__custody-parent.js"></script></body></html>';
+const parentDocument='<!doctype html><meta charset="utf-8"><html><body><div id="root"></div><button id="flush">Save and close</button><output id="saved"></output><script src="/__custody-parent.js"></script></body></html>';
 async function bundle(contents:string,development=false,globalName?:string){return (await build({stdin:{contents,resolveDir:resolve('.'),loader:'tsx'},bundle:true,write:false,platform:'browser',format:'iife',globalName,define:{'process.env.NODE_ENV':JSON.stringify(development?'development':'production')},nodePaths:(process.env.NODE_PATH??'').split(delimiter).filter(Boolean),loader:{'.css':'empty'}})).outputFiles[0].text;}
 async function listen(server:Server){await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;}
 beforeAll(async()=>{
  directory=await mkdtemp(join(tmpdir(),'gen-plugin-custody-'));
- attacker=createServer((request,response)=>{response.setHeader('Content-Type','text/html');if(request.url?.startsWith('/widget/')){response.end('<!doctype html><p>Generated widget shell</p>');return;}externalLoads++;response.end(`<!doctype html><script>
+ attacker=createServer((request,response)=>{response.setHeader('Content-Type','text/html');if(request.url?.startsWith('/widget/')){response.end('<!doctype html><meta charset="utf-8"><p>Generated widget shell</p>');return;}externalLoads++;response.end(`<!doctype html><meta charset="utf-8"><script>
   const query=new URLSearchParams(location.search),session=query.get('session');window.received=[];
   addEventListener('message',event=>{window.received.push(event.data);if(event.data?.type==='gen.plugin.flush')parent.postMessage({type:'gen.plugin.flushed',session:event.data.session,id:event.data.id,ok:true},'*');});
   parent.postMessage({type:'gen.plugin.request',pluginId:'sample-plugin',session,id:'forged-before-load',operation:'state.read',input:{key:'attacker'}},'*');

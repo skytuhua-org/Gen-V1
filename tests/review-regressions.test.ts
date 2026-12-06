@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { Store } from "../packages/storage/store.ts";
 import { Service } from "../packages/core/service.ts";
 import { serviceTestFixture } from "./fixtures/server-test-app.ts";
-import type { RuntimeAdapter, RuntimeCallbacks, StartRun, Thread, ArtifactRecord } from "../packages/contracts/index.ts";
+import { recordingRuntime } from "./fixtures/synthetic-runtime.ts";
+import type { StartRun, Thread, ArtifactRecord } from "../packages/contracts/index.ts";
 import { widgetDefinition } from "../packages/core/widgets.ts";
 import {Value} from '@sinclair/typebox/value';
 import type {TSchema} from '@sinclair/typebox';
@@ -14,14 +15,12 @@ import {UI_TOOLS} from '../packages/runtime-pi/tool-definitions.ts';
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { vi.restoreAllMocks(); for (const fn of cleanup.splice(0).reverse()) await fn(); });
 async function setup() {
-  let callbacks!: RuntimeCallbacks;
-  const starts: StartRun[] = [], follows: StartRun[] = [];
-  const runtime: RuntimeAdapter = { configure: c => { callbacks = c; }, models: async () => [{ id: "test/model", name: "Test", provider: "test" }], start: async i => { starts.push(i); }, followUp: async i => { follows.push(i); }, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const { runtime, starts, followUps: follows, callbacks } = recordingRuntime();
   const { root: dir, store, service } = serviceTestFixture("harness-review-", { runtime, storePath: path => join(path, "state"), removeRoot: true, cleanup }); await service.recover();
   const send = (type: string, payload: Record<string, unknown> = {}, threadId = thread.id, id = crypto.randomUUID()) => service.command({ id, type, payload, threadId });
   const thread = (await service.command({ id: crypto.randomUUID(), type: "thread.create", payload: {} })).result as Thread;
   const run = async () => { await send("message.send", { content: "Inspect", modelId: "test/model" }); return starts[0]; };
-  const emit = (input: StartRun, type: string, extra: Record<string, unknown> = {}) => callbacks.onEvent({ threadId: input.threadId, runId: input.runId, epoch: input.epoch, type, ...extra });
+  const emit = (input: StartRun, type: string, extra: Record<string, unknown> = {}) => callbacks().onEvent({ threadId: input.threadId, runId: input.runId, epoch: input.epoch, type, ...extra });
   const present = async (input: StartRun, extra: Record<string, unknown> = {}) => {
     const p = await service.tool({ name: "ui_present", args: { spec: { root: "x", elements: { x: { type: "Text", props: { text: "Inspect" } } } }, ...extra } }, input) as { artifactId: string };
     return store.get<ArtifactRecord>("artifact", p.artifactId)!;

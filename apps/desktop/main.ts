@@ -13,7 +13,7 @@ import {fileURLToPath} from 'node:url';
 import {DESKTOP_CHANNELS as channels,desktopId,desktopSurfaceKey,parseDesktopSurface,parseDesktopLayout,parseDesktopProjectPathRequest,parseDesktopLoginItemChange,parseDesktopWindowControl,type DesktopLayout,type DesktopLayoutEntry,type DesktopSurface,type DesktopWindowInfo,type DesktopContext,type DesktopState,type DesktopBrowserState,type QuickAskConfig} from '../../packages/desktop-contract/index.ts';
 import {createLoginItem,LOGIN_ITEM_ARG} from './login-item.ts';
 import {runProjectPath} from './project-path.ts';
-import {allowRemoteBrowserUrl,clampDesktopBounds,pluginDesktopChannelAllowed,pluginDesktopRequiresGrant,nativeTitlebarOptions,nativeTitlebarTheme,needsEditorHandoff,desktopSurfaceAllowed,isTrustedDesktopSender,parseBrowserCommand,remoteBrowserUrl,surfaceSize,trustedDesktopUrl,trustedDesktopSubframe,type DesktopBounds} from './window-policy.ts';
+import {allowRemoteBrowserUrl,clampDesktopBounds,pluginDesktopChannelAllowed,externalLinkUrl,pluginDesktopRequiresGrant,nativeTitlebarOptions,nativeTitlebarTheme,needsEditorHandoff,desktopSurfaceAllowed,isTrustedDesktopSender,parseBrowserCommand,remoteBrowserUrl,surfaceSize,trustedDesktopUrl,trustedDesktopSubframe,type DesktopBounds} from './window-policy.ts';
 import {createBrowserProxy,type BrowserProxy} from './browser-proxy.ts';
 import {createBackendStderrTail,createStartupOutputCapture,finishBackendStartup,nodeSidecarArguments,requestBackendShutdown,startupErrorDiagnostic,waitForBackendReady,writeStartupDiagnostic,type StartupDiagnostic,type StartupObservation} from './backend-policy.ts';
 import {releaseOwnedBrowsers,detachOwnedBrowser} from './browser-lifecycle.ts';
@@ -31,6 +31,7 @@ import {createMemoryExportDownloads} from './memory-export.ts';
 import {createThreadExportDownloads} from './thread-export.ts';
 import {parseOpenProjectArgs} from './open-project-args.ts';
 import {createOpenProjectDelivery} from './open-project-delivery.ts';
+import {createExplorerIntegration} from './explorer-integration.ts';
 import {createAttentionPopups,attentionPopupHtml,type AttentionPopupAction,type AttentionPopupWindow} from './attention-popups.ts';
 import {createQuickAskHost,quickAskConfigValid,quickAskContextValid,clampQuickAskHeight,type QuickAskWindow} from './quick-ask.ts';
 import {readBoundFile} from '../../packages/core/file-access.ts';
@@ -349,6 +350,9 @@ function registerIpc(){
   if(typeof requestId!=='string'||requestId.length>100)return;
   if(openProjectDelivery.acknowledge(requestId)==='acked')deliverOpenProject();
  });
+ const explorerIntegration=createExplorerIntegration();
+ handle(channels.explorerIntegrationGet,record=>{if(record.surface.kind!=='main')throw Error('Explorer integration is available only in the main window.');return explorerIntegration.get();});
+ handle(channels.explorerIntegrationSet,(record,value)=>{if(record.surface.kind!=='main'||typeof value!=='boolean')throw Error('Invalid Explorer integration request.');return explorerIntegration.set(value);});
  handle(channels.captureLayout,()=>captureLayout());
  handle(channels.applyLayout,(_record,value)=>handoff(()=>applyLayout(parseDesktopLayout(value))));
  handle(channels.control,(_caller,value)=>{const command=parseDesktopWindowControl(value),record=windows.get(command.windowId);if(!record)throw Error('Window is no longer open');if(_caller.surface.kind==='plugin'&&desktopSurfaceKey(_caller.surface)!==desktopSurfaceKey(record.surface))throw Error('This window belongs to another workspace.');if(command.type==='always-on-top')record.window.setAlwaysOnTop(command.enabled);else{if(!command.visible&&!tray)throw Error('The tray must be available before hiding a window.');delete record.launchHidden;record.visible=command.visible;if(command.visible){if(record.window.isMinimized())record.window.restore();record.window.show();}else record.window.hide();}remember(record);broadcast();});
@@ -387,6 +391,7 @@ function registerIpc(){
   target.visible=true;delete target.launchHidden;if(target.window.isMinimized())target.window.restore();target.window.show();target.window.focus();remember(target);broadcast();
  });
  handle(channels.closeAnswer,(record,value)=>{if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Invalid close acknowledgment');const answer=value as Record<string,unknown>,request=record.closeRequest;if(Object.keys(answer).length!==2||typeof answer.allow!=='boolean'||!request||answer.requestId!==request.id)throw Error('Stale close acknowledgment');clearTimeout(request.timer);request.resolve(answer.allow);});
+ handle(channels.openExternal,(_record,value)=>shell.openExternal(externalLinkUrl(value).href,{activate:true}));
  handle(channels.browser,async(record,raw)=>{
   const command=parseBrowserCommand(raw);
   if(command.type==='open')return handoff(async()=>{

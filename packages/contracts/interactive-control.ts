@@ -21,6 +21,8 @@ const sha256 = Sha256Hex;
 /** D01/S01: three separately named modes. Only the first may reuse M06 QA
  * defaults; an existing session never inherits access from a visible
  * screenshot. */
+export const CONTROL_TARGET_CANDIDATES_MAX = 32;
+
 export const controlModeSchema = z.enum(['FRESH_VERIFICATION_BROWSER', 'CONSENTED_EXISTING_TAB', 'SELECTED_DESKTOP_APPLICATION']);
 export type ControlMode = z.infer<typeof controlModeSchema>;
 
@@ -214,7 +216,7 @@ export type ConsentRequestV1 = z.infer<typeof consentRequestV1Schema>;
 /** G: the capability surface the UI binds to. `state` keeps disabled,
  * consent-pending and active presentations distinct; 'unavailable' means no
  * live control is active and names the current capability reason. */
-const controlSurfaceModelV1Schema = z.strictObject({
+export const controlSurfaceModelV1Schema = z.strictObject({
   state: z.enum(['unavailable', 'consent', 'active']),
   liveControlActive: z.boolean(),
   modes: z.array(z.strictObject({ mode: controlModeSchema, available: z.boolean(), reason: z.string().nullable() })),
@@ -226,3 +228,17 @@ const controlSurfaceModelV1Schema = z.strictObject({
   reason: z.string().nullable(),
 });
 export type ControlSurfaceModelV1 = z.infer<typeof controlSurfaceModelV1Schema>;
+
+const responseSeq = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+export const controlSurfaceResponseSchema = z.strictObject({ seq: responseSeq, control: controlSurfaceModelV1Schema });
+export const controlTargetsResponseSchema = z.strictObject({
+  seq: responseSeq,
+  candidates: z.array(controlTargetCandidateV1Schema).max(CONTROL_TARGET_CANDIDATES_MAX),
+  control: controlSurfaceModelV1Schema,
+});
+export const controlCaptureResponseSchema = z.strictObject({
+  seq: responseSeq,
+  capture: storedCaptureV1Schema,
+  artifactRef: z.string().min(1).max(1024),
+});
+export const controlCommandResultSchema = z.strictObject({ control: controlSurfaceModelV1Schema });

@@ -1,17 +1,13 @@
 import {afterEach,expect,it} from 'vitest';
-import {mkdtempSync,rmSync,realpathSync,lstatSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join,resolve,sep} from 'node:path';
-import {Store} from '../packages/storage/store.ts';
-import {Service} from '../packages/core/service.ts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 import {PLAN_RUNTIME_GUIDANCE,PLAN_RUNTIME_GUIDANCE_COMPACT} from '../packages/core/planning-tools.ts';
 import type {Thread,RuntimeAdapter,RuntimeCallbacks,StartRun} from '../packages/contracts/index.ts';
 const closes:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of closes.splice(0))await close();});
 async function setup(){
- const base=realpathSync(tmpdir()),dir=mkdtempSync(join(base,'plan-lifecycle-')),store=new Store(dir);let callbacks!:RuntimeCallbacks,input!:StartRun;
+ let callbacks!:RuntimeCallbacks,input!:StartRun;
  const runtime:RuntimeAdapter={configure:value=>{callbacks=value;},models:async()=>[{id:'test/model',provider:'test',name:'Test'}],start:async value=>{input=value;},followUp:async value=>{input=value;},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
- const service=new Service(store,runtime);closes.push(async()=>{await service.dispose();store.close();if(realpathSync(dir)!==resolve(dir)||!dir.startsWith(base+sep)||lstatSync(dir).isSymbolicLink())throw Error('Unsafe fixture cleanup');rmSync(dir,{recursive:true,force:true});});
+ const {store,service}=serviceTestFixture('plan-lifecycle-',{runtime,removeRoot:true,guardRoot:true,cleanup:closes});
  const send=(type:string,payload:Record<string,unknown>={},threadId?:string)=>service.command({id:crypto.randomUUID(),type,payload,threadId});
  const thread=(await send('thread.create')).result as Thread;await send('message.send',{content:'Inspect actual source',modelId:'test/model'},thread.id);
  const ctx=()=>({threadId:thread.id,runId:input.runId,epoch:input.epoch});
@@ -41,13 +37,13 @@ it('passes truthful plan guidance and the current revision to a new runtime run'
  expect(x.prompt()).toContain('Current plan revision: '+plan.revision+'\n');
 });
 it('uses compact plan guidance only for the host-composed prompt candidate',async()=>{
- const base=realpathSync(tmpdir()),dir=mkdtempSync(join(base,'plan-compact-')),store=new Store(dir);let input!:StartRun;
+ let input!:StartRun;
  const runtime:RuntimeAdapter={configure:()=>{},models:async()=>[{id:'test/model',provider:'test',name:'Test'}],start:async value=>{input=value;},followUp:async value=>{input=value;},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
- const service=new Service(store,runtime,{promptModules:true});
+ const {service,close}=serviceTestFixture('plan-compact-',{runtime,serviceOptions:{promptModules:true},removeRoot:true,cleanup:closes});
  try{
   const thread=(await service.command({id:crypto.randomUUID(),type:'thread.create',payload:{}})).result as Thread;
   await service.command({id:crypto.randomUUID(),type:'message.send',payload:{content:'Inspect actual source',modelId:'test/model'},threadId:thread.id});
   expect(input.prompt).toContain(PLAN_RUNTIME_GUIDANCE_COMPACT);
   expect(input.prompt).not.toContain(PLAN_RUNTIME_GUIDANCE);
- }finally{await service.dispose();store.close();rmSync(dir,{recursive:true,force:true});}
+ }finally{await close();}
 });

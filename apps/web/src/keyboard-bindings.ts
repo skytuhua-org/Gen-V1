@@ -90,7 +90,7 @@ const chordShape = (chord: string): ChordShape => {
   const {modifiers, key} = readChord(chord);
   return {key: key === 'comma' ? ',' : key === 'esc' ? 'escape' : key, shift: modifiers.includes('shift'), alt: modifiers.includes('alt'), any: modifiers.includes('ctrl') || modifiers.includes('mod'), meta: modifiers.includes('meta')};
 };
-const chordsOverlap = (a: ChordShape, b: ChordShape) => a.key === b.key && a.shift === b.shift && a.alt === b.alt && (a.any || a.meta) && (b.any || b.meta);
+const chordsOverlap = (a: ChordShape, b: ChordShape) => a.key === b.key && a.shift === b.shift && a.alt === b.alt && (a.any || a.meta) === (b.any || b.meta);
 
 /** True when a thread-switching chord has no primary modifier — those rows reject it so typing is never intercepted. */
 export function chordNeedsModifier(chord: string): boolean {

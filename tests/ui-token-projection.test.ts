@@ -6,12 +6,13 @@ import { join } from 'node:path';
 import { chromium, expect as browserExpect } from '@playwright/test';
 import { build } from 'esbuild';
 import { describe, expect, it } from 'vitest';
-import type { ArtifactRecord, DataBinding, DataRecord, RuntimeAdapter, RuntimeCallbacks, SurfaceSpec, UserStateRecord } from '../packages/contracts/index.ts';
+import type { ArtifactRecord, DataBinding, DataRecord, SurfaceSpec, UserStateRecord } from '../packages/contracts/index.ts';
 import { Service } from '../packages/core/service.ts';
 import { compressChartSurface, expandCompactChart } from '../packages/core/ui-token-projection.ts';
 import { Store } from '../packages/storage/store.ts';
 import { SURFACE_LIMITS, validateSurface } from '../packages/ui-catalog/index.ts';
 import { serveTaskFixture, taskFixture } from './e2e/task-interface-fixture.ts';
+import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
 
 const compact = {
   v: 1, type: 'chart', id: 'sales-chart', kind: 'line', binding: 'sales', x: 'period', y: 'amount', title: 'Café sales 📈',
@@ -92,11 +93,7 @@ type UiReceipt = { artifactId: string; surfaceId: string; revision: number; pres
 async function withHost(run: (service: Service, store: Store, present: (args: Record<string, unknown>) => Promise<UiReceipt>) => Promise<void>) {
   const path = mkdtempSync(join(tmpdir(), 'gen-chart-projection-'));
   const store = new Store(path);
-  let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = {
-    configure: value => { callbacks = value; }, models: async () => [], start: async () => {}, followUp: async () => {},
-    cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
-  };
+  const { runtime, callbacks } = recordingRuntime({ models: [] });
   const service = new Service(store, runtime);
   try {
     store.internal('fixture', owner.threadId, () => {
@@ -107,7 +104,7 @@ async function withHost(run: (service: Service, store: Store, present: (args: Re
       store.put('data', 'chart-series', owner.threadId, { ...source, revision: 2, value: { rows: [] } });
       store.put('dataVersion', 'other-series@1', 'another-task', { ...source, id: 'other-series', threadId: 'another-task' });
     });
-    await run(service, store, args => callbacks.onTool({ name: 'ui_present', args }, owner) as Promise<UiReceipt>);
+    await run(service, store, args => callbacks().onTool({ name: 'ui_present', args }, owner) as Promise<UiReceipt>);
   } finally {
     await service.dispose();
     store.close();

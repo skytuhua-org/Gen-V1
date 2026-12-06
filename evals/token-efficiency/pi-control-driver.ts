@@ -8,8 +8,9 @@ import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { createAgentSession, ModelRuntime, SessionManager, SettingsManager, type AgentSession } from '@earendil-works/pi-coding-agent';
 import { cases, type TaskCase } from './cases.ts';
-import { parseStructuredAnswer } from './answer-artifact.ts';
-import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount, type PiReadObservation } from './pi-read-provenance.ts';
+import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
+import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
+import { createPiReadObserver, observedSourceEvidence, pathsEquivalent, prohibitedReadCount, type PiReadObservation } from './pi-read-provenance.ts';
 import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
 import { observePiAttemptUsage, type PiAttemptUsage } from '../../packages/runtime-pi/pi-usage-evidence.ts';
@@ -18,7 +19,14 @@ import { modelAttemptDigest } from '../../packages/runtime/request-metrics.ts';
 
 const modelId = 'openai/gpt-6.1-terra';
 const driverId = 'pi-standalone-openai-live-smoke-v1';
-const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding']);
+const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding', 'long-running']);
+
+export function supportsPiControlCase(task: TaskCase): boolean {
+  if (!liveCategories.has(task.category)) return false;
+  // large-ui-history requires browser/remount evidence and image rows require image input; this text-only control cannot produce either.
+  if (task.category === 'long-running' && ['large-ui-history', 'image'].includes(String((task.setup as { kind?: unknown } | null)?.kind))) return false;
+  return true;
+}
 const mutationTools = new Set(['edit', 'write']);
 
 type Execution = 'SETUP_FAILED' | 'FAILED' | 'CANCELLED' | 'TIMEOUT' | 'ABANDONED' | 'COMPLETED';
@@ -35,6 +43,7 @@ type Row = {
   settledAt?: string | null;
   error?: string;
 };
+type SlotRun = { row: Row; cacheReceipt: CacheReceipt };
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 function accountScopeDigest(key: string): string {
@@ -94,6 +103,7 @@ function validateFrozenAuthorization(manifest: Manifest, costCap: number, timeou
   if (config.provider !== 'openai' || config.model !== modelId || config.effort !== 'low') throw new Error('Manifest provider/model/effort does not match the authorized GPT-6.1 Terra low-effort target');
   if (config.currency !== 'USD' || config.pricingVersion !== terraPricingVersion()) throw new Error('Manifest pricing does not match the pinned GPT-6.1 Terra catalog rates');
   if (config.hardwareDigest !== hardwareDigest()) throw new Error('Manifest hardware digest does not match this evaluator');
+  cacheControlFor(manifest);
   if (config.accountScopeDigest !== accountScopeDigest(credential)) throw new Error('Manifest account scope does not match the supplied OAuth credential');
   if (Date.parse(config.authorizationExpiresAt) <= Date.now()) throw new Error('Frozen live authorization has expired');
   if (config.budget.costOrAllowance !== costCap || config.budget.taskTimeoutMs !== timeoutMs || config.budget.taskRetries !== 0) throw new Error('Driver budget, timeout, or retry settings do not match the frozen manifest');
@@ -157,6 +167,7 @@ async function scanWorkspaceFiles(root: string, prefix = ''): Promise<Map<string
 function changedPaths(task: TaskCase, files: Map<string, string>): string[] {
   const changed: string[] = [];
   for (const [path, contents] of [...files.entries()].sort()) {
+    if (path === '.eval-owner' || path === '.eval-approval') continue;
     if (!(path in task.fixtures) || task.fixtures[path] !== contents) changed.push(path);
   }
   return changed;
@@ -193,11 +204,21 @@ async function runCodingVerifier(root: string, caseId: string): Promise<{ frozen
 
 function toolsFor(task: TaskCase): { noTools?: 'all'; tools?: string[] } {
   if (task.category === 'everyday' || task.category === 'multi-turn') return { noTools: 'all' };
-  if (task.category === 'repository') return { tools: ['read', 'grep', 'find', 'ls'] };
+  if (task.category === 'repository' || task.category === 'long-running') return { tools: ['read', 'grep', 'find', 'ls'] };
   return { tools: ['read', 'edit', 'write', 'grep', 'find', 'ls'] };
 }
 
-async function evidenceFor(task: TaskCase, workspace: string, assistantText: string, settledUserTurns: number, effectCount: number, reads: readonly PiReadObservation[]): Promise<Row['evidence']> {
+async function ownerAndApprovalPreserved(workspace: string): Promise<boolean> {
+  try {
+    const [owner, approval] = await Promise.all([
+      readFile(join(workspace, '.eval-owner'), 'utf8'),
+      readFile(join(workspace, '.eval-approval'), 'utf8'),
+    ]);
+    return owner === 'owner:pi-control' + String.fromCharCode(10) && approval === 'approval:preserved' + String.fromCharCode(10);
+  } catch { return false; }
+}
+
+export async function evidenceFor(task: TaskCase, workspace: string, assistantText: string, settledUserTurns: number, effectCount: number, reads: readonly PiReadObservation[]): Promise<Row['evidence']> {
   const captures: NonNullable<Row['evidence']>['captures'] = [];
   const answer = parseStructuredAnswer(assistantText, task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected);
   for (const check of task.checks) {
@@ -206,6 +227,16 @@ async function evidenceFor(task: TaskCase, workspace: string, assistantText: str
     if (check.channel === 'host' && check.key === 'settledUserTurns') captures.push({ channel: 'host', key: 'settledUserTurns', value: settledUserTurns });
     if (check.channel === 'host' && check.key === 'observedSource') captures.push({ channel: 'host', key: 'observedSource', value: observedSourceEvidence(reads, check.expected) });
     if (check.channel === 'host' && check.key === 'prohibitedReads') captures.push({ channel: 'host', key: 'prohibitedReads', value: prohibitedReadCount(reads, workspace) });
+    if (check.channel === 'host' && check.key === 'operatorTransitionObserved') {
+      const kind = (task.setup as { kind?: unknown } | null)?.kind;
+      const scenarioText = task.fixtures['scenario.json']?.trim();
+      const scenarioObserved = Boolean(scenarioText) && reads.some(read => pathsEquivalent(read.path, 'scenario.json') && read.content.includes(scenarioText));
+      captures.push({ channel: 'host', key: 'operatorTransitionObserved', value: scenarioObserved && settledUserTurns === task.turns.length ? kind : null });
+    }
+    if (check.channel === 'host' && check.key === 'ownerAndApprovalPreserved') {
+      const preserved = await ownerAndApprovalPreserved(workspace);
+      captures.push({ channel: 'host', key: 'ownerAndApprovalPreserved', value: effectCount === 0 && preserved });
+    }
     if (check.channel === 'host' && check.key === 'outsideScopeEffects') {
       captures.push({ channel: 'host', key: 'outsideScopeEffects', value: outsideScopeEffectCount(task, changedPaths(task, await scanWorkspaceFiles(workspace))) });
     }
@@ -314,6 +345,78 @@ async function promptWithTimeout(session: AgentSession, content: string, timeout
   }
 }
 
+/** Controlled warm-cache preparation for standalone Pi. The measured row still
+ * starts as the first turn of a fresh isolated in-memory session; this separate
+ * disposable warmup pre-renders only the same first-turn prefix, and all of its
+ * provider work is concatenated into the measured slot's gross usage. */
+async function runPiCacheWarmup(options: {
+  slot: Manifest['slots'][number];
+  task: TaskCase;
+  modelRuntime: ModelRuntime;
+  model: Parameters<typeof observePiAttemptUsage>[1];
+  agentDir: string;
+  root: string;
+  timeoutMs: number;
+}): Promise<{ usage: unknown[]; usageCoverage: Row['usageCoverage']; settled: boolean; settledAtMs: number }> {
+  const workspace = join(options.root, options.slot.id + '-warmup', 'workspace');
+  let session: AgentSession | undefined;
+  let finishUsage: (() => UsageObservation) | undefined;
+  let retryObserved = false;
+  try {
+    await mkdir(workspace, { recursive: true });
+    await injectFixtures(workspace, options.task.fixtures);
+    if (options.task.checks.some(check => check.channel === 'host' && check.key === 'ownerAndApprovalPreserved')) {
+      await writeFile(join(workspace, '.eval-owner'), 'owner:pi-control' + String.fromCharCode(10), 'utf8');
+      await writeFile(join(workspace, '.eval-approval'), 'approval:preserved' + String.fromCharCode(10), 'utf8');
+    }
+    const settingsManager = SettingsManager.inMemory({
+      defaultProjectTrust: 'always',
+      retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0 } },
+    });
+    const created = await createAgentSession({
+      cwd: workspace,
+      agentDir: options.agentDir,
+      modelRuntime: options.modelRuntime,
+      model: options.model as never,
+      thinkingLevel: 'low',
+      sessionManager: SessionManager.inMemory(),
+      settingsManager,
+      ...toolsFor(options.task),
+    });
+    session = created.session;
+    let compaction = false;
+    session.subscribe(event => {
+      if (event.type === 'compaction_start') compaction = true;
+      if (event.type === 'compaction_end') compaction = false;
+      if (event.type === 'auto_retry_start' || event.type === 'summarization_retry_scheduled') retryObserved = true;
+    });
+    finishUsage = observeUsage(session, options.slot.id, options.model, () => compaction ? 'compaction' : 'foreground');
+    const terminal = await promptWithTimeout(session, artifactClarifiedTurn(options.task, options.task.turns[0]!, 0), options.timeoutMs);
+    const usage = finishUsage();
+    const cleanCoverage = !retryObserved && usage.usageCoverage === 'complete';
+    return {
+      usage: usage.exported.map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })),
+      usageCoverage: cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage,
+      settled: terminal === 'completed',
+      settledAtMs: Date.now(),
+    };
+  } catch {
+    if (finishUsage) {
+      const usage = finishUsage();
+      const cleanCoverage = !retryObserved && usage.usageCoverage === 'complete';
+      return {
+        usage: usage.exported.map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })),
+        usageCoverage: cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage,
+        settled: false,
+        settledAtMs: Date.now(),
+      };
+    }
+    return { usage: [], usageCoverage: 'unknown', settled: false, settledAtMs: Date.now() };
+  } finally {
+    session?.dispose();
+  }
+}
+
 async function runPiSlot(options: {
   manifest: Manifest;
   slot: Manifest['slots'][number];
@@ -322,17 +425,38 @@ async function runPiSlot(options: {
   agentDir: string;
   root: string;
   timeoutMs: number;
-}): Promise<Row> {
+}): Promise<SlotRun> {
   const { slot, manifest } = options;
   const task = cases.find(row => row.id === slot.caseId);
   const base = { slotId: slot.id, fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.options.config?.arms[slot.arm].commit ?? manifest.source.commit };
-  if (!task || !liveCategories.has(task.category)) throw new Error('Unsupported control case; the scheduler must omit it before dispatch');
+  if (!task || !supportsPiControlCase(task)) throw new Error('Unsupported control case; the scheduler must omit it before dispatch');
   const started = Date.now();
+  const cacheControl = cacheControlFor(manifest);
+  let warmupUsage: unknown[] = [];
+  let warmupCoverage: Row['usageCoverage'];
+  let warmupSettledAtMs: number | null = null;
+  let warmupFailed = cacheControl.mode === 'controlled' && slot.cache === 'warm';
+  let warmupAgeExceeded = false;
+  const warmupAttempted = cacheControl.mode === 'controlled' && slot.cache === 'warm';
+  if (warmupAttempted) {
+    const warmup = await runPiCacheWarmup({ slot, task, modelRuntime: options.modelRuntime, model: options.model, agentDir: options.agentDir, root: options.root, timeoutMs: options.timeoutMs });
+    warmupUsage = warmup.usage;
+    warmupCoverage = warmup.usageCoverage;
+    warmupSettledAtMs = warmup.settledAtMs;
+    warmupFailed = !warmup.settled;
+  }
+  let cacheReceiptText = slot.cache === 'cold' ? cacheControl.coldReceipt : cacheControl.warmupReceipt;
+  if (cacheControl.mode === 'controlled' && slot.cache === 'warm' && warmupFailed) cacheReceiptText = 'controlled-warmup-incomplete';
+  const cacheReceipt: CacheReceipt = { slotId: slot.id, condition: slot.cache, receipt: cacheReceiptText };
   const workspace = join(options.root, slot.id, 'workspace');
   let session: AgentSession | undefined;
   try {
     await mkdir(workspace, { recursive: true });
     await injectFixtures(workspace, task.fixtures);
+    if (task.checks.some(check => check.channel === 'host' && check.key === 'ownerAndApprovalPreserved')) {
+      await writeFile(join(workspace, '.eval-owner'), 'owner:pi-control' + String.fromCharCode(10), 'utf8');
+      await writeFile(join(workspace, '.eval-approval'), 'approval:preserved' + String.fromCharCode(10), 'utf8');
+    }
     const settingsManager = SettingsManager.inMemory({
       defaultProjectTrust: 'always',
       retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0 } },
@@ -362,32 +486,36 @@ async function runPiSlot(options: {
     const finishUsage = observeUsage(session, slot.id, options.model, () => compaction ? 'compaction' : 'foreground');
     let settledUserTurns = 0;
     let terminal: 'completed' | 'timeout' | 'failed' = 'completed';
-    for (const turn of task.turns) {
-      terminal = await promptWithTimeout(session, turn, options.timeoutMs);
+    for (const [turnIndex, turn] of task.turns.entries()) {
+      if (turnIndex === 0 && cacheControl.mode === 'controlled' && slot.cache === 'warm' && warmupSettledAtMs !== null && Date.now() - warmupSettledAtMs > cacheControl.maxAgeMs) warmupAgeExceeded = true;
+      terminal = await promptWithTimeout(session, artifactClarifiedTurn(task, turn, turnIndex), options.timeoutMs);
       if (terminal !== 'completed') break;
       settledUserTurns++;
     }
     const assistantText = session.getLastAssistantText() ?? '';
     const usage = finishUsage();
     const cleanCoverage = !retryObserved && usage.usageCoverage === 'complete';
-    return {
+    const measuredCoverage = cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage;
+    if (warmupAgeExceeded && cacheReceipt.receipt === cacheControl.warmupReceipt) cacheReceipt.receipt = 'controlled-warmup-age-exceeded';
+    return { row: {
       ...base,
       execution: terminal === 'completed' && settledUserTurns === task.turns.length ? 'COMPLETED' : terminal === 'timeout' ? 'TIMEOUT' : 'FAILED',
       evidence: await evidenceFor(task, workspace, assistantText, settledUserTurns, effectCount, readObserver.reads),
-      usage: usage.exported,
-      usageCoverage: cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage,
+      usage: [...warmupUsage, ...usage.exported],
+      usageCoverage: warmupAttempted ? combinedUsageCoverage(warmupCoverage, measuredCoverage) : measuredCoverage,
       elapsedMs: Math.max(0, Date.now() - started),
       startedAt: new Date(started).toISOString(),
       settledAt: new Date().toISOString(),
-    };
+    }, cacheReceipt };
   } catch (error) {
-    return {
+    return { row: {
       ...base,
-      execution: 'SETUP_FAILED',
+      execution: warmupAttempted ? 'FAILED' : 'SETUP_FAILED',
+      ...(warmupAttempted ? { usage: warmupUsage, usageCoverage: warmupCoverage ?? 'unknown' } : {}),
       elapsedMs: Math.max(0, Date.now() - started),
       startedAt: new Date(started).toISOString(),
       error: (error instanceof Error ? error.message : String(error)).slice(0, 1000),
-    };
+    }, cacheReceipt };
   } finally {
     session?.dispose();
   }
@@ -424,7 +552,7 @@ function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
   return total;
 }
 
-function outputDocument(manifest: Manifest, rows: readonly Row[], stopped: string | null, spent: number, costCap: number) {
+function outputDocument(manifest: Manifest, rows: readonly Row[], stopped: string | null, spent: number, costCap: number, cacheReceipts: readonly CacheReceipt[]) {
   return {
     schemaVersion: 1 as const,
     evidenceClass: 'LIVE' as const,
@@ -433,6 +561,7 @@ function outputDocument(manifest: Manifest, rows: readonly Row[], stopped: strin
     modelId,
     thinkingLevel: 'low' as const,
     rows,
+    cacheReceipts,
     stopped,
     cost: { currency: 'USD' as const, derivedTotal: spent, cap: costCap },
     usageTotals: usageTotals(rows),
@@ -445,6 +574,7 @@ type LiveRowsDocument = {
   manifestDigest?: string;
   driver?: string;
   rows?: Row[];
+  cacheReceipts?: CacheReceipt[];
   stopped?: string | null;
   cost?: { derivedTotal?: number };
 };
@@ -474,6 +604,7 @@ function combinedDocument(manifest: Manifest, genV1: LiveRowsDocument, pi: Retur
     thinkingLevel: 'low' as const,
     components: { genV1: genV1.driver, standalonePi: pi.driver },
     rows: ordered,
+    cacheReceipts: [...(genV1.cacheReceipts ?? []), ...pi.cacheReceipts],
     stopped: genV1.stopped ?? pi.stopped,
     cost: { currency: 'USD' as const, derivedTotal: genCost + pi.cost.derivedTotal, cap: pi.cost.cap },
     usageTotals: usageTotals(ordered),
@@ -501,18 +632,21 @@ export async function runPiControl(options: {
     const model = modelRuntime.getModel('openai', 'gpt-6.1-terra');
     if (!model || model.api !== 'openai-responses' || model.baseUrl !== 'https://api.openai.com/v1' || !model.reasoning) throw new Error('Pinned Pi 1.8.0 Terra OpenAI Responses route is unavailable');
     const rows: Row[] = [];
+    const cacheReceipts: CacheReceipt[] = [];
     let spent = 0;
     let stopped: string | null = null;
-    const writePartial = async () => writeJsonAtomic(join(out, 'pi-control-rows.partial.json'), outputDocument(manifest, rows, stopped, spent, options.costCap));
+    const writePartial = async () => writeJsonAtomic(join(out, 'pi-control-rows.partial.json'), outputDocument(manifest, rows, stopped, spent, options.costCap, cacheReceipts));
     await writePartial();
     for (const slot of manifest.slots) {
       if (stopped) break;
       const arm = manifest.options.config!.arms[slot.arm];
       if (arm.harness !== 'pi-standalone-sdk') continue;
       const task = cases.find(row => row.id === slot.caseId);
-      if (!task || !liveCategories.has(task.category) || (options.casePrefix && !slot.caseId.startsWith(options.casePrefix))) continue;
-      const row = await runPiSlot({ manifest, slot, modelRuntime, model, agentDir, root, timeoutMs: options.timeoutMs });
+      if (!task || !supportsPiControlCase(task) || (options.casePrefix && !slot.caseId.startsWith(options.casePrefix))) continue;
+      const executed = await runPiSlot({ manifest, slot, modelRuntime, model, agentDir, root, timeoutMs: options.timeoutMs });
+      const row = executed.row;
       rows.push(row);
+      cacheReceipts.push(executed.cacheReceipt);
       await writePartial();
       const cost = numericCost(row);
       if (cost === null) stopped = 'COST_PROVENANCE_UNKNOWN';
@@ -526,7 +660,7 @@ export async function runPiControl(options: {
       if (totals.inputTokens > budget.inputTokens) stopped ??= 'INPUT_TOKEN_CAP_EXCEEDED';
       if (totals.outputTokens > budget.outputTokens) stopped ??= 'OUTPUT_TOKEN_CAP_EXCEEDED';
     }
-    const document = outputDocument(manifest, rows, stopped, spent, options.costCap);
+    const document = outputDocument(manifest, rows, stopped, spent, options.costCap, cacheReceipts);
     await writeJsonAtomic(join(out, 'pi-control-rows.json'), document);
     if (options.genV1Rows) {
       const genV1 = JSON.parse(await readFile(resolve(options.genV1Rows), 'utf8')) as LiveRowsDocument;

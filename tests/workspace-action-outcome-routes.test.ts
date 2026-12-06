@@ -46,7 +46,7 @@ async function fixture(){
 function remote(f:Awaited<ReturnType<typeof fixture>>,post:(body:unknown)=>Promise<unknown>){
  const run=vi.fn(async(_path:string,args:string[])=>{
   if(args.includes('POST'))return JSON.stringify(await post(JSON.parse(await readFile(args[args.indexOf('--input')+1]!, 'utf8'))));
-  if(args[0]==='pr'&&args[1]==='view'){const status=await f.projects.gitStatus(f.projectId,f.thread.id);return JSON.stringify({number:12,headRefOid:status.head,headRefName:status.branch});}
+  if(args[0]==='pr'&&args[1]==='view'){const status=await f.projects.gitStatus(f.projectId,f.thread.id);return JSON.stringify({number:12,title:'Change',url:'https://github.com/example/fixture/pull/12',state:'OPEN',headRefOid:status.head,headRefName:status.branch,isDraft:false,baseRefOid:'0'.repeat(40),files:[],reviews:[],statusCheckRollup:[]});}
   throw Error('Unexpected external CLI call');
  });
  (f.github as unknown as {run:typeof run}).run=run;return run;

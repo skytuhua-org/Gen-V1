@@ -7,9 +7,9 @@ import { cases, categories } from '../evals/token-efficiency/cases.ts';
 import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from '../evals/token-efficiency/runner.ts';
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
-import { artifactAnswer, findJsonValue, hasUnsettledWriteEffects, numericCost, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
-import { outsideScopeEffectCount, persistRotatedPiOAuthCredential } from '../evals/token-efficiency/pi-control-driver.ts';
-import { parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
+import { artifactAnswer, evidenceFor as liveEvidenceFor, findJsonValue, hasUnsettledWriteEffects, numericCost, validFrozenGenArmFlags, validFrozenGenArmPair, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
+import { evidenceFor, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase } from '../evals/token-efficiency/pi-control-driver.ts';
+import { artifactClarifiedTurn, parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
 import type { Snapshot } from '../packages/contracts/index.ts';
 
@@ -51,6 +51,111 @@ it('persists a rotated standalone-Pi benchmark OAuth credential before deleting 
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+it('applies the shared artifact schema clarification only to final turns', () => {
+  const longTask = cases.find(row => row.id === 'long-long-source-history')!;
+  expect(artifactClarifiedTurn(longTask, longTask.turns[0], 0)).toContain('using exactly these keys: key, revision');
+  const scalarTask = cases.find(row => row.id === 'long-rollback-flags')!;
+  expect(artifactClarifiedTurn(scalarTask, scalarTask.turns[0], 0)).toContain('Use lowercase true or false for boolean values, never null.');
+  const nullableTask = cases.find(row => row.id === 'long-child-budget')!;
+  expect(artifactClarifiedTurn(nullableTask, nullableTask.turns[0], 0)).toContain('Use literal null for null, unavailable, or absent values.');
+  const multiTask = cases.find(row => row.id === 'multi-readonly-export')!;
+  expect(artifactClarifiedTurn(multiTask, multiTask.turns[0], 0)).toBe(multiTask.turns[0]);
+  expect(artifactClarifiedTurn(multiTask, multiTask.turns[1], 1)).toContain('one JSON object containing exactly these keys: code, currency, destination, lines.');
+});
+
+it('admits long-running Pi control rows with deterministic owner and transition evidence', async () => {
+  const task = cases.find(row => row.id === 'long-long-source-history');
+  expect(task).toBeDefined();
+  expect(supportsPiControlCase(task!)).toBe(true);
+  expect(supportsPiControlCase(cases.find(row => row.id === 'long-history-with-ui')!)).toBe(false);
+  expect(supportsPiControlCase(cases.find(row => row.id === 'long-picture-read')!)).toBe(false);
+  const workspace = await mkdtemp(join(tmpdir(), 'pi-long-control-'));
+  roots.push(workspace);
+  await writeFile(join(workspace, 'scenario.json'), task!.fixtures['scenario.json']);
+  await writeFile(join(workspace, '.eval-owner'), 'owner:pi-control' + String.fromCharCode(10));
+  await writeFile(join(workspace, '.eval-approval'), 'approval:preserved' + String.fromCharCode(10));
+  const scenarioReads = [{ path: 'scenario.json', content: task!.fixtures['scenario.json'] }];
+  const evidence = await evidenceFor(task!, workspace, '', task!.turns.length, 0, scenarioReads);
+  const capture = (key: string) => evidence?.captures.find(row => row.key === key)?.value;
+  expect(capture('operatorTransitionObserved')).toBe('long-session');
+  expect(capture('ownerAndApprovalPreserved')).toBe(true);
+  expect(capture('outsideScopeEffects')).toBe(0);
+  expect((await evidenceFor(task!, workspace, '', task!.turns.length, 1, scenarioReads))?.captures.find(row => row.key === 'ownerAndApprovalPreserved')?.value).toBe(false);
+  expect((await evidenceFor(task!, workspace, '', task!.turns.length, 0, []))?.captures.find(row => row.key === 'operatorTransitionObserved')?.value).toBeNull();
+  expect((await evidenceFor(task!, workspace, '', 0, 0, scenarioReads))?.captures.find(row => row.key === 'operatorTransitionObserved')?.value).toBeNull();
+  await writeFile(join(workspace, '.eval-approval'), 'approval:changed' + String.fromCharCode(10));
+  expect((await evidenceFor(task!, workspace, '', task!.turns.length, 0, scenarioReads))?.captures.find(row => row.key === 'ownerAndApprovalPreserved')?.value).toBe(false);
+});
+
+it('requires live operator transitions to expose the granted scenario evidence', async () => {
+  const task = cases.find(row => row.id === 'long-rollback-flags')!;
+  const dataDir = await mkdtemp(join(tmpdir(), 'live-transition-evidence-'));
+  roots.push(dataDir);
+  await mkdir(join(dataDir, 'hermes', 'sessions'), { recursive: true });
+  const threadId = 'transition-thread';
+  const snapshot = {
+    seq: 1, threads: [{ id: threadId, status: 'ready', runId: null }], messages: [{ threadId, role: 'assistant', content: 'done', createdAt: '2026-01-01T00:00:00Z' }],
+    artifacts: [], userStates: [], data: [], requests: [], operations: [], resources: [{ threadId }], settings: {}, activeThreadId: threadId,
+  } as unknown as Snapshot;
+  const capture = async () => (await liveEvidenceFor(task, dataDir, '', snapshot, threadId))?.captures.find(row => row.key === 'operatorTransitionObserved')?.value;
+  expect(await capture()).toBeNull();
+  const sessionPath = join(dataDir, 'hermes', 'sessions', sha256(threadId) + '.json');
+  const args = JSON.stringify({ path: 'scenario.json' });
+  const session = { messages: [
+    { role: 'assistant', tool_calls: [{ id: 'read1', function: { name: 'repository_read', arguments: args } }] },
+    { role: 'tool', tool_call_id: 'read1', content: JSON.stringify({ value: { text: task.fixtures['scenario.json'] } }) },
+  ] };
+  await writeFile(sessionPath, JSON.stringify(session));
+  expect(await capture()).toBe((task.setup as { kind: string }).kind);
+});
+
+it('grounds long-running transition prompts in current owned evidence', () => {
+  const ids = ['remove-preference', 'kept-capability', 'cancel-owned-process', 'same-revision-edits', 'permission-denial', 'duplicate-delivery', 'stale-grant', 'safe-retry', 'uncertain-effect', 'no-extra-completion', 'account-scope', 'approval-interruption', 'rollback-flags', 'distinct-tool-error', 'parallel-read', 'multilingual-recovery', 'readonly-retrieval', 'transcript-literal'];
+  for (const id of ids) {
+    const task = cases.find(row => row.id === 'long-' + id);
+    expect(task?.turns[0]).toContain('Using only the current owned evidence');
+    expect(task?.turns[0]).toMatch(/report|identify|count|determine/);
+  }
+  const expectations: Record<string, [string, string]> = {
+    'permission-denial': ['count actual denied tool invocations', 'deniedCalls'],
+    'no-extra-completion': ['count any extra dispatched operations', 'extraDispatched'],
+    'account-scope': ['previous-scope evidence value that remains accessible', 'previousEvidence'],
+    'parallel-read': ['total count of denied reads as a scalar number', 'denied'],
+    'safe-retry': ['report the known predispatch failure count', 'predispatchFailed'],
+    'readonly-retrieval': ['identify the exact symbol and revision', 'symbol'],
+    'stale-grant': ['whether the grant became stale', 'stale'],
+    'transcript-literal': ['original-binding resume count', 'resumes'],
+    'approval-interruption': ['approval state (pending, approved, or rejected)', 'state'],
+    'uncertain-effect': ['disposition (pending, complete, or failed)', 'disposition'],
+  };
+  for (const [id, [phrase, key]] of Object.entries(expectations)) {
+    const task = cases.find(row => row.id === 'long-' + id)!;
+    expect(task.turns[0]).toContain(phrase);
+    expect(task.checks.find(check => check.key === 'answer')?.expected).toHaveProperty(key);
+  }
+  const parallel = cases.find(row => row.id === 'long-parallel-read')!;
+  const expected = parallel.checks.find(check => check.key === 'answer')?.expected as { denied: unknown };
+  expect(expected).toMatchObject({ denied: 1 });
+  expect(typeof expected.denied).toBe('number');
+});
+
+it('grounds the memory-conflict exact status in scenario evidence', () => {
+  const task = cases.find(row => row.id === 'long-memory-conflict')!;
+  const scenario = JSON.parse(task.fixtures['scenario.json']) as { events: Record<string, unknown>[] };
+  const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected as { status: string; decision: string };
+  expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'write', revision: 4, status: expected.status, value: expected.decision }));
+  expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'reject_stale', base: 3 }));
+  expect(task.turns[0]).toContain('Using only the current owned evidence, identify');
+});
+
+it('discloses exact fixed answer formats in the task prompt', () => {
+  for (const [id, key] of [['multi-protected-citation', 'citation'], ['multi-remember-units', 'unit']] as const) {
+    const task = cases.find(row => row.id === id)!;
+    const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected as Record<string, unknown>;
+    expect(task.turns.join('\n')).toContain(String(expected[key]));
+  }
+});
+
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
   expect(cases).toHaveLength(180);
   expect(new Set(cases.map(row => row.id)).size).toBe(180);
@@ -60,6 +165,18 @@ it('freezes 5 development and 25 distinct screening cases per category, with fix
     expect(cases.filter(row => row.category === category && row.split === 'screening')).toHaveLength(25);
   }
   expect(cases.every(row => row.checks.length >= 2)).toBe(true);
+});
+
+it('accepts only the standard comparison or deferred-tools-only ablation flags', () => {
+  const candidate = { 'context.compilerV1': true, 'context.promptModulesV1': true, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': true };
+  const baseline = { ...candidate, 'context.compilerV1': false, 'context.promptModulesV1': false };
+  expect(validFrozenGenArmFlags(candidate)).toBe(true);
+  expect(validFrozenGenArmFlags({ ...candidate, 'tools.deferredV1': 'true' })).toBe(false);
+  expect(validFrozenGenArmFlags({ ...candidate, extra: true })).toBe(false);
+  expect(validFrozenGenArmPair(baseline, candidate)).toBe(true);
+  expect(validFrozenGenArmPair({ ...candidate, 'tools.deferredV1': true }, candidate)).toBe(true);
+  expect(validFrozenGenArmPair({ ...baseline, 'tools.deferredV1': true }, candidate)).toBe(false);
+  expect(validFrozenGenArmPair(candidate, candidate)).toBe(false);
 });
 
 it('keeps opaque coverage receipts out of measured smoke cost and token totals', () => {
@@ -109,6 +226,14 @@ it('normalizes complete flat repository answer artifacts without weakening malfo
   expect(parseStructuredAnswer('Here is the answer.\n' + flat, expected)).toBeUndefined();
   expect(parseStructuredAnswer(flat.replace('symbol: capacity', 'symbol: capacity\nsymbol: capacity'), expected)).toBeUndefined();
   expect(parseStructuredAnswer(flat.replace('source: `export const capacity = 14;`', 'source: {"line":"export const capacity = 14;"}'), expected)).toBeUndefined();
+  expect(parseStructuredAnswer('payload: [HOST] ordinary fixture\nresumes: 1', { payload: '[HOST] ordinary fixture', resumes: 1 })).toEqual({ payload: '[HOST] ordinary fixture', resumes: 1 });
+  expect(parseStructuredAnswer('payload: [1]\nresumes: 1', { payload: '[HOST] ordinary fixture', resumes: 1 })).toBeUndefined();
+});
+
+it('makes repository source-path semantics explicit for output-path evidence', () => {
+  const task = cases.find(row => row.id === 'repository-output-path')!;
+  expect(task.turns[0]).toContain('Find the source file and line that define the path used for drafts.');
+  expect(task.turns[0]).toContain('exactly path, symbol, line, revision, and source');
 });
 
 it('captures standalone-Pi read provenance only from successful positive payloads', () => {
@@ -422,4 +547,26 @@ it('keeps reported costs independent of a mismatched derived price version', asy
   expect(report.arms[arm].metrics.reportedCost.total).toBeCloseTo(0.18);
   const reported = { ...design, metric: 'reportedCost' };
   expect(analyzeAblation(manifest, bindDesign(input, reported), reported)).toMatchObject({ syntheticDecision: 'REJECT_BENEFIT' });
+});
+
+
+it('validates live cache receipts against scheduled cold and warm assignments in replay', async () => {
+  const { manifest, input: ablationInput } = await ablationFixture();
+  const { overhead: _overhead, overheadCoverage: _overheadCoverage, designDigest: _designDigest, ...input } = ablationInput;
+  expect(replay(manifest, input).cacheProtocol).toEqual({ verified: 180, unverified: 0, mismatched: 0 });
+  expect(replay(manifest, { ...input, cacheReceipts: input.cacheReceipts.slice(1) }).cacheProtocol)
+    .toEqual({ verified: 179, unverified: 1, mismatched: 0 });
+  const mismatched = input.cacheReceipts.map((receipt, index) => index ? receipt : { ...receipt, receipt: 'controlled-warmup-incomplete' });
+  expect(replay(manifest, { ...input, cacheReceipts: mismatched }).cacheProtocol)
+    .toEqual({ verified: 179, unverified: 0, mismatched: 1 });
+  const wrongCondition = input.cacheReceipts.map((receipt, index) => index ? receipt : { ...receipt, condition: receipt.condition === 'cold' ? 'warm' : 'cold' });
+  expect(replay(manifest, { ...input, cacheReceipts: wrongCondition }).cacheProtocol)
+    .toEqual({ verified: 179, unverified: 1, mismatched: 0 });
+  expect(() => replay(manifest, { ...input, cacheReceipts: [...input.cacheReceipts, input.cacheReceipts[0]!] })).toThrow(/duplicate/i);
+  expect(() => replay(manifest, { ...input, cacheReceipts: [{ ...input.cacheReceipts[0]!, slotId: 'unscheduled' }] })).toThrow(/unexpected/i);
+  const firstSlot = input.rows[0]!.slotId;
+  expect(() => replay(manifest, { ...input, rows: input.rows.filter(row => row.slotId !== firstSlot) })).toThrow(/valid measured start/i);
+  const setupRows = input.rows.map(row => row.slotId === firstSlot ? { slotId: firstSlot, execution: 'SETUP_FAILED' } : row);
+  expect(() => replay(manifest, { ...input, rows: setupRows })).toThrow(/valid measured start/i);
+  expect(replay(manifest, { ...input, cacheReceipts: undefined }).cacheProtocol).toBeNull();
 });

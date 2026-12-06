@@ -1,4 +1,4 @@
-import { constants, closeSync, existsSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, writeSync } from 'node:fs';
+import { constants, closeSync, existsSync, fstatSync, fsyncSync, lstatSync, openSync, readSync, realpathSync, renameSync, writeSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { sha256Hex } from './hash.ts';
 import { dirname, join, resolve } from 'node:path';
@@ -28,6 +28,7 @@ interface Derived { id: string; projectIdentity: string; accountId: string | nul
 interface LedgerIdentity { path: string; dev: string; ino: string }
 const storedMemorySchema = z.strictObject({ item: memoryItemV1Schema, profileId: z.string().min(1), projectId: z.string().min(1), accountId: z.string().nullable(), lastUsedAt: z.string().nullable() });
 const deletionSchema = z.strictObject({ profileId: z.string().min(1), projectId: z.string().min(1), accountId: z.string().nullable(), tombstone: memoryTombstoneV1Schema });
+const DELETION_LEDGER_MAX_BYTES = 64 * 1024 * 1024, DELETION_LEDGER_LINE_MAX_BYTES = 2 * 1024 * 1024;
 const configSchema = z.strictObject({ id: z.string().min(1), revision: z.number().int().nonnegative(), enabled: z.boolean(), sourceThreadIds: z.array(z.string().min(1)).max(200), watermark: z.number().int().nonnegative() });
 const memorySourceSnapshotSchema = z.strictObject({ ref: memorySourceRefV1Schema, projectIdentity: z.string().min(1), accountId: z.string().nullable(), content: z.string(), label: z.string(), fileGrant: z.strictObject({ resourceId: z.string().min(1), grantDigest: z.string().min(1) }).optional() });
 const derivedSchema = z.looseObject({ id: z.string().min(1), projectIdentity: z.string().min(1), accountId: z.string().nullable(), refs: z.array(memoryRevisionRefSchema).max(LIMITS.items), valid: z.boolean() });
@@ -141,7 +142,7 @@ export class ProjectMemory {
   }
   private ledgerIdentity(path: string, fd: number): LedgerIdentity {
     const file = fstatSync(fd, { bigint: true });
-    if (!file.isFile() || file.nlink !== 1n || file.size > 64n * 1024n * 1024n || (process.platform !== 'win32' && ((file.mode & 0o077n) !== 0n || (process.getuid && file.uid !== BigInt(process.getuid()))))) fail('The memory deletion ledger is unavailable.', 'MEMORY_DELETION_LEDGER');
+    if (!file.isFile() || file.nlink !== 1n || file.size > BigInt(DELETION_LEDGER_MAX_BYTES) || (process.platform !== 'win32' && ((file.mode & 0o077n) !== 0n || (process.getuid && file.uid !== BigInt(process.getuid()))))) fail('The memory deletion ledger is unavailable.', 'MEMORY_DELETION_LEDGER');
     return { path, dev: String(file.dev), ino: String(file.ino) };
   }
   private ordinaryLedger(path: string): void {
@@ -180,14 +181,36 @@ export class ProjectMemory {
   private readDeletionLedger(path: string): { entries: Deletion[]; corrupt: boolean } {
     this.ordinaryLedger(path);
     const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-    let data: string;
-    try { this.ledgerIdentity(path, fd); data = readFileSync(fd, 'utf8'); } finally { closeSync(fd); }
     const entries: Deletion[] = [];
-    for (const line of data.split('\n').filter(Boolean)) {
-      try { entries.push(deletionSchema.parse(JSON.parse(line))); }
-      catch { return { entries, corrupt: true }; }
-    }
-    return { entries, corrupt: false };
+    try {
+      this.ledgerIdentity(path, fd);
+      const before = fstatSync(fd);
+      let position = 0, pending = Buffer.alloc(0), corrupt = false;
+      const parseLine = (line: Buffer) => {
+        if (!line.length) return;
+        if (line.length > DELETION_LEDGER_LINE_MAX_BYTES) { corrupt = true; return; }
+        try { entries.push(deletionSchema.parse(JSON.parse(line.toString('utf8')))); }
+        catch { corrupt = true; }
+      };
+      const chunk = Buffer.allocUnsafe(64 * 1024);
+      while (!corrupt && position < before.size) {
+        const count = readSync(fd, chunk, 0, Math.min(chunk.length, before.size - position), position);
+        if (!count) break;
+        position += count;
+        pending = pending.length ? Buffer.concat([pending, chunk.subarray(0, count)]) : Buffer.from(chunk.subarray(0, count));
+        let newline = pending.indexOf(0x0a);
+        while (!corrupt && newline >= 0) {
+          parseLine(pending.subarray(0, newline));
+          pending = pending.subarray(newline + 1);
+          newline = pending.indexOf(0x0a);
+        }
+        if (pending.length > DELETION_LEDGER_LINE_MAX_BYTES) corrupt = true;
+      }
+      if (!corrupt && position === before.size) parseLine(pending);
+      const after = fstatSync(fd);
+      if (corrupt || position !== before.size || after.size !== before.size || !after.isFile() || after.nlink !== 1) return { entries, corrupt: true };
+      return { entries, corrupt: false };
+    } finally { closeSync(fd); }
   }
   private mergeDeletion(entry: Deletion): void {
     const old = this.deletions.get(entry.tombstone.itemId);
@@ -235,13 +258,13 @@ export class ProjectMemory {
   }
   private writeDeletion(path: string, entry: Deletion, expected?: LedgerIdentity): void {
     const current = existsSync(path) ? lstatSync(path) : null;
-    if (current && (!current.isFile() || current.isSymbolicLink() || current.nlink !== 1 || current.size > 64 * 1024 * 1024)) fail('The memory deletion ledger is unavailable.', 'MEMORY_DELETION_LEDGER');
+    if (current && (!current.isFile() || current.isSymbolicLink() || current.nlink !== 1 || current.size > DELETION_LEDGER_MAX_BYTES)) fail('The memory deletion ledger is unavailable.', 'MEMORY_DELETION_LEDGER');
     const fd = openSync(path, constants.O_WRONLY | (expected ? 0 : constants.O_CREAT) | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
     try {
       const identity = this.ledgerIdentity(path, fd);
       if (expected && digest(identity) !== digest(expected)) fail('The enrolled deletion ledger changed.', 'MEMORY_DELETION_LEDGER');
       const bytes = Buffer.from(JSON.stringify(entry) + '\n');
-      if (fstatSync(fd).size + bytes.length > 64 * 1024 * 1024) fail('The deletion ledger needs bounded maintenance before more writes.', 'MEMORY_DELETION_LEDGER');
+      if (fstatSync(fd).size + bytes.length > DELETION_LEDGER_MAX_BYTES) fail('The deletion ledger needs bounded maintenance before more writes.', 'MEMORY_DELETION_LEDGER');
       let offset = 0; while (offset < bytes.length) offset += writeSync(fd, bytes, offset); fsyncSync(fd);
     } finally { closeSync(fd); }
     if (!current) this.syncLedgerDirectory(path);

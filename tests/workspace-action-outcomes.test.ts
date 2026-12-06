@@ -216,7 +216,7 @@ function remote(f: Awaited<ReturnType<typeof fixture>>, post: (body: unknown) =>
     if (args.includes('POST')) return JSON.stringify(await post(JSON.parse(await readFile(args[args.indexOf('--input') + 1]!, 'utf8'))));
     if (args[0] === 'pr' && args[1] === 'view') {
       const status = await f.projects.gitStatus(f.projectId, f.thread.id);
-      return JSON.stringify({ number: 12, headRefOid: status.head, headRefName: status.branch });
+      return JSON.stringify({ number: 12, title: 'Change', url: 'https://github.com/example/fixture/pull/12', state: 'OPEN', headRefOid: status.head, headRefName: status.branch, isDraft: false, baseRefOid: '0'.repeat(40), files: [], reviews: [], statusCheckRollup: [] });
     }
     throw Error('Unexpected external CLI call');
   });
@@ -511,7 +511,7 @@ it('pins profile access while GitHubTools is awaiting remote validation', async 
       writeFile(credential, JSON.stringify({ version: 1, token: 'synthetic-switched-token', login: 'switched' })),
     ).rejects.toThrow();
     const status = await f.projects.gitStatus(f.projectId, f.thread.id);
-    return JSON.stringify({ number: 12, headRefOid: status.head, headRefName: status.branch });
+    return JSON.stringify({ number: 12, title: 'Change', url: 'https://github.com/example/fixture/pull/12', state: 'OPEN', headRefOid: status.head, headRefName: status.branch, isDraft: false, baseRefOid: '0'.repeat(40), files: [], reviews: [], statusCheckRollup: [] });
   });
   (f.github as unknown as { run: typeof run }).run = run;
   expect((await f.outcomes.execute(f.projectId, input)).state).toBe('confirmed');

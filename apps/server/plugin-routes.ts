@@ -23,7 +23,7 @@ export function registerPluginRoutes(app:FastifyInstance,registry:PluginRegistry
     if(!item||item.expires<now||item.pluginId!==request.params.id||item.session!==body.data.session)return reply.code(403).send({error:{code:'INVALID_BOOTSTRAP',message:unavailable}});
     frameBootstraps.delete(body.data.token);return reply.send({ok:true});
   });
-  app.get('/api/plugins',async(_request,reply)=>{const extensions=isolated?.catalog(registry?.list()??[])??[];return reply.header('Cache-Control','no-store').send({plugins:registry?.list()??[],...(extensions.length?{extensions}:{}),...(theme?{theme:theme()}:{}),...(error?{error}:{})});});
+  app.get('/api/plugins',async(_request,reply)=>{const extensions=isolated?.catalog(registry?.list()??[])??[];return reply.header('Cache-Control','no-store').send({plugins:registry?.list()??[],...(extensions.length?{extensions}:{}),...(theme?{theme:theme()}:{}),...(error?{error:error.slice(0,1024)}:{})});});
   // Isolated-lane lifecycle actions. Holds surface as their recorded reason;
   // nothing here can enable the lane or bypass its admission gate.
   app.post<{Params:{id:string;action:string}}>('/api/plugins/:id/isolated/:action',{bodyLimit:64*1024},async(request,reply)=>{

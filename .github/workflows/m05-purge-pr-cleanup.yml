@@ -7,14 +7,14 @@ on:
 permissions: {}
 
 # Cancel obsolete automatic qualification even when the PR has merge conflicts.
-# No PR source is checked out and the permanently skipped job needs no runner.
+# No PR source is checked out; the one-command no-op job prevents GitHub from
+# startup-failing an otherwise empty workflow before cancellation takes effect.
 concurrency:
   group: m05-purge-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   cleanup:
-    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:

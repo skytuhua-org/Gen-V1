@@ -3,7 +3,7 @@ import {SOFTWARE_DATA_SCHEMAS,SOFTWARE_SCHEMAS,SOFTWARE_DISCOVERY} from '../pack
 import {SOFTWARE_FIXTURE_DATA} from '../scripts/software-development-fixtures';
 
 describe('source-bound software-development surfaces',()=>{
-  it('admits four source-bound views without executable or URL props',()=>{
+  it('admits five source-bound views without executable or URL props',()=>{
     for(const schema of Object.values(SOFTWARE_SCHEMAS)){
       expect(schema.safeParse({dataBinding:'evidence',stateKey:'selected',actionId:'inspect',actionLabel:'Inspect'}).success).toBe(true);
       expect(schema.safeParse({dataBinding:'evidence',stateKey:'selected',onClick:'fetch("/execute")'}).success).toBe(false);

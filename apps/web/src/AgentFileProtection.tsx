@@ -3,15 +3,16 @@ import {Lock} from 'lucide-react';
 import {Modal} from '../../../packages/ui-shell/Modal';
 import {Select} from '../../../packages/ui-shell/Select';
 import {authenticated,csrfToken,read} from './api';
+import {checkedResponse} from './response-validation';
 import {settingsOperation} from './settings-operations';
-import {parseAgentFilePolicyRules,AGENT_FILE_POLICY_DEFAULTS} from '../../../packages/contracts/agent-file-policy.ts';
+import {parseAgentFilePolicyRules,AGENT_FILE_POLICY_DEFAULTS,agentFilePolicyResponseSchema,agentFilePolicySaveResponseSchema,type AgentFilePolicyResponse} from '../../../packages/contracts/agent-file-policy.ts';
 import './agent-file-protection.css';
 
-interface PolicyState {revision:number;rules:string[];explicit:boolean}
+type PolicyState = AgentFilePolicyResponse;
 interface ScopeOption {id:string;label:string}
 
 const messageOf=(error:unknown)=>error instanceof Error?error.message:'The request could not be completed.';
-const loadPolicy=(scope:string)=>authenticated(()=>fetch(`/api/agent-file-policy?scope=${encodeURIComponent(scope)}`,{credentials:'same-origin',cache:'no-store'})).then(read<PolicyState>);
+const loadPolicy=(scope:string)=>authenticated(()=>fetch(`/api/agent-file-policy?scope=${encodeURIComponent(scope)}`,{credentials:'same-origin',cache:'no-store'})).then(read<unknown>).then(value=>checkedResponse(agentFilePolicyResponseSchema,value,'The agent file policy response is invalid.'));
 const putPolicy=(scope:string,baseRevision:number,rulesText:string)=>authenticated(()=>fetch('/api/agent-file-policy',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify({scope,baseRevision,rulesText})}));
 
 export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOption[];busy:boolean}) {
@@ -46,7 +47,7 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
         if(failure.error?.code==='AGENT_FILE_POLICY_CHANGED'){setConflict(true);setStatus('These rules were changed in another window. Review the latest version before saving.');return false;}
         throw new Error(failure.error?.message??'The rules could not be saved.');
       }
-      const saved=await read<{scope:string;revision:number}>(response);
+      const saved=checkedResponse(agentFilePolicySaveResponseSchema,await read<unknown>(response),'The agent file policy save response is invalid.');
       const rules=parseAgentFilePolicyRules(rulesText).rules;
       setPolicy({revision:saved.revision,rules,explicit:true});
       setBaseline(rulesText);setErrors([]);
