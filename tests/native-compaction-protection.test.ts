@@ -135,12 +135,43 @@ it('refuses a missing admission witness or conflicting choices in the same admis
   });
   expect(() => readCompactionHostCut(store, 'thread', requestReceipt())).toThrow(expect.objectContaining({code: 'STALE_REQUEST_CONTEXT'}));
 });
-it.each([['taskMemory', 'thread:api', 'content'], ['request', 'approval', 'prompt'], ['operation', 'operation', 'description'], ['agentWork', 'child-work', 'state']] as const)
+it.each([['taskMemory', 'thread:api', 'content'], ['request', 'approval', 'prompt'], ['operation', 'operation', 'description'], ['agentWork', 'child-work', 'details']] as const)
   ('detects changed %s content even without a numeric revision change', (kind, id, field) => {
     const {store} = hostFixture(), before = readCompactionHostCut(store, 'thread', requestReceipt());
     store.internal('changed', 'thread', () => store.put(kind, id, 'thread', {...store.get<Record<string, unknown>>(kind, id), [field]: 'changed'}));
     expect(readCompactionHostCut(store, 'thread', requestReceipt()).revisionDigest).not.toBe(before.revisionDigest);
   });
+it.each([
+  ['request', 'approval', {revision: '1'}],
+  ['operation', 'operation', {approved: 'true'}],
+  ['agentWork', 'child-work', {revision: '1'}],
+] as const)('rejects malformed retained %s state before compaction protection', (kind, id, patch) => {
+  const {store} = hostFixture();
+  store.internal('corrupt', 'thread', () => store.put(kind, id, 'thread', {...store.get<Record<string, unknown>>(kind, id), ...patch}));
+  expect(() => readCompactionHostCut(store, 'thread', requestReceipt())).toThrow(expect.objectContaining({code: 'STALE_REQUEST_CONTEXT'}));
+});
+
+it('ignores terminal operations that cannot claim compaction recovery authority', () => {
+  const {store} = hostFixture();
+  store.internal('terminal-corrupt', 'thread', () => store.put('operation', 'terminal-corrupt', 'thread', {id: 'other-operation', threadId: 'other-thread', revision: 'invalid', status: 'succeeded', approved: true}));
+  expect(() => readCompactionHostCut(store, 'thread', requestReceipt())).not.toThrow();
+});
+
+it('rejects malformed delivered source custody and admission evidence', () => {
+  const {store, ref} = hostFixture();
+  store.internal('input.processing', 'thread', () => {
+    store.put('outbox', 'miscustodied-delivery', 'thread', {id: 'other-input', threadId: 'thread', status: 'handled', enteredRuntime: true, sourceRefs: [ref]});
+    return {runId: 'miscustodied', inputIds: ['miscustodied-delivery']};
+  });
+  expect(() => readCompactionHostCut(store, 'thread', requestReceipt())).toThrow(expect.objectContaining({code: 'STALE_REQUEST_CONTEXT'}));
+});
+
+it('rejects malformed input admission witnesses', () => {
+  const {store} = hostFixture();
+  store.internal('input.processing', 'thread', () => ({runId: 'malformed', inputIds: 'delivered'}));
+  expect(() => readCompactionHostCut(store, 'thread', requestReceipt())).toThrow(expect.objectContaining({code: 'STALE_REQUEST_CONTEXT'}));
+});
+
 it('refuses cross-thread records and a protected reference set beyond its bound', () => {
   const {store} = hostFixture();
   store.internal('wrong-owner', 'thread', () => store.put('request', 'approval', 'thread', {...store.get<Record<string, unknown>>('request', 'approval'), threadId: 'other'}));

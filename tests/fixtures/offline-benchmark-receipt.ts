@@ -1,6 +1,7 @@
 import { expect } from 'vitest';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { benchmarkRecordSchema, type BenchmarkMeasurement, type BenchmarkRecord, type BenchmarkRun } from '../../packages/contracts/implementation-evidence.ts';
 import { benchmarkReportHtml } from '../../scripts/research-baseline.ts';
@@ -40,6 +41,18 @@ export function recordOfflineBenchmark(directory: string, record: BenchmarkRecor
   writeFileSync(join(directory, 'benchmark.html'), benchmarkReportHtml([record]), { flag: 'wx' });
   expect(JSON.parse(readFileSync(join(directory, 'benchmark.json'), 'utf8'))).toEqual(receipt);
   expect(readFileSync(join(directory, 'benchmark.html'), 'utf8')).toContain(record.fixture);
-  // The CI log preserves the receipt after the test removes its owned files.
+  // Keep an inspectable local development artifact after the owned temporary
+  // directory is removed. These ignored test-results files describe the latest
+  // run only; the temporary copies above prove the write/read transaction before cleanup.
+  const artifactRoot = fileURLToPath(new URL('../../test-results/m01-benchmarks', import.meta.url));
+  mkdirSync(artifactRoot, { recursive: true });
+  const artifactName = record.fixture.replace(/[^A-Za-z0-9._-]+/g, '-');
+  const artifactJson = join(artifactRoot, artifactName + '.json'), artifactHtml = join(artifactRoot, artifactName + '.html');
+  writeFileSync(artifactJson, json);
+  writeFileSync(artifactHtml, benchmarkReportHtml([record]));
+  expect(JSON.parse(readFileSync(artifactJson, 'utf8'))).toEqual(receipt);
+  expect(readFileSync(artifactHtml, 'utf8')).toContain(record.fixture);
+  // The console receipt is an additional best-effort witness; the durable
+  // test-results files above are the inspectable local development artifacts.
   console.info('M01_OFFLINE_BENCHMARK ' + json);
 }
