@@ -102,6 +102,12 @@ it.each(['claude-code','gemini-cli'])('denies native %s storage both directly an
   await expect(f.service.resolveResource(f.thread.id,parent.id,`storage/official/${provider}/home/synthetic-credential.json`,false)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
 });
 
+it.runIf(process.platform !== 'win32')("preserves valid Linux resource names containing tab or newline characters", async () => {
+  const f = await fixture(), path = join(f.root, "note\twith\nnewline.txt"); await writeFile(path, "sentinel");
+  const grant = await f.grant(path);
+  await expect(f.service.resolveResource(f.thread.id, grant.id)).resolves.toBe(path);
+});
+
 it("fails closed on malformed stored resource grant evidence", async () => {
   const f = await fixture(), path = join(f.root, "note.txt"); await writeFile(path, "sentinel");
   const grant = await f.grant(path);
