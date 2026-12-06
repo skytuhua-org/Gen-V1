@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T19:04:01Z",
+  "generatedAt": "2026-12-06T19:35:19Z",
   "candidateOnly": true,
-  "candidateSource": "branch devin/m10-task-scheduler-interactive source commit 6c5315aa6118ed798c5b44035515255ef4c50a5a; rerun after merge/final package if merged product content differs",
+  "candidateSource": "branch devin/m10-task-scheduler-interactive source commit 29a3001107dd818efad876ce98df2b1fc3720fed; rerun after merge/final package if merged product content differs",
   "credentialPath": "OpenAI OAuth account material stored locally in the host-approved Pi credential store; secret contents intentionally absent",
   "modelId": "openai/gpt-5.6-luna",
   "status": "PASS",
@@ -144,7 +144,7 @@
     "readOnlyToolBoundary": "PASS: mutable ui_present admission failed closed with INVALID_INPUT before fork allocation; standalone probe also denied file_write and repository_write",
     "callTokenBudget": "PASS for this live lane: 1 measured request(s), 10029 total tokens against maxCalls=2/maxTokens=16000. Budget enforcement is admission plus reconciled measured spend, not a provider-imposed hard cap.",
     "foregroundPreemption": "PASS: active idle work settled CANCELLED and foreground completed; exact timings retained",
-    "historicalInvalidation": "DETERMINISTIC PASS at 8a84ca489: a same-parent foreground turn invalidates active REVIEW idle work before cancellation and late completed native output is stored invalidated/historical. This v5 live lane proves preemption cancellation but did not require a late successful advisory.",
+    "historicalInvalidation": "PASS combined evidence: live REVIEW lane v7 invalidates active work on a new parent foreground turn and publishes no actionable advisory; deterministic regression proves late completed native output is retained only as invalidated/historical content. The v7 live race itself ended in cancellation before assistant content, so live late-content preservation is not overclaimed.",
     "nativeLiveLane": "PASS: real OpenAI OAuth parent session, real fork advisory, teardownConfirmed timings, cancellation, and disposal all completed on Windows source"
   },
   "limits": {
@@ -153,5 +153,33 @@
     "maxTokens": 16000,
     "measuredTotalTokens": 10029,
     "tokenEnforcementBoundary": "Budget accounting is admission plus reconciled measured spend; it cannot retroactively prevent provider-billed tokens inside a call that overshoots. This lane measured within budget."
+  },
+  "liveReviewInvalidationLane": {
+    "harness": "live-review-fork-proof-v7",
+    "status": "PASS",
+    "workKind": "REVIEW",
+    "runningObserved": {
+      "state": "RUNNING",
+      "startedAtMs": 1796585583356,
+      "lastRunAtMs": 1796585583356
+    },
+    "foregroundSentAtMs": 1796585590649,
+    "foregroundTurnOutcome": "completed",
+    "workAfter": {
+      "state": "SETTLED",
+      "outcome": "CANCELLED",
+      "error": "Cancellation requested by new foreground work.",
+      "settledAtMs": 1796585591470
+    },
+    "advisories": [
+      {
+        "occurrenceKey": "[\"37228d2f-6dc7-4260-a58c-04c2be6d1234:idle\",1,1796585582628]",
+        "invalidated": true,
+        "hasAdvisory": false,
+        "contentLength": 0,
+        "modelEvidence": null
+      }
+    ],
+    "interpretation": "PASS for live invalidation custody: a new parent foreground turn invalidated active REVIEW work, cancellation settled, foreground completed, and no actionable advisory was published. Because native cancellation won this live race, no late assistant content existed to preserve; late successful content preservation is proven by deterministic regression coverage rather than claimed from this live run."
   }
 }
