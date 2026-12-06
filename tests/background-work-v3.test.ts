@@ -2101,6 +2101,23 @@ describe("M10 v6 completeness regressions", () => {
     expect(f.coordinator.permitHeld(work.workId)).toBe(false);
   });
 
+  it.each([true, false])("honors idle teardown confirmation %s if persisting the result fails", async confirmed => {
+    const gate = new ModelCapacity(1);
+    const f = fixture({ gate, idleExecutor: async () => ({ outcome: "FAILED", teardownConfirmed: confirmed }) });
+    const internal = f.store.internal.bind(f.store);
+    vi.spyOn(f.store, "internal").mockImplementation((type, threadId, apply) => {
+      if (type === "background.idle.settled") throw new Error("Synthetic settlement write failure");
+      return internal(type, threadId, apply);
+    });
+    const work = await startIdle(f);
+    await waitFor(() => !f.coordinator.scheduler.busy);
+    expect(f.store.get("backgroundWakeup", `${work.workId}:idle`)).toMatchObject({ state: "BLOCKED", blockedReason: "DELIVERY_FAILED" });
+    expect(f.coordinator.permitHeld(work.workId)).toBe(!confirmed);
+    if (!confirmed) f.coordinator.confirmTeardown(work.workId);
+    const release = await gate.acquire("background", null, AbortSignal.timeout(1_000));
+    release();
+  });
+
   it("records idle executor failure instead of confirming the occurrence and still releases a vacuous permit", async () => {
     const gate = new ModelCapacity(1);
     const f = fixture({ gate, idleExecutor: async () => ({ outcome: "FAILED", teardownConfirmed: true, error: "source snapshot unavailable" }) });
