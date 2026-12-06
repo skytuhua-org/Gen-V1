@@ -190,7 +190,7 @@ export class TaskAttemptEvidenceLog {
     const totals = aggregateAttemptUsage(entries, currency, pricingVersion);
     let missingLineage = 0;
     for (const receipt of entries.values()) {
-      if (receipt.attemptScope === 'physical_attempt' && ['child', 'prediction', 'memory', 'learning'].includes(receipt.phase) &&
+      if (receipt.attemptScope === 'physical_attempt' && ['child', 'prediction'].includes(receipt.phase) &&
         (!receipt.parentAttemptId || !entries.has(receipt.parentAttemptId))) missingLineage++;
     }
     const missingCoverage = Number(retainedLimitReached) + invalidRows + missingLineage + Number(entries.size === 0);
