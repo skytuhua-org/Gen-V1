@@ -226,14 +226,15 @@ export class TaskAttemptEvidenceLog {
     const attemptRequests = new Set([...entries.values()].map(receipt => receipt.requestId));
     const uncoveredDispatches = [...census.keys()].filter(requestId => !attemptRequests.has(requestId)).length;
     const unobservedAttempts = [...attemptRequests].filter(requestId => !census.has(requestId)).length;
+    const unresolvedAttempts = [...entries.values()].filter(receipt => receipt.attemptScope === 'unresolved').length;
     const wholeTaskCoverage = census.size === 0
       ? 'unverified' as const
-      : invalidRows === 0 && invalidDispatchRows === 0 && missingLineage === 0 && !retainedLimitReached && uncoveredDispatches === 0 && unobservedAttempts === 0
+      : invalidRows === 0 && invalidDispatchRows === 0 && missingLineage === 0 && !retainedLimitReached && uncoveredDispatches === 0 && unobservedAttempts === 0 && unresolvedAttempts === 0
         ? 'complete' as const
         : 'incomplete' as const;
     return {
       retainedLimitReached, invalidRows, missingLineage, wholeTaskCoverage, dispatchObservations: census.size,
-      invalidDispatchRows, uncoveredDispatches, unobservedAttempts, totals,
+      invalidDispatchRows, uncoveredDispatches, unobservedAttempts, unresolvedAttempts, totals,
       attempts: [...entries.values()].map(receipt => ({
         version: receipt.version, attemptDigest: modelAttemptDigest(receipt.attemptId),
         phase: receipt.phase, attemptScope: receipt.attemptScope, dispatch: receipt.dispatch, outcome: receipt.outcome,
