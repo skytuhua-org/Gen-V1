@@ -57,6 +57,12 @@ export function publicAddress(address:string):boolean {
  if(isIP(value)===6){if(value.startsWith('::ffff:'))return publicAddress(value.slice(7));const blocks=value.split(':');return /^[23]/.test(value)&&!value.startsWith('2002:')&&!value.startsWith('3fff:')&&!(blocks[0]==='2001'&&[0,2,0x10,0x20,0xdb8].includes(parseInt(blocks[1],16)));}
  return false;
 }
+export function externalLinkUrl(raw:unknown):URL {
+ if(typeof raw!=='string'||raw.length===0||raw.length>2048||/[\u0000-\u0020\s]/.test(raw))throw Error('Invalid external link');
+ let url:URL;try{url=new URL(raw);}catch{throw Error('Invalid external link');}
+ if(!['http:','https:'].includes(url.protocol)||url.username||url.password||!url.hostname)throw Error('Only HTTP or HTTPS links can be opened');
+ return url;
+}
 export function remoteBrowserUrl(raw:string):URL {
  if(raw.length>4096||/[\u0000-\u0020\\]/.test(raw))throw Error('Enter a public HTTP or HTTPS address');
  let url:URL;try{url=new URL(raw);}catch{throw Error('Enter a complete HTTP or HTTPS address');}
