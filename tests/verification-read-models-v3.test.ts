@@ -281,6 +281,16 @@ it('projects browser assertion details by their fields even when the observation
 });
 
 
+it('caps overlong historical rows with an explicit omission count', async () => {
+  const f = fixture();
+  f.store.internal('test.long-history', 't1', () => {
+    for (let index = 0; index < 8193; index += 1) f.store.put('checkObservation', 'unbound-' + index, 't1', {...f.observation, checkId: 'unbound-' + index, executionId: 'execution-' + index});
+  });
+  const model = await verificationPanelModel(f.store, 't1');
+  expect(model.rows).toHaveLength(8192);
+  expect(model.rowsOmitted).toBe(1);
+});
+
 it('fails closed for a malformed durable declaration before freshness decisions', async () => {
   const f = fixture(); f.save();
   f.store.internal('test.corrupt-declaration', 't1', () => f.store.put('verificationDeclaration', 't1', 't1', {...f.declaration, environmentId: ''}));
