@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { Store } from "../packages/storage/store.ts";
 import { ProjectTools } from "../packages/workspace/tools.ts";
-import { synthesizeUntrackedPatch, quotePath } from "../packages/workspace/patch-export.ts";
+import { synthesizeUntrackedPatch, quotePath, splitBlocks, parseNumstatZ } from "../packages/workspace/patch-export.ts";
+import { WORKSPACE_PATCH_LIMIT_BYTES } from "../packages/contracts/workspace-patch.ts";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -201,6 +202,157 @@ describe("gitPatch", () => {
     expect(patch.paths).toEqual([]);
     expect(patch.bytes).toBe(0);
     expect(wtgit("status", "--porcelain")).toBe(before);
+  });
+
+  it("does not split or truncate patches when file content contains 'diff --git '", async () => {
+    const { source, tools, projectId, wt } = await fixture();
+    await writeFile(join(wt, "one.txt"), "base\ndiff --git a/fake.txt b/fake.txt\nafter-marker\n");
+    await writeFile(join(wt, "two.txt"), "second\nreal-second-change\n");
+    const status = await tools.gitStatus(projectId, "main");
+    const full = await tools.gitPatch(projectId, { scope: "worktree", purpose: "save", revision: status.revision, threadId: "main" });
+    const fullBytes = decode(full);
+    const fullText = fullBytes.toString("utf8");
+    expect(full.paths).toEqual(["one.txt", "two.txt"]);
+    expect(fullText).toContain("+diff --git a/fake.txt b/fake.txt");
+    expect(fullText).toContain("+after-marker");
+    expect(fullText).toContain("+real-second-change");
+    const single = await tools.gitPatch(projectId, { scope: "worktree", purpose: "save", revision: status.revision, threadId: "main", path: "one.txt" });
+    const singleText = decode(single).toString("utf8");
+    expect(single.paths).toEqual(["one.txt"]);
+    expect(singleText).toContain("+diff --git a/fake.txt b/fake.txt");
+    expect(singleText).toContain("+after-marker");
+    expect(singleText).not.toContain("two.txt");
+    const cloneRoot = await mkdtemp(join(tmpdir(), "gen-patch-clone-"));
+    cleanup.push(() => rm(cloneRoot, { recursive: true, force: true, maxRetries: 5 }));
+    const clean = join(cloneRoot, "c");
+    execFileSync("git", ["clone", "-q", source, clean]);
+    applies(clean, full.head, fullBytes);
+  });
+
+  it("exports non-ASCII untracked paths in Git-quoted form that applies cleanly", async () => {
+    const { source, tools, projectId, wt } = await fixture();
+    await writeFile(join(wt, "café.txt"), "bonjour\nmonde\n");
+    const status = await tools.gitStatus(projectId, "main");
+    const patch = await tools.gitPatch(projectId, { scope: "worktree", purpose: "save", revision: status.revision, threadId: "main" });
+    const bytes = decode(patch);
+    const text = bytes.toString("utf8");
+    expect(patch.paths).toEqual(["café.txt"]);
+    expect(text).toContain('diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"');
+    expect(text).toContain('+++ "b/caf\\303\\251.txt"');
+    expect(text).not.toContain('a/"caf');
+    expect(text).not.toContain('b/"caf');
+    const cloneRoot = await mkdtemp(join(tmpdir(), "gen-patch-clone-"));
+    cleanup.push(() => rm(cloneRoot, { recursive: true, force: true, maxRetries: 5 }));
+    const clean = join(cloneRoot, "c");
+    execFileSync("git", ["clone", "-q", source, clean]);
+    applies(clean, patch.head, bytes);
+  });
+
+  it("maps staged renames to the new path without misassociating subsequent binary files", async () => {
+    const { source, tools, projectId, wt, wtgit } = await fixture();
+    wtgit("mv", "one.txt", "renamed.txt");
+    await writeFile(join(wt, "two.txt"), "second\nstaged-edit\n");
+    await writeFile(join(wt, "z-blob.bin"), Buffer.from([0, 1, 2, 3, 255]));
+    wtgit("add", "two.txt", "z-blob.bin");
+    const status = await tools.gitStatus(projectId, "main");
+    const staged = await tools.gitPatch(projectId, { scope: "staged", purpose: "save", revision: status.revision, threadId: "main" });
+    const stagedBytes = decode(staged);
+    expect(staged.paths).toEqual(["renamed.txt", "two.txt"]);
+    expect(staged.paths).not.toContain("one.txt");
+    expect(staged.skipped).toEqual([{ path: "z-blob.bin", reason: "binary" }]);
+    const singleRename = await tools.gitPatch(projectId, { scope: "staged", purpose: "save", revision: status.revision, threadId: "main", path: "renamed.txt" });
+    const singleText = decode(singleRename).toString("utf8");
+    expect(singleRename.paths).toEqual(["renamed.txt"]);
+    expect(singleText).toContain("rename from one.txt");
+    expect(singleText).toContain("rename to renamed.txt");
+    const cloneRoot = await mkdtemp(join(tmpdir(), "gen-patch-clone-"));
+    cleanup.push(() => rm(cloneRoot, { recursive: true, force: true, maxRetries: 5 }));
+    const clean = join(cloneRoot, "c");
+    execFileSync("git", ["clone", "-q", source, clean]);
+    applies(clean, staged.head, stagedBytes);
+  });
+
+  it("rejects oversized untracked text files with RESOURCE_LIMIT while skipping oversized binary files", async () => {
+    const { tools, projectId, wt } = await fixture();
+    const bigBinary = Buffer.alloc(WORKSPACE_PATCH_LIMIT_BYTES + 4096, 0x41);
+    bigBinary[0] = 0x00;
+    await writeFile(join(wt, "big.bin"), bigBinary);
+    const binStatus = await tools.gitStatus(projectId, "main");
+    const binPatch = await tools.gitPatch(projectId, { scope: "worktree", purpose: "save", revision: binStatus.revision, threadId: "main" });
+    expect(binPatch.skipped).toEqual([{ path: "big.bin", reason: "binary" }]);
+    expect(binPatch.paths).toEqual([]);
+
+    await writeFile(join(wt, "huge.txt"), Buffer.alloc(WORKSPACE_PATCH_LIMIT_BYTES + 1024, 0x61));
+    const textStatus = await tools.gitStatus(projectId, "main");
+    await expect(tools.gitPatch(projectId, { scope: "worktree", purpose: "save", revision: textStatus.revision, threadId: "main" })).rejects.toMatchObject({ code: "RESOURCE_LIMIT" });
+  });
+
+  it("enforces cumulative 4 MiB limit across multiple untracked text files", async () => {
+    const { tools, projectId, wt } = await fixture();
+    const chunk = Buffer.alloc(Math.floor(WORKSPACE_PATCH_LIMIT_BYTES / 2) + 64 * 1024, 0x61);
+    await writeFile(join(wt, "part-a.txt"), chunk);
+    await writeFile(join(wt, "part-b.txt"), chunk);
+    const status = await tools.gitStatus(projectId, "main");
+    await expect(tools.gitPatch(projectId, { scope: "worktree", purpose: "save", revision: status.revision, threadId: "main" })).rejects.toMatchObject({ code: "RESOURCE_LIMIT" });
+  });
+});
+
+describe("patch-export parsing and synthesis units", () => {
+  it("splitBlocks splits only on column-0 diff headers, never hunk lines", () => {
+    expect(splitBlocks(Buffer.alloc(0))).toEqual([]);
+    const raw = Buffer.from(
+      [
+        "diff --git a/a.txt b/a.txt",
+        "index 111..222 100644",
+        "--- a/a.txt",
+        "+++ b/a.txt",
+        "@@ -1,2 +1,4 @@",
+        " diff --git a/ctx b/ctx",
+        "-diff --git a/del b/del",
+        "+diff --git a/add b/add",
+        "+prefix diff --git a/mid b/mid",
+        "diff --git a/b.txt b/b.txt",
+        "index 333..444 100644",
+        "--- a/b.txt",
+        "+++ b/b.txt",
+        "@@ -1 +1 @@",
+        "-old",
+        "+new",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const blocks = splitBlocks(raw);
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]!.toString("utf8")).toContain("+diff --git a/add b/add");
+    expect(blocks[0]!.toString("utf8")).toContain("+prefix diff --git a/mid b/mid");
+    expect(blocks[0]!.toString("utf8")).not.toContain("a/b.txt");
+    expect(blocks[1]!.toString("utf8").startsWith("diff --git a/b.txt b/b.txt\n")).toBe(true);
+  });
+
+  it("parseNumstatZ consumes both old and new paths for renames without shifting later rows", () => {
+    const raw = "0\t0\t\x00old.txt\x00new.txt\x00-\t-\tblob.bin\x00-\t-\t\x00old.bin\x00new.bin\x002\t1\tnormal.txt\x00";
+    expect(parseNumstatZ(raw)).toEqual([
+      { binary: false, path: "new.txt", oldPath: "old.txt" },
+      { binary: true, path: "blob.bin" },
+      { binary: true, path: "new.bin", oldPath: "old.bin" },
+      { binary: false, path: "normal.txt" },
+    ]);
+  });
+
+  it("synthesizeUntrackedPatch wraps a/ and b/ prefixes inside Git quotes and enforces maxBytes", () => {
+    const nonAscii = synthesizeUntrackedPatch("café.txt", Buffer.from("hi\n"), false).toString("utf8");
+    expect(nonAscii).toContain('diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"\n');
+    expect(nonAscii).toContain('+++ "b/caf\\303\\251.txt"\n');
+    expect(nonAscii).not.toContain('a/"');
+    expect(nonAscii).not.toContain('b/"');
+
+    const withQuote = synthesizeUntrackedPatch('a"b.txt', Buffer.from("x\n"), false).toString("utf8");
+    expect(withQuote).toContain('diff --git "a/a\\"b.txt" "b/a\\"b.txt"\n');
+    expect(withQuote).toContain('+++ "b/a\\"b.txt"\n');
+
+    expect(() => synthesizeUntrackedPatch("bounded.txt", Buffer.from("a\nb\nc\n"), false, 32)).toThrow(/larger than 4 MiB/);
+    expect(synthesizeUntrackedPatch("bounded.txt", Buffer.from("a\n"), false, 4096).length).toBeLessThanOrEqual(4096);
   });
 });
 

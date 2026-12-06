@@ -23,6 +23,8 @@ export interface PatchInput {
 
 const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 const sha1 = (data: Buffer) => createHash("sha1").update(data).digest("hex");
+const BINARY_SNIFF_BYTES = 8192;
+const PATCH_LIMIT_MESSAGE = "This patch is larger than 4 MiB. Use git diff in a terminal for changes this large.";
 
 /** Git's C-style quoting for paths that need it (controls, ", \, non-ASCII). */
 export function quotePath(value: string): string {
@@ -46,70 +48,148 @@ export function quotePath(value: string): string {
   return out + '"';
 }
 
-/** Same bound-read guard as untrackedDigest; returns bytes + binary flag. */
-async function readUntracked(path: string, signal: AbortSignal): Promise<{ bytes: Buffer; binary: boolean; executable: boolean }> {
+/** Same bound-read guard as untrackedDigest; bounds reads to the remaining patch budget. */
+async function readUntracked(path: string, signal: AbortSignal, maxBytes: number): Promise<{ bytes: Buffer; binary: boolean; executable: boolean }> {
   return withPathGuard([{ path, leaf: true, readOnly: true }], signal, async () => {
     const file = await open(path, "r");
     try {
       const info = await file.stat({ bigint: true });
       if (!info.isFile() || info.nlink !== 1n) throw new HarnessError("CAPABILITY_DENIED", "Changed paths must be ordinary files.");
-      const parts: Buffer[] = [];
-      const buffer = Buffer.alloc(1024 * 1024);
-      let offset = 0, binary = false;
-      while (offset < Number(info.size)) {
+      if (info.size > BigInt(maxBytes)) {
         if (signal.aborted) throw new HarnessError("CANCELLED", "Git review cancelled.");
-        const part = await file.read(buffer, 0, Math.min(buffer.length, Number(info.size) - offset), offset);
+        const sniffLen = Number(info.size < BigInt(BINARY_SNIFF_BYTES) ? info.size : BigInt(BINARY_SNIFF_BYTES));
+        if (sniffLen > 0) {
+          const sniff = Buffer.alloc(sniffLen);
+          const part = await file.read(sniff, 0, sniffLen, 0);
+          if (sniff.subarray(0, part.bytesRead).includes(0)) {
+            return { bytes: Buffer.alloc(0), binary: true, executable: false };
+          }
+        }
+        throw new HarnessError("RESOURCE_LIMIT", PATCH_LIMIT_MESSAGE);
+      }
+      const totalSize = Number(info.size);
+      const executable = (Number(info.mode) & 0o111) !== 0;
+      if (totalSize === 0) return { bytes: Buffer.alloc(0), binary: false, executable };
+      const parts: Buffer[] = [];
+      const buffer = Buffer.alloc(Math.min(1024 * 1024, totalSize));
+      let offset = 0;
+      while (offset < totalSize) {
+        if (signal.aborted) throw new HarnessError("CANCELLED", "Git review cancelled.");
+        const part = await file.read(buffer, 0, Math.min(buffer.length, totalSize - offset), offset);
         if (!part.bytesRead) throw new HarnessError("CAPABILITY_DENIED", "Changed file changed during review.");
         const bytes = buffer.subarray(0, part.bytesRead);
-        binary ||= bytes.includes(0);
+        if (bytes.includes(0)) return { bytes: Buffer.alloc(0), binary: true, executable: false };
         parts.push(Buffer.from(bytes));
         offset += part.bytesRead;
       }
-      return { bytes: Buffer.concat(parts), binary, executable: (Number(info.mode) & 0o111) !== 0 };
+      return { bytes: Buffer.concat(parts), binary: false, executable };
     } finally { await file.close(); }
   });
 }
 
 /** Synthesize a `diff --git` new-file block, matching `git diff --no-index` form. */
-export function synthesizeUntrackedPatch(path: string, bytes: Buffer, executable: boolean): Buffer {
+export function synthesizeUntrackedPatch(path: string, bytes: Buffer, executable: boolean, maxBytes?: number): Buffer {
   const mode = executable ? "100755" : "100644";
   const blob = sha1(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`), bytes]));
-  const q = quotePath(path);
-  const head = `diff --git a/${q} b/${q}\nnew file mode ${mode}\nindex 0000000000000000000000000000000000000000..${blob}\n`;
-  if (!bytes.length) return Buffer.from(head, "utf8");
-  const lines: Buffer[] = [];
+  const aPath = quotePath(`a/${path}`);
+  const bPath = quotePath(`b/${path}`);
+  const head = Buffer.from(`diff --git ${aPath} ${bPath}\nnew file mode ${mode}\nindex 0000000000000000000000000000000000000000..${blob}\n`, "utf8");
+  if (!bytes.length) {
+    if (maxBytes !== undefined && head.length > maxBytes) throw new HarnessError("RESOURCE_LIMIT", PATCH_LIMIT_MESSAGE);
+    return head;
+  }
+  let lineCount = 0;
+  for (let index = 0; index < bytes.length; index++) {
+    if (bytes[index] === 0x0a) lineCount++;
+  }
+  const noEol = bytes[bytes.length - 1] !== 0x0a;
+  if (noEol) lineCount++;
+  const hunkHeader = Buffer.from(`--- /dev/null\n+++ ${bPath}\n@@ -0,0 +1,${lineCount} @@\n`, "utf8");
+  const noEolTrailer = noEol ? Buffer.from("\n\\ No newline at end of file\n", "utf8") : Buffer.alloc(0);
+  const totalLength = head.length + hunkHeader.length + bytes.length + lineCount + noEolTrailer.length;
+  if (maxBytes !== undefined && totalLength > maxBytes) {
+    throw new HarnessError("RESOURCE_LIMIT", PATCH_LIMIT_MESSAGE);
+  }
+  const out = Buffer.allocUnsafe(totalLength);
+  let pos = 0;
+  head.copy(out, pos); pos += head.length;
+  hunkHeader.copy(out, pos); pos += hunkHeader.length;
   let start = 0;
   for (let index = 0; index < bytes.length; index++) {
-    if (bytes[index] === 0x0a) { lines.push(bytes.subarray(start, index + 1)); start = index + 1; }
+    if (bytes[index] === 0x0a) {
+      out[pos++] = 0x2b;
+      bytes.copy(out, pos, start, index + 1);
+      pos += index + 1 - start;
+      start = index + 1;
+    }
   }
-  if (start < bytes.length) lines.push(bytes.subarray(start));
-  const body = Buffer.concat(lines.map(line => Buffer.concat([Buffer.from("+"), line])));
-  const noEol = bytes.length > 0 && bytes[bytes.length - 1] !== 0x0a;
-  return Buffer.concat([
-    Buffer.from(head, "utf8"),
-    Buffer.from("--- /dev/null\n+++ b/" + q + "\n@@ -0,0 +1," + lines.length + " @@\n", "utf8"),
-    body,
-    ...(noEol ? [Buffer.from("\n\\ No newline at end of file\n", "utf8")] : []),
-  ]);
+  if (start < bytes.length) {
+    out[pos++] = 0x2b;
+    bytes.copy(out, pos, start, bytes.length);
+    pos += bytes.length - start;
+  }
+  if (noEolTrailer.length) noEolTrailer.copy(out, pos);
+  return out;
 }
 
-/** Split a raw diff into per-file blocks at `diff --git ` boundaries. */
-function splitBlocks(diff: Buffer): Buffer[] {
+/** Split a raw diff into per-file blocks at column-0 `diff --git ` boundaries. */
+export function splitBlocks(diff: Buffer): Buffer[] {
   const marker = Buffer.from("diff --git ");
   const blocks: Buffer[] = [];
   let start = -1;
-  for (let index = 0; ; index++) {
-    const hit = diff.indexOf(marker, start + 1);
-    if (hit < 0) { if (start >= 0) blocks.push(diff.subarray(start)); else if (diff.length) blocks.push(diff); return blocks; }
-    if (start >= 0) blocks.push(diff.subarray(start, hit));
-    start = hit;
+  let searchFrom = 0;
+  while (searchFrom < diff.length) {
+    const hit = diff.indexOf(marker, searchFrom);
+    if (hit < 0) break;
+    if (hit === 0 || diff[hit - 1] === 0x0a) {
+      if (start >= 0) blocks.push(diff.subarray(start, hit));
+      start = hit;
+    }
+    searchFrom = hit + marker.length;
   }
+  if (start >= 0) blocks.push(diff.subarray(start));
+  else if (diff.length) blocks.push(diff);
+  return blocks;
+}
+
+/** Parse `git diff --numstat -z` output, including NUL-separated rename pairs. */
+export function parseNumstatZ(numstat: string): { binary: boolean; path: string; oldPath?: string }[] {
+  const statRows: { binary: boolean; path: string; oldPath?: string }[] = [];
+  const rows = numstat.split("\0");
+  for (let index = 0; index < rows.length; index++) {
+    const row = rows[index];
+    if (!row) continue;
+    const [added, , ...parts] = row.split("\t");
+    const name = parts.join("\t");
+    if (name) {
+      statRows.push({ binary: added === "-", path: name });
+    } else {
+      const oldPath = rows[++index] ?? "";
+      const newPath = rows[++index] ?? "";
+      statRows.push({ binary: added === "-", path: newPath, ...(oldPath ? { oldPath } : {}) });
+    }
+  }
+  return statRows;
 }
 
 export async function buildWorkspacePatch(executable: string, metadata: string, worktree: string, input: PatchInput, signal: AbortSignal): Promise<WorkspacePatch> {
   const skipped: WorkspacePatchSkip[] = [];
   const blocks: Buffer[] = [];
   const paths: string[] = [];
+  let totalBytes = 0;
+  const utf8 = input.purpose === "copy" ? new TextDecoder("utf-8", { fatal: true }) : undefined;
+  const pushBlock = (block: Buffer, name: string) => {
+    if (utf8) {
+      try { utf8.decode(block); }
+      catch { skipped.push({ path: name || "unknown", reason: "not-utf8" }); return; }
+    }
+    totalBytes += block.length;
+    if (totalBytes > WORKSPACE_PATCH_LIMIT_BYTES) {
+      throw new HarnessError("RESOURCE_LIMIT", PATCH_LIMIT_MESSAGE);
+    }
+    blocks.push(block);
+    if (name) paths.push(name);
+  };
   const single = input.path;
   const wanted = single ? new Set([single]) : undefined;
   // Renames produce both pathspecs so the whole file block is included.
@@ -118,61 +198,36 @@ export async function buildWorkspacePatch(executable: string, metadata: string, 
   const diffArgs = ["diff", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", ...(input.scope === "staged" ? ["--cached", "HEAD"] : []), "--", ...pathspecs];
   const tracked = await nativeGitBytes(executable, metadata, worktree, diffArgs, signal);
   // Binary rows in numstat show "-\t-\t"; map blocks to paths in the same order.
-  const numstatArgs = ["diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", ...(input.scope === "staged" ? ["--cached", "HEAD"] : []), "--", ...pathspecs];
+  const numstatArgs = ["diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "--find-renames", ...(input.scope === "staged" ? ["--cached", "HEAD"] : []), "--", ...pathspecs];
   const numstat = (await nativeGitBytes(executable, metadata, worktree, numstatArgs, signal)).toString("utf8");
-  const statRows: { binary: boolean; path: string }[] = [];
-  const rows = numstat.split("\0");
-  for (let index = 0; index < rows.length; index++) {
-    const row = rows[index];
-    if (!row) continue;
-    const [added, , ...parts] = row.split("\t");
-    let name = parts.join("\t");
-    if (!name) name = rows[++index] ?? "";
-    statRows.push({ binary: added === "-", path: name });
-  }
+  const statRows = parseNumstatZ(numstat);
   const trackedBlocks = splitBlocks(tracked).filter(block => block.length > 0);
   trackedBlocks.forEach((block, index) => {
     const row = statRows[index];
     const name = row?.path ?? "";
     if (wanted && !wanted.has(name)) return;
     if (row?.binary) { skipped.push({ path: name, reason: "binary" }); return; }
-    blocks.push(block);
-    if (name) paths.push(name);
+    pushBlock(block, name);
   });
   // Untracked: worktree scope, managed mode only, never in the staged view.
   if (input.scope === "worktree" && input.managed) {
     const untracked = input.files.filter(file => file.untracked && (!wanted || wanted.has(file.path))).sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
     for (const file of untracked) {
+      if (file.binary) { skipped.push({ path: file.path, reason: "binary" }); continue; }
+      const remaining = WORKSPACE_PATCH_LIMIT_BYTES - totalBytes;
       let data;
-      try { data = await readUntracked(join(worktree, file.path), signal); }
+      try { data = await readUntracked(join(worktree, file.path), signal, remaining); }
       catch (cause) {
+        if (cause instanceof HarnessError && (cause.code === "RESOURCE_LIMIT" || cause.code === "CANCELLED")) throw cause;
         if (cause instanceof HarnessError && cause.code === "CAPABILITY_DENIED") { skipped.push({ path: file.path, reason: "unreadable" }); continue; }
         skipped.push({ path: file.path, reason: "unsupported-file" });
         continue;
       }
-      if (file.binary || data.binary) { skipped.push({ path: file.path, reason: "binary" }); continue; }
-      blocks.push(synthesizeUntrackedPatch(file.path, data.bytes, data.executable));
-      paths.push(file.path);
+      if (data.binary) { skipped.push({ path: file.path, reason: "binary" }); continue; }
+      pushBlock(synthesizeUntrackedPatch(file.path, data.bytes, data.executable, remaining), file.path);
     }
   }
-  let bytes = Buffer.concat(blocks);
-  // Clipboard holds text only: purpose=copy drops non-UTF-8 blocks.
-  if (input.purpose === "copy" && bytes.length) {
-    try { new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
-    catch {
-      const kept: Buffer[] = [];
-      const decoder = new TextDecoder("utf-8", { fatal: true });
-      for (const block of blocks) {
-        try { decoder.decode(block); kept.push(block); }
-        catch { skipped.push({ path: paths[blocks.indexOf(block)] ?? "unknown", reason: "not-utf8" }); }
-      }
-      const keptPaths = paths.filter((_, index) => kept.includes(blocks[index]!));
-      paths.length = 0; paths.push(...keptPaths);
-      bytes = Buffer.concat(kept);
-    }
-  }
-  if (bytes.length > WORKSPACE_PATCH_LIMIT_BYTES)
-    throw new HarnessError("RESOURCE_LIMIT", "This patch is larger than 4 MiB. Use git diff in a terminal for changes this large.");
+  const bytes = Buffer.concat(blocks);
   return {
     scope: input.scope,
     revision: input.revision,
