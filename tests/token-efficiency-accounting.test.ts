@@ -115,8 +115,8 @@ it('retains an unknown charge after start fails and denies another optional disp
     expect((await respond(2)).status).toBe(400);
     expect(run.runtime.start).toHaveBeenCalledOnce();
     expect(attempts).toMatchObject([
-      { phase: 'background', dispatch: 'dispatch_uncertain', attemptScope: 'unresolved', outcome: 'failed', raw: { input: null } },
-      { phase: 'background', dispatch: 'not_dispatched', outcome: 'failed' },
+      { phase: 'learning', dispatch: 'dispatch_uncertain', attemptScope: 'unresolved', outcome: 'failed', raw: { input: null } },
+      { phase: 'learning', dispatch: 'not_dispatched', outcome: 'failed' },
     ]);
   } finally { await broker.close(); }
 });
