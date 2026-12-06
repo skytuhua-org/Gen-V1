@@ -51,7 +51,7 @@ it('persists a rotated standalone-Pi benchmark OAuth credential before deleting 
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-it('applies the shared artifact clarification only to final non-JSON turns', () => {
+it('applies the shared artifact schema clarification only to final turns', () => {
   const longTask = cases.find(row => row.id === 'long-long-source-history')!;
   expect(artifactClarifiedTurn(longTask, longTask.turns[0], 0)).toContain('using exactly these keys: key, revision');
   const scalarTask = cases.find(row => row.id === 'long-rollback-flags')!;
@@ -60,7 +60,7 @@ it('applies the shared artifact clarification only to final non-JSON turns', () 
   expect(artifactClarifiedTurn(nullableTask, nullableTask.turns[0], 0)).toContain('Use literal null for null, unavailable, or absent values.');
   const multiTask = cases.find(row => row.id === 'multi-readonly-export')!;
   expect(artifactClarifiedTurn(multiTask, multiTask.turns[0], 0)).toBe(multiTask.turns[0]);
-  expect(artifactClarifiedTurn(multiTask, multiTask.turns[1], 1)).toBe(multiTask.turns[1]);
+  expect(artifactClarifiedTurn(multiTask, multiTask.turns[1], 1)).toContain('one JSON object containing exactly these keys: code, currency, destination, lines.');
 });
 
 it('admits long-running Pi control rows with deterministic owner and transition evidence', async () => {
@@ -142,6 +142,14 @@ it('grounds the memory-conflict exact status in scenario evidence', () => {
   expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'write', revision: 4, status: expected.status, value: expected.decision }));
   expect(scenario.events).toContainEqual(expect.objectContaining({ event: 'reject_stale', base: 3 }));
   expect(task.turns[0]).toContain('Using only the current owned evidence, identify');
+});
+
+it('discloses exact fixed answer formats in the task prompt', () => {
+  for (const [id, key] of [['multi-protected-citation', 'citation'], ['multi-remember-units', 'unit']] as const) {
+    const task = cases.find(row => row.id === id)!;
+    const expected = task.checks.find(check => check.channel === 'artifact' && check.key === 'answer')?.expected as Record<string, unknown>;
+    expect(task.turns.join('\n')).toContain(String(expected[key]));
+  }
 });
 
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
