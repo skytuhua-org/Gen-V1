@@ -110,11 +110,15 @@ it('storeThreadAttachment keeps the upload layout and duplicate detection', asyn
   const { grant, created } = await storeThreadAttachment({ dataDir }, 't1', 'cmd-9', 'My File.png', png());
   expect(created).toBe(true);
   expect(grant).toMatchObject({ id: 'cmd-9', kind: 'attachment', writable: false, label: 'My File.png' });
-  expect(grant.path.endsWith(join('t1', 'cmd-9-My File.png'))).toBe(true);
+  const uploadKey = createHash('sha256').update('cmd-9').digest('hex');
+  expect(grant.path.endsWith(join('t1', `${uploadKey}-My File.png`))).toBe(true);
+  expect(grant.path).not.toContain('cmd-9');
   const same = await storeThreadAttachment({ dataDir }, 't1', 'cmd-9', 'My File.png', png());
   expect(same.created).toBe(false);
   await expect(storeThreadAttachment({ dataDir }, 't1', 'cmd-9', 'My File.png', jpeg())).rejects.toMatchObject({ code: 'DUPLICATE_COMMAND' });
   await expect(storeThreadAttachment({ dataDir }, 't1', 'cmd-10', 'big.png', Buffer.alloc(ATTACHMENT_MAX_BYTES + 1))).rejects.toThrowError(/20 MiB/);
   await expect(storeThreadAttachment({ dataDir }, '../escape', 'cmd-11', 'x.png', png())).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-  await expect(storeThreadAttachment({ dataDir }, 't1', '../escape', 'x.png', png())).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  const hostileId = await storeThreadAttachment({ dataDir }, 't1', '../escape', 'x.png', png());
+  expect(hostileId.grant.path).not.toContain('escape');
+  await expect(storeThreadAttachment({ dataDir }, 't1', 'cmd-12', 'x.png', png(), { fileName: '../escape.png' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
 });
