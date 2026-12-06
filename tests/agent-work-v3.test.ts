@@ -94,6 +94,13 @@ function fixture(options: {
 
 const validOutput = {outcome: 'COMPLETED', summary: 'done', evidenceRefs: [], requirementIds: ['r1']};
 
+async function admittedFixture(options: Parameters<typeof fixture>[0] = {}) {
+  const f = fixture(options);
+  const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+  const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+  return {f, work, childRun};
+}
+
 describe('AgentWorkV1 admission and role gates', () => {
 
   it('applies an operator-approved profile only when creating a new child thread', async () => {
@@ -204,8 +211,7 @@ describe('AgentWorkV1 admission and role gates', () => {
     expect(dispatched.some(grant => grant.writable)).toBe(true);
   });
   it('denies recursive spawn from a delegate child thread', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture();
     const childCtx: RunContext = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
     await expect(f.coordinator.admit(childCtx, f.admission(), new AbortController().signal)).rejects.toMatchObject({code: 'CAPABILITY_DENIED'});
   });
@@ -218,8 +224,7 @@ describe('AgentWorkV1 admission and role gates', () => {
     expect(f.children).toHaveLength(1);
   });
   it('refuses to overwrite an existing thread as a child', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture();
     await expect(f.coordinator.admit(f.ctx, f.admission({childThreadId: work.childOwner.threadId}), new AbortController().signal))
       .rejects.toMatchObject({code: 'INVALID_AGENT_WORK'});
     expect(f.store.get<Thread>('thread', work.childOwner.threadId)).toMatchObject({kind: 'delegate'});
@@ -480,15 +485,13 @@ describe('output schema, repair and verification', () => {
   });
 
   it('fails work when the child run settles without submitting a result', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture();
     expect(work.state).toBe('RUNNING');
     f.coordinator.onChildEvent(work.workId, {type: 'settled', threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch});
     expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'FAILED', failureReason: 'RUNTIME_FAILURE'});
   });
   it('fails work on a runtime error event and keeps terminal work settled', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture();
     f.coordinator.onChildEvent(work.workId, {type: 'error', threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch, message: 'upstream failed'});
     expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'FAILED', failureReason: 'RUNTIME_FAILURE'});
     // A second event for the already-terminal work is ignored, not re-failed.
@@ -497,18 +500,15 @@ describe('output schema, repair and verification', () => {
     expect(f.coordinator.inspect(work.workId)!.revision).toBe(revision);
   });
   it('ignores child events whose run binding does not match the live run', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture();
     f.coordinator.onChildEvent(work.workId, {type: 'settled', threadId: work.childOwner.threadId, runId: 'stale-run', epoch: work.childOwner.epoch});
     f.coordinator.onChildEvent(work.workId, {type: 'error', threadId: 'other-thread', runId: work.childOwner.runId!, epoch: work.childOwner.epoch, message: 'x'});
     expect(f.coordinator.inspect(work.workId)!.state).toBe('RUNNING');
   });
 
   it('repairs invalid output exactly once, then fails with OUTPUT_SCHEMA_INVALID and a private bounded artifact', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work, childRun} = await admittedFixture();
     const child = f.children[0];
-    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
     await f.coordinator.submitResult(work.workId, childRun, {outcome: 'DONE'});
     expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'RUNNING', repairAttempts: 1});
     expect(child.sent.filter(input => input.kind === 'REPAIR')).toHaveLength(1);
@@ -524,9 +524,7 @@ describe('output schema, repair and verification', () => {
     expect(f.coordinator.inspect(work.workId)!.state).toBe('FAILED');
   });
   it('records COMPLETED_REPORTED output and requires host evidence re-check for VERIFIED', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    const {f, work, childRun} = await admittedFixture();
     // Trusted host verification record proving requirement r1.
     f.store.internal('fixture.evidence', f.parentThread.id, () => f.store.put('data', 'ev-ok', f.parentThread.id, {id: 'ev-ok', threadId: f.parentThread.id, revision: 1, value: {checkId: 'check-1', outcome: 'PASS', requirementId: 'r1'}, provenance: 'harness:verification', createdAt: new Date().toISOString()}));
     await f.coordinator.submitResult(work.workId, childRun, {...validOutput, evidenceRefs: [{id: 'ev-ok', revision: 1}]});
@@ -535,72 +533,29 @@ describe('output schema, repair and verification', () => {
     await f.coordinator.verify(f.ctx, work.workId);
     expect(f.coordinator.inspect(work.workId)!.state).toBe('VERIFIED');
   });
-  it('never upgrades fabricated evidence to VERIFIED', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
-    await f.coordinator.submitResult(work.workId, childRun, {...validOutput, evidenceRefs: [{id: 'invented', revision: 1}]});
-    await expect(f.coordinator.verify(f.ctx, work.workId)).rejects.toMatchObject({code: 'INVALID_AGENT_EVIDENCE'});
-    expect(f.coordinator.inspect(work.workId)!.state).toBe('COMPLETED_REPORTED');
-  });
   it('verifies trusted evidence records belonging to the parent task', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    const {f, work, childRun} = await admittedFixture();
     f.store.internal('fixture.evidence', f.parentThread.id, () => f.store.put('data', 'ev-1', f.parentThread.id, {id: 'ev-1', threadId: f.parentThread.id, revision: 1, value: {checkId: 'check-1', outcome: 'PASS', requirementId: 'r1'}, provenance: 'harness:verification', createdAt: new Date().toISOString()}));
     await f.coordinator.submitResult(work.workId, childRun, {...validOutput, evidenceRefs: [{id: 'ev-1', revision: 1}]});
     await f.coordinator.verify(f.ctx, work.workId);
     expect(f.coordinator.inspect(work.workId)!.state).toBe('VERIFIED');
   });
-  // #2043 T02 fixtures: verify today only checks record existence, parent
-  // thread and revision — trusted provenance, check outcome, nonempty
-  // required evidence and evidence binding are unenforced. These
-  // `it.fails` fixtures pin the desired contract; flip to `it` when the
-  // typed evidence-verifier repair lands.
+  // #2043 T02 negative fixtures pin evidence provenance, check outcome,
+  // nonempty required evidence and requirement binding.
   const evidencePut = (f: ReturnType<typeof fixture>, id: string, value: unknown, provenance: string) =>
     f.store.internal('fixture.evidence', f.parentThread.id, () => f.store.put('data', id, f.parentThread.id, {id, threadId: f.parentThread.id, revision: 1, value, provenance, createdAt: new Date().toISOString()}));
-  it('refuses to verify when required evidence is empty', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
-    await f.coordinator.submitResult(work.workId, childRun, {...validOutput, evidenceRefs: []});
-    await expect(f.coordinator.verify(f.ctx, work.workId)).rejects.toMatchObject({code: 'INVALID_AGENT_EVIDENCE'});
-    expect(f.coordinator.inspect(work.workId)!.state).toBe('COMPLETED_REPORTED');
-  });
-  it('refuses to verify on a model-authored evidence record', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
-    evidencePut(f, 'ev-model', {note: 'child wrote this itself'}, 'harness:agent-output');
-    await f.coordinator.submitResult(work.workId, childRun, {...validOutput, evidenceRefs: [{id: 'ev-model', revision: 1}]});
-    await expect(f.coordinator.verify(f.ctx, work.workId)).rejects.toMatchObject({code: 'INVALID_AGENT_EVIDENCE'});
-    expect(f.coordinator.inspect(work.workId)!.state).toBe('COMPLETED_REPORTED');
-  });
-  it('refuses to verify on a failed or stale check result', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
-    evidencePut(f, 'ev-check', {checkId: 'check-1', outcome: 'FAIL', requirementId: 'r1'}, 'harness:verification');
-    await f.coordinator.submitResult(work.workId, childRun, {...validOutput, evidenceRefs: [{id: 'ev-check', revision: 1}]});
-    await expect(f.coordinator.verify(f.ctx, work.workId)).rejects.toMatchObject({code: 'INVALID_AGENT_EVIDENCE'});
-    expect(f.coordinator.inspect(work.workId)!.state).toBe('COMPLETED_REPORTED');
-  });
-  it('refuses to verify a reported BLOCKED or INCOMPLETE outcome', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
-    evidencePut(f, 'ev-blocked', {note: 'host proof'}, 'harness:verification');
-    await f.coordinator.submitResult(work.workId, childRun, {...validOutput, outcome: 'BLOCKED', evidenceRefs: [{id: 'ev-blocked', revision: 1}]});
-    await expect(f.coordinator.verify(f.ctx, work.workId)).rejects.toMatchObject({code: 'INVALID_AGENT_EVIDENCE'});
-    expect(f.coordinator.inspect(work.workId)!.state).toBe('COMPLETED_REPORTED');
-  });
-  it('refuses to verify evidence bound to a different requirement', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+  it.each([
+    {name: 'never upgrades fabricated evidence to VERIFIED', evidenceRefs: [{id: 'invented', revision: 1}]},
+    {name: 'refuses to verify when required evidence is empty', evidenceRefs: []},
+    {name: 'refuses to verify on a model-authored evidence record', evidence: {id: 'ev-model', value: {note: 'child wrote this itself'}, provenance: 'harness:agent-output'}, evidenceRefs: [{id: 'ev-model', revision: 1}]},
+    {name: 'refuses to verify on a failed or stale check result', evidence: {id: 'ev-check', value: {checkId: 'check-1', outcome: 'FAIL', requirementId: 'r1'}, provenance: 'harness:verification'}, evidenceRefs: [{id: 'ev-check', revision: 1}]},
+    {name: 'refuses to verify a reported BLOCKED or INCOMPLETE outcome', evidence: {id: 'ev-blocked', value: {note: 'host proof'}, provenance: 'harness:verification'}, output: {outcome: 'BLOCKED'}, evidenceRefs: [{id: 'ev-blocked', revision: 1}]},
     // Real host verification record, but it proves 'r-other', not 'r1'.
-    evidencePut(f, 'ev-other', {checkId: 'check-1', outcome: 'PASS', requirementId: 'r-other'}, 'harness:verification');
-    await f.coordinator.submitResult(work.workId, childRun, {...validOutput, evidenceRefs: [{id: 'ev-other', revision: 1}]});
+    {name: 'refuses to verify evidence bound to a different requirement', evidence: {id: 'ev-other', value: {checkId: 'check-1', outcome: 'PASS', requirementId: 'r-other'}, provenance: 'harness:verification'}, evidenceRefs: [{id: 'ev-other', revision: 1}]},
+  ])('$name', async ({evidence, output, evidenceRefs}) => {
+    const {f, work, childRun} = await admittedFixture();
+    if (evidence) evidencePut(f, evidence.id, evidence.value, evidence.provenance);
+    await f.coordinator.submitResult(work.workId, childRun, {...validOutput, ...output, evidenceRefs});
     await expect(f.coordinator.verify(f.ctx, work.workId)).rejects.toMatchObject({code: 'INVALID_AGENT_EVIDENCE'});
     expect(f.coordinator.inspect(work.workId)!.state).toBe('COMPLETED_REPORTED');
   });
@@ -609,9 +564,7 @@ describe('output schema, repair and verification', () => {
 describe('escalation, budget and authority', () => {
   it('denies direct, script, MCP and sibling-worktree escalation before any effect', async () => {
     const resolver = vi.fn();
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    const {f, work, childRun} = await admittedFixture();
     for (const name of ['task_delegate', 'agent_work.admit', 'script.run', 'mcp.call', 'prepare_operation', 'fs.write', 'worktree.write']) {
       await expect(f.coordinator.invokeTool(work.workId, childRun, {name, args: {}})).rejects.toMatchObject({code: 'AGENT_TOOL_DENIED'});
     }
@@ -621,9 +574,7 @@ describe('escalation, budget and authority', () => {
   });
   it('permits read tools through the injected resolver without write rights', async () => {
     const resolver = vi.fn(async () => ({bytes: 4}));
-    const f = fixture({resourceResolver: resolver});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    const {f, work, childRun} = await admittedFixture({resourceResolver: resolver});
     const result = await f.coordinator.invokeTool(work.workId, childRun, {name: 'repository_read', args: {grantId: f.grants[0].id, path: 'a.txt'}});
     expect(result).toEqual({bytes: 4});
     expect(resolver).toHaveBeenCalledWith(expect.objectContaining({id: f.grants[0].id, writable: false}), false, {name: 'repository_read', args: {grantId: f.grants[0].id, path: 'a.txt', resourceId: f.grants[0].id}});
@@ -649,9 +600,7 @@ describe('escalation, budget and authority', () => {
 
 describe('stop, revocation, resume and restart', () => {
   it('revokes dispatch before cancelling children on parent stop and keeps late results historical', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    const {f, work, childRun} = await admittedFixture();
     await f.coordinator.revokeForParent(f.ctx.threadId);
     expect(f.children[0].cancelled).toBe(true);
     expect(f.children[0].disposed).toBe(true);
@@ -661,8 +610,7 @@ describe('stop, revocation, resume and restart', () => {
     expect(f.coordinator.lateArtifacts(work.workId)).toHaveLength(1);
   });
   it('resume creates a new child epoch and refuses stale account, project or grant bindings', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture();
     await f.coordinator.stop(f.ctx, work.workId);
     expect(f.coordinator.inspect(work.workId)!.state).toBe('CANCELLED');
     const resumed = await f.coordinator.resume(f.ctx, work.workId);
@@ -695,8 +643,7 @@ describe('stop, revocation, resume and restart', () => {
     await recovered.dispose();
   });
   it('marks waiting human as an explicit state reachable only while live', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture();
     f.coordinator.markWaitingHuman(f.ctx, work.workId);
     expect(f.coordinator.inspect(work.workId)!.state).toBe('WAITING_HUMAN');
     await f.coordinator.stop(f.ctx, work.workId);
@@ -821,8 +768,7 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
     expect(f.coordinator.inbox.inspect('in-steer2')).toMatchObject({delivery: 'ENTERED_RUNTIME'});
   });
   it('rejects a follow-up whose work is already terminal instead of returning a stale ACCEPTED snapshot', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture();
     await f.coordinator.stop(f.ctx, work.workId);
     const record = await f.coordinator.sendInput(f.ctx, {inputId: 'in-late', workId: work.workId, kind: 'FOLLOW_UP', text: 'still there?', dedupeKey: 'k-late'});
     expect(record.delivery).toBe('REJECTED');
@@ -860,8 +806,7 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
   });
 
   it('marks entered input HANDLED only from the native input-processing boundary', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture();
     await f.coordinator.sendInput(f.ctx, {inputId: 'in-native', workId: work.workId, kind: 'FOLLOW_UP', text: 'continue', dedupeKey: 'k-native'});
     await vi.waitFor(() => expect(f.coordinator.inbox.inspect('in-native')).toMatchObject({delivery: 'ENTERED_RUNTIME'}));
     expect(f.coordinator.inbox.inspect('in-native')!.delivery).not.toBe('HANDLED');
@@ -919,9 +864,7 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
 
   it('denies child calls on grants the parent no longer holds', async () => {
     const resolver = vi.fn(async () => ({bytes: 4}));
-    const f = fixture({resourceResolver: resolver});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    const {f, work, childRun} = await admittedFixture({resourceResolver: resolver});
     f.store.internal('fixture.revoke', f.parentThread.id, () => f.store.remove('resource', f.grants[0].id));
     await expect(f.coordinator.invokeTool(work.workId, childRun, {name: 'repository_read', args: {grantId: f.grants[0].id, path: 'a.txt'}}))
       .rejects.toMatchObject({code: 'PERMISSION_REVOKED'});
@@ -1011,8 +954,7 @@ describe('M09-04 atomic admission and resume budgets', () => {
 
 describe('M09 durable stored-state validation', () => {
   it('fails closed on custody-inconsistent durable work rows', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture();
     const stored = f.store.get<AgentWorkV1>('agentWork', work.workId)!;
     f.store.internal('fixture.corruptWork', f.parentThread.id, () => f.store.put('agentWork', work.workId, f.parentThread.id, {...stored, parentOwner: {...stored.parentOwner, threadId: 'foreign-parent'}}));
     expect(() => f.coordinator.inspect(work.workId)).toThrowError(expect.objectContaining({code: 'AGENT_WORK_STORE_INVALID'}));
@@ -1026,8 +968,7 @@ describe('M09 durable stored-state validation', () => {
   });
 
   it('fails closed on custody-inconsistent durable admissions before resume', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture();
     await f.coordinator.stop(f.ctx, work.workId);
     const admission = f.store.get<Record<string, unknown>>('agentWorkAdmission', work.workId)!;
     f.store.internal('fixture.corruptAdmission', f.parentThread.id, () => f.store.put('agentWorkAdmission', work.workId, 'foreign-parent', admission));
@@ -1035,8 +976,7 @@ describe('M09 durable stored-state validation', () => {
   });
 
   it('fails closed on custody-inconsistent reported output records before verification', async () => {
-    const f = fixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture();
     const owner = f.children[0]!.sent[0]!.owner;
     const reported = await f.coordinator.submitResult(work.workId, owner, validOutput);
     const data = f.store.get<Record<string, unknown>>('data', reported.outputRef!.id)!;
