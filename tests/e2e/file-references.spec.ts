@@ -1,8 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 
-const fixtureRoot = encodeURI("/@fs/" + process.cwd().replaceAll("\\", "/"));
+const fixtureRoot = encodeURI("/@fs/" + process.cwd().replaceAll("\\", "/").replace(/^\/+/, ""));
 const entry = (name: string, path: string, kind = "file", bytes = 10) => ({ name, path, kind, bytes });
-const text = (value = "line1\nline2\nline3\nline4\nline5") => ({ text: value, binary: false, sha256: "a".repeat(64) });
+const bindingId = "b".repeat(64);
+const text = (value = "line1\nline2\nline3\nline4\nline5") => ({ text: value, binary: false, sha256: "a".repeat(64), bindingId });
 
 const folders: Record<string, { name: string; kind: string; bytes: number }[]> = {
 	"": [entry("src", "src", "directory", 0), entry("docs", "docs", "directory", 0), entry("package.json", "package.json")],
@@ -28,18 +29,21 @@ async function fixture(page: Page, query = "") {
 		const url = new URL(route.request().url());
 		const folder = url.searchParams.get("path") ?? "";
 		hits.push(folder);
-		route.fulfill({ json: { entries: folders[folder] ?? [] } });
+		route.fulfill({ json: { entries: folders[folder] ?? [], bindingId } });
 	});
 	await page.route("**/api/projects/*/file?*", (route) => {
 		const url = new URL(route.request().url());
 		const path = url.searchParams.get("path") ?? "";
-		if (path === "src/bin.dat") return route.fulfill({ json: { text: null, binary: true, sha256: "b".repeat(64) } });
+		if (path === "src/bin.dat") return route.fulfill({ json: { text: null, binary: true, sha256: "b".repeat(64), bindingId } });
 		return route.fulfill({ json: text() });
 	});
 	await page.route("**/api/projects/*/search?*", (route) =>
 		route.fulfill({ json: { available: false, matches: [] } }),
 	);
-	return { open: () => page.goto("/files-reading-check" + query), hits };
+	return { open: async () => {
+		await page.goto("/files-reading-check" + query);
+		await page.getByTestId("assistant-reply").waitFor();
+	}, hits };
 }
 
 const link = (page: Page, name: string) => page.getByRole("button", { name });
@@ -82,6 +86,7 @@ test("binary files ignore the requested line", async ({ page }) => {
 	await open();
 	await link(page, "Open src/bin.dat at line 2 in Files").click();
 	await expect(page.getByText("Binary file; no text preview.")).toBeVisible();
+	await expect(page.getByRole("status").filter({ hasText: "past the end" })).toHaveCount(0);
 	await expect(page.locator(".files-message", { hasText: "Line 2" })).toHaveCount(0);
 });
 

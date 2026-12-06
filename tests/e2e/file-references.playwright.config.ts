@@ -10,7 +10,7 @@ export default defineConfig({
 	outputDir: ".harness-file-references-results",
 	reporter: [["list"]],
 	use: {
-		baseURL: "http://127.0.0.1:5810",
+		baseURL: "http://127.0.0.1:5824",
 		headless: true,
 		serviceWorkers: "block",
 		viewport: { width: 1440, height: 1000 },
@@ -19,9 +19,9 @@ export default defineConfig({
 	},
 	webServer: {
 		command:
-			"pnpm exec vite --config tests/e2e/files-reading.vite.config.ts --host 127.0.0.1 --port 5810 --strictPort",
+			"pnpm exec vite --config tests/e2e/files-reading.vite.config.ts --host 127.0.0.1 --port 5824 --strictPort",
 		cwd: resolve(import.meta.dirname, "../.."),
-		url: "http://127.0.0.1:5810",
+		url: "http://127.0.0.1:5824",
 		reuseExistingServer: false,
 	},
 });

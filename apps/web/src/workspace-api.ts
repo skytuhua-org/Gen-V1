@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import type {CommandReceipt} from '../../../packages/contracts/index.ts';
 import {workspaceCommandResultSchema,workspaceEnvelopeSchema,type WorkspaceCommandResult,type WorkspaceEnvelope} from '../../../packages/contracts/workspace.ts';
 import {ApiError,authenticated,csrfToken,read} from './api';
+import {readCommandReceipt} from './command-receipt.ts';
 
 const parseEnvelope=(value:unknown):WorkspaceEnvelope=>{const parsed=workspaceEnvelopeSchema.safeParse(value);if(!parsed.success)throw Error('The host did not return a workspace layout. Refresh and retry.');return parsed.data;};
 export const getWorkspace=()=>authenticated(()=>fetch('/api/workspace',{credentials:'same-origin',cache:'no-store'})).then(read<unknown>).then(parseEnvelope);
@@ -16,10 +16,10 @@ export function useWorkspaceState(enabled=true,{listenNative=true}:{listenNative
    const check=()=>{if(isCurrent&&!isCurrent())throw Error('The workspace owner changed. Retry from the current view.');};check();
    let basis=current.current;
    for(let attempt=0;;attempt++){
-    const body=JSON.stringify({id:crypto.randomUUID(),type,payload:{...payload,...(payload.baseRevision===undefined&&basis?{baseRevision:basis.state.revision}:{})}});
+    const command={id:crypto.randomUUID(),type,payload:{...payload,...(payload.baseRevision===undefined&&basis?{baseRevision:basis.state.revision}:{})}},body=JSON.stringify(command);
     try{
      const response=await authenticated(()=>{check();return fetch('/api/workspace/commands',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body});});
-     const receipt=await read<CommandReceipt>(response),result=workspaceCommandResultSchema.safeParse(receipt.result);
+     const receipt=await readCommandReceipt(response,command.id,'The host did not return a workspace layout. Refresh and retry.'),result=workspaceCommandResultSchema.safeParse(receipt.result);
      if(!result.success)throw Error('The host did not return a workspace layout. Refresh and retry.');
      const {state,projects}=result.data;
      accept({state,projects});return result.data;

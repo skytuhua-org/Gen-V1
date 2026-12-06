@@ -74,6 +74,7 @@ interface ProjectFilesProps {
 	/** One-shot host reveal request; consumed exactly once via onRevealHandled. */
 	reveal?: FileRevealRequest | null;
 	onRevealHandled?: (id: number) => void;
+	onOpenTerminalIn?: (dir: { path: string; proof: string }) => Promise<void>;
 }
 // Copy uses the raw path; only ordinary single-line relative paths are eligible.
 const copyablePath = (path: string) =>
@@ -92,6 +93,7 @@ function ProjectFilesReader({
 	query,
 	active,
 	fallback,
+	onOpenTerminalIn,
 	searchAdapter = unavailableProjectSearch,
 	preferences = DEFAULT_PREFERENCES,
 	reveal = null,
@@ -100,6 +102,12 @@ function ProjectFilesReader({
 	const [path, setPath] = useState(""),
 		[slots, setSlots] = useState<PreviewSlots>(emptySlots),
 		[bindingId, setBindingId] = useState<string | undefined>(),
+		[launching, setLaunching] = useState(false),
+		[launchError, setLaunchError] = useState<string | null>(null),
+		[lastAttempt, setLastAttempt] = useState<{
+			path: string;
+			proof: string;
+		} | null>(null),
 		[selectedMatch, setSelectedMatch] = useState<ProjectSearchMatch | null>(
 			null,
 		),
@@ -205,6 +213,7 @@ function ProjectFilesReader({
 		(signal: AbortSignal) => {
 			const params = new URLSearchParams(query);
 			if (path) params.set("path", path);
+			if (onOpenTerminalIn) params.set("terminalLaunch", "1");
 			return authenticated(() =>
 				fetch(base + "/files?" + params, {
 					credentials: "same-origin",
@@ -218,7 +227,7 @@ function ProjectFilesReader({
 					return data;
 				});
 		},
-		[base, query, path],
+		[base, query, path, onOpenTerminalIn],
 	);
 	const readFile = useCallback(
 		(signal: AbortSignal) => {
@@ -250,6 +259,32 @@ function ProjectFilesReader({
 		(signal: AbortSignal) => readEditCapability(base, query, signal),
 		[base, query],
 	);
+	const launchTerminal = (dirPath: string, proof: string) => {
+		if (launching || !onOpenTerminalIn) return;
+		setLaunching(true);
+		setLaunchError(null);
+		setLastAttempt({ path: dirPath, proof });
+		onOpenTerminalIn({ path: dirPath, proof })
+			.catch((error: unknown) =>
+				setLaunchError(
+					error instanceof Error
+						? error.message
+						: "The terminal could not be opened in this folder.",
+				),
+			)
+			.finally(() => setLaunching(false));
+	};
+	const openTerminalIn = onOpenTerminalIn
+		? {
+				pending: launching,
+				error: launchError,
+				onRetry: () => {
+					if (lastAttempt)
+						launchTerminal(lastAttempt.path, lastAttempt.proof);
+				},
+				open: launchTerminal,
+			}
+		: undefined;
 	const folder = useFilesRead(
 			(bindingId ?? "") + "|" + path,
 			active,
@@ -397,7 +432,8 @@ function ProjectFilesReader({
 	const line =
 		selectedMatch?.kind === "text" && !stale
 			? selectedMatch.line
-			: revealLine;
+			: file?.binary || file?.text === null ? undefined : revealLine;
+	const referenceTarget = revealLine !== undefined;
 	const logical = file?.text !== null && file?.text !== undefined ? parseSourceLines(file.text).length : 0;
 	const missing = !!line && line > logical;
 	const contentCopy =
@@ -571,11 +607,15 @@ function ProjectFilesReader({
 				)}
 				{missing && (
 					<p className="files-message" role="status">
-						The matching line is no longer available. Refresh the search.
+						{referenceTarget
+							? `Line ${line} is past the end of this file.`
+							: "The matching line is no longer available. Refresh the search."}
 					</p>
 				)}
 				{line !== undefined && !missing && (
-					<p className="files-message files-limit">Matching line {line}</p>
+					<p className="files-message files-limit" role={referenceTarget ? "status" : undefined}>
+						{referenceTarget ? `Line ${line}` : `Matching line ${line}`}
+					</p>
 				)}
 				{file.binary || file.text === null ? (
 					<p className="files-message">Binary file; no text preview.</p>
@@ -682,6 +722,7 @@ function ProjectFilesReader({
 	return (
 		<>
 			<FilesView
+				terminalLaunch={openTerminalIn}
 				source="project"
 				previewFocusNonce={previewFocusNonce}
 				rootLabel="Project files"
