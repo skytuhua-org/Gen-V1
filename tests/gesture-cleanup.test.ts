@@ -224,7 +224,7 @@ describe('gesture cleanup', () => {
   });
 
   for (const type of ['pointercancel', 'lostpointercapture']) it(`foreign ${type} cannot cancel a split corner drag`, async () => {
-    const page = await openPage('?corner&w=900'), corner = page.getByRole('button', { name: 'Split this area' });
+    const page = await openPage('?corner&w=900'), corner = page.getByRole('button', { name: 'Split or open area menu' });
     const box = (await corner.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2);
@@ -292,7 +292,7 @@ describe('gesture cleanup', () => {
 
   it('AUD-04: an impossible edge split shows no preview; a fitting one does', async () => {
     async function cornerDrag(page: Page) {
-      const corner = page.getByRole('button', { name: 'Split this area' });
+      const corner = page.getByRole('button', { name: 'Split or open area menu' });
       await corner.waitFor();
       // Let the ResizeObserver populate slot rects before fit validation runs.
       await page.waitForTimeout(150);

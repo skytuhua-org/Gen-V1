@@ -1,0 +1,25 @@
+
+> gen-v1@0.6.5 test:browser <checkout>
+> node --import tsx scripts/test-browser.ts "--suite" "background-work"
+
+Browser results: <checkout>\test-results\browser\run-1796134654068-1b213a02-c5ba-4009-bffc-f2f846589461
+
+Browser suite: background-work (1 spec files)
+
+Running 13 tests using 1 worker
+
+  ok  1 tests\e2e\background-work.spec.ts:23:1 › drawer shows every required state with command, owner, elapsed and Open child task (699ms)
+  ok  2 tests\e2e\background-work.spec.ts:55:1 › human card responds with the exact request revision and declines without approval (591ms)
+  ok  3 tests\e2e\background-work.spec.ts:82:1 › decline settles the human step as cancelled without an approval (538ms)
+  ok  4 tests\e2e\background-work.spec.ts:105:1 › credential steps expose no plaintext entry and point at the secure surface (449ms)
+  ok  5 tests\e2e\background-work.spec.ts:116:1 › failed and stale responses surface errors without completing work (605ms)
+  ok  6 tests\e2e\background-work.spec.ts:141:1 › output uses cursor-based retrieval and refresh keeps the returned cursor (608ms)
+  ok  7 tests\e2e\background-work.spec.ts:176:1 › schedules expose next occurrence, display timezone, last run and pause custody (595ms)
+  ok  8 tests\e2e\background-work.spec.ts:208:1 › external inbox separates proposed from approved and gates approval on a model (912ms)
+  ok  9 tests\e2e\background-work.spec.ts:254:1 › close warning never promises sleep execution and quarantine stays visible (470ms)
+  ok 10 tests\e2e\background-work.spec.ts:263:1 › loading, empty, offline and retry states stay distinct from success (664ms)
+  ok 11 tests\e2e\background-work.spec.ts:301:1 › announces an identical successful refresh again without removing the work cards (606ms)
+  ok 12 tests\e2e\background-work.spec.ts:351:1 › cancel is offered only for live work and records the owned stop (515ms)
+  ok 13 tests\e2e\background-work.spec.ts:375:1 › keyboard actions keep focus in the acted-on unit and the output disclosure names its region (672ms)
+
+  13 passed (12.9s)

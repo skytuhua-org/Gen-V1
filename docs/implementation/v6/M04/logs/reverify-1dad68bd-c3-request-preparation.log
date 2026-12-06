@@ -1,0 +1,11 @@
+
+ RUN  v5.1.1 /home/ubuntu/repos/Gen-V1
+
+(node:5831) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  1 passed (1)
+      Tests  34 passed (34)
+   Start at  17:07:04
+   Duration  3.11s (tests 75%, import 15%, transform 11%)
+

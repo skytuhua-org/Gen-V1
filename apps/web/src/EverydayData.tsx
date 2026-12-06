@@ -1,4 +1,5 @@
 import {useContext,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
+import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowUpRight,Check,Minus} from 'lucide-react';
 import {EVERYDAY_SCHEMAS,EVERYDAY_DATA_SCHEMAS,boundedEverydayData,type StatsData,type CredentialEntryProps} from '../../../packages/ui-catalog/everyday';
@@ -21,7 +22,7 @@ function metricValue(metric:StatsData['metrics'][number],value=metric.value){
   if(metric.format==='currency'){const code=metric.currency!;let format=currencyFormats.get(code);if(!format){format=new Intl.NumberFormat(undefined,{style:'currency',currency:code,maximumFractionDigits:2});currencyFormats.set(code,format);}return format.format(value);}
   return number(value)+(metric.format==='percent'?'%':'');
 }
-function Source({text}:{text?:string}){return text?<details className="everyday-source"><summary>Source</summary><p>{text}</p></details>:null;}
+function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="everyday-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function Trend({metric}:{metric:StatsData['metrics'][number]}){
   const series=metric.series??[],known=series.filter((point):point is typeof point&{value:number}=>point.value!==null);
   const low=Math.min(...known.map(point=>point.value)),high=Math.max(...known.map(point=>point.value)),spread=high-low;let drawing=false;

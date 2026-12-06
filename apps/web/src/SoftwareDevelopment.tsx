@@ -1,8 +1,11 @@
 import {useContext,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode,type RefObject} from 'react';
 import {useStateStore,type ComponentRenderProps,type ComponentRegistry} from '@json-render/react';
-import {ArrowRight,ArrowUpRight,Braces,FileCode2,GitBranch,Terminal} from 'lucide-react';
+import {ArrowRight,ArrowUpRight,Braces,FileCode2,GitBranch,ShieldCheck,Terminal} from 'lucide-react';
 import {SOFTWARE_DATA_SCHEMAS,SOFTWARE_SCHEMAS,type PipelineData,type SoftwareProps} from '../../../packages/ui-catalog/software-development';
-import {ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
+import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
+import {ArtifactDiffPrefs,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
+import {annotateUnified} from './intraline-diff';
+import {DiffText} from './DiffText';
 import {StatusIcon,type StatusKind} from './task-status';
 import {animateTask} from './task-motion';
 import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
@@ -110,7 +113,7 @@ export function ornament(parent:HTMLElement|SVGSVGElement,className:string,frame
   return animation;
 }
 function Title({title,children}:{title?:string;children?:ReactNode}){const outer=useContext(ArtifactTitle);return <header className="software-heading">{title&&title!==outer&&<h4>{title}</h4>}{children}</header>;}
-function Source({text}:{text?:string}){return text?<details className="software-source"><summary>Source</summary><p>{text}</p></details>:null;}
+function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="software-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function Unavailable({name}:{name:string}){return <p className="task-unavailable">{name} data is unavailable. Ask the agent to refresh its source.</p>;}
 type ListItem={id:string;label:string;ariaLabel?:string;meta?:ReactNode;icon?:ReactNode};
 function SelectList({items,selected,select,label,panelId,className='',orientation='horizontal'}:{items:ListItem[];selected?:string;select:(id:string,cause:SoftwareSelectionCause)=>void;label:string;panelId:string;className?:string;orientation?:'horizontal'|'vertical'}){
@@ -119,6 +122,26 @@ function SelectList({items,selected,select,label,panelId,className='',orientatio
 function Action({props,payload,fallback,unavailable}:{props:SoftwareProps;payload:Record<string,unknown>;fallback:string;unavailable?:string}){
   const action=useTaskAction();
   return <footer className="software-actions">{props.actionId?<button type="button" className="secondary" disabled={action.busy} onClick={()=>void action.run(props.actionId!,payload)}>{action.busy?'Requesting…':props.actionLabel??fallback}<ArrowUpRight size={13}/></button>:unavailable?<><button type="button" className="secondary" disabled title={unavailable}>{fallback}</button><span className="software-unavailable">{unavailable}</span></>:null}{action.error&&<span role="status" className="error-text">{action.error}</span>}</footer>;
+}
+function useDetailMotion<T extends HTMLElement=HTMLDivElement>(selected:string|undefined,travel=true,scope?:string){
+  const ref=useRef<T>(null),previous=useRef({selected,scope}),animation=useRef<Animation|undefined>(undefined);
+  useLayoutEffect(()=>{
+    const node=ref.current,before=previous.current;previous.current={selected,scope};
+    if(!node)return;
+    // Switching endpoints already moves the parent inspector. Only a local
+    // response selection needs its own transition; source snapshots stay quiet.
+    if(before.scope!==scope){animation.current?.cancel();return;}
+    if(before.selected===selected)return;
+    const style=getComputedStyle(node),opacity=Number(style.opacity),continuing=animation.current?.playState==='running';animation.current?.cancel();
+    animation.current=animateTask(node,travel?[{opacity:continuing?opacity:Math.min(.7,opacity),transform:style.transform==='none'?'translateY(3px)':style.transform},{opacity:1,transform:'translateY(-.35px)',offset:.8},{opacity:1,transform:'translateY(0)'}]:[{opacity:continuing?opacity:Math.min(.55,opacity)},{opacity:1}],travel?220:180);
+  },[selected,travel,scope]);
+  useLayoutEffect(()=>{
+    const settle=()=>animation.current?.cancel(),preference=matchMedia('(prefers-reduced-motion: reduce)');
+    const interact=(event:Event)=>{if(event.target instanceof Node&&ref.current?.contains(event.target))settle();};
+    const theme=new MutationObserver(settle);theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+    document.addEventListener('pointerdown',interact);document.addEventListener('keydown',interact);preference.addEventListener('change',settle);
+    return()=>{settle();theme.disconnect();document.removeEventListener('pointerdown',interact);document.removeEventListener('keydown',interact);preference.removeEventListener('change',settle);};
+  },[]);return ref;
 }
 function CodeBlock({text,label}:{text:string;label?:string}){return <figure className="software-code">{label&&<figcaption>{label}</figcaption>}<pre tabIndex={0} aria-label={label??'Code'}><code>{text}</code></pre></figure>;}
 const responseLabels:Record<number,string>={200:'OK',201:'Created',202:'Accepted',204:'No content',400:'Bad request',401:'Unauthorized',403:'Forbidden',404:'Not found',409:'Conflict',422:'Unprocessable content',429:'Too many requests',500:'Server error',502:'Bad gateway',503:'Unavailable'};
@@ -158,14 +181,21 @@ export function Diagnostics({element:{props}}:ComponentRenderProps){
 
 type PatchLine={text:string;kind:'hunk'|'added'|'removed'|'context'|'metadata';oldLine?:number;newLine?:number};
 function patchLines(patch:string):PatchLine[]{
-  let oldLine:number|undefined,newLine:number|undefined;
+  let oldLine:number|undefined,newLine:number|undefined,oldRem=0,newRem=0,inHunk=false;
   return patch.split('\n').map(text=>{
-    const hunk=/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
-    if(hunk){oldLine=Number(hunk[1]);newLine=Number(hunk[2]);return {text,kind:'hunk'};}
-    if(/^(?:diff |index |--- |\+\+\+ |\\)/.test(text))return {text,kind:'metadata'};
-    if(text.startsWith('-'))return {text:text.slice(1),kind:'removed',oldLine:oldLine===undefined?undefined:oldLine++};
-    if(text.startsWith('+'))return {text:text.slice(1),kind:'added',newLine:newLine===undefined?undefined:newLine++};
-    if(text.startsWith(' '))return {text:text.slice(1),kind:'context',oldLine:oldLine===undefined?undefined:oldLine++,newLine:newLine===undefined?undefined:newLine++};
+    const hunk=/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(text);
+    if(hunk){oldLine=Number(hunk[1]);newLine=Number(hunk[3]);oldRem=hunk[2]===undefined?1:Number(hunk[2]);newRem=hunk[4]===undefined?1:Number(hunk[4]);inHunk=true;return {text,kind:'hunk'};}
+    // Outside a hunk, header/meta rows keep the full text. Inside one, '-'
+    // and '+' always mark content ('-- ' or '++ ' payloads included).
+    if(!inHunk&&/^(?:diff |index |--- |\+\+\+ |\\)/.test(text))return {text,kind:'metadata'};
+    if(text.startsWith('diff ')){inHunk=false;return {text,kind:'metadata'};}
+    // Like parseUnified, an empty row ends the hunk once its declared counts
+    // are satisfied (trailing newline); earlier it is a blank context row.
+    if(inHunk&&text===''&&(oldRem<=0||newRem<=0)){inHunk=false;return {text,kind:'metadata'};}
+    if(inHunk&&text.startsWith('\\'))return {text,kind:'metadata'};
+    if(text.startsWith('-')){if(inHunk)oldRem--;return {text:text.slice(1),kind:'removed',oldLine:oldLine===undefined?undefined:oldLine++};}
+    if(text.startsWith('+')){if(inHunk)newRem--;return {text:text.slice(1),kind:'added',newLine:newLine===undefined?undefined:newLine++};}
+    if(text.startsWith(' ')||inHunk){if(inHunk){oldRem--;newRem--;}return {text:text.startsWith(' ')?text.slice(1):text,kind:'context',oldLine:oldLine===undefined?undefined:oldLine++,newLine:newLine===undefined?undefined:newLine++};}
     return {text,kind:'metadata'};
   });
 }
@@ -203,8 +233,9 @@ export function ChangeSet({element:{props}}:ComponentRenderProps){
       }
     }else listCause.current=undefined;
   },[selected?.id]);
+  const diffPrefs=useContext(ArtifactDiffPrefs),patch=selected?.patch??'';
+  const lines=useMemo(()=>patchLines(patch),[patch]),annotation=useMemo(()=>patch?annotateUnified(patch,{hideWhitespace:diffPrefs.hideWhitespace,maxRows:600}):null,[patch,diffPrefs.hideWhitespace]);
   if(!parsed?.success)return <Unavailable name="Change"/>;
-  const lines=patchLines(selected?.patch??'');
   const choose=(id:string,cause:SoftwareSelectionCause)=>{listCause.current=cause;panel.mark(id,cause);if(id!==selected?.id)select(id);};
   const patchVars={'--patch-old':patchGutter(lines,'oldLine'),'--patch-new':patchGutter(lines,'newLine')} as CSSProperties;
   return <section ref={surface} className="software-surface software-changes" aria-label={parsed.data.title??'Changes'}>
@@ -216,7 +247,7 @@ export function ChangeSet({element:{props}}:ComponentRenderProps){
         <div className="software-detail-heading"><h4><code>{selected.path}</code></h4><span className="software-file-status">{selected.status}{revised.has(selected.id)&&<PatchUpdatedMark/>}</span></div>
         {selected.previousPath&&<p className="software-file-location">From <code>{selected.previousPath}</code></p>}{selected.note&&<details className="software-change-note"><summary>Rationale</summary><p>{selected.note}</p></details>}
         <div className="software-patch-heading" style={patchVars}><span><span aria-hidden="true">Old</span><span className="sr-only">Before</span></span><span><span aria-hidden="true">New</span><span className="sr-only">After</span></span><div className="software-patch-key" aria-label="Patch legend"><span><b aria-hidden="true">−</b>Removed</span><span><b aria-hidden="true">+</b>Added</span></div></div>
-        <pre ref={patchRef} className="software-patch" style={patchVars} aria-label="Selected patch" tabIndex={0} onScroll={()=>{const node=patchRef.current;if(node&&selected)scrolls.current.set(selected.id,{top:node.scrollTop,left:node.scrollLeft});}}><code>{lines.slice(0,600).map((line,index)=><span key={index} className={`patch-${line.kind}`} data-line-kind={line.kind} data-old-line={line.oldLine} data-new-line={line.newLine}><span className="patch-old-line" aria-hidden="true">{line.oldLine??''}</span><span className="patch-new-line" aria-hidden="true">{line.newLine??''}</span><span className="patch-gutter" aria-hidden="true">{line.kind==='added'?'+':line.kind==='removed'?'−':''}</span><span className="patch-code">{line.text||' '}</span></span>)}</code></pre>
+        <pre ref={patchRef} className={`software-patch diff-colors-${diffPrefs.diffColors}`} style={patchVars} aria-label="Selected patch" tabIndex={0} onScroll={()=>{const node=patchRef.current;if(node&&selected)scrolls.current.set(selected.id,{top:node.scrollTop,left:node.scrollLeft});}}><code>{lines.slice(0,600).map((line,index)=><span key={index} className={`patch-${line.kind}`} data-line-kind={line.kind} data-old-line={line.oldLine} data-new-line={line.newLine}><span className="patch-old-line" aria-hidden="true">{line.oldLine??''}</span><span className="patch-new-line" aria-hidden="true">{line.newLine??''}</span><span className="patch-gutter" aria-hidden="true">{line.kind==='added'?'+':line.kind==='removed'?'−':''}</span><span className="patch-code"><DiffText text={line.text||' '} ranges={annotation?.get(index)} tone={line.kind==='removed'?'removed':'added'}/></span></span>)}</code></pre>
         {lines.length>600&&<details><summary>Full patch ({lines.length} lines)</summary><CodeBlock text={selected.patch}/></details>}
         <Action props={p} payload={{fileId:selected.id,path:selected.path,status:selected.status}} fallback="Review change"/>
       </div>
@@ -311,15 +342,14 @@ function StageGraph({stages,selected,select,panelId,cause}:{stages:PipelineData[
     for(const position of positions.values())position.row+=(offsetsMap.get(position.band)??0);
     return {positions,columns,rows:Math.max(1,height)};
   },[stages]);
-  const stop=()=>{if(clock.current!==undefined){cancelAnimationFrame(clock.current);clock.current=undefined;}};
   useLayoutEffect(()=>{
     const node=graph.current;
+    const stop=()=>{if(clock.current!==undefined){cancelAnimationFrame(clock.current);clock.current=undefined;}};
     const settle=()=>{stop();const map=new Map<string,{x:number;y:number}>();node?.querySelectorAll<HTMLElement>('[data-stage-id]').forEach(element=>map.set(element.dataset.stageId!,{x:element.offsetLeft+element.offsetWidth/2,y:element.offsetTop+element.offsetHeight/2}));displayed.current=map;setFinals(map);setOffsets(new Map());};
     const hidden=()=>{if(document.visibilityState==='hidden')settle();};
     const stopObserving=observeMotionPolicy(policy=>{if(policy!=='full')settle();});
     document.addEventListener('visibilitychange',hidden);
     return()=>{stopObserving();document.removeEventListener('visibilitychange',hidden);stop();};
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
   useLayoutEffect(()=>{
     const node=graph.current;if(!node)return;
@@ -333,6 +363,7 @@ function StageGraph({stages,selected,select,panelId,cause}:{stages:PipelineData[
   },[chain,box]);
   useLayoutEffect(()=>{
     const node=graph.current;if(!node)return;
+    const stop=()=>{if(clock.current!==undefined){cancelAnimationFrame(clock.current);clock.current=undefined;}};
     const key=mode+':'+topologyKey+':'+order.map(stage=>stage.id).join(',');
     const final=new Map<string,{x:number;y:number}>();
     node.querySelectorAll<HTMLElement>('[data-stage-id]').forEach(element=>final.set(element.dataset.stageId!,{x:element.offsetLeft+element.offsetWidth/2,y:element.offsetTop+element.offsetHeight/2}));
@@ -353,7 +384,6 @@ function StageGraph({stages,selected,select,panelId,cause}:{stages:PipelineData[
       if(p<1)clock.current=requestAnimationFrame(step);else clock.current=undefined;
     };
     clock.current=requestAnimationFrame(step);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   },[mode,topologyKey,order,box]);
   const previousSelected=useRef(selected);
   useLayoutEffect(()=>{
@@ -413,4 +443,37 @@ export function Pipeline({element:{props}}:ComponentRenderProps){
   </section>;
 }
 
-export const SOFTWARE_REGISTRY={Diagnostics,ChangeSet,ApiExplorer,Pipeline} satisfies ComponentRegistry;
+
+const dependencySeverityOrder=['critical','high','medium','low','unknown'];
+const dependencySeverityLabel:Record<string,string>={critical:'Critical',high:'High',medium:'Moderate',low:'Low',unknown:'Unknown'};
+function DependencyCheck({element:{props}}:ComponentRenderProps){
+ const p=SOFTWARE_SCHEMAS.DependencyCheck.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
+ const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {findings?:unknown}).findings)&&(raw as {findings:unknown[]}).findings.length<=500?SOFTWARE_DATA_SCHEMAS.DependencyCheck.safeParse(raw):null,[raw]);
+ const findings=useMemo(()=>parsed?.success?[...parsed.data.findings].sort((a,b)=>dependencySeverityOrder.indexOf(a.severity)-dependencySeverityOrder.indexOf(b.severity)):[],[parsed]);
+ const {selected,select}=useSelected(findings,p.stateKey),detail=useDetailMotion(selected?.id),panelId=useId();
+ if(!parsed?.success)return <Unavailable name="Dependency check"/>;
+ const status=parsed.data.status??'complete';
+ return <section className="software-surface software-dependency-check" aria-label={parsed.data.title??'Dependency check'}>
+  <Title title={parsed.data.title}><span className="software-counts">{findings.length} {findings.length===1?'finding':'findings'}</span></Title>
+  {selected?<div className="software-inspector software-dependency-inspector">
+   <SelectList items={findings.map(finding=>({id:finding.id,label:finding.packageName,ariaLabel:`${finding.packageName} ${dependencySeverityLabel[finding.severity]??finding.severity}`,icon:<span className={`software-dependency-severity dependency-severity-${finding.severity}`}><ShieldCheck size={12} aria-hidden="true"/>{dependencySeverityLabel[finding.severity]??finding.severity}</span>}))} selected={selected.id} select={select} label="Dependency findings" panelId={panelId}/>
+   <div ref={detail} className="software-detail" role="tabpanel" id={panelId} aria-label={`${selected.packageName} dependency finding`}>
+    <div className="software-detail-heading"><h4>{selected.packageName}</h4><span className={`software-dependency-severity dependency-severity-${selected.severity}`}><ShieldCheck size={13} aria-hidden="true"/>{dependencySeverityLabel[selected.severity]??selected.severity}</span></div>
+    <div className="software-dependency-version"><span>{selected.installedVersion}</span><ArrowRight size={13} aria-hidden="true"/><span>{selected.fixedVersions?.[0]??'No applicable fixed version reported'}</span></div>
+    <dl className="software-dependency-facts">
+     <div><dt>Ecosystem</dt><dd>{selected.ecosystem}</dd></div>
+     <div><dt>Directness</dt><dd>{selected.directness}</dd></div>
+     <div><dt>Lockfile</dt><dd>{selected.lockPath}</dd></div>
+    </dl>
+    {selected.detail&&<p className="software-stage-description">{selected.detail}</p>}
+    <div className="software-advisories"><span>Advisories</span>{selected.advisoryIds.map(advisory=><a key={advisory} href={`https://osv.dev/vulnerability/${encodeURIComponent(advisory)}`} target="_blank" rel="noreferrer">{advisory}<ArrowUpRight size={11} aria-hidden="true"/></a>)}</div>
+    {selected.fixedVersions?.length?<p className="software-fixed-versions">Fixed in {selected.fixedVersions.join(', ')}</p>:null}
+    <p className="software-empty">Scan status: {status}. Evidence review only; no dependency write is prepared by this component.</p>
+    <Action props={p} payload={{findingId:selected.id,packageName:selected.packageName,severity:selected.severity}} fallback="Review finding" unavailable="No dependency upgrade executor connected"/>
+   </div>
+  </div>:<p className="software-empty">No dependency findings reported.</p>}
+  <Source text={parsed.data.source}/>
+ </section>;
+}
+
+export const SOFTWARE_REGISTRY={Diagnostics,ChangeSet,ApiExplorer,Pipeline,DependencyCheck} satisfies ComponentRegistry;

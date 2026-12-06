@@ -1,0 +1,6 @@
+
+Running 1 test using 1 worker
+
+  ok 1 tests\e2e\project-memory-host.spec.ts:185:1 › R10-M05 empty review tabs, composition guard and composer draft use the actual App surface (25.2s)
+
+  1 passed (28.4s)

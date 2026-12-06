@@ -1,0 +1,18 @@
+{
+  "output": "<PROOF_OUTPUT>",
+  "overall": "PASS",
+  "summary": {
+    "total": 14,
+    "pass": 14,
+    "fail": 0,
+    "blocked": 0,
+    "cleanupErrors": []
+  },
+  "source": {
+    "headSha": "8cb7d6f8058645ec719e34ccbe794d043d28c728",
+    "proofScriptBlobSha": "9c03da2e1257ed6ab0bc3d904e1ce2844b8d8ebe",
+    "backendBlobSha": "75e2176d9d95c155e8d5c0e30336d87332bfd7f7",
+    "worktreeCleanBeforeProof": true
+  }
+}
+exit:0

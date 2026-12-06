@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Store } from '../packages/storage/store.ts';
-import { changeAccount, accountResolver } from '../packages/core/accounts.ts';
+import { assertAccountAvailable, changeAccount, accountResolver, sweepStaleAccountLeases } from '../packages/core/accounts.ts';
 import { withAccountLogin } from '../packages/runtime-login/account-login.ts';
 import { accountProfileRoot } from '../packages/runtime/account-profile.ts';
 import type { ConnectionAccount } from '../packages/contracts/accounts.ts';
@@ -82,4 +82,52 @@ it('blocks credential mutation while an existing task owns that account', async 
   store.internal('fixture.active', null, () => store.put('thread', 'active', 'active', { id: 'active', accountId: account.id, modelId: 'openai/example', runId: 'owned-run' }));
   await expect(withAccountLogin({ dataDir: root, provider: 'openai', accountId: account.id }, async () => { called = true; })).rejects.toMatchObject({ code: 'ACCOUNT_BUSY' });
   expect(called).toBe(false); expect(store.all('accountLogin')).toEqual([]);
+});
+
+
+it('fails closed on malformed durable account custody rows', async () => {
+  const { store, account, command } = await fixture();
+  const saved = store.get<Record<string, unknown>>('account', account.id)!;
+  store.internal('fixture.corrupt-account', null, () => store.put('account', account.id, null, { ...saved, enabled: 'yes' }));
+  expect(() => command('account.rename', { accountId: account.id, label: 'Work' })).toThrowError(expect.objectContaining({ code: 'ACCOUNT_STORE_INVALID' }));
+});
+
+it('fails closed on malformed durable login and use lease rows', async () => {
+  const { root, store, account } = await fixture();
+  store.internal('fixture.corrupt-login', null, () => store.put('accountLogin', JSON.stringify(['openai', account.id]), null, {
+    id: JSON.stringify(['openai', account.id]), nonce: randomUUID(), expiresAt: Date.now() + 1000, ownerPid: 'bad',
+  }));
+  expect(() => accountResolver(store).isSigningIn!('openai', account.id)).toThrowError(expect.objectContaining({ code: 'ACCOUNT_STORE_INVALID' }));
+  expect(() => sweepStaleAccountLeases(store)).not.toThrow();
+  expect(store.get('accountLogin', JSON.stringify(['openai', account.id]))).toMatchObject({ ownerPid: 'bad' });
+  store.internal('fixture.stale-login', null, () => store.put('accountLogin', 'stale-login', null, {
+    id: 'stale-login', nonce: randomUUID(), expiresAt: Date.now() - 1, ownerPid: 99999999,
+  }));
+  expect(() => sweepStaleAccountLeases(store)).not.toThrow();
+  expect(store.get('accountLogin', 'stale-login')).toBeNull();
+  store.internal('fixture.clear-login', null, () => store.remove('accountLogin', JSON.stringify(['openai', account.id])));
+  store.internal('fixture.corrupt-unrelated-login', null, () => store.put('accountLogin', JSON.stringify(['claude-code', null]), null, {
+    id: JSON.stringify(['claude-code', null]), nonce: randomUUID(), expiresAt: Date.now() + 1000, ownerPid: 'bad',
+  }));
+  expect(accountResolver(store).isSigningIn!('openai', account.id)).toBe(false);
+  store.internal('fixture.clear-unrelated-login', null, () => store.remove('accountLogin', JSON.stringify(['claude-code', null])));
+  store.internal('fixture.miskeyed-login', null, () => store.put('accountLogin', 'wrong-key', null, {
+    id: JSON.stringify(['openai', account.id]), nonce: randomUUID(), expiresAt: Date.now() + 1000, ownerPid: process.pid,
+  }));
+  expect(() => accountResolver(store).isSigningIn!('openai', account.id)).toThrowError(expect.objectContaining({ code: 'ACCOUNT_STORE_INVALID' }));
+  store.internal('fixture.clear-miskeyed-login', null, () => store.remove('accountLogin', 'wrong-key'));
+  store.internal('fixture.corrupt-use', null, () => store.put('accountUse', randomUUID(), null, {
+    id: randomUUID(), nonce: randomUUID(), providerId: 'openai', accountId: account.id, ownerPid: process.pid, shutdownUnconfirmed: 'yes',
+  }));
+  expect(() => assertAccountAvailable(store, 'openai', account.id)).toThrowError(expect.objectContaining({ code: 'ACCOUNT_STORE_INVALID' }));
+  expect(root).toBeTruthy();
+});
+
+it('fails closed on null or invalid JSON account rows at direct reads', async () => {
+  const { store } = await fixture();
+  const nullId = randomUUID(), invalidId = randomUUID();
+  store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('account', nullId, null, 'null');
+  store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('account', invalidId, null, '{invalid');
+  expect(() => accountResolver(store).get(nullId)).toThrowError(expect.objectContaining({ code: 'ACCOUNT_STORE_INVALID' }));
+  expect(() => accountResolver(store).get(invalidId)).toThrowError(expect.objectContaining({ code: 'ACCOUNT_STORE_INVALID' }));
 });
