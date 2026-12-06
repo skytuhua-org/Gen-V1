@@ -4708,6 +4708,7 @@
     "tests/skill-catalog-contract.test.ts",
     "tests/skill-catalog-paging-v3.test.ts",
     "tests/skill-materialize.test.ts",
+    "tests/skill-response-validation.test.ts",
     "tests/skills-http.test.ts",
     "tests/skills-integration.test.ts",
     "tests/skills.test.ts",
