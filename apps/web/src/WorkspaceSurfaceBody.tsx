@@ -5,6 +5,7 @@ import {GitPullRequest} from 'lucide-react';
 import {isRunActive,type Snapshot} from '../../../packages/contracts/index.ts';
 import type {PanelBinding,WorkspacePanelKind} from '../../../packages/contracts/workspace.ts';
 import {workspaceActionEnvelopeSchema,workspaceActionPayloadSchemas,createdPullRequestResultSchema} from '../../../packages/contracts/workspace-action-outcomes';
+import {projectPullRequestListResponseSchema} from '../../../packages/contracts/workspace';
 import type {FileReviewIdentity,GitFile,GitStatus} from '../../../packages/workspace/tools.ts';
 import {type ViewedRowState,type ViewedView,markViewed,mutateViewed,parseViewedRecord,reconcileViewed,unmarkViewed,viewedKey} from './changes-viewed-state.ts';
 import {Modal} from '../../../packages/ui-shell/Modal';
@@ -37,15 +38,15 @@ import {panelLabels} from './WorkspaceControls';
 const get=<T,>(url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<T>);
 const post=<T,>(url:string,body:unknown,isCurrent?:()=>boolean)=>authenticated(()=>{if(isCurrent&&!isCurrent())throw new ApiError('CAPABILITY_DENIED','The owning workspace changed.');return fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)});}).then(read<T>);
 const message=(error:unknown)=>error instanceof Error?error.message:'The project tool could not complete this request.';
-function useProjectRequest<T>(url:string,active:boolean){
+function useProjectRequest<T>(url:string,active:boolean,schema?:z.ZodType<T>){
  const[value,setValue]=useState<T|null>(null),[error,setError]=useState(''),[errorCode,setErrorCode]=useState(''),generation=useRef(0),pending=useRef<AbortController|null>(null),activeLoad=useRef<(()=>Promise<void>)|null>(null);
- const load=useCallback(async():Promise<void>=>{if(activeLoad.current!==load)return;const captured=++generation.current;pending.current?.abort();const controller=new AbortController();pending.current=controller;setError('');setErrorCode('');try{const next=await get<T>(url,controller.signal);if(captured===generation.current)setValue(next);}catch(error){if(captured===generation.current&&!controller.signal.aborted){setError(message(error));setErrorCode(error instanceof ApiError?error.code:'');}}finally{if(pending.current===controller)pending.current=null;}},[url]);
+ const load=useCallback(async():Promise<void>=>{if(activeLoad.current!==load)return;const captured=++generation.current;pending.current?.abort();const controller=new AbortController();pending.current=controller;setError('');setErrorCode('');try{const raw=await get<unknown>(url,controller.signal);let next:T;if(schema){const parsed=schema.safeParse(raw);if(!parsed.success)throw Error('The project response is invalid.');next=parsed.data;}else next=raw as T;if(captured===generation.current)setValue(next);}catch(error){if(captured===generation.current&&!controller.signal.aborted){setError(message(error));setErrorCode(error instanceof ApiError?error.code:'');}}finally{if(pending.current===controller)pending.current=null;}},[url,schema]);
  activeLoad.current=load;
  useEffect(()=>{activeLoad.current=load;setValue(null);if(active)void load();return()=>{activeLoad.current=null;generation.current++;pending.current?.abort();pending.current=null;};},[load,active]);return{value,error,errorCode,load,setError};
 }
-function FilesBody({base,query,active,fallback,preferences}:{base:string;query:URLSearchParams;active:boolean;fallback:ReactNode;preferences:UiPreferences}){
+function FilesBody({base,query,active,fallback,preferences,onOpenTerminalIn}:{base:string;query:URLSearchParams;active:boolean;fallback:ReactNode;preferences:UiPreferences;onOpenTerminalIn?:(dir:{path:string;proof:string})=>Promise<void>}){
  const owner=base+'?'+query.toString();
- return <ProjectFiles key={owner} base={base} query={query.toString()} active={active} fallback={fallback} preferences={preferences}/>;
+ return <ProjectFiles key={owner} base={base} query={query.toString()} active={active} fallback={fallback} preferences={preferences} onOpenTerminalIn={onOpenTerminalIn}/>;
 }
 export function porcelainStatus(index:string,worktree:string):string{
  const codes=(index??'')+(worktree??'');
@@ -175,7 +176,7 @@ function ChangesBody({base,query,active,recorded,preferences,onConnect,connectab
  return <FileCheckpoints preferences={preferences} owner={owner} adapter={adapter} historyState={historyState} checkpointSupport={checkpointSupport} current={<DiffBody base={base} query={query} active={active} fallback={currentFallback} checkpointOwner={owner} selectiveEnabled={value?.selective===true} runActive={runActive} checkpointsAvailable={value?.available===true}/>} recorded={recorded} history={history}/>;
 }
 export type ReviewRequest = {id:number;repo:string;number:number;threadId:string;projectId:string;panelId:string};
-export function WorkspaceSurfaceBody({kind,binding,snapshot,refresh,active=true,preferences,onSelectThread,onOpenTool,onConnect,panelId,excerptComposer,reviewRequest,onReviewHandled}:{reviewRequest?:ReviewRequest;onReviewHandled?:(id:number)=>void;excerptComposer?:TerminalExcerptComposer;kind:WorkspacePanelKind;binding:PanelBinding;snapshot:Snapshot;refresh:()=>Promise<void>;active?:boolean;preferences?:UiPreferences;panelId?:string;onSelectThread?:(id:string)=>void|Promise<void>;onOpenTool?:(kind:WorkspacePanelKind)=>void|Promise<void>;onConnect?:()=>void}){
+export function WorkspaceSurfaceBody({kind,binding,snapshot,refresh,active=true,preferences,onSelectThread,onOpenTool,onConnect,panelId,excerptComposer,reviewRequest,onReviewHandled,onOpenTerminalInDirectory}:{reviewRequest?:ReviewRequest;onReviewHandled?:(id:number)=>void;excerptComposer?:TerminalExcerptComposer;kind:WorkspacePanelKind;binding:PanelBinding;snapshot:Snapshot;refresh:()=>Promise<void>;active?:boolean;preferences?:UiPreferences;panelId?:string;onSelectThread?:(id:string)=>void|Promise<void>;onOpenTool?:(kind:WorkspacePanelKind)=>void|Promise<void>;onConnect?:()=>void;onOpenTerminalInDirectory?:(projectId:string,threadId:string|undefined,dir:{path:string;proof:string})=>Promise<void>}){
  const threadId=binding.threadId??snapshot.activeThreadId??undefined,thread=snapshot.threads.find(item=>item.id===threadId),projectId=binding.projectId??thread?.projectId,connectable=canConnectFolder(thread);
  if(binding.authority.kind!=='local')return <p className="panel-note">This panel requires its owning plug-in adapter.</p>;
  const prefs=preferences??getPreferences(snapshot.settings);
@@ -192,9 +193,9 @@ export function WorkspaceSurfaceBody({kind,binding,snapshot,refresh,active=true,
  if(!projectId&&(kind==='pull-request'||kind==='linked-pull-requests'))return <>{kind==='linked-pull-requests'?<div className="linked-pr-empty-state"><GitPullRequest size={20} aria-hidden="true"/><strong>Connect GitHub</strong><p>Sign in to see pull requests linked to this project.</p><GitHubSignIn active={active} timeFormat={prefs.timeFormat}/></div>:<GitHubSignIn active={active} timeFormat={prefs.timeFormat}/>}<div className="surface-prerequisite"><ConnectFolderNotice onConnect={onConnect} connectable={connectable}/></div></>;
  if(!projectId)return <p className="panel-note">Connect a project to use {panelLabels[kind].toLowerCase()}.</p>;
  const base='/api/projects/'+encodeURIComponent(projectId),query=new URLSearchParams(threadId?{threadId}:{});
- if(kind==='files')return <FilesBody base={base} query={query} active={active} fallback={filesFallback} preferences={prefs}/>;
+ if(kind==='files')return <FilesBody base={base} query={query} active={active} fallback={filesFallback} preferences={prefs} onOpenTerminalIn={onOpenTerminalInDirectory?(dir)=>onOpenTerminalInDirectory(projectId,threadId,dir):undefined}/>;
  if(kind==='diff')return <ChangesBody key={base+'?'+query} base={base} query={query} active={active} recorded={recordedDiff} fallback={prerequisite} preferences={prefs} onConnect={onConnect} connectable={connectable} runActive={isRunActive(thread)}/>;
- if(kind==='terminal')return <TerminalBody key={projectId+':'+threadId+':'+binding.terminalId} projectId={projectId} threadId={threadId} terminalId={binding.terminalId} active={active} excerptComposer={excerptComposer} openAnother={onOpenTool?()=>onOpenTool('terminal'):undefined} onConnect={onConnect} connectable={connectable}/>;
+ if(kind==='terminal')return <TerminalBody key={projectId+':'+threadId+':'+binding.terminalId} projectId={projectId} threadId={threadId} terminalId={binding.terminalId} active={active} excerptComposer={excerptComposer} openAnother={onOpenTool?()=>onOpenTool('terminal'):undefined} onConnect={onConnect} connectable={connectable} attachOnly={binding.terminalAttachOnly===true}/>;
  if(kind==='pull-request'||kind==='linked-pull-requests'){const journalKey='pr-panel:'+JSON.stringify(['local',projectId,threadId??null,kind,panelId??'sidebar']);return <PullRequestsBody key={journalKey} journalKey={journalKey} base={base} query={query} active={active} threadId={threadId} linked={kind==='linked-pull-requests'} reviewRequest={kind==='linked-pull-requests'&&reviewRequest&&reviewRequest.threadId===threadId&&reviewRequest.projectId===projectId&&reviewRequest.panelId===(panelId??'sidebar')?reviewRequest:undefined} onReviewHandled={onReviewHandled} onConnect={onConnect} connectable={connectable} timeFormat={prefs.timeFormat}/>;}
  return <p className="panel-note">Select this surface from the workspace.</p>;
 }
@@ -224,7 +225,7 @@ const checkSummary=(checks:CheckRow[])=>([['fail','failed'],['pending','running'
 export const validateLinkNumber=(raw:string):number|null=>{const trimmed=raw.trim();if(!/^\d{1,10}$/.test(trimmed))return null;const n=Number(trimmed);return n>=1&&n<=2147483647?n:null;};
 export function PullRequestsBody({base,query,active,threadId,journalKey,linked,reviewRequest,onReviewHandled,onConnect,connectable=true,timeFormat}:{base:string;query:URLSearchParams;active:boolean;threadId?:string;journalKey:string;linked:boolean;reviewRequest?:ReviewRequest;onReviewHandled?:(id:number)=>void;onConnect?:()=>void;connectable?:boolean;timeFormat:TimeFormat}){
  const listQuery=new URLSearchParams(query);if(linked)listQuery.set('linked','1');
- const{value,error,errorCode,load,setError}=useProjectRequest<{repo:string;items:{number:number;title:string;url:string;state:string}[]}>(base+'/pull-requests?'+listQuery,active),git=useProjectRequest<GitStatus>(base+'/git?'+query,active);
+ const{value,error,errorCode,load,setError}=useProjectRequest(base+'/pull-requests?'+listQuery,active,projectPullRequestListResponseSchema),git=useProjectRequest<GitStatus>(base+'/git?'+query,active);
  const[saved,setSaved]=useState<PRJournal>(emptyPRJournal),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[details,setDetails]=useState<PRDetails|null>(null),[detailReload,setDetailReload]=useState(0),[recovery,setRecovery]=useState(0);
  const[linkError,setLinkError]=useState(''),[linkConfirmed,setLinkConfirmed]=useState<number|null>(null);
  const latest=useRef(saved),hydrated=useRef(false),mounted=useRef(true),pendingAction=useRef(false),refreshRequested=useRef(false);

@@ -47,7 +47,7 @@ async function host(page:Page,{split=false,mode='split'}:{split?:boolean;mode?:'
   layout=applySplitWorkspaceCommand(layout,'pane.split',{paneId:'pane-main',newPaneId:'pane-other',splitId:'usage-split',axis:'horizontal',view:{id:'thread:other',kind:'thread',binding:{authority:{kind:'local'},threadId:'other'}}});
   await page.route('**/api/split-workspace?*',r=>r.fulfill({json:layout}));
   await page.route('**/api/split-workspace/profiles?*',r=>r.fulfill({json:[]}));
-  await page.route('**/api/split-workspace/commands',r=>{const c=r.request().postDataJSON();layout=applySplitWorkspaceCommand(layout,c.type,c.payload);return r.fulfill({json:{commandId:c.id,seq:1,result:layout}});});
+  await page.route('**/api/split-workspace/commands',r=>{const c=r.request().postDataJSON();layout=applySplitWorkspaceCommand(layout,c.type,c.payload);return r.fulfill({json:{commandId:c.id,eventSeq:1,result:layout}});});
  }
  await page.goto('/');await expect(page.locator('textarea[aria-label="Message"]').first()).toBeVisible({timeout:15000});return h;
 }
