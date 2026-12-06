@@ -208,18 +208,10 @@ function PublishForm({draft,title,body,commitMessage,base,excluded,error,revisio
    </ul>
    {excluded.size>0&&<p role="status" className="publish-review-excluded">{excluded.size} file{excluded.size===1?'':'s'} excluded. The publish operation currently reviews the complete working copy exactly; approval stays unavailable while any file is excluded.</p>}
   </section>
-  <label className="field">Commit message
-   <textarea value={commitMessage} rows={3} maxLength={4000} onChange={event=>onEdit('commitMessage',event.target.value)}/>
-  </label>
-  <label className="field">Base branch
-   <input value={base} maxLength={151} onChange={event=>onEdit('base',event.target.value)}/>
-  </label>
-  <label className="field">Pull request title
-   <input value={title} maxLength={200} onChange={event=>onEdit('title',event.target.value)}/>
-  </label>
-  <label className="field">Pull request body
-   <textarea value={body} rows={8} maxLength={64000} onChange={event=>onEdit('body',event.target.value)}/>
-  </label>
+  <label className="field">Commit message<textarea value={commitMessage} rows={3} maxLength={4000} onChange={event=>onEdit('commitMessage',event.target.value)}/></label>
+  <label className="field">Base branch<input value={base} maxLength={151} onChange={event=>onEdit('base',event.target.value)}/></label>
+  <label className="field">Pull request title<input value={title} maxLength={200} onChange={event=>onEdit('title',event.target.value)}/></label>
+  <label className="field">Pull request body<textarea value={body} rows={8} maxLength={64000} onChange={event=>onEdit('body',event.target.value)}/></label>
   <footer className="dialog-actions">
    <button type="button" className="primary" disabled={(included.length===0&&draft.files.length>0)||excluded.size>0} onClick={onApprove}>Commit, push and open draft PR</button>
   </footer>
