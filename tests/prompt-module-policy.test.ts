@@ -324,6 +324,11 @@ it('admits only an explicit first-turn read-only repository evidence request int
   };
   expect((await hermesSettings(store, { ...repositoryInput, approvedProjectContext: instructionScan }, optedIn)).plainAnswerLane).toBeUndefined();
 
+  const chartEvidenceTask = 'Locate the exact list of chart bindings. Return an answer artifact with exactly path, symbol, line, revision, and source, with source the complete cited line. Do not edit files.';
+  expect((await hermesSettings(store, { ...repositoryInput, prompt: 'Input input:\n' + chartEvidenceTask }, optedIn)).answerLane).toBe('readonly-repository');
+  const presentationTask = 'Create an accessible line chart of daily shipments. Do not edit files.';
+  expect((await hermesSettings(store, { ...repositoryInput, prompt: 'Input input:\n' + presentationTask }, optedIn)).plainAnswerLane).toBeUndefined();
+
   for (const guarded of [
     { ...repositoryInput, prompt: 'Find the symbol and exact line that fixes capacity at 14.' },
     { ...repositoryInput, memory: 'remembered preference' },
