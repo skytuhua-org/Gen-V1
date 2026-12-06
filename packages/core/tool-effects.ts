@@ -48,29 +48,29 @@ function parseEffectJson(body: string): unknown {
   try { return JSON.parse(body); }
   catch { invalidEffectState(); }
 }
-function effectRows(store: Store, kind: string): { id: string; value: unknown }[] {
-  return (store.db.prepare("SELECT id, body FROM entities WHERE kind=? ORDER BY rowid").all(kind) as { id: string; body: string }[])
-    .map(row => ({ id: row.id, value: parseEffectJson(row.body) }));
+function effectRows(store: Store, kind: string): { id: string; threadId: string | null; value: unknown }[] {
+  return (store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid").all(kind) as { id: string; threadId: string | null; body: string }[])
+    .map(row => ({ id: row.id, threadId: row.threadId, value: parseEffectJson(row.body) }));
 }
-function effectValue(store: Store, kind: string, id: string): unknown | null {
-  const row = store.db.prepare("SELECT body FROM entities WHERE kind=? AND id=?").get(kind, id) as { body: string } | undefined;
-  return row === undefined ? null : parseEffectJson(row.body);
+function effectValue(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
+  const row = store.db.prepare("SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?").get(kind, id) as { threadId: string | null; body: string } | undefined;
+  return row === undefined ? null : { threadId: row.threadId, value: parseEffectJson(row.body) };
 }
-function checkedToolEffect(value: unknown): ToolEffectRecord {
+function checkedToolEffect(value: unknown, rowThreadId: string | null): ToolEffectRecord {
   const effect = checkedEffectState(storedToolEffectSchema, value);
-  if (effect.threadId !== effect.owner.threadId) invalidEffectState();
+  if (effect.threadId !== effect.owner.threadId || rowThreadId !== effect.threadId) invalidEffectState();
   return effect;
 }
 export function storedToolEffect(store: Store, invocationId: string): ToolEffectRecord | null {
-  const value = effectValue(store, "toolEffect", invocationId);
-  if (value === null) return null;
-  const effect = checkedToolEffect(value);
+  const row = effectValue(store, "toolEffect", invocationId);
+  if (row === null) return null;
+  const effect = checkedToolEffect(row.value, row.threadId);
   if (effect.invocationId !== invocationId) invalidEffectState();
   return effect;
 }
 export function storedToolEffects(store: Store): ToolEffectRecord[] {
-  return effectRows(store, "toolEffect").map(({ id, value }) => {
-    const effect = checkedToolEffect(value);
+  return effectRows(store, "toolEffect").map(({ id, threadId, value }) => {
+    const effect = checkedToolEffect(value, threadId);
     if (effect.invocationId !== id) invalidEffectState();
     return effect;
   });
@@ -79,24 +79,26 @@ export function storedToolEffects(store: Store): ToolEffectRecord[] {
  * terminal receipts carry no positive recovery authority and must not block
  * unrelated recovery; any row that claims a live state is strictly validated. */
 export function storedRecoveryToolEffects(store: Store): ToolEffectRecord[] {
-  return (store.db.prepare("SELECT id, body FROM entities WHERE kind='toolEffect' ORDER BY rowid").all() as { id: string; body: string }[]).flatMap(row => {
+  return (store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='toolEffect' ORDER BY rowid").all() as { id: string; threadId: string | null; body: string }[]).flatMap(row => {
     let value: unknown;
     try { value = JSON.parse(row.body); } catch { return []; }
     if (!value || typeof value !== "object" || Array.isArray(value)) return [];
     const state = (value as { state?: unknown }).state;
     if (state !== "PREPARED" && state !== "DISPATCHED") return [];
-    const effect = checkedToolEffect(value);
+    const effect = checkedToolEffect(value, row.threadId);
     if (effect.invocationId !== row.id) invalidEffectState();
     return [effect];
   });
 }
-function checkedApproval(value: unknown): ApprovalV1 {
-  return checkedEffectState(approvalSchema, value);
+function checkedApproval(value: unknown, rowThreadId: string | null): ApprovalV1 {
+  const approval = checkedEffectState(approvalSchema, value);
+  if (rowThreadId !== approval.owner.threadId) invalidEffectState();
+  return approval;
 }
 function storedApproval(store: Store, approvalId: string): ApprovalV1 | null {
-  const value = effectValue(store, "approval", approvalId);
-  if (value === null) return null;
-  const approval = checkedApproval(value);
+  const row = effectValue(store, "approval", approvalId);
+  if (row === null) return null;
+  const approval = checkedApproval(row.value, row.threadId);
   if (approval.approvalId !== approvalId) invalidEffectState();
   return approval;
 }
@@ -104,12 +106,12 @@ function storedApproval(store: Store, approvalId: string): ApprovalV1 | null {
  * visible operation identity is unrelated never enter validation, so unrelated
  * corruption cannot block a healthy grant; matching rows remain strict. */
 function storedApprovalsForOperation(store: Store, operationId: string): ApprovalV1[] {
-  return (store.db.prepare("SELECT id, body FROM entities WHERE kind='approval' ORDER BY rowid").all() as { id: string; body: string }[]).flatMap(row => {
+  return (store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='approval' ORDER BY rowid").all() as { id: string; threadId: string | null; body: string }[]).flatMap(row => {
     let value: unknown;
     try { value = JSON.parse(row.body); } catch { return []; }
     if (!value || typeof value !== "object" || Array.isArray(value)) return [];
     if ((value as { operationId?: unknown }).operationId !== operationId) return [];
-    const approval = checkedApproval(value);
+    const approval = checkedApproval(value, row.threadId);
     if (approval.approvalId !== row.id) invalidEffectState();
     return [approval];
   });

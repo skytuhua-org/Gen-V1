@@ -263,4 +263,17 @@ describe('durable interactive control state validation', () => {
     store.internal('fixture.corrupt-consent', owner.threadId, () => store.put('controlConsent', consent.consentId, owner.threadId, { ...stored, consentId: 'different-consent' }));
     expect(codeOf(() => host.pendingConsent(owner.threadId))).toBe('CONTROL_STORE_INVALID');
   });
+
+  it('fails closed when grant or consent SQL custody contradicts its owner', () => {
+    const { store, host, registry } = fixture();
+    const grant = granted(host, registry);
+    store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'interactiveGrant', grant.grantId);
+    expect(codeOf(() => host.revoke(grant.grantId))).toBe('CONTROL_STORE_INVALID');
+
+    const clean = fixture();
+    clean.registry.register(registration());
+    const consent = clean.host.requestConsent(owner, { mode: 'CONSENTED_EXISTING_TAB', observe: true, operations: ['CLICK'] });
+    clean.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'controlConsent', consent.consentId);
+    expect(codeOf(() => clean.host.grant(consent.consentId, owner, tab, device))).toBe('CONTROL_STORE_INVALID');
+  });
 });

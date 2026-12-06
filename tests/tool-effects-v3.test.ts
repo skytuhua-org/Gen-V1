@@ -8,6 +8,7 @@ import { buildToolRegistry, ToolAuthority } from '../packages/core/tool-authorit
 import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
 import { ToolEffectLedger, createToolEffectFlags, type ToolEffectFlag } from '../packages/core/tool-effects.ts';
+import { EffectAdmissionPolicy } from '../packages/core/effect-admission-policy.ts';
 import type { ApprovalV1, ToolEffectRecord } from '../packages/contracts/tool-effects.ts';
 import type { Operation, RunContext, Thread, ToolCall } from '../packages/contracts/index.ts';
 import * as domain from '../packages/capabilities/index.ts';
@@ -220,6 +221,28 @@ it('does not let a malformed unrelated approval block a healthy operation grant'
   expect(ledger.approvalFor(operation.id)?.approvalId).toBe(approval.approvalId);
   expect(() => ledger.verifyOperationApproval(operation, thread())).not.toThrow();
   expect(() => ledger.approvalFor(unrelated.id)).toThrowError(expect.objectContaining({ code: 'APPROVAL_REQUIRED' }));
+});
+
+it('fails closed when effect, approval, or policy SQL custody contradicts its owner', async () => {
+  const { store, ledger, authority } = await ledgerFixture();
+  const effect = ledger.admit({
+    call: { name: 'repository_read', args: { invocationId: 'custody-effect', resourceId: 'r' } },
+    owner: { threadId: 'thread-1', runId: 'run-1', epoch: 1, projectId: null, workspaceId: null, accountBinding: null },
+    definition: authority.require('repository_read'),
+  });
+  store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'toolEffect', effect.invocationId);
+  expect(() => ledger.get(effect.invocationId)).toThrowError(expect.objectContaining({ code: 'EFFECT_STORE_INVALID' }));
+
+  const clean = await ledgerFixture();
+  const operation: Operation = { id: 'op-custody-approval', threadId: 'thread-1', revision: 1, kind: 'file.replace', description: '', args: {}, resourceIds: [], preconditions: {}, status: 'prepared', approved: true, createdAt: '' };
+  const approval = clean.ledger.issueApproval(operation, thread());
+  clean.store.internal('fixture.approval', 'thread-1', () => clean.store.put('approval', approval.approvalId, 'thread-1', approval));
+  clean.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'approval', approval.approvalId);
+  expect(() => clean.ledger.verifyOperationApproval(operation, thread())).toThrowError(expect.objectContaining({ code: 'APPROVAL_REQUIRED' }));
+
+  clean.store.internal('fixture.policy', null, () => clean.store.put('toolEffectAdmissionPolicy', 'global', 'foreign-thread', { version: 1, mode: 'AUDIT' }));
+  const policy = new EffectAdmissionPolicy(clean.store, createToolEffectFlags({ 'audit.effectsV1': true }));
+  expect(() => policy.assertEnabled()).toThrowError(expect.objectContaining({ code: 'EFFECT_ADMISSIONS_DISABLED' }));
 });
 
 it('binds learning invocations to the thread\'s current owner after the run settles', async () => {
