@@ -649,7 +649,7 @@ function App() {
 			unconfirmed.current = undefined;
 			setError("");
 			setWriteFailed(false);
-			setStatus("Saved revision recovered ? your local draft is kept");
+			setStatus("Saved revision recovered. Your local draft is kept.");
 		} catch (cause) {
 			setError(
 				cause instanceof Error
