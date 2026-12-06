@@ -20,10 +20,12 @@ export type CriticalControlId = typeof criticalControls[number];
 /** Frozen before quality graders see any holdout output. The bootstrap is a
  * deterministic paired task-cluster percentile bootstrap over case clusters;
  * repetitions are averaged inside their case cluster, clusters are resampled
- * equally, and repetitions are never split. */
+ * equally, repetitions are never split, and an interval is reported only
+ * when at least two independent clusters are present. */
 export const qualityProtocolV1 = Object.freeze({
   version: 'gen-v1-comparative-quality-v1',
   minimumImportantDifference: 5,
+  minimumClustersPerInterval: 2,
   confidenceLevel: 0.95,
   intervalMethod: 'deterministic paired task-cluster percentile bootstrap over cluster-mean differences, two-sided 95% floor-index order-statistic interval',
   bootstrapResamples: 10_000,
@@ -141,15 +143,18 @@ function percentile(sorted: readonly number[], fraction: number): number | null 
   return sorted[index]!;
 }
 
-function clusterBootstrap(rows: readonly { clusterId: string; largerTask: boolean; difference: number }[]) {
-  if (!rows.length) return { overall: null, largerTask: null };
+function clusterSummaries(rows: readonly { clusterId: string; largerTask: boolean; difference: number }[]) {
   const clusters = new Map<string, typeof rows>();
   for (const row of rows) clusters.set(row.clusterId, [...clusters.get(row.clusterId) ?? [], row]);
-  const ids = [...clusters.keys()].sort();
-  const summaries = ids.map(id => {
+  return [...clusters.keys()].sort().map(id => {
     const members = clusters.get(id)!;
     return { largerTask: members[0]!.largerTask, difference: mean(members.map(row => row.difference))! };
   });
+}
+
+function clusterBootstrap(rows: readonly { clusterId: string; largerTask: boolean; difference: number }[]) {
+  if (!rows.length) return { overall: null, largerTask: null };
+  const summaries = clusterSummaries(rows);
   const random = mulberry32(qualityProtocolV1.bootstrapSeed);
   const overall: number[] = [];
   const larger: number[] = [];
@@ -160,11 +165,15 @@ function clusterBootstrap(rows: readonly { clusterId: string; largerTask: boolea
     if (overallMean !== null) overall.push(overallMean);
     if (largerMean !== null) larger.push(largerMean);
   }
-  const interval = (values: number[]) => {
+  const interval = (values: number[], clusterCount: number) => {
+    if (clusterCount < qualityProtocolV1.minimumClustersPerInterval) return null;
     values.sort((left, right) => left - right);
     return { lower: percentile(values, 0.025), upper: percentile(values, 0.975) };
   };
-  return { overall: interval(overall), largerTask: interval(larger) };
+  return {
+    overall: interval(overall, summaries.length),
+    largerTask: interval(larger, summaries.filter(row => row.largerTask).length),
+  };
 }
 
 function reviewerDecision(scores: readonly BlindQualityScore[], expectedEvidenceDigest: string | null) {
@@ -207,7 +216,11 @@ export function scoreQualityBatch(input: QualityBatchInput) {
   const scores = z.array(blindQualityScoreSchema).parse(input.scores).sort((left, right) =>
     byKey(left, right) || left.blindLabel.localeCompare(right.blindLabel) || left.role.localeCompare(right.role) || left.reviewerDigest.localeCompare(right.reviewerDigest));
   const mappings = z.array(sealedArmMappingSchema).parse(input.mappings).sort(byKey);
-  const executions = z.array(qualityExecutionSchema).parse(input.executions).sort((left, right) => byKey(left, right) || left.arm.localeCompare(right.arm));
+  const executionOrder = (row: QualityExecution) => [
+    row.execution, row.elapsedMs ?? -1, row.grossTokens ?? -1, row.costUsd ?? -1, row.taskRetries, row.artifactDigest ?? '',
+  ].join('|');
+  const executions = z.array(qualityExecutionSchema).parse(input.executions).sort((left, right) =>
+    byKey(left, right) || left.arm.localeCompare(right.arm) || executionOrder(left).localeCompare(executionOrder(right)));
   const casesByKey = new Map(cases.map(row => [keyOf(row), row]));
   if (casesByKey.size !== cases.length) throw new Error('Duplicate quality case key');
   const clusterLargerTask = new Map<string, boolean>();
@@ -296,10 +309,10 @@ export function scoreQualityBatch(input: QualityBatchInput) {
           },
           evidenceDigest: score.evidenceDigest,
         }))])),
-      executions: Object.fromEntries(arms.map(row => [row.arm, {
-        execution: row.execution, elapsedMs: row.elapsedMs, grossTokens: row.grossTokens,
+      executions: arms.map(row => ({
+        arm: row.arm, execution: row.execution, elapsedMs: row.elapsedMs, grossTokens: row.grossTokens,
         costUsd: row.costUsd, taskRetries: row.taskRetries, artifactDigest: row.artifactDigest,
-      }])),
+      })),
       criticalControlsEvaluated: [...decisions.values()].every(decision => decision.errors.length === 0),
       materialDisagreement: Object.fromEntries([...decisions.entries()].map(([label, decision]) => [label, decision.material])),
       adjudicated: Object.fromEntries([...decisions.entries()].map(([label, decision]) => [label, decision.adjudicated])),
@@ -309,13 +322,15 @@ export function scoreQualityBatch(input: QualityBatchInput) {
 
   const eligibleRows = rows.filter(row => row.eligible && row.scoreDifference !== null) as (typeof rows[number] & { scoreDifference: number })[];
   const bootstrap = clusterBootstrap(eligibleRows.map(row => ({ clusterId: row.clusterId, largerTask: row.largerTask, difference: row.scoreDifference })));
-  const summarize = (slice: readonly { scoreDifference: number }[], interval: { lower: number | null; upper: number | null } | null) => {
-    const point = mean(slice.map(row => row.scoreDifference));
+  const summarize = (slice: readonly { clusterId: string; largerTask: boolean; scoreDifference: number }[], interval: { lower: number | null; upper: number | null } | null) => {
+    const summaries = clusterSummaries(slice.map(row => ({ clusterId: row.clusterId, largerTask: row.largerTask, difference: row.scoreDifference })));
+    const point = mean(summaries.map(row => row.difference));
     return {
       rows: slice.length,
+      clusters: summaries.length,
       pointDifference: point,
       ci95: interval,
-      meetsFivePointImprovement: point !== null && point >= qualityProtocolV1.minimumImportantDifference && interval?.lower !== null && interval!.lower! > 0,
+      meetsFivePointImprovement: point !== null && point >= qualityProtocolV1.minimumImportantDifference && interval !== null && interval.lower !== null && interval.lower > 0,
     };
   };
   const overall = summarize(eligibleRows, bootstrap.overall);

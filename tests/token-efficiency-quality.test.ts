@@ -67,14 +67,14 @@ function batchFor(rows: QualityCase[], scoreRows = rows.flatMap(row => passingSc
 }
 
 it('passes deterministic synthetic paired quality evidence with larger-task separation', () => {
-  const rows = [testCase('quality-small', false), testCase('quality-large', true)];
+  const rows = [testCase('quality-small', false), testCase('quality-large-one', true), testCase('quality-large-two', true)];
   const report = scoreQualityBatch(batchFor(rows));
   expect(report.status).toBe('PASS');
-  expect(report.summary).toMatchObject({ totalRows: 2, eligibleRows: 2, ineligibleRows: 0, criticalFailures: 0 });
-  expect(report.summary.overall.rows).toBe(2);
+  expect(report.summary).toMatchObject({ totalRows: 3, eligibleRows: 3, ineligibleRows: 0, criticalFailures: 0 });
+  expect(report.summary.overall.rows).toBe(3);
   expect(report.summary.overall.pointDifference).toBeGreaterThanOrEqual(5);
   expect(report.summary.overall.ci95?.lower).toBeGreaterThan(0);
-  expect(report.summary.largerTask.rows).toBe(1);
+  expect(report.summary.largerTask.rows).toBe(2);
   expect(report.summary.largerTask.pointDifference).toBeGreaterThanOrEqual(5);
   expect(scoreQualityBatch(batchFor(rows)).reportDigest).toBe(report.reportDigest);
 });
@@ -184,4 +184,48 @@ it('marks execution artifact digest mismatches ineligible', () => {
   const report = scoreQualityBatch(input);
   expect(report.rows[0]?.eligible).toBe(false);
   expect(report.rows[0]?.ineligibilityReasons.join('; ')).toContain('artifact digest does not match the sealed blind package');
+});
+
+function scoresForDifference(row: QualityCase, difference: number) {
+  const high = dims(36, 22, 18, 14);
+  const low = { ...high, correctness: high.correctness - difference };
+  return [
+    score(row, 'A', `${row.caseId}-${row.repetition}-r1`, high),
+    score(row, 'A', `${row.caseId}-${row.repetition}-r2`, high),
+    score(row, 'B', `${row.caseId}-${row.repetition}-r3`, low),
+    score(row, 'B', `${row.caseId}-${row.repetition}-r4`, low),
+  ];
+}
+
+it('weights the point estimate by task cluster rather than repetition count', () => {
+  const first = testCase('quality-weighted', false);
+  const second = { ...first, pairId: 'pair-quality-weighted-2', repetition: 2 };
+  const flat = testCase('quality-weighted-flat', false);
+  const input = batchFor([first, second, flat], [
+    ...scoresForDifference(first, 8), ...scoresForDifference(second, 8), ...scoresForDifference(flat, 0),
+  ]);
+  const report = scoreQualityBatch(input);
+  expect(report.summary.overall.rows).toBe(3);
+  expect(report.summary.overall.clusters).toBe(2);
+  expect(report.summary.overall.pointDifference).toBe(4);
+});
+
+it('does not clear a confidence gate with only one independent larger-task cluster', () => {
+  const rows = [testCase('quality-one-small', false), testCase('quality-one-large', true)];
+  const report = scoreQualityBatch(batchFor(rows));
+  expect(report.summary.largerTask.rows).toBe(1);
+  expect(report.summary.largerTask.clusters).toBe(1);
+  expect(report.summary.largerTask.ci95).toBeNull();
+  expect(report.summary.largerTask.meetsFivePointImprovement).toBe(false);
+  expect(report.status).toBe('FAIL');
+});
+
+it('preserves duplicate execution receipts instead of overwriting failure evidence', () => {
+  const row = testCase('quality-duplicate-execution', false);
+  const input = batchFor([row]);
+  input.executions.push({ ...input.executions[0]!, execution: 'TIMEOUT' });
+  const report = scoreQualityBatch(input);
+  expect(report.rows[0]?.eligible).toBe(false);
+  expect(report.rows[0]?.executions).toHaveLength(3);
+  expect(report.rows[0]?.executions.some(execution => execution.execution === 'TIMEOUT')).toBe(true);
 });
