@@ -381,7 +381,7 @@ export function useThreadReorder(nav: RefObject<HTMLElement | null>, options: {
     key(item: Thread, event: ReactKeyboardEvent<HTMLButtonElement>) {
       const sectionDirection = matchesShortcut(event, chordFor('thread-move-section-up')) ? -1
         : matchesShortcut(event, chordFor('thread-move-section-down')) ? 1 : null;
-      if (sectionDirection !== null) {
+      if (sectionDirection !== null && state.current.sectionIds) {
         event.preventDefault();
         if (state.current.locked()) {
           if (!event.repeat) state.current.onReorderOutcome({kind:'locked'});

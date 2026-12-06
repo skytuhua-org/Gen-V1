@@ -5,7 +5,7 @@ import {getPreferences, preferencesSchema} from '../contracts/preferences.ts';
 import {isConnectionProviderId} from '../contracts/connections.ts';
 import type {ConnectionAccount} from '../contracts/accounts.ts';
 import type {SkillSummary, SkillProposalSummary} from '../contracts/skills.ts';
-import {threadNavigationRevision} from '../contracts/shell-read-models.ts';
+import {shellResourceRowSchema,shellSettingsReadModelSchema,threadNavigationRevision} from '../contracts/shell-read-models.ts';
 import type {SidebarSectionV1} from '../contracts/sidebar-sections.ts';
 import type {DraftTransferReferences, NavigationPage, ShellPage, ShellResourceRow, ShellSettingsReadModel, ThreadNavigationRow} from '../contracts/shell-read-models.ts';
 import {capabilityEnabled} from './capability-flags.ts';
@@ -141,7 +141,7 @@ export class ShellReadModels {
     const id = query.threadId, scope = {kind: 'resources', threadId: id ?? null};
     if (id !== undefined && !visibleIds.includes(id)) return this.page([], query, scope);
     const where = id === undefined ? this.visibleWhere() : 'AND thread_id=?';
-    const rows = this.records<ShellResourceRow>('resource', ['id', 'threadId', 'kind', 'label', 'writable', 'path'], where + ` AND thread_id=${sqlJson('$.threadId')} AND id=${sqlJson('$.id')}`, [id ?? JSON.stringify(visibleIds)]).map(row => ({...row, writable: Boolean(row.writable)})).sort((a, b) => a.id.localeCompare(b.id));
+    const rows = this.records<ShellResourceRow>('resource', ['id', 'threadId', 'kind', 'label', 'writable', 'path'], where + ` AND thread_id=${sqlJson('$.threadId')} AND id=${sqlJson('$.id')}`, [id ?? JSON.stringify(visibleIds)]).flatMap(row => {const parsed = shellResourceRowSchema.safeParse({...row, writable: Boolean(row.writable)}); return parsed.success ? [parsed.data] : [];}).sort((a, b) => a.id.localeCompare(b.id));
     return this.page(rows, query, scope);
   }
   settings(): ShellSettingsReadModel {
@@ -149,10 +149,22 @@ export class ShellReadModels {
     const count = (kind: string, extra = '') => Number((this.store.db.prepare('SELECT COUNT(*) AS n FROM entities WHERE kind=? AND json_valid(body) ' + where + extra).get(kind, JSON.stringify(ids)) as {n: number}).n);
     const stored = this.store.get<Snapshot['settings']>('settings', 'global') ?? {theme: 'dark', modelId: null};
     const settings: Snapshot['settings'] = {theme: stored.theme === 'light' || stored.theme === 'system' ? stored.theme : 'dark', modelId: typeof stored.modelId === 'string' ? stored.modelId : null, selectedAccounts: Object.fromEntries(Object.entries(stored.selectedAccounts ?? {}).filter(([key, value]) => isConnectionProviderId(key) && (value === null || typeof value === 'string'))), preferences: preferences.parse(getPreferences(stored))};
-    const accounts = this.records<ConnectionAccount>('account', ['id', 'providerId', 'label', 'enabled', 'createdAt', 'updatedAt']).flatMap(row => {const createdAt = accountStamp(row.createdAt), updatedAt = accountStamp(row.updatedAt);return createdAt && updatedAt ? [{...row, createdAt, updatedAt, enabled: Boolean(row.enabled)}] : [];});
-    const skills = this.records<StoredSkillSummary>('skill', ['name', 'description', 'category', 'revision', 'state', 'enabled', 'protected', 'origin', 'managed', 'author', 'sourceThreadId', 'sourceRunId', 'createdAt', 'updatedAt', 'lastUsedAt', 'useCount', 'patchCount', 'migrationError']).map(({enabled, protected: protectedFlag, managed, sourceThreadId, sourceRunId, migrationError, ...skill}) => {const usage = this.store.get<{count: number; lastUsedAt: string}>('skillUsage', skill.name); return {...skill, enabled: Boolean(enabled), protected: Boolean(protectedFlag), managed: Boolean(managed), ...(sourceThreadId === null ? {} : {sourceThreadId}), ...(sourceRunId === null ? {} : {sourceRunId}), ...(migrationError === null ? {} : {migrationError}), ...(usage ? {useCount: usage.count, lastUsedAt: usage.lastUsedAt} : {})};});
-    const skillProposals = this.records<SkillProposalSummary>('skillProposal', ['id', 'createdAt', 'status', 'actor', 'targets'], `AND ${sqlJson('$.status')}='pending'`).map(proposal => ({...proposal, actor: known(proposal.actor, ['kind', 'threadId', 'runId', 'evidence'])}));
-    const [learning] = this.records<LearningStatus>('learningStatus', ['supported', 'status', 'lastReview', 'lastCuratedAt'], 'AND id=?', ['global']);
+    const accountSchema = shellSettingsReadModelSchema.shape.accounts.element;
+    const accounts = this.records<ConnectionAccount>('account', ['id', 'providerId', 'label', 'enabled', 'createdAt', 'updatedAt']).flatMap(row => {const createdAt = accountStamp(row.createdAt), updatedAt = accountStamp(row.updatedAt);if (!createdAt || !updatedAt) return []; const parsed = accountSchema.safeParse({...row, createdAt, updatedAt, enabled: Boolean(row.enabled)}); return parsed.success ? [parsed.data] : [];});
+    const skillSchema = shellSettingsReadModelSchema.shape.skills.element, proposalSchema = shellSettingsReadModelSchema.shape.skillProposals.element, learningSchema = shellSettingsReadModelSchema.shape.learning;
+    const skills = this.records<StoredSkillSummary>('skill', ['name', 'description', 'category', 'revision', 'state', 'enabled', 'protected', 'origin', 'managed', 'author', 'sourceThreadId', 'sourceRunId', 'createdAt', 'updatedAt', 'lastUsedAt', 'useCount', 'patchCount', 'migrationError']).flatMap(({enabled, protected: protectedFlag, managed, sourceThreadId, sourceRunId, migrationError, ...skill}) => {
+      const usage = this.store.get<{count: number; lastUsedAt: string}>('skillUsage', skill.name);
+      const candidate = {...skill, enabled: Boolean(enabled), protected: Boolean(protectedFlag), managed: Boolean(managed), ...(sourceThreadId === null ? {} : {sourceThreadId}), ...(sourceRunId === null ? {} : {sourceRunId}), ...(migrationError === null ? {} : {migrationError}), useCount: usage?.count ?? (Number.isSafeInteger(skill.useCount) && skill.useCount >= 0 ? skill.useCount : 0), lastUsedAt: usage?.lastUsedAt ?? (typeof skill.lastUsedAt === 'string' ? skill.lastUsedAt : null)};
+      const parsed = skillSchema.safeParse(candidate);
+      return parsed.success ? [parsed.data] : [];
+    });
+    const skillProposals = this.records<SkillProposalSummary>('skillProposal', ['id', 'createdAt', 'status', 'actor', 'targets'], `AND ${sqlJson('$.status')}='pending'`).flatMap(proposal => {
+      const parsed = proposalSchema.safeParse({...proposal, actor: known(proposal.actor, ['kind', 'threadId', 'runId', 'evidence'])});
+      return parsed.success ? [parsed.data] : [];
+    });
+    const [storedLearning] = this.records<LearningStatus>('learningStatus', ['supported', 'status', 'lastReview', 'lastCuratedAt'], 'AND id=?', ['global']);
+    const learning = storedLearning ? {...storedLearning, supported: Boolean(storedLearning.supported)} : undefined;
+    if (learning?.lastCuratedAt === null) delete learning.lastCuratedAt;
     if (learning?.lastReview) {
       learning.lastReview = known(learning.lastReview, ['sourceThreadId', 'sourceRunId', 'modelId', 'accountId', 'status', 'startedAt', 'finishedAt', 'toolCalls', 'inputBytes', 'appliedChanges', 'usage', 'error', 'cleanupConfirmed', 'engine', 'summary']);
       if (learning.lastReview.usage) {
@@ -164,9 +176,11 @@ export class ShellReadModels {
         learning.lastReview.usage = usage;
       }
     }
+    const parsedLearning = learningSchema.safeParse(learning ?? {supported: false, status: 'idle', lastReview: null});
+    const canonicalLearning = parsedLearning.success ? parsedLearning.data : {supported: false, status: 'idle' as const, lastReview: null};
     const projectMap = new Map(visible.filter(thread => thread.projectId).map(thread => [thread.projectId!, {id: thread.projectId!, name: thread.projectName ?? 'Project'}]));
     const resourcePage = this.resourcePage({limit: 100}, ids);
-    return {sequence: this.store.sequence, settings, accounts, skills, skillProposals, learning: learning ? {...learning, supported: Boolean(learning.supported)} : {supported: false, status: 'idle', lastReview: null}, projects: [...projectMap.values()], resources: resourcePage.items, resourcePage: {total: resourcePage.total, nextCursor: resourcePage.nextCursor}, counts: {threads: visible.length, archivedThreads: all.filter(thread => archived.has(thread.id)).length, artifacts: count('artifact'), resources: resourcePage.total, uncertainOperations: count('operation', ` AND ${sqlJson('$.status')}='unknown'`)}};
+    return {sequence: this.store.sequence, settings, accounts, skills, skillProposals, learning: canonicalLearning, projects: [...projectMap.values()], resources: resourcePage.items, resourcePage: {total: resourcePage.total, nextCursor: resourcePage.nextCursor}, counts: {threads: visible.length, archivedThreads: all.filter(thread => archived.has(thread.id)).length, artifacts: count('artifact'), resources: resourcePage.total, uncertainOperations: count('operation', ` AND ${sqlJson('$.status')}='unknown'`)}};
   }
   draftReferences(keys: string[]): DraftTransferReferences {
     const visible = new Set(this.visibleIds()), references: DraftTransferReferences = {threads: [], skills: [], userStates: [], requests: []};

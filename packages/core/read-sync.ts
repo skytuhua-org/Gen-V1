@@ -13,6 +13,7 @@ import {
   deviceGrantV1Schema,
   remoteInputSubmitV1Schema,
   remoteOperationApprovalV1Schema,
+  syncCursorV1Schema,
   syncPageV1Schema,
   type DeviceGrantV1,
   type RemoteInputSubmitV1,
@@ -197,8 +198,11 @@ export class ReadSyncHost {
   private verify(token: string): SyncCursorV1 {
     const [payload, signature, extra] = token.split('.');
     if (!payload || extra !== undefined || !/^[\w-]+$/.test(payload) || !/^[\w-]{43}$/.test(signature ?? '')) throw invalidCursor();
-    let cursor: SyncCursorV1;
-    try { cursor = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as SyncCursorV1; } catch { throw invalidCursor(); }
+    let decoded: unknown;
+    try { decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch { throw invalidCursor(); }
+    const parsedCursor = syncCursorV1Schema.safeParse(decoded);
+    if (!parsedCursor.success) throw invalidCursor();
+    const cursor: SyncCursorV1 = parsedCursor.data;
     const material = this.keyMaterial(cursor.keyId);
     const supplied = Buffer.from(signature, 'base64url'), expected = createHmac('sha256', Buffer.from(material, 'hex')).update(payload).digest();
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw invalidCursor();

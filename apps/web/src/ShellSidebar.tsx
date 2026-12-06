@@ -215,14 +215,17 @@ export function ShellSidebar({
   const [sectionNameError, setSectionNameError] = useState('');
   const [deletingSection, setDeletingSection] = useState<SidebarSectionV1 | null>(null);
   const [removingSection, setRemovingSection] = useState<string | null>(null);
-  const [announce, setAnnounce] = useState('');
-  const announceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const say = (message: string) => { clearTimeout(announceRef.current); setAnnounce(''); announceRef.current = setTimeout(() => setAnnounce(message), 60); };  const [appMenuOpen,setAppMenuOpen]=useState(false),update=useUpdateControl();
+  const [appMenuOpen,setAppMenuOpen]=useState(false),update=useUpdateControl();
   const menuFocusInside = useRef(false);
   const [filter, setFilter] = useState<'all' | 'working' | 'waiting'>('all');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [reorderNotice, setReorderNotice] = useState<string | undefined>();
   const reorderNoticeFrame = useRef<number>(0);
+  const announceReorder = (message: string) => {
+    cancelAnimationFrame(reorderNoticeFrame.current);
+    setReorderNotice('');
+    reorderNoticeFrame.current = requestAnimationFrame(() => setReorderNotice(message));
+  };
   useEffect(() => {
     setReorderNotice(undefined);
     return () => cancelAnimationFrame(reorderNoticeFrame.current);
@@ -329,6 +332,50 @@ export function ShellSidebar({
     ...(onPlaceThread ? ['thread-place' as const] : []),
     ...(locked ? [] : ['thread-reorder-up', 'thread-reorder-down'] as const),
   ]);
+
+  // Removed rows keep a data-leaving ghost mounted at their old slot until
+  // ui-item-out finishes — the same cache/ghost contract as resource-chip.
+  const renderedRows = useRef(new Map<string, { row: Thread; section: SidebarSection; index: number }>());
+  const [leavingRows, setLeavingRows] = useState<ReadonlySet<string>>(() => new Set());
+  const finishLeaving = (id: string) => {
+    renderedRows.current.delete(id);
+    setLeavingRows(previous => {
+      if (!previous.has(id)) return previous;
+      const next = new Set(previous);
+      next.delete(id);
+      return next;
+    });
+  };
+  const rowCache = renderedRows.current;
+  pinned.forEach((item, index) => rowCache.set(item.id, { row: item, section: 'pinned', index }));
+  working.forEach((item, index) => rowCache.set(item.id, { row: item, section: 'working', index }));
+  for (const [sectionId, rows] of sectionRows) {
+    rows.forEach((item, index) => rowCache.set(item.id, { row: item, section: `section:${sectionId}`, index }));
+  }
+  orderedRemaining.forEach((item, index) => rowCache.set(item.id, { row: item, section: 'flat', index }));
+  visibleSettled.forEach((item, index) => rowCache.set(item.id, { row: item, section: 'settled', index }));
+  const present = new Set(matching.map(item => item.id));
+  const gone = [...rowCache.keys()].filter(id => !present.has(id) && !leavingRows.has(id));
+  const restored = [...leavingRows].filter(id => present.has(id));
+  if (gone.length || restored.length) {
+    // A wholesale list swap (project switch, snapshot restore) is not a row
+    // removal — drop the cache silently instead of replaying mass exits.
+    const swap = gone.length === rowCache.size && gone.length > 4;
+    if (swap) for (const id of gone) rowCache.delete(id);
+    setLeavingRows(previous => {
+      const next = new Set(previous);
+      if (!swap) for (const id of gone) next.add(id);
+      for (const id of restored) next.delete(id);
+      return next;
+    });
+  }
+  useEffect(() => {
+    if (!leavingRows.size) return;
+    // Ghost rows clear on animationend; this only covers motion-disabled runs
+    // where no animation event ever fires.
+    const timers = [...leavingRows].map(id => window.setTimeout(() => finishLeaving(id), 400));
+    return () => timers.forEach(timer => clearTimeout(timer));
+  }, [leavingRows]);
   const reorder = useThreadReorder(navRef, {
     // Ordering needs every settled row; only rendering stops at six.
     lists: () => ({ pinned, working, ...(sections ? Object.fromEntries(sections.map(section => [`section:${section.id}`, sectionRows.get(section.id) ?? []])) : {}), flat: orderedRemaining, settled }),
@@ -364,9 +411,7 @@ export function ShellSidebar({
           message = REORDER_PAUSED;
           break;
       }
-      cancelAnimationFrame(reorderNoticeFrame.current);
-      setReorderNotice('');
-      reorderNoticeFrame.current = requestAnimationFrame(() => setReorderNotice(message));
+      announceReorder(message);
     },
   });
 
@@ -413,7 +458,7 @@ export function ShellSidebar({
   const moveToSection = async (item: Thread, sectionId: string | null) => {
     try {
       if (await presentation(item, sectionId ? { pinned: false, settled: false, sectionId } : { pinned: false, sectionId: null })) {
-        say(`Moved \u201C${item.title}\u201D to ${sectionId ? sections?.find(section => section.id === sectionId)?.name ?? 'a section' : 'your thread list'}`);
+        announceReorder(`Moved \u201C${item.title}\u201D to ${sectionId ? sections?.find(section => section.id === sectionId)?.name ?? 'a section' : 'your thread list'}`);
       }
     } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread could not move.', { tone: 'error' }); }
   };
@@ -492,7 +537,7 @@ export function ShellSidebar({
     </span>;
   };
 
-  const row = (item: Thread, compactSettled = false) => {
+  const row = (item: Thread, compactSettled = false, leavingGhost = false) => {
     const branch = details[item.id]?.branch;
     const isWorking = Boolean(item.runId) || item.status === 'working';
     const showStatus = Boolean(item.runId) || item.status !== 'ready';
@@ -502,8 +547,12 @@ export function ShellSidebar({
 
     return (
       <div
-        key={item.id}
+        key={leavingGhost ? `leaving-${item.id}` : item.id}
         data-thread-id={item.id}
+        data-leaving={leavingGhost || undefined}
+        aria-hidden={leavingGhost || undefined}
+        inert={leavingGhost || undefined}
+        onAnimationEnd={leavingGhost ? event => { if (event.target === event.currentTarget) finishLeaving(item.id); } : undefined}
         data-reorder-locked={locked || undefined}
         title={locked ? REORDER_PAUSED : undefined}
         className={`sidebar-thread-row ${compactSettled ? 'sidebar-settled-row' : ''} ${item.id === selectedId ? 'active' : ''} ${item.kind === 'delegate' ? 'sidebar-delegate' : ''} ${reorder.dragging?.id === item.id ? 'sidebar-drag-source' : ''}`}
@@ -638,8 +687,21 @@ export function ShellSidebar({
     );
   };
 
-  const group = (key: string, label: string, items: Thread[], opts: { list?: SidebarSection; keepVisible?: boolean; empty?: ReactNode } = {}) => {
-    if (!items.length && !opts.keepVisible) return null;
+  // Real rows plus leaving ghosts spliced back near their rendered index.
+  const mergedRows = (items: Thread[], section: SidebarSection, compact = false) => {
+    const children: ReactNode[] = items.map(item => row(item, compact));
+    for (const id of leavingRows) {
+      const entry = renderedRows.current.get(id);
+      if (entry && entry.section === section && !present.has(id)) {
+        children.splice(Math.min(entry.index, children.length), 0, row(entry.row, compact, true));
+      }
+    }
+    return children;
+  };
+
+  const group = (key: 'pinned' | 'working', label: string, items: Thread[], opts: { list?: SidebarSection; keepVisible?: boolean; empty?: ReactNode } = {}) => {
+    const children = mergedRows(items, key);
+    if (!items.length && !children.length && !opts.keepVisible) return null;
     const folded = layout.folded[key] ?? false;
     return (
       <section key={key} className={`thread-group thread-group-${key}`} data-thread-list={opts.list}>
@@ -658,12 +720,15 @@ export function ShellSidebar({
           </button>
         </h2>
         <MotionRegion open={!folded} animate={preferences.panelAnimations && preferences.motionDuration > 0} className="thread-group-content">
-          {items.map(item => row(item, false))}
-          {!items.length ? opts.empty ?? null : null}
+          {children}
+          {!items.length && !children.length ? opts.empty ?? null : null}
         </MotionRegion>
       </section>
     );
   };
+
+  const flatRows = mergedRows(orderedRemaining, 'flat');
+  const settledRows = mergedRows(visibleSettled, 'settled', true);
 
   return (
     <aside
@@ -816,6 +881,7 @@ export function ShellSidebar({
         {sections && sections.map((section, index) => {
           const list: SidebarSection = `section:${section.id}`;
           const rows = sectionRows.get(section.id) ?? [];
+          const children = mergedRows(rows, list);
           const folded = layout.folded[list] ?? false;
           return (
             <section key={section.id} className="thread-group thread-group-section" data-thread-list={list} data-removing={removingSection === section.id ? '' : undefined} data-drop-target={reorder.dropTargetList === list ? '' : undefined}>
@@ -833,8 +899,8 @@ export function ShellSidebar({
                 onCancelName={() => { setEditingSection(null); setSectionNameError(''); }}
               />
               <MotionRegion open={!folded} animate={preferences.panelAnimations && preferences.motionDuration > 0} className="thread-group-content">
-                {rows.map(item => row(item, false))}
-                {!rows.length && !locked && <div className="sidebar-pinned-empty">Drag threads here.</div>}
+                {children}
+                {!children.length && !locked && <div className="sidebar-pinned-empty">Drag threads here.</div>}
               </MotionRegion>
               </div>
             </section>
@@ -845,9 +911,9 @@ export function ShellSidebar({
             ? <SectionNameField initial="" error={sectionNameError} onCommit={name => void submitSectionName(name)} onCancel={() => { setEditingSection(null); setSectionNameError(''); }} />
             : <button type="button" className="sidebar-new-section" onClick={() => { setEditingSection('new'); setSectionNameError(''); }}><FolderPlus size={13} aria-hidden="true" /> New section</button>
         )}
-        {orderedRemaining.length > 0 && <div className="thread-flat-list" data-thread-list="flat">{orderedRemaining.map(item => row(item, false))}</div>}
+        {flatRows.length > 0 && <div className="thread-flat-list" data-thread-list="flat">{flatRows}</div>}
         {reorder.indicatorTop != null && <div className="sidebar-drop-indicator" style={{ top: reorder.indicatorTop }} aria-hidden="true" />}
-        {settled.length > 0 && (
+        {(settled.length > 0 || settledRows.length > 0) && (
           <section className="thread-group thread-group-settled" data-thread-list="settled">
             <h2>
               <button
@@ -868,7 +934,7 @@ export function ShellSidebar({
               animate={preferences.panelAnimations && preferences.motionDuration > 0}
               className="thread-group-content"
             >
-              {visibleSettled.map(item => row(item, true))}
+              {settledRows}
               {settled.length > 6 && (
                 <button
                   type="button"
@@ -896,7 +962,6 @@ export function ShellSidebar({
         {pageControls}
       </nav>
       {navigation}
-      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announce}</span>
       {deletingSection && (
         <Modal open title={`Delete “${deletingSection.name}”?`} onClose={() => setDeletingSection(null)}>
           <p>{`Its ${(sectionRows.get(deletingSection.id) ?? []).length} threads move back to your thread list. No threads are deleted.`}</p>
