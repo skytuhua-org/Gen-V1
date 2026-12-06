@@ -1,0 +1,3 @@
+$ git diff --name-only 070a605992c4ff8092f28546e6c920a1ab30a7d7 ee512f3fe055a24b960651c06a47cf80ac370228 -- packages/core/context-compaction.ts packages/core/service.ts packages/runtime-hermes/worker.py packages/runtime-hermes/index.ts tests/compaction-v3.test.ts tests/context-request-observation.test.ts tests/context-contract-preservation-v6.test.ts tests/hermes-original-integration.test.ts tests/hermes-runtime.test.ts tests/hermes_source_worker.py
+
+exit=0

@@ -14,11 +14,15 @@ export function useModalRegion(ref: RefObject<HTMLElement | null>, active: boole
     if (!active || !region) return;
     const previous = document.activeElement as HTMLElement | null;
     const siblings = new Map<HTMLElement, boolean>();
+    // Popovers portal to document.body outside the region branch, but they are
+    // opened from inside the active region (everything else is inert), so they
+    // must stay interactive or every menu in the modal is dead.
+    const popover = (node: Node | null) => node instanceof Element ? node.closest('.ui-popover') : null;
     const obscure = () => {
       for (let branch: HTMLElement = region; branch.parentElement && branch !== document.body; branch = branch.parentElement) {
         // Native dialogs own their top-layer modality. Marking the dialog
         // itself inert would disable it even after showModal().
-        for (const sibling of branch.parentElement.children) if (sibling !== branch && sibling !== companion?.current && sibling instanceof HTMLElement && !(sibling instanceof HTMLDialogElement) && !siblings.has(sibling)) {
+        for (const sibling of branch.parentElement.children) if (sibling !== branch && sibling !== companion?.current && sibling instanceof HTMLElement && !(sibling instanceof HTMLDialogElement) && !sibling.classList.contains('ui-popover') && !siblings.has(sibling)) {
           siblings.set(sibling, sibling.inert); sibling.inert = true;
         }
       }
@@ -32,6 +36,7 @@ export function useModalRegion(ref: RefObject<HTMLElement | null>, active: boole
     const key = (event: KeyboardEvent) => {
       if (nativeModal()) return;
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) {
+        if (popover(event.target as Node)) return;
         const child=event.target instanceof Element?event.target.closest('[data-escape-scope]'):null;
         if(child&&child!==region&&region.contains(child))return;
         event.preventDefault(); event.stopPropagation(); closeRef.current();
@@ -41,7 +46,7 @@ export function useModalRegion(ref: RefObject<HTMLElement | null>, active: boole
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     };
-    const contain = (event: FocusEvent) => { if (!nativeModal() && !region.contains(event.target as Node)) focus(); };
+    const contain = (event: FocusEvent) => { if (!nativeModal() && !region.contains(event.target as Node) && !popover(event.target as Node)) focus(); };
     document.addEventListener('keydown', key, true); document.addEventListener('focusin', contain);
     return () => {
       observer.disconnect(); document.removeEventListener('keydown', key, true); document.removeEventListener('focusin', contain);

@@ -12,7 +12,7 @@ it('runs the original ACP handshake and returns Hermes tool-call text verbatim a
  const url=await broker((request,response)=>{authorization=request.headers.authorization;let content='';request.on('data',(chunk:Buffer)=>{content+=chunk;});request.on('end',()=>{received=JSON.parse(content);response.setHeader('content-type','application/json');response.end(JSON.stringify({content:text,usage:{inputTokens:12,outputTokens:5,cost:null}}));});});
  const c=client(url);try{expect((await c.request('initialize',{protocolVersion:1})).result.protocolVersion).toBe(1);const session=(await c.request('session/new',{cwd:'not-used',mcpServers:[]})).result.sessionId;
  expect((await c.request('session/set_model',{sessionId:session,modelId:'openai/model'})).result).toEqual({});const prompt='Original Hermes transcript.\nDo not alter <tool_call> tags.';
- const result=await c.request('session/prompt',{sessionId:session,prompt:[{type:'text',text:prompt}]});expect(result.result).toMatchObject({stopReason:'end_turn',usage:{inputTokens:12,outputTokens:5,cost:null}});expect(received).toEqual({sessionId:session,modelId:'openai/model',prompt});expect(authorization).toBe('Bearer owned-job-key-1234567890');
+ const result=await c.request('session/prompt',{sessionId:session,prompt:[{type:'text',text:prompt}]});expect(result.result).toMatchObject({stopReason:'end_turn',usage:{inputTokens:12,outputTokens:5,cost:null}});expect(received).toEqual({sessionId:session,modelId:'openai/model',prompt,stream:true});expect(authorization).toBe('Bearer owned-job-key-1234567890');
  expect(c.messages.find(message=>message.method==='session/update')?.params.update).toEqual({sessionUpdate:'agent_message_chunk',content:{type:'text',text}});expect(JSON.stringify(c.messages)).not.toContain('owned-job-key');
  }finally{await c.server.close();}
 });
@@ -28,12 +28,39 @@ it.each(['cancel','close'])('aborts the owned broker request on %s without emitt
  await vi.waitFor(()=>expect(aborted).toBe(true));expect(c.messages.some(message=>message.method==='session/update')).toBe(false);
  }finally{await c.server.close();}
 });
+it('forwards ordered broker deltas incrementally without duplicating the final content',async()=>{
+ const url=await broker((_request,response)=>{
+  response.writeHead(200,{'content-type':'application/x-ndjson'});
+  response.write(JSON.stringify({type:'delta',sequence:1,text:'hel'})+'\n');
+  setTimeout(()=>{
+   response.write(JSON.stringify({type:'delta',sequence:2,text:'lo'})+'\n');
+   response.end(JSON.stringify({type:'final',content:'hello',usage:{inputTokens:3,outputTokens:2,cacheReadTokens:0,cacheWriteTokens:null,cost:null}})+'\n');
+  },10);
+ });
+ const c=client(url);try{await c.request('initialize',{protocolVersion:1});const session=(await c.request('session/new',{cwd:'x',mcpServers:[]})).result.sessionId;
+  const result=await c.request('session/prompt',{sessionId:session,prompt:[{type:'text',text:'hello'}]});
+  expect(result.result).toMatchObject({stopReason:'end_turn',usage:{inputTokens:3,outputTokens:2,cacheReadTokens:0,cacheWriteTokens:null,cost:null}});
+  const updates=c.messages.filter(message=>message.method==='session/update').map(message=>(message.params.update as {content:{text:string}}).content.text);
+  expect(updates).toEqual(['hel','lo']);expect(updates.join('')).toBe('hello');
+ }finally{await c.server.close();}
+});
+it('rejects stream gaps and final content that does not exactly match transported deltas',async()=>{
+ for(const frames of [
+  [{type:'delta',sequence:2,text:'x'},{type:'final',content:'x'}],
+  [{type:'delta',sequence:1,text:'x'},{type:'final',content:'xy'}],
+ ]){
+  const c=client(await broker((_request,response)=>{response.writeHead(200,{'content-type':'application/x-ndjson'});response.end(frames.map(frame=>JSON.stringify(frame)).join('\n')+'\n');}));
+  try{await c.request('initialize',{protocolVersion:1});const session=(await c.request('session/new',{cwd:'x',mcpServers:[]})).result.sessionId;
+   expect((await c.request('session/prompt',{sessionId:session,prompt:[{type:'text',text:'hello'}]})).error?.code).toBe(-32001);
+  }finally{await c.server.close();}
+ }
+});
 it('rejects non-loopback broker configuration before opening a connection',()=>{
  expect(()=>createHermesAcpServer({input:new PassThrough(),output:new PassThrough(),brokerUrl:'https://example.com/model',jobKey:'owned-job-key-1234567890'})).toThrow('loopback');
 });
 it('rejects a broker response whose ACP wrapper would exceed the wire bound without truncating content',async()=>{
  const content='x'.repeat(MODEL_ONLY_MAX_WIRE_BYTES-64),body=JSON.stringify({content});expect(Buffer.byteLength(body)).toBeLessThan(MODEL_ONLY_MAX_WIRE_BYTES);
- const c=client(await broker((_request,response)=>response.end(body)));try{await c.request('initialize',{protocolVersion:1});const session=(await c.request('session/new',{cwd:'x',mcpServers:[]})).result.sessionId;
+ const c=client(await broker((_request,response)=>{response.setHeader('content-type','application/json');response.end(body);}));try{await c.request('initialize',{protocolVersion:1});const session=(await c.request('session/new',{cwd:'x',mcpServers:[]})).result.sessionId;
  const result=await c.request('session/prompt',{sessionId:session,prompt:[{type:'text',text:'hello'}]});expect(result.error?.code).toBe(-32001);expect(c.messages.some(message=>message.method==='session/update')).toBe(false);
  }finally{await c.server.close();}
 });

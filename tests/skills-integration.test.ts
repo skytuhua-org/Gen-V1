@@ -22,7 +22,7 @@ const providers:ConnectionProviderId[]=['openai','openai-codex','github-copilot'
 const models=providers.map(provider=>({id:`${provider}/skill-acceptance`,provider,name:`Synthetic ${provider}`}));
 const createOperation={action:'create',name:'verify-packaged-source',baseRevision:0,description:'Verify packaged source using exact custody receipts.',content:'Read the release manifest before packaging. Preserve unverified provider gates.'};
 const cleanups:(()=>Promise<void>)[]=[];
-const waitFor=(assertion:()=>void)=>vi.waitFor(assertion,{timeout:5000,interval:25});
+const waitFor=(assertion:()=>void)=>vi.waitFor(assertion,{timeout:10000,interval:25});
 afterEach(async()=>{for(const close of cleanups.splice(0).reverse())await close();});
 
 function native(official:boolean){

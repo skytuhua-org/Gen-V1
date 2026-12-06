@@ -1,0 +1,76 @@
+
+Running 2 tests using 1 worker
+
+  x  1 tests\e2e\workspace-host.spec.ts:2295:1 › synchronous native owner roundtrip fences the pending mode retry and permits a later explicit attempt (18.5s)
+  x  2 tests\e2e\workspace-host.spec.ts:2862:1 › All Agents empty copy reconciles with existing conversations and shows a live status dot (16.1s)
+
+
+  1) tests\e2e\workspace-host.spec.ts:2295:1 › synchronous native owner roundtrip fences the pending mode retry and permits a later explicit attempt 
+
+    Error: [2mexpect([22m[31mlocator[39m[2m).[22mtoBeVisible[2m([22m[2m)[22m failed
+
+    Locator: getByRole('option', { name: '/default Switch to Build' })
+    Expected: visible
+    Timeout: 15000ms
+    Error: element(s) not found
+
+    Call log:
+    [2m  - Expect "toBeVisible" with timeout 15000ms[22m
+    [2m  - waiting for getByRole('option', { name: '/default Switch to Build' })[22m
+
+
+      766 |  expect(sent).toHaveLength(1);expect(sent[0]).toMatchObject({type:'thread.mode',threadId:'parent-a',payload:{mode:'plan'}});
+      767 |  await expect(input).toBeEnabled();await input.fill('/default');
+    > 768 |  await expect(page.getByRole('option',{name:'/default Switch to Build'})).toBeVisible();await input.press('Enter');
+          |                                                                           ^
+      769 |  await expect.poll(()=>sent.length).toBe(2);
+      770 |  expect(sent[1]).toMatchObject({type:'thread.mode',threadId:'parent-a',payload:{mode:'build'}});
+      771 |  expect(sent[1].id).not.toBe(sent[0].id);
+        at C:\Users\Administrator\repos\Gen-V1\tests\e2e\workspace-host.spec.ts:768:75
+
+    Error Context: .harness-ui-shell\workspace-host\workspace-host-synchronous-411f0-ts-a-later-explicit-attempt\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    .harness-ui-shell\workspace-host\workspace-host-synchronous-411f0-ts-a-later-explicit-attempt\trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace .harness-ui-shell\workspace-host\workspace-host-synchronous-411f0-ts-a-later-explicit-attempt\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2) tests\e2e\workspace-host.spec.ts:2862:1 › All Agents empty copy reconciles with existing conversations and shows a live status dot 
+
+    Error: [2mexpect([22m[31mlocator[39m[2m).[22mtoContainText[2m([22m[32mexpected[39m[2m)[22m failed
+
+    Locator: locator('.agents-empty')
+    Expected substring: [32m"No active agents."[39m
+    Timeout: 15000ms
+    Error: element(s) not found
+
+    Call log:
+    [2m  - Expect "toContainText" with timeout 15000ms[22m
+    [2m  - waiting for locator('.agents-empty')[22m
+
+
+      960 |  await fixture(page,{working:false,emptyAgents:true});
+      961 |  const empty=page.locator('.agents-empty');
+    > 962 |  await expect(empty).toContainText('No active agents.');
+          |                      ^
+      963 |  await expect(empty).not.toContainText('Open a conversation to begin.');
+      964 |  const connectivity=page.locator('.agents-connectivity');
+      965 |  await expect(connectivity).toHaveAttribute('role','status');
+        at C:\Users\Administrator\repos\Gen-V1\tests\e2e\workspace-host.spec.ts:962:22
+
+    Error Context: .harness-ui-shell\workspace-host\workspace-host-All-Agents--29ab5-and-shows-a-live-status-dot\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    .harness-ui-shell\workspace-host\workspace-host-All-Agents--29ab5-and-shows-a-live-status-dot\trace.zip
+    Usage:
+
+        pnpm exec playwright show-trace .harness-ui-shell\workspace-host\workspace-host-All-Agents--29ab5-and-shows-a-live-status-dot\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2 failed
+    tests\e2e\workspace-host.spec.ts:2295:1 › synchronous native owner roundtrip fences the pending mode retry and permits a later explicit attempt 
+    tests\e2e\workspace-host.spec.ts:2862:1 › All Agents empty copy reconciles with existing conversations and shows a live status dot 

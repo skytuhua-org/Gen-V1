@@ -1,12 +1,12 @@
 import {describe,it,expect,beforeEach,afterEach,vi} from 'vitest';
 import {EventEmitter} from 'node:events';
 import {desktopSurfaceKey,parseDesktopSurface} from '../packages/desktop-contract/index.ts';
-import {allowRemoteBrowserUrl,clampDesktopBounds,pluginDesktopChannelAllowed,desktopSurfaceAllowed,isTrustedDesktopSender,needsEditorHandoff,parseBrowserCommand,publicAddress,remoteBrowserUrl,trustedDesktopUrl} from '../apps/desktop/window-policy.ts';
+import {allowRemoteBrowserUrl,clampDesktopBounds,externalLinkUrl,pluginDesktopChannelAllowed,desktopSurfaceAllowed,isTrustedDesktopSender,needsEditorHandoff,parseBrowserCommand,publicAddress,remoteBrowserUrl,trustedDesktopUrl} from '../apps/desktop/window-policy.ts';
 import {DESKTOP_CHANNELS} from '../packages/desktop-contract/index.ts';
 import {createBrowserProxy,pinnedBrowserTarget} from '../apps/desktop/browser-proxy.ts';
 import {createServer,request as httpRequest} from 'node:http';
 import {createServer as tcpServer,connect} from 'node:net';
-import {nodeSidecarArguments,waitForBackendReady} from '../apps/desktop/backend-policy.ts';
+import {createBackendStderrTail,nodeSidecarArguments,waitForBackendReady} from '../apps/desktop/backend-policy.ts';
 import * as backendPolicy from '../apps/desktop/backend-policy.ts';
 import {execFileSync,spawn,type ChildProcess} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -45,6 +45,16 @@ describe('bounded backend readiness',()=>{
   const child=fixture(),error=Error('Could not spawn owned backend'),rejected=expect(waitForBackendReady(child,token,4357,()=>'')).rejects.toBe(error);
   child.emit('error',error);await rejected;clean(child);
  });
+ it('retains localized sidecar exit diagnostics split across stderr chunks',async()=>{
+  const child=fixture(),stderr=createBackendStderrTail(),message='Could not read 測試.txt';
+  const bytes=Buffer.from(message),at=Buffer.from('Could not read ').length+1;
+  const result=waitForBackendReady(child,token,4357,stderr.read);
+  stderr.write(Buffer.alloc(9000,120));stderr.write(bytes.subarray(0,at));stderr.write(bytes.subarray(at));
+  expect(stderr.read()).toHaveLength(8000);
+  child.emit('exit',23);
+  await expect(result).rejects.toThrow(message);
+  clean(child);
+ });
  it('fails immediately on child exit with the bounded diagnostic tail',async()=>{
   const child=fixture(),stderr='x'.repeat(700)+'source failure',rejected=expect(waitForBackendReady(child,token,4357,()=>stderr)).rejects.toThrow('The local backend stopped during startup (23). '+stderr.slice(-500));
   child.emit('exit',23);await rejected;clean(child);
@@ -65,11 +75,11 @@ describe('bounded backend readiness',()=>{
 
 describe('native desktop surface authority',()=>{
  it('retains the original personal sidecar and immutable native document URL',()=>{
-  expect(nodeSidecarArguments(resolve('.'))[2]).toBe(resolve('apps/server/main.ts'));
+  expect(nodeSidecarArguments(resolve('.'))[4]).toBe(resolve('apps/server/main.ts'));
   expect(trustedDesktopUrl('http://127.0.0.1:4317','main:1')).toBe('http://127.0.0.1:4317/?desktopWindow=main%3A1');
  });
  it('restricts plug-in native IPC to its window lifecycle',()=>{
-  const allowed=new Set<string>([DESKTOP_CHANNELS.theme,DESKTOP_CHANNELS.context,DESKTOP_CHANNELS.ready,DESKTOP_CHANNELS.list,DESKTOP_CHANNELS.control,DESKTOP_CHANNELS.minimize,DESKTOP_CHANNELS.reset,DESKTOP_CHANNELS.focus,DESKTOP_CHANNELS.closeAnswer,DESKTOP_CHANNELS.detach,DESKTOP_CHANNELS.reattach]);
+  const allowed=new Set<string>([DESKTOP_CHANNELS.theme,DESKTOP_CHANNELS.context,DESKTOP_CHANNELS.ready,DESKTOP_CHANNELS.list,DESKTOP_CHANNELS.control,DESKTOP_CHANNELS.minimize,DESKTOP_CHANNELS.reset,DESKTOP_CHANNELS.focus,DESKTOP_CHANNELS.closeAnswer,DESKTOP_CHANNELS.detach,DESKTOP_CHANNELS.reattach,DESKTOP_CHANNELS.zoom]);
   for(const channel of Object.values(DESKTOP_CHANNELS))expect(pluginDesktopChannelAllowed(channel),channel).toBe(allowed.has(channel));
   expect(pluginDesktopChannelAllowed('harness-desktop:unknown')).toBe(false);
  });
@@ -86,7 +96,7 @@ describe('native desktop surface authority',()=>{
   for(const provider of ['claude','--eval','openai --eval code',{},null])expect(()=>desktopSignInArguments(resolve('.'),resolve('isolated-data'),provider as never)).toThrow('subscription provider');
  });
  it('launches the real Node sidecar loader through a file URL, including Windows paths with spaces',()=>{
-  const args=nodeSidecarArguments(resolve('.'));expect(args[0]).toBe('--import');expect(args[1]).toMatch(/^file:\/\//);expect(fileURLToPath(args[1])).toBe(resolve('node_modules/tsx/dist/loader.mjs'));expect(args[2]).toBe(resolve('apps/server/main.ts'));
+  const args=nodeSidecarArguments(resolve('.'));expect(args[0]).toBe('--import');expect(args[1]).toMatch(/^file:\/\//);expect(fileURLToPath(args[1])).toBe(resolve('node_modules/tsx/dist/loader.mjs'));expect(args[2]).toBe('--import');expect(fileURLToPath(args[3])).toBe(resolve('packages/core/trusted-module-resolution-preload.ts'));expect(args[4]).toBe(resolve('apps/server/main.ts'));
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
   expect(execFileSync(process.execPath,[...args.slice(0,2),'--eval','process.stdout.write("SIDECAR_LOADER_READY")'],{encoding:'utf8',windowsHide:true,env})).toBe('SIDECAR_LOADER_READY');
  });
@@ -156,6 +166,13 @@ describe('isolated built-in browser',()=>{
   for(const url of ['file:///C:/secret','javascript:alert(1)','https://user:pass@example.org','http://localhost:4317','http://127.0.0.1:4317','http://2130706433/','http://0x7f000001/','http://10.0.0.1/','http://169.254.169.254/','http://[::1]/','http://[::ffff:127.0.0.1]/','https://intranet/','https://server.local/','https://example.org./'])expect(()=>remoteBrowserUrl(url),url).toThrow();
   expect(remoteBrowserUrl('https://example.org/path?q=ok').href).toBe('https://example.org/path?q=ok');
  });
+ it('externalLinkUrl admits http(s) incl. loopback, rejects other inputs (#1536)',()=>{
+  expect(externalLinkUrl('https://example.com/a?b=1').href).toBe('https://example.com/a?b=1');
+  expect(externalLinkUrl('http://localhost:5173/').href).toBe('http://localhost:5173/');
+  expect(externalLinkUrl('http://192.168.1.10:8080/x').href).toBe('http://192.168.1.10:8080/x');
+  for(const raw of ['javascript:alert(1)','file:///etc/passwd','ftp://x.example','mailto:a@b.c','https://user:pw@example.com','https://example.com/a b','https://example.com/a\nb','https://'+'a'.repeat(2050),'','not a url',42,null,{},['https://x']])expect(()=>externalLinkUrl(raw),String(raw)).toThrow();
+  expect(pluginDesktopChannelAllowed(DESKTOP_CHANNELS.openExternal)).toBe(false);
+ });
  it('fails closed for DNS failures and mixed public/private DNS responses',async()=>{
   expect(await allowRemoteBrowserUrl('https://example.org/',async()=>[{address:'93.184.216.34'}])).toBe(true);
   expect(await allowRemoteBrowserUrl('https://example.org/',async()=>[{address:'93.184.216.34'},{address:'127.0.0.1'}])).toBe(false);
@@ -166,6 +183,11 @@ describe('isolated built-in browser',()=>{
   expect(publicAddress('::ffff:7f00:1')).toBe(false);expect(publicAddress('fc00::1')).toBe(false);expect(publicAddress('fe80::1')).toBe(false);expect(publicAddress('2002:7f00:1::')).toBe(false);expect(publicAddress('2606:4700:4700::1111')).toBe(true);
   expect(parseBrowserCommand({type:'bounds',bounds:{x:0,y:96,width:400,height:0}})).toEqual({type:'bounds',bounds:{x:0,y:96,width:400,height:0}});
   for(const value of [{type:'executeJavaScript',code:'process.exit()'},{type:'back',url:'file:///'},{type:'bounds',bounds:{x:Infinity,y:0,width:1,height:1}},{type:'navigate',url:'https://example.org',extra:true}])expect(()=>parseBrowserCommand(value)).toThrow();
+  expect(parseBrowserCommand({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'fit'})).toEqual({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'fit'});
+  for(const preset of [390,768])expect(parseBrowserCommand({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:preset})).toEqual({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:preset});
+ });
+ it('rejects unknown preview presets without relaxing legacy bounds validation',()=>{
+  for(const value of [{type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'512'},{type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:512},{type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'768px'},{type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:null},{type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:768,extra:true},{type:'bounds',bounds:{x:Infinity,y:0,width:1,height:1},widthPreset:'fit'}])expect(()=>parseBrowserCommand(value)).toThrow();
  });
 });
 

@@ -1,0 +1,9 @@
+{"argv":["pnpm","build:widgets"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-05T23:06:28.594Z","endedAt":"2026-12-05T23:06:28.956Z","gitHead":"548f7bf1a36458edc5103af0aa12f00ffe5ccb76","worktreeClean":true}
+
+--- stdout ---
+
+> gen-v1@0.6.5 build:widgets C:\m03-proof-run
+> node scripts/build-widgets.mjs
+
+
+--- stderr ---

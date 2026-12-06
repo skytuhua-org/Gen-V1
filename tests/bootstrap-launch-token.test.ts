@@ -1,25 +1,8 @@
-import {afterEach, expect, it} from 'vitest';
-import {mkdtemp, realpath, lstat, rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join, resolve, sep} from 'node:path';
-import {buildServer} from '../apps/server/server.ts';
-import {Service} from '../packages/core/service.ts';
-import {Store} from '../packages/storage/store.ts';
-import type {RuntimeAdapter} from '../packages/contracts/index.ts';
+import {expect, it} from 'vitest';
+import {serverTestApp} from './fixtures/server-test-app.ts';
 
-const cleanup: (() => Promise<void>)[] = [];
-afterEach(async () => {for (const close of cleanup.splice(0).reverse()) await close();});
 async function fixture(launchToken?: string) {
-  const base = await realpath(tmpdir()), root = await mkdtemp(join(base, 'gen-launch-token-'));
-  const store = new Store(root), runtime: RuntimeAdapter = {configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-  const service = new Service(store, runtime); await service.recover();
-  const app = await buildServer(service, {port: 4317, dev: false, launchToken});
-  cleanup.push(async () => {
-    await app.close(); await service.dispose(); store.close();
-    if (await realpath(root) !== resolve(root) || !root.startsWith(base + sep) || (await lstat(root)).isSymbolicLink()) throw Error('Unsafe fixture cleanup');
-    await rm(root, {recursive: true, force: true, maxRetries: 5});
-  });
-  return app;
+  return (await serverTestApp('gen-launch-token-', {authenticate: false, recover: true, removeRoot: 'guarded', serverOptions: {launchToken}})).app;
 }
 const host = {host: '127.0.0.1:4317'};
 
@@ -43,4 +26,23 @@ it('requires the desktop launch token before minting a session', async () => {
   expect(response.statusCode).toBe(200);
   expect(response.json()).toMatchObject({csrfToken: expect.any(String)});
   expect(response.headers['set-cookie']).toContain('harness_session=');
+});
+
+it('converges replacement sessions for concurrent bootstrap requests with the same invalid cookie', async () => {
+  const app = await fixture();
+  const stale = 'harness_session=' + 'a'.repeat(64);
+  const [first, second] = await Promise.all([
+    app.inject({url: '/api/bootstrap', headers: {...host, cookie: stale}}),
+    app.inject({url: '/api/bootstrap', headers: {...host, cookie: stale}}),
+  ]);
+  expect(first.statusCode).toBe(200);
+  expect(second.statusCode).toBe(200);
+  expect(second.headers['set-cookie']).toBe(first.headers['set-cookie']);
+  expect(second.json().csrfToken).toBe(first.json().csrfToken);
+  const distinct = await app.inject({url: '/api/bootstrap', headers: {...host, cookie: 'harness_session=' + 'b'.repeat(64)}});
+  expect(distinct.statusCode).toBe(200);
+  expect(distinct.headers['set-cookie']).not.toBe(first.headers['set-cookie']);
+  const probe = await app.inject({method: 'POST', url: '/api/commands', headers: {...host, cookie: String(first.headers['set-cookie']).split(';')[0], 'x-harness-csrf': second.json().csrfToken}, payload: {}});
+  expect(probe.statusCode).toBe(400);
+  expect(probe.json().error.code).not.toBe('CSRF_REQUIRED');
 });

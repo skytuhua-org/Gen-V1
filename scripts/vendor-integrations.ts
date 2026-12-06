@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {z} from 'zod';
 import {type IntegrationDefinition,type IntegrationFile,type IntegrationManifest,payloadPath,sha256} from '../packages/integrations/manifest.ts';
 
 const sources=[
@@ -13,7 +14,11 @@ const sources=[
  {id:'superpowers',name:'Superpowers',version:'7.0.1',repo:'obra/superpowers',pin:'2ce8aa15d05bd57213e6f746f953aafb7ded7a8b',license:['MIT']},
  {id:'ponytail',name:'Ponytail',version:'5.3.3',repo:'DietrichGebert/ponytail',pin:'7801d061243d7b753bad0e0b3c057cd250b11755',license:['MIT']},
 ] as const;
-type TreeFile={path:string;type:string;size?:number;sha:string};
+const sha1Hex=z.string().regex(/^[a-f0-9]{40}$/);
+const treeFileSchema=z.object({path:z.string().min(1).max(4096),type:z.enum(['blob','tree','commit']),size:z.number().int().nonnegative().max(64*1024*1024).optional(),sha:sha1Hex});
+const githubTreeSchema=z.object({truncated:z.boolean(),tree:z.array(treeFileSchema).max(100000)});
+const npmVersionSchema=z.object({dist:z.object({integrity:z.string().regex(/^sha(256|384|512)-[A-Za-z0-9+/=]+$/).max(500),tarball:z.string().url().max(2048)}),gitHead:sha1Hex.optional()});
+const parseJson=<T>(schema:z.ZodType<T>,text:string,description:string):T=>{try{return schema.parse(JSON.parse(text));}catch(error){throw new Error(description+' is invalid.',{cause:error});}};
 const headers={'User-Agent':'Gen-V1-bundled-integrations','Accept':'application/vnd.github+json'};
 async function fetchBytes(url:string){const response=await fetch(url,{headers:url.startsWith('https://api.github.com/')?headers:{'User-Agent':headers['User-Agent']},signal:AbortSignal.timeout(60000)});if(!response.ok)throw Error('Upstream payload unavailable: '+response.status+' '+url);const data=Buffer.from(await response.arrayBuffer());if(data.length>64*1024*1024)throw Error('Upstream asset exceeds bounded size');return data;}
 function selected(id:string,path:string){
@@ -33,6 +38,10 @@ function destination(id:string,path:string){
  if(id==='graphify'&&path.startsWith('graphify/skills/claw/'))return base+'skills/graphify/'+path.slice('graphify/skills/claw/'.length);
  return base+path;
 }
+function integrationFileUse(id:string,path:string):IntegrationFile['use']{
+ if(id==='humanizer'&&path==='scripts/validate-package.py')return 'upstream-validator';
+ if(id==='superpowers'&&path==='skills/systematic-debugging/condition-based-waiting-example.ts')return 'reference-example';
+}
 function frontmatter(text:string,key:string){const front=/^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1]??'';return new RegExp('^'+key+':\\s*(.+)$','m').exec(front)?.[1]?.replace(/^['"]|['"]$/g,'')??'';}
 export async function vendorIntegrations(root:string){
  root=resolve(root);let total=0;const definitions:IntegrationDefinition[]=[];
@@ -45,11 +54,11 @@ export async function vendorIntegrations(root:string){
   return {path,bytes:data.length,sha256:hash,source,...(gitBlob?{gitBlob}: {})};
  };
  for(const source of sources){
-  const tree=JSON.parse((await fetchBytes(`https://api.github.com/repos/${source.repo}/git/trees/${source.pin}?recursive=1`)).toString()) as {truncated:boolean;tree:TreeFile[]};if(tree.truncated)throw Error('Upstream tree was truncated');
+  const tree=parseJson(githubTreeSchema,(await fetchBytes(`https://api.github.com/repos/${source.repo}/git/trees/${source.pin}?recursive=1`)).toString(),'GitHub upstream tree');if(tree.truncated)throw Error('Upstream tree was truncated');
   const item:IntegrationDefinition={id:source.id,name:source.name,version:source.version,license:[...source.license],upstream:{repository:'https://github.com/'+source.repo,pin:source.pin},files:[],skills:[],capabilities:{skills:[],mcp:source.id==='graphify',hooks:source.id==='impeccable'?['transform_tool_result','pre_verify']:['superpowers','ponytail'].includes(source.id)?['pre_llm_call']:[],commands:[]}};
   const files=tree.tree.filter(file=>file.type==='blob'&&selected(source.id,file.path));
   // Four concurrent bounded raw-blob requests; no archives, histories or duplicate trees.
-  for(let offset=0;offset<files.length;offset+=4){const batch=await Promise.all(files.slice(offset,offset+4).map(async file=>{const url=`https://raw.githubusercontent.com/${source.repo}/${source.pin}/${file.path}`;const data=await fetchBytes(url);return save(destination(source.id,file.path),data,url,file.sha);}));item.files.push(...batch);}
+  for(let offset=0;offset<files.length;offset+=4){const batch=await Promise.all(files.slice(offset,offset+4).map(async file=>{const url=`https://raw.githubusercontent.com/${source.repo}/${source.pin}/${file.path}`;const data=await fetchBytes(url);const record=await save(destination(source.id,file.path),data,url,file.sha);const use=integrationFileUse(source.id,file.path);return use?{...record,use}:record;}));item.files.push(...batch);}
   if(source.id==='impeccable'){
    const pin='e89e3ada3e875a89ac2c5d33d11e65ebef6fe285';item.additionalSources=[{repository:'https://github.com/pbakaus/impeccable',pin}];
    for(const name of ['__init__.py','plugin.yaml']){const url=`https://raw.githubusercontent.com/pbakaus/impeccable/${pin}/.hermes/plugins/impeccable-design-hook/${name}`;item.files.push(await save(`third-party/integrations/impeccable/hook/${name}`,await fetchBytes(url),url));}
@@ -60,7 +69,7 @@ export async function vendorIntegrations(root:string){
   definitions.push(item);
  }
  const nodePackages=[{id:'promptfoo',name:'Promptfoo',pkg:'promptfoo',version:'0.125.1',repo:'promptfoo/promptfoo',entry:'dist/src/entrypoint.js',args:['mcp','--transport','stdio'],license:['MIT']},{id:'biome',name:'Biome',pkg:'@biomejs/biome',version:'2.6.4',repo:'biomejs/biome',entry:'bin/biome',args:[],license:['MIT','Apache-2.0']},{id:'context7',name:'Context7',pkg:'@upstash/context7-mcp',version:'4.4.4',repo:'upstash/context7',entry:'dist/index.js',args:['--transport','stdio'],license:['MIT']}] as const;
- for(const source of nodePackages){const metadata=JSON.parse((await fetchBytes('https://registry.npmjs.org/'+source.pkg.replace('/','%2f')+'/'+source.version)).toString()) as {dist:{integrity:string;tarball:string};gitHead?:string};
+ for(const source of nodePackages){const metadata=parseJson(npmVersionSchema,(await fetchBytes('https://registry.npmjs.org/'+source.pkg.replaceAll('/','%2f')+'/'+source.version)).toString(),'npm registry version metadata');
   const record=Buffer.from(JSON.stringify({name:source.pkg,version:source.version,...metadata.dist},null,2)+'\n');const custody=await save(`third-party/integrations/${source.id}/NPM_DISTRIBUTION.json`,record,'https://registry.npmjs.org/'+source.pkg+'/'+source.version);
   const licenseUrl=`https://raw.githubusercontent.com/${source.repo}/${source.id==='context7'?'7836c583918374fbecffacf866afb7594b919466':metadata.gitHead??(source.id==='biome'?'cli/v2.6.4':'0.125.1')}/LICENSE${source.id==='biome'?'-MIT':''}`;
   const license=await save(`third-party/integrations/${source.id}/LICENSE`,await fetchBytes(licenseUrl),licenseUrl);

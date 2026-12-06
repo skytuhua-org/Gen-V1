@@ -1,0 +1,8 @@
+argv: ["node","C:/hostedtoolcache/node/24.22.2/x64/node_modules/corepack/dist/pnpm.js","exec","tsx","scripts/m16-installed-browser-control.ts","C:/Users/Administrator/repos/Gen-V1-m16-completion/.harness-m16-package-2/desktop-release-0.6.5/Gen-V1-Setup-0.6.5-win-x64.exe","C:/Users/Administrator/repos/Gen-V1-m16-completion/.harness-m16-package-2/desktop-release-0.6.5/win-unpacked","C:/Users/Administrator/repos/Gen-V1-m16-completion/.harness-m16-package-2/desktop-release-0.6.5/build-manifest.json"]
+cwd: C:/Users/Administrator/repos/Gen-V1-m16-completion
+exitCode: 0
+termination: NONE
+
+{"directory":"C:\\Users\\Administrator\\repos\\Gen-V1-m16-completion\\.harness-packaged-providers\\run-1796245254940-5cf5f024-c873-4dcc-bb9e-5eca174351ec","passed":true}
+{"directory":"C:\\Users\\Administrator\\repos\\Gen-V1-m16-completion\\.harness-desktop-installed\\run-1796244671686-b6318014-e290-492d-9358-36ce30fc47c1","passed":true}
+{"directory":"C:\\Users\\Administrator\\repos\\Gen-V1-m16-completion\\.harness-desktop-installed\\run-1796244671686-b6318014-e290-492d-9358-36ce30fc47c1","passed":true,"integrations":1}

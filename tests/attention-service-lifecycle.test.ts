@@ -1,28 +1,24 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {mkdtempSync,rmSync,realpathSync,lstatSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {dirname,join,resolve} from 'node:path';
 import {Store} from '../packages/storage/store.ts';
-import {Service} from '../packages/core/service.ts';
 import {AttentionRepository} from '../packages/core/attention.ts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 import type {InputRequest,Operation,RunContext,RuntimeAdapter,RuntimeCallbacks,RuntimeEvent,StartRun,Thread} from '../packages/contracts/index.ts';
 
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanups.splice(0).reverse())await close();});
 async function setup(startFails=false){
- const base=realpathSync(tmpdir()),directory=mkdtempSync(join(base,'gen-attention-lifecycle-')),store=new Store(directory);
  let callbacks!:RuntimeCallbacks,input:StartRun|undefined,maintenance:RunContext|undefined,closed=false;
  const runtime:RuntimeAdapter={configure:value=>{callbacks=value;},models:async()=>[{id:'test/model',provider:'test',name:'Synthetic model'}],start:async value=>{input=value;if(startFails)throw Error('Synthetic start failure');},followUp:async value=>{input=value;},cancel:async()=>{},compact:async value=>{maintenance=value;},history:async()=>[],dispose:async()=>{}};
- const service=new Service(store,runtime),attention=new AttentionRepository(store);
+ const fixture=serviceTestFixture('gen-attention-lifecycle-',{runtime,removeRoot:true,guardRoot:true,keepRootOnClose:true,cleanup:cleanups}),{store,service}=fixture,attention=new AttentionRepository(store);
  attention.read();const unwatch=attention.watch();
- const close=async()=>{if(closed)return;unwatch();await service.dispose();store.close();closed=true;};
- cleanups.push(async()=>{await close();if(dirname(directory)!==base||realpathSync(directory)!==resolve(directory)||lstatSync(directory).isSymbolicLink())throw Error('Unsafe fixture cleanup');rmSync(directory,{recursive:true,force:true});});
+ const close=async()=>{if(closed)return;unwatch();await fixture.close();closed=true;};
+ cleanups.push(close);
  const send=(type:string,payload:Record<string,unknown>={},threadId?:string)=>service.command({id:crypto.randomUUID(),type,payload,threadId});
  const thread=(await send('thread.create')).result as Thread;
  await send('message.send',{content:'Synthetic attention task',modelId:'test/model'},thread.id);
  await vi.waitFor(()=>expect(input).toBeDefined());
  const ctx=():RunContext=>({threadId:thread.id,runId:input!.runId,epoch:input!.epoch});
- return {store,service,attention,send,directory,close,unwatch,id:thread.id,ctx,maintenance:()=>maintenance!,event:(value:Partial<RuntimeEvent>,owner=ctx())=>callbacks.onEvent({...owner,type:'error',message:'Synthetic provider failure',...value})};
+ return {store,service,attention,send,directory:fixture.root,close,unwatch,id:thread.id,ctx,maintenance:()=>maintenance!,event:(value:Partial<RuntimeEvent>,owner=ctx())=>callbacks.onEvent({...owner,type:'error',message:'Synthetic provider failure',...value})};
 }
 const failures=(attention:AttentionRepository)=>attention.read().items.filter(item=>item.kind==='thread-failed');
 

@@ -1,0 +1,666 @@
+##[group]Run pnpm test --maxWorkers=1 --shard=2/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-2.json
+2026-12-01T03:56:51.6940796Z [36;1mpnpm test --maxWorkers=1 --shard=2/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-2.json[0m
+2026-12-01T03:56:51.6971622Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-01T03:56:51.6971910Z env:
+2026-12-01T03:56:51.6972080Z   GIT_CONFIG_COUNT: 1
+2026-12-01T03:56:51.6972273Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-12-01T03:56:51.6972479Z   GIT_CONFIG_VALUE_0: true
+2026-12-01T03:56:51.6972738Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-12-01T03:56:51.6973086Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:56:51.6973460Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-12-01T03:56:51.6973824Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:56:51.6974185Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:56:51.6974524Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:56:51.6974886Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-12-01T03:56:51.6975621Z ##[endgroup]
+2026-12-01T03:56:52.1447457Z 
+2026-12-01T03:56:52.1447777Z > gen-v1@0.6.5 test D:\a\Gen-V1\Gen-V1
+2026-12-01T03:56:52.1448836Z > pnpm build:credential-lease && pnpm build:widgets && vitest run "--maxWorkers=1" "--shard=2/4" "--reporter=default" "--reporter=json" "--outputFile=test-results/durations/shard-2.json"
+2026-12-01T03:56:52.1449369Z 
+2026-12-01T03:56:52.4057348Z 
+2026-12-01T03:56:52.4057783Z > gen-v1@0.6.5 build:credential-lease D:\a\Gen-V1\Gen-V1
+2026-12-01T03:56:52.4058242Z > node --import tsx scripts/build-windows-credential-lease.ts
+2026-12-01T03:56:52.4058461Z 
+2026-12-01T03:56:56.5668562Z windows-credential-lease.cc
+2026-12-01T03:57:09.4100725Z    Creating library windows-credential-lease.lib and object windows-credential-lease.exp
+2026-12-01T03:57:09.5692094Z Windows credential lease built.
+2026-12-01T03:57:09.8460170Z 
+2026-12-01T03:57:09.8460847Z > gen-v1@0.6.5 build:widgets D:\a\Gen-V1\Gen-V1
+2026-12-01T03:57:09.8461224Z > node scripts/build-widgets.mjs
+2026-12-01T03:57:09.8461412Z 
+2026-12-01T03:57:10.4185088Z 
+2026-12-01T03:57:10.4186865Z [1m[30m[46m RUN [49m[39m[22m [36mv5.1.1 [39m[90mD:/a/Gen-V1/Gen-V1[39m
+2026-12-01T03:57:10.4187278Z 
+2026-12-01T03:57:14.2896071Z fatal: path 'tests/contract.test.ts' does not exist in 'd8eb62ac34a4b46ead72285155281643503ecde4'
+2026-12-01T03:57:14.4659764Z fatal: path 'tests/contract.test.ts' exists on disk, but not in 'd8eb62ac34a4b46ead72285155281643503ecde4'
+2026-12-01T03:57:15.6260787Z fatal: path 'tests/contract.test.ts/case.ts' does not exist in 'e3fdeebb6aa5921c747d1ea21dabf693c9e10062'
+2026-12-01T03:57:15.6632005Z fatal: path 'tests/no-second-contract.test.ts' does not exist in 'e3fdeebb6aa5921c747d1ea21dabf693c9e10062'
+2026-12-01T03:57:16.8064573Z fatal: Not a valid commit name a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54
+2026-12-01T03:57:16.8455407Z fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+2026-12-01T03:57:16.8850540Z fatal: Not a valid commit name a7fc0bc7db6ba3e9922b83932aa0aa8490a6fb54
+2026-12-01T03:57:16.9253332Z fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+2026-12-01T03:57:16.9653549Z fatal: path 'tests/no-such-contract.test.ts' does not exist in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+2026-12-01T03:57:17.0733512Z warning: in the working copy of 'compatibility..snapshot.ts', LF will be replaced by CRLF the next time Git touches it
+2026-12-01T03:57:17.3345224Z  [32m✓[39m tests/research-baseline.test.ts [2m([22m[2m40 tests[22m[2m | [22m[33m3 skipped[39m[2m)[22m[33m 6499[2mms[22m[39m
+2026-12-01T03:57:17.3348037Z    [32m✓[39m recorded command runner [2m(12)[22m
+2026-12-01T03:57:17.3349064Z      [33m[2m✓[22m[39m times out a hung child and kills its process tree[33m 1607[2mms[22m[39m
+2026-12-01T03:57:17.3349797Z    [32m✓[39m crash/race fixtures [2m(1)[22m
+2026-12-01T03:57:17.3350694Z      [33m[2m✓[22m[39m reproduce identical control actions and effect counts per fixed seed[33m 382[2mms[22m[39m
+2026-12-01T03:57:17.3351509Z    [32m✓[39m dependency-contract checker [2m(5)[22m
+2026-12-01T03:57:17.3352504Z      [33m[2m✓[22m[39m requires source-locked committed test bytes instead of trusting mutable checkout files[33m 2010[2mms[22m[39m
+2026-12-01T03:57:17.3353789Z      [33m[2m✓[22m[39m ignores mutable local Git attributes when validating executable contract-test bytes[33m 987[2mms[22m[39m
+2026-12-01T03:57:17.3355100Z    [33m[2m✓[22m[39m validates an exact locked blob whose ordinary filename contains consecutive dots[33m 337[2mms[22m[39m
+2026-12-01T03:57:24.4401991Z  [32m✓[39m tests/browser-verification-v3.test.ts [2m([22m[2m40 tests[22m[2m)[22m[33m 6748[2mms[22m[39m
+2026-12-01T03:57:24.4403335Z    [33m[2m✓[22m[39m a deleted required screenshot cannot verify through the gate, task_finish or panel[33m 1672[2mms[22m[39m
+2026-12-01T04:01:05.0584389Z  [32m✓[39m tests/workspace-action-outcomes.test.ts [2m([22m[2m30 tests[22m[2m)[22m[33m 220223[2mms[22m[39m
+2026-12-01T04:01:05.0586881Z    [33m[2m✓[22m[39m a create preflight refusal is not-applied and permits a fresh reviewed intent[33m 12597[2mms[22m[39m
+2026-12-01T04:01:05.0588145Z    [33m[2m✓[22m[39m retains an uncertain create command across restart without repeating its effect[33m 6837[2mms[22m[39m
+2026-12-01T04:01:05.0589349Z    [33m[2m✓[22m[39m keeps a post-push create failure uncertain without pushing the original intent again[33m 7200[2mms[22m[39m
+2026-12-01T04:01:05.0590595Z    [33m[2m✓[22m[39m recovers an admitted legacy create receipt without a new effect or extra result fields[33m 4750[2mms[22m[39m
+2026-12-01T04:01:05.0591761Z    [33m[2m✓[22m[39m refuses a recovered PR request whose pinned repository changed[33m 3258[2mms[22m[39m
+2026-12-01T04:01:05.0593461Z    [33m[2m✓[22m[39m never publishes a created result for a different repository or reviewed revision[33m 4849[2mms[22m[39m
+2026-12-01T04:01:05.0596259Z    [33m[2m✓[22m[39m commits intent before local write and private result before event, then replays after Store restart[33m 5748[2mms[22m[39m
+2026-12-01T04:01:05.0597283Z    [33m[2m✓[22m[39m retains interrupted remote write as uncertain across restart without submitting it again[33m 9226[2mms[22m[39m
+2026-12-01T04:01:05.0598163Z    [33m[2m✓[22m[39m serializes same-ID attempts across separate Store connections without a double write[33m 11927[2mms[22m[39m
+2026-12-01T04:01:05.0598884Z    [33m[2m✓[22m[39m denies reuse of an ID with a changed payload[33m 5475[2mms[22m[39m
+2026-12-01T04:01:05.0599462Z    [33m[2m✓[22m[39m denies reuse of an ID with a changed type[33m 5935[2mms[22m[39m
+2026-12-01T04:01:05.0600032Z    [33m[2m✓[22m[39m denies reuse of an ID with a changed threadId[33m 5860[2mms[22m[39m
+2026-12-01T04:01:05.0601144Z    [33m[2m✓[22m[39m denies reuse of an ID with a changed projectId[33m 6883[2mms[22m[39m
+2026-12-01T04:01:05.0602385Z    [33m[2m✓[22m[39m inspects original payload/revision without current diff, review reads, or any write[33m 7033[2mms[22m[39m
+2026-12-01T04:01:05.0603839Z    [33m[2m✓[22m[39m returns revoked after working copy or account access changes, including confirmed receipts[33m 11768[2mms[22m[39m
+2026-12-01T04:01:05.0605284Z    [33m[2m✓[22m[39m keeps private intent, result, credentials and errors out of events, receipts and snapshots[33m 5638[2mms[22m[39m
+2026-12-01T04:01:05.0606684Z    [33m[2m✓[22m[39m keeps missing and legacy records uncertain without adopting unbound receipts[33m 5546[2mms[22m[39m
+2026-12-01T04:01:05.0608935Z    [33m[2m✓[22m[39m records not-applied only after host rejection before starting and never restarts that ID[33m 7795[2mms[22m[39m
+2026-12-01T04:01:05.0609865Z    [33m[2m✓[22m[39m keeps failures after started uncertain even when there is no receipt[33m 4275[2mms[22m[39m
+2026-12-01T04:01:05.0610651Z    [33m[2m✓[22m[39m keeps completed external write uncertain if durable result commit fails[33m 9571[2mms[22m[39m
+2026-12-01T04:01:05.0611476Z    [33m[2m✓[22m[39m recovers a confirmed review when the remote branch name differs from the managed local branch[33m 7596[2mms[22m[39m
+2026-12-01T04:01:05.0612337Z    [33m[2m✓[22m[39m keeps an active prepared reservation uncertain until its owner durably proves no execution began[33m 10516[2mms[22m[39m
+2026-12-01T04:01:05.0613125Z    [33m[2m✓[22m[39m pins profile access while GitHubTools is awaiting remote validation[33m 6120[2mms[22m[39m
+2026-12-01T04:01:05.0613860Z    [33m[2m✓[22m[39m rejects a profile replaced between inspection identity capture and credential read[33m 7941[2mms[22m[39m
+2026-12-01T04:01:05.0614699Z    [33m[2m✓[22m[39m supports local unstage and commit through the original revision and replays a commit without a second write[33m 18026[2mms[22m[39m
+2026-12-01T04:01:05.0615742Z    [33m[2m✓[22m[39m fetch skips the head preflight, receipts a bounded summary and replays duplicates[33m 7059[2mms[22m[39m
+2026-12-01T04:01:05.0616614Z    [33m[2m✓[22m[39m fetch failure before the write edge is not-applied; pull failure after beginWrite stays uncertain[33m 10376[2mms[22m[39m
+2026-12-01T04:01:05.0617515Z    [33m[2m✓[22m[39m surfaces a fetch auth refusal with its real code after rolling the started marker back to not-applied[33m 10412[2mms[22m[39m
+2026-12-01T04:01:05.7105184Z ▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+2026-12-01T04:01:05.7106194Z 
+2026-12-01T04:01:05.7106611Z     apps/web/src/pdf-draft.ts:31:62:
+2026-12-01T04:01:05.7107792Z       31 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+2026-12-01T04:01:05.7109800Z          ╵                              ~~~~~~~~~~~
+2026-12-01T04:01:05.7112158Z 
+2026-12-01T04:01:05.7124506Z   You need to set the output format to "esm" for "import.meta" to work correctly.
+2026-12-01T04:01:05.7135492Z 
+2026-12-01T04:01:29.6291949Z  [32m✓[39m tests/artifact-settle.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 24026[2mms[22m[39m
+2026-12-01T04:01:29.6292972Z    [32m✓[39m artifact settle and deliberate collapse [2m(11)[22m
+2026-12-01T04:01:29.6294043Z      [33m[2m✓[22m[39m deliberate collapse shrinks the whole artifact and lifts following content, reopen restores the saved input[33m 4868[2mms[22m[39m
+2026-12-01T04:01:29.6294997Z      [33m[2m✓[22m[39m restoration reserves final layout while held and keeps following content fixed (split stability invariant)[33m 1227[2mms[22m[39m
+2026-12-01T04:01:29.6295976Z      [33m[2m✓[22m[39m journal restoration gates the entrance: nothing plays while held, one body reveal after release[33m 1154[2mms[22m[39m
+2026-12-01T04:01:29.6374987Z      [33m[2m✓[22m[39m one body entrance keeps outer geometry stable and cleans up when publication is interrupted[33m 1005[2mms[22m[39m
+2026-12-01T04:01:29.6376519Z      [33m[2m✓[22m[39m nested disclosures, sibling evidence and focus safety shrink without blank slots[33m 2663[2mms[22m[39m
+2026-12-01T04:01:29.6377776Z      [33m[2m✓[22m[39m a Steps panel inside a disclosure collapses and restores its saved step input[33m 2463[2mms[22m[39m
+2026-12-01T04:01:29.6378980Z      [33m[2m✓[22m[39m an inline artifact body keeps no empty reserve below its content[33m 1550[2mms[22m[39m
+2026-12-01T04:01:29.6380314Z      [33m[2m✓[22m[39m reduced and off motion collapse instantly and rapid reversal settles the last state[33m 3159[2mms[22m[39m
+2026-12-01T04:01:29.6383833Z      [33m[2m✓[22m[39m streaming answer growth moves following content down in flow without a gap[33m 2060[2mms[22m[39m
+2026-12-01T04:01:29.6385638Z      [33m[2m✓[22m[39m a failed disclosure action keeps error and retry truthful[33m 707[2mms[22m[39m
+2026-12-01T04:01:29.6388548Z      [33m[2m✓[22m[39m journal reload restores the bound disclosure state without replaying the entrance[33m 2116[2mms[22m[39m
+2026-12-01T04:01:48.3423059Z  [32m✓[39m tests/source-workbench-hermes-v3.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 17775[2mms[22m[39m
+2026-12-01T04:01:48.3424109Z    [33m[2m✓[22m[39m retains first-file M15 evidence across a real Hermes session [Windows native guard, real Python/ACP, scripted model transport][33m 9656[2mms[22m[39m
+2026-12-01T04:01:48.3425172Z    [33m[2m✓[22m[39m delivers prepared M05 memory and retained M15 file evidence through one real Hermes history [Windows, scripted model transport][33m 8118[2mms[22m[39m
+2026-12-01T04:02:30.2608234Z  [32m✓[39m tests/skill-invocation.test.ts [2m([22m[2m36 tests[22m[2m)[22m[33m 41557[2mms[22m[39m
+2026-12-01T04:02:30.2610866Z    [33m[2m✓[22m[39m materializes exact entry bytes and captured support without changing prompt or resources[33m 1051[2mms[22m[39m
+2026-12-01T04:02:30.2612390Z    [33m[2m✓[22m[39m denies stale support, forged identity, cross-source and private-provider references[33m 2181[2mms[22m[39m
+2026-12-01T04:02:30.2614099Z    [33m[2m✓[22m[39m rejects every changed authority dimension before admission[33m 343[2mms[22m[39m
+2026-12-01T04:02:30.2615412Z    [33m[2m✓[22m[39m fences authority changes during catalog awaits and again before commit/runtime/support reads[33m 1356[2mms[22m[39m
+2026-12-01T04:02:30.2616933Z    [33m[2m✓[22m[39m honors pre-abort and an abort that wins a catalog await without producing an admission[33m 677[2mms[22m[39m
+2026-12-01T04:02:30.2618416Z    [33m[2m✓[22m[39m denies support-bytes between fresh catalog custody and materialization[33m 1137[2mms[22m[39m
+2026-12-01T04:02:30.2619213Z    [33m[2m✓[22m[39m denies entry-bytes between fresh catalog custody and materialization[33m 1088[2mms[22m[39m
+2026-12-01T04:02:30.2620412Z    [33m[2m✓[22m[39m denies file-swap between fresh catalog custody and materialization[33m 1069[2mms[22m[39m
+2026-12-01T04:02:30.2621689Z    [33m[2m✓[22m[39m denies directory-swap between fresh catalog custody and materialization[33m 1179[2mms[22m[39m
+2026-12-01T04:02:30.2622960Z    [33m[2m✓[22m[39m denies hardlink between fresh catalog custody and materialization[33m 982[2mms[22m[39m
+2026-12-01T04:02:30.2624207Z    [33m[2m✓[22m[39m denies junction between fresh catalog custody and materialization[33m 680[2mms[22m[39m
+2026-12-01T04:02:30.2625413Z    [33m[2m✓[22m[39m denies extra-file between fresh catalog custody and materialization[33m 986[2mms[22m[39m
+2026-12-01T04:02:30.2626664Z    [33m[2m✓[22m[39m revalidates the canonical source after capture rather than accepting its earlier index[33m 988[2mms[22m[39m
+2026-12-01T04:02:30.2627538Z    [33m[2m✓[22m[39m restores authenticated exact bytes across host restart without rediscovering changed skills[33m 1112[2mms[22m[39m
+2026-12-01T04:02:30.2628319Z    [33m[2m✓[22m[39m rejects command-ID reuse with changed content, model, thinking, reference or authority[33m 1032[2mms[22m[39m
+2026-12-01T04:02:30.2629083Z    [33m[2m✓[22m[39m denies replay tampering and key loss instead of falling back to rediscovery[33m 982[2mms[22m[39m
+2026-12-01T04:02:30.2629873Z    [33m[2m✓[22m[39m denies forged admissions, mismatched runtime owners and arbitrary support paths[33m 1063[2mms[22m[39m
+2026-12-01T04:02:30.2630681Z    [33m[2m✓[22m[39m reads the exact Harness version/document with no latest-name or ambient projection fallback[33m 443[2mms[22m[39m
+2026-12-01T04:02:30.2631439Z    [33m[2m✓[22m[39m denies a package exceeding files instead of silently truncating it[33m 1248[2mms[22m[39m
+2026-12-01T04:02:30.2632337Z    [33m[2m✓[22m[39m denies a package exceeding fileBytes instead of silently truncating it[33m 1044[2mms[22m[39m
+2026-12-01T04:02:30.2633029Z    [33m[2m✓[22m[39m denies a package exceeding packageBytes instead of silently truncating it[33m 1022[2mms[22m[39m
+2026-12-01T04:02:30.2633830Z    [33m[2m✓[22m[39m rejects malformed payloads rather than accepting browser supplied text, paths or authority grants[33m 335[2mms[22m[39m
+2026-12-01T04:02:30.2634714Z    [33m[2m✓[22m[39m selection preserves every reference field without a body read or admission capability, and bundles for browsers[33m 515[2mms[22m[39m
+2026-12-01T04:02:30.2635548Z    [33m[2m✓[22m[39m denies a changed runtime thinking level even when the model is unchanged[33m 999[2mms[22m[39m
+2026-12-01T04:02:30.2636279Z    [33m[2m✓[22m[39m preserves UTF-8 BOM and original line endings in admitted guidance[33m 1334[2mms[22m[39m
+2026-12-01T04:02:30.2637037Z    [33m[2m✓[22m[39m admits all selected references in order, never silently dropping a stale second selection[33m 3140[2mms[22m[39m
+2026-12-01T04:02:30.2638097Z    [33m[2m✓[22m[39m bounds Harness entry bytes before materializing an oversized saved document[33m 440[2mms[22m[39m
+2026-12-01T04:02:30.2639194Z    [33m[2m✓[22m[39m captures only a verified installed App package, without activating its host, and rechecks registry revocation[33m 2496[2mms[22m[39m
+2026-12-01T04:02:30.2640040Z    [33m[2m✓[22m[39m uses the bundled manifest pin and denies an index replacement between custody and capture[33m 2054[2mms[22m[39m
+2026-12-01T04:02:30.2640847Z    [33m[2m✓[22m[39m resolves only the connected canonical project/worktree and denies its root identity changing[33m 1442[2mms[22m[39m
+2026-12-01T04:02:30.2641741Z    [33m[2m✓[22m[39m aborts after capture while the final source recheck is in flight[33m 1109[2mms[22m[39m
+2026-12-01T04:02:30.2642451Z    [33m[2m✓[22m[39m returns cancellation while an obsolete catalog read is still pending[33m 659[2mms[22m[39m
+2026-12-01T04:02:30.2643279Z    [33m[2m✓[22m[39m replays the same command after an actual Store reopen without another message or current-source read[33m 1543[2mms[22m[39m
+2026-12-01T04:02:30.2644153Z    [33m[2m✓[22m[39m precommit authority revalidation leaves message/outbox/capture storage empty on a race[33m 1659[2mms[22m[39m
+2026-12-01T04:02:30.2644987Z    [33m[2m✓[22m[39m sanitizes authority-provider failures at precommit without leaking host paths[33m 1082[2mms[22m[39m
+2026-12-01T04:02:30.2646315Z    [33m[2m✓[22m[39m accepts the parent raw skills array while taking expected authority only from host options[33m 1084[2mms[22m[39m
+2026-12-01T04:02:32.6230357Z  [32m✓[39m tests/theme-contrast.test.ts [2m([22m[2m37 tests[22m[2m)[22m[33m 1882[2mms[22m[39m
+2026-12-01T04:02:32.6231033Z    [32m✓[39m appearance theme contrast audit [2m(37)[22m
+2026-12-01T04:02:32.6231771Z      [33m[2m✓[22m[39m rejects divider tokens on controls recursively, including search/filter/composer frames[33m 637[2mms[22m[39m
+2026-12-01T04:02:32.6232600Z      [33m[2m✓[22m[39m still rejects reviewer boundaries when the divider token is reintroduced[33m 382[2mms[22m[39m
+2026-12-01T04:02:32.6234299Z      [33m[2m✓[22m[39m keeps every custom accent the settings accept readable as text and as a fill[33m 840[2mms[22m[39m
+2026-12-01T04:02:32.9436152Z  [32m✓[39m tests/package-screening-cache-v3.test.ts [2m([22m[2m34 tests[22m[2m)[22m[32m 84[2mms[22m[39m
+2026-12-01T04:02:33.2175442Z  [32m✓[39m tests/memory-retrieval-v3.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 55[2mms[22m[39m
+2026-12-01T04:02:37.5118770Z  [32m✓[39m tests/sidebar-filter-a11y.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 3811[2mms[22m[39m
+2026-12-01T04:02:37.5119585Z    [33m[2m✓[22m[39m exposes the tri-state filter as a labeled cycle and announces changes[33m 521[2mms[22m[39m
+2026-12-01T04:02:37.5121143Z    [33m[2m✓[22m[39m clears the search with Escape or the clear button and announces match counts[33m 749[2mms[22m[39m
+2026-12-01T04:02:37.5122057Z    [33m[2m✓[22m[39m keeps invisible row actions out of hit-testing while revealed actions stay clickable[33m 766[2mms[22m[39m
+2026-12-01T04:02:37.5122870Z    [33m[2m✓[22m[39m keeps pinned settled rows in Settled and restores focus after menu migration[33m 707[2mms[22m[39m
+2026-12-01T04:02:42.0539857Z  [32m✓[39m tests/task-memory-recovery.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 3954[2mms[22m[39m
+2026-12-01T04:02:42.0541327Z    [33m[2m✓[22m[39m reopens SQLite and restores only current owning notes with revision history across deletion[33m 459[2mms[22m[39m
+2026-12-01T04:02:42.0542889Z    [33m[2m✓[22m[39m keeps artifacts, saved edits, accepted inputs and a completed effect authoritative after note recovery[33m 1903[2mms[22m[39m
+2026-12-01T04:02:42.0544349Z    [33m[2m✓[22m[39m injects restored notes once into an installed Pi SDK session and refreshes them after disk restoration and reload[33m 1200[2mms[22m[39m
+2026-12-01T04:02:42.0545812Z    [33m[2m✓[22m[39m continues one durable Pi input after host restart without repeating its original payload[33m 390[2mms[22m[39m
+2026-12-01T04:02:42.3910309Z  [32m✓[39m tests/scoped-conversation-reader.test.ts [2m([22m[2m30 tests[22m[2m)[22m[32m 86[2mms[22m[39m
+2026-12-01T04:02:45.4421005Z  [32m✓[39m tests/runtime-router.test.ts [2m([22m[2m23 tests[22m[2m)[22m[33m 2570[2mms[22m[39m
+2026-12-01T04:02:45.4421894Z    [33m[2m✓[22m[39m lazily isolates account adapters, pins routing and denies cross-account sessions[33m 826[2mms[22m[39m
+2026-12-01T04:02:45.4422792Z    [33m[2m✓[22m[39m scopes named-account model discovery to its provider and blocks a profile being signed in[33m 335[2mms[22m[39m
+2026-12-01T04:02:45.4423701Z    [33m[2m✓[22m[39m rejects redirected named-account directories before any auth or session adapter call[33m 662[2mms[22m[39m
+2026-12-01T04:02:45.4424807Z    [33m[2m✓[22m[39m rejects a resolver that changes the provider of an already acquired account profile[33m 356[2mms[22m[39m
+2026-12-01T04:02:45.4426145Z    [33m[2m✓[22m[39m denies a descendant Pi junction before actual session validation can resolve another account history[33m 312[2mms[22m[39m
+2026-12-01T04:02:53.8144215Z  [32m✓[39m tests/review-regressions.test.ts [2m([22m[2m31 tests[22m[2m)[22m[33m 7850[2mms[22m[39m
+2026-12-01T04:02:53.8145651Z    [33m[2m✓[22m[39m parks input arriving after a completion claim and requires a fresh claim for it[33m 393[2mms[22m[39m
+2026-12-01T04:02:53.8146974Z    [33m[2m✓[22m[39m requires the edit owner before accepting replacement submitted state[33m 325[2mms[22m[39m
+2026-12-01T04:02:53.8148346Z    [33m[2m✓[22m[39m rejects an invalid widget state schema version on update without changing saved artifact state[33m 526[2mms[22m[39m
+2026-12-01T04:02:53.8149833Z    [33m[2m✓[22m[39m preserves a saved widget using an explicit version across update and checkpoint[33m 494[2mms[22m[39m
+2026-12-01T04:02:53.8151279Z    [33m[2m✓[22m[39m preserves a saved widget using the largest safe integer across update and checkpoint[33m 307[2mms[22m[39m
+2026-12-01T04:02:53.8152351Z    [33m[2m✓[22m[39m does not overwrite a Stop that races with model discovery during resume[33m 383[2mms[22m[39m
+2026-12-01T04:02:53.8153339Z    [33m[2m✓[22m[39m never grants a stopped async domain tool the authority of a resumed run[33m 392[2mms[22m[39m
+2026-12-01T04:02:53.8154666Z    [33m[2m✓[22m[39m drops late process progress after Stop without throwing from an event callback[33m 317[2mms[22m[39m
+2026-12-01T04:02:53.8156006Z    [33m[2m✓[22m[39m protects physical credentials when storage was selected through a junction[33m 357[2mms[22m[39m
+2026-12-01T04:02:53.8157775Z    [33m[2m✓[22m[39m pins an explicitly republished request action to the current decision and preserves its accepted revision[33m 376[2mms[22m[39m
+2026-12-01T04:02:53.8158728Z    [33m[2m✓[22m[39m rejects explicitly stale decision bindings and historical actions without a revision[33m 321[2mms[22m[39m
+2026-12-01T04:02:54.2043567Z  [32m✓[39m tests/integration-error-stack-redaction-v3.test.ts [2m([22m[2m32 tests[22m[2m)[22m[32m 27[2mms[22m[39m
+2026-12-01T04:03:03.4853698Z  [32m✓[39m tests/agent-follow-up.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 8106[2mms[22m[39m
+2026-12-01T04:03:03.4854781Z    [33m[2m✓[22m[39m commits one queued ticket and child message before invoking the existing pinned child runtime[33m 353[2mms[22m[39m
+2026-12-01T04:03:03.4855705Z    [33m[2m✓[22m[39m replays the original receipt after Stop without another delivery and rejects changed content under its ID[33m 356[2mms[22m[39m
+2026-12-01T04:03:03.4856645Z    [33m[2m✓[22m[39m rejects a binding revoked after queuing before any inference call, with an honest rejected ticket[33m 695[2mms[22m[39m
+2026-12-01T04:03:03.4857503Z    [33m[2m✓[22m[39m invalidates only the owning visible child transcript when the follow-up message commits[33m 460[2mms[22m[39m
+2026-12-01T04:03:03.4858662Z    [33m[2m✓[22m[39m exposes exact active target and ticket metadata through authenticated no-store reads without a global snapshot[33m 612[2mms[22m[39m
+2026-12-01T04:03:03.4860445Z    [33m[2m✓[22m[39m recovers persisted queued and processing tickets without resending or losing their transcript[33m 965[2mms[22m[39m
+2026-12-01T04:03:03.4861885Z    [33m[2m✓[22m[39m retains proven processing across a later transport error and accepts the exact response[33m 623[2mms[22m[39m
+2026-12-01T04:03:03.4863328Z    [33m[2m✓[22m[39m publishes handled only atomically with its durable answer, even when the observer immediately Stops[33m 817[2mms[22m[39m
+2026-12-01T04:03:03.4864774Z    [33m[2m✓[22m[39m clears an obsolete uncertainty error when exact processing and response evidence arrive[33m 866[2mms[22m[39m
+2026-12-01T04:03:03.4866210Z    [33m[2m✓[22m[39m requires completion from the new entered input instead of retaining the previous turn finish[33m 359[2mms[22m[39m
+2026-12-01T04:03:03.4867622Z    [33m[2m✓[22m[39m allows a fresh completion after exact processing and ignores duplicate entry events[33m 387[2mms[22m[39m
+2026-12-01T04:03:41.9399909Z  [32m✓[39m tests/hermes-original-integration.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 37801[2mms[22m[39m
+2026-12-01T04:03:41.9400948Z    [33m[2m✓[22m[39m persists actual original-worker source generations through the real broker and Service without copying native content[33m 7183[2mms[22m[39m
+2026-12-01T04:03:41.9401983Z    [33m[2m✓[22m[39m runs original Python and ACP through the native broker, persists a skill and finishes through the real Service[33m 8412[2mms[22m[39m
+2026-12-01T04:03:41.9403208Z    [33m[2m✓[22m[39m applies protected original Hermes compaction through authenticated Service HTTP[33m 13153[2mms[22m[39m
+2026-12-01T04:03:41.9404548Z    [33m[2m✓[22m[39m rejects original Hermes compaction when a host decision changes during its summary[33m 9051[2mms[22m[39m
+2026-12-01T04:03:47.0336997Z  [32m✓[39m tests/selective-commit-attribution-v3.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 4858[2mms[22m[39m
+2026-12-01T04:03:47.0338014Z    [33m[2m✓[22m[39m attributes only the proven hunk to the journal owner; a foreign hunk in the same file stays unattributed[33m 475[2mms[22m[39m
+2026-12-01T04:03:47.0338887Z    [33m[2m✓[22m[39m keeps a wholly proven file auto-selectable and an out-of-journal-only file gated[33m 650[2mms[22m[39m
+2026-12-01T04:03:47.0339677Z    [33m[2m✓[22m[39m does not credit a foreign deletion of identical content elsewhere in the file[33m 698[2mms[22m[39m
+2026-12-01T04:03:47.0340651Z    [33m[2m✓[22m[39m does not let a foreign replacement consume the proven deletion's claim[33m 761[2mms[22m[39m
+2026-12-01T04:03:47.0341444Z    [33m[2m✓[22m[39m attributes a proven deletion when the hunk names the other copy of a repeated block[33m 430[2mms[22m[39m
+2026-12-01T04:03:47.0342238Z    [33m[2m✓[22m[39m attributes a mid-file line-ending change without covering a foreign final-newline hunk[33m 797[2mms[22m[39m
+2026-12-01T04:03:47.0343052Z    [33m[2m✓[22m[39m attributes a proven replacement when an earlier insertion shifts preimage lines[33m 632[2mms[22m[39m
+2026-12-01T04:03:47.0343768Z    [33m[2m✓[22m[39m keeps a trailing-newline-only proven write attributable[33m 414[2mms[22m[39m
+2026-12-01T04:03:48.7282829Z  [32m✓[39m tests/control-runtime-v6.test.ts [2m([22m[2m19 tests[22m[2m)[22m[33m 1451[2mms[22m[39m
+2026-12-01T04:03:51.2009968Z  [32m✓[39m tests/tool-effects-v3.test.ts [2m([22m[2m15 tests[22m[2m)[22m[33m 1944[2mms[22m[39m
+2026-12-01T04:03:51.2010862Z    [33m[2m✓[22m[39m issues an approval on operation.approve and consumes it at the single dispatch[33m 603[2mms[22m[39m
+2026-12-01T04:03:51.5063336Z  [32m✓[39m tests/stale-claim-release.test.ts [2m([22m[2m36 tests[22m[2m)[22m[32m 134[2mms[22m[39m
+2026-12-01T04:03:57.6793760Z  [32m✓[39m tests/service.test.ts [2m([22m[2m20 tests[22m[2m)[22m[33m 5665[2mms[22m[39m
+2026-12-01T04:03:57.6795097Z    [32m✓[39m thread and UI integrity [2m(20)[22m
+2026-12-01T04:03:57.6796044Z      [33m[2m✓[22m[39m stores one-line thread titles without changing the first message[33m 307[2mms[22m[39m
+2026-12-01T04:03:57.6797440Z      [33m[2m✓[22m[39m preserves an admitted presentation and rejects a foreign document without replacing it[33m 361[2mms[22m[39m
+2026-12-01T04:03:57.6798619Z      [33m[2m✓[22m[39m records a completed effect arriving after Stop without reviving its run[33m 1237[2mms[22m[39m
+2026-12-01T04:03:57.6799899Z      [33m[2m✓[22m[39m a generated operation button leads to native approval and cannot approve by its label[33m 746[2mms[22m[39m
+2026-12-01T04:04:07.3007270Z  [32m✓[39m tests/context-result-host.test.ts [2m([22m[2m32 tests[22m[2m)[22m[33m 9098[2mms[22m[39m
+2026-12-01T04:04:07.3008768Z    [33m[2m✓[22m[39m spills a real domain result and returns its exact captured JSON through a bounded range[33m 339[2mms[22m[39m
+2026-12-01T04:04:07.3010553Z    [33m[2m✓[22m[39m observes only the delivered preview envelope when compiler and retention are both enabled[33m 313[2mms[22m[39m
+2026-12-01T04:04:07.3011711Z    [33m[2m✓[22m[39m denies retained bytes after the original grant is removed[33m 319[2mms[22m[39m
+2026-12-01T04:04:07.3012680Z    [33m[2m✓[22m[39m denies retained bytes after the original grant is foreign[33m 341[2mms[22m[39m
+2026-12-01T04:04:07.3013717Z    [33m[2m✓[22m[39m denies a retained result after the current project binding changes[33m 358[2mms[22m[39m
+2026-12-01T04:04:07.3014823Z    [33m[2m✓[22m[39m denies a retained result after the current thinking binding changes[33m 408[2mms[22m[39m
+2026-12-01T04:04:07.3015684Z    [33m[2m✓[22m[39m rejects replaced grant roots and new hard links to captured sources[33m 341[2mms[22m[39m
+2026-12-01T04:04:07.3016496Z    [33m[2m✓[22m[39m suppresses a preview when the captured physical source is replaced during persistence[33m 462[2mms[22m[39m
+2026-12-01T04:04:07.3017488Z    [33m[2m✓[22m[39m does not reconstruct live invocation authority from persisted result metadata after Service reopen[33m 520[2mms[22m[39m
+2026-12-01T04:04:07.3018441Z    [33m[2m✓[22m[39m freezes catalog authority before an integration callback can mutate the call object[33m 318[2mms[22m[39m
+2026-12-01T04:04:07.3019242Z    [33m[2m✓[22m[39m does not let a mutated original call bypass the grant required by its retained handle[33m 435[2mms[22m[39m
+2026-12-01T04:04:07.3020366Z    [33m[2m✓[22m[39m suppresses a cached 48000-byte effect result without fresh resource authority (retention enabled: false)[33m 411[2mms[22m[39m
+2026-12-01T04:04:07.3021221Z    [33m[2m✓[22m[39m does not wrap a small result merely because retained retrieval is enabled[33m 469[2mms[22m[39m
+2026-12-01T04:04:07.3021934Z    [33m[2m✓[22m[39m does not replay a cached range after its original grant is revoked[33m 355[2mms[22m[39m
+2026-12-01T04:04:07.3022650Z    [33m[2m✓[22m[39m admits at most four actual context reads with deferred schemas false[33m 322[2mms[22m[39m
+2026-12-01T04:04:07.9027383Z  [32m✓[39m tests/verification-executor-binding.test.ts [2m([22m[2m35 tests[22m[2m)[22m[33m 346[2mms[22m[39m
+2026-12-01T04:04:15.9403746Z  [32m✓[39m tests/plan-key-connections.test.ts [2m([22m[2m43 tests[22m[2m)[22m[33m 6898[2mms[22m[39m
+2026-12-01T04:04:15.9404433Z    [32m✓[39m dedicated stored plan-key connections [2m(43)[22m
+2026-12-01T04:04:15.9405096Z      [33m[2m✓[22m[39m bounds Kimi validation when the transport does not answer[33m 311[2mms[22m[39m
+2026-12-01T04:04:15.9405902Z      [33m[2m✓[22m[39m captures openai-responses Go SDK transport through the fixed plan boundary[33m 329[2mms[22m[39m
+2026-12-01T04:04:15.9406715Z      [33m[2m✓[22m[39m captures anthropic-messages Go SDK transport through the fixed plan boundary[33m 538[2mms[22m[39m
+2026-12-01T04:04:15.9407723Z      [33m[2m✓[22m[39m requires a stable Go session before any inference transport[33m 312[2mms[22m[39m
+2026-12-01T04:04:15.9408484Z      [33m[2m✓[22m[39m never resolves a foreign command credential during native provider background refresh[33m 532[2mms[22m[39m
+2026-12-01T04:04:18.0301207Z  [32m✓[39m tests/cursor-driver.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 1881[2mms[22m[39m
+2026-12-01T04:04:18.0301883Z    [32m✓[39m Cursor official worker facade [2m(12)[22m
+2026-12-01T04:04:18.0302599Z      [33m[2m✓[22m[39m starts the actual fixed worker and exits it on startup cancellation without SDK login[33m 601[2mms[22m[39m
+2026-12-01T04:04:18.0303529Z      [33m[2m✓[22m[39m starts and closes the actual discovery worker without accepting an unproven private credential file[33m 591[2mms[22m[39m
+2026-12-01T04:04:25.9146743Z  [32m✓[39m tests/verification-artifact-gate-v3.test.ts [2m([22m[2m26 tests[22m[2m)[22m[33m 7373[2mms[22m[39m
+2026-12-01T04:04:25.9148032Z    [32m✓[39m current artifact custody in the verification gate [2m(19)[22m
+2026-12-01T04:04:25.9149317Z      [33m[2m✓[22m[39m accepts an executed browser assertion with retained log evidence and no required screenshot[33m 344[2mms[22m[39m
+2026-12-01T04:04:25.9150834Z      [33m[2m✓[22m[39m loses current verification in every production projection when screenshot bytes are deleted[33m 319[2mms[22m[39m
+2026-12-01T04:04:25.9152362Z      [33m[2m✓[22m[39m bounds the full current artifact read cut and leaves omitted required artifacts blocked[33m 2958[2mms[22m[39m
+2026-12-01T04:04:25.9153581Z    [32m✓[39m bounded scoped security findings in the panel read model [2m(7)[22m
+2026-12-01T04:04:25.9154676Z      [33m[2m✓[22m[39m marks a finding stale when the source file changed after recording[33m 364[2mms[22m[39m
+2026-12-01T04:04:25.9155467Z      [33m[2m✓[22m[39m bounds the list with an omission count[33m 391[2mms[22m[39m
+2026-12-01T04:04:26.5314978Z  [32m✓[39m tests/agents-workspace.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 394[2mms[22m[39m
+2026-12-01T04:04:30.0482062Z  [32m✓[39m tests/accounts.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 2847[2mms[22m[39m
+2026-12-01T04:04:30.0482960Z    [33m[2m✓[22m[39m does not forward natural settlement until the native adapter has stopped using credentials[33m 396[2mms[22m[39m
+2026-12-01T04:04:36.2569488Z  [32m✓[39m tests/memory-extraction-scheduler-v3.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 5417[2mms[22m[39m
+2026-12-01T04:04:36.2570382Z    [33m[2m✓[22m[39m aborts queued acquisition on timeout with no factory, calls or source bytes[33m 427[2mms[22m[39m
+2026-12-01T04:04:36.2572036Z    [33m[2m✓[22m[39m revalidates consent after queued admission and before creating a runtime[33m 491[2mms[22m[39m
+2026-12-01T04:04:36.2572853Z    [33m[2m✓[22m[39m revalidates account after queued admission and before creating a runtime[33m 605[2mms[22m[39m
+2026-12-01T04:04:36.2573570Z    [33m[2m✓[22m[39m retains the shared permit when native cancel fails[33m 637[2mms[22m[39m
+2026-12-01T04:04:36.2574357Z    [33m[2m✓[22m[39m joins the original cancellation promise when it settles instead of releasing through a second cancel call[33m 337[2mms[22m[39m
+2026-12-01T04:04:36.2575191Z    [33m[2m✓[22m[39m retains the permit when cancellation begins during successful disposal[33m 423[2mms[22m[39m
+2026-12-01T04:04:36.2576405Z    [33m[2m✓[22m[39m production Service composition forwards the shared per-account background admission through its memory host[33m 526[2mms[22m[39m
+2026-12-01T04:04:43.3915713Z  [32m✓[39m tests/composer-commands.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 6573[2mms[22m[39m
+2026-12-01T04:04:43.3916386Z    [32m✓[39m slash-command palette [2m(11)[22m
+2026-12-01T04:04:43.3917059Z      [33m[2m✓[22m[39m shows the final command without scrolling when fixed footer rows are present[33m 989[2mms[22m[39m
+2026-12-01T04:04:43.3918110Z      [33m[2m✓[22m[39m keeps one command row visible when a narrow short viewport squeezes the palette[33m 659[2mms[22m[39m
+2026-12-01T04:04:43.3919131Z      [33m[2m✓[22m[39m keeps the palette dismissed while editing the token after Escape[33m 379[2mms[22m[39m
+2026-12-01T04:04:43.3920600Z      [33m[2m✓[22m[39m reopens for the next slash token after the dismissed one is deleted[33m 408[2mms[22m[39m
+2026-12-01T04:04:43.3925265Z      [33m[2m✓[22m[39m stays closed when the dismissed token regains focus[33m 457[2mms[22m[39m
+2026-12-01T04:04:43.3926557Z      [33m[2m✓[22m[39m stays closed when the dismissed token is edited through a selection[33m 405[2mms[22m[39m
+2026-12-01T04:04:43.3927758Z      [33m[2m✓[22m[39m reopens on refocus after an outside click without Escape[33m 464[2mms[22m[39m
+2026-12-01T04:04:43.3928615Z      [33m[2m✓[22m[39m reopens when the token is deleted and retyped after an outside dismiss without blur[33m 587[2mms[22m[39m
+2026-12-01T04:04:43.3929396Z      [33m[2m✓[22m[39m forgets an outside dismissal after editing and restoring the same query[33m 355[2mms[22m[39m
+2026-12-01T04:04:43.3930193Z      [33m[2m✓[22m[39m resets Escape dismissal when selection navigation leaves and returns to the token[33m 352[2mms[22m[39m
+2026-12-01T04:04:43.3930981Z      [33m[2m✓[22m[39m captures selection exits before React batches the native listener updates[33m 346[2mms[22m[39m
+2026-12-01T04:04:49.2165740Z  [32m✓[39m tests/workspace-action-outcome-authority.test.ts [2m([22m[2m24 tests[22m[2m)[22m[33m 5474[2mms[22m[39m
+2026-12-01T04:04:49.2166642Z    [33m[2m✓[22m[39m denies admission when binding changes during credential read[33m 370[2mms[22m[39m
+2026-12-01T04:04:49.2167373Z    [33m[2m✓[22m[39m denies admission when authority changes during credential read[33m 532[2mms[22m[39m
+2026-12-01T04:04:49.2168064Z    [33m[2m✓[22m[39m denies admission when epoch-aba changes during credential read[33m 586[2mms[22m[39m
+2026-12-01T04:04:49.2168772Z    [33m[2m✓[22m[39m does not publish stale inspection after a credential await[33m 321[2mms[22m[39m
+2026-12-01T04:04:49.2169426Z    [33m[2m✓[22m[39m rechecks replay at the final public Promise continuation[33m 418[2mms[22m[39m
+2026-12-01T04:04:49.2170148Z    [33m[2m✓[22m[39m retains known write evidence while revoking the current binding projection[33m 346[2mms[22m[39m
+2026-12-01T04:04:49.2170863Z    [33m[2m✓[22m[39m rejects invalid command ID  before persistence or dispatch[33m 341[2mms[22m[39m
+2026-12-01T04:04:54.9026922Z  [32m✓[39m tests/project-memory-request-http-v3.test.ts [2m([22m[2m12 tests[22m[2m)[22m[33m 4927[2mms[22m[39m
+2026-12-01T04:04:54.9028117Z    [33m[2m✓[22m[39m requires the Personal host session and CSRF before preparing or excluding memory[33m 538[2mms[22m[39m
+2026-12-01T04:04:54.9028977Z    [33m[2m✓[22m[39m returns only captured requests from latest and does not start a runtime during preview[33m 318[2mms[22m[39m
+2026-12-01T04:04:54.9029863Z    [33m[2m✓[22m[39m fences exclusion by exact route project, owner scope, context generation and selected revision[33m 319[2mms[22m[39m
+2026-12-01T04:04:54.9030802Z    [33m[2m✓[22m[39m dispatches the exact excluded token through commands, preserves retry identity and makes captured recall immutable[33m 444[2mms[22m[39m
+2026-12-01T04:04:54.9032091Z    [33m[2m✓[22m[39m rejects a prepared token with a changed prompt before command admission[33m 501[2mms[22m[39m
+2026-12-01T04:04:54.9033278Z    [33m[2m✓[22m[39m rejects a prepared token with a changed thread before command admission[33m 809[2mms[22m[39m
+2026-12-01T04:04:54.9034726Z    [33m[2m✓[22m[39m returns null while disabled and for an unbound first-send owner, then captures its automatically allocated request[33m 325[2mms[22m[39m
+2026-12-01T04:04:54.9036201Z    [33m[2m✓[22m[39m blocks native dispatch when HTTP forget revokes a selection during asynchronous finalization[33m 422[2mms[22m[39m
+2026-12-01T04:04:54.9037944Z    [33m[2m✓[22m[39m keeps plaintext matched terms ephemeral before and after forgotten memory reaches purge completion[33m 457[2mms[22m[39m
+2026-12-01T04:04:55.1460949Z  [32m✓[39m tests/code-review-unit.test.ts [2m([22m[2m21 tests[22m[2m)[22m[32m 32[2mms[22m[39m
+2026-12-01T04:04:55.9889926Z  [32m✓[39m tests/model-transport-v3.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 601[2mms[22m[39m
+2026-12-01T04:04:56.8378416Z  [32m✓[39m tests/keyboard-bindings.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 73[2mms[22m[39m
+2026-12-01T04:04:59.2137612Z  [32m✓[39m tests/memory-extraction-runtime-v3.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 2131[2mms[22m[39m
+2026-12-01T04:04:59.2138593Z    [33m[2m✓[22m[39m persists known zero dispatches after observer opt-out even while native teardown remains occupied[33m 491[2mms[22m[39m
+2026-12-01T04:04:59.5450960Z  [32m✓[39m tests/execution-boundary-v3.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 122[2mms[22m[39m
+2026-12-01T04:05:05.5512227Z  [32m✓[39m tests/session-branch-v3.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 5467[2mms[22m[39m
+2026-12-01T04:05:05.5513755Z    [32m✓[39m Inspect point — immutable fixed cut [2m(7)[22m
+2026-12-01T04:05:05.5515025Z      [33m[2m✓[22m[39m does not exceed the Inspect content budget when the newest message alone is over it[33m 335[2mms[22m[39m
+2026-12-01T04:05:05.5516492Z      [33m[2m✓[22m[39m records explicit incomplete coverage for a truncated capture[33m 3430[2mms[22m[39m
+2026-12-01T04:05:07.3822535Z  [32m✓[39m tests/remote-transport-v3.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 1535[2mms[22m[39m
+2026-12-01T04:05:07.3823909Z    [33m[2m✓[22m[39m M17-S01 owned-test TLS transport: identity enforcement, auth gate, bounded read, revocation and teardown[33m 1105[2mms[22m[39m
+2026-12-01T04:05:07.3825233Z    [33m[2m✓[22m[39m keeps rejected admission, pairing, and each granted device independent and expires their budgets[33m 428[2mms[22m[39m
+2026-12-01T04:05:08.6969915Z  [32m✓[39m tests/browser-consent-v3.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 1104[2mms[22m[39m
+2026-12-01T04:05:10.4029549Z  [32m✓[39m tests/packaged-providers.test.ts [2m([22m[2m15 tests[22m[2m)[22m[33m 1478[2mms[22m[39m
+2026-12-01T04:05:10.4030563Z    [32m✓[39m packaged provider custody [2m(15)[22m
+2026-12-01T04:05:10.4031359Z      [33m[2m✓[22m[39m imports the actual installed SDK with an explicit empty store and runs only the stock rg version helper[33m 1075[2mms[22m[39m
+2026-12-01T04:05:17.4602968Z  [32m✓[39m tests/project-memory-preparation-ui.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 6820[2mms[22m[39m
+2026-12-01T04:05:17.4603918Z    [33m[2m✓[22m[39m keeps visible prepared controls on their committed disabled during a suspended render[33m 4517[2mms[22m[39m
+2026-12-01T04:05:17.4604807Z    [33m[2m✓[22m[39m keeps visible prepared controls on their committed input during a suspended render[33m 2237[2mms[22m[39m
+2026-12-01T04:05:17.6954374Z  [32m✓[39m tests/desktop-control-v3.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+2026-12-01T04:05:19.1006293Z  [32m✓[39m tests/credential-store.test.ts [2m([22m[2m34 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 298[2mms[22m[39m
+2026-12-01T04:05:20.0002877Z  [32m✓[39m tests/composer-prediction.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 691[2mms[22m[39m
+2026-12-01T04:05:34.2760497Z  [32m✓[39m tests/context7-approved-operation-v3.test.mjs [2m([22m[2m22 tests[22m[2m)[22m[33m 13567[2mms[22m[39m
+2026-12-01T04:05:34.2761935Z    [32m✓[39m Context7 SecretRef through the real approved Operation lifecycle [2m(22)[22m
+2026-12-01T04:05:34.2763189Z      [33m[2m✓[22m[39m prepares bound opaque metadata without approval or credential delivery[33m 303[2mms[22m[39m
+2026-12-01T04:05:34.2764979Z      [33m[2m✓[22m[39m delivers the exact configured credential once after signed approval and closes that session[33m 1172[2mms[22m[39m
+2026-12-01T04:05:34.2766319Z      [33m[2m✓[22m[39m supports approved tool discovery without starting a child from an ordinary list request[33m 1065[2mms[22m[39m
+2026-12-01T04:05:34.2767431Z      [33m[2m✓[22m[39m refuses a reference after credential replace[33m 425[2mms[22m[39m
+2026-12-01T04:05:34.2768473Z      [33m[2m✓[22m[39m refuses a reference after credential clear[33m 473[2mms[22m[39m
+2026-12-01T04:05:34.2769558Z      [33m[2m✓[22m[39m rejects changed entry bytes before credential resolution[33m 413[2mms[22m[39m
+2026-12-01T04:05:34.2770710Z      [33m[2m✓[22m[39m rejects changed manifest bytes before credential resolution[33m 437[2mms[22m[39m
+2026-12-01T04:05:34.2771958Z      [33m[2m✓[22m[39m rejects a replaced working-directory identity even with the same path[33m 550[2mms[22m[39m
+2026-12-01T04:05:34.2772753Z      [33m[2m✓[22m[39m keeps a native custody denial closed without a fallback child[33m 364[2mms[22m[39m
+2026-12-01T04:05:34.2773466Z      [33m[2m✓[22m[39m rechecks the exact owner after asynchronous custody acquisition[33m 418[2mms[22m[39m
+2026-12-01T04:05:34.2774241Z      [33m[2m✓[22m[39m redacts a known credential before the approved result reaches public Store records[33m 1004[2mms[22m[39m
+2026-12-01T04:05:34.2775054Z      [33m[2m✓[22m[39m rejects a credential below the redactor tracking minimum before any child starts[33m 438[2mms[22m[39m
+2026-12-01T04:05:34.2775804Z      [33m[2m✓[22m[39m drains a real pending child and records uncertainty after native loss[33m 1178[2mms[22m[39m
+2026-12-01T04:05:34.2776544Z      [33m[2m✓[22m[39m drains a real pending child and records uncertainty after key revocation[33m 987[2mms[22m[39m
+2026-12-01T04:05:34.2777249Z      [33m[2m✓[22m[39m drains a real pending child and records uncertainty after Stop[33m 1084[2mms[22m[39m
+2026-12-01T04:05:34.2778030Z      [33m[2m✓[22m[39m preserves the observed result when native custody rejects after confirmed child teardown[33m 1165[2mms[22m[39m
+2026-12-01T04:05:34.2778859Z      [33m[2m✓[22m[39m retains known uncertainty when native release rejects after interrupted child work[33m 1112[2mms[22m[39m
+2026-12-01T04:05:34.6599564Z  [32m✓[39m tests/workbench-recovery-v3.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 233[2mms[22m[39m
+2026-12-01T04:05:35.2021257Z [90mstdout[2m | tests/baseline-workloads-v3.test.ts[2m > [22m[2mmeasures real SQLite source reads for a 1,024-source growing context
+2026-12-01T04:05:35.2028669Z [22m[39mM01_OFFLINE_BENCHMARK {"scope":"OFFLINE_CORE_ONLY","workflowSha":"a47ca207075dbe8ce01603b118d4a932b057c80d","runtime":{"node":"v24.22.2","platform":"win32","architecture":"x64"},"sampleCountPerArm":1,"record":{"fixture":"long-session","model":null,"account":null,"seed":42,"config":"16 growing cuts of 64 sources: fresh compiler per cut versus incremental compiler reuse","baseline":{"role":"baseline","status":"PASS","measurement":{"elapsedMs":95.5403,"coldStartMs":null,"firstPublicResponseMs":null,"requests":null,"inputBytes":4628828,"outputBytes":1530331,"cacheInputBytes":null,"cacheOutputBytes":null,"totalCostBytes":null,"backgroundCostBytes":null,"completionQuality":null}},"candidate":{"role":"candidate","status":"PASS","measurement":{"elapsedMs":25.76909999999998,"coldStartMs":null,"firstPublicResponseMs":null,"requests":null,"inputBytes":544682,"outputBytes":1530331,"cacheInputBytes":null,"cacheOutputBytes":null,"totalCostBytes":null,"backgroundCostBytes":null,"completionQuality":null}},"notes":["Current core code with synthetic local inputs; no provider or native model request was executed.","Elapsed time measures one local core call sequence; no latency improvement or product performance claim.","Input bytes are actual SQLite source text reads, including repeated reads; output bytes are serialized metadata receipts. Fixture writes and output serialization are outside the timer."]},"observations":{"sourceCount":1024,"cuts":16,"baselineSourceReads":8704,"candidateSourceReads":1024,"identicalReceipts":true},"limitations":["Current code and owned deterministic inputs, with no provider or model request.","Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.","PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."]}
+2026-12-01T04:05:35.2033924Z 
+2026-12-01T04:05:35.2082206Z [90mstdout[2m | tests/baseline-workloads-v3.test.ts[2m > [22m[2mmeasures independent eager and progressive 100-tool schema projections
+2026-12-01T04:05:35.2094790Z [22m[39mM01_OFFLINE_BENCHMARK {"scope":"OFFLINE_CORE_ONLY","workflowSha":"a47ca207075dbe8ce01603b118d4a932b057c80d","runtime":{"node":"v24.22.2","platform":"win32","architecture":"x64"},"sampleCountPerArm":1,"record":{"fixture":"tool-catalog-100","model":null,"account":null,"seed":42,"config":"Same admitted schemas, two request projections: all direct versus one direct plus one described deferred tool","baseline":{"role":"baseline","status":"PASS","measurement":{"elapsedMs":1.147199999999998,"coldStartMs":null,"firstPublicResponseMs":null,"requests":null,"inputBytes":22291,"outputBytes":40176,"cacheInputBytes":null,"cacheOutputBytes":null,"totalCostBytes":null,"backgroundCostBytes":null,"completionQuality":null}},"candidate":{"role":"candidate","status":"PASS","measurement":{"elapsedMs":0.45450000000005275,"coldStartMs":null,"firstPublicResponseMs":null,"requests":null,"inputBytes":22489,"outputBytes":609,"cacheInputBytes":null,"cacheOutputBytes":null,"totalCostBytes":null,"backgroundCostBytes":null,"completionQuality":null}},"notes":["Current core code with synthetic local inputs; no provider or native model request was executed.","Elapsed time measures one local core call sequence; no latency improvement or product performance claim.","Input bytes serialize registered catalog entries; output bytes sum the two actual frozen tool-schema arrays. Discovery permissions are identical; no invocation occurred."]},"observations":{"registeredTools":100,"baselineVisibleTools":[99,99],"candidateVisibleTools":[1,2]},"limitations":["Current code and owned deterministic inputs, with no provider or model request.","Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.","PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."]}
+2026-12-01T04:05:35.2104060Z 
+2026-12-01T04:05:35.2184015Z [90mstdout[2m | tests/baseline-workloads-v3.test.ts[2m > [22m[2mmeasures independent eager and progressive 500-tool schema projections
+2026-12-01T04:05:35.2191883Z [22m[39mM01_OFFLINE_BENCHMARK {"scope":"OFFLINE_CORE_ONLY","workflowSha":"a47ca207075dbe8ce01603b118d4a932b057c80d","runtime":{"node":"v24.22.2","platform":"win32","architecture":"x64"},"sampleCountPerArm":1,"record":{"fixture":"tool-catalog-500","model":null,"account":null,"seed":42,"config":"Same admitted schemas, two request projections: all direct versus one direct plus one described deferred tool","baseline":{"role":"baseline","status":"PASS","measurement":{"elapsedMs":3.468099999999936,"coldStartMs":null,"firstPublicResponseMs":null,"requests":null,"inputBytes":111891,"outputBytes":203374,"cacheInputBytes":null,"cacheOutputBytes":null,"totalCostBytes":null,"backgroundCostBytes":null,"completionQuality":null}},"candidate":{"role":"candidate","status":"PASS","measurement":{"elapsedMs":1.5069999999999482,"coldStartMs":null,"firstPublicResponseMs":null,"requests":null,"inputBytes":112889,"outputBytes":609,"cacheInputBytes":null,"cacheOutputBytes":null,"totalCostBytes":null,"backgroundCostBytes":null,"completionQuality":null}},"notes":["Current core code with synthetic local inputs; no provider or native model request was executed.","Elapsed time measures one local core call sequence; no latency improvement or product performance claim.","Input bytes serialize registered catalog entries; output bytes sum the two actual frozen tool-schema arrays. Discovery permissions are identical; no invocation occurred."]},"observations":{"registeredTools":500,"baselineVisibleTools":[499,499],"candidateVisibleTools":[1,2]},"limitations":["Current code and owned deterministic inputs, with no provider or model request.","Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.","PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."]}
+2026-12-01T04:05:35.2197548Z 
+2026-12-01T04:05:35.7162310Z [90mstdout[2m | tests/baseline-workloads-v3.test.ts[2m > [22m[2mmeasures bounded inspection of 2,000 actual SQLite operation records
+2026-12-01T04:05:35.7173598Z [22m[39mM01_OFFLINE_BENCHMARK {"scope":"OFFLINE_CORE_ONLY","workflowSha":"a47ca207075dbe8ce01603b118d4a932b057c80d","runtime":{"node":"v24.22.2","platform":"win32","architecture":"x64"},"sampleCountPerArm":1,"record":{"fixture":"large-ui-history","model":null,"account":null,"seed":42,"config":"Same retained operations: full same-thread Store read versus bounded task-inspection metadata projection","baseline":{"role":"baseline","status":"PASS","measurement":{"elapsedMs":35.46889999999996,"coldStartMs":null,"firstPublicResponseMs":null,"requests":null,"inputBytes":null,"outputBytes":16936671,"cacheInputBytes":null,"cacheOutputBytes":null,"totalCostBytes":null,"backgroundCostBytes":null,"completionQuality":null}},"candidate":{"role":"candidate","status":"PASS","measurement":{"elapsedMs":19.58409999999992,"coldStartMs":null,"firstPublicResponseMs":null,"requests":null,"inputBytes":null,"outputBytes":3249,"cacheInputBytes":null,"cacheOutputBytes":null,"totalCostBytes":null,"backgroundCostBytes":null,"completionQuality":null}},"notes":["Current core code with synthetic local inputs; no provider or native model request was executed.","Elapsed time measures one local core call sequence; no latency improvement or product performance claim.","Read-model response bytes only; this does not measure browser rendering or history virtualization. SQLite page input bytes are unmeasured; retained full results are checked after inspection."]},"observations":{"retainedOperations":2000,"resultBytesPerOperation":8192,"fullResultsPreserved":true},"limitations":["Current code and owned deterministic inputs, with no provider or model request.","Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.","PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."]}
+2026-12-01T04:05:35.7182140Z 
+2026-12-01T04:05:35.7254916Z  [32m✓[39m tests/baseline-workloads-v3.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 794[2mms[22m[39m
+2026-12-01T04:05:35.7256418Z    [33m[2m✓[22m[39m measures bounded inspection of 2,000 actual SQLite operation records[33m 500[2mms[22m[39m
+2026-12-01T04:05:36.5388358Z  [32m✓[39m tests/project-memory-ui.test.ts [2m([22m[2m22 tests[22m[2m)[22m[33m 665[2mms[22m[39m
+2026-12-01T04:05:36.5389264Z    [33m[2m✓[22m[39m makes project memory reachable from an owning main project context without making a request[33m 387[2mms[22m[39m
+2026-12-01T04:05:37.8187486Z  [32m✓[39m tests/official-runtime-cursor-integration.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 883[2mms[22m[39m
+2026-12-01T04:05:37.8188464Z    [33m[2m✓[22m[39m owns discovery children before awaiting SDK results and waits for their cancellation on dispose[33m 322[2mms[22m[39m
+2026-12-01T04:05:42.0119029Z  [32m✓[39m tests/public-source.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 3832[2mms[22m[39m
+2026-12-01T04:05:42.0120055Z    [32m✓[39m reviewed public source allowlist [2m(13)[22m
+2026-12-01T04:05:42.0121090Z      [33m[2m✓[22m[39m resolves the staged host and worker entries using only admitted runtime sources[33m 549[2mms[22m[39m
+2026-12-01T04:05:42.0122695Z      [33m[2m✓[22m[39m resolves the staged browser entry using only admitted public sources[33m 1247[2mms[22m[39m
+2026-12-01T04:05:42.0123851Z      [33m[2m✓[22m[39m resolves the staged desktop entries using only admitted public sources[33m 350[2mms[22m[39m
+2026-12-01T04:05:42.0125109Z      [33m[2m✓[22m[39m admits the local import closure of exported TypeScript and JavaScript inputs[33m 979[2mms[22m[39m
+2026-12-01T04:05:43.9051754Z  [32m✓[39m tests/history-import-decisions-v6.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 1372[2mms[22m[39m
+2026-12-01T04:05:44.1610801Z  [32m✓[39m tests/skill-materialize.test.ts [2m([22m[2m63 tests[22m[2m)[22m[32m 36[2mms[22m[39m
+2026-12-01T04:05:53.4529524Z  [32m✓[39m tests/host-effect-authenticator-v3.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 9070[2mms[22m[39m
+2026-12-01T04:05:53.4530230Z    [32m✓[39m real Windows effect-key custody [2m(8)[22m
+2026-12-01T04:05:53.4530933Z      [33m[2m✓[22m[39m persists through real CurrentUser DPAPI and reopens the same authority[33m 1768[2mms[22m[39m
+2026-12-01T04:05:53.4532331Z      [33m[2m✓[22m[39m allows only one competing initializer and never overwrites its key[33m 1015[2mms[22m[39m
+2026-12-01T04:05:53.4533590Z      [33m[2m✓[22m[39m holds read-only file custody until close[33m 1037[2mms[22m[39m
+2026-12-01T04:05:53.4534501Z      [33m[2m✓[22m[39m owns custody independently after an ambient native guard closes[33m 1338[2mms[22m[39m
+2026-12-01T04:05:53.4535392Z      [33m[2m✓[22m[39m refuses lost keys and refuses to recreate a partially initialized profile[33m 977[2mms[22m[39m
+2026-12-01T04:05:53.4538336Z      [33m[2m✓[22m[39m binds the key to its exact profile and requested key identity[33m 1297[2mms[22m[39m
+2026-12-01T04:05:53.4539245Z      [33m[2m✓[22m[39m refuses multi-link key files and hides unprotect failure details[33m 981[2mms[22m[39m
+2026-12-01T04:05:53.4540026Z      [33m[2m✓[22m[39m revokes synchronous authority when its actual owned native guard exits[33m 639[2mms[22m[39m
+2026-12-01T04:05:58.9155428Z  [32m✓[39m tests/widget-action-owner.test.ts [2m([22m[2m12 tests[22m[2m)[22m[33m 4971[2mms[22m[39m
+2026-12-01T04:05:58.9156555Z    [32m✓[39m widget pending action ownership [2m(12)[22m
+2026-12-01T04:05:58.9157444Z      [33m[2m✓[22m[39m does not show an old action error in B[33m 419[2mms[22m[39m
+2026-12-01T04:05:58.9158488Z      [33m[2m✓[22m[39m keeps A lease until its checkpoint settles after B mounts[33m 338[2mms[22m[39m
+2026-12-01T04:05:58.9159938Z      [33m[2m✓[22m[39m keeps A lease until its queued action settles after B mounts[33m 333[2mms[22m[39m
+2026-12-01T04:05:58.9161054Z      [33m[2m✓[22m[39m does not show an old checkpoint success in B[33m 382[2mms[22m[39m
+2026-12-01T04:05:58.9161853Z      [33m[2m✓[22m[39m does not show an old checkpoint error in B[33m 372[2mms[22m[39m
+2026-12-01T04:05:58.9162743Z      [33m[2m✓[22m[39m keeps old A lease success bound to its original generation after A-B-A[33m 388[2mms[22m[39m
+2026-12-01T04:05:58.9163981Z      [33m[2m✓[22m[39m keeps old A lease error bound to its original generation after A-B-A[33m 371[2mms[22m[39m
+2026-12-01T04:05:58.9165037Z      [33m[2m✓[22m[39m does not show an old lease error in B[33m 362[2mms[22m[39m
+2026-12-01T04:05:58.9165948Z      [33m[2m✓[22m[39m retains A action ownership after A lease settles[33m 327[2mms[22m[39m
+2026-12-01T04:06:10.0697730Z  [32m✓[39m tests/managed-git-family.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 10604[2mms[22m[39m
+2026-12-01T04:06:10.0698699Z    [33m[2m✓[22m[39m requires host attestation for linked worktrees and retains ordinary repositories[33m 1099[2mms[22m[39m
+2026-12-01T04:06:10.0699578Z    [33m[2m✓[22m[39m snapshots the attested worktree HEAD, index and source, without other worktrees or hooks[33m 1115[2mms[22m[39m
+2026-12-01T04:06:10.0700644Z    [33m[2m✓[22m[39m passes only the host-resolved family for the granted domain repository root[33m 1120[2mms[22m[39m
+2026-12-01T04:06:10.0701452Z    [33m[2m✓[22m[39m rejects unsupported common config even when the worktree provides a config override[33m 666[2mms[22m[39m
+2026-12-01T04:06:10.0702214Z    [33m[2m✓[22m[39m refuses an unrelated linked worktree even with another trusted binding[33m 327[2mms[22m[39m
+2026-12-01T04:06:10.0702892Z    [33m[2m✓[22m[39m refuses changed managed identity[33m 762[2mms[22m[39m
+2026-12-01T04:06:10.0703834Z    [33m[2m✓[22m[39m refuses changed managed common identity[33m 593[2mms[22m[39m
+2026-12-01T04:06:10.0704817Z    [33m[2m✓[22m[39m refuses changed managed git identity[33m 578[2mms[22m[39m
+2026-12-01T04:06:10.0705697Z    [33m[2m✓[22m[39m refuses changed managed pointer[33m 805[2mms[22m[39m
+2026-12-01T04:06:10.0706560Z    [33m[2m✓[22m[39m refuses changed managed backref[33m 638[2mms[22m[39m
+2026-12-01T04:06:10.0707420Z    [33m[2m✓[22m[39m refuses changed managed commondir[33m 567[2mms[22m[39m
+2026-12-01T04:06:10.0708275Z    [33m[2m✓[22m[39m refuses changed managed config[33m 567[2mms[22m[39m
+2026-12-01T04:06:10.0708811Z    [33m[2m✓[22m[39m refuses changed managed alternates[33m 585[2mms[22m[39m
+2026-12-01T04:06:10.0709474Z    [33m[2m✓[22m[39m keeps cleaning a snapshot when one removal fails, without hiding the real outcome[33m 1174[2mms[22m[39m
+2026-12-01T04:06:10.2544886Z  [32m✓[39m tests/workspace-canvas-layout.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+2026-12-01T04:06:12.8979228Z  [32m✓[39m tests/task-action-ownership.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 2173[2mms[22m[39m
+2026-12-01T04:06:12.8980250Z    [32m✓[39m task action ownership [2m(6)[22m
+2026-12-01T04:06:12.8981282Z      [33m[2m✓[22m[39m preserves legacy no-argument duplicates, success and rejection messages[33m 330[2mms[22m[39m
+2026-12-01T04:06:16.3554329Z  [32m✓[39m tests/baseline-package-manager-v3.test.ts [2m([22m[2m9 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 3247[2mms[22m[39m
+2026-12-01T04:06:16.3555149Z    [32m✓[39m M01 installed package manager admission [2m(9)[22m
+2026-12-01T04:06:16.3555894Z      [33m[2m✓[22m[39m inherits only configured toolchain homes for offline commands, unless explicitly overridden[33m 708[2mms[22m[39m
+2026-12-01T04:06:16.3556762Z      [33m[2m✓[22m[39m runs the declared baseline commands with installed pnpm when Corepack is absent[33m 711[2mms[22m[39m
+2026-12-01T04:06:16.3557812Z      [33m[2m✓[22m[39m refuses a shell shim that has no installed JavaScript entry[33m 334[2mms[22m[39m
+2026-12-01T04:06:16.3558551Z      [33m[2m✓[22m[39m refuses an installed version mismatch before running project scripts[33m 411[2mms[22m[39m
+2026-12-01T04:06:16.3559290Z      [33m[2m✓[22m[39m disables Corepack downloads for the version probe and every baseline command[33m 621[2mms[22m[39m
+2026-12-01T04:06:16.3560532Z      [33m[2m✓[22m[39m does not leak invalid package-manager output through the mismatch projection[33m 403[2mms[22m[39m
+2026-12-01T04:06:16.6880021Z  [32m✓[39m tests/source-composer-v3.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 84[2mms[22m[39m
+2026-12-01T04:06:20.3136605Z  [32m✓[39m tests/agent-file-policy-guard.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 3024[2mms[22m[39m
+2026-12-01T04:06:20.3137276Z    [32m✓[39m agent file policy guards [2m(7)[22m
+2026-12-01T04:06:20.3137873Z      [33m[2m✓[22m[39m denies project reads that match default rules with a fixed message[33m 366[2mms[22m[39m
+2026-12-01T04:06:20.3138565Z      [33m[2m✓[22m[39m filters denied names out of file listings[33m 1348[2mms[22m[39m
+2026-12-01T04:06:20.3139156Z      [33m[2m✓[22m[39m denies through the native withResource guard[33m 412[2mms[22m[39m
+2026-12-01T04:06:20.3139804Z      [33m[2m✓[22m[39m applies additive project rules and invalidates after save[33m 373[2mms[22m[39m
+2026-12-01T04:06:21.7424449Z  [32m✓[39m tests/memory-host-lifecycle-v3.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 1195[2mms[22m[39m
+2026-12-01T04:06:23.0041705Z  [32m✓[39m tests/tool-effect-public-projection-v3.test.mjs [2m([22m[2m5 tests[22m[2m)[22m[33m 550[2mms[22m[39m
+2026-12-01T04:06:23.3010188Z  [32m✓[39m tests/secret-scan.test.ts [2m([22m[2m33 tests[22m[2m)[22m[32m 148[2mms[22m[39m
+2026-12-01T04:06:24.0412250Z  [32m✓[39m tests/context-efficiency.test.ts [2m([22m[2m12 tests[22m[2m)[22m[33m 354[2mms[22m[39m
+2026-12-01T04:06:28.4071624Z  [32m✓[39m tests/benchmark-report-availability-v3.test.ts [2m([22m[2m12 tests[22m[2m)[22m[33m 3795[2mms[22m[39m
+2026-12-01T04:06:28.4072756Z    [32m✓[39m M01 unavailable paired benchmark evidence [2m(6)[22m
+2026-12-01T04:06:28.4073436Z      [33m[2m✓[22m[39m removes owned review directories when review host open fails[33m 1890[2mms[22m[39m
+2026-12-01T04:06:28.4074174Z      [33m[2m✓[22m[39m removes owned review directories when review host close fails[33m 1893[2mms[22m[39m
+2026-12-01T04:06:30.3413042Z Gen V1 could not persist terminal exit state.
+2026-12-01T04:06:30.5554510Z Gen V1 could not persist terminal exit state.
+2026-12-01T04:06:30.7771781Z Gen V1 could not persist terminal exit state.
+2026-12-01T04:06:30.8869781Z Gen V1 could not persist terminal exit state.
+2026-12-01T04:06:30.9757115Z Gen V1 could not persist terminal exit state.
+2026-12-01T04:06:31.0676175Z  [32m✓[39m tests/terminal-name.test.ts [2m([22m[2m12 tests[22m[2m)[22m[33m 2439[2mms[22m[39m
+2026-12-01T04:06:31.0677203Z    [32m✓[39m TerminalHost rename command (#1640 T02) [2m(6)[22m
+2026-12-01T04:06:31.0681873Z      [33m[2m✓[22m[39m renames, revises, persists and reports on read; no PTY calls[33m 1715[2mms[22m[39m
+2026-12-01T04:06:31.3294258Z  [32m✓[39m tests/capture-ui/outputs.test.ts [2m([22m[2m57 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+2026-12-01T04:06:31.6431860Z  [32m✓[39m tests/runtime-request-helpers.test.ts [2m([22m[2m27 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+2026-12-01T04:06:31.9986716Z  [32m✓[39m tests/repo-map.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 29[2mms[22m[39m
+2026-12-01T04:06:33.0783743Z  [32m✓[39m tests/windows-credential-lease.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 796[2mms[22m[39m
+2026-12-01T04:06:33.3075087Z  [32m✓[39m tests/sidebar-reorder.test.ts [2m([22m[2m28 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+2026-12-01T04:06:34.7812350Z [90mstdout[2m | tests/database-inspection-staging.test.ts[2m > [22m[2mstages ordinary read-only inspections without whole-file source reads and preserves identical output shape
+2026-12-01T04:06:34.7814589Z [22m[39m{"small":{"reads":[],"maxRssBefore":77952,"maxRssAfter":93276},"large":{"reads":[],"maxRssBefore":93276,"maxRssAfter":100864}}
+2026-12-01T04:06:34.7815172Z 
+2026-12-01T04:06:39.0277791Z  [32m✓[39m tests/database-inspection-staging.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 5517[2mms[22m[39m
+2026-12-01T04:06:39.0279059Z    [33m[2m✓[22m[39m stages ordinary read-only inspections without whole-file source reads and preserves identical output shape[33m 1289[2mms[22m[39m
+2026-12-01T04:06:39.0279972Z    [33m[2m✓[22m[39m rejects an ordinary fixture record mutation without returning partial inspection output[33m 1985[2mms[22m[39m
+2026-12-01T04:06:39.0280705Z    [33m[2m✓[22m[39m cleans the staged snapshot when cancellation interrupts copying[33m 2190[2mms[22m[39m
+2026-12-01T04:06:41.7037021Z  [32m✓[39m tests/agent-file-policy-store.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 1884[2mms[22m[39m
+2026-12-01T04:06:41.7037614Z    [32m✓[39m agent file policy store [2m(6)[22m
+2026-12-01T04:06:41.7038104Z      [33m[2m✓[22m[39m resolves virtual defaults before any save[33m 340[2mms[22m[39m
+2026-12-01T04:06:41.7038743Z      [33m[2m✓[22m[39m saves revision-checked records and keeps an explicit empty list distinct[33m 350[2mms[22m[39m
+2026-12-01T04:06:41.7039291Z      [33m[2m✓[22m[39m isolates scopes[33m 308[2mms[22m[39m
+2026-12-01T04:06:41.8507822Z  [32m✓[39m tests/release-workflow.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+2026-12-01T04:06:46.1446292Z  [32m✓[39m tests/account-profile.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 4095[2mms[22m[39m
+2026-12-01T04:06:46.1447110Z    [33m[2m✓[22m[39m rejects an accounts junction and holds the acquired namespace against replacement[33m 652[2mms[22m[39m
+2026-12-01T04:06:46.1447939Z    [33m[2m✓[22m[39m rejects native descendant directory redirects and hardlinked credential files before entry[33m 648[2mms[22m[39m
+2026-12-01T04:06:46.1448720Z    [33m[2m✓[22m[39m pins native directories while allowing legitimate atomic credential replacement[33m 334[2mms[22m[39m
+2026-12-01T04:06:46.1449453Z    [33m[2m✓[22m[39m keeps each writable account directory nonempty with a pinned ordinary marker[33m 1107[2mms[22m[39m
+2026-12-01T04:06:46.1450646Z    [33m[2m✓[22m[39m rejects a missing writable account directory before entering native work[33m 306[2mms[22m[39m
+2026-12-01T04:06:46.1451833Z    [33m[2m✓[22m[39m rejects missing and file-valued writable directories without an explicit ancestor scope[33m 607[2mms[22m[39m
+2026-12-01T04:06:46.1453257Z    [33m[2m✓[22m[39m keeps official home namespaces pinned while native credential files remain atomically replaceable[33m 436[2mms[22m[39m
+2026-12-01T04:06:47.4944043Z  [32m✓[39m tests/verification-source-authority.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 844[2mms[22m[39m
+2026-12-01T04:06:49.2024513Z  [32m✓[39m tests/ci-failure-send.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 1191[2mms[22m[39m
+2026-12-01T04:06:49.2025299Z    [33m[2m✓[22m[39m sends the exact quoted block for two jobs and stores the reference[33m 348[2mms[22m[39m
+2026-12-01T04:06:52.0160501Z  [32m✓[39m tests/account-login.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 2598[2mms[22m[39m
+2026-12-01T04:06:52.0161293Z    [33m[2m✓[22m[39m does not admit a successor sign-in when an expired lease still has a live owner[33m 974[2mms[22m[39m
+2026-12-01T04:06:52.0162078Z    [33m[2m✓[22m[39m reserves the exact named profile for sign-in and releases it after a failed native login[33m 583[2mms[22m[39m
+2026-12-01T04:06:52.0162846Z    [33m[2m✓[22m[39m retains a durable account hold when native login shutdown is unconfirmed[33m 698[2mms[22m[39m
+2026-12-01T04:06:52.3704381Z  [32m✓[39m tests/usage-context.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+2026-12-01T04:06:53.5432825Z  [32m✓[39m tests/tool-effect-late-progress-v3.test.mjs [2m([22m[2m4 tests[22m[2m)[22m[33m 659[2mms[22m[39m
+2026-12-01T04:07:02.6845724Z  [32m✓[39m tests/notes-delete-confirm.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 8436[2mms[22m[39m
+2026-12-01T04:07:02.6846599Z    [32m✓[39m Notes delete confirmation interaction [2m(5)[22m
+2026-12-01T04:07:02.6847169Z      [33m[2m✓[22m[39m requires a second click before any delete command is sent[33m 517[2mms[22m[39m
+2026-12-01T04:07:02.6847765Z      [33m[2m✓[22m[39m sends memory.delete only from the confirm step[33m 429[2mms[22m[39m
+2026-12-01T04:07:02.6848378Z      [33m[2m✓[22m[39m Escape disarms the confirm and returns focus to the trash button[33m 419[2mms[22m[39m
+2026-12-01T04:07:02.6848997Z      [33m[2m✓[22m[39m clicking away disarms the confirm without deleting[33m 480[2mms[22m[39m
+2026-12-01T04:07:02.6849516Z      [33m[2m✓[22m[39m an abandoned confirm auto-resets[33m 5858[2mms[22m[39m
+2026-12-01T04:07:02.9761453Z  [32m✓[39m tests/agents-workspace-follow-up.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 79[2mms[22m[39m
+2026-12-01T04:07:03.8400321Z  [32m✓[39m tests/tool-effect-approval-review-v3.test.mjs [2m([22m[2m2 tests[22m[2m)[22m[33m 345[2mms[22m[39m
+2026-12-01T04:07:04.7586986Z  [32m✓[39m tests/pdf-worker.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 672[2mms[22m[39m
+2026-12-01T04:07:05.9122031Z  [32m✓[39m tests/research-service-integration.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 429[2mms[22m[39m
+2026-12-01T04:07:06.1946013Z  [32m✓[39m tests/scripts-helpers-1009.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 40[2mms[22m[39m
+2026-12-01T04:07:06.6238721Z [90mstdout[2m | tests/baseline-cancellation-v3.test.ts[2m > [22m[2mrecords normal completion and explicit cancellation of the same ready owned process
+2026-12-01T04:07:06.6257207Z [22m[39mM01_OFFLINE_BENCHMARK {"scope":"OFFLINE_CORE_ONLY","workflowSha":"a47ca207075dbe8ce01603b118d4a932b057c80d","runtime":{"node":"v24.22.2","platform":"win32","architecture":"x64"},"sampleCountPerArm":1,"record":{"fixture":"cancellation","model":null,"account":null,"seed":42,"config":"Identical ready owned Node child: explicit normal-release control versus AbortSignal cancellation scenario","baseline":{"role":"baseline","status":"PASS","measurement":{"elapsedMs":70.7005,"coldStartMs":null,"firstPublicResponseMs":null,"requests":null,"inputBytes":null,"outputBytes":12800,"cacheInputBytes":null,"cacheOutputBytes":null,"totalCostBytes":null,"backgroundCostBytes":null,"completionQuality":null}},"candidate":{"role":"candidate","status":"PASS","measurement":{"elapsedMs":133.2267,"coldStartMs":null,"firstPublicResponseMs":null,"requests":null,"inputBytes":null,"outputBytes":0,"cacheInputBytes":null,"cacheOutputBytes":null,"totalCostBytes":null,"backgroundCostBytes":null,"completionQuality":null}},"notes":["Both arms use the real shell-free runProcess launcher and the same child readiness handshake.","The control is released to produce deterministic output. The scenario is cancelled while waiting and must produce no output.","Elapsed covers child launch through actual process settlement; abort-to-close latency is separately observed.","Output bytes are captured stdout plus stderr. Process, filesystem, and provider input bytes are not measured and remain null.","The arms intentionally have different successful fixture outcomes. This is cancellation behavior, not an optimization or historical-build comparison.","This does not certify native confinement, arbitrary descendants, model cancellation, or a full application workflow."]},"observations":{"expected":{"baseline":"succeeded","candidate":"cancelled"},"baseline":{"status":"succeeded","exitCode":0,"signal":null,"cancelled":false,"timedOut":false,"pid":2832,"readinessObserved":true,"readinessMs":47.3296,"abortToCloseMs":null},"candidate":{"status":"cancelled","exitCode":1,"signal":null,"cancelled":true,"timedOut":false,"pid":8000,"readinessObserved":true,"readinessMs":42.35559999999998,"abortToCloseMs":90.86989999999997}},"limitations":["Current code and owned deterministic inputs, with no provider or model request.","Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.","PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."]}
+2026-12-01T04:07:06.6264515Z 
+2026-12-01T04:07:06.6274117Z  [32m✓[39m tests/baseline-cancellation-v3.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 223[2mms[22m[39m
+2026-12-01T04:07:06.9884726Z  [32m✓[39m tests/tool-authority-v3.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 35[2mms[22m[39m
+2026-12-01T04:07:08.5994284Z  [32m✓[39m tests/project-memory-http-v3.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 871[2mms[22m[39m
+2026-12-01T04:07:08.5995125Z    [33m[2m✓[22m[39m requires CSRF and exact owner/revision for review while preserving retry receipts[33m 307[2mms[22m[39m
+2026-12-01T04:07:08.8154758Z  [32m✓[39m tests/inference-budget.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+2026-12-01T04:07:10.4728050Z [90mstdout[2m | tests/baseline-memory-conflict-v3.test.ts[2m > [22m[2mmeasures serial memory edits and explicit stale-edit recovery to the same desired final note
+2026-12-01T04:07:10.4737872Z [22m[39mM01_OFFLINE_BENCHMARK {"scope":"OFFLINE_CORE_ONLY","workflowSha":"a47ca207075dbe8ce01603b118d4a932b057c80d","runtime":{"node":"v24.22.2","platform":"win32","architecture":"x64"},"sampleCountPerArm":1,"record":{"fixture":"memory-conflict","model":null,"account":null,"seed":42,"config":"32 pairs of identical desired note edits: serial current revisions versus stale rejection and explicit reread/retry","baseline":{"role":"baseline","status":"PASS","measurement":{"elapsedMs":490.6256000000001,"coldStartMs":null,"firstPublicResponseMs":null,"requests":null,"inputBytes":12579,"outputBytes":19165,"cacheInputBytes":null,"cacheOutputBytes":null,"totalCostBytes":null,"backgroundCostBytes":null,"completionQuality":null}},"candidate":{"role":"candidate","status":"PASS","measurement":{"elapsedMs":227.6993,"coldStartMs":null,"firstPublicResponseMs":null,"requests":null,"inputBytes":18868,"outputBytes":22237,"cacheInputBytes":null,"cacheOutputBytes":null,"totalCostBytes":null,"backgroundCostBytes":null,"completionQuality":null}},"notes":["Both arms execute the current Service memory.save command and real SQLite transactions, and commit the same desired sequence/final note.","Input bytes are serialized command envelopes; output bytes are actual receipts or typed public error envelopes.","The measured sequence includes command receipt serialization and source rereads; thread/setup/cleanup and final assertions are outside it.","The scenario includes 32 extra rejected commands. This compares conflict-recovery overhead, not a product optimization or historical implementation."]},"observations":{"rounds":32,"baseline":{"accepted":64,"rejected":0,"final":{"key":"decision","content":"seed-42-final-edit-31","revision":65,"author":"user"}},"candidate":{"accepted":64,"rejected":32,"final":{"key":"decision","content":"seed-42-final-edit-31","revision":65,"author":"user"}},"rejectedCode":"STALE_MEMORY","rejectedCommandsPersisted":0,"runtimeCalls":0},"limitations":["Current code and owned deterministic inputs, with no provider or model request.","Each arm is one measured local sequence. This is not an end-to-end product or statistical performance certification.","PASS means the stated fixture invariants were observed. Actual underlying operation outcomes are recorded separately."]}
+2026-12-01T04:07:10.4749782Z 
+2026-12-01T04:07:10.4768662Z  [32m✓[39m tests/baseline-memory-conflict-v3.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 1111[2mms[22m[39m
+2026-12-01T04:07:10.4769585Z    [33m[2m✓[22m[39m measures serial memory edits and explicit stale-edit recovery to the same desired final note[33m 1110[2mms[22m[39m
+2026-12-01T04:07:10.9887251Z  [32m✓[39m tests/usage-accounting-v3.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 275[2mms[22m[39m
+2026-12-01T04:07:11.2544823Z  [32m✓[39m tests/execution-platform-proof-v3.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 45[2mms[22m[39m
+2026-12-01T04:07:11.4592021Z  [32m✓[39m tests/ci-logs.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+2026-12-01T04:07:15.9032578Z  [32m✓[39m tests/startup-feedback.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 3964[2mms[22m[39m
+2026-12-01T04:07:15.9033193Z    [32m✓[39m static startup feedback [2m(8)[22m
+2026-12-01T04:07:15.9033756Z      [33m[2m✓[22m[39m keeps all feedback below OS controls without overflow at 420x190[33m 845[2mms[22m[39m
+2026-12-01T04:07:19.2133737Z  [32m✓[39m tests/saved-drafts-suspended-audit.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 2829[2mms[22m[39m
+2026-12-01T04:07:19.2134388Z    [32m✓[39m saved draft committed ownership [2m(2)[22m
+2026-12-01T04:07:19.2135076Z      [33m[2m✓[22m[39m keeps a pending restore available when a disabled render suspends[33m 433[2mms[22m[39m
+2026-12-01T04:07:19.2135809Z      [33m[2m✓[22m[39m blocks the pending restore when disabled commits and recovers after enabling[33m 547[2mms[22m[39m
+2026-12-01T04:07:19.4773849Z  [32m✓[39m tests/ci-merged-pr-cleanup.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 113[2mms[22m[39m
+2026-12-01T04:07:22.4037392Z  [32m✓[39m tests/side-draft-owner.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 2427[2mms[22m[39m
+2026-12-01T04:07:22.4037988Z    [32m✓[39m side draft error ownership [2m(4)[22m
+2026-12-01T04:07:22.4038579Z      [33m[2m✓[22m[39m keeps errors from typing during migration with the destination owner[33m 541[2mms[22m[39m
+2026-12-01T04:07:22.4039215Z      [33m[2m✓[22m[39m still reports a failure for the current draft owner[33m 341[2mms[22m[39m
+2026-12-01T04:07:22.4039783Z      [33m[2m✓[22m[39m does not show an old draft error after A to B[33m 392[2mms[22m[39m
+2026-12-01T04:07:22.4040316Z      [33m[2m✓[22m[39m does not show an old draft error after A to B to A[33m 451[2mms[22m[39m
+2026-12-01T04:07:22.7683076Z  [32m✓[39m tests/hook-settings.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 136[2mms[22m[39m
+2026-12-01T04:07:22.9868601Z  [32m✓[39m tests/compact-draft-transfer.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+2026-12-01T04:07:24.4074443Z  [32m✓[39m tests/runtime-model-only.test.ts [2m([22m[2m12 tests[22m[2m)[22m[33m 928[2mms[22m[39m
+2026-12-01T04:07:24.4075848Z    [33m[2m✓[22m[39m configures the installed Pi SDK as a text model with no ambient or host tools[33m 804[2mms[22m[39m
+2026-12-01T04:07:24.9225130Z  [32m✓[39m tests/provider-discovery-v3.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+2026-12-01T04:07:25.7077016Z  [32m✓[39m tests/project-model-defaults-preferences.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 272[2mms[22m[39m
+2026-12-01T04:07:34.3513977Z  [32m✓[39m tests/ci-plan-scope.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 8502[2mms[22m[39m
+2026-12-01T04:07:34.3515801Z    [33m[2m✓[22m[39m admits an existing plan edit without a dependency install[33m 448[2mms[22m[39m
+2026-12-01T04:07:34.3516727Z    [33m[2m✓[22m[39m admits a new plan with only its source registration[33m 552[2mms[22m[39m
+2026-12-01T04:07:34.3517423Z    [33m[2m✓[22m[39m admits deleting a plan together with its source registration[33m 411[2mms[22m[39m
+2026-12-01T04:07:34.3518064Z    [33m[2m✓[22m[39m keeps checks for changes to apps/example.ts[33m 403[2mms[22m[39m
+2026-12-01T04:07:34.3518686Z    [33m[2m✓[22m[39m keeps checks for changes to .github/workflows/ci.yml[33m 430[2mms[22m[39m
+2026-12-01T04:07:34.3519301Z    [33m[2m✓[22m[39m keeps checks for changes to docs/getting-started.md[33m 456[2mms[22m[39m
+2026-12-01T04:07:34.3522131Z    [33m[2m✓[22m[39m keeps checks for changes to docs/agent-plans/payload.mjs[33m 383[2mms[22m[39m
+2026-12-01T04:07:34.3522800Z    [33m[2m✓[22m[39m keeps checks for a runtime manifest change[33m 452[2mms[22m[39m
+2026-12-01T04:07:34.3523359Z    [33m[2m✓[22m[39m keeps checks for a baseline manifest change[33m 449[2mms[22m[39m
+2026-12-01T04:07:34.3524062Z    [33m[2m✓[22m[39m keeps checks for a source manifest change[33m 496[2mms[22m[39m
+2026-12-01T04:07:34.3524607Z    [33m[2m✓[22m[39m keeps checks for a duplicate manifest change[33m 523[2mms[22m[39m
+2026-12-01T04:07:34.3539516Z    [33m[2m✓[22m[39m keeps checks for a unrelated-plan manifest change[33m 453[2mms[22m[39m
+2026-12-01T04:07:34.3540186Z    [33m[2m✓[22m[39m keeps checks when a new plan is not registered[33m 465[2mms[22m[39m
+2026-12-01T04:07:34.3540874Z    [33m[2m✓[22m[39m keeps checks when an application file is renamed into the plan directory[33m 390[2mms[22m[39m
+2026-12-01T04:07:34.3542734Z    [33m[2m✓[22m[39m keeps checks for a symlink even when its name ends in Markdown[33m 517[2mms[22m[39m
+2026-12-01T04:07:34.3544246Z    [33m[2m✓[22m[39m keeps checks for an executable Markdown file[33m 530[2mms[22m[39m
+2026-12-01T04:07:34.3545281Z    [33m[2m✓[22m[39m keeps checks for an empty diff or an unavailable comparison[33m 560[2mms[22m[39m
+2026-12-01T04:07:34.3546423Z    [33m[2m✓[22m[39m keeps checks when the source manifest cannot be parsed[33m 582[2mms[22m[39m
+2026-12-01T04:07:37.2385767Z  [32m✓[39m tests/project-context-committed-action.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 2400[2mms[22m[39m
+2026-12-01T04:07:38.2823494Z  [32m✓[39m tests/agent-work-join-v1.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 538[2mms[22m[39m
+2026-12-01T04:07:38.7558139Z  [32m✓[39m tests/compact-settings.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 78[2mms[22m[39m
+2026-12-01T04:07:39.5961349Z  [32m✓[39m tests/copy-clarity.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 41[2mms[22m[39m
+2026-12-01T04:07:41.5831317Z  [32m✓[39m tests/repository-map-custody.test.ts [2m([22m[2m4 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 1777[2mms[22m[39m
+2026-12-01T04:07:41.5832858Z    [33m[2m✓[22m[39m retains all actual native file guards through map publication[33m 632[2mms[22m[39m
+2026-12-01T04:07:41.5834261Z    [33m[2m✓[22m[39m binds a fresh read to changed source bytes instead of returning the old parsed entry[33m 729[2mms[22m[39m
+2026-12-01T04:07:41.5835602Z    [33m[2m✓[22m[39m denies a private native-history target behind a real directory junction[33m 415[2mms[22m[39m
+2026-12-01T04:07:42.3160746Z  [32m✓[39m tests/cursor-mcp.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 577[2mms[22m[39m
+2026-12-01T04:07:42.3161681Z    [33m[2m✓[22m[39m preserves supported host-operation lifetime without a shorter proxy deadline or late header writes[33m 326[2mms[22m[39m
+2026-12-01T04:07:42.6661326Z  [32m✓[39m tests/notes-visible-limits.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 37[2mms[22m[39m
+2026-12-01T04:07:42.8098000Z  [32m✓[39m tests/desktop-open-project-args.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+2026-12-01T04:07:43.0124067Z  [32m✓[39m tests/agent-file-policy.test.ts [2m([22m[2m26 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+2026-12-01T04:07:47.1212660Z  [32m✓[39m tests/task-table-controls-dom.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 3614[2mms[22m[39m
+2026-12-01T04:07:47.1213302Z    [32m✓[39m useTableControls [2m(3)[22m
+2026-12-01T04:07:47.1213855Z      [33m[2m✓[22m[39m cycles sort ascending then descending then off[33m 800[2mms[22m[39m
+2026-12-01T04:07:47.3717096Z  [32m✓[39m tests/terminal-excerpts.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 43[2mms[22m[39m
+2026-12-01T04:07:47.5342099Z  [32m✓[39m tests/read-aloud-text.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+2026-12-01T04:07:47.7132553Z  [32m✓[39m tests/tooltip-escape.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+2026-12-01T04:07:49.1060938Z  [32m✓[39m tests/server-environment-routes.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 655[2mms[22m[39m
+2026-12-01T04:07:49.3076193Z  [32m✓[39m tests/project-model-defaults.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+2026-12-01T04:07:51.3174747Z  [32m✓[39m tests/conversation-find-empty.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 1519[2mms[22m[39m
+2026-12-01T04:07:51.3175568Z    [33m[2m✓[22m[39m closes the open bar when the last message disappears[33m 309[2mms[22m[39m
+2026-12-01T04:07:51.6301506Z  [32m✓[39m tests/network-proxy-transport.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 36[2mms[22m[39m
+2026-12-01T04:07:51.7861705Z  [32m✓[39m tests/github-device-policy.test.ts [2m([22m[2m51 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+2026-12-01T04:07:52.0192388Z  [32m✓[39m tests/attachment-grant-boundary-v3.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 27[2mms[22m[39m
+2026-12-01T04:07:53.3092479Z  [32m✓[39m tests/server-background-routes.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 570[2mms[22m[39m
+2026-12-01T04:07:53.3093430Z    [33m[2m✓[22m[39m serves the background drawer without caching and validates the thread filter[33m 342[2mms[22m[39m
+2026-12-01T04:07:55.4291345Z  [32m✓[39m tests/tool-effect-read-owner-v3.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 1793[2mms[22m[39m
+2026-12-01T04:07:55.4292040Z    [32m✓[39m M02 invocations owner fence [2m(7)[22m
+2026-12-01T04:07:55.4292573Z      [33m[2m✓[22m[39m revokes a changed accountId binding[33m 378[2mms[22m[39m
+2026-12-01T04:07:55.6771148Z  [32m✓[39m tests/project-trust-custody-v3.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 45[2mms[22m[39m
+2026-12-01T04:08:03.0032809Z  [32m✓[39m tests/plugin-validation-policy.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 6784[2mms[22m[39m
+2026-12-01T04:08:03.0033797Z    [33m[2m✓[22m[39m boots the actual presentation bundle in an opaque browser frame without Node globals or dynamic code[33m 6773[2mms[22m[39m
+2026-12-01T04:08:03.2114179Z  [32m✓[39m tests/manual-edit-client.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+2026-12-01T04:08:10.3321461Z  [32m✓[39m tests/hermes-multi-original.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 6614[2mms[22m[39m
+2026-12-01T04:08:10.3323180Z    [33m[2m✓[22m[39m runs two real original engines against one canonical library with isolated sessions and bounded scripted native calls[33m 6613[2mms[22m[39m
+2026-12-01T04:08:11.6007598Z  [32m✓[39m tests/server-attention-inventory.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 539[2mms[22m[39m
+2026-12-01T04:08:12.3657033Z  [32m✓[39m tests/process.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 570[2mms[22m[39m
+2026-12-01T04:08:12.3657841Z    [33m[2m✓[22m[39m preserves the child result when an optional progress observer fails[33m 349[2mms[22m[39m
+2026-12-01T04:08:13.6163194Z  [32m✓[39m tests/server-agent-input.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 528[2mms[22m[39m
+2026-12-01T04:08:13.6163989Z    [33m[2m✓[22m[39m rejects malformed ids and reports inactive agents as stale[33m 376[2mms[22m[39m
+2026-12-01T04:08:13.8550408Z  [32m✓[39m tests/project-trust-hardlinks-v3.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 38[2mms[22m[39m
+2026-12-01T04:08:14.8967709Z  [32m✓[39m tests/thinking-level.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 428[2mms[22m[39m
+2026-12-01T04:08:15.3215547Z  [32m✓[39m tests/settings-archive-placement.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 34[2mms[22m[39m
+2026-12-01T04:08:15.4772169Z  [32m✓[39m tests/ci-concurrency-policy.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+2026-12-01T04:08:15.9264868Z  [32m✓[39m tests/settings-search-filter.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 31[2mms[22m[39m
+2026-12-01T04:08:16.3127610Z  [32m✓[39m tests/composer-model-notice.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+2026-12-01T04:08:16.4680655Z  [32m✓[39m tests/capture-ui/review-coverage.test.ts [2m([22m[2m53 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+2026-12-01T04:08:16.7339069Z  [32m✓[39m tests/ui-shell-feedback.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+2026-12-01T04:08:17.2449517Z  [32m✓[39m tests/official-runtime-mcp.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 145[2mms[22m[39m
+2026-12-01T04:08:17.5641545Z Gen V1 could not persist terminal exit state.
+2026-12-01T04:08:17.5660065Z  [32m✓[39m tests/terminal-reopen-ended.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 107[2mms[22m[39m
+2026-12-01T04:08:17.7822943Z  [32m✓[39m tests/ci-failures-contracts.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+2026-12-01T04:08:19.2363632Z [90mstdout[2m | tests/widget-render-perf.test.ts[2m > [22m[2mwidget render perf (#1962)[2m > [22m[2mrenders a large tree with bounded repeated snapshot work
+2026-12-01T04:08:19.2365037Z [22m[39mBASELINE 20 idle snapshots over 150-row tree: ~162ms net
+2026-12-01T04:08:19.2365423Z 
+2026-12-01T04:08:19.2555732Z  [32m✓[39m tests/widget-render-perf.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 1335[2mms[22m[39m
+2026-12-01T04:08:19.2556415Z    [32m✓[39m widget render perf (#1962) [2m(2)[22m
+2026-12-01T04:08:19.2557009Z      [33m[2m✓[22m[39m renders a large tree with bounded repeated snapshot work[33m 1315[2mms[22m[39m
+2026-12-01T04:08:19.6706866Z  [32m✓[39m tests/task-composition.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+2026-12-01T04:08:19.9143341Z  [32m✓[39m tests/copy-button-ownership.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+2026-12-01T04:08:21.6028545Z  [32m✓[39m tests/resource-tree.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 927[2mms[22m[39m
+2026-12-01T04:08:21.6029406Z    [33m[2m✓[22m[39m lists one granted directory lazily, omits unsafe leaves and denies traversal[33m 926[2mms[22m[39m
+2026-12-01T04:08:21.9913970Z  [32m✓[39m tests/session-branch-menu.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+2026-12-01T04:08:22.2234627Z  [32m✓[39m tests/layout-profile.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+2026-12-01T04:08:22.4446504Z  [32m✓[39m tests/preferences-appearance.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+2026-12-01T04:08:34.0536612Z [90mstdout[2m | tests/host-fixture-cleanup.test.ts[2m > [22m[2mbounds a stalled close stage and force-releases instead of hanging
+2026-12-01T04:08:34.0537579Z [22m[39mHOST_FIXTURE_CLOSE_PENDING {"phase":"host.close","elapsedMs":10015.863000000001,"generation":1,"sockets":0}
+2026-12-01T04:08:34.0537964Z 
+2026-12-01T04:08:44.0436135Z [90mstdout[2m | tests/host-fixture-cleanup.test.ts[2m > [22m[2mbounds a stalled close stage and force-releases instead of hanging
+2026-12-01T04:08:44.0437873Z [22m[39mHOST_FIXTURE_CLOSE_TIMEOUT {"phase":"host.close","elapsedMs":20006.1658,"generation":1,"sockets":0}
+2026-12-01T04:08:44.0438438Z 
+2026-12-01T04:08:44.0439231Z [90mstdout[2m | tests/host-fixture-cleanup.test.ts[2m > [22m[2mbounds a stalled close stage and force-releases instead of hanging
+2026-12-01T04:08:44.0440262Z [22m[39mHOST_FIXTURE_CLOSE_FORCED {"phase":"host.close","generation":1}
+2026-12-01T04:08:44.0440649Z 
+2026-12-01T04:08:44.1989268Z  [32m✓[39m tests/host-fixture-cleanup.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 20607[2mms[22m[39m
+2026-12-01T04:08:44.1990115Z    [33m[2m✓[22m[39m bounds a stalled close stage and force-releases instead of hanging[33m 20267[2mms[22m[39m
+2026-12-01T04:08:44.4339788Z  [32m✓[39m tests/split-tool-placement.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 24[2mms[22m[39m
+2026-12-01T04:08:44.5687592Z  [32m✓[39m tests/local-store.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+2026-12-01T04:08:45.0132066Z  [32m✓[39m tests/git-history-ui.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+2026-12-01T04:08:45.3948593Z  [32m✓[39m tests/tool-registry-validation-v3.test.ts [2m([22m[2m13 tests[22m[2m)[22m[32m 75[2mms[22m[39m
+2026-12-01T04:08:45.5965673Z  [32m✓[39m tests/transcript-dedupe.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+2026-12-01T04:08:46.7966122Z  [32m✓[39m tests/m15-dash-path.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 1062[2mms[22m[39m
+2026-12-01T04:08:46.7967159Z    [33m[2m✓[22m[39m hashes leading-dash source filenames without treating them as Git options[33m 1061[2mms[22m[39m
+2026-12-01T04:08:47.2712829Z  [32m✓[39m tests/verification-source-digest.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 253[2mms[22m[39m
+2026-12-01T04:08:47.4214805Z  [32m✓[39m tests/desktop-backend-handoff.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+2026-12-01T04:08:47.6837057Z  [32m✓[39m tests/desktop-preload-accounts.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+2026-12-01T04:08:47.9336447Z  [32m✓[39m tests/composer-prediction-client.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 45[2mms[22m[39m
+2026-12-01T04:08:48.1856711Z  [32m✓[39m tests/summary-collapse-state.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+2026-12-01T04:08:48.3270460Z  [32m✓[39m tests/python-dependency-locks.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+2026-12-01T04:08:48.5303396Z  [32m✓[39m tests/plugin-frame.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+2026-12-01T04:08:48.9163614Z  [32m✓[39m tests/proactive-presentation.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+2026-12-01T04:08:49.0512440Z  [32m✓[39m tests/ui-focus-retention.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+2026-12-01T04:08:51.7045605Z  [32m✓[39m tests/chat-gesture-audit.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 2141[2mms[22m[39m
+2026-12-01T04:08:51.7046257Z    [32m✓[39m chat gesture lifecycle [2m(1)[22m
+2026-12-01T04:08:51.7046786Z      [33m[2m✓[22m[39m cancels an active drag on window blur[33m 376[2mms[22m[39m
+2026-12-01T04:08:51.8907794Z  [32m✓[39m tests/decode-text.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+2026-12-01T04:08:52.0328240Z  [32m✓[39m tests/native-build-allowlist.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+2026-12-01T04:08:52.6504112Z [90mstdout[2m | tests/store-read-benchmark-cleanup.test.ts[2m > [22m[2mcloses and removes the owned fixture after a measure failure
+2026-12-01T04:08:52.6504799Z [22m[39m
+2026-12-01T04:08:52.6505323Z === small: 5 threads x 40 messages, 5 artifacts, 5 usage rows ===
+2026-12-01T04:08:52.6505683Z 
+2026-12-01T04:08:52.6528342Z  [32m✓[39m tests/store-read-benchmark-cleanup.test.ts [2m([22m[2m2 tests[22m[2m)[22m[33m 483[2mms[22m[39m
+2026-12-01T04:08:52.6529380Z    [33m[2m✓[22m[39m closes and removes the owned fixture after a seed failure[33m 313[2mms[22m[39m
+2026-12-01T04:08:53.0840849Z  [32m✓[39m tests/sidebar-unread-label.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+2026-12-01T04:08:53.2292271Z  [32m✓[39m tests/desktop-host-ipc.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+2026-12-01T04:08:53.4474124Z  [32m✓[39m tests/desktop-host-controls.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+2026-12-01T04:08:53.8859244Z  [32m✓[39m tests/m15-record-output.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 304[2mms[22m[39m
+2026-12-01T04:08:53.8860087Z    [33m[2m✓[22m[39m preserves UTF-8 output split across interleaved stdout and stderr chunks[33m 303[2mms[22m[39m
+2026-12-01T04:08:54.0268797Z  [32m✓[39m tests/conversation-message-time.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+2026-12-01T04:08:54.3301423Z  [32m✓[39m tests/notes-field-errors.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+2026-12-01T04:08:54.6059107Z  [32m✓[39m tests/granted-resource-api.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 145[2mms[22m[39m
+2026-12-01T04:08:54.9636918Z  [32m✓[39m tests/settings-fontsize.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 18[2mms[22m[39m
+2026-12-01T04:08:55.2005029Z  [32m✓[39m tests/document-window.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+2026-12-01T04:08:57.3251843Z  [32m✓[39m tests/context7-native-admission-v3.test.mjs [2m([22m[2m1 test[22m[2m)[22m[33m 1444[2mms[22m[39m
+2026-12-01T04:08:57.3252782Z    [33m[2m✓[22m[39m holds actual Windows native custody through one approved owned MCP action and teardown[33m 1443[2mms[22m[39m
+2026-12-01T04:08:57.5477670Z  [32m✓[39m tests/task-status.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+2026-12-01T04:08:57.5581447Z 
+2026-12-01T04:08:57.5589133Z [2m Test Files [22m [1m[32m183 passed[39m[22m[90m (183)[39m
+2026-12-01T04:08:57.5601346Z [2m      Tests [22m [1m[32m2111 passed[39m[22m[2m | [22m[33m6 skipped[39m[90m (2117)[39m
+2026-12-01T04:08:57.5601909Z [2m   Start at [22m 03:57:10
+2026-12-01T04:08:57.5607245Z [2m   Duration [22m 707.10s[2m (tests 93%, import 6%, transform 1%)[22m
+2026-12-01T04:08:57.5621850Z 
+2026-12-01T04:08:57.5623121Z [2m    Isolate [22m [33m183 workers spawned[39m[2m · ~108ms startup each (spawn + environment, per file)[22m
+2026-12-01T04:08:57.5624610Z [2m            [22m [2mat least ~19.65s faster with [22m[33misolate: false[39m[2m — reuses workers across files instead of one per file[22m
+2026-12-01T04:08:57.5625242Z 
+2026-12-01T04:08:57.5719051Z JSON report written to D:/a/Gen-V1/Gen-V1/test-results/durations/shard-2.json
+2026-12-01T04:08:57.7233467Z 
