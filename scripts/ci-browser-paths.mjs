@@ -13,7 +13,8 @@ function affectsBrowser(path) {
 }
 
 function affectsAgentsEvidence(path) {
-  return /^(?:apps\/web|packages\/(?:contracts|ui-shell|widgets)|patches|\.github\/actions\/setup)\//.test(path)
+  // The evidence fixture also loads the full App, including its shared package graph.
+  return /^(?:apps\/web|packages|patches|\.github\/actions\/setup)\//.test(path)
     || /^tests\/e2e\/(?:agents-workspace[^/]*|vite\.config\.ts)$/.test(path)
     || /^(?:package\.json|pnpm-(?:lock|workspace)\.yaml|\.npmrc|vite\.config\.ts|tsconfig[^/]*\.json|scripts\/ci-browser-paths\.mjs|\.github\/workflows\/agents-ui-evidence\.yml)$/.test(path);
 }

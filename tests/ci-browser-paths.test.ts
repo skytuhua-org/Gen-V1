@@ -63,10 +63,11 @@ it('does not skip if the revision or API is unavailable',async()=>{
 
 it('selects the agents evidence inputs without reserving Windows for unrelated changes',()=>{
   const decide=(files:unknown)=>classifyBrowserComparison(base,comparison(files),'agents-ui-evidence');
-  for(const path of ['apps/web/src/styles.css','packages/contracts/workspace.ts','tests/e2e/agents-workspace-fixture.tsx',
+  for(const path of ['apps/web/src/styles.css','packages/contracts/workspace.ts','packages/desktop-contract/index.ts',
+    'packages/core/split-workspace-layout.ts','tests/e2e/agents-workspace-fixture.tsx',
     'tests/e2e/vite.config.ts','pnpm-lock.yaml','.github/actions/setup/action.yml','.github/workflows/agents-ui-evidence.yml'])
     expect(decide([file(path)]),path).toBe('matched');
-  expect(decide([file('SECURITY.md'),file('docs/guide.md'),file('packages/runtime/index.ts')])).toBe('unaffected');
+  expect(decide([file('SECURITY.md'),file('docs/guide.md'),file('apps/server/index.ts')])).toBe('unaffected');
   expect(decide([{filename:'docs/moved.md',previous_filename:'apps/web/src/App.tsx',status:'renamed'}])).toBe('matched');
   expect(decide(Array(300).fill(file('docs/guide.md')))).toBe('uncertain');
 });
