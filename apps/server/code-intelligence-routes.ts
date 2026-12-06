@@ -476,11 +476,10 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     scope.addHook('onSend', async (_request, reply, payload) => { reply.header('Cache-Control', 'no-store'); return payload; });
 
     scope.get('/api/projects/:projectId/intelligence/capability', async request => {
-      const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
+      z.strictObject({ projectId: identifier }).parse(request.params);
       z.strictObject({ threadId: identifier.optional() }).parse(request.query);
       const backendSelection = selectBackend(options.approvedBackendId, options.backends ?? []);
       return {
-        projectId,
         intelligence: hostFlagEnabled('coding.intelligenceV1', env),
         rename: hostFlagEnabled('coding.renameV1', env),
         debugger: hostFlagEnabled('coding.debuggerV1', env),
@@ -498,7 +497,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       const rows = service.store.all<DiagnosticRecordV1>(diagnosticRecordKind)
         .filter(row => row.projectId === projectId && (query.threadId === undefined || row.threadId === query.threadId))
         .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)).slice(0, 100);
-      return { problems: rows };
+      return { problems: rows.map(row => ({ id: row.id, relativePath: row.relativePath, operationId: row.operationId, recordedAt: row.recordedAt, observation: row.observation, introduced: row.introduced, existing: row.existing })) };
     });
 
     scope.get('/api/projects/:projectId/previews', async request => {
