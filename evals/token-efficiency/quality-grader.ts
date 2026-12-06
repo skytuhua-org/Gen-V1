@@ -262,6 +262,7 @@ export function createOpenAiGraderInvoker(options: { authFile: string; model?: s
       headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' },
       body: JSON.stringify({
         model,
+        store: false,
         input: [{ role: 'user', content: [{ type: 'input_text', text: request.prompt }] }],
         reasoning: { effort: 'low' },
         max_output_tokens: 1200,
