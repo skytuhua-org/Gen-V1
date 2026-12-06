@@ -60,9 +60,23 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
   let disposed=false,confirmedId:string|undefined,cursor=0,ended=false,interrupted=false,reading=false,stopPending=false,readSequence=0;
   let timer:ReturnType<typeof setTimeout>|undefined,hintTimer:ReturnType<typeof setTimeout>|undefined,observer:ResizeObserver|undefined,instance:import('@xterm/xterm').Terminal|undefined;
   let search:import('@xterm/addon-search').SearchAddon|undefined;
-  let resizeThrottle:{queue():void;cancel():void}|undefined,sentCols=-1,sentRows=-1;
+  let resizeThrottle:{queue():void;cancel():void}|undefined,sentCols=-1,sentRows=-1,hoveredLink:string|null=null,suppressLinkClick=false;
   const controller=new AbortController();
   const ownerCurrent=()=>!disposed&&latest.current.active&&latest.current.projectId===projectId&&latest.current.threadId===threadId&&latest.current.terminalId===terminalId&&latest.current.generation===generation&&(!latest.current.isCurrent||latest.current.isCurrent());
+  const openLink=(url:string)=>{
+   void openWebLink(url).catch(()=>{if(ownerCurrent()){setLinkHint('failed');clearTimeout(hintTimer);hintTimer=setTimeout(()=>{if(ownerCurrent())setLinkHint(null);},4000);}});
+  };
+  const captureMouseDown=(event:MouseEvent)=>{
+   suppressLinkClick=!!(hoveredLink&&terminalLinkModifier(event));
+   if(!suppressLinkClick)return;
+   event.preventDefault();event.stopPropagation();instance?.focus();
+  };
+  const captureMouseUp=(event:MouseEvent)=>{
+   if(!suppressLinkClick)return;
+   suppressLinkClick=false;event.preventDefault();event.stopPropagation();
+   if(ownerCurrent()&&hoveredLink&&terminalLinkModifier(event))openLink(hoveredLink);
+  };
+  const hostElement=element.current;
   const matches=(value:TerminalRead,id:string)=>{
    if(value.id!==id||value.projectId!==projectId||value.threadId!==threadId)throw new Error('The terminal response does not match the owning session.');
   };
@@ -146,15 +160,16 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
     const activate=(event:MouseEvent,raw:string)=>{
      if(!ownerCurrent()||!terminalLinkModifier(event))return;
      const url=terminalLinkUrl(raw);if(!url)return;
-     event.preventDefault();
-     void openWebLink(url).catch(()=>{if(ownerCurrent()){setLinkHint('failed');clearTimeout(hintTimer);hintTimer=setTimeout(()=>{if(ownerCurrent())setLinkHint(null);},4000);}});
+     event.preventDefault();openLink(url);
     };
-    const hover=(_event:MouseEvent,raw:string)=>{if(ownerCurrent()&&terminalLinkUrl(raw))setLinkHint('hint');};
-    const leave=()=>{if(ownerCurrent())setLinkHint(current=>current==='hint'?null:current);};
+    const hover=(_event:MouseEvent,raw:string)=>{hoveredLink=terminalLinkUrl(raw);if(ownerCurrent()&&hoveredLink)setLinkHint('hint');};
+    const leave=()=>{hoveredLink=null;if(ownerCurrent())setLinkHint(current=>current==='hint'?null:current);};
     instance.options.linkHandler={activate,hover,leave,allowNonHttpProtocols:false};
     instance.loadAddon(new WebLinksAddon(activate,{hover,leave}));
    }catch{}
    instance.open(element.current!);fit.fit();
+   hostElement?.addEventListener('mousedown',captureMouseDown,true);
+   hostElement?.addEventListener('mouseup',captureMouseUp,true);
    void import('@xterm/addon-search').then(({SearchAddon})=>{
     if(!ownerCurrent()||!instance)return;
     search=new SearchAddon();instance.loadAddon(search);
@@ -191,7 +206,7 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    observer.observe(element.current!);
    if(!ended)timer=setTimeout(()=>void poll(),250);
   })().catch(error=>{if(ownerCurrent()){setPhase(error instanceof ApiError&&error.code==='TERMINAL_ENDED'?'ended':'unconfirmed');showError(error);}});
-  return()=>{disposed=true;readSequence++;clearTimeout(timer);controller.abort();observer?.disconnect();resizeThrottle?.cancel();instance?.dispose();if(actions.current===ownedActions)actions.current=null;};
+  return()=>{disposed=true;readSequence++;clearTimeout(timer);controller.abort();hostElement?.removeEventListener('mousedown',captureMouseDown,true);hostElement?.removeEventListener('mouseup',captureMouseUp,true);observer?.disconnect();resizeThrottle?.cancel();instance?.dispose();if(actions.current===ownedActions)actions.current=null;};
  },[projectId,threadId,terminalId,active,generation,key]);
 
  const restart=async()=>{

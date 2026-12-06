@@ -536,6 +536,17 @@ test('a URL wrapped across rows opens whole from the second row',async({page})=>
  expect(noInput(api)).toEqual([]);expect(api.errors).toEqual([]);
 });
 
+test('Ctrl+click in mouse reporting mode opens the link without forwarding mouse input',async({page})=>{
+ await stubDesktop(page);
+ const api=await mount(page,{create:async(route,body)=>json(route,result(String(body.terminalId),'\x1b[?1000h\x1b[?1006hsee https://example.com/docs?a=1 for details\r\n'))});
+ await expect.poll(()=>text(page)).toContain('https://example.com/docs?a=1');
+ const point=await linkCell(page,'https://example.com/docs?a=1');
+ await page.mouse.move(point.x,point.y);await expect(page.locator('.terminal-link-hint')).toHaveText('Ctrl+click to open');
+ await page.keyboard.down('Control');await page.mouse.click(point.x,point.y);await page.keyboard.up('Control');
+ await expect.poll(()=>page.evaluate(()=>(window as unknown as {opened:string[]}).opened)).toEqual(['https://example.com/docs?a=1']);
+ expect(noInput(api)).toEqual([]);expect(api.errors).toEqual([]);
+});
+
 test('OSC 8 links use the same modifier rule and never show a dialog',async({page})=>{
  await stubDesktop(page);
  let dialogs=0;page.on('dialog',dialog=>{dialogs++;void dialog.dismiss();});
