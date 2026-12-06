@@ -163,3 +163,54 @@ test('create-branch row expands, validates names, and posts create-branch', asyn
   await expect(trigger).toContainText('feature/new');
   expect(sent).toMatchObject({ name: 'feature/new', revision });
 });
+
+test('IME composition in create-branch input does not submit on Enter or close on Escape', async ({ page }) => {
+  let actionCount = 0;
+  await mount(page, list(), (route, body, served) => {
+    actionCount++;
+    const name = String(body.payload?.branch ?? body.payload?.name ?? '');
+    if (body.type === 'create-branch') {
+      served.current = name;
+      served.local.push(entry(name, 'f', { current: true }));
+      for (const e of served.local) e.current = e.name === name;
+    }
+    route.fulfill({ json: { commandId: 'c', result: {} } });
+  });
+  await chip(page).click();
+  await page.getByRole('button', { name: 'Create branch from here' }).click();
+  const input = page.getByRole('textbox', { name: 'New branch name' });
+  await input.fill('feature/ime');
+  await input.evaluate(el => {
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true }));
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true }));
+  });
+  await expect(input).toBeVisible();
+  expect(actionCount).toBe(0);
+  await input.press('Enter');
+  await expect(chip(page)).toContainText('feature/ime');
+  expect(actionCount).toBe(1);
+});
+
+test('read-only copies allow browsing and searching branches while disabling mutations', async ({ page }) => {
+  let actionCount = 0;
+  await mount(page, list({ canSwitch: false, reason: 'read-only' }), (route) => {
+    actionCount++;
+    route.fulfill({ json: { commandId: 'c', result: {} } });
+  });
+  const trigger = chip(page);
+  await expect(trigger).toHaveAttribute('aria-disabled', 'false');
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: 'Branches' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('note')).toContainText('This working copy is read-only.');
+  await expect(dialog.getByRole('option')).toHaveCount(4);
+  await expect(dialog.getByRole('button', { name: 'Create branch from here' })).toBeDisabled();
+  await dialog.getByRole('searchbox', { name: 'Search branches' }).fill('feature');
+  await expect(dialog.getByRole('option')).toHaveCount(1);
+  const featureOption = dialog.getByRole('option', { name: /feature\/x/ });
+  await expect(featureOption).toHaveAttribute('aria-disabled', 'true');
+  await featureOption.click({ force: true });
+  await dialog.getByRole('searchbox', { name: 'Search branches' }).press('Enter');
+  expect(actionCount).toBe(0);
+});

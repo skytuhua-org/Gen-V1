@@ -3,7 +3,7 @@ import {hostname} from 'node:os';
 import {lstat,mkdir,realpath,open,rm,stat} from 'node:fs/promises';
 import {basename,dirname,extname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {z} from 'zod';
-import {Store,digest} from '../storage/store.ts';
+import {Store,digest,pendingBranchMutation,withBranchMutationGate} from '../storage/store.ts';
 import {sniffImageDimensions} from './image-dimensions.ts';
 import {HarnessError,isRunActive,type HostCommand,type Operation,type ResourceGrant,type Thread} from '../contracts/index.ts';
 import type {ProjectContext,ProjectScriptSuggestions,ProjectSummary,WorkspaceCommandResult} from '../contracts/workspace.ts';
@@ -165,6 +165,7 @@ export class ProjectTools{
   return{common,gitDirectory:workspace?.gitDirectory??common};
  }
  async prepareWorkspace(thread:Thread){
+  for(let pending=pendingBranchMutation(this.store,thread.id);pending;pending=pendingBranchMutation(this.store,thread.id))await pending;
   if(!thread.projectId||thread.workspaceId||thread.sessionPath||thread.sideParentId||thread.kind==='delegate')return;
   if(!storedWorkspaceProjectRoot(this.store,thread.projectId))return;
   await this.exclusive(thread.projectId,async()=>{
@@ -412,9 +413,10 @@ export class ProjectTools{
  private async sameWorktree(a:string,b:string){if(resolve(a)===resolve(b))return true;try{return equal(await identity(a),await identity(b));}catch{return false;}}
  /** Read-only branch list for the composer picker (works on managed and legacy copies). */
  async branches(projectId:string,threadId?:string):Promise<BranchList>{
+  const bound=await this.binding(projectId,threadId);
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,async(metadata,path,signal,managed)=>{
    const git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
-   const runActive=Boolean(threadId&&this.store.get<Thread>('thread',threadId)?.runId);
+   const runActive=this.branchRunActive(bound,threadId);
    let status:GitStatus|undefined;try{status=await this.status(metadata,path,signal,managed);}catch{/* not a git worktree */}
    if(!status)return{current:null,head:null,revision:hash('no-git'),detached:false,dirty:{tracked:0,untracked:0},canSwitch:false,reason:'no-git',local:[],remote:[],truncated:false};
    const occupied=await this.occupiedBranches(git);
@@ -547,6 +549,11 @@ export class ProjectTools{
   const owner=storedWorkspaceCustodyThread(this.store,workspace.threadId);
   return Boolean(owner&&(owner.runId||owner.status==='working'));
  }
+ private branchRunActive(binding:{workspace?:WorkspaceBinding},threadId?:string):boolean{
+  if(this.workspaceBusy(binding))return true;
+  const thread=threadId?storedWorkspaceCustodyThread(this.store,threadId):undefined;
+  return Boolean(thread&&(thread.runId||thread.status==='working'||isRunActive(thread)));
+ }
  /** Read-only origin through the same attested managed/legacy Git boundary. */
  async gitReviewOrigin(projectId:string,threadId?:string){return this.exclusive(projectId,async()=>{
   const binding=await this.binding(projectId,threadId),signal=new AbortController().signal;
@@ -605,7 +612,8 @@ export class ProjectTools{
    else if(input.type==='switch-branch'||input.type==='create-branch'){
     // Branch actions are refused with typed codes before any mutation; the
     // action-outcome service records those refusals as not-applied.
-    if(threadId&&this.store.get<Thread>('thread',threadId)?.runId)throw new HarnessError('RUN_ACTIVE','Wait for the active run to finish, then switch.');
+    const gateThreadId=binding.workspace?.threadId??threadId;
+    if(this.branchRunActive(binding,threadId))throw new HarnessError('RUN_ACTIVE','Wait for the active run to finish, then switch.');
     const name=z.string().min(1).max(250).refine(value=>!value.includes('\0')).parse(input.type==='create-branch'?input.name:input.branch);
     await this.checkBranchName(git,name);
     const dirty=current.files.length>0,occupied=await this.occupiedBranches(git);
@@ -615,35 +623,44 @@ export class ProjectTools{
      if(inUse!==undefined&&!(await this.sameWorktree(inUse,path)))throw new HarnessError('BRANCH_IN_USE',`${target} is open in another thread. Switch that thread first.`);
      if(current.branch===target)return;
      if(dirty&&!input.bringChanges&&input.type==='switch-branch')throw new HarnessError('DIRTY_TREE',`You have ${current.files.length} uncommitted ${current.files.length===1?'change':'changes'}.`);
-     // Runs admit independently of the git lock; recheck immediately before mutating.
-     if(threadId&&this.store.get<Thread>('thread',threadId)?.runId)throw new HarnessError('RUN_ACTIVE','Wait for the active run to finish, then switch.');
-     beforeWrite?.();
-     try{await git(args);}catch(error){
-      const stderr=error instanceof HarnessError&&error.code==='GIT_ERROR'?String((error.details as {stderr?:string}|undefined)?.stderr??''):'';
-      if(/would be overwritten|Please commit your changes|Please stash/.test(stderr))throw new HarnessError('BRANCH_CONFLICT',`Your changes conflict with ${target}. Commit or stash them first, then switch.`);
-      throw error;
-     }
-     await verify(target);
+     // Recheck synchronously immediately before acquiring the branch-mutation gate so run admission cannot overlap.
+     if(this.branchRunActive(binding,threadId))throw new HarnessError('RUN_ACTIVE','Wait for the active run to finish, then switch.');
+     await withBranchMutationGate(this.store,gateThreadId,async()=>{
+      beforeWrite?.();
+      try{await git(args);}catch(error){
+       const stderr=error instanceof HarnessError&&error.code==='GIT_ERROR'?String((error.details as {stderr?:string}|undefined)?.stderr??''):'';
+       if(/would be overwritten|Please commit your changes|Please stash/.test(stderr))throw new HarnessError('BRANCH_CONFLICT',`Your changes conflict with ${target}. Commit or stash them first, then switch.`);
+       throw error;
+      }
+      await verify(target);
+     });
     };
     if(input.type==='create-branch'){
      if(await this.refExists(git,'refs/heads/'+name))throw new HarnessError('BRANCH_EXISTS',`A branch named ${name} already exists.`);
-     if(threadId&&this.store.get<Thread>('thread',threadId)?.runId)throw new HarnessError('RUN_ACTIVE','Wait for the active run to finish, then switch.');
-     beforeWrite?.();
-     try{await git(['switch','-c',name]);}catch(error){
-      const stderr=error instanceof HarnessError&&error.code==='GIT_ERROR'?String((error.details as {stderr?:string}|undefined)?.stderr??''):'';
-      if(/already exists/.test(stderr))throw new HarnessError('BRANCH_EXISTS',`A branch named ${name} already exists.`);
-      throw error;
-     }
-     await verify(name);
+     if(this.branchRunActive(binding,threadId))throw new HarnessError('RUN_ACTIVE','Wait for the active run to finish, then switch.');
+     await withBranchMutationGate(this.store,gateThreadId,async()=>{
+      beforeWrite?.();
+      try{await git(['switch','-c',name]);}catch(error){
+       const stderr=error instanceof HarnessError&&error.code==='GIT_ERROR'?String((error.details as {stderr?:string}|undefined)?.stderr??''):'';
+       if(/already exists/.test(stderr))throw new HarnessError('BRANCH_EXISTS',`A branch named ${name} already exists.`);
+       throw error;
+      }
+      await verify(name);
+     });
     }
     else if(input.source==='remote'){
-     const short=name.slice(name.indexOf('/')+1);
+     const slash=name.indexOf('/');
+     const short=slash>0?name.slice(slash+1):'';
      if(!short||short==='HEAD'||this.branchNameProblem(short))throw new HarnessError('INVALID_BRANCH_NAME',`Git doesn't allow this name: ${JSON.stringify(name)} has no valid local branch part.`);
-     if(await this.refExists(git,'refs/heads/'+short))await run(short,['switch','--no-guess',short]);
-     // --track writes branch.<name>.* into the pinned common config; --no-track -c gives the same local branch without a config write.
-     else await run(short,['switch','--no-track','-c',short,name]);
+     if(await this.refExists(git,'refs/heads/'+short))await run(short,['switch','--no-overwrite-ignore','--no-guess',short]);
+     else{
+      const remoteRef='refs/remotes/'+name;
+      if(!(await this.refExists(git,remoteRef)))throw new HarnessError('INVALID_BRANCH_NAME',`Remote branch ${JSON.stringify(name)} does not exist.`);
+      // --track writes branch.<name>.* into the pinned common config; --no-track -c gives the same local branch without a config write.
+      await run(short,['switch','--no-overwrite-ignore','--no-track','-c',short,remoteRef]);
+     }
     }
-    else await run(name,['switch','--no-guess',name]);
+    else await run(name,['switch','--no-overwrite-ignore','--no-guess',name]);
    }
    else if(input.type==='discard')await this.discardFile(projectId,threadId,paths,current,input.operationId,signal,path,git);
    else if(input.type==='undo'){

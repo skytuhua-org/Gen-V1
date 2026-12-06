@@ -4,7 +4,7 @@ import {mkdir,readdir,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/prom
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {Store} from '../packages/storage/store.ts';
+import {Store,withBranchMutationGate} from '../packages/storage/store.ts';
 import {HarnessError} from '../packages/contracts/index.ts';
 import {ProjectTools,discardUnboundWorktree} from '../packages/workspace/tools.ts';
 import {moveToRecycleBin} from '../packages/workspace/recycle-bin.ts';
@@ -292,4 +292,52 @@ it('creates a tracking branch from a remote ref and switches to the existing loc
  const s2=await f.tools.gitStatus(f.projectId,f.thread.id);
  await f.tools.gitAction(f.projectId,f.thread.id,{type:'switch-branch',revision:s2.revision,branch:'origin/shared',source:'remote',bringChanges:false});
  expect(f.mgit('branch','--show-current')).toBe('shared');
+},120000);
+it('preserves ignored files on branch switch conflicts and resolves remote picks from refs/remotes/*',async()=>{
+ const f=await managedFixture();
+ // Ignored file must not be overwritten when target branch tracks that path.
+ await writeFile(join(f.managed.path,'.gitignore'),'secret.txt\n');
+ f.mgit('add','.gitignore');f.mgit('commit','-qm','ignore secret');
+ f.mgit('switch','-c','tracks-secret');
+ await writeFile(join(f.managed.path,'secret.txt'),'tracked\n');
+ f.mgit('add','-f','secret.txt');f.mgit('commit','-qm','track secret');
+ f.mgit('-c','core.autocrlf=false','switch',f.managed.workspace!.branch);
+ await writeFile(join(f.managed.path,'secret.txt'),'local ignored\n');
+ const sIgn=await f.tools.gitStatus(f.projectId,f.thread.id);
+ const ignErr=await branchError(f.tools.gitAction(f.projectId,f.thread.id,{type:'switch-branch',revision:sIgn.revision,branch:'tracks-secret',source:'local',bringChanges:false}));
+ expect(ignErr.code).toBe('BRANCH_CONFLICT');
+ expect(f.mgit('branch','--show-current')).toBe(f.managed.workspace!.branch);
+ expect(await readFile(join(f.managed.path,'secret.txt'),'utf8')).toBe('local ignored\n');
+ await rm(join(f.managed.path,'secret.txt'),{force:true});
+ // Remote pick must start from refs/remotes/<name>, not a colliding local tag or branch.
+ const baseHead=f.mgit('rev-parse','HEAD');
+ const remoteHead=f.mgit('rev-parse','tracks-secret');
+ expect(remoteHead).not.toBe(baseHead);
+ f.mgit('tag','origin/ambiguous',baseHead);
+ f.mgit('update-ref','refs/remotes/origin/ambiguous',remoteHead);
+ const sRem=await f.tools.gitStatus(f.projectId,f.thread.id);
+ expect((await branchError(f.tools.gitAction(f.projectId,f.thread.id,{type:'switch-branch',revision:sRem.revision,branch:'noslash',source:'remote',bringChanges:false}))).code).toBe('INVALID_BRANCH_NAME');
+ await f.tools.gitAction(f.projectId,f.thread.id,{type:'switch-branch',revision:sRem.revision,branch:'origin/ambiguous',source:'remote',bringChanges:false});
+ expect(f.mgit('branch','--show-current')).toBe('ambiguous');
+ expect(f.mgit('rev-parse','HEAD')).toBe(remoteHead);
+},120000);
+it('serializes branch mutations against run admission and workspaceBusy status',async()=>{
+ const f=await managedFixture();
+ // Working status (even without runId) blocks branch listing/switching.
+ f.store.internal('fixture',null,()=>{const live=f.store.get<Thread>('thread',f.thread.id)!;f.store.put('thread',live.id,live.id,{...live,status:'working',runId:null});});
+ const busyList=await f.tools.branches(f.projectId,f.thread.id);
+ expect(busyList.canSwitch).toBe(false);expect(busyList.reason).toBe('run-active');
+ const sBusy=await f.tools.gitStatus(f.projectId,f.thread.id);
+ expect((await branchError(f.tools.gitAction(f.projectId,f.thread.id,{type:'create-branch',revision:sBusy.revision,name:'blocked-by-working'}))).code).toBe('RUN_ACTIVE');
+ f.store.internal('fixture',null,()=>{const live=f.store.get<Thread>('thread',f.thread.id)!;f.store.put('thread',live.id,live.id,{...live,status:'ready',runId:null});});
+ // prepareWorkspace waits for an in-flight branch mutation even when workspaceId is already bound.
+ let release!:()=>void,prepared=false;
+ const liveThread=f.store.get<Thread>('thread',f.thread.id)!;
+ const gate=withBranchMutationGate(f.store,liveThread.id,()=>new Promise<void>(resolve=>{release=resolve;}));
+ const waiting=f.tools.prepareWorkspace(liveThread).then(()=>{prepared=true;});
+ await new Promise(resolve=>setTimeout(resolve,30));
+ expect(prepared).toBe(false);
+ release();
+ await Promise.all([gate,waiting]);
+ expect(prepared).toBe(true);
 },120000);

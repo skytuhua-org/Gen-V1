@@ -40,10 +40,10 @@ export function ComposerBranchChip({projectId,threadId,context,working=false,dis
  const id=useId(),trigger=useRef<HTMLButtonElement>(null),popover=useRef<HTMLDivElement>(null),search=useRef<HTMLInputElement>(null),createInput=useRef<HTMLInputElement>(null);
  const {list,loading,error:loadError,reload,act}=useThreadBranch(projectId,threadId);
  const [open,setOpen]=useState(false),[present,setPresent]=useState(false),[query,setQuery]=useState(''),[active,setActive]=useState('');
- const [confirming,setConfirming]=useState<BranchEntry|null>(null),[creating,setCreating]=useState(false),[name,setName]=useState('');
+ const [confirming,setConfirming]=useState<{entry:BranchEntry;source:'local'|'remote'}|null>(null),[creating,setCreating]=useState(false),[name,setName]=useState('');
  const [pending,setPending]=useState<BranchEntry|null>(null),[notice,setNotice]=useState(''),[failure,setFailure]=useState<{code:string;message:string}|null>(null),[switched,setSwitched]=useState('');
  const wasWorking=useRef(working);
- const git=context?.capabilities.git===true,locked=disabled||working||Boolean(list&&!list.canSwitch);
+ const git=context?.capabilities.git===true,locked=disabled||working,canMutate=!locked&&Boolean(list?.canSwitch);
  const dirty=(list?.dirty.tracked??0)+(list?.dirty.untracked??0)>0;
  const trimmed=query.trim().toLowerCase();
  const localEntries=(list?.local??[]).filter(entry=>matches(entry,trimmed)).toSorted((a,b)=>Number(b.current)-Number(a.current));
@@ -63,16 +63,16 @@ export function ComposerBranchChip({projectId,threadId,context,working=false,dis
   setFailure({code:result.code??'ACTION_FAILED',message:result.message??'The branch change was not applied.'});
  }
  async function pick(entry:BranchEntry,source:'local'|'remote',bringChanges=false){
-  if(pending||!list)return;
+  if(pending||!list||!canMutate)return;
   if(entry.current&&!bringChanges){close(true);return;}
   if(entry.occupiedBy==='other'){setFailure({code:'BRANCH_IN_USE',message:'"'+entry.name+'" is in use by another thread.'});return;}
-  if(dirty&&!bringChanges){setConfirming(entry);setActive(entry.name);return;}
+  if(dirty&&!bringChanges){setConfirming({entry,source});setActive(entry.name);return;}
   setPending(entry);setFailure(null);
   await finish(await act('switch-branch',{branch:entry.name,source,bringChanges,expectedHead:list.head,revision:list.revision}),entry.name);
  }
  async function create(){
   const branch=name.trim(),problem=branchNameProblem(branch);
-  if(problem||pending||!list)return;
+  if(problem||pending||!list||!canMutate)return;
   const entry:BranchEntry={name:branch,head:list.head??'',subject:'',committedAt:'',upstream:null,current:false,occupiedBy:null};
   setPending(entry);setFailure(null);
   await finish(await act('create-branch',{name:branch,expectedHead:list.head,revision:list.revision}),branch);
@@ -89,7 +89,7 @@ export function ComposerBranchChip({projectId,threadId,context,working=false,dis
  }
  if(!git||!threadId)return null;
  const label=list?.current??(list?.detached?(list.head??'').slice(0,7):'…');
- const chipTitle=working?'Wait for the active run to finish':list?`${label} · Switch branch`:'Load branches';
+ const chipTitle=working?'Wait for the active run to finish':list?(list.canSwitch?`${label} · Switch branch`:`${label} · View branches`):'Load branches';
  return <>
   <button ref={trigger} type="button" role="combobox" aria-label={'Branch: '+(list?.detached?'detached at '+label:label)} aria-expanded={open} aria-haspopup="dialog" aria-controls={open?id+'-branches':undefined} aria-disabled={locked} className="composer-context-chip composer-branch" title={chipTitle} onClick={()=>open?close(true):show()}>
    <GitBranch size={12} className="composer-branch-glyph" aria-hidden="true" data-success={Boolean(switched)}/>
@@ -103,40 +103,40 @@ export function ComposerBranchChip({projectId,threadId,context,working=false,dis
    <div className="composer-branch-search"><Search size={14} aria-hidden="true"/><input ref={search} type="search" aria-label="Search branches" placeholder="Search branches…" value={query} autoComplete="off" spellCheck={false} aria-autocomplete="list" aria-controls={id+'-list'} aria-activedescendant={activeItem?id+'-'+activeItem.source+'-'+activeItem.entry.name:undefined} onChange={event=>{setQuery(event.target.value);setActive('');}} onKeyDown={navigate}/></div>
    {confirming?
     <div className="composer-branch-confirm" role="alertdialog" aria-label="Uncommitted changes">
-     <p>{`This working copy has uncommitted changes. Bring them to "${confirming.name}"?`}</p>
+     <p>{`This working copy has uncommitted changes. Bring them to "${confirming.entry.name}"?`}</p>
      <div className="composer-branch-confirm-actions">
-      <button type="button" className="composer-branch-primary" onClick={()=>{const target=confirming;setConfirming(null);void pick(target,remoteEntries.includes(target)?'remote':'local',true);}}>Bring changes</button>
+      <button type="button" className="composer-branch-primary" onClick={()=>{const target=confirming;setConfirming(null);void pick(target.entry,target.source,true);}}>Bring changes</button>
       <button type="button" onClick={()=>setConfirming(null)}>Cancel</button>
      </div>
     </div>:
    <>
     <div id={id+'-list'} role="listbox" aria-label="Branches" aria-busy={Boolean(pending)||loading} className="composer-branch-list" tabIndex={-1}>
      {localEntries.length>0&&<div className="composer-branch-heading" aria-hidden="true">Local</div>}
-     {localEntries.map(entry=><BranchRow key={'l:'+entry.name} id={id+'-local-'+entry.name} entry={entry} activeItem={activeItem?.entry===entry} pending={pending?.name===entry.name} onPick={()=>void pick(entry,'local')}/>)}
+     {localEntries.map(entry=><BranchRow key={'l:'+entry.name} id={id+'-local-'+entry.name} entry={entry} activeItem={activeItem?.entry===entry} pending={pending?.name===entry.name} disabled={!canMutate} onPick={()=>void pick(entry,'local')}/>)}
      {remoteEntries.length>0&&<div className="composer-branch-heading" aria-hidden="true">Remote</div>}
-     {remoteEntries.map(entry=><BranchRow key={'r:'+entry.name} id={id+'-remote-'+entry.name} entry={entry} activeItem={activeItem?.entry===entry} pending={pending?.name===entry.name} onPick={()=>void pick(entry,'remote')}/>)}
+     {remoteEntries.map(entry=><BranchRow key={'r:'+entry.name} id={id+'-remote-'+entry.name} entry={entry} activeItem={activeItem?.entry===entry} pending={pending?.name===entry.name} disabled={!canMutate} onPick={()=>void pick(entry,'remote')}/>)}
      {!visible.length&&<p className="composer-branch-empty" role="status">No branches match "{query}".</p>}
     </div>
     {failure&&<div className="composer-branch-error" role="alert">{failure.message}{(failure.code==='BRANCH_CONFLICT'||failure.code==='DIRTY_TREE')&&onOpenChanges&&<button type="button" onClick={()=>{void onOpenChanges();close(false);}}>Open Changes</button>}{failure.code==='RUN_ACTIVE'&&<span className="composer-branch-note"> Wait for the active run to finish, then switch.</span>}</div>}
     {loadError&&<div className="composer-branch-error" role="alert">{loadError}<button type="button" onClick={()=>void reload()}>Check branch</button></div>}
     <div className="composer-branch-create" data-open={creating}>
-     {creating?
+     {creating&&canMutate?
       <div className="composer-branch-create-form">
-       <input ref={createInput} type="text" aria-label="New branch name" placeholder="New branch name" value={name} autoComplete="off" spellCheck={false} aria-invalid={Boolean(name&&nameProblem)} onChange={event=>setName(event.target.value)} onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();void create();}if(event.key==='Escape'){event.preventDefault();setCreating(false);}}}/>
+       <input ref={createInput} type="text" aria-label="New branch name" placeholder="New branch name" value={name} autoComplete="off" spellCheck={false} aria-invalid={Boolean(name&&nameProblem)} onChange={event=>setName(event.target.value)} onKeyDown={event=>{if(isComposing(event)){if(event.key==='Escape')event.preventDefault();return;}if(event.altKey||event.ctrlKey||event.metaKey)return;if(event.key==='Enter'){event.preventDefault();void create();}if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setCreating(false);}}}/>
        <button type="button" className="composer-branch-primary" disabled={Boolean(nameProblem)||pending!==null} onClick={()=>void create()}>Create</button>
        <button type="button" onClick={()=>setCreating(false)}>Cancel</button>
       </div>:
-      <button type="button" className="composer-branch-create-row" onClick={()=>{setCreating(true);setName(!visible.length?query:'');window.setTimeout(()=>createInput.current?.focus(),0);}}>Create branch from here</button>}
-     {creating&&name&&nameProblem&&<p className="composer-branch-note" role="status">{nameProblem}</p>}
+      <button type="button" className="composer-branch-create-row" disabled={!canMutate} onClick={()=>{if(!canMutate)return;setCreating(true);setName(!visible.length?query:'');window.setTimeout(()=>createInput.current?.focus(),0);}}>Create branch from here</button>}
+     {creating&&canMutate&&name&&nameProblem&&<p className="composer-branch-note" role="status">{nameProblem}</p>}
     </div>
     {!list?.canSwitch&&list?.reason&&<p className="composer-branch-note" role="note">{list.reason==='run-active'?'A run is active. Branch switching is disabled until it finishes.':list.reason==='read-only'?'This working copy is read-only.':'Git is not available in this project.'}</p>}
    </>}
   </Popover>
  </>;
 }
-function BranchRow({id,entry,activeItem,pending,onPick}:{id:string;entry:BranchEntry;activeItem:boolean;pending:boolean;onPick:()=>void}){
- const inUse=entry.occupiedBy==='other';
- return <div id={id} role="option" aria-selected={entry.current} aria-disabled={inUse} data-active={activeItem||undefined} className="composer-branch-row" title={entry.name} onMouseDown={event=>event.preventDefault()} onClick={()=>{if(!inUse)onPick();}}>
+function BranchRow({id,entry,activeItem,pending,disabled=false,onPick}:{id:string;entry:BranchEntry;activeItem:boolean;pending:boolean;disabled?:boolean;onPick:()=>void}){
+ const inUse=entry.occupiedBy==='other',rowDisabled=inUse||disabled;
+ return <div id={id} role="option" aria-selected={entry.current} aria-disabled={rowDisabled} data-active={activeItem||undefined} className="composer-branch-row" title={entry.name} onMouseDown={event=>event.preventDefault()} onClick={()=>{if(!rowDisabled)onPick();}}>
   <span className="composer-branch-check">{pending?<span className="composer-branch-ring" aria-hidden="true"/>:entry.current&&<Check size={12} aria-hidden="true"/>}</span>
   <span className="composer-branch-row-name">{entry.name}</span>
   {inUse?<span className="composer-branch-meta">In use by another thread</span>:<span className="composer-branch-meta">{entry.head.slice(0,7)}{entry.committedAt&&' · '+relativeTime(entry.committedAt)}</span>}

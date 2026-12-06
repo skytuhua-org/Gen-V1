@@ -17,7 +17,7 @@ import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,
 import { mkdir, writeFile, stat, open, type FileHandle } from "node:fs/promises";
 import { lstatSync, realpathSync, openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
 import { basename, join, relative, resolve, sep } from "node:path";
-import { Store, digest, compactionOwnerKey, type CompactionAttemptRecord } from "../storage/store.ts";
+import { Store, digest, compactionOwnerKey, pendingBranchMutation, type CompactionAttemptRecord } from "../storage/store.ts";
 import {PersonalResearchRepository} from '../research/repository.ts';
 import { assertNotStorage, canonical, inside } from "./security.ts";
 import { withResourceGrant, readResourceGrant } from "./file-access.ts";
@@ -1013,6 +1013,7 @@ export class Service {
       workspaceId:binding.workspaceId,modelId:binding.modelId,accountId:binding.accountId,generation,
       instructionDigest:binding.instructionDigest,toolRegistryDigest:binding.toolRegistryDigest});
     const accepted=this.store.command(command,()=>{
+      if(pendingBranchMutation(this.store,thread.id))throw new HarnessError('RUN_BUSY','Wait for the branch change to finish.');
       beforeAdmission();assertHostCut();
       this.store.put('runtimeIntent',ctx.runId,thread.id,{kind:'compaction',previousStatus:thread.status});
       this.store.put('thread',thread.id,thread.id,{...thread,runId:ctx.runId,epoch:ctx.epoch,status:'working',error:null,updatedAt:now()});
@@ -1840,7 +1841,7 @@ export class Service {
       const memoryCheckpoint=capabilityEnabled('memory.projectV1')?await this.memoryHost().requirement(thread.id):undefined;
       const current=this.thread(thread.id);if(current.epoch!==thread.epoch||current.runId!==thread.runId||current.modelId!==thread.modelId||current.sessionPath!==thread.sessionPath)throw new HarnessError('CANCELLED_RUN','The compaction owner changed while preparing memory.');
       const ctx = { threadId: thread.id, runId: randomUUID(), epoch: thread.epoch + 1 };
-      const receipt = this.store.command(command, () => { this.assertBinding(this.thread(thread.id),modelProvider(thread.modelId!),binding);this.store.put("runtimeIntent", ctx.runId, thread.id, { kind: "compaction", previousStatus: thread.status }); this.store.put("thread", thread.id, thread.id, { ...thread, ...ctx, accountId:binding.accountId,id: thread.id, status: "working", updatedAt: now() }); return ctx; });
+      const receipt = this.store.command(command, () => { if (pendingBranchMutation(this.store, thread.id)) throw new HarnessError("RUN_BUSY", "Wait for the branch change to finish."); this.assertBinding(this.thread(thread.id),modelProvider(thread.modelId!),binding);this.store.put("runtimeIntent", ctx.runId, thread.id, { kind: "compaction", previousStatus: thread.status }); this.store.put("thread", thread.id, thread.id, { ...thread, ...ctx, accountId:binding.accountId,id: thread.id, status: "working", updatedAt: now() }); return ctx; });
       this.background((memoryCheckpoint?this.runtime.compact(ctx,thread.sessionPath,thread.modelId,binding.accountId,memoryCheckpoint):this.runtime.compact(ctx,thread.sessionPath,thread.modelId,binding.accountId)).catch(e => this.runtimeFailure(ctx, e))); return receipt;
     }
     if (command.type === "resource.grant") {
@@ -2348,11 +2349,17 @@ export class Service {
     const sourceContexts: PreparedSourceContext[] = [];
     for (const input of inputs) if (input.sourceRefs?.length) sourceContexts.push(await this.sourceWorkbench.prepareSend(this.sourceWorkbench.owner(threadId), input.sourceRefs, {accepted: true}));
     if (sourceContexts.length) {const latest = this.thread(threadId); if (latest.epoch !== thread.epoch || latest.runId !== thread.runId || latest.status !== thread.status) throw new HarnessError('CANCELLED_RUN', 'The task changed while preparing source evidence.');}
+    for (let pending = pendingBranchMutation(this.store, threadId); pending; pending = pendingBranchMutation(this.store, threadId)) {
+      await pending;
+      thread = this.thread(threadId);
+      if (["stopped", "interrupted", "failed", "completed"].includes(thread.status) || !thread.modelId) return;
+    }
     const quotedContext = this.quotedBranchContext(thread);
     const ctx = { threadId, runId: thread.runId ?? randomUUID(), epoch: thread.runId ? thread.epoch : thread.epoch + 1 };
     const binding=this.binding(thread,modelProvider(modelId));
     const completedWrites:CompletedWriteReceipt[]=[];
     this.store.internal("input.processing", threadId, () => {
+      if (pendingBranchMutation(this.store, threadId)) throw new HarnessError("RUN_BUSY", "Wait for the branch change to finish.");
       for (const input of inputs) this.assertSavedInput(input);
       this.assertBinding(this.thread(threadId),modelProvider(modelId),binding);
       for (const context of sourceContexts) context.assertCurrent();
