@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { HarnessError, type ArtifactRecord, type ResourceGrant } from '../../packages/contracts/index.ts';
+import { HarnessError, type ArtifactRecord, type DataRecord, type ResourceGrant, type Thread } from '../../packages/contracts/index.ts';
+import { AgentInputV1Schema, type AgentInputV1 } from '../../packages/contracts/agent-work.ts';
 import type { Store } from '../../packages/storage/store.ts';
 
 /** Server routes use durable rows as authorization and capability evidence.
@@ -70,6 +71,70 @@ export function readArtifactAuthority(store: Store, artifactId: string): Artifac
   const artifact = checked(artifactAuthoritySchema, stored.value) as unknown as ArtifactRecord;
   if (artifact.id !== artifactId || artifact.threadId !== stored.threadId) invalidServerState();
   return artifact;
+}
+
+const serverThreadSchema = z.looseObject({
+  id: z.string().min(1), title: z.string().optional(), kind: z.enum(['main', 'side', 'delegate']).optional(),
+  projectId: z.string().nullable().optional(), projectName: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(),
+});
+export function readServerThread(store: Store, threadId: string): Thread | null {
+  const stored = row(store, 'thread', threadId);
+  if (!stored) return null;
+  const thread = checked(serverThreadSchema, stored.value) as unknown as Thread;
+  if (thread.id !== threadId || stored.threadId !== threadId) invalidServerState();
+  return thread;
+}
+
+const dataRecordSchema = z.looseObject({
+  id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(),
+  value: z.unknown().optional(), provenance: z.string().min(1), createdAt: z.string(),
+});
+export function readServerDataRecord(store: Store, dataId: string): DataRecord | null {
+  const stored = row(store, 'data', dataId);
+  if (!stored) return null;
+  const record = checked(dataRecordSchema, stored.value) as unknown as DataRecord;
+  if (record.id !== dataId || record.threadId !== stored.threadId) invalidServerState();
+  return record;
+}
+
+const workspaceBindingSchema = z.looseObject({
+  id: z.string().min(1), threadId: z.string().min(1), projectId: z.string().min(1), path: z.string(), branch: z.string().optional(),
+});
+export function readServerWorkspaceBinding(store: Store, bindingId: string): {id: string; threadId: string; projectId: string; path: string; branch?: string} | null {
+  const stored = row(store, 'workspaceBinding', bindingId);
+  if (!stored) return null;
+  const binding = checked(workspaceBindingSchema, stored.value);
+  if (binding.id !== bindingId || binding.threadId !== stored.threadId) invalidServerState();
+  return binding;
+}
+
+const workspaceProjectSchema = z.looseObject({ id: z.string().min(1), name: z.string().optional() });
+export function readServerWorkspaceProject(store: Store, projectId: string): {id: string; name?: string} | null {
+  const stored = row(store, 'workspaceProject', projectId);
+  if (!stored) return null;
+  const project = checked(workspaceProjectSchema, stored.value);
+  if (project.id !== projectId || stored.threadId !== null) invalidServerState();
+  return project;
+}
+
+export function readServerAgentInputs(store: Store): AgentInputV1[] {
+  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('agentInputV1') as {id: string; threadId: string | null; body: string}[]).map(stored => {
+    let value: unknown;
+    try { value = JSON.parse(stored.body); } catch { invalidServerState(); }
+    const input = checked(AgentInputV1Schema, value);
+    if (input.inputId !== stored.id || input.textRef.id !== stored.id || input.taskId !== stored.threadId) invalidServerState();
+    return input;
+  });
+}
+
+export function readServerResourceRows(store: Store, threadId: string): ResourceGrant[] {
+  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all('resource', threadId) as {id: string; threadId: string | null; body: string}[]).map(stored => {
+    let value: unknown;
+    try { value = JSON.parse(stored.body); } catch { invalidServerState(); }
+    const grant = checked(resourceGrantSchema, value) as ResourceGrant;
+    if (grant.id !== stored.id || grant.threadId !== threadId || stored.threadId !== threadId) invalidServerState();
+    return grant;
+  });
 }
 
 const artifactVersionAuthoritySchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), widget: z.unknown().optional() });

@@ -4,7 +4,6 @@ import {z} from 'zod';
 import { Sha256Hex } from '../../packages/contracts/hashing.ts';
 import type {Service} from '../../packages/core/service.ts';
 import {HarnessError} from '../../packages/contracts/index.ts';
-import type {Operation,Thread} from '../../packages/contracts/index.ts';
 import {MANUAL_EDIT_LIMITS,manualEditCapabilityV1,manualEditSaveRequestV1,manualEditSaveResponseV1} from '../../packages/contracts/manual-edit.ts';
 import {integrationIdSchema} from '../../packages/contracts/integrations.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,GitHistoryCommitQuerySchema,GitHistoryFileQuerySchema,GitHistoryQuerySchema} from '../../packages/contracts/code-review.ts';
@@ -25,6 +24,7 @@ import {SelectiveCommitService} from '../../packages/workspace/selective-commit.
 import {CheckpointService} from '../../packages/workspace/checkpoints.ts';
 import type {CheckpointScope} from '../../packages/contracts/workspace-checkpoints.ts';
 import {terminalDirectorySelectionSchema} from '../../packages/workspace/terminal-directory.ts';
+import {storedExecutionArchiveMarker,storedExecutionOperation,storedExecutionThread} from '../../packages/core/execution-context-state.ts';
 
 const identifier=z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/),record=z.record(z.string(),z.unknown());
 const envelope=z.strictObject({id:identifier,type:z.string().min(1).max(100),payload:record,threadId:identifier.optional()});
@@ -91,7 +91,7 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   reply.header('Cache-Control','no-store');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),input=z.strictObject({threadId:identifier,operationId:identifier}).parse(request.body);
   if(!depEnabled())throw new HarnessError('CAPABILITY_DENIED','Dependency check is disabled.');
-  const op=service.store.get<Operation>('operation',input.operationId);
+  const op=storedExecutionOperation(service.store,input.operationId);
   if(!op||op.threadId!==input.threadId||op.kind!=='integration.dependency.scan'||!op.approved||!['prepared','running','succeeded','failed','cancelled','unknown'].includes(op.status))throw new HarnessError('APPROVAL_REQUIRED','Approve this prepared check first');
   if((op.args as{owner?:{projectId?:string}}).owner?.projectId!==projectId)throw new HarnessError('CAPABILITY_DENIED','The check belongs to another project.');
   if(op.status!=='prepared')return op;
@@ -101,7 +101,7 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  app.get('/api/projects/:projectId/dependency-check/scan/status',async request=>{
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,operationId}=querySchema.extend({operationId:identifier}).parse(request.query);
   if(!depEnabled())throw new HarnessError('CAPABILITY_DENIED','Dependency check is disabled.');
-  const op=service.store.get<Operation>('operation',operationId);
+  const op=storedExecutionOperation(service.store,operationId);
   if(!op||op.threadId!==threadId||op.kind!=='integration.dependency.scan')throw new HarnessError('NOT_FOUND','Dependency check not found');
   if((op.args as{owner?:{projectId?:string}}).owner?.projectId!==projectId)throw new HarnessError('CAPABILITY_DENIED','The check belongs to another project.');
   return{id:op.id,status:op.status,...(op.error?{error:op.error}:{})};
@@ -189,8 +189,8 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=z.strictObject({threadId:identifier.optional()}).parse(request.query);
   if(!capabilityEnabled('workspace.manualEditV1'))return manualEditCapabilityV1.parse({available:false,checkpoints:false,reason:'flag_off'});
   const checkpoints=capabilityEnabled('workspace.checkpointsV1');
-  if(threadId&&service.store.get('archivedThread',threadId))return manualEditCapabilityV1.parse({available:false,checkpoints,reason:'archived'});
-  const thread=threadId?service.store.get<Thread>('thread',threadId):undefined;
+  if(threadId&&storedExecutionArchiveMarker(service.store,threadId))return manualEditCapabilityV1.parse({available:false,checkpoints,reason:'archived'});
+  const thread=threadId?storedExecutionThread(service.store,threadId):undefined;
   if(thread&&(thread.kind==='side'||thread.kind==='delegate'||thread.sideParentId))return manualEditCapabilityV1.parse({available:false,checkpoints,reason:'thread_kind'});
   try{await projects.binding(projectId,threadId);return manualEditCapabilityV1.parse({available:true,checkpoints});}
   catch{return manualEditCapabilityV1.parse({available:false,checkpoints,reason:'no_project'});}
