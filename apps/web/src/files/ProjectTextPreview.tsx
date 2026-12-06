@@ -51,6 +51,8 @@ interface ProjectTextPreviewProps {
 	/** Fresh search target: line to reveal centrally and highlight. `targetSeq` must increase per new target so repeats re-reveal. */
 	targetLine?: number;
 	targetSeq?: number;
+	/** True when the target came from a file-reference reveal: the line pulses once on landing. */
+	targetPulse?: boolean;
 }
 
 export function ProjectTextPreview({
@@ -61,6 +63,7 @@ export function ProjectTextPreview({
 	preferences = DEFAULT_PREFERENCES,
 	targetLine,
 	targetSeq = 0,
+	targetPulse = false,
 }: ProjectTextPreviewProps) {
 	const lines = useMemo(() => parseSourceLines(text), [text]);
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -455,6 +458,8 @@ export function ProjectTextPreview({
 							</mark>
 							{content.slice(sel[1])}
 						</>
+					) : targetPulse && target === index ? (
+						<mark className="files-reveal-line" key={`reveal-${targetSeq}`}>{content}</mark>
 					) : (
 						content
 					)}
