@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T19:00:58Z",
+  "generatedAt": "2026-12-06T19:04:01Z",
   "candidateOnly": true,
-  "candidateSource": "branch devin/m10-task-scheduler-interactive head 3ec00f2ef67edd3b5e5a08dd46dfb0d32e28197c; regenerate after merge/final package if merged product content differs",
+  "candidateSource": "branch devin/m10-task-scheduler-interactive source commit 6c5315aa6118ed798c5b44035515255ef4c50a5a; rerun after merge/final package if merged product content differs",
   "credentialPath": "OpenAI OAuth account material stored locally in the host-approved Pi credential store; secret contents intentionally absent",
   "modelId": "openai/gpt-5.6-luna",
   "status": "PASS",
@@ -13,6 +13,7 @@
     "successNotUnknownOrFailed": true,
     "successCancellationSettled": true,
     "liveModelEvidence": true,
+    "mutableToolDenied": true,
     "preemptionCancelled": true,
     "foregroundCompleted": true
   },
@@ -22,83 +23,67 @@
     "modelId": "openai/gpt-5.6-luna",
     "accountId": null,
     "epoch": 1,
-    "runId": "a405012e-2c9c-45ca-a580-a47b3b2b9a5c",
-    "sentAtMs": 1796582222415,
+    "runId": "b00beae5-8212-49a3-93f4-508385c39419",
+    "sentAtMs": 1796583698555,
     "turnTiming": {
-      "runId": "a405012e-2c9c-45ca-a580-a47b3b2b9a5c",
-      "threadId": "c6837f44-8fe5-4d42-9ee2-27074b124a8f",
-      "startedAt": "2026-12-06T18:37:04.834Z",
-      "endedAt": "2026-12-06T18:37:11.163Z",
+      "runId": "b00beae5-8212-49a3-93f4-508385c39419",
+      "threadId": "47b97451-c07b-4e0a-8ced-aea0024a97dd",
+      "startedAt": "2026-12-06T19:01:41.126Z",
+      "endedAt": "2026-12-06T19:01:47.875Z",
       "outcome": "completed"
     }
   },
+  "toolDenial": {
+    "mutableTool": "ui_present",
+    "mutableDenied": {
+      "code": "INVALID_INPUT",
+      "message": "A review fork requires a pinned source cut, registered read-only tool list and explicit auxiliary budget."
+    }
+  },
   "successLane": {
-    "workId": "d2d3d4aa-2a12-48a6-8486-36dd78d04706",
+    "workId": "bb8c5811-93ed-4ce1-910f-93c1191f5fbc",
     "admittedState": "QUEUED",
     "blockedReason": null,
     "advisory": {
-      "forkId": "fork-dc2f001d3b7b-c181bab9-80e1-4ba2-9a6d-b4a599551a1c",
-      "parentThreadId": "c6837f44-8fe5-4d42-9ee2-27074b124a8f",
-      "sourceCutDigest": "dc2f001d3b7ba402e225642a1c222f8f5fb62c5875ae656d4ce1df094e457fb8",
+      "forkId": "fork-bffb48abf0ba-13771bd2-b022-42e2-a9dd-5194ff5555a7",
+      "parentThreadId": "47b97451-c07b-4e0a-8ced-aea0024a97dd",
+      "sourceCutDigest": "bffb48abf0baa3cff4773f8390c1284b17e3ec52498a4c8c2a8320c3f4bdfc1a",
       "historical": false,
-      "contentLength": 454,
-      "contentPreview": "No action is needed. The latest request only asks to continue the read-only review fork; there is no concrete review target or unfinished work specified beyond the immutable source and granted repository resource.No action is needed. The read-only fork has no concrete review target or unfinished work beyond the immutable conversation source and granted repository. I did not inspect repository contents; any repository-specific risk remains unassessed.",
+      "contentLength": 295,
+      "contentPreview": "No action needed. The source cut contains only the readiness acknowledgment; no unfinished implementation, verification, or blocker is identified.\n\nSkipped: repository inspection, since the source cut provides no task to review.  \nRisk: later parent messages may introduce work not present here.",
       "modelEvidence": {
         "budget": {
           "maxCalls": 2,
           "maxTokens": 16000
         },
-        "requestCount": 2,
-        "inputTokens": 19829,
-        "outputTokens": 434,
+        "requestCount": 1,
+        "inputTokens": 9902,
+        "outputTokens": 127,
         "cacheReadTokens": null,
         "cacheWriteTokens": null,
-        "totalTokens": 20263,
+        "totalTokens": 10029,
         "requests": [
           {
             "sequence": 1,
             "phase": "foreground",
             "outcome": "completed",
             "usage": {
-              "inputTokens": 9865,
-              "outputTokens": 268,
+              "inputTokens": 9902,
+              "outputTokens": 127,
               "cacheReadTokens": null,
               "cacheWriteTokens": null,
               "cost": null
             },
             "usageConvention": "provider-reported",
             "timings": {
-              "queued": 1796582296827,
-              "acquired": 0.2275999999983469,
-              "runtimeReady": 0.3558000000048196,
-              "requestSent": 0.39359999999578577,
-              "firstProviderDelta": 7351.7215,
+              "queued": 1796583773829,
+              "acquired": 0.25539999999455176,
+              "runtimeReady": 0.3570999999938067,
+              "requestSent": 0.390400000003865,
+              "firstProviderDelta": 6444.495299999995,
               "firstPublicDelta": null,
-              "settled": 8998.510800000004,
-              "teardownConfirmed": 8998.607900000003
-            }
-          },
-          {
-            "sequence": 2,
-            "phase": "foreground",
-            "outcome": "completed",
-            "usage": {
-              "inputTokens": 9964,
-              "outputTokens": 166,
-              "cacheReadTokens": null,
-              "cacheWriteTokens": null,
-              "cost": null
-            },
-            "usageConvention": "provider-reported",
-            "timings": {
-              "queued": 1796582306312,
-              "acquired": 0.1561000000074273,
-              "runtimeReady": 0.2373000000079628,
-              "requestSent": 0.2684000000008382,
-              "firstProviderDelta": 5787.925499999998,
-              "firstPublicDelta": null,
-              "settled": 6481.512499999997,
-              "teardownConfirmed": 6481.616999999998
+              "settled": 7336.567299999995,
+              "teardownConfirmed": 7336.659100000004
             }
           }
         ]
@@ -110,41 +95,41 @@
       "error": null,
       "invalidated": false
     },
-    "occurrenceKey": "[\"d2d3d4aa-2a12-48a6-8486-36dd78d04706:idle\",1,1796582291406]",
+    "occurrenceKey": "[\"bb8c5811-93ed-4ce1-910f-93c1191f5fbc:idle\",1,1796583768194]",
     "cancellation": {
       "state": "SETTLED",
       "outcome": "CANCELLED",
       "error": null,
-      "settledAtMs": 1796582313264,
+      "settledAtMs": 1796583781440,
       "wakeupState": "CANCELLED"
     }
   },
   "preemptionLane": {
-    "workId": "0ef51075-28ee-413b-b4c4-d9841f9b7e65",
+    "workId": "2619f4b6-d313-4b31-a521-ef3d0c4090bc",
     "admittedState": "QUEUED",
     "blockedReason": null,
     "runningObserved": {
       "state": "RUNNING",
-      "startedAtMs": 1796582313809,
-      "lastRunAtMs": 1796582313809
+      "startedAtMs": 1796583781760,
+      "lastRunAtMs": 1796583781760
     },
     "workAfter": {
       "state": "SETTLED",
       "outcome": "CANCELLED",
       "error": "Cancellation requested by new foreground work.",
-      "settledAtMs": 1796582317255
+      "settledAtMs": 1796583785372
     },
     "foregroundAfter": {
       "status": "ready",
       "runId": null,
-      "proofRunId": "ba8c65e8-60b3-4a60-915e-1a58c3ed35fe",
+      "proofRunId": "f1cea8e3-f1e1-459a-8c1d-deaf478643d3",
       "sessionPathPresent": true,
-      "sentAtMs": 1796582314283,
+      "sentAtMs": 1796583781960,
       "turnTiming": {
-        "runId": "ba8c65e8-60b3-4a60-915e-1a58c3ed35fe",
-        "threadId": "c6837f44-8fe5-4d42-9ee2-27074b124a8f",
-        "startedAt": "2026-12-06T18:38:34.361Z",
-        "endedAt": "2026-12-06T18:38:38.783Z",
+        "runId": "f1cea8e3-f1e1-459a-8c1d-deaf478643d3",
+        "threadId": "47b97451-c07b-4e0a-8ced-aea0024a97dd",
+        "startedAt": "2026-12-06T19:03:02.009Z",
+        "endedAt": "2026-12-06T19:03:06.824Z",
         "outcome": "completed"
       }
     }
@@ -154,41 +139,19 @@
     "store": true,
     "profile": true
   },
+  "acceptanceEvidence": {
+    "immutableSourceCut": "PASS: exact 64 hex source-cut digest retained in the real advisory",
+    "readOnlyToolBoundary": "PASS: mutable ui_present admission failed closed with INVALID_INPUT before fork allocation; standalone probe also denied file_write and repository_write",
+    "callTokenBudget": "PASS for this live lane: 1 measured request(s), 10029 total tokens against maxCalls=2/maxTokens=16000. Budget enforcement is admission plus reconciled measured spend, not a provider-imposed hard cap.",
+    "foregroundPreemption": "PASS: active idle work settled CANCELLED and foreground completed; exact timings retained",
+    "historicalInvalidation": "DETERMINISTIC PASS at 8a84ca489: a same-parent foreground turn invalidates active REVIEW idle work before cancellation and late completed native output is stored invalidated/historical. This v5 live lane proves preemption cancellation but did not require a late successful advisory.",
+    "nativeLiveLane": "PASS: real OpenAI OAuth parent session, real fork advisory, teardownConfirmed timings, cancellation, and disposal all completed on Windows source"
+  },
   "limits": {
     "forkDeadlineMs": 60000,
     "maxCalls": 2,
     "maxTokens": 16000,
-    "measuredTotalTokens": 20263,
-    "tokenEnforcementBoundary": "NOT_STRICTLY_PROVEN: token accounting is reconciled after provider response and blocks later admissions; with maxCalls=2 no later admission existed, so measured total exceeded the nominal token budget. Do not claim strict pre-dispatch token-cap enforcement.",
-    "historicalInvalidation": "DETERMINISTIC PASS at 8a84ca48947963b26c74229a203ca3fd93ab90e8: a same-parent foreground turn invalidates active REVIEW idle work before cancellation and a late completed native advisory is stored invalidated/historical. The v2 live lane predates this repair and is not itself a live invalidation proof.",
-    "toolDenials": "PASS for mutable ui_present, file_write and repository_write admission denial; all fail closed with INVALID_INPUT before fork allocation"
-  },
-  "toolDenialProof": {
-    "status": "PASS",
-    "denied": {
-      "ui_present": {
-        "denied": true,
-        "code": "INVALID_INPUT",
-        "message": "A review fork requires a pinned source cut, registered read-only tool list and explicit auxiliary budget."
-      },
-      "file_write": {
-        "denied": true,
-        "code": "INVALID_INPUT",
-        "message": "A review fork requires a pinned source cut, registered read-only tool list and explicit auxiliary budget."
-      },
-      "repository_write": {
-        "denied": true,
-        "code": "INVALID_INPUT",
-        "message": "A review fork requires a pinned source cut, registered read-only tool list and explicit auxiliary budget."
-      }
-    },
-    "scope": "production coordinator/fork admission validation on Windows source; no model spend required"
-  },
-  "followupRepairs": [
-    {
-      "commit": "8a84ca48947963b26c74229a203ca3fd93ab90e8",
-      "scope": "active idle REVIEW invalidation and late native advisory preservation",
-      "validation": "background-work-v3 129/129; hermes-idle-executor 4/4; typecheck PASS; lint PASS"
-    }
-  ]
+    "measuredTotalTokens": 10029,
+    "tokenEnforcementBoundary": "Budget accounting is admission plus reconciled measured spend; it cannot retroactively prevent provider-billed tokens inside a call that overshoots. This lane measured within budget."
+  }
 }
