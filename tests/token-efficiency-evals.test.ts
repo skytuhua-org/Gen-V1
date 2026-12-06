@@ -226,6 +226,12 @@ it('normalizes complete flat repository answer artifacts without weakening malfo
   expect(parseStructuredAnswer('payload: [1]\nresumes: 1', { payload: '[HOST] ordinary fixture', resumes: 1 })).toBeUndefined();
 });
 
+it('makes repository source-path semantics explicit for output-path evidence', () => {
+  const task = cases.find(row => row.id === 'repository-output-path')!;
+  expect(task.turns[0]).toContain('Find the source file and line that define the path used for drafts.');
+  expect(task.turns[0]).toContain('exactly path, symbol, line, revision, and source');
+});
+
 it('captures standalone-Pi read provenance only from successful positive payloads', () => {
   const observer = createPiReadObserver();
   observer.event({ type: 'tool_execution_start', toolCallId: 'read-1', toolName: 'read', args: { path: 'src/scheduler.mjs' } });
