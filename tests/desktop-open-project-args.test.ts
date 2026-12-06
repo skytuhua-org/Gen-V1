@@ -66,6 +66,26 @@ describe('parseOpenProjectArgs',()=>{
  });
 });
 
+describe('warm second-instance envelope (Chromium relay inserts switches before the value)',()=>{
+ it('accepts the observed injected-switch envelope with the path intact',()=>{
+  // Empirically captured on Electron 45.5.0 win32-x64 (#3725): the single-instance
+  // relay inserts --allow-file-access-from-files between the switch and its value.
+  expect(parseOpenProjectArgs(['Gen V1.exe','--open-project','--allow-file-access-from-files','C:\\My Project\\ßü'])).toEqual(open('C:\\My Project\\ßü'));
+ });
+ it('skips any number of relay-shaped double-dash tokens before the value',()=>{
+  expect(parseOpenProjectArgs(['--open-project','--allow-file-access-from-files','--original-process-start-time=123','C:\\x'])).toEqual(open('C:\\x'));
+ });
+ it('still fails closed when no path follows the relay switches',()=>{
+  expect(parseOpenProjectArgs(['--open-project','--allow-file-access-from-files']).kind).toBe('invalid');
+  expect(parseOpenProjectArgs(['--open-project','--verbose']).kind).toBe('invalid');
+ });
+ it('still rejects single-dash values and validates the recovered path strictly',()=>{
+  expect(parseOpenProjectArgs(['--open-project','-x','C:\\a']).kind).toBe('invalid');
+  expect(parseOpenProjectArgs(['--open-project','--allow-file-access-from-files','not-absolute']).kind).toBe('invalid');
+  expect(parseOpenProjectArgs(['--open-project','--allow-file-access-from-files','C:\\a"b']).kind).toBe('invalid');
+ });
+});
+
 it('rejects a mixed inline and separate open-project request in either order',()=>{
  for(const args of [
   ['--open-project=C:\\a','--open-project','C:\\b'],
