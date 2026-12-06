@@ -325,6 +325,10 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect((await hermesSettings(store, { ...repositoryInput, prompt: 'Input input:\n' + chartEvidenceTask }, optedIn)).answerLane).toBe('readonly-repository');
   const returnPresentationTask = 'Locate the exact shipment-count evidence. Return the evidence as a chart widget. Do not edit files.';
   expect((await hermesSettings(store, { ...repositoryInput, prompt: 'Input input:\n' + returnPresentationTask }, optedIn)).answerLane).toBeUndefined();
+  const listSourceTask = 'Locate the exact source line for the list component. Return the source line. Do not edit files.';
+  expect((await hermesSettings(store, { ...repositoryInput, prompt: 'Input input:\n' + listSourceTask }, optedIn)).answerLane).toBe('readonly-repository');
+  const listFormatTask = 'Locate the exact shipment-count evidence. Return the evidence as a list. Do not edit files.';
+  expect((await hermesSettings(store, { ...repositoryInput, prompt: 'Input input:\n' + listFormatTask }, optedIn)).answerLane).toBe('readonly-repository');
   const presentationTask = 'Create an accessible line chart of daily shipments. Do not edit files.';
   expect((await hermesSettings(store, { ...repositoryInput, prompt: 'Input input:\n' + presentationTask }, optedIn)).plainAnswerLane).toBeUndefined();
 
