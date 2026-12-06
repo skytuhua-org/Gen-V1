@@ -775,8 +775,13 @@ describe("M10-S07/G01 fork and service gates", () => {
       work = started;
       const job = started.launchAdmission?.serviceJob;
       expect(job).toBeTruthy();
+      const statusPath = join(jobs, job!.jobName, "status.json");
+      const running = JSON.parse(readFileSync(statusPath, "utf8")) as { workerPid?: number; childPid?: number | null };
+      const taskkill = join(process.env.SystemRoot ?? "C:\Windows", "System32", "taskkill.exe");
+      childProcess.spawnSync(taskkill, ["/PID", String(running.workerPid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+      if (running.childPid) childProcess.spawnSync(taskkill, ["/PID", String(running.childPid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
       (coordinator as unknown as { sessions: Map<string, unknown> }).sessions.clear();
-      rmSync(join(jobs, job!.jobName, "status.json"), { force: true });
+      rmSync(statusPath, { force: true });
       store.close();
       store = new Store(state);
       coordinator = new BackgroundWorkCoordinator({ store, executionGate: allowObserved, serviceSupervisor: supervisor });
