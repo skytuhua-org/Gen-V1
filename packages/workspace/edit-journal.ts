@@ -7,6 +7,7 @@ import { Sha256Hex } from '../contracts/hashing.ts';
 import { HarnessError } from "../contracts/index.ts";
 import { sha256Hex } from "../core/hash.ts";
 import type { Store } from "../storage/store.ts";
+import { checkedDurableState, durableStateRow, durableStateRows } from "../storage/durable-rows.ts";
 import {
   checkpointScopeSchema,
   editReceiptV1Schema,
@@ -128,6 +129,36 @@ const preparedSchema = z.strictObject({
   beforeDigest: Sha256Hex.nullable(),
   createdAt: z.iso.datetime(),
 });
+const storedPreparedSchema = preparedSchema.extend({ consumed: z.unknown().optional() });
+const storedReceiptSchema = editReceiptV1Schema.extend({ journalId: z.string().min(1).max(200) });
+
+function invalidEditJournalState(): never {
+  throw new HarnessError("EDIT_JOURNAL_STORE_INVALID", "Durable edit journal state is invalid.");
+}
+function checkedEditJournalState<T>(schema: z.ZodType<T>, value: unknown): T {
+  return checkedDurableState(schema, value, invalidEditJournalState);
+}
+function storedPreparedEdit(store: Store, key: string): (PreparedEdit & { consumed?: unknown }) | null {
+  const row = durableStateRow(store, EDIT_JOURNAL_PREPARED_KIND, key, invalidEditJournalState);
+  if (!row) return null;
+  const marker = checkedEditJournalState(storedPreparedSchema, row.value);
+  if (marker.invocationId + "|" + marker.path !== key || row.threadId !== marker.owner.threadId) invalidEditJournalState();
+  return marker;
+}
+function storedReceiptRows(store: Store): StoredReceipt[] {
+  return durableStateRows(store, EDIT_JOURNAL_KIND, invalidEditJournalState).map(row => {
+    const receipt = checkedEditJournalState(storedReceiptSchema, row.value);
+    if (receipt.journalId !== row.id || row.threadId !== receipt.owner.threadId) invalidEditJournalState();
+    return receipt;
+  });
+}
+function storedPreparedRows(store: Store): (PreparedEdit & { consumed?: unknown })[] {
+  return durableStateRows(store, EDIT_JOURNAL_PREPARED_KIND, invalidEditJournalState).map(row => {
+    const marker = checkedEditJournalState(storedPreparedSchema, row.value);
+    if (marker.invocationId + "|" + marker.path !== row.id || row.threadId !== marker.owner.threadId) invalidEditJournalState();
+    return marker;
+  });
+}
 
 const sameScope = (a: CheckpointScope, b: CheckpointScope) =>
   a.projectId === b.projectId && a.threadId === b.threadId && a.workingCopyId === b.workingCopyId && a.binding === b.binding;
@@ -215,7 +246,7 @@ export class EditJournal {
       createdAt: new Date().toISOString(),
     });
     this.store.internal("workspace.edit.prepared.consumed", input.owner.threadId, () => {
-      const marker = this.store.get<PreparedEdit>(EDIT_JOURNAL_PREPARED_KIND, input.invocationId + "|" + input.path);
+      const marker = storedPreparedEdit(this.store, input.invocationId + "|" + input.path);
       if (marker && marker.invocationId === input.invocationId && marker.path === input.path)
         this.store.put(EDIT_JOURNAL_PREPARED_KIND, marker.invocationId + "|" + marker.path, marker.owner.threadId, { ...marker, consumed: receipt });
     });
@@ -235,8 +266,7 @@ export class EditJournal {
   /** Conflicting receipts from different invocations stay independent and in order. */
   receipts(owner: CheckpointScope, filter?: { path?: string; repositoryId?: string }): StoredReceipt[] {
     const scope = ownerParse(owner);
-    return this.store
-      .all<StoredReceipt>(EDIT_JOURNAL_KIND)
+    return storedReceiptRows(this.store)
       .filter(
         (entry) =>
           sameScope(entry.owner, scope) &&
@@ -248,8 +278,7 @@ export class EditJournal {
   /** Prepared markers never consumed by a confirmed write are recovery evidence. */
   pendingPrepared(owner: CheckpointScope): PreparedEdit[] {
     const scope = ownerParse(owner);
-    return this.store
-      .all<PreparedEdit & { consumed?: unknown }>(EDIT_JOURNAL_PREPARED_KIND)
+    return storedPreparedRows(this.store)
       .filter((entry) => sameScope(entry.owner, scope) && entry.consumed === undefined);
   }
 
