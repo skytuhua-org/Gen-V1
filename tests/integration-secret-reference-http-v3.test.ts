@@ -1,39 +1,28 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { lstat, mkdtemp, realpath, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
 import { ProjectTools } from '../packages/workspace/tools.ts';
 import { TerminalHost } from '../packages/workspace/terminal.ts';
 import { createIntegrationHost } from '../apps/server/integration-host.ts';
 import { registerWorkspaceHost } from '../apps/server/workspace-host.ts';
-import { buildServer } from '../apps/server/server.ts';
-import type { RuntimeAdapter } from '../packages/contracts';
+import { serverTestApp } from './fixtures/server-test-app.ts';
 import type { IntegrationSecretReferenceStatus } from '../packages/contracts/integration-secrets.ts';
 
-const cleanup: Array<() => Promise<void>> = [];
-afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); vi.unstubAllEnvs(); });
+afterEach(() => { vi.unstubAllEnvs(); });
 async function fixture(options: { unbound?: boolean; response?: unknown } = {}) {
   vi.stubEnv('HARNESS_FLAG_SECURITY_SECRET_REFS_V1', '0');
-  const base = await realpath(tmpdir()), root = await mkdtemp(join(base, 'gen-secret-metadata-http-'));
-  const store = new Store(root);
-  const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {},
-    cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime), projects = new ProjectTools(store), terminals = new TerminalHost(projects);
-  const integrations = createIntegrationHost({ store, workspace: projects.workspace, secretRefsEnabled: false, runtime: { refreshIntegrations: async () => {} } });
-  registerWorkspaceHost(service, { projects, terminals, integrations: integrations.manager,
-    ...(!options.unbound ? { secretReferences: options.response === undefined ? () => integrations.secretReferences()
-      : async () => options.response as IntegrationSecretReferenceStatus } : {}) });
-  const app = await buildServer(service, { port: 4317, dev: false });
-  cleanup.push(async () => {
-    await app.close(); await service.dispose(); await integrations.close(); await terminals.dispose(); await projects.dispose(); store.close();
-    if (await realpath(root) !== resolve(root) || !root.startsWith(base + sep) || (await lstat(root)).isSymbolicLink()) throw Error('Unsafe fixture cleanup');
-    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+  let projects!: ProjectTools, terminals!: TerminalHost, integrations!: ReturnType<typeof createIntegrationHost>;
+  const { app, store, headers } = await serverTestApp('gen-secret-metadata-http-', {
+    csrf: false,
+    removeRoot: 'guarded',
+    beforeBuild: ({ service, store }) => {
+      projects = new ProjectTools(store); terminals = new TerminalHost(projects);
+      integrations = createIntegrationHost({ store, workspace: projects.workspace, secretRefsEnabled: false, runtime: { refreshIntegrations: async () => {} } });
+      registerWorkspaceHost(service, { projects, terminals, integrations: integrations.manager,
+        ...(!options.unbound ? { secretReferences: options.response === undefined ? () => integrations.secretReferences()
+          : async () => options.response as IntegrationSecretReferenceStatus } : {}) });
+    },
+    afterServiceDispose: async () => { await integrations.close(); await terminals.dispose(); await projects.dispose(); },
   });
-  const boot = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4317' } });
-  const headers = { host: '127.0.0.1:4317', cookie: String(boot.headers['set-cookie']).split(';')[0]! };
   return { app, store, integrations, headers, url: '/api/integrations/secret-references' };
 }
 

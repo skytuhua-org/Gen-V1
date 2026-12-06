@@ -1,0 +1,221 @@
+
+ RUN  v5.1.1 <checkout>
+
+ ✓ tests/background-work-v3.test.ts > M10-C01/C02 strict contracts > validates BackgroundWorkV1 terminal-state invariants and RUN default 4ms
+ ✓ tests/background-work-v3.test.ts > M10-C01/C02 strict contracts > validates WakeupV1 tagged triggers and rejects unsupported schedules 4ms
+ ✓ tests/background-work-v3.test.ts > M10-G02 host-owned flags > registers only missing M10 keys, default false, without replacing other keys 0ms
+ ✓ tests/background-work-v3.test.ts > M10-G02 host-owned flags > keeps background admission disabled until the host enables its own key 27ms
+ ✓ tests/background-work-v3.test.ts > M10-S01/T01 scheduler claims and restart > two racing schedulers create exactly one admission for one occurrence 40ms
+ ✓ tests/background-work-v3.test.ts > M10-S01/T01 scheduler claims and restart > contains a heartbeat write failure and renews independent active leases 58ms
+ ✓ tests/background-work-v3.test.ts > M10-S01/T01 scheduler claims and restart > restart before claim delivers once; restart after uncertain claim never redelivers without reconciliation 57ms
+ ✓ tests/background-work-v3.test.ts > M10-S01/T01 scheduler claims and restart > rejects unsupported schedule kinds with SCHEDULE_KIND_UNSUPPORTED 31ms
+ ✓ tests/background-work-v3.test.ts > M10-S04 revalidation > blocks delivery when the owner epoch changed and never revives prior authority 43ms
+ ✓ tests/background-work-v3.test.ts > M10-S06/T03 idle opt-in, preemption and permit custody > requires persisted opt-in, a >=60s interval and one idle job per profile 35ms
+ ✓ tests/background-work-v3.test.ts > M10-S06/T03 idle opt-in, preemption and permit custody > foreground admission cancels queued idle work and keeps a running permit until confirmed teardown 129ms
+ ✓ tests/background-work-v3.test.ts > M10-S07/G01 fork and service gates > review forks require an auxiliary budget and report UNSUPPORTED_FORK on the pinned wrapper 36ms
+ ✓ tests/background-work-v3.test.ts > M10-S07/G01 fork and service gates > review forks admit through the callable fork API after the budget check 60ms
+ ✓ tests/external-intake-v3.test.ts > M10-S09 polling intake > polls only the configured numeric repository through the authenticated connection 118ms
+ ✓ tests/background-work-v3.test.ts > M10-S07/G01 fork and service gates > APPROVED_SERVICE stays blocked without a proven installed supervisor 105ms
+ ✓ tests/external-intake-v3.test.ts > M10-S09 polling intake > pages past a PR-only first page until real issues are inspected 135ms
+ ✓ tests/external-intake-v3.test.ts > M10-S09 polling intake > reads past a short PR-only page: 30 PRs on page one, a real issue on page two 88ms
+ ✓ tests/background-work-v3.test.ts > M10-S07/G01 fork and service gates > commands without an approved execution profile stay HOLD_EXECUTION_PROFILE 122ms
+ ✓ tests/external-intake-v3.test.ts > M10-S09 polling intake > ends a PR-only walk on an empty page without spending the page budget 31ms
+ ✓ tests/external-intake-v3.test.ts > M10-S09 polling intake > bounds pagination on PR-saturated pages instead of reading forever 28ms
+ ✓ tests/external-intake-v3.test.ts > M10-S09 polling intake > deduplicates by repository, issue node ID and updated_at 24ms
+ ✓ tests/external-intake-v3.test.ts > M10-S09 polling intake > stays disabled without the host flag or explicit enablement, and unavailable without authentication 41ms
+ ✓ tests/external-intake-v3.test.ts > M10-S11 retry classification > retries only transient read failures with 1000ms and 2000ms delays 31ms
+ ✓ tests/external-intake-v3.test.ts > M10-S11 retry classification > stops after three transient attempts without a tight loop 30ms
+ ✓ tests/external-intake-v3.test.ts > M10-S11 retry classification > never retries authorization or validation failures 57ms
+ ✓ tests/external-intake-v3.test.ts > M10-S11 retry classification > does not record work when an in-flight page body settles after stop 36ms
+ ✓ tests/external-intake-v3.test.ts > M10-S11 retry classification > does not record work when an in-flight repository lookup body settles after stop 28ms
+ ✓ tests/external-intake-v3.test.ts > M10-S11 retry classification > does not record work when an in-flight rejected page body settles after stop 25ms
+ ✓ tests/external-intake-v3.test.ts > M10-S11 retry classification > never retries after cancellation 101ms
+ ✓ tests/external-intake-v3.test.ts > M10-T05/D05 untrusted content and approval gates > wrong-repository records are rejected and never proposed or executed 33ms
+ ✓ tests/background-work-v3.test.ts > M10-S02/S03/T02 owned RUN-lifetime commands > captures exact process identity, bounded cursor output and an exit receipt 472ms
+ ✓ tests/external-intake-v3.test.ts > M10-T05/D05 untrusted content and approval gates > verifies slug-form repository_url by resolving it to the configured repository id 25ms
+ ✓ tests/external-intake-v3.test.ts > M10-T05/D05 untrusted content and approval gates > rejects slug-form records resolving to a different repository id 39ms
+ ✓ tests/external-intake-v3.test.ts > M10-T05/D05 untrusted content and approval gates > a page full of mostly-PRs still reads the next page's issues 41ms
+ ✓ tests/external-intake-v3.test.ts > M10-T05/D05 untrusted content and approval gates > a transient repository lookup failure defers instead of permanently rejecting 69ms
+ ✓ tests/external-intake-v3.test.ts > M10-T05/D05 untrusted content and approval gates > a forged repository_url is rejected without ever fetching the foreign origin 51ms
+ ✓ tests/external-intake-v3.test.ts > M10-T05/D05 untrusted content and approval gates > a non-transient repository lookup failure rejects the record 40ms
+ ✓ tests/external-intake-v3.test.ts > M10-T05/D05 untrusted content and approval gates > prompt injection in issue text creates no executor call and no authority 40ms
+ ✓ tests/external-intake-v3.test.ts > M10-T05/D05 untrusted content and approval gates > a repeated issue revision creates no executor call; an authorized new issue creates one proposal only 57ms
+ ✓ tests/external-intake-v3.test.ts > M10-T05/D05 untrusted content and approval gates > a concurrent approval while the first still executes creates no duplicate task 103ms
+ ✓ tests/external-intake-v3.test.ts > M10-T05/D05 untrusted content and approval gates > approval is an explicit host command, never inferred from repository access 39ms
+ ✓ tests/external-intake-v3.test.ts > M10-T05/D05 untrusted content and approval gates > exposes no webhook listener or push ingestion surface 150ms
+ ✓ tests/external-intake-v3.test.ts > M10-S10 approved external tasks use the manual task gates > routes approval through thread.create and message.send on the real Service 125ms
+ ✓ tests/external-intake-v3.test.ts > keeps valid intake records when the upstream list also contains a null item 26ms
+ ✓ tests/external-intake-v3.test.ts > M10 durable approval identity across crash and rejection races > reuses the durable claim's stable command ids on restart instead of creating a second task 33ms
+ ✓ tests/external-intake-v3.test.ts > M10 durable approval identity across crash and rejection races > a rejection landing during task creation is not overwritten by the in-flight approval 37ms
+ ✓ tests/external-intake-v3.test.ts > M10 durable approval identity across crash and rejection races > a second host with different approval input conflicts against the durable claim 28ms
+ ✓ tests/external-intake-v3.test.ts > M10 durable approval identity across crash and rejection races > a failure before any durable command releases the claim so a corrected model can approve 39ms
+ ✓ tests/external-intake-v3.test.ts > M10 durable approval identity across crash and rejection races > a failure after a durable command keeps the claim, so a different model still conflicts 39ms
+ ✓ tests/external-intake-v3.test.ts > M10 durable approval identity across crash and rejection races > pins an unresolved intake claim's command receipts through retention and replays them once 106ms
+ ✓ tests/external-intake-v3.test.ts > M10 durable approval identity across crash and rejection races > treats an already-expired thread receipt as uncertain recovery instead of dereferencing or redispatching 58ms
+ ✓ tests/external-intake-v3.test.ts > M10 durable approval identity across crash and rejection races > reconciles a durable intake input once after retention 75ms
+ ✓ tests/external-intake-v3.test.ts > M10 durable approval identity across crash and rejection races > reconciles a durable intake input once with a legacy expired message receipt 97ms
+ ✓ tests/external-intake-v3.test.ts > M10 durable approval identity across crash and rejection races > recovery re-delivers a persisted input that a crash left on an approved task 48ms
+ ✓ tests/background-work-v3.test.ts > M10-S02/S03/T02 owned RUN-lifetime commands > captures an OS creation token for a live supported-platform child 398ms
+ ✓ tests/run-admission-v1.test.ts > M10 #2048 production RUN admission binding > launches through the exact admitted observed backend and persists admission custody 763ms
+ ✓ tests/background-work-v3.test.ts > M10-S02/S03/T02 owned RUN-lifetime commands > uses live-handle evidence for a null-token fast exit but never uses null equality as restart identity 2773ms
+ ✓ tests/run-admission-v1.test.ts > M10 #2048 production RUN admission binding > keeps production admission blocked when the operator backend is absent 506ms
+ ✓ tests/background-work-v3.test.ts > M10-S02/S03/T02 owned RUN-lifetime commands > failed exit codes settle FAILED, never SUCCEEDED 385ms
+ ✓ tests/background-contract-decisions-v6.test.ts > M10-D01 two claimers > racing two host scheduler instances at one occurrence creates exactly one successful admission receipt 91ms
+ ✓ tests/background-work-v3.test.ts > M10-S02/S03/T02 owned RUN-lifetime commands > PID reuse yields UNKNOWN and never signals the reused PID 375ms
+ ✓ tests/background-contract-decisions-v6.test.ts > M10-D02 lease after uncertain dispatch > expires a lease after external submission but before receipt: no second submit, UNKNOWN until reconciliation 62ms
+ ✓ tests/background-contract-decisions-v6.test.ts > reconciles DELIVERED history without re-arming an operator-cancelled schedule 81ms
+ ✓ tests/background-contract-decisions-v6.test.ts > reconciles NOT_DISPATCHED history without re-arming an operator-cancelled schedule 60ms
+ ✓ tests/background-contract-decisions-v6.test.ts > reconciling DELIVERED for an older interval preserves the current interval claim 91ms
+ ✓ tests/background-contract-decisions-v6.test.ts > reconciling NOT_DISPATCHED for an older interval preserves the current interval claim 92ms
+ ✓ tests/background-contract-decisions-v6.test.ts > M10-D03 clock movement > records the first missed interval after a previously delivered tick 41ms
+ ✓ tests/background-contract-decisions-v6.test.ts > M10-D03 clock movement > keeps a newer interval claim intact when an older interval finishes 44ms
+ ✓ tests/background-contract-decisions-v6.test.ts > M10-D03 clock movement > forward jump across five intervals then backward: one latest admission, four skipped occurrences, no duplicate consumed key 97ms
+ ✓ tests/background-contract-decisions-v6.test.ts > M10 interval identity with a literal clock > keeps the literal cadence through clock jumps and Store restart (null) 53ms
+ ✓ tests/background-contract-decisions-v6.test.ts > M10 interval identity with a literal clock > keeps the literal cadence through clock jumps and Store restart (UTC) 57ms
+ ✓ tests/background-contract-decisions-v6.test.ts > M10 interval identity with a literal clock > keeps the literal cadence through clock jumps and Store restart (America/New_York) 59ms
+ ✓ tests/background-contract-decisions-v6.test.ts > M10 interval identity with a literal clock > keeps the literal cadence through clock jumps and Store restart (Europe/Berlin) 52ms
+ ✓ tests/background-contract-decisions-v6.test.ts > M10-D04 human answer replay > replays one delivery for the identical answer, conflicts on changed content, and grants no new approval 57ms
+ ✓ tests/background-contract-decisions-v6.test.ts > M10-D05 polling intake > wrong repository, repeated issue revision and injected commands create no executor call; an authorized new issue creates one proposal only 58ms
+ ✓ tests/background-contract-decisions-v6.test.ts > reclaims an expired undelivered interval without taking over a newer active firing 92ms
+ ✓ tests/human-handoff-v3.test.ts > M10-S05/T04 human handoff correlation > pauses the work and blocks automatic retry while a step is pending 62ms
+ ✓ tests/human-handoff-v3.test.ts > M10-S05/T04 human handoff correlation > rejects a stale answer to a superseded request revision 33ms
+ ✓ tests/human-handoff-v3.test.ts > M10-S05/T04 human handoff correlation > rejects a response for another thread without resuming any work 41ms
+ ✓ tests/human-handoff-v3.test.ts > M10-S05/T04 human handoff correlation > validates the response against the exact request schema 50ms
+ ✓ tests/human-handoff-v3.test.ts > M10-S05/T04 human handoff correlation > accepts one correlated answer and enqueues exactly one durable follow-up 32ms
+ ✓ tests/human-handoff-v3.test.ts > M10-S05/T04 human handoff correlation > decline settles the request as declined, never approved, with no follow-up or grant 36ms
+ ✓ tests/human-handoff-v3.test.ts > M10-S05/T04 human handoff correlation > credential steps never accept plaintext message content 31ms
+ ✓ tests/human-handoff-v3.test.ts > M10-D04 answer replay semantics > replays the original receipt for an identical answer and conflicts on changed content 36ms
+ ✓ tests/human-handoff-v3.test.ts > M10 human handoff host binding > runs respond/decline through Service.command with durable outbox receipts 117ms
+ ✓ tests/human-handoff-v3.test.ts > M10 human handoff host binding > delivers the follow-up outside the answer transaction on a model-bound thread 146ms
+ ✓ tests/human-handoff-v3.test.ts > M10-U02 dismiss is not completion or approval > dismissing the notification leaves the human step pending and grants nothing 42ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > accepts DML with expectedChanges in transaction mode 2ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > accepts schema verbs only in migration mode 1ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > handles verb boundary for "SELECT 1" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > handles verb boundary for "WITH x AS (SELECT 1) DELETE FROM t" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > handles verb boundary for "insert into t values (1)" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > handles verb boundary for "SHOW TABLES" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > handles verb boundary for "SET x = 1" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > handles verb boundary for ";" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > handles verb boundary for "not sql at all" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > rejects multi-statement or comment syntax "INSERT INTO t VALUES (1); SELECT 2" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > rejects multi-statement or comment syntax "INSERT INTO t VALUES (1) -- comment" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > rejects multi-statement or comment syntax "INSERT INTO t VALUES (1) /* comment */" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > rejects multi-statement or comment syntax "UPDATE t SET x = \"a;b\"" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > rejects multi-statement or comment syntax "DELETE FROM t WHERE x = 1; DROP TABLE t" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > allows a single trailing semicolon 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > requires expectedChanges on every DML statement 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > rejects unsafe construct "INSERT INTO t SELECT load_extension(x)" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > rejects unsafe construct "CREATE VIRTUAL TABLE t USING fts5(x)" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > rejects unsafe construct "CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > rejects unsafe construct "CREATE TEMP TABLE t (x)" 0ms
+ ✓ tests/binding-sql-validation.test.ts > validateStatements > rejects unsafe construct "INSERT INTO t VALUES (\"PRAGMA\")" 0ms
+ ✓ tests/binding-sql-validation.test.ts > parseRepositoryTestOperation > parses prepared args with and without a binding 5ms
+ ✓ tests/binding-sql-validation.test.ts > parseRepositoryTestOperation > rejects {} 0ms
+ ✓ tests/binding-sql-validation.test.ts > parseRepositoryTestOperation > rejects {"resourceId":"r1"} 0ms
+ ✓ tests/binding-sql-validation.test.ts > parseRepositoryTestOperation > rejects {"resourceId":"r1","testFile":"a.spec.ts"} 0ms
+ ✓ tests/binding-sql-validation.test.ts > parseRepositoryTestOperation > rejects {"resourceId":"r1","testFile":"/abs/a.test.ts"} 0ms
+ ✓ tests/binding-sql-validation.test.ts > parseRepositoryTestOperation > rejects {"resourceId":"r1","testFile":"../a.test.ts"} 0ms
+ ✓ tests/binding-sql-validation.test.ts > parseRepositoryTestOperation > rejects {"resourceId":"r1","testFile":"-flag/a.test.ts"} 0ms
+ ✓ tests/binding-sql-validation.test.ts > parseRepositoryTestOperation > rejects {"resourceId":"r1","testFile":"a.test.ts","recipe":"shell"} 0ms
+ ✓ tests/binding-sql-validation.test.ts > parseRepositoryTestOperation > rejects {"resourceId":"r1","testFile":"a.test.ts","extra":1} 0ms
+ ✓ tests/binding-sql-validation.test.ts > parseRepositoryTestOperation > rejects {"resourceId":"r1","testFile":"a.test.ts","executionBinding":{"version":2}} 0ms
+ ✓ tests/binding-sql-validation.test.ts > parseRepositoryTestOperation > rejects {"resourceId":"r1","testFile":"a.test.ts","executionBinding":{"version":1,"executable":{"path":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe","dev":"1","ino":"2","bytes":10,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"cwd":{"path":"/work","dev":"1","ino":"3"},"test":{"path":"/work/src/a.test.ts","dev":"1","ino":"2","bytes":10,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"argv":["--other"],"definition":{"id":"repository_test_prepare","version":1,"schemaDigest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","executorBinding":"domain-prepare"},"runtime":{"foregroundWaitMs":120000,"hardRuntimeMs":600000}}} 0ms
+ ✓ tests/binding-sql-validation.test.ts > parseRepositoryTestOperation > accepts every supported test-file extension 0ms
+ ✓ tests/binding-sql-validation.test.ts > requireRepositoryTestBinding > passes when expected and actual match including the test hash 1ms
+ ✓ tests/binding-sql-validation.test.ts > requireRepositoryTestBinding > rejects a missing expectation 1ms
+ ✓ tests/binding-sql-validation.test.ts > requireRepositoryTestBinding > rejects drift in any binding field 1ms
+ ✓ tests/binding-sql-validation.test.ts > requireRepositoryTestBinding > rejects a structurally invalid actual binding 0ms
+ ✓ tests/binding-sql-validation.test.ts > requireRepositoryTestBinding > rejects a test-hash mismatch 0ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > accepts a well-formed stored operation 5ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > accepts a call_tool request with a named tool 1ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > rejects missing request 0ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > rejects list_tools with a tool name 0ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > rejects call_tool without a tool 0ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > rejects bad refId shape 0ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > rejects revoked reference 0ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > rejects wrong owner 0ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > rejects wrong env name 0ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > rejects empty argv 0ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > rejects relative executable 0ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > rejects non-hex sha256 0ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > rejects wrong definition id 0ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > rejects wrong executor binding 0ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > rejects missing modelId 0ms
+ ✓ tests/binding-sql-validation.test.ts > context7OperationArgsSchema > rejects extra top-level key 0ms
+ ✓ tests/repository-test-binding-check.test.ts > requireRepositoryTestBinding on malformed bindings > rejects structurally invalid bindings as PRECONDITION_FAILED 8ms
+ ✓ tests/background-work-v3.test.ts > M10-S02/S03/T02 owned RUN-lifetime commands > host loss marks RUNNING commands UNKNOWN until the exact owned exit receipt resolves them 397ms
+ ✓ tests/background-work-v3.test.ts > M10-S02/S03/T02 owned RUN-lifetime commands > identity helpers distinguish match, mismatch, gone and unproven 2569ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > host loss before foreground adoption quarantines the transfer instead of replaying it 62ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > a repeated or concurrent start never spawns a second owned process 370ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > a settled command releases its session so busy readiness clears 2378ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > a scheduled command stays parked while a human step is pending, then runs after the answer 2499ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > a blocked AT_UTC wakeup re-arms on resume instead of staying permanently dead 38ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > a human-deferred host-event firing delivers on resume without a new event 376ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > settles a known unsubmitted firing when its blocked schedule is cancelled 35ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > preserves a held host event without admitting it during shutdown 72ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > a held firing stranded before resume redelivers through recover() 391ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > recovery never executes a held firing while the feature is disabled 2583ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > an auto-resumed schedule keeps an operator pause 717ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > a scheduled firing during an in-flight manual start waits instead of blocking 434ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > a direct start on a revoked owner blocks instead of launching 39ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > an answer after the owner run changed is denied before any follow-up 62ms
+ ✓ tests/background-work-v3.test.ts > M10 review regressions > host-event wakeups deliver when the host publishes an allowlisted event 2323ms
+ ✓ tests/background-work-v3.test.ts > M10-S12/T06 shutdown and clock movement > clears unused timeout handles after idle shutdown 45ms
+ ✓ tests/background-work-v3.test.ts > M10-S12/T06 shutdown and clock movement > drain prevents new admission, cancels eligible work and records uncertainty 34ms
+ ✓ tests/background-work-v3.test.ts > M10-S12/T06 shutdown and clock movement > clears the lease for a drained uncertain occurrence without replaying it after restart 57ms
+ ✓ tests/background-work-v3.test.ts > M10-S12/T06 shutdown and clock movement > wall-clock jumps preserve occurrence identity and timezone stays display metadata 36ms
+ ✓ tests/background-work-v3.test.ts > M10-G03 rollback > pauses wakeups, preserves receipts and quarantines uncertain work 31ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > reconciles an uncertain COMMAND through Service without replacing its work or effect 105ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > retries a proven undispatched COMMAND under the original Service admission 91ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > revalidates COMMAND ownership after a shared pending Service execution gate 83ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > preserves the approved EXTERNAL_TASK input identity through persistence cut 67ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > preserves the approved EXTERNAL_TASK input identity through normal runtime delivery 50ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > admits background work through Service.command with host-derived ownership 35ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > rejects unsupported schedule shapes through Service without writes or dispatch and preserves UTC identity 75ms
+ ✓ tests/background-work-v3.test.ts > M10 host command binding > routes human respond/decline and intake configuration through the same command path 57ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > S04: account mismatch and host authority revalidation block delivery without retry 33ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > S04: injected grant/budget authority hook blocks delivery 31ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > S01: one tick inspects at most 50 due records across wakeups and expired claims 437ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > does not spend the recovery batch on expired claims whose schedules are paused 282ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > records an older interval delivery without clearing a newer block 46ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > S11: every missed occurrence is persisted, not only a bounded sample 33ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > accounts for all skipped slots after a 100002 interval jump with bounded projection writes 4807ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > accounts for all skipped slots after a 100005 interval jump with bounded projection writes 4683ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > keeps interval identity exact when elapsed time exceeds safe integer precision 46ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > rolls back a failed skipped batch and resumes exactly after Store restart and cancellation 87ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > retains a legacy skipped-count shortfall without creating historical admissions or guessed rows 52ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > keeps an occurrence behind the persisted cadence ineligible while its skipped row is pending 61ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > rotates unfinished skipped ranges after admitting a newly due live schedule 89ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > S08: a confirmed successful idle teardown releases its permit 72ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > S07: a new parent turn invalidates actionable fork output while history remains 33ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > admission rejects malformed command specs and non-read-only idle kinds 37ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > G03: rollback stops owned running commands and preserves their receipts 385ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > does not retry a transient read after its wakeup is cancelled during backoff 40ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > holds a paused backoff firing and resumes it with the original admission 55ms
+ ✓ tests/background-work-v3.test.ts > M10 v6 completeness regressions > does not retry an older claim generation after backoff 44ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > issues a canonical M04 handle that context_result_read accepts and custody resolves 409ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > preserves multi-byte scalars split across chunk boundaries with interleaved stderr 646ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > round-trips complete multi-byte scalars delivered in aligned chunks (control) 376ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > bounds the retained window in bytes, not UTF-16 units 377ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > bounds the retained ASCII window at the byte limit (control) 403ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > mints the published digest over the final close-tail bytes 411ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > denies output reads once the owner binding drifts (run, epoch, account) 632ms
+ ✓ tests/background-work-v3.test.ts > M10-T01 canonical output custody reproduction (#2014) > mints a canonical custody record through the host publication seam (T02) 67ms
+ ✓ tests/background-work-v3.test.ts > M10-T04 composed verification (#2014) > denies live output after workspace-only drift through the production Service 660ms
+ ✓ tests/background-work-v3.test.ts > M10-T04 composed verification (#2014) > approved process → bounded byte drawer window → canonical handle → context_result_read range 473ms
+ ✓ tests/background-work-v3.test.ts > M10-T04 composed verification (#2014) > delays first publication until close inside a later authorized parent turn 460ms
+ ✓ tests/background-work-v3.test.ts > M10-T04 composed verification (#2014) > run drift keeps the authorized historical drawer read but revokes the model handle; account drift denies both 2343ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > transfers the original child without replay and adopts it into durable background work 403ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > keeps the noisy process output tail available after foreground transfer 427ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > enforces the approved runtime deadline after foreground adoption 374ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > admits the original process through Service and records a durable continue choice 435ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > continues the same child through the real approved repository.test service path 4958ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > legacy bindings without the approved hard runtime never transfer and preserve timeout termination 142ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > a process exit during the pending choice supersedes the button and refuses a late click 425ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > decline stops the exact transferred child and stale/foreign choices cannot resume it 446ms
+ ✓ tests/background-work-v3.test.ts > foreground process transfer runner foundation > keeps decline semantics as exact teardown rather than transfer 94ms
+
+ Test Files  7 passed (7)
+      Tests  213 passed (213)
+   Start at  07:01:09
+   Duration  48.53s (tests 93%, import 5%, transform 2%)

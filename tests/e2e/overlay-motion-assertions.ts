@@ -13,14 +13,14 @@ export async function pauseNextEntry(page: Page, selector: string) {
   }, selector);
 }
 
-export async function expectOpaqueEntry(card: Locator, motion: { duration?: number; fadeIn?: boolean } = {}) {
+export async function expectOpaqueEntry(card: Locator) {
   const entry = await card.evaluate(node => {
     const animations = node.getAnimations();
     for (const animation of animations) animation.pause();
     const samples = [0, 1, 40, 80, 120, 159, 160].map(time => {
       for (const animation of animations) animation.currentTime = time;
       const style = getComputedStyle(node);
-      return {time, opacity: style.opacity, background: style.backgroundColor};
+      return {time, opacity: style.opacity, background: style.backgroundColor, transform: style.transform};
     });
     const durations = animations.map(animation => animation.effect!.getTiming().duration);
     const opacities = animations.flatMap(animation => (animation.effect as KeyframeEffect).getKeyframes().map(frame => frame.opacity ?? '1'));
@@ -28,13 +28,14 @@ export async function expectOpaqueEntry(card: Locator, motion: { duration?: numb
     const style = getComputedStyle(node);
     return {durations, opacities, samples, settled: {opacity: style.opacity, background: style.backgroundColor}};
   });
-  expect(entry.durations).toEqual([motion.duration ?? 160]);
-  if (motion.fadeIn) expect(entry.opacities).toContain('0');
-  else expect(entry.opacities.every(opacity => opacity === '1')).toBe(true);
+  expect(entry.durations).toEqual([80]);
+  expect(entry.opacities.every(opacity => opacity === '0' || opacity === '1')).toBe(true);
   expect(entry.settled).toEqual({opacity: '1', background: 'rgb(15, 15, 15)'});
+  expect(entry.samples[0]!.opacity).toBe('0');
+  expect(entry.samples.at(-1)!.opacity).toBe('1');
   for (const {time, ...sample} of entry.samples) {
-    if (motion.fadeIn) expect(sample.background, `entry at ${time}ms`).toBe(entry.settled.background);
-    else expect(sample, `entry at ${time}ms`).toEqual(entry.settled);
+    expect(sample.background, `entry background at ${time}ms`).toBe(entry.settled.background);
+    expect(sample.transform, `entry transform at ${time}ms`).toBe('none');
   }
 }
 

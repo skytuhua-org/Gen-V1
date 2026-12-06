@@ -1,5 +1,5 @@
-import {authenticated, read} from '../api';
-import type {ContentQuery, HistoryPage, HistoryQuery, InventoryPage, InventoryQuery, InventoryUpdates, MessageSlice, UpdatesQuery} from '../../../../packages/contracts/agent-inventory';
+import {authenticated, read, readSchema} from '../api';
+import {historyPageSchema,inventoryPageSchema,inventoryUpdatesSchema,messageSliceSchema,type ContentQuery,type HistoryPage,type HistoryQuery,type InventoryPage,type InventoryQuery,type InventoryUpdates,type MessageSlice,type UpdatesQuery} from '../../../../packages/contracts/agent-inventory';
 
 export interface AgentTransport {
  inventory(query: InventoryQuery, signal: AbortSignal): Promise<InventoryPage>;
@@ -22,10 +22,10 @@ async function request(path: string, query: object, signal: AbortSignal) {
 
 /** Fetch streams share the host's session renewal; no legacy snapshot/event channel. */
 export const personalAgentTransport: AgentTransport = {
- inventory: (query, signal) => request('', query, signal).then(read<InventoryPage>),
- history: (query, signal) => request('/history', query, signal).then(read<HistoryPage>),
- content: (query, signal) => request('/content', query, signal).then(read<MessageSlice>),
- updates: (query, signal) => request('/updates', query, signal).then(read<InventoryUpdates>),
+ inventory: (query, signal) => request('', query, signal).then(readSchema(inventoryPageSchema)),
+ history: (query, signal) => request('/history', query, signal).then(readSchema(historyPageSchema)),
+ content: (query, signal) => request('/content', query, signal).then(readSchema(messageSliceSchema)),
+ updates: (query, signal) => request('/updates', query, signal).then(readSchema(inventoryUpdatesSchema)),
  async events(query, accept, signal) {
   const response = await request('/events', query, signal);
   if (!response.ok) {await read(response); return;}
@@ -42,7 +42,7 @@ export const personalAgentTransport: AgentTransport = {
      const lines = frame.split(/\r?\n/), event = lines.find(line => line.startsWith('event:'))?.slice(6).trim();
      if (event !== 'agents') continue;
      const data = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
-     if (data && !signal.aborted) {let update: InventoryUpdates; try {update = JSON.parse(data) as InventoryUpdates;} catch {continue;} accept(update);}
+     if (data && !signal.aborted) {let update: InventoryUpdates; try {update = inventoryUpdatesSchema.parse(JSON.parse(data));} catch {continue;} accept(update);}
     }
    }
   } finally {await reader.cancel().catch(() => {}); reader.releaseLock();}

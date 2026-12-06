@@ -8,18 +8,17 @@ import {ComposerToolbar} from '../../apps/web/src/ComposerToolbar';
 import {ScopedConversationComposer} from '../../apps/web/src/ScopedConversationComposer';
 import {scopedContext} from '../scoped-conversation-fixture';
 import {ComposerAttachments} from '../../apps/web/src/ComposerAttachments';
-import {createSharedAgentComposers} from '../../apps/web/src/agents-workspace/composer';
-import {command} from '../../apps/web/src/api';
+import {createPersonalAgentComposers} from '../../apps/web/src/agents-workspace/composer';
 import '@fontsource-variable/inter';
 import '../../apps/web/src/styles.css';
 import '../../apps/web/src/frontend-fidelity.css';
 import './terminal-excerpts-fixture.css';
 const query=new URLSearchParams(location.search),target={kind:'conversation' as const,threadId:query.get('owner')??'one',projectId:'capture-project',modelId:'test/model',working:false};
-const composers=createSharedAgentComposers({sendParent:input=>command('message.send',{content:input.content,modelId:input.modelId},input.threadId,input.commandId).then(()=>{}),stopParent:async()=>{}});
+const composers=createPersonalAgentComposers();
 function Composer(){
  const state=useSyncExternalStore(listener=>composers.subscribe(target,listener),()=>composers.getSnapshot(target));const input=useRef<HTMLTextAreaElement>(null);
  useEffect(()=>{void composers.prepare(target);},[]);
- return <div className="composer-dock" data-excerpt-composer><ComposerView onSubmit={event=>{event.preventDefault();void composers.submit(target);}}><div className="composer-entry-row"><div className="composer-input"><textarea ref={input} aria-label="Message" placeholder="Ask anything..." value={state.draft} disabled={!state.ready} onChange={event=>void composers.edit(target,event.target.value)}/></div></div><ComposerAttachments resources={[]} excerpts={state.excerpts} onEditExcerpt={(id,text)=>composers.editExcerpt(target,id,text)} onRemoveExcerpt={id=>composers.removeExcerpt(target,id)}/><ComposerToolbar models={[{id:'test/model',provider:'test',name:'Audit model'}]} modelId="test/model" thinkingLevel="" onThinkingChange={()=>{}} onModelChange={()=>{}} onProject={()=>{}} onChanges={()=>{}} onCreatePR={()=>{}} onTranscript={()=>{}} leading={<button type="submit" className="secondary" disabled={state.busy||!state.ready||!state.draft.trim()&&!state.excerpts?.length}>{state.retry?'Retry send':'Send'}</button>} runtime={<span>Local</span>} separateActions/>{state.error&&<p role="alert">{state.error}</p>}</ComposerView></div>;
+ return <div className="composer-dock" data-excerpt-composer><ComposerView onSubmit={event=>{event.preventDefault();void composers.submit(target);}}><div className="composer-entry-row"><div className="composer-input"><textarea ref={input} aria-label="Message" placeholder="Ask anything..." value={state.draft} disabled={!state.ready} onChange={event=>void composers.edit(target,event.target.value)}/></div></div><ComposerAttachments resources={[]} excerpts={state.excerpts} onEditExcerpt={(id,text)=>composers.editExcerpt(target,id,text)} onRemoveExcerpt={id=>composers.removeExcerpt(target,id)}/><ComposerToolbar threadProjectId="project" models={[{id:'test/model',provider:'test',name:'Audit model'}]} modelId="test/model" thinkingLevel="" onThinkingChange={()=>{}} onModelChange={()=>{}} onProject={()=>{}} onChanges={()=>{}} onCreatePR={()=>{}} onTranscript={()=>{}} leading={<button type="submit" className="secondary" disabled={state.busy||!state.ready||!state.draft.trim()&&!state.excerpts?.length}>{state.retry?'Retry send':'Send'}</button>} runtime={<span>Local</span>} separateActions/>{state.error&&<p role="alert">{state.error}</p>}</ComposerView></div>;
 }
 function OwnerComposer(){return query.has('scoped')?<div className="composer-dock" data-excerpt-composer><ScopedConversationComposer context={{...scopedContext,owner:{...scopedContext.owner,threadId:target.threadId,projectId:target.projectId,modelId:target.modelId}}} composers={composers} openConversation={async()=>{}} refreshOwner={async()=>{}}/></div>:<Composer/>;}
 function Fixture(){
