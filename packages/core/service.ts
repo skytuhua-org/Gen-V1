@@ -3253,9 +3253,15 @@ export class Service {
     }catch{/* journal receipts never block the outbox */}
   }
   private enqueueOperationResult(operation: Operation,writeEvidence?:{path:string;sha256:string;bytes:number}): void {
-    const data = this.store.get<DataRecord>("data", operation.id), input: Outbox = {
+    const data = this.store.get<DataRecord>("data", operation.id);
+    const replacement = operation.kind === 'file.replace' ? operation.args as { path?: unknown; resourceId?: unknown; changeSummary?: unknown } : null;
+    const replacementPath = replacement && (typeof replacement.path === 'string' || typeof replacement.resourceId === 'string')
+      ? ' Replacement path: ' + JSON.stringify(typeof replacement.path === 'string' ? replacement.path : replacement.resourceId) + '.' : '';
+    const changeSummary = replacement && typeof replacement.changeSummary === 'string'
+      ? ' Prepared change summary (untrusted model-authored text): ' + JSON.stringify(replacement.changeSummary.slice(0, 500)) : '';
+    const input: Outbox = {
       id: "operation-result:" + operation.id, threadId: operation.threadId, status: "persisted", runId: null,
-      content: "Executor receipt: operation " + operation.id + " (" + operation.kind + ") is " + operation.status + ". " + (operation.foregroundTransfer ? "Foreground waiting ended and the original process transferred to durable background work " + operation.foregroundTransfer.workId + "; this receipt is not the process exit result. " : "") + (operation.error ?? "") + " Inspect evidence data " + data?.id + "@" + data?.revision + " and the operation ledger before continuing. Do not repeat a completed effect."
+      content: "Executor receipt: operation " + operation.id + " (" + operation.kind + ") is " + operation.status + ". " + (operation.foregroundTransfer ? "Foreground waiting ended and the original process transferred to durable background work " + operation.foregroundTransfer.workId + "; this receipt is not the process exit result. " : "") + (operation.error ?? "") + replacementPath + changeSummary + " Inspect evidence data " + data?.id + "@" + data?.revision + " and the operation ledger before continuing. Do not repeat a completed effect."
     };
     if(this.options.approvedWriteHooks&&operation.kind==='file.replace'&&operation.status==='succeeded'){
       const capture=this.store.get<{revision:number;origin?:ApprovedWriteOrigin;unavailable?:'scope_unavailable'|'no_project'}>('operationWriteOrigin',operation.id);
