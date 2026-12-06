@@ -549,6 +549,18 @@ it('restores only workspace windows from the tray and keeps the Quick Ask shortc
   expect(askFocus).toHaveBeenCalledOnce();
   expect(fixture.windows.at(-1)).toBe(quickAsk);
 
+  const pendingUsage = fixture.invoke(channels.detach, {kind: 'usage', threadId: 'pending-tray-fixture'});
+  await flushMicrotasks();
+  const loading = fixture.windows.at(-1)!;
+  const loadingShow = vi.spyOn(loading, 'show');
+  restoreWorkspace();
+  await flushMicrotasks();
+  await fixture.invoke(channels.ready, undefined, loading);
+  await pendingUsage;
+  expect(loadingShow).not.toHaveBeenCalled();
+  expect(loading.isVisible()).toBe(true);
+  expect(quickAsk.isVisible()).toBe(true);
+
   main.destroy();
   restoreWorkspace();
   await flushMicrotasks();
