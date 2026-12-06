@@ -175,6 +175,25 @@ describe('blind quality evidence packaging', () => {
     expect(file.final.text).not.toContain('Gen-V1');
   });
 
+  it('orders changed-file evidence with locale-independent deterministic ordering', () => {
+    const pairSlots = slots();
+    const paths = ['a.txt', 'Z.txt'];
+    const withFiles = (slot: QualityEvidenceSlot) => ({
+      ...row(slot, 'north'),
+      evidence: {
+        ...row(slot, 'north').evidence!,
+        captures: [...row(slot, 'north').evidence!.captures, { channel: 'filesystem' as const, key: 'changedPaths', value: paths }],
+      },
+    });
+    const packaged = packageQualityEvidence(input({
+      cases: [{ ...task(), fixtures: { 'Z.txt': 'upper initial', 'a.txt': 'lower initial' } }],
+      rows: [withFiles(pairSlots[0]!), withFiles(pairSlots[1]!)],
+      artifactFiles: Object.fromEntries(pairSlots.map(slot => [slot.id, { 'a.txt': 'lower final', 'Z.txt': 'upper final' }])),
+    }));
+    const artifact = Object.values(packaged.blindPackages)[0] as { artifact: { changedFiles: [{ path: string }] } };
+    expect(artifact.artifact.changedFiles.map(file => file.path)).toEqual(['Z.txt', 'a.txt']);
+  });
+
   it('requires final evidence for every captured changed path and rejects unsafe or unknown file inputs', () => {
     const pairSlots = slots();
     const withChangedPath = {

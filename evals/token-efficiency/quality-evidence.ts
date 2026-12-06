@@ -161,6 +161,10 @@ function executionFor(slot: QualityEvidenceSlot, row: QualityEvidenceRow | undef
   };
 }
 
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 function exactTestDescription(check: z.infer<typeof checkSchema>) {
   const text = `Expect ${check.channel}.${check.key} to equal ${canonicalJson(check.expected)}`;
   return text.length <= 500 ? text : `Expect ${check.channel}.${check.key} to equal evidence digest ${sha256(text)}`;
@@ -200,7 +204,7 @@ function fileEvidenceSide(text: string | null) {
 }
 
 function artifactFileEvidence(task: QualityEvidenceCase, files: Readonly<Record<string, string | null>>) {
-  return Object.entries(files).sort(([left], [right]) => left.localeCompare(right)).map(([path, finalText]) => {
+  return Object.entries(files).sort(([left], [right]) => compareText(left, right)).map(([path, finalText]) => {
     assertArtifactPath(path);
     const initialText = Object.prototype.hasOwnProperty.call(task.fixtures, path) ? task.fixtures[path]! : null;
     return { path, initial: fileEvidenceSide(initialText), final: fileEvidenceSide(finalText) };
@@ -284,7 +288,7 @@ export function packageQualityEvidence(input: QualityEvidencePackagingInput) {
       let evidenceDigest: string | null = null;
       if (row?.execution === 'COMPLETED' && row.evidence) {
         const sortedCaptures = [...row.evidence.captures].sort((left, right) =>
-          left.channel.localeCompare(right.channel) || left.key.localeCompare(right.key));
+          compareText(left.channel, right.channel) || compareText(left.key, right.key));
         const suppliedFiles = artifactFiles[slot.id] ?? {};
         const missingFileEvidence = changedPaths(row).filter(path => !Object.prototype.hasOwnProperty.call(suppliedFiles, path));
         if (missingFileEvidence.length) throw new Error(`Missing final artifact file evidence for ${slot.id}: ${missingFileEvidence.join(', ')}`);
@@ -337,7 +341,7 @@ export function packageQualityEvidence(input: QualityEvidencePackagingInput) {
   };
   return {
     batch,
-    blindPackages: Object.fromEntries(Object.entries(blindPackages).sort(([left], [right]) => left.localeCompare(right))),
+    blindPackages: Object.fromEntries(Object.entries(blindPackages).sort(([left], [right]) => compareText(left, right))),
     redactions,
     summary: {
       pairs: batchCases.length,
