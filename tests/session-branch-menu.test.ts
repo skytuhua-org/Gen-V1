@@ -9,7 +9,7 @@ vi.mock('react', async original => ({
   useState: () => [state.slots[state.index++], () => {}],
 }));
 vi.mock('../packages/ui-shell/Modal', () => ({ Modal: ({ children }: { children: import('react').ReactNode }) => children }));
-import { CaptureViewer } from '../apps/web/src/SessionBranchMenu';
+import { CaptureViewer, SessionBranchLineage } from '../apps/web/src/SessionBranchMenu';
 
 function render(page: CapturePage | null, error: string | null = null) {
   state.index = 0;
@@ -50,4 +50,27 @@ it('shows capture read errors without a misleading coverage notice', () => {
   expect(html).toContain('role="alert"');
   expect(html).toContain('Capture unavailable');
   expect(html).not.toContain('Incomplete coverage');
+});
+
+it('shows the immutable quoted excerpts carried into a quoted new task', () => {
+  const branch = {
+    version: 1 as const, branchId: 'branch', intent: 'START_NEW_WITH_QUOTE' as const,
+    parentThreadId: 'parent-thread', childThreadId: 'child-thread',
+    sourceCut: { sequence: 9, messageCount: 2, revisionDigest: 'a'.repeat(64) },
+    quote: {
+      messageIds: ['q1'],
+      excerpts: [{ id: 'q1', role: 'assistant' as const, excerpt: 'the selected quoted context' }],
+    },
+    requestedModelBinding: null, nativeCheckpointRef: null, forkCapability: 'UNSUPPORTED' as const, createdAt: '2026-01-01T00:00:00Z',
+  };
+  const overview = {
+    enabled: { branch: true, import: true },
+    capabilities: { inspect: 'SUPPORTED' as const, quote: 'SUPPORTED' as const, nativeFork: 'UNSUPPORTED' as const, adapters: [] },
+    captures: [], branch, children: [], imports: [],
+  };
+  const thread = { id: 'child-thread' };
+  const html = renderToStaticMarkup(createElement(SessionBranchLineage, { thread: thread as never, overview: overview as never }));
+  expect(html).toContain('at cut event 9');
+  expect(html).toContain('Quoted context for the first task input (1 message(s))');
+  expect(html).toContain('the selected quoted context');
 });

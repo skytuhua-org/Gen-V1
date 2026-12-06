@@ -2,6 +2,7 @@ import {useContext,useEffect,useId,useMemo,useRef,type KeyboardEvent} from 'reac
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowUpRight,Check,Minus} from 'lucide-react';
 import {EVERYDAY_SCHEMAS,EVERYDAY_DATA_SCHEMAS,boundedEverydayData,type StatsData,type CredentialEntryProps} from '../../../packages/ui-catalog/everyday';
+import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {animateTask} from './task-motion';
 import {CredentialEntry} from './CredentialEntry';
@@ -19,7 +20,7 @@ function metricValue(metric:StatsData['metrics'][number],value=metric.value){
   if(metric.format==='currency'){const code=metric.currency!;let format=currencyFormats.get(code);if(!format){format=new Intl.NumberFormat(undefined,{style:'currency',currency:code,maximumFractionDigits:2});currencyFormats.set(code,format);}return format.format(value);}
   return number(value)+(metric.format==='percent'?'%':'');
 }
-function Source({text}:{text?:string}){return text?<details className="everyday-source"><summary>Source</summary><p>{text}</p></details>:null;}
+function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="everyday-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function useSelectionMotion(identity:string|undefined){
   const ref=useRef<HTMLDivElement>(null),previous=useRef(identity);
   useEffect(()=>{const changed=previous.current!==identity;previous.current=identity;if(!changed)return;const animation=animateTask(ref.current,[{opacity:.7,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0)'}],200);return()=>animation?.cancel();},[identity]);return ref;
@@ -35,7 +36,7 @@ function Trend({metric}:{metric:StatsData['metrics'][number]}){
     <div className="everyday-trend-labels" aria-hidden="true"><span>{series[0].label}</span><span>{series.at(-1)?.label}</span></div>
     <details className="everyday-source-values"><summary>View source values</summary><TableScroll label={`${metric.label} source values`}><table><caption>{metric.label} source values</caption><thead><tr><th scope="col">Period</th><th scope="col" className="number">Value{metric.unit?` (${metric.unit})`:''}</th></tr></thead><tbody>{series.map((point,index)=><tr key={index}><th scope="row">{point.label}</th><td className="number">{metricValue(metric,point.value)}</td></tr>)}</tbody></table></TableScroll></details></>;
 }
-export function Stats({element:{props}}:ComponentRenderProps){
+function Stats({element:{props}}:ComponentRenderProps){
   const p=EVERYDAY_SCHEMAS.Stats.parse(props),store=useStateStore(),outer=useContext(ArtifactTitle),raw=store.get(inputPath(p.dataBinding));
   const parsed=useMemo(()=>boundedEverydayData('Stats',raw)?EVERYDAY_DATA_SCHEMAS.Stats.safeParse(raw):null,[raw]);
   const metrics=parsed?.success?parsed.data.metrics:[],saved=store.get(statePath(p.stateKey)),selected=metrics.find(metric=>metric.id===saved)??metrics[0],id=useId(),detail=useSelectionMotion(selected?.id);

@@ -8,7 +8,7 @@ export function imageSaveSlug(prompt:string):string{
  const slug=prompt.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40).replace(/-+$/,'');
  return slug||'image';
 }
-export function defaultImageSavePath(prompt:string,extension:string='png'):string{
+export function defaultImageSavePath(prompt:string,extension='png'):string{
  return `assets/generated/${imageSaveSlug(prompt)}.${extension}`;
 }
 
@@ -52,7 +52,7 @@ export function ImageSavePopover({anchor,open,threadId,imageId,prompt='',extensi
  const danger={background:'var(--danger,#c33)',color:'#fff',border:'none'} as const;
  return <Popover anchor={anchor} contentRef={content} open={open} width={360} height={conflict?208:150} preferredSide="above" align="end" onDismiss={onClose} className="image-save-popover">
   <form className="image-save-form" onSubmit={submit}>
-   <label className="field" htmlFor={id}>Save as
+   <label className="field" htmlFor={id}>Save as{' '}
     <input id={id} autoFocus required value={path} onChange={event=>{setPath(event.target.value);setConflict(null);setError('');}} aria-describedby={`${id}-hint${conflict!==null||error?` ${id}-error`:''}`} disabled={busy||saved!==null}/>
    </label>
    {projectName&&<p id={`${id}-hint`} className="muted">Into {projectName}</p>}
