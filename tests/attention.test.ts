@@ -111,6 +111,43 @@ it('fails closed instead of skipping or trusting a malformed run-failure row', (
   expect(() => attention.read()).toThrowError(expect.objectContaining({code: 'ATTENTION_STORE_INVALID'}));
 });
 
+it('only honors valid same-custody compaction intent as failure suppression evidence', () => {
+  const foreign = setup();
+  foreign.store.internal('fixture.foreign-intent', foreign.thread.id, () => {
+    foreign.store.put('runFailure', 'run-a', foreign.thread.id, {
+      threadId: foreign.thread.id, runId: 'run-a', epoch: 1, projectId: foreign.thread.projectId ?? null, occurredAt: new Date().toISOString(),
+    });
+    foreign.store.put('runtimeIntent', 'run-a', 'foreign-thread', {kind: 'compaction', previousStatus: 'ready'});
+  });
+  expect(foreign.attention.read().items.some(item => item.kind === 'thread-failed')).toBe(true);
+
+  const malformed = setup();
+  malformed.store.internal('fixture.malformed-intent', malformed.thread.id, () => {
+    malformed.store.put('runFailure', 'run-a', malformed.thread.id, {
+      threadId: malformed.thread.id, runId: 'run-a', epoch: 1, projectId: malformed.thread.projectId ?? null, occurredAt: new Date().toISOString(),
+    });
+    malformed.store.put('runtimeIntent', 'run-a', malformed.thread.id, {kind: 'compaction'});
+  });
+  expect(malformed.attention.read().items.some(item => item.kind === 'thread-failed')).toBe(true);
+
+  const canonical = setup();
+  canonical.store.internal('fixture.canonical-intent', canonical.thread.id, () => {
+    canonical.store.put('runFailure', 'run-a', canonical.thread.id, {
+      threadId: canonical.thread.id, runId: 'run-a', epoch: 1, projectId: canonical.thread.projectId ?? null, occurredAt: new Date().toISOString(),
+    });
+    canonical.store.put('runtimeIntent', 'run-a', canonical.thread.id, {kind: 'compaction', previousStatus: 'ready'});
+  });
+  expect(canonical.attention.read().items.some(item => item.kind === 'thread-failed')).toBe(false);
+});
+
+it('does not project notification preferences from foreign-custody settings', () => {
+  const {store, attention} = setup();
+  store.internal('fixture.settings', null, () => store.put('settings', 'global', null, {theme: 'dark', modelId: null, preferences: {notificationVolume: 0.17}}));
+  expect(attention.claimDelivery().preferences.volume).toBe(0.17);
+  store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'settings', 'global');
+  expect(attention.claimDelivery().preferences.volume).not.toBe(0.17);
+});
+
 it('fails closed when a run-failure body names a different thread than its SQL custody', () => {
   const {store, attention, thread} = setup();
   store.internal('fixture.cross-custody-run-failure', thread.id, () => store.put('runFailure', 'run-cross-custody', thread.id, {

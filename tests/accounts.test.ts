@@ -44,6 +44,18 @@ it('soft-removes an account, clears its future default and preserves bound threa
  expect(f.store.get<ConnectionAccount>('account',account.id)).toMatchObject({enabled:true,label:'Work'});
 });
 
+it('fails closed when account settings custody or shape is invalid',async()=>{
+ const foreign=fixture(),foreignAccount=await foreign.account();
+ await foreign.send('account.select',{providerId:'openai',accountId:foreignAccount.id});
+ foreign.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','settings','global');
+ await expect(foreign.send('account.select',{providerId:'openai',accountId:null})).rejects.toMatchObject({code:'ACCOUNT_STORE_INVALID'});
+ await expect(foreign.send('account.remove',{accountId:foreignAccount.id})).rejects.toMatchObject({code:'ACCOUNT_STORE_INVALID'});
+
+ const malformed=fixture(),malformedAccount=await malformed.account();
+ malformed.store.internal('fixture.malformed-settings',null,()=>malformed.store.put('settings','global',null,{theme:'dark',modelId:null,selectedAccounts:'invalid'}));
+ await expect(malformed.send('account.select',{providerId:'openai',accountId:malformedAccount.id})).rejects.toMatchObject({code:'ACCOUNT_STORE_INVALID'});
+});
+
 it('pins account discovery before awaits and rejects a default changed before first admission',async()=>{
  const f=fixture(),a=await f.account('A'),b=await f.account('B'),thread=await f.thread();
  await f.send('account.select',{providerId:'openai',accountId:a.id});
