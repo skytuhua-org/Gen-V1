@@ -28,11 +28,12 @@ export function SectionNameField({ initial, error, onCommit, onCancel }: { initi
       <input
         autoFocus aria-label="Section name" value={name} maxLength={60}
         aria-invalid={Boolean(error) || undefined} aria-describedby={error ? 'sidebar-section-name-error' : undefined}
+        onFocus={event => event.currentTarget.select()}
         onChange={event => setName(event.target.value)}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={event => { if (event.key === 'Escape' && !composing.current) { event.preventDefault(); event.stopPropagation(); onCancel(); } }}
-        onBlur={() => { if (!error) onCancel(); }}
+        onBlur={() => { if (!composing.current) onCommit(name); }}
       />
       {error && <p id="sidebar-section-name-error" className="sidebar-section-name-error" aria-live="polite">{error}</p>}
     </form>

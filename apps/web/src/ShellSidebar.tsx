@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import {displayThreadTitle} from './thread-title';
 import {threadSearchTitleParts} from './thread-search';
-import {threadNavigationRevision,type ThreadNavigationRow as Thread} from '../../../packages/contracts/shell-read-models';
+import {sidebarSectionSchema,threadNavigationRevision,type ThreadNavigationRow as Thread} from '../../../packages/contracts/shell-read-models';
 import type { UiPreferences } from '../../../packages/contracts/preferences';
 import type { ShellLayout } from './shell-layout';
 import { ariaKeyShortcuts, shortcutKeys } from './keyboard-bindings';
@@ -212,6 +212,9 @@ export function ShellSidebar({
   const [sectionMenuId, setSectionMenuId] = useState<string | null>(null);
   const [moveMenuId, setMoveMenuId] = useState<string | null>(null);
   const [editingSection, setEditingSection] = useState<string | 'new' | null>(null);
+  const newSectionSource = useRef<string | undefined>(undefined);
+  const sectionSavePending = useRef(false);
+  const [keyboardSectionFocus, setKeyboardSectionFocus] = useState<{ id: string; source: HTMLButtonElement; list: SidebarSection } | null>(null);
   const [sectionNameError, setSectionNameError] = useState('');
   const [deletingSection, setDeletingSection] = useState<SidebarSectionV1 | null>(null);
   const [removingSection, setRemovingSection] = useState<string | null>(null);
@@ -314,6 +317,20 @@ export function ShellSidebar({
     element?.focus();
     element?.scrollIntoView({ block: 'nearest' });
   };
+  useLayoutEffect(() => {
+    if (!keyboardSectionFocus) return;
+    const { id, source, list } = keyboardSectionFocus;
+    const document = source.ownerDocument, active = document.activeElement;
+    if (!matching.some(item => item.id === id) || (active !== source && (active !== document.body || source.isConnected))) {
+      setKeyboardSectionFocus(null);
+      return;
+    }
+    const index = navigableIndexes.get(id);
+    const destination = navRef.current?.querySelector(`[data-thread-list="${CSS.escape(list)}"] [data-thread-id="${CSS.escape(id)}"]`);
+    if (index === undefined || !destination) return;
+    focusThreadRow(index);
+    setKeyboardSectionFocus(null);
+  });
   // The switcher's positional slots follow exactly the row order the sidebar renders.
   const rowOrderKey = navigableThreads.map(item => item.id).join(',');
   const onRowOrderRef = useRef(onRowOrder); onRowOrderRef.current = onRowOrder;
@@ -331,6 +348,7 @@ export function ShellSidebar({
   const rowShortcuts = ariaKeyShortcuts([
     ...(onPlaceThread ? ['thread-place' as const] : []),
     ...(locked ? [] : ['thread-reorder-up', 'thread-reorder-down'] as const),
+    ...(!locked && sectionIds ? ['thread-move-section-up', 'thread-move-section-down'] as const : []),
   ]);
 
   // Removed rows keep a data-leaving ghost mounted at their old slot until
@@ -395,6 +413,12 @@ export function ShellSidebar({
         case 'moved':
           message = `Moved “${displayThreadTitle(outcome.item)}” to position ${outcome.position} of ${outcome.total}`;
           break;
+        case 'section-moved': {
+          const sectionName = sections?.find(section => `section:${section.id}` === outcome.list)?.name;
+          message = sectionMoveNotice(outcome.item, sectionName);
+          setKeyboardSectionFocus({ id: outcome.item.id, source: outcome.source, list: outcome.list });
+          break;
+        }
         case 'boundary':
           message = outcome.direction < 0 ? 'Already at the top' : 'Already at the bottom';
           break;
@@ -419,15 +443,34 @@ export function ShellSidebar({
     try { return await sectionCommand?.(type, payload); }
     catch (cause) { const message = cause instanceof Error ? cause.message : 'Section change could not save.'; toast(message, { tone: 'error' }); return Promise.reject(cause); }
   };
+  const startNewSection = (item?: Thread) => {
+    if (sectionSavePending.current) return;
+    newSectionSource.current = item?.id;
+    setEditingSection('new');
+    setSectionNameError('');
+  };
   const submitSectionName = async (name: string, sectionId?: string) => {
+    if (sectionSavePending.current) return;
     const trimmed = name.trim();
     if (!trimmed) { setSectionNameError('Enter a name'); return; }
     if (sections?.some(section => section.id !== sectionId && section.name.toLowerCase() === trimmed.toLowerCase())) { setSectionNameError(`A section named \u201C${trimmed}\u201D already exists`); return; }
+    sectionSavePending.current = true;
     try {
       if (sectionId) await runSection('sidebar.section.rename', { sectionId, name: trimmed });
-      else await runSection('sidebar.section.create', { name: trimmed });
-      setEditingSection(null); setSectionNameError('');
+      else {
+        const sourceId = newSectionSource.current;
+        const result = await runSection('sidebar.section.create', { name: trimmed });
+        if (sourceId) {
+          const section = sidebarSectionSchema.safeParse(result);
+          const item = matchingRef.current.find(row => row.id === sourceId);
+          if (item && section.success) await moveToSection(item, section.data);
+          else toast('Section created, but the thread could not move.', { tone: 'error' });
+        }
+      }
+      setEditingSection(null);
+      setSectionNameError('');
     } catch { setSectionNameError('Section name could not save.'); }
+    finally { sectionSavePending.current = false; }
   };
   const moveSection = async (section: SidebarSectionV1, delta: -1 | 1) => {
     if (!sections) return;
@@ -455,10 +498,11 @@ export function ShellSidebar({
       toast('Section deleted', { action: { label: 'Undo', onClick: () => void runSection('sidebar.section.restore', { section }).catch(() => {}) } });
     } catch { /* toasted */ }
   };
-  const moveToSection = async (item: Thread, sectionId: string | null) => {
+  const sectionMoveNotice = (item: Thread, sectionName?: string) => `Moved “${displayThreadTitle(item)}” to ${sectionName ?? 'your thread list'}`;
+  const moveToSection = async (item: Thread, section: SidebarSectionV1 | null) => {
     try {
-      if (await presentation(item, sectionId ? { pinned: false, settled: false, sectionId } : { pinned: false, sectionId: null })) {
-        announceReorder(`Moved \u201C${item.title}\u201D to ${sectionId ? sections?.find(section => section.id === sectionId)?.name ?? 'a section' : 'your thread list'}`);
+      if (await presentation(item, section ? { pinned: false, settled: false, sectionId: section.id } : { pinned: false, sectionId: null })) {
+        announceReorder(sectionMoveNotice(item, section?.name));
       }
     } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread could not move.', { tone: 'error' }); }
   };
@@ -529,8 +573,8 @@ export function ShellSidebar({
         <ActionMenu label={`Move ${item.title} to a section`} icon={<FolderInput size={13} aria-hidden="true" />} iconOnly
           open={moveMenuId === item.id} onOpenChange={open => setMoveMenuId(open ? item.id : null)}
           items={[
-            ...sections.map(section => ({ id: `to-${section.id}`, label: section.name, disabled: item.presentation?.sectionId === section.id, onSelect: () => void moveToSection(item, section.id) })),
-            { id: 'new-section', label: 'New section\u2026', onSelect: () => { setEditingSection('new'); setSectionNameError(''); } },
+            ...sections.map(section => ({ id: `to-${section.id}`, label: section.name, disabled: item.presentation?.sectionId === section.id, onSelect: () => void moveToSection(item, section) })),
+            { id: 'new-section', label: 'New section\u2026', onSelect: () => startNewSection(item) },
             ...(item.presentation?.sectionId ? [{ id: 'remove-section', label: 'Remove from section', onSelect: () => void moveToSection(item, null) }] : []),
           ]}/>
       )}
@@ -908,8 +952,8 @@ export function ShellSidebar({
         })}
         {sections && !locked && (
           editingSection === 'new'
-            ? <SectionNameField initial="" error={sectionNameError} onCommit={name => void submitSectionName(name)} onCancel={() => { setEditingSection(null); setSectionNameError(''); }} />
-            : <button type="button" className="sidebar-new-section" onClick={() => { setEditingSection('new'); setSectionNameError(''); }}><FolderPlus size={13} aria-hidden="true" /> New section</button>
+            ? <SectionNameField initial="New section" error={sectionNameError} onCommit={name => void submitSectionName(name)} onCancel={() => { setEditingSection(null); setSectionNameError(''); }} />
+            : <button type="button" className="sidebar-new-section" onClick={() => startNewSection()}><FolderPlus size={13} aria-hidden="true" /> New section</button>
         )}
         {flatRows.length > 0 && <div className="thread-flat-list" data-thread-list="flat">{flatRows}</div>}
         {reorder.indicatorTop != null && <div className="sidebar-drop-indicator" style={{ top: reorder.indicatorTop }} aria-hidden="true" />}

@@ -55,7 +55,11 @@ function Fixture() {
         sections={sections}
         sectionCommand={async(type, payload)=>{calls.push({command:type,payload});
           const p = payload as {name?: string; sectionId?: string; order?: number; section?: SidebarSectionV1};
-          if (type === 'sidebar.section.create') setSections(current => [...(current ?? []), {id: `sec_${calls.length}`, name: p.name ?? '', order: (current ?? []).length + 1, createdAt: '2026-11-20T12:00:00Z', updatedAt: '2026-11-20T12:00:00Z'}]);
+          if (type === 'sidebar.section.create') {
+            const section = {id: `sec_${calls.length}`, name: p.name ?? '', order: (sections?.length ?? 0) + 1, createdAt: '2026-11-20T12:00:00Z', updatedAt: '2026-11-20T12:00:00Z'};
+            setSections(current => [...(current ?? []), section]);
+            return section;
+          }
           if (type === 'sidebar.section.rename') setSections(current => (current ?? []).map(item => item.id === p.sectionId ? {...item, name: p.name ?? item.name, updatedAt: '2026-11-20T13:00:00Z'} : item));
           if (type === 'sidebar.section.move') setSections(current => (current ?? []).map(item => item.id === p.sectionId ? {...item, order: p.order ?? item.order} : item));
           if (type === 'sidebar.section.delete') { setSections(current => (current ?? []).filter(item => item.id !== p.sectionId)); setRows(current => current.map(item => item.presentation?.sectionId === p.sectionId ? {...item, presentation: {...item.presentation, sectionId: null}} : item)); }

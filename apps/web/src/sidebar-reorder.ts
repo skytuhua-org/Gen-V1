@@ -11,6 +11,7 @@ export interface OrderWrite { id: string; order: number }
 export const REORDER_PAUSED = 'Reordering is paused while search or a filter is active';
 type ReorderOutcome =
   | { kind: 'moved'; item: Thread; direction: -1 | 1; position: number; total: number }
+  | { kind: 'section-moved'; item: Thread; list: SidebarSection; source: HTMLButtonElement }
   | { kind: 'boundary'; direction: -1 | 1 }
   | { kind: 'grouping' | 'failed'; item: Thread }
   | { kind: 'cancelled' | 'locked' };
@@ -189,7 +190,7 @@ export function useThreadReorder(nav: RefObject<HTMLElement | null>, options: {
 
   /** Section keys in visual order plus the flat tail, the Alt+Shift+Arrow ladder. */
   const ladder = () => [...Object.keys(state.current.lists()).filter(key => key.startsWith('section:')) as SidebarSection[], 'flat' as const];
-  const moveToSection = (item: Thread, delta: -1 | 1) => {
+  const moveToSection = (item: Thread, delta: -1 | 1, source: HTMLButtonElement) => {
     if (state.current.locked()) return false;
     const steps = ladder();
     const sectionId = item.presentation?.sectionId;
@@ -202,7 +203,13 @@ export function useThreadReorder(nav: RefObject<HTMLElement | null>, options: {
     if (!patch) return false;
     const order = orderFor(rows, rows.length);
     const writes = order === null ? rebalance(state.current.lists()[list], item, rows.length) : [{ id: item.id, order }];
-    void commit(item, patch, writes, false);
+    const failed = () => { if (nav.current) state.current.onReorderOutcome({ kind: 'failed', item }); };
+    void commit(item, patch, writes, false).then(ok => {
+      if (!ok) { failed(); return; }
+      if (!nav.current) return;
+      state.current.expand?.(list);
+      state.current.onReorderOutcome({ kind: 'section-moved', item, list, source });
+    }, failed);
     return true;
   };
 
@@ -387,7 +394,7 @@ export function useThreadReorder(nav: RefObject<HTMLElement | null>, options: {
           if (!event.repeat) state.current.onReorderOutcome({kind:'locked'});
           return true;
         }
-        return moveToSection(item, sectionDirection);
+        return event.repeat || moveToSection(item, sectionDirection, event.currentTarget);
       }
       const direction = matchesShortcut(event, chordFor('thread-reorder-up')) ? -1
         : matchesShortcut(event, chordFor('thread-reorder-down')) ? 1 : null;

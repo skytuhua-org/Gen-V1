@@ -60,6 +60,32 @@ test('New section ghost row creates a named section', async ({page}) => {
   expect(await calls(page)).toEqual([{command: 'sidebar.section.create', payload: {name: 'Waiting room'}}]);
 });
 
+test('creating a section from a thread menu moves that thread', async ({page}) => {
+  const row = page.getByRole('button', {name: 'Loose conversation Ready', exact: true});
+  await row.hover();
+  await page.getByRole('button', {name: 'Move Loose conversation to a section', exact: true}).click();
+  await page.getByRole('menuitem', {name: 'New section…', exact: true}).click();
+  const field = page.getByRole('textbox', {name: 'Section name'});
+  await field.fill('Follow up');
+  await field.press('Enter');
+  await expect(page.getByRole('button', {name: 'Follow up, 1 thread', exact: true})).toBeVisible();
+  await expect(page.locator('[data-thread-list^="section:"]').getByRole('button', {name: 'Loose conversation Ready', exact: true})).toBeVisible();
+  await expect(page.locator('.sr-only[role="status"]')).toHaveText('Moved “Loose conversation” to Follow up');
+});
+
+test('keyboard moving a thread to a collapsed section expands it and restores focus', async ({page}) => {
+  const destination = page.getByRole('button', {name: 'Later, 0 threads', exact: true});
+  await destination.click();
+  await expect(destination).toHaveAttribute('aria-expanded', 'false');
+  const source = page.getByRole('button', {name: 'Loose conversation Ready', exact: true});
+  await source.focus();
+  await source.press('Alt+Shift+ArrowUp');
+  await expect(page.getByRole('button', {name: 'Later, 1 thread', exact: true})).toHaveAttribute('aria-expanded', 'true');
+  const moved = page.locator('[data-thread-list="section:sec_later"]').getByRole('button', {name: 'Loose conversation Ready', exact: true});
+  await expect(moved).toBeFocused();
+  await expect(page.locator('.sr-only[role="status"]')).toHaveText('Moved “Loose conversation” to Later');
+});
+
 test('Move to section moves a member and announces the landing', async ({page}) => {
   await page.getByRole('button', {name: 'Loose conversation Ready', exact: true}).hover();
   await page.getByRole('button', {name: 'Move Loose conversation to a section', exact: true}).click();
@@ -80,7 +106,7 @@ test('Move to section offers removal for a member and disables its current secti
   expect(await calls(page)).toEqual([{presentation: 'thread-1', value: {pinned: false, sectionId: null}}]);
 });
 
-test('empty section deletes with toast undo; non-empty section asks for confirmation', async ({page}) => {
+test('deleting an empty section can be undone', async ({page}) => {
   await page.getByRole('button', {name: 'Options for section Later', exact: true}).click();
   await page.getByRole('menu', {name: 'Options for section Later'}).getByRole('menuitem', {name: 'Delete section'}).click();
   await expect(page.getByRole('button', {name: 'Later, 0 threads'})).toHaveCount(0);
@@ -88,7 +114,9 @@ test('empty section deletes with toast undo; non-empty section asks for confirma
   await expect(toast).toContainText('Section deleted');
   await toast.getByRole('button', {name: 'Undo'}).click();
   await expect(page.getByRole('button', {name: 'Later, 0 threads'})).toBeVisible();
+});
 
+test('deleting a populated section requires confirmation and preserves its threads', async ({page}) => {
   await page.getByRole('button', {name: 'Options for section Reviews', exact: true}).click();
   await page.getByRole('menu', {name: 'Options for section Reviews'}).getByRole('menuitem', {name: 'Delete section'}).click();
   const dialog = page.getByRole('dialog');
