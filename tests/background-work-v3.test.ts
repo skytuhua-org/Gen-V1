@@ -2671,6 +2671,23 @@ describe("M10-T04 composed verification (#2014)", () => {
     }
   });
 
+  it("scheduled RUN with a missing provider account blocks before launch through the production Service", async () => {
+    enable("jobs.backgroundV1");
+    const { store, service, root } = serviceFixture();
+    await service.recover();
+    const thread = await liveThread(service, store, "M10 missing provider");
+    const missingAccount = randomUUID();
+    store.internal("t04.missing-provider-owner", thread.id, () => store.put("thread", thread.id, thread.id, { ...thread, modelId: "openai/model", accountId: missingAccount } as Thread));
+    const work = (await service.command(command("background.work.admit", { kind: "COMMAND", title: "missing provider", command: spec(root, ["-e", "require('fs').writeFileSync('provider-must-not-launch','x')"]) }, thread.id))).result as BackgroundWorkRecord;
+    await service.command(command("background.wakeup.register", { taskId: work.workId, trigger: { kind: "AT_UTC", dueAtMs: Date.now() } }, thread.id));
+    await service.backgroundWork.scheduler.tick();
+    expect(service.backgroundWork.scheduler.schedules()[0]).toMatchObject({ state: "BLOCKED", blockedReason: "ACCOUNT_NOT_FOUND" });
+    expect(service.backgroundWork.work(work.workId)).toMatchObject({ state: "QUEUED", processIdentity: null });
+    expect(existsSync(join(root, "provider-must-not-launch"))).toBe(false);
+    await service.backgroundWork.scheduler.tick();
+    expect(existsSync(join(root, "provider-must-not-launch"))).toBe(false);
+  });
+
   it("approved process → bounded byte drawer window → canonical handle → context_result_read range", async () => {
     enable("jobs.backgroundV1");
     __setCapabilityFlagForTests("context.compilerV1", true); __setCapabilityFlagForTests("tools.deferredV1", true);
