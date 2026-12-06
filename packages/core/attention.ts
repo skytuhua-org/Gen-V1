@@ -25,7 +25,8 @@ function invalidAttentionState():never{throw new HarnessError('ATTENTION_STORE_I
 function checkedAttentionState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidAttentionState();return parsed.data;}
 function parseAttentionJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidAttentionState();}}
 const word=(value:string,limit:number)=>value.replace(/\s+/g,' ').trim().slice(0,limit);
-const runtimeIntentSchema=z.looseObject({kind:z.string().min(1).optional()});
+const runtimeIntentSchema=z.looseObject({kind:z.literal('compaction'),previousStatus:z.enum(['ready','working','awaiting_input','stopped','interrupted','completed','failed'])});
+const settingsObjectSchema=z.looseObject({});
 function attentionEvidenceError(error:unknown):boolean{
  return error instanceof HarnessError&&error.code==='ATTENTION_STORE_INVALID';
 }
@@ -57,6 +58,14 @@ function storedRuntimeIntent(store:Store,runId:string,threadId:string):{kind?:st
   if(attentionEvidenceError(error))return null;
   throw error;
  }
+}
+function storedGlobalSettings(store:Store):Snapshot["settings"]|null{
+ const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('settings','global') as {threadId:string|null;body:string}|undefined;
+ if(!row||row.threadId!==null)return null;
+ try{
+  const settings=JSON.parse(row.body);
+  return settingsObjectSchema.safeParse(settings).success?settings as Snapshot["settings"]:null;
+ }catch{return null;}
 }
 
 /** A durable read projection of the personal Store. No task, approval or scheduler authority. */
@@ -167,7 +176,7 @@ export class AttentionRepository {
    consumed.push({item,saved});
   }
   if(consumed.length){const write=()=>{for(const {item,saved} of consumed)this.store.put('attentionItem',item.id,item.threadId,{...saved,pending:false,claimedKey:item.notificationKey});};if(this.store.inTransaction)write();else this.store.internal('attention.delivery.claimed',null,write);}
-  const preferences=getPreferences(this.store.get<Snapshot["settings"]>("settings","global")??{});
+  const preferences=getPreferences(storedGlobalSettings(this.store)??{});
   return{items:fresh,preferences:{threadNotifications:preferences.threadNotifications,inAppNotifications:preferences.inAppNotifications,volume:preferences.notificationVolume,preview:preferences.notificationPreview,quietHours:preferences.notificationQuietHours}};
  }
  markOpen(eventId:string){const destination=this.destination(eventId);this.command({id:randomUUID(),eventId,type:'read'});return destination;}

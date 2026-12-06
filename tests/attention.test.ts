@@ -146,6 +146,13 @@ it('refuses malformed or cross-custody runtime-intent evidence as suppression', 
   });
   expect(malformed.attention.read().items.some(item=>item.kind==='thread-failed')).toBe(true);
 
+  const incomplete = setup();
+  incomplete.store.internal('fixture.incomplete-intent',incomplete.thread.id,()=>{
+    incomplete.store.put('runFailure',failure.runId,incomplete.thread.id,{...failure,threadId:incomplete.thread.id,projectId:incomplete.thread.projectId ?? null});
+    incomplete.store.put('runtimeIntent',failure.runId,incomplete.thread.id,{kind:'compaction'});
+  });
+  expect(incomplete.attention.read().items.some(item=>item.kind==='thread-failed')).toBe(true);
+
   const suppressed = setup();
   suppressed.store.internal('fixture.valid-compaction',suppressed.thread.id,()=>{
     suppressed.store.put('runFailure',failure.runId,suppressed.thread.id,{...failure,threadId:suppressed.thread.id,projectId:suppressed.thread.projectId ?? null});
@@ -160,4 +167,12 @@ it('refuses malformed or cross-custody runtime-intent evidence as suppression', 
   });
   foreign.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','runtimeIntent',failure.runId);
   expect(foreign.attention.read().items.some(item=>item.kind==='thread-failed')).toBe(true);
+});
+
+it('does not project notification preferences from foreign-custody settings', () => {
+  const {store, attention} = setup();
+  store.internal('fixture.settings', null, () => store.put('settings', 'global', null, {theme: 'dark', modelId: null, preferences: {notificationVolume: 0.17}}));
+  expect(attention.claimDelivery().preferences.volume).toBe(0.17);
+  store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'settings', 'global');
+  expect(attention.claimDelivery().preferences.volume).not.toBe(0.17);
 });
