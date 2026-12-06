@@ -58,7 +58,7 @@ async function fixture(page: Page, {native = false, delayed = false, unavailable
       return route.fulfill({status: 503, json: {error: {code: 'UNAVAILABLE', message: 'Could not open the replacement workspace'}}});
     }
     if (input.type === 'workspace.canvas.select') envelope.state.activeCanvasId = input.payload.canvasId;
-    envelope.state.revision++; return route.fulfill({json: {commandId: input.id, seq: 1, result: envelope}});
+    envelope.state.revision++; return route.fulfill({json: {commandId: input.id, eventSeq: 1, result: envelope}});
   });
   const dockReads={failMetadata:false};
   const dockLayouts=new Map<string,SplitWorkspaceLayout>(),dockCommands:unknown[]=[],profiles=new Map<string,{id:string;name:string;updatedAt:string;layout:SplitWorkspaceLayout}>();
@@ -70,7 +70,7 @@ async function fixture(page: Page, {native = false, delayed = false, unavailable
    if(command.type==='split-workspace.profile.save'){const profile={id:payload.profileId??'saved-'+profiles.size,name:payload.name,updatedAt:'2026-11-06T12:00:00.000Z',layout:structuredClone(current)};profiles.set(profile.id,profile);result={version:2,layout:current,profile:{id:profile.id,updatedAt:profile.updatedAt}};}
    else if(command.type==='split-workspace.profile.apply'){const next={...structuredClone(profiles.get(payload.profileId)!.layout),id,revision:current.revision+1};dockLayouts.set(id,next);result=next;}
    else{const next=applySplitWorkspaceCommand(current,command.type,payload);dockLayouts.set(id,next);result=next;}
-   return route.fulfill({json:{commandId:command.id,seq:1,result}});
+   return route.fulfill({json:{commandId:command.id,eventSeq:1,result}});
   });
   await page.route('**/api/shell-settings', route => route.fulfill({json: snapshot.settings}));
   await page.route('**/api/shell/settings', route => route.fulfill({json: {sequence: 1, settings: snapshot.settings, accounts: [], skills: [], skillProposals: [], learning: {supported: true, status: 'idle', lastReview: null}, projects: [{id: 'project-a', name: 'Alpha'}], resources: [], resourcePage: {total: 0, nextCursor: null}, counts: {threads: 2, archivedThreads: 0, artifacts: 0, resources: 0, uncertainOperations: 0}}}));
