@@ -330,7 +330,7 @@ it('agent work rows and output evidence expose reported outcome and per-ref fres
   f.store.internal('fixture.corruptOutputShape', f.threadId, () => f.store.put('data', outputRef.id, f.threadId, {...storedOutput, revision: 'corrupt'}));
   const invalid = await app.inject({url: `/api/agent-work/output?taskId=${f.threadId}&workId=${workId}`});
   expect(invalid.statusCode).toBe(500);
-  expect((routeError as {code?: string} | null)?.code).toBe('AGENT_WORK_READ_STORE_INVALID');
+  expect((routeError as {code?: string} | null)?.code).toBe('SERVER_STORE_INVALID');
 });
 
 it('fails closed on malformed or custody-inconsistent durable plan extensions', () => {

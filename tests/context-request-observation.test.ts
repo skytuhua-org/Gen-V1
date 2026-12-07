@@ -61,6 +61,39 @@ it('only projects minimal, current request observations under the host flag', as
   expect(JSON.stringify(store.eventsAfter(0))).not.toContain('synthetic private text');
 });
 
+
+it('retains a background review model observation after the foreground owner settles', async () => {
+  let callbacks!: RuntimeCallbacks;
+  const runtime: RuntimeAdapter = { configure: next => { callbacks = next; }, models: async () => [],
+    start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {},
+    history: async () => [], dispose: async () => {} };
+  cleanup.push(async () => { __setCapabilityFlagForTests('models.requestMetricsV1', undefined); });
+  const source = {
+    runtime: { sourceBusy: false, reviewBusy: false, cancelBackground: async () => {}, sourceRequest: async () => { throw new Error('unused'); } },
+    library: { initialize: async () => {}, command: async () => { throw new Error('unused'); }, view: async () => { throw new Error('unused'); }, proposal: async () => { throw new Error('unused'); }, refresh: async () => {} },
+  };
+  const { store } = serviceTestFixture('m04-background-observation-', { runtime, serviceOptions: { source: source as never }, removeRoot: true, removeRootRetries: 5, cleanup });
+  const ctx = { threadId: 'thread', runId: 'run', epoch: 4 };
+  store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
+    id: ctx.threadId, epoch: ctx.epoch, runId: ctx.runId, title: 'Fixture', status: 'working',
+  }));
+  __setCapabilityFlagForTests('models.requestMetricsV1', true);
+  callbacks.onEvent({ ...ctx, type: 'settled', aborted: false, sourceCleanupPending: true });
+  const observation: ModelRequestObservationV1 = {
+    version: 1, requestId: 'background-review-request',
+    owner: { ...ctx, sequence: 3, inputIds: [], phase: 'background' },
+    binding: { providerId: 'test', modelId: 'test/model', accountId: null },
+    timings: { queued: 1, acquired: 2, runtimeReady: 3, requestSent: 4, firstProviderDelta: 5, firstPublicDelta: null, settled: 6, teardownConfirmed: 7 },
+    usage: { inputTokens: 20, outputTokens: 3, cacheReadTokens: null, cacheWriteTokens: null, cost: null },
+    usageConvention: 'provider-reported', measurementSource: 'hermes-broker', outcome: 'completed',
+  };
+  callbacks.onEvent({ ...ctx, type: 'model.observation', observation });
+  expect(store.all('modelRequest', ctx.threadId)).toEqual([expect.objectContaining({ value: observation })]);
+  callbacks.onEvent({ ...ctx, epoch: ctx.epoch + 1, type: 'model.observation', observation });
+  callbacks.onEvent({ ...ctx, type: 'usage', usage: { inputTokens: 999 } });
+  expect(store.all('modelRequest', ctx.threadId)).toHaveLength(1);
+});
+
 it('spills only large catalog results and retrieves the exact range under the same live owner', async () => {
   const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], start: async () => {},
     followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };

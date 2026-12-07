@@ -3207,6 +3207,7 @@
     "evals/token-efficiency/answer-artifact.ts",
     "evals/token-efficiency/cache-protocol.ts",
     "evals/token-efficiency/cases.ts",
+    "evals/token-efficiency/driver-argv.ts",
     "evals/token-efficiency/fixtures/workloads.ts",
     "evals/token-efficiency/live-driver.ts",
     "evals/token-efficiency/package-quality-evidence.ts",

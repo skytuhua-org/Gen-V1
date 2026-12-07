@@ -2353,6 +2353,7 @@ export class Service {
         this.store.put("outbox", input.id, threadId, { ...input,...claimed,status: "processing", runId: ctx.runId, enteredRuntime: false });
         if(receipt){const op=this.store.get<Operation>('operation',receipt.operationId);if(op)this.operationData(op);}
       }
+      this.backgroundWork.noteFollowUpDispatch(inputs.map(input => ({ id: input.id, threadId: input.threadId })), ctx.runId, ctx.epoch);
       if(before)this.requestCustody.advanceAdmission(before,this.requestBasis(this.thread(threadId),modelId,thread.thinkingLevel));
       return { runId: ctx.runId, inputIds: inputs.map(i => i.id) };
     });
@@ -2534,7 +2535,11 @@ export class Service {
       return;
     }
     const thread = this.store.get<Thread>("thread", event.threadId);
-    if (!thread || event.epoch !== thread.epoch || event.runId !== thread.runId) return;
+    const retainedBackground = event.type === 'model.observation' && thread
+      && this.backgroundSourceOwners.get(thread.id)?.ctx.runId === event.runId
+      && this.backgroundSourceOwners.get(thread.id)?.ctx.epoch === event.epoch
+      && this.backgroundSourceOwners.get(thread.id)?.threadEpoch === thread.epoch;
+    if (!thread || (retainedBackground !== true && (event.epoch !== thread.epoch || event.runId !== thread.runId))) return;
     if (['context.request','context.budget'].includes(event.type) && !capabilityEnabled('context.compilerV1')) return;
     if (event.type === "error") { this.flushDeltas(thread.id); this.runtimeFailure(event, new Error(String(event.message))); return; }
     if (event.type === "assistant.delta") { this.bufferDelta(event, thread); return; }

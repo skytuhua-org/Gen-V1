@@ -101,6 +101,14 @@ describe('M03 trust authority after a failed durable decision', () => {
     await expect(reloaded.decide(state.decision)).rejects.toMatchObject({ code: 'PROJECT_TRUST_STORE_INVALID' });
   });
 
+  it('fails closed when a stored envelope has non-null SQL custody', async () => {
+    const state = await fixture();
+    await state.ledger.decide(state.decision);
+    state.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'projectTrust', 'subject');
+    const reloaded = new ProjectTrustLedger(state.store);
+    expect(() => reloaded.get('subject')).toThrowError(expect.objectContaining({ code: 'PROJECT_TRUST_STORE_INVALID' }));
+  });
+
   it('fails closed on syntactically invalid stored envelope JSON without blocking construction', async () => {
     const state = await fixture();
     await state.ledger.decide(state.decision);
