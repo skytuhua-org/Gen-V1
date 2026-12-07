@@ -420,13 +420,20 @@ static class Program {
     FileLock gate = null;
     try {
       if (!aclLockHeld) gate = AclLock(o.Ledger);
-      // Roots are touched only if this launch reserved them (its ledger exists).
-      if (File.Exists(ledger)) {
+      // Roots are touched only for a grant-bearing reservation. A waiting
+      // launcher has exact revocation identity but has neither snapshotted nor
+      // modified its declared roots; rewriting those DACLs would be unprovable
+      // mutation rather than cleanup. Legacy ledgers without a state remain on
+      // the reserved path.
+      var ledgerState = "reserved";
+      if (File.Exists(ledger)) foreach (var line in File.ReadAllLines(ledger, Encoding.UTF8)) if (line.StartsWith("state ")) ledgerState = line.Substring(6);
+      var grantReserved = File.Exists(ledger) && ledgerState != "waiting";
+      if (grantReserved) {
         foreach (var dir in roots) try { SetRootGrant(dir, sid, 0, false); } catch (Exception e) { failures.Add(dir + ": " + e.Message); }
         RestoreSnapshot(o, failures);
       }
       int hr = Native.DeleteAppContainerProfile(o.Profile);
-      foreach (var dir in roots) try { VerifyTree(dir, sid, failures); } catch (Exception e) { failures.Add(dir + ": verification failed: " + e.Message); }
+      if (grantReserved) foreach (var dir in roots) try { VerifyTree(dir, sid, failures); } catch (Exception e) { failures.Add(dir + ": verification failed: " + e.Message); }
       if (hr != 0 && hr != unchecked((int)0x80070002)) failures.Add("DeleteAppContainerProfile 0x" + hr.ToString("x8"));
       if (failures.Count == 0) {
         if (File.Exists(ledger)) File.Delete(ledger);
