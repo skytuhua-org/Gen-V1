@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {createSplitWorkspaceLayout,applySplitWorkspaceCommand} from '../packages/core/split-workspace-layout.ts';
 import {threadPlacementCommand,threadReconciliationCommand} from '../apps/web/src/split-thread-placement.ts';
-import {chooseCascadeIndex,raiseFloatingPlacement,type ConversationPlacementRecord} from '../apps/web/src/conversation-placement.ts';
+import {chooseCascadeIndex,raiseFloatingPlacement,readConversationPlacement,type ConversationPlacementRecord,type PendingPlacementIntent} from '../apps/web/src/conversation-placement.ts';
 import type {Thread} from '../packages/contracts/index.ts';
 const thread={id:'thread-a',projectId:'project-a',title:'First',projectName:'One'} as Thread;
 describe('existing conversation placement',()=>{
@@ -45,5 +45,26 @@ describe('floating cascade and stacking placement',()=>{
   expect(raised.floating['view-2']).toBe(entries['view-2']);
   expect(raised.mainBasis).toBe(record.mainBasis);
   expect(raised.pending).toBe(record.pending);
+ });
+ it('keeps only an unresolved pending intent available to raise writes',()=>{
+  const second={...thread,id:'thread-b',title:'Second'} as Thread;
+  const viewA={id:'thread:thread-a',kind:'thread',binding:{authority:{kind:'local'},threadId:'thread-a',projectId:'project-a'}} as const;
+  const viewB={id:'thread:thread-b',kind:'thread',binding:{authority:{kind:'local'},threadId:'thread-b',projectId:'project-a'}} as const;
+  let layout=createSplitWorkspaceLayout();
+  layout=applySplitWorkspaceCommand(layout,'view.open',{paneId:'pane-main',view:viewA});
+  layout=applySplitWorkspaceCommand(layout,'view.open',{paneId:'pane-main',view:viewB});
+  layout=applySplitWorkspaceCommand(layout,'view.park',{viewId:viewA.id});
+  layout=applySplitWorkspaceCommand(layout,'view.park',{viewId:viewB.id});
+  const pending={id:'pending',kind:'detach',baseRevision:layout.revision,targetViewId:viewB.id,desiredMainSelection:{kind:'empty'},desiredMainPaneId:'pane-main',floatingAdd:{},floatingRemove:[viewB.id],expectation:{mainPaneId:'pane-main',mainActiveViewId:null,locations:{},active:[]}} as PendingPlacementIntent;
+  const entries={
+   [viewA.id]:{view:layout.views[viewA.id]!,rect:{x:48,y:48,width:480,height:680}},
+   [viewB.id]:{view:layout.views[viewB.id]!,rect:{x:72,y:72,width:480,height:680}},
+  };
+  const stored={version:1,workspaceId:layout.id,mainPaneId:'pane-main',mainSelection:{kind:'empty'},floating:entries,mainBasis:{paneId:'pane-main',activeViewId:null,viewIds:[],revision:layout.revision},pending} as ConversationPlacementRecord;
+  const read=readConversationPlacement(JSON.stringify(stored),layout,[thread,second],{width:1600,height:900});
+  expect(read.pending).toEqual(pending);
+  expect(raiseFloatingPlacement(read,viewA.id).pending).toEqual(pending);
+  const consumed=readConversationPlacement(JSON.stringify({...stored,pending:{...pending,baseRevision:layout.revision-1}}),layout,[thread,second],{width:1600,height:900});
+  expect(consumed.pending).toBeUndefined();
  });
 });

@@ -242,7 +242,7 @@ export function readConversationPlacement(raw:string|null,layout:SplitWorkspaceL
 
  if(stored&&intent){
   if(layout.revision===intent.baseRevision){
-   // The command never landed: keep the last acknowledged state and drop the unapplied intent.
+   // The command never landed: keep the last acknowledged state without applying the intent.
    mainSelection=stored.mainSelection;mainBasis=stored.mainBasis;
   }else if(expectationHolds(layout,intent.expectation)){
    // The command landed as captured: publish the desired local state once, without resending.
@@ -279,5 +279,6 @@ export function readConversationPlacement(raw:string|null,layout:SplitWorkspaceL
   mainBasis=basisFromLayout(layout,mainPaneId);
  }
 
- return {version:1,workspaceId:layout.id,mainPaneId,mainSelection,floating,mainBasis,...(recovery?{recovery}:{})};
+ const unresolvedIntent=stored?.pending&&layout.revision===stored.pending.baseRevision?stored.pending:undefined;
+ return {version:1,workspaceId:layout.id,mainPaneId,mainSelection,floating,mainBasis,...(unresolvedIntent?{pending:unresolvedIntent}:{}),...(recovery?{recovery}:{})};
 }
