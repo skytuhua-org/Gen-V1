@@ -102,3 +102,47 @@ it('bootstraps the exact service worker as a separate detached process',async()=
   expect(receiptRow.childPid).toBeGreaterThan(0);
   expect(readFileSync(join(directory,'stdout.bin'),'utf8')).toBe('bootstrap-ok');
 });
+
+it('does not replay the payload when the completed bootstrap task is run again',async()=>{
+  const directory=root();
+  const specPath=join(directory,'spec.json'),statusPath=join(directory,'status.json'),receiptPath=join(directory,'exit-receipt.json'),stopPath=join(directory,'stop-request'),stdoutPath=join(directory,'stdout.bin');
+  const expected='payload-started'+String.fromCharCode(10);
+  writeFileSync(specPath,JSON.stringify({
+    schemaVersion:1,specDigest,executable:process.execPath,argv:['-e','process.stdout.write("payload-started"+String.fromCharCode(10));setTimeout(()=>{},30000)'],cwd:directory,environment:{},deadlineMs:null,
+    statusPath,receiptPath,stopPath,stdoutPath,stderrPath:join(directory,'stderr.bin'),
+  }));
+  const workerPath=fileURLToPath(new URL('../packages/core/windows-service-worker.mjs',import.meta.url));
+  const runBootstrap=async()=>{
+    const processHandle=spawn(process.execPath,[workerPath,'--bootstrap',specPath],{stdio:'ignore',windowsHide:true});
+    expect(await new Promise(resolve=>processHandle.once('close',resolve))).toBe(0);
+  };
+  await runBootstrap();
+  for(let attempt=0;attempt<100&&(!existsSync(stdoutPath)||readFileSync(stdoutPath,'utf8')!==expected);attempt+=1)await new Promise(resolve=>setTimeout(resolve,50));
+  expect(readFileSync(stdoutPath,'utf8')).toBe(expected);
+  const firstStatus=JSON.parse(readFileSync(statusPath,'utf8'));
+  await runBootstrap();
+  await new Promise(resolve=>setTimeout(resolve,500));
+  expect(readFileSync(stdoutPath,'utf8')).toBe(expected);
+  expect(JSON.parse(readFileSync(statusPath,'utf8'))).toMatchObject({workerPid:firstStatus.workerPid,childPid:firstStatus.childPid});
+  writeFileSync(stopPath,'stop');
+  for(let attempt=0;attempt<100&&!existsSync(receiptPath);attempt+=1)await new Promise(resolve=>setTimeout(resolve,50));
+  expect(JSON.parse(readFileSync(receiptPath,'utf8'))).toMatchObject({workerPid:firstStatus.workerPid,childPid:firstStatus.childPid,termination:'CANCELLED'});
+  expect(readFileSync(stdoutPath,'utf8')).toBe(expected);
+});
+
+it('honors a stop request that exists before the detached worker starts',async()=>{
+  const directory=root();
+  const specPath=join(directory,'spec.json'),statusPath=join(directory,'status.json'),receiptPath=join(directory,'exit-receipt.json'),stopPath=join(directory,'stop-request'),stdoutPath=join(directory,'stdout.bin');
+  writeFileSync(specPath,JSON.stringify({
+    schemaVersion:1,specDigest,executable:process.execPath,argv:['-e','process.stdout.write("must-not-start")'],cwd:directory,environment:{},deadlineMs:null,
+    statusPath,receiptPath,stopPath,stdoutPath,stderrPath:join(directory,'stderr.bin'),
+  }));
+  writeFileSync(stopPath,'stop');
+  const workerPath=fileURLToPath(new URL('../packages/core/windows-service-worker.mjs',import.meta.url));
+  const bootstrap=spawn(process.execPath,[workerPath,'--bootstrap',specPath],{stdio:'ignore',windowsHide:true});
+  expect(await new Promise(resolve=>bootstrap.once('close',resolve))).toBe(0);
+  for(let attempt=0;attempt<100&&!existsSync(receiptPath);attempt+=1)await new Promise(resolve=>setTimeout(resolve,50));
+  expect(JSON.parse(readFileSync(receiptPath,'utf8'))).toMatchObject({specDigest,childPid:null,exitCode:null,termination:'CANCELLED',stopAcknowledged:true});
+  expect(JSON.parse(readFileSync(statusPath,'utf8'))).toMatchObject({state:'exited',childPid:null,termination:'CANCELLED'});
+  expect(existsSync(stdoutPath)).toBe(false);
+});

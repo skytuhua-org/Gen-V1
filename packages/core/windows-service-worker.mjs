@@ -75,6 +75,23 @@ let finalWritten = false;
 let termination = 'NONE';
 let stopRequested = false;
 
+// The scheduler task root exits immediately, so Task Scheduler's own
+// multiple-instance state cannot prevent a manual or accidental second /Run.
+// Claim an atomic per-job instance file before writing any evidence or opening
+// output. A stale lock after a crash fails closed; it never authorizes replay.
+const instanceLockPath = join(dirname(statusPath), 'worker-instance.lock');
+let instanceLockFd = null;
+try {
+  instanceLockFd = openSync(instanceLockPath, 'wx');
+  writeFileSync(instanceLockFd, `${process.pid}\n`);
+} catch {
+  process.exit(73);
+}
+process.once('exit', () => {
+  try { if (instanceLockFd !== null) closeSync(instanceLockFd); } catch { /* best effort at process exit */ }
+  try { rmSync(instanceLockPath, { force: true }); } catch { /* stale lock remains fail-closed evidence */ }
+});
+
 writeJson(statusPath, {
   state: 'prepared', specDigest: spec.specDigest, workerPid: process.pid, childPid: null,
   startedAt: null, updatedAt: now(), stopAcknowledged: false,
@@ -181,8 +198,13 @@ const terminateTree = () => {
 
 let startedAtIso = null;
 let lastHeartbeatMs = 0;
+const stopBeforeStart = existsSync(stopPath);
+if (stopBeforeStart) {
+  stopRequested = true;
+  termination = 'CANCELLED';
+}
 try {
-  child = spawn(spec.executable, spec.argv, {
+  child = stopBeforeStart ? null : spawn(spec.executable, spec.argv, {
     cwd: spec.cwd,
     env: { ...process.env, ...(spec.environment ?? {}) },
     shell: false,
@@ -190,6 +212,7 @@ try {
     detached: false,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  if (stopBeforeStart) finish(null, null, 'CANCELLED');
 } catch (error) {
   writeJson(receiptPath, {
     specDigest: spec.specDigest, workerPid: process.pid, childPid: null,
@@ -199,33 +222,35 @@ try {
   process.exit(1);
 }
 
+if (child) {
 child.once('error', error => {
-  appendLine(stderrPath, `[service-worker spawn error] ${error instanceof Error ? error.message : String(error)}`);
-  finish(null, null, 'SPAWN_ERROR');
-});
-child.once('spawn', () => {
-  startedAtIso = now();
-  writeJson(statusPath, {
-    state: 'running', specDigest: spec.specDigest, workerPid: process.pid, childPid: child.pid ?? null,
-    startedAt: startedAtIso, updatedAt: startedAtIso, stopAcknowledged: false,
+    appendLine(stderrPath, `[service-worker spawn error] ${error instanceof Error ? error.message : String(error)}`);
+    finish(null, null, 'SPAWN_ERROR');
   });
-});
-const stdoutStream = createWriteStream(stdoutPath);
-const stderrStream = createWriteStream(stderrPath);
-const streamClosed = (stream, label) => new Promise(resolve => {
-  stream.once('error', error => {
-    outputErrors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
-    resolve();
+  child.once('spawn', () => {
+    startedAtIso = now();
+    writeJson(statusPath, {
+      state: 'running', specDigest: spec.specDigest, workerPid: process.pid, childPid: child.pid ?? null,
+      startedAt: startedAtIso, updatedAt: startedAtIso, stopAcknowledged: false,
+    });
   });
-  stream.once('finish', resolve);
-});
-outputClosed = Promise.all([streamClosed(stdoutStream, 'stdout'), streamClosed(stderrStream, 'stderr')]);
-child.stdout.pipe(stdoutStream);
-child.stderr.pipe(stderrStream);
-child.once('close', (exitCode, signal) => {
-  const reason = termination !== 'NONE' ? termination : 'NONE';
-  finish(exitCode, signal, reason);
-});
+  const stdoutStream = createWriteStream(stdoutPath);
+  const stderrStream = createWriteStream(stderrPath);
+  const streamClosed = (stream, label) => new Promise(resolve => {
+    stream.once('error', error => {
+      outputErrors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+      resolve();
+    });
+    stream.once('finish', resolve);
+  });
+  outputClosed = Promise.all([streamClosed(stdoutStream, 'stdout'), streamClosed(stderrStream, 'stderr')]);
+  child.stdout.pipe(stdoutStream);
+  child.stderr.pipe(stderrStream);
+  child.once('close', (exitCode, signal) => {
+    const reason = termination !== 'NONE' ? termination : 'NONE';
+    finish(exitCode, signal, reason);
+  });
+}
 
 const poller = setInterval(() => {
   if (finalWritten) return;

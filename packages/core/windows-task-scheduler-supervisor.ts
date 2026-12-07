@@ -267,14 +267,25 @@ export class WindowsTaskSchedulerSupervisor {
       this.runAbandonedTeardown(input.spec);
       throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", `Task Scheduler registration failed: ${created.stderr || created.stdout || `exit ${created.status}`}`);
     }
+    let runAttempted = false;
     try {
       input.assertCurrent?.();
+      runAttempted = true;
       const run = this.runSchtasks(["/Run", "/TN", jobName]);
       if (!run.ok) throw new HarnessError("CLEANUP_FAILED", `Task Scheduler start outcome is uncertain: ${run.stderr || run.stdout || `exit ${run.status}`}`);
       const started = await this.waitForStatus(job, ["running", "stopping", "finishing", "exited"], 10_000);
       if (!started) throw new HarnessError("CLEANUP_FAILED", "Task Scheduler accepted the job but the owned worker did not acknowledge start.");
       return { job, process: this.processFacade(job, started) };
     } catch (error) {
+      // A detached worker may already have read the immutable spec even when
+      // startup acknowledgment was lost. Retain the exact stop custody file
+      // until that worker proves terminal reconciliation; deleting the job
+      // directory earlier would remove the only fail-closed control channel.
+      try { writeFileSync(paths.stopPath, `${iso()}
+`, { flag: "wx" }); } catch (stopError) {
+        if ((stopError as NodeJS.ErrnoException).code !== "EEXIST") throw stopError;
+      }
+      const terminal = runAttempted ? await this.waitForStatus(job, ["exited"], 2_000) : null;
       this.runSchtasks(["/End", "/TN", jobName], 5_000);
       const deleted = this.runSchtasks(["/Delete", "/TN", jobName, "/F"], 5_000);
       const absent = !this.runSchtasks(["/Query", "/TN", jobName], 5_000).ok;
@@ -285,6 +296,8 @@ export class WindowsTaskSchedulerSupervisor {
       this.runAbandonedTeardown(input.spec);
       if (!deleted.ok && !absent)
         throw new HarnessError("CLEANUP_FAILED", `Task Scheduler launch admission changed, but its registration could not be removed: ${deleted.stderr || deleted.stdout || `exit ${deleted.status}`}`);
+      if (runAttempted && !terminal)
+        throw new HarnessError("CLEANUP_FAILED", "Task Scheduler launch admission changed before exact worker custody; the stop request and job custody directory were retained because worker termination is unproven.");
       try { rmSync(paths.directory, { recursive: true, force: true }); } catch { /* handled by the existence check below */ }
       if (existsSync(paths.directory))
         throw new HarnessError("CLEANUP_FAILED", "Task Scheduler launch admission changed, but its local job custody directory could not be removed.");
