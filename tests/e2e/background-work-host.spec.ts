@@ -9,6 +9,7 @@ import { __setCapabilityFlagForTests } from '../../packages/core/capability-flag
 import { runProcess, type ForegroundProcessTimeoutOffer } from '../../packages/capabilities/process.ts';
 
 const SCHEMA = { type: 'object', properties: { answer: { type: 'string', title: 'Answer' } }, required: ['answer'] };
+const RESPOND_NAME = 'Respond to human step for Blocked host step';
 const command = (type: string, payload: Record<string, unknown> = {}, threadId?: string) => ({ id: randomUUID(), type, payload, ...(threadId ? { threadId } : {}) });
 
 async function seedHumanStep(host: HostFixture, requestId = `req-${randomUUID()}`, requiredAction: 'answer' | 'credential' = 'answer', ownerPatch: Partial<Thread> = {}) {
@@ -132,7 +133,7 @@ test('actual App binds one human response to the exact background request', asyn
   const beforeCommands = humanCommands(host, 'background.human.respond').length;
   const answer = owned.getByLabel('Answer');
   await answer.fill('proceed through the real host');
-  await owned.getByRole('button', { name: 'Respond', exact: true }).focus();
+  await owned.getByRole('button', { name: RESPOND_NAME, exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(owned.locator('.background-human')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.background-card')?.getAttribute('data-work-id'))).toBe(seeded.work.workId);
@@ -186,7 +187,7 @@ test('actual App supersedes a dirty old revision instead of transferring its dra
   expect(humanCommands(host, 'background.human.respond')).toHaveLength(0);
 
   await owned.getByLabel('Answer').fill('answer for current revision');
-  await owned.getByRole('button', { name: 'Respond', exact: true }).click();
+  await owned.getByRole('button', { name: RESPOND_NAME, exact: true }).click();
   await expect.poll(() => humanCommands(host, 'background.human.respond').length).toBe(1);
   const outbox = host.store.all<{ id: string; content: string }>('outbox');
   expect(outbox).toHaveLength(1);
@@ -214,7 +215,7 @@ for (const dimension of ownerDimensions) {
     await owned.getByLabel('Answer').fill(`draft before ${dimension.name} change`);
     patchThread(host, seeded.thread.id, dimension.change);
 
-    const respond = owned.getByRole('button', { name: 'Respond', exact: true });
+    const respond = owned.getByRole('button', { name: RESPOND_NAME, exact: true });
     await respond.focus();
     await page.keyboard.press('Enter');
     await expect(owned.locator('.background-human [role="alert"]')).toContainText('can no longer receive this response');
@@ -243,7 +244,7 @@ for (const dimension of ownerDimensions) {
     const current = owned.getByLabel('Answer');
     await expect(current).toHaveValue('');
     await current.fill(`current answer after ${dimension.name} restore`);
-    await owned.getByRole('button', { name: 'Respond', exact: true }).click();
+    await owned.getByRole('button', { name: RESPOND_NAME, exact: true }).click();
     await expect.poll(() => humanCommands(host, 'background.human.respond').length).toBe(2);
     const outbox = host.store.all<{ content: string }>('outbox');
     expect(outbox).toHaveLength(1);
@@ -315,7 +316,7 @@ test('actual App keeps focus identity across schedule pause and output disclosur
 
   const row = page.locator(`.background-schedule[data-wakeup-id="${wakeupId}"]`);
   await expect(row).toBeVisible();
-  await row.getByRole('button', { name: 'Pause', exact: true }).focus();
+  await row.getByRole('button', { name: /^Pause schedule: One-shot at .+, next .+$/ }).focus();
   await page.keyboard.press('Enter');
   await expect(row).toContainText('Paused');
   await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.background-schedule')?.getAttribute('data-wakeup-id'))).toBe(wakeupId);
@@ -371,7 +372,7 @@ test('actual App exposes a stale response error and recovery without completing 
   await host.service.command(command('background.human.request', {
     requestId: seeded.requestId, questionRevision: 2, responseSchema: SCHEMA, requiredAction: 'answer', workId: seeded.work.workId,
   }, seeded.thread.id));
-  const respond = owned.getByRole('button', { name: 'Respond', exact: true });
+  const respond = owned.getByRole('button', { name: RESPOND_NAME, exact: true });
   await respond.focus();
   await page.keyboard.press('Enter');
   await expect(owned.locator('.error-text')).toContainText('no longer pending');
@@ -386,7 +387,7 @@ test('actual App exposes a stale response error and recovery without completing 
   const answer = owned.getByLabel('Answer');
   await expect(answer).toHaveValue('');
   await answer.fill('current revision answer');
-  await owned.getByRole('button', { name: 'Respond', exact: true }).click();
+  await owned.getByRole('button', { name: RESPOND_NAME, exact: true }).click();
   await expect.poll(() => humanCommands(host, 'background.human.respond').length).toBe(2);
   expect(host.store.all('outbox')).toHaveLength(1);
   expect(host.store.all<{ content: string }>('outbox')[0]!.content).toContain('current revision answer');
@@ -513,7 +514,7 @@ test('actual App credential steps use the secure surface rather than plaintext e
   const human = card(page, seeded.work.workId).locator('.background-human');
   await expect(human).toContainText('secure credential surface');
   await expect(human.locator('input')).toHaveCount(0);
-  await expect(human.getByRole('button', { name: 'Respond', exact: true })).toHaveCount(0);
+  await expect(human.getByRole('button', { name: RESPOND_NAME, exact: true })).toHaveCount(0);
 });
 
 test('actual App loading state is distinct before real host data arrives', async ({ page, host }) => {
