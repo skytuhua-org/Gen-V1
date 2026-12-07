@@ -294,12 +294,16 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
       }
       expect(ledgerText).toContain('state waiting');
       expect(existsSync(waiting.status)).toBe(false);
+      const dacl=(path:string)=>spawnSync('powershell',['-NoProfile','-NonInteractive','-Command','(Get-Acl -LiteralPath $env:M03_ACL_PATH).Sddl'],{encoding:'utf8',windowsHide:true,env:{...process.env,M03_ACL_PATH:path}}).stdout.trim();
+      const rootDaclBefore=dacl(f.workspace), childDaclBefore=dacl(join(f.workspace,'hang.js'));
       const revoke=spawnSync(launcher,['revoke','--profile',profile,'--ledger',waiting.ledger],{encoding:'utf8',windowsHide:true,timeout:60_000});
       expect(revoke.status).toBe(0);
       expect(revoke.stdout+revoke.stderr).toContain('GEN_APPC_REVOKE_OK');
       for(let attempt=0;attempt<200&&waiting.child.exitCode===null;attempt++)await new Promise(resolve=>setTimeout(resolve,25));
       expect(waiting.child.exitCode).not.toBeNull();
       expect(existsSync(ledgerPath)).toBe(false);
+      expect(dacl(f.workspace)).toBe(rootDaclBefore);
+      expect(dacl(join(f.workspace,'hang.js'))).toBe(childDaclBefore);
     }finally{await first.terminate().catch(()=>{});}
   },120_000);
 
