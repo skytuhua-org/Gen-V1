@@ -29,6 +29,7 @@ async function host(page:Page,legacyTitle?:string){
   if(path.startsWith('/api/projects/capture-project/')){
    expect(url.searchParams.get('threadId')).toBe('one');
    if(path.endsWith('/checkpoints/capability'))return route.fulfill({json:{available:false,restore:false}});
+   if(path.endsWith('/dependency-check/capability'))return route.fulfill({json:{available:false}});
    if(path.endsWith('/context'))return route.fulfill({json:{...projectContext,threadId:'one',workingCopy}});
    if(path.endsWith('/git'))return route.fulfill({json:{head:'a'.repeat(40),revision:'b'.repeat(64),branch:'audit',files:[{path:'capture.txt',added:4,removed:2,index:' ',worktree:'M',staged:false}],diff:'Live same-owner diff',stagedDiff:'',truncated:false,gitWrite:false}});
    if(path.endsWith('/files'))return route.fulfill({json:{path:'',entries:[{name:'capture.txt',path:'capture.txt',kind:'file',bytes:24}],truncated:false,bindingId:workingCopy.id}});
@@ -333,7 +334,7 @@ test('live Current patch styles unified lines and announces the staged selection
  await page.route('**/api/projects/capture-project/git?*',route=>route.fulfill({json:{
   head:'a'.repeat(40),revision:'b'.repeat(64),branch:'audit',files:[],diff,stagedDiff:'',gitWrite:false,truncated:false,
  }}));
- await page.getByRole('button',{name:'Inspect changes',exact:true}).click();
+ await composerAction(page,'Inspect changes');
  const patch=page.locator('.live-diff');
  await expect(patch.locator('[data-kind=hunk]')).toHaveText('@@ -1 +1 @@');
  await expect(patch.locator('[data-kind=remove]')).toHaveText('-Original line');
@@ -363,7 +364,7 @@ test('live Current file rows show readable status, known counts and blocked acti
  await page.route('**/api/projects/capture-project/git?*',route=>route.fulfill({json:{
   head:'a'.repeat(40),revision:'b'.repeat(64),branch:'audit',files,diff:'',stagedDiff:'',gitWrite:false,truncated:false,
  }}));
- await page.getByRole('button',{name:'Inspect changes',exact:true}).click();
+ await composerAction(page,'Inspect changes');
  const list=page.locator('.live-change-list');
  const status=list.getByText('Renamed',{exact:true});
  await expect(status).toHaveAttribute('title','RM');

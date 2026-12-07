@@ -14,6 +14,7 @@ const accountSchema=z.strictObject({id:uuid,providerId:providerSchema,label:z.st
 const leaseBase={nonce:uuid,ownerPid:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),shutdownUnconfirmed:z.boolean().optional()};
 const loginLeaseSchema=z.strictObject({id:z.string().min(1).max(300),...leaseBase,expiresAt:z.number().int().positive().max(Number.MAX_SAFE_INTEGER)});
 const accountUseSchema=z.strictObject({id:uuid,...leaseBase,providerId:providerSchema,accountId:uuid.nullable()});
+const accountSettingsSchema=z.looseObject({selectedAccounts:z.record(z.string(),z.string().nullable()).optional()});
 function invalidAccountState():never{throw new HarnessError('ACCOUNT_STORE_INVALID','Durable account state is invalid.');}
 function checkedAccountState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidAccountState();return parsed.data;}
 function parseAccountJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidAccountState();}}
@@ -57,6 +58,14 @@ function loginLeaseRow(store:Store,id:string):LoginLease|null{
 }
 function accountUseRow(store:Store,id:string):AccountUse|null{
  const found=entityRow(store,'accountUse',id);if(!found)return null;const row=checkedAccountState(accountUseSchema,found.value);if(row.id!==id)invalidAccountState();return row;
+}
+function storedAccountSettings(store:Store):Snapshot['settings']|null{
+ const found=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('settings','global') as {threadId:string|null;body:string}|undefined;
+ if(!found)return null;
+ if(found.threadId!==null)invalidAccountState();
+ const settings=parseAccountJson(found.body);
+ if(!accountSettingsSchema.safeParse(settings).success)invalidAccountState();
+ return settings as Snapshot['settings'];
 }
 const ownerAlive=(pid:number)=>{try{process.kill(pid,0);return true;}catch{return false;}};
 /** A lease still reads as held while its owner lives or its expiry window is
@@ -151,13 +160,11 @@ export function changeAccount(store:Store,command:HostCommand):unknown {
  if(command.type==='account.select'){
   strict(p,['providerId','accountId']);if(!isConnectionProviderId(p.providerId)||(p.accountId!==null&&typeof p.accountId!=='string'))throw new HarnessError('INVALID_INPUT','Choose an available subscription provider and account.');
   assertAccountAvailable(store,p.providerId,p.accountId,false);
-  const settings=store.get<Snapshot['settings']>('settings','global')??{theme:'dark',modelId:null},next={...settings,selectedAccounts:{...settings.selectedAccounts,[p.providerId]:p.accountId}};store.put('settings','global',null,next);return next;
+  const settings=storedAccountSettings(store)??{theme:'dark',modelId:null},next={...settings,selectedAccounts:{...settings.selectedAccounts,[p.providerId]:p.accountId}};store.put('settings','global',null,next);return next;
  }
  strict(p,command.type==='account.rename'?['accountId','label']:['accountId']);
  if(!['account.rename','account.remove','account.restore'].includes(command.type))throw new HarnessError('INVALID_INPUT','Unknown account command.');
- const saved=account(store,p.accountId),next={...saved,updatedAt:new Date().toISOString(),...(command.type==='account.rename'?{label:label(p.label)}:{enabled:command.type==='account.restore'})};store.put('account',saved.id,null,next);
- if(command.type==='account.remove'){
-  const settings=store.get<Snapshot['settings']>('settings','global');if(settings?.selectedAccounts?.[saved.providerId]===saved.id)store.put('settings','global',null,{...settings,selectedAccounts:{...settings.selectedAccounts,[saved.providerId]:null}});
- }
+ const saved=account(store,p.accountId),settings=command.type==='account.remove'?storedAccountSettings(store):null,next={...saved,updatedAt:new Date().toISOString(),...(command.type==='account.rename'?{label:label(p.label)}:{enabled:command.type==='account.restore'})};store.put('account',saved.id,null,next);
+ if(command.type==='account.remove'&&settings?.selectedAccounts?.[saved.providerId]===saved.id)store.put('settings','global',null,{...settings,selectedAccounts:{...settings.selectedAccounts,[saved.providerId]:null}});
  return next;
 }

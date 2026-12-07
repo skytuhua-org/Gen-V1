@@ -28,7 +28,7 @@ test('shared board move keyboard commits the exact proposal and a source change 
  const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
  const footer=page.locator('.workflow-board .work-object-footer');
  await expect(footer).toContainText('Sends your local moves to the agent as a proposal.');
- await expect(footer.getByRole('button',{name:/Send move/})).toBeDisabled();
+ await expect(footer.getByRole('button',{name:'Send move (0 cards)',exact:true})).toBeDisabled();
  await page.getByRole('button',{name:'Keep retries ordered',exact:true}).click();
  const move=page.getByRole('combobox',{name:'Move selected card',exact:true});await move.focus();await move.press('ArrowDown');
  await expect(page.getByRole('listbox',{name:'Move selected card',exact:true})).toBeVisible();
@@ -79,7 +79,7 @@ test('board keyboard moves are immediate, durable and submit only an explicit pr
 });
 test('board pointer drop moves a card and changed or removed source cards cannot submit',async({page})=>{
  const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');await page.locator('[data-work-card="grant"]').dragTo(page.getByRole('region',{name:'Prepared',exact:true}));await expect(page.getByRole('region',{name:'Prepared',exact:true})).toContainText('Bound document grants');
- host.setInput('data',{...suppliedBoard,revision:'board-8',cards:suppliedBoard.cards.filter(card=>card.id!=='grant')});await host.publish();await expect(page.getByRole('button',{name:/Send move/,exact:true})).toBeDisabled();await expect(page.getByText('The source moved on — your local move is out of date. Reset to the source or re-do the move.',{exact:true})).toBeVisible();expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+ host.setInput('data',{...suppliedBoard,revision:'board-8',cards:suppliedBoard.cards.filter(card=>card.id!=='grant')});await host.publish();await expect(page.getByRole('button',{name:/Send move/,exact:true})).toBeDisabled();await expect(page.getByText('The source moved on. Your local move is out of date. Reset to the source or re-do the move.',{exact:true})).toBeVisible();expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
 });
 test('board reset keeps the original source draft recoverable when that revision returns',async({page})=>{
  const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');await page.getByRole('button',{name:'Keep retries ordered',exact:true}).click();await choose(page,'Move selected card','In review');

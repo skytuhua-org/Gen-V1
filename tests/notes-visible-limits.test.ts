@@ -58,14 +58,14 @@ describe('Notes header counter and cap',()=>{
   const big=Array.from({length:6},(_,i)=>({...note,id:`n${i}`,key:`k-${i}`,content:'x'.repeat(768)}));
   const html=panel(big);
   expect(html).toContain('6/12 ·');
-  expect(html).toContain('Thread notes are full — remove or shorten a note to add another.');
+  expect(html).toContain('Thread notes are full. Remove or shorten a note to add another.');
   expect(html).not.toContain('12 notes saved');
   const counts=panel(Array.from({length:12},(_,i)=>({...note,id:`n${i}`,key:`k-${i}`})));
-  expect(counts).toContain('12 notes saved — remove a note to add another.');
+  expect(counts).toContain('12 notes saved. Remove a note to add another.');
  });
  it('explains the cap only at 12 notes',()=>{
   const notes=Array.from({length:12},(_,i)=>({...note,id:`n${i}`,key:`k-${i}`}));
-  expect(panel(notes)).toContain('12 notes saved — remove a note to add another.');
+  expect(panel(notes)).toContain('12 notes saved. Remove a note to add another.');
   expect(panel([note])).not.toContain('remove a note to add another');
  });
  it('explains the disabled + button when no conversation is chosen',()=>{

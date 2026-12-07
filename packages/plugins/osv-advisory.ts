@@ -38,7 +38,10 @@ async function boundedResponseText(response: Response, limit: number): Promise<s
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > limit) throw new Error('OSV response is too large.');
+      if (total > limit) {
+        try { await reader.cancel(); } catch { /* Cancellation is best-effort cleanup. */ }
+        throw new Error('OSV response is too large.');
+      }
       chunks.push(value);
     }
   } finally {
@@ -95,6 +98,8 @@ export function createOsvAdvisoryDatabase(options: OsvAdvisoryOptions = {}): Adv
           },
           body: JSON.stringify(payload),
           signal: controller.signal,
+          redirect: 'error',
+          credentials: 'omit',
         });
         if (!response.ok) return unavailable();
         const asOf = responseTime(response.headers);
