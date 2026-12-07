@@ -1,11 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
-import { Store } from "../packages/storage/store.ts";
-import { ProjectTools } from "../packages/workspace/tools.ts";
 import { GIT_HISTORY_LIMITS, type GitHistoryPage } from "../packages/contracts/code-review.ts";
+import { gitProjectFixture, gitRepoFixture, prepareGitProjectMainThread } from "./fixtures/git-project.ts";
 import {
   GitHistorySnapshots,
   readHistoryCommit,
@@ -14,18 +12,7 @@ import {
 } from "../packages/workspace/git-history.ts";
 
 async function plainRepo() {
-  const root = await mkdtemp(join(tmpdir(), "gen-history-direct-")),
-    source = join(root, "source");
-  await mkdir(source);
-  const git = (...args: string[]) =>
-    execFileSync("git", ["-C", source, ...args], { encoding: "utf8", windowsHide: true }).trim();
-  git("init");
-  git("config", "user.name", "Fixture");
-  git("config", "user.email", "fixture@example.invalid");
-  git("config", "core.autocrlf", "false");
-  cleanup.push(async () => {
-    await rm(root, { recursive: true, force: true, maxRetries: 5 });
-  });
+  const { path: source, git } = await gitRepoFixture("gen-history-direct-", { configureAutoCrlf: true });
   const commit = async (name: string, content: string | Buffer, message: string) => {
     await writeFile(join(source, name), content);
     git("add", "--", name);
@@ -181,61 +168,18 @@ it("reports an unborn HEAD as an empty page", async () => {
   expect(page).toMatchObject({ snapshotId: null, headOid: null, commits: [], nextCursor: null });
 });
 
-const cleanup: (() => Promise<void>)[] = [];
-afterEach(async () => {
+afterEach(() => {
   vi.restoreAllMocks();
-  for (const close of cleanup.splice(0).reverse()) await close();
 });
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "gen-history-")),
-    source = join(root, "source");
-  await mkdir(source);
-  const git = (...args: string[]) =>
-    execFileSync("git", ["-C", source, ...args], { encoding: "utf8", windowsHide: true }).trim();
-  git("init");
-  git("config", "user.name", "Fixture");
-  git("config", "user.email", "fixture@example.invalid");
-  git("config", "core.autocrlf", "false");
-  await writeFile(join(source, "one.txt"), "base\n");
-  git("add", ".");
-  git("commit", "-m", "Base");
-  const store = new Store(join(root, "data")),
-    tools = new ProjectTools(store);
-  cleanup.push(async () => {
-    await tools.dispose();
-    store.close();
-    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+  const { store, tools, projectId, path: source, git } = await gitProjectFixture("gen-history-", {
+    files: { "one.txt": "base\n" },
+    commitMessage: "Base",
+    configureAutoCrlf: true,
+    connectId: "connect",
   });
-  const receipt = await tools.connect({
-    id: "connect",
-    type: "workspace.project.connect",
-    payload: { name: "Fixture", path: source },
-  });
-  const projectId = (receipt.result as { projects: { id: string }[] }).projects[0].id;
-  const thread = {
-    id: "main",
-    title: "Main",
-    projectId,
-    projectName: "Fixture",
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    status: "ready" as const,
-    epoch: 0,
-    runId: null,
-    modelId: null,
-    sessionPath: null,
-    kind: "main" as const,
-  };
-  store.internal("fixture", null, () => store.put("thread", thread.id, thread.id, thread));
-  await tools.prepareWorkspace(thread);
-  return {
-    tools,
-    store,
-    projectId,
-    source,
-    git,
-    path: (await tools.binding(projectId, "main")).path,
-  };
+  await prepareGitProjectMainThread(store, tools, projectId);
+  return { tools, store, projectId, source, git, path: (await tools.binding(projectId, "main")).path };
 }
 
 it("lists history for the managed working copy with subject, author and counts", async () => {

@@ -10,7 +10,7 @@ import { applySkillOperations } from "../packages/core/skills.ts";
 // Reuse is safe only when the provider can prove that its inventory and
 // authority have not changed. Unversioned providers must always be read live.
 const source = (label: string) => ({ id: "s:" + label, kind: "personal" as const, label, availability: { status: "available" as const } });
-const item = (label: string, key: string) => catalogItem("s:" + label, key, { name: key, description: "d" }, { kind: "filesystem", files: [{ path: `${key}/SKILL.md`, bytes: 1, digest: catalogHash(key) }], binding: "b" });
+const item = (label: string, key: string) => catalogItem("s:" + label, key, { name: key, description: "d" }, { kind: "filesystem", root: "/catalog-root", path: "/catalog-root", identity: {dev: "1", ino: "2"}, files: [{ path: `${key}/SKILL.md`, bytes: 1, digest: catalogHash(key) }], binding: catalogHash(key) });
 
 const ordered = (label: string, keys: string[]) => keys.map((key) => "s:" + label + ":" + catalogHash(key)).sort();
 
@@ -132,6 +132,21 @@ it("does not let a returned page rewrite cached provider metadata", async () => 
   const second = await catalog.list();
   expect(second.skills[0].name).toBe("a1");
   expect(second.sources[0].label).toBe("a");
+});
+
+it("keeps unrelated skills available when durable Harness evidence exceeds the catalog package budget", async () => {
+  const root = await mkdtemp(join(tmpdir(), "gen-catalog-large-")), store = new Store(root);
+  try {
+    store.internal("test.create", null, () => applySkillOperations(store, [
+      { action: "create", name: "large", baseRevision: 0, description: "Large", content: "Large" },
+      { action: "create", name: "small", baseRevision: 0, description: "Small", content: "Small" },
+    ], { kind: "user" }));
+    const key = "large@1", saved = store.get("skillVersion", key) as {skill:{content:string;files:Record<string,string>}} | null;
+    store.internal("test.corrupt-large", null, () => store.put("skillVersion", key, null, {...saved, skill: {...saved!.skill, content: "x".repeat(16 * 1024 * 1024)}}));
+    const page = await new SkillCatalogRepository([harnessCatalog(store)]).list();
+    expect(page.skills.find(entry => entry.name === "large")?.availability).toEqual({status: "unavailable", reason: "limit"});
+    expect(page.skills.find(entry => entry.name === "small")?.availability.status).toBe("available");
+  } finally { store.close(); await rm(root, { recursive: true, force: true }); }
 });
 
 it("reuses Harness inventory until a committed Store change and preserves it after rollback", async () => {

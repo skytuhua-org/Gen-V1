@@ -1657,8 +1657,8 @@ test("images read only through the bound route: dedupe, notes and the eight-imag
 	for (const img of await article(page).locator("img.files-md-image").all())
 		expect(await img.getAttribute("src")).toMatch(/^blob:/);
 	for (const note of [
-		"[image: lost — unavailable]",
-		"[image: fake — unavailable]",
+		"[image: lost, unavailable]",
+		"[image: fake, unavailable]",
 		"[image: remote — external images are not fetched]",
 		"[image: vector — unsupported image type]",
 		"[image: os — not allowed]",

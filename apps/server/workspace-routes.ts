@@ -20,6 +20,7 @@ import {SplitWorkspaceRepository} from '../../packages/core/split-workspace.ts';
 import {WorkspaceActionOutcomes} from '../../packages/workspace/action-outcomes.ts';
 import {PublishService} from '../../packages/workspace/publish.ts';
 import {workspaceActionTypeSchema,workspaceActionOperationSchema} from '../../packages/contracts/workspace-action-outcomes.ts';
+import {LINE_ATTRIBUTION_LIMITS,lineAttributionRequestSchema} from '../../packages/contracts/file-line-attribution.ts';
 import {projectPullRequestListResponseSchema} from '../../packages/contracts/workspace.ts';
 import {capabilityEnabled} from '../../packages/core/capability-flags.ts';
 import {EditJournal,workspaceOwnerScope} from '../../packages/workspace/edit-journal.ts';
@@ -130,6 +131,8 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   return actionOutcomes.inspect(operation);
  });
  registerGitHubAuthRoutes(app,github.auth);
+ const activeAttribution=new Set<AbortController>();
+ app.addHook('preClose',async()=>{for(const controller of activeAttribution)controller.abort();});
  app.addHook('onClose',async()=>{await terminals.dispose();await projects.dispose();});
  app.get('/api/workspace',async()=>projects.workspace.read());
  app.post('/api/workspace/commands',{bodyLimit:1024*1024},async request=>{const input=envelope.parse(request.body);return input.type==='workspace.project.connect'?projects.connect(input):projects.workspace.command(input);});
@@ -181,6 +184,17 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  });
  app.get('/api/projects/:projectId/files',async request=>{const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,path,terminalLaunch}=querySchema.extend({terminalLaunch:z.literal('1').optional()}).parse(request.query);return projects.files(projectId,threadId,path,terminalLaunch==='1');});
  app.get('/api/projects/:projectId/file',async request=>{const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,path}=querySchema.parse(request.query);return projects.file(projectId,threadId,z.string().min(1).parse(path));});
+ app.post('/api/projects/:projectId/file/line-attribution',{bodyLimit:LINE_ATTRIBUTION_LIMITS.requestBodyBytes},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=lineAttributionRequestSchema.parse(request.body);
+  const controller=new AbortController();
+  const abort=()=>controller.abort(),closed=()=>{if(!reply.raw.writableFinished)abort();};
+  activeAttribution.add(controller);
+  request.raw.once('aborted',abort);reply.raw.once('close',closed);
+  if(request.raw.aborted||reply.raw.destroyed)abort();
+  try{return await projects.fileLineAttribution(projectId,input,controller.signal);}
+  finally{activeAttribution.delete(controller);request.raw.off('aborted',abort);reply.raw.off('close',closed);}
+ });
  app.get('/api/projects/:projectId/file/image',async(request,reply)=>{
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,path}=querySchema.parse(request.query),image=await projects.fileImage(projectId,threadId,z.string().min(1).parse(path));
   reply.header('Content-Type',image.mime).header('Content-Security-Policy',"sandbox; default-src 'none'").header('X-Content-Type-Options','nosniff').header('Cache-Control','no-store').header('X-File-Sha256',image.sha256);

@@ -266,12 +266,27 @@ export function ShellSidebar({
   const { pinned, working, settled, remaining } = sidebarThreadGroups(matching, filter, preferences.showWorkingSection);
 
   const orderedRemaining = orderSidebarProjects(remaining, preferences.projectGrouping, preferences.projectOrder);
+  // #2203: consecutive project buckets of the grouped ordering; ordering already
+  // clusters rows by project, so first-appearance order is the project order.
+  const projectSectionKey = (item: Thread) =>
+    item.projectId ? `project:id:${item.projectId}` : item.projectName ? `project:name:${item.projectName}` : 'project:personal';
+  const projectBuckets: { key: string; label: string; projectId: string | null | undefined; rows: Thread[] }[] = [];
+  if (preferences.projectGrouping) {
+    for (const item of orderedRemaining) {
+      const key = projectSectionKey(item);
+      const last = projectBuckets[projectBuckets.length - 1];
+      if (last && last.key === key) last.rows.push(item);
+      else projectBuckets.push({ key, label: item.projectName || 'Personal', projectId: item.projectId, rows: [item] });
+    }
+  }
   const settledFolded = layout.folded['settled'] ?? false;
   const visibleSettled = showAllSettled ? settled : settled.slice(0, 6);
   const navigableThreads = [
     ...(layout.folded.pinned ? [] : pinned),
     ...(layout.folded.working ? [] : working),
-    ...orderedRemaining,
+    ...(preferences.projectGrouping
+      ? projectBuckets.filter(bucket => !(layout.folded[bucket.key] ?? false)).flatMap(bucket => bucket.rows)
+      : orderedRemaining),
     ...(settledFolded ? [] : visibleSettled),
   ];
   const navigableIndexes = new Map(navigableThreads.map((item, index) => [item.id, index]));
@@ -610,8 +625,23 @@ export function ShellSidebar({
     return children;
   };
 
-  const group = (key: RowSection, label: string, items: Thread[], opts: { list?: SidebarSection; keepVisible?: boolean; empty?: ReactNode } = {}) => {
-    const children = mergedRows(items, key);
+  // Ghost splice for a project bucket: rows are a subsequence of the flat
+  // ordering, so the insertion point counts bucket rows rendered before the
+  // ghost's last flat index.
+  const mergedProjectRows = (bucket: { key: string; rows: Thread[] }) => {
+    const children: ReactNode[] = bucket.rows.map(item => row(item, false));
+    for (const id of leavingRows) {
+      const entry = renderedRows.current.get(id);
+      if (entry && entry.section === 'flat' && !present.has(id) && projectSectionKey(entry.row) === bucket.key) {
+        const at = bucket.rows.filter(item => (renderedRows.current.get(item.id)?.index ?? 0) < entry.index).length;
+        children.splice(Math.min(at, children.length), 0, row(entry.row, false, true));
+      }
+    }
+    return children;
+  };
+
+  const group = (key: string, label: string, items: Thread[], opts: { list?: SidebarSection; keepVisible?: boolean; empty?: ReactNode; project?: { name: string; projectId: string | null | undefined }; children?: ReactNode[] } = {}) => {
+    const children = opts.children ?? mergedRows(items, key as RowSection);
     if (!items.length && !children.length && !opts.keepVisible) return null;
     const folded = layout.folded[key] ?? false;
     return (
@@ -626,7 +656,12 @@ export function ShellSidebar({
             }}
           >
             <ChevronRight size={11} />
-            <span>{label}</span>
+            {opts.project && (
+              <span className="thread-project-monogram thread-group-monogram" style={{ color: projectColor({ kind: 'local' }, opts.project.projectId ?? undefined, preferences.projectColors) }} aria-hidden="true">
+                {projectMonogram(opts.project.name)}
+              </span>
+            )}
+            <span className={opts.project ? 'thread-group-project-label' : undefined}>{label}</span>
             <small>{items.length}</small>
           </button>
         </h2>
@@ -789,7 +824,15 @@ export function ShellSidebar({
           empty: <div className="sidebar-pinned-empty" role="note">Pin a thread from its ⋯ menu, or drag it here.</div>,
         })}
         {group('working', 'Working', working, { list: 'working' })}
-        {flatRows.length > 0 && <div className="thread-flat-list" data-thread-list="flat">{flatRows}</div>}
+        {preferences.projectGrouping ? (
+          orderedRemaining.length > 0 && (
+            // Project sections nest inside the one flat drop list so drag/keyboard
+            // reorder keeps measuring the same document order across buckets.
+            <div className="thread-flat-list" data-thread-list="flat">
+              {projectBuckets.map(bucket => group(bucket.key, bucket.label, bucket.rows, { project: { name: bucket.label, projectId: bucket.projectId }, children: mergedProjectRows(bucket) }))}
+            </div>
+          )
+        ) : flatRows.length > 0 && <div className="thread-flat-list" data-thread-list="flat">{flatRows}</div>}
         {reorder.indicatorTop != null && <div className="sidebar-drop-indicator" style={{ top: reorder.indicatorTop }} aria-hidden="true" />}
         {(settled.length > 0 || settledRows.length > 0) && (
           <section className="thread-group thread-group-settled" data-thread-list="settled">
