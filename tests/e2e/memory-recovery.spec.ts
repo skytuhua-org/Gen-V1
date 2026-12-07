@@ -91,6 +91,56 @@ for(const mode of ['normal','reduce','off'] as const)test(`Thread memory entry m
   await expect(row).toHaveCount(0);
 });
 
+test('a 64-character key wraps without horizontal overflow at 280px and dirty forget copy is explicit', async ({ page }) => {
+  const key = `long-key-${'x'.repeat(55)}`;
+  await page.setViewportSize({ width: 280, height: 800 });
+  const commands = await mount(page, { notes: [{ ...note(key), key, id: `thread-a:${key}` }] });
+  const row = page.locator('.memory-note').filter({ has: page.getByRole('textbox', { name: `Note ${key}`, exact: true }) });
+  await expect(row.getByText(key, { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await row.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    return { right: box.right, width: box.width, overflows: box.right > window.innerWidth || box.width > window.innerWidth };
+  })).toEqual(expect.objectContaining({ overflows: false }));
+  const textbox = row.getByRole('textbox', { name: `Note ${key}`, exact: true });
+  await textbox.fill('Unsaved narrow-layout edit.');
+  await row.getByRole('button', { name: `Forget ${key}`, exact: true }).click();
+  const confirm = row.getByRole('button', { name: `Confirm forget ${key} and discard unsaved changes`, exact: true });
+  await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText(`Forget “${key}” and discard unsaved changes?`);
+  const controlBoxes = [];
+  for (const control of [confirm, row.getByRole('button', { name: `Discard unsaved changes to ${key}`, exact: true }), row.getByRole('button', { name: 'Save note', exact: true })]) {
+    await expect(control).toBeVisible();
+    const box = (await control.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(280);
+    expect(box.height).toBeGreaterThanOrEqual(32);
+    controlBoxes.push(box);
+  }
+  for (const [index, first] of controlBoxes.entries()) for (const second of controlBoxes.slice(index + 1)) {
+    const overlap = first.x < second.x + second.width && second.x < first.x + first.width && first.y < second.y + second.height && second.y < first.y + first.height;
+    expect(overlap).toBe(false);
+  }
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  expect(commands).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => commands.length).toBe(1);
+  expect(commands[0]).toMatchObject({ type: 'memory.delete', payload: { key, baseRevision: 3 } });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  for (const width of [360, 520]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const visibleButtons = row.locator('footer button:visible');
+  const boxes = await visibleButtons.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().y));
+  expect(new Set(boxes.map(y => Math.round(y))).size).toBe(1);
+});
+
 test('the UTF-8 byte cap gates submit and an exactly-full note still saves', async ({ page }) => {
   const commands = await mount(page, { notes: [] });
   await page.getByRole('button', { name: 'Add memory note' }).click();
@@ -310,7 +360,7 @@ test('saved-note recovery failure blocks Delete until Retry and keeps stale revi
   await forget.dispatchEvent('click'); await page.locator('form').dispatchEvent('submit'); expect(commands).toEqual([]);
   await page.getByRole('button', { name: 'Retry', exact: true }).click(); await expect(editor(page)).toHaveValue(draft.content);
   await expect(page.getByText('A newer saved note is available', { exact: true })).toBeVisible();
-  await forget.click(); await page.getByRole('button', { name: 'Confirm forget decision', exact: true }).click(); await expect.poll(() => commands.length).toBe(1);
+  await forget.click(); await page.getByRole('button', { name: 'Confirm forget decision and discard unsaved changes', exact: true }).click(); await expect.poll(() => commands.length).toBe(1);
   expect(commands[0]).toMatchObject({ type: 'memory.delete', threadId: 'thread-a', payload: { key: 'decision', baseRevision: 2 } });
   await expect.poll(() => page.evaluate(key => window.memoryFixture.read(key), savedKey)).toBeNull();
 });
@@ -622,7 +672,7 @@ test('a disposed delete command cannot move focus after returning to its thread'
   await expect(editor(page)).toBeEnabled(); await editor(page).fill('Draft submitted before leaving this thread.');
   await page.evaluate(() => window.memoryFixture.flush());
   await page.getByRole('button', { name: 'Forget decision', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirm forget decision', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm forget decision and discard unsaved changes', exact: true }).click();
   await expect.poll(() => commands.filter(command => command.type === 'memory.delete').length).toBe(1);
   const switcher = page.getByRole('button', { name: 'Switch synthetic thread', exact: true });
   await switcher.click();
@@ -645,7 +695,7 @@ test('a current delete still hands off focus when its removal snapshot precedes 
   await expect(editor(page)).toBeEnabled(); await editor(page).fill('Draft submitted before the removal snapshot.');
   await page.evaluate(() => window.memoryFixture.flush());
   await page.getByRole('button', { name: 'Forget decision', exact: true }).click();
-  await page.getByRole('button', { name: 'Confirm forget decision', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm forget decision and discard unsaved changes', exact: true }).click();
   await expect.poll(() => commands.filter(command => command.type === 'memory.delete').length).toBe(1);
   const switcher = page.getByRole('button', { name: 'Switch synthetic thread', exact: true });
   await switcher.focus();
