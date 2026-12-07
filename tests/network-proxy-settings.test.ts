@@ -37,9 +37,16 @@ describe('parseBypassEntry / canonicalizeBypass', () => {
     expect(parseBypassEntry('.Internal.Corp:8443')).toBe('.internal.corp:8443');
     expect(parseBypassEntry('10.0.0.1')).toBe('10.0.0.1');
     expect(parseBypassEntry('[FD00::1]:3128')).toBe('[fd00::1]:3128');
+    expect(parseBypassEntry('[FD00:0:0:0:0:0:0:1]')).toBe('[fd00::1]');
+    expect(parseBypassEntry('[::ffff:127.0.0.1]')).toBe('[::ffff:7f00:1]');
   });
   it('rejects wildcard, CIDR, scheme, path entries', () => {
     for (const bad of ['*.corp', '10.0.0.0/24', 'http://h', 'h/path', 'a:b:c', '10.0.0.999']) {
+      expect(() => parseBypassEntry(bad), bad).toThrowError();
+    }
+  });
+  it('rejects malformed IP and port evidence instead of silently mis-matching it', () => {
+    for (const bad of ['[:::]', '[1:2:3:4:5:6:7:8:9]', 'host:0', '[fd00::1]:0', '010.0.0.1', '127.000.0.1', '[fd00::\t1]', '[fd00::\n1]']) {
       expect(() => parseBypassEntry(bad), bad).toThrowError();
     }
   });
@@ -60,6 +67,8 @@ describe('bypassesHost', () => {
     expect(bypassesHost(entries, 'exact.host', 8080)).toBe(true);
     expect(bypassesHost(entries, 'exact.host', 443)).toBe(false);
     expect(bypassesHost(entries, 'fd00::1', 443)).toBe(true);
+    expect(bypassesHost(entries, '[fd00:0:0:0:0:0:0:1]', 443)).toBe(true);
+    expect(bypassesHost(canonicalizeBypass(['[FD00:0:0:0:0:0:0:1]']), '[fd00::1]', 443)).toBe(true);
   });
   it('mandatory local bypass wins', () => {
     const all = [...MANDATORY_LOCAL_BYPASS];
@@ -67,6 +76,10 @@ describe('bypassesHost', () => {
     expect(bypassesHost(all, 'app.localhost', 8080)).toBe(true);
     expect(bypassesHost(all, '127.4.5.6', 8080)).toBe(true);
     expect(bypassesHost(all, '::1', 8080)).toBe(true);
+    expect(bypassesHost(all, '[::ffff:7f00:1]', 8080)).toBe(true);
+    expect(bypassesHost(all, '::ffff:7f00:1', 8080)).toBe(true);
+    expect(bypassesHost(all, new URL('http://[::ffff:127.0.0.1]').hostname, 8080)).toBe(true);
+    expect(bypassesHost(all, '[::ffff:8000:1]', 8080)).toBe(false);
     expect(bypassesHost(all, 'example.com', 8080)).toBe(false);
   });
 });
@@ -103,6 +116,24 @@ describe('NetworkProxySettings storage', () => {
     // explicit clear wins over userinfo supplied in the same save
     const r4 = await s.save({ baseRevision: 4, url: 'http://u:p@b.corp:2', bypass: [], clearCredentials: true });
     expect(r4.hasCredentials).toBe(false);
+  });
+  it('keeps malformed durable bypass evidence inactive without locking recovery', async () => {
+    const s = new NetworkProxySettings(dir, stubCodec);
+    await mkdir(join(dir, 'network-proxy'), { recursive: true });
+    await writeFile(join(dir, 'network-proxy', 'policy.json'), JSON.stringify({ version: 1, revision: 0, url: 'http://proxy.corp', bypass: ['[:::]', 'build.corp:0', 'valid.corp'], credentials: null }));
+    const state = await s.read();
+    expect(state.bypass).toEqual(['valid.corp']);
+    const repaired = await s.save({ baseRevision: state.revision, url: 'http://proxy.corp', bypass: ['valid.corp'] });
+    expect(repaired.revision).toBe(1);
+  });
+  it('keeps malformed durable endpoint and credential evidence inactive without locking recovery', async () => {
+    const s = new NetworkProxySettings(dir, stubCodec);
+    await mkdir(join(dir, 'network-proxy'), { recursive: true });
+    await writeFile(join(dir, 'network-proxy', 'policy.json'), JSON.stringify({ version: 1, revision: 0, url: 'not a proxy url', bypass: ['valid.corp'], credentials: 'enc(u:p)' }));
+    const state = await s.read();
+    expect(state).toMatchObject({ revision: 0, url: null, bypass: [], hasCredentials: false });
+    const repaired = await s.save({ baseRevision: state.revision, url: 'http://proxy.corp:3128', bypass: ['valid.corp'] });
+    expect(repaired).toMatchObject({ revision: 1, url: 'http://proxy.corp:3128', bypass: ['valid.corp'] });
   });
   it('rejects a hard-linked policy document through the opened-file boundary', async () => {
     const s = new NetworkProxySettings(dir, stubCodec);

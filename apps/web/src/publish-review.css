@@ -1,0 +1,15 @@
+/* Structure only; visual design is owned by the front-end team (#1235 T09).
+   The overlay surface itself is the shared ui-shell Modal primitive. */
+.publish-review{inline-size:min(38rem,92vw)}
+.publish-file-list{list-style:none;margin:0;padding:0;max-block-size:12rem;overflow-y:auto;border:1px solid var(--border,#d0d0d0);border-radius:4px}
+.publish-file-row{display:flex;gap:.5rem;align-items:center;padding:.3rem .5rem}
+.publish-file-path{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:start}
+.publish-file-counts{white-space:nowrap;font-variant-numeric:tabular-nums;opacity:.75}
+.publish-review-steps{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}
+.publish-review-steps li{display:flex;gap:.6rem;align-items:baseline}
+.publish-review-steps li[data-state=confirmed] .publish-step-state{color:var(--success,#137333)}
+.publish-review-steps li[data-state=uncertain] .publish-step-state,.publish-review-steps li[data-state=not-applied] .publish-step-state{color:var(--error,#b3261e)}
+.publish-step-error{flex-basis:100%;font-size:.85rem}
+.publish-review-inline{text-decoration:underline}
+.publish-review-result{margin-block:.75rem}
+.publish-review-form .field{display:grid;gap:.3rem;margin-block:.6rem}

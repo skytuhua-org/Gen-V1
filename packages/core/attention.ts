@@ -25,6 +25,48 @@ function invalidAttentionState():never{throw new HarnessError('ATTENTION_STORE_I
 function checkedAttentionState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidAttentionState();return parsed.data;}
 function parseAttentionJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidAttentionState();}}
 const word=(value:string,limit:number)=>value.replace(/\s+/g,' ').trim().slice(0,limit);
+const runtimeIntentSchema=z.looseObject({kind:z.literal('compaction'),previousStatus:z.enum(['ready','working','awaiting_input','stopped','interrupted','completed','failed'])});
+const settingsObjectSchema=z.looseObject({});
+function attentionEvidenceError(error:unknown):boolean{
+ return error instanceof HarnessError&&error.code==='ATTENTION_STORE_INVALID';
+}
+function storedAttentionInitialized(store:Store):boolean{
+ try{
+  const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('attentionMeta','initialized') as {threadId:string|null;body:string}|undefined;
+  if(!row)return false;
+  const marker=parseAttentionJson(row.body);
+  if(row.threadId!==null||typeof marker!=='boolean')invalidAttentionState();
+  return marker;
+ }catch(error){
+  // Initialization is suppression evidence for replaying existing Inbox items.
+  // If it cannot be trusted, err toward visibility rather than hiding attention
+  // or making host startup depend on a read-only projection row.
+  if(attentionEvidenceError(error))return true;
+  throw error;
+ }
+}
+function storedRuntimeIntent(store:Store,runId:string,threadId:string):{kind?:string}|null{
+ try{
+  const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('runtimeIntent',runId) as {threadId:string|null;body:string}|undefined;
+  if(!row)return null;
+  const intent=checkedAttentionState(runtimeIntentSchema,parseAttentionJson(row.body));
+  if(row.threadId!==threadId)invalidAttentionState();
+  return intent as {kind?:string};
+ }catch(error){
+  // Runtime intent only suppresses completion/failure attention. Untrusted
+  // evidence cannot prove suppression, so treat it as absent.
+  if(attentionEvidenceError(error))return null;
+  throw error;
+ }
+}
+function storedGlobalSettings(store:Store):Snapshot["settings"]|null{
+ const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('settings','global') as {threadId:string|null;body:string}|undefined;
+ if(!row||row.threadId!==null)return null;
+ try{
+  const settings=JSON.parse(row.body);
+  return settingsObjectSchema.safeParse(settings).success?settings as Snapshot["settings"]:null;
+ }catch{return null;}
+}
 
 /** A durable read projection of the personal Store. No task, approval or scheduler authority. */
 export class AttentionRepository {
@@ -57,7 +99,7 @@ export class AttentionRepository {
   });
  }
  private sync(settled?:WorkspaceEvent):AttentionItem[]{
-  const snapshot=this.store.attentionProjection(),threads=new Map(snapshot.threads.map(thread=>[thread.id,thread])),existing=new Map(this.storedAttentionRows().map(value=>[value.item.id,value])),seeded=this.store.get('attentionMeta','initialized')===true,stamp=this.now().toISOString();
+  const snapshot=this.store.attentionProjection(),threads=new Map(snapshot.threads.map(thread=>[thread.id,thread])),existing=new Map(this.storedAttentionRows().map(value=>[value.item.id,value])),seeded=storedAttentionInitialized(this.store),stamp=this.now().toISOString();
   const projected:StoredAttention[]=[];
   const completionKey=(threadId:string,kind:AttentionItem['kind'],epoch:number)=>JSON.stringify([threadId,kind,epoch]);
   const existingCompletions=new Map<string,StoredAttention>();
@@ -78,13 +120,13 @@ export class AttentionRepository {
   for(const request of snapshot.requests){const thread=threads.get(request.threadId);if(!thread)continue;add(thread,'request:'+request.id+':'+request.revision,'request',request.status==='pending'?'needs-input':'resolved',request.prompt||request.title,{threadId:thread.id,...(thread.projectId?{projectId:thread.projectId}:{}),requestId:request.id});}
   for(const operation of snapshot.operations){const thread=threads.get(operation.threadId);if(!thread||operation.approved&&operation.status!=='failed'&&operation.status!=='unknown'&&operation.status!=='succeeded'&&operation.status!=='cancelled')continue;const state=operation.status==='failed'||operation.status==='unknown'?'failed':operation.status==='prepared'&&!operation.approved?'needs-review':'resolved';add(thread,'operation:'+operation.id+':'+operation.revision,'operation',state,operation.description,{threadId:thread.id,...(thread.projectId?{projectId:thread.projectId}:{}),operationId:operation.id},operation.createdAt);}
   const settledRun=(settled?.payload as {result?:{runId?:unknown}}|undefined)?.result?.runId;
-  const observedRun=typeof settledRun==='string'&&/^[A-Za-z0-9_.:-]{1,200}$/.test(settledRun)&&this.store.get<{kind?:string}>('runtimeIntent',settledRun)?.kind!=='compaction'?settledRun:undefined;
+  const observedRun=typeof settledRun==='string'&&/^[A-Za-z0-9_.:-]{1,200}$/.test(settledRun)&&storedRuntimeIntent(this.store,settledRun,(settled?.threadId??''))?.kind!=='compaction'?settledRun:undefined;
   for(const thread of snapshot.threads){
    let failedEpoch=false;
    for(const failure of this.runFailures(thread.id)){
     if(failure.projectId!==(thread.projectId??null))continue;
     if(typeof failure.runId!=='string'||!/^[A-Za-z0-9_.:-]{1,200}$/.test(failure.runId)||!Number.isSafeInteger(failure.epoch)||failure.epoch<0||failure.epoch>thread.epoch)continue;
-    if(!attentionItemSchema.shape.createdAt.safeParse(failure.occurredAt).success||this.store.get<{kind?:string}>('runtimeIntent',failure.runId)?.kind==='compaction')continue;
+    if(!attentionItemSchema.shape.createdAt.safeParse(failure.occurredAt).success||storedRuntimeIntent(this.store,failure.runId,thread.id)?.kind==='compaction')continue;
     if(failure.epoch===thread.epoch)failedEpoch=true;
     add(thread,'thread:'+thread.id+':'+failure.runId+':failed','thread-failed','failed','The task could not finish. Open the conversation for details.',{threadId:thread.id,...(thread.projectId?{projectId:thread.projectId}:{})},failure.occurredAt,failure.epoch);
    }
@@ -134,7 +176,7 @@ export class AttentionRepository {
    consumed.push({item,saved});
   }
   if(consumed.length){const write=()=>{for(const {item,saved} of consumed)this.store.put('attentionItem',item.id,item.threadId,{...saved,pending:false,claimedKey:item.notificationKey});};if(this.store.inTransaction)write();else this.store.internal('attention.delivery.claimed',null,write);}
-  const preferences=getPreferences(this.store.get<Snapshot["settings"]>("settings","global")??{});
+  const preferences=getPreferences(storedGlobalSettings(this.store)??{});
   return{items:fresh,preferences:{threadNotifications:preferences.threadNotifications,inAppNotifications:preferences.inAppNotifications,volume:preferences.notificationVolume,preview:preferences.notificationPreview,quietHours:preferences.notificationQuietHours}};
  }
  markOpen(eventId:string){const destination=this.destination(eventId);this.command({id:randomUUID(),eventId,type:'read'});return destination;}

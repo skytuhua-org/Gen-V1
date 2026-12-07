@@ -1,3 +1,4 @@
+import {afterAll, beforeAll} from 'vitest';
 import {build, type Plugin} from 'esbuild';
 import {chromium, type Browser, type Page} from '@playwright/test';
 
@@ -20,6 +21,13 @@ export async function createBundledAssetBrowser(fixture: string, options: Bundle
   const css = bundle.outputFiles.find(file => file.path.endsWith('.css'))?.text ?? '';
   const browser = await chromium.launch({headless: true, ...options.launch});
   return {browser, javascript, css};
+}
+
+export function bundledAssetPageFixture(fixture: string, options: BundledAssetBrowserOptions = {}) {
+  let browser: Browser, javascript: string, css: string;
+  beforeAll(async () => { ({browser, javascript, css} = await createBundledAssetBrowser(fixture, options)); }, 30_000);
+  afterAll(async () => { await browser?.close(); });
+  return (pageOptions: BundledPageOptions = {}) => openBundledPage(browser, javascript, {...pageOptions, beforeScript: async page => { await page.addStyleTag({content: css}); await pageOptions.beforeScript?.(page); }});
 }
 
 export async function openBundledPage(browser: Browser, script: string, options: BundledPageOptions = {}): Promise<Page> {

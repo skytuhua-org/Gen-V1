@@ -3,6 +3,7 @@ import {lstat,mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
+import { sha256Hex as sha256 } from '../core/hash.ts';
 import {HarnessError,type RunContext,type Thread,type ToolCall} from '../contracts/index.ts';
 import type {Store} from '../storage/store.ts';
 import {digest} from '../storage/store.ts';
@@ -54,7 +55,6 @@ try{
 function gitBlobSha(bytes:Buffer):string{
  return createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`),bytes])).digest('hex');
 }
-function sha256(bytes:Buffer|string):string{return createHash('sha256').update(bytes).digest('hex');}
 const SHA256=/^[a-f0-9]{64}$/i;
 const GIT_OBJECT_SHA=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 const asRecord=(value:unknown):Record<string,unknown>|null=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null;

@@ -8,7 +8,7 @@ export { ArtifactTitle } from './task-context';
 export { RelationshipGraph } from './RelationshipGraph';
 import { inputPath, statePath, useChoiceValidation } from './task-context';
 import { useSecureArtifact } from './secure-artifact-context';
-import { StatusIcon, operationStatusKind, type StatusKind } from './task-status';
+import { ARTIFACT_STATUS_FLASH, StatusIcon, operationStatusKind, type ArtifactStatusFlash, type StatusKind } from './task-status';
 import { animateTask, reducedMotion, TASK_MOTION } from './task-motion';
 import './task-motion.css';
 import './document-preview.css';
