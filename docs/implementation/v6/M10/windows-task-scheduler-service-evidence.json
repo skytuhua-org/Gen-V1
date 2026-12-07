@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T21:38:25.476399Z",
+  "generatedAt": "2026-12-07T18:07:32.965785Z",
   "platform": {
     "platform": "win32",
     "release": "10.0.20348",
@@ -487,6 +487,128 @@
         "osRestart": false
       },
       "interpretation": "Exact 6671 trusted-install production composition admitted a confined payload through the proof-backed AppContainer backend and the approved Task Scheduler supervisor. A later same-user host reconnected to the exact worker identity, captured stdout and stderr, stopped only that job with a terminal receipt, and removed registration. This refreshes the close/reconnect/output lane for the current candidate; controlled abrupt-kill, tampered-spec, and lost-receipt faults also passed on this exact candidate; final merged-source proof is still required."
+    },
+    {
+      "name": "final7-production-service-close-reconnect-output",
+      "mode": "InteractiveToken; exact final7 trusted install and schema-v3 proof-backed host approval",
+      "candidateOnly": false,
+      "candidateSource": "exact merged main source head 4c40c54198fb9bc86c9be98c84da5ed79dd4e48b",
+      "accountBoundary": "non-administrator standard local user; same account as admitting host; no password stored in the task",
+      "approval": {
+        "proofSchemaVersion": 3,
+        "proofStatus": "PASS",
+        "proofCases": 39,
+        "evidenceSha256": "9a0f9e12e8afa670a108f229403165fc6ff32da91229643f4c66a0198f1f2052",
+        "backendSourceBlobSha": "ca79ad17a61d9bf6b81f260e48ea4d339e91637d",
+        "statementId": "cc5b6ef6-7468-4491-bb78-c9791b08342f",
+        "supersessionEpoch": 7,
+        "offlineHklmRecordCheck": "PASS",
+        "hostComposition": "COMPOSED",
+        "approvalAudit": "RECORDED",
+        "approvalFence": "CURRENT"
+      },
+      "package": {
+        "installerSha256": "f9ddee2227f608e2875c7b4465f8db6c117c6194f2dc998316f9f218a4170931",
+        "installerBytes": 482181985,
+        "backendFileSha256": "46f8ad430266bfd6f2c3f2bf6fb86d1da8e729c8fd447605c8b9cd388cd4154e",
+        "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9"
+      },
+      "closeReopenOutput": {
+        "started": true,
+        "composition": "COMPOSED",
+        "approvalAudit": "RECORDED",
+        "job": {
+          "adapterId": "windows-task-scheduler-v1",
+          "jobName": "GenV1-M10-2e2ba7c96ff63b9808095c73f4c077ea",
+          "specDigest": "6b2e4870c6cfca9c61c753ac38619ed37d8ec86f3ea7330ee60f4dab55090dcb",
+          "registeredAt": "2026-12-07T17:57:37.769Z"
+        },
+        "workerTree": [
+          11900,
+          13248
+        ],
+        "hostCloseReopenReconnect": true,
+        "identityToken": "windows-task-scheduler:GenV1-M10-2e2ba7c96ff63b9808095c73f4c077ea:6b2e4870c6cfca9c61c753ac38619ed37d8ec86f3ea7330ee60f4dab55090dcb:11900:2026-12-07T17:57:37.984Z",
+        "reconnectedSameWorkerPid": true,
+        "combinedOutputText": "payload-output:3168\npayload-error-output:3168\n",
+        "outputTruncated": false,
+        "terminal": {
+          "exitCode": 1,
+          "termination": "CANCELLED"
+        },
+        "unregistered": true,
+        "payloadObserved": "payload:3168"
+      },
+      "controlledFaults": {
+        "abruptPayloadTermination": {
+          "jobName": "GenV1-M10-2dc30c29cbf321e3e0911b08ea441ad5",
+          "terminated": {
+            "exitCode": 1,
+            "termination": "NONE"
+          },
+          "unregistered": true,
+          "payloadObserved": "payload:12140",
+          "outcome": "PASS"
+        },
+        "tamperedSpec": {
+          "job": {
+            "adapterId": "windows-task-scheduler-v1",
+            "jobName": "GenV1-M10-8ff554aed97ff077efdc870f8b312940",
+            "specDigest": "f996e4084167f59c9e22d7ad05af9af7c75ef61acd4b5c1c3261862f8f04024f",
+            "registeredAt": "2026-12-07T17:58:49.924Z"
+          },
+          "reconnectAfterTamper": false,
+          "registrationWhileTampered": "\"\\GenV1-M10-8ff554aed97ff077efdc870f8b312940\",\"N/A\",\"Ready\"",
+          "terminalAfterControlledStop": {
+            "state": "exited",
+            "specDigest": "f996e4084167f59c9e22d7ad05af9af7c75ef61acd4b5c1c3261862f8f04024f",
+            "workerPid": 496,
+            "childPid": 5968,
+            "startedAt": "2026-12-07T17:58:50.135Z",
+            "updatedAt": "2026-12-07T17:59:06.015Z",
+            "stopAcknowledged": true,
+            "exitCode": 1,
+            "termination": "CANCELLED"
+          },
+          "unregistered": true,
+          "registrationAfterCleanup": "missing",
+          "outcome": "PASS"
+        },
+        "lostTerminalReceipt": {
+          "job": {
+            "adapterId": "windows-task-scheduler-v1",
+            "jobName": "GenV1-M10-c32184af9118c8ad70ee6aa5903e5a54",
+            "specDigest": "a2eec0f8de23245b9f5997296166491f5bf0bd94265564bd3891f622577efc1b",
+            "registeredAt": "2026-12-07T17:59:24.564Z"
+          },
+          "reconnected": true,
+          "waitError": {
+            "code": "VERIFICATION_BACKEND_FAILED",
+            "message": "The service worker terminal receipt is missing or malformed."
+          },
+          "unregistered": true,
+          "registrationAfterCleanup": "missing",
+          "outcome": "PASS"
+        }
+      },
+      "supervisorRestart": {
+        "phase": "PASS-RECONNECTED-AND-STOPPED",
+        "beforeSchedulePid": 7508,
+        "afterSchedulePid": 10396,
+        "sameWorkerPidAcrossScheduleRestart": true,
+        "reconnected": true,
+        "termination": "CANCELLED",
+        "teardownConfirmed": true
+      },
+      "survivalProven": {
+        "applicationClose": true,
+        "disconnectedButLoggedOn": true,
+        "userLogoff": false,
+        "supervisorRestart": true,
+        "osRestart": false
+      },
+      "platformScope": "Declared native service target is Windows win32 only. Linux is not an approved service-backend target in this contract; no Linux service survival, restart, or teardown claim is made.",
+      "interpretation": "This is final exact merged-source trusted-install evidence."
     }
   ]
 }

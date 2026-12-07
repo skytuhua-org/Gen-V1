@@ -1,0 +1,9 @@
+{
+  "evidencePath": "docs/implementation/v3/M10-verification.json",
+  "baseSha": "567498568611bc33379b31a0630dfaf3691b339f",
+  "expectedBaseSha": "567498568611bc33379b31a0630dfaf3691b339f",
+  "issues": [],
+  "bundleStatus": "PASS",
+  "phases": 17,
+  "remainingGates": 16
+}
