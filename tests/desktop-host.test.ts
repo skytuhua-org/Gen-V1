@@ -175,7 +175,7 @@ it('launches an actual isolated sidecar, authenticates HTTP and shuts down only 
 
 it('reports a real startup collision without adopting an unrelated HTTP service',async()=>{
  const occupied:Server=createServer();await new Promise<void>(resolve=>occupied.listen(0,'127.0.0.1',resolve));cleanup.push(()=>new Promise<void>((resolve,reject)=>occupied.close(error=>error?reject(error):resolve())));
- const running={id:'existing-task',title:'Existing owner',status:'working',runId:'owned-run',epoch:7};
+ const running={id:'existing-task',title:'Existing owner',projectName:null,createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z',status:'working',runId:'owned-run',epoch:7,modelId:null,sessionPath:null};
  const widgetPort=(occupied.address() as {port:number}).port,port=await freePort();const fixture=await launched({HARNESS_PORT:String(port),HARNESS_WIDGET_PORT:String(widgetPort)},directory=>{const store=new Store(directory);store.internal('fixture.seed',null,()=>store.put('thread',running.id,running.id,running));store.close();}),error=await nextMessage(fixture.child,'harness.error');
  expect(error.token).toBe(fixture.token);expect(error.message).toMatch(/EADDRINUSE|address already in use/i);expect((await fixture.exited).code).toBe(1);expect(occupied.listening).toBe(true);
  await expect(fetch(`http://127.0.0.1:${port}/health`)).rejects.toThrow();
