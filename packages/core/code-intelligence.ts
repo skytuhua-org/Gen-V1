@@ -876,10 +876,17 @@ export class CodeIntelligence {
       }
     }
     if (edits.length > CODE_INTELLIGENCE_LIMITS.renameFiles) throw new HarnessError("RESOURCE_LIMIT", "The rename exceeds the file bound.");
-    const targetPaths = new Set<string>();
+    const targetIdentities = new Set<string>();
     for (const target of edits) {
-      if (targetPaths.has(target.path)) invalidAdapterOutput("rename evidence repeats a target file");
-      targetPaths.add(target.path);
+      let identity: string;
+      try { identity = await canonical(target.path); }
+      catch (error) {
+        if (error instanceof HarnessError && error.code === "INVALID_RESOURCE")
+          throw new HarnessError("CAPABILITY_DENIED", "The rename targets a missing or unreadable file.");
+        throw error;
+      }
+      if (targetIdentities.has(identity)) invalidAdapterOutput("rename evidence repeats a target file");
+      targetIdentities.add(identity);
     }
     const expectedBeforeDigests: { path: string; digest: string }[] = [];
     const sourceVersions: RenamePlanV1["sourceVersions"] = [];

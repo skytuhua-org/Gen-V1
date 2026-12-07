@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { writeFileSync } from 'node:fs';
+import { symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { cleanTempDirs, tempDir } from './fixtures/temp-dir.ts';
@@ -117,5 +117,10 @@ it('rejects rename evidence that repeats one target file', async () => {
     changes: { [uri]: [editAt(6, 11)] },
     documentChanges: [{ textDocument: { uri }, edits: [editAt(6, 11)] }],
   };
+  await expect(ci.planRename(planInput(root, path))).rejects.toMatchObject({ code: 'LANGUAGE_SERVER_OUTPUT_INVALID' });
+  const alias = join(root, 'link');
+  symlinkSync(root, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const aliasedUri = pathToFileURL(join(alias, 'a.ts')).href;
+  adapter.edit = { changes: { [uri]: [editAt(6, 11)], [aliasedUri]: [editAt(6, 11)] } };
   await expect(ci.planRename(planInput(root, path))).rejects.toMatchObject({ code: 'LANGUAGE_SERVER_OUTPUT_INVALID' });
 });
