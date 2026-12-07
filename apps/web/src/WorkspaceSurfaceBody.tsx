@@ -89,9 +89,13 @@ function DiffBody({base,query,active,fallback,checkpointOwner,selectiveEnabled=f
  const emptyDiff='No tracked changes in this view.';
  const diff=staged?value?.stagedDiff:value?.diff;
  const lines=useMemo(()=>diff?.trim()?splitDiffLines(diff):[],[diff]);
+ const staleViewSnapshot=useRef<GitStatus|null>(null);
  const changeStage=(next:boolean)=>{
+  staleViewSnapshot.current=value;
   viewSelection.current=next?'staged':'unstaged';
+  setChecklist(current=>({...current,state:'loading'}));
   setStaged(next);
+  void load();
   if(!value)return;
   const first=(next?value.stagedDiff:value.diff)?.trim().split(/\r?\n/,1)[0]?.slice(0,160);
   setAnnouncement(`${next?'Staged diff':'Unstaged diff'}. ${first||emptyDiff}`);
@@ -108,6 +112,8 @@ function DiffBody({base,query,active,fallback,checkpointOwner,selectiveEnabled=f
   const captured=++generation.current;
   if(!active||!value){setChecklist({state:'none',states:new Map(),viewed:0,total:0});return;}
   if(!owner){setChecklist({state:'none',states:new Map(),viewed:0,total:members.size});return;}
+  if(staleViewSnapshot.current===value){setChecklist(current=>({...current,state:'loading',total:members.size}));return;}
+  staleViewSnapshot.current=null;
   setChecklist(current=>({...current,state:'loading',total:members.size}));
   const key=viewedKey(owner,view);
   void journalReadRecord(key).then(async record=>{
