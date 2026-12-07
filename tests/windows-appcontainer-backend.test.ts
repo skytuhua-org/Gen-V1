@@ -130,6 +130,32 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     expect(existsSync(join(ledger,live!))).toBe(false);
     expect(readdirSync(ledger).filter(name=>name.startsWith(live!.slice(0,-5)))).toEqual([]);
   },60_000);
+  it('terminates the owning launcher when the stop marker cannot be written',async()=>{
+    const f=await nativeFixture('stop-marker-blocked');
+    await writeFile(join(f.workspace,'long.js'),'setInterval(()=>{},1000)');
+    const launched=await f.backend.launchObserved(request({executableSha256:f.executableSha256,argv:['--preserve-symlinks','--preserve-symlinks-main','long.js'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace],timeoutMs:300_000}) as never);
+    const staging=join(f.base,'staging');
+    let statusPath='';
+    for(let attempt=0;attempt<400&&!statusPath;attempt++){
+      try{
+        for(const entry of readdirSync(staging,{withFileTypes:true})){
+          if(!entry.isDirectory()||!entry.name.startsWith('gen-m03-'))continue;
+          const candidate=join(staging,entry.name,'status.json');
+          try{
+            const status=JSON.parse(await readFile(candidate,'utf8'));
+            if(status.state==='RUNNING'){statusPath=candidate;break;}
+          }catch{}
+        }
+      }catch{}
+      if(!statusPath)await new Promise(resolve=>setTimeout(resolve,10));
+    }
+    expect(statusPath).not.toBe('');
+    await mkdir(statusPath+'.stop',{recursive:true});
+    await launched.terminate();
+    await expect(launched.wait()).rejects.toMatchObject({code:'VERIFICATION_BACKEND_FAILED'});
+    expect(await launched.tree()).toEqual([]);
+  },60_000);
+
   it('does not cancel a payload that already exited before the stop request',async()=>{
     const f=await nativeFixture('already-exited-stop');
     await writeFile(join(f.workspace,'done.js'),"process.exit(0)");

@@ -414,10 +414,15 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
         // fallback, and Node's child handle still pins that exact process.
         const currentStatus=await readStatus(statusFile);
         const alreadyExited=currentStatus?.state==='EXITED'&&currentStatus.pid===pid&&currentStatus.jobProcessesActive===0;
+        let stopSignalled=alreadyExited;
         if(!alreadyExited){
-          await writeFile(`${statusFile}.stop`,'stop\n','utf8');
+          // The marker is the least-forceful path, but staging is host writable
+          // and cannot become a termination dependency. If it cannot be
+          // written, the exact child-handle fallback below stops the owning
+          // launcher and its kill-on-close job without waiting for the marker.
+          stopSignalled=await writeFile(`${statusFile}.stop`,'stop\n','utf8').then(()=>true,()=>false);
         }
-        await Promise.race([run.exit.catch(()=>null),pause(15_000)]);
+        if(stopSignalled)await Promise.race([run.exit.catch(()=>null),pause(15_000)]);
         if(run.child.exitCode===null&&run.child.signalCode===null&&launcherPid)run.child.kill();
         await Promise.race([run.exit.catch(()=>null),pause(15_000)]);
         if(run.child.exitCode===null&&run.child.signalCode===null)backendError('CLEANUP_FAILED','The owning AppContainer launcher survived termination.',{pid});
