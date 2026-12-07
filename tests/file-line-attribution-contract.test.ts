@@ -6,6 +6,7 @@ import {
   lineAttributionPreviewSchema,
   lineAttributionRequestSchema,
   lineAttributionResultSchema,
+  lineAttributionTextLineCount,
   sanitizeCommitText,
 } from '../packages/contracts/file-line-attribution.ts';
 
@@ -21,6 +22,12 @@ describe('lineAttributionLines', () => {
   it('counts CRLF as one terminator and accepts no final newline', () => {
     expect(lineAttributionLines(encoder.encode('a\r\nb\r\nc'))).toEqual({ kind: 'eligible', lineCount: 3 });
     expect(lineAttributionLines(encoder.encode('a\r\nb'))).toEqual({ kind: 'eligible', lineCount: 2 });
+  });
+  it('uses the same no-phantom trailing-line model for decoded browser text', () => {
+    expect(lineAttributionTextLineCount('one')).toBe(1);
+    expect(lineAttributionTextLineCount('one\n')).toBe(1);
+    expect(lineAttributionTextLineCount('stable\nold\n\n')).toBe(3);
+    expect(lineAttributionTextLineCount('a\r\nb\r\n')).toBe(2);
   });
   it('keeps a UTF-8 BOM as part of the first line and counts two empty lines', () => {
     expect(lineAttributionLines(encoder.encode('﻿x\ny'))).toEqual({ kind: 'eligible', lineCount: 2 });

@@ -97,10 +97,15 @@ export function lineAttributionLines(bytes: Uint8Array): LineAttributionLines {
   } catch {
     return { kind: 'ineligible', reason: 'unsupported_text' };
   }
-  const parts = text.split('\n');
-  const lineCount = text.endsWith('\n') ? parts.length - 1 : parts.length;
+  const lineCount = lineAttributionTextLineCount(text);
   if (lineCount > LINE_ATTRIBUTION_LIMITS.lines) return { kind: 'ineligible', reason: 'preview_limit' };
   return { kind: 'eligible', lineCount };
+}
+
+/** Logical line count for already-decoded preview text, using the same no-phantom-trailing-LF model as the byte-level contract. */
+export function lineAttributionTextLineCount(text: string): number {
+  const parts = text.split('\n');
+  return text.endsWith('\n') ? parts.length - 1 : parts.length;
 }
 
 const unsafeCommitText = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu;

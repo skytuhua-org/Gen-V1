@@ -43,6 +43,7 @@ import {
 	lookupLineAttribution,
 	useLineAttribution,
 } from "./line-attribution";
+import { lineAttributionTextLineCount } from "../../../../packages/contracts/file-line-attribution.ts";
 import { useFilesRead } from "./useFilesRead";
 import { readEditCapability } from "./manual-edit-api";
 import { editDisabledReason } from "./manual-edit-state";
@@ -333,7 +334,7 @@ function ProjectFilesReader({
 	const line =
 		selectedMatch?.kind === "text" && !stale ? selectedMatch.line : undefined;
 	const attribution = file?.lineAttribution,
-		logicalLines = file?.text != null ? parseSourceLines(file.text).length : 0,
+		logicalLines = file?.text != null ? lineAttributionTextLineCount(file.text) : 0,
 		attributionEligible = attribution?.kind === "eligible" && attribution.lineCount === logicalLines,
 		attributionProof = attribution?.kind === "eligible" ? attribution.previewProof : "";
 	const attributionControl = useLineAttribution({
@@ -621,7 +622,7 @@ function ProjectFilesReader({
 								preferences={preferences}
 								targetLine={missing ? undefined : line ?? undefined}
 								targetSeq={matchSeq}
-								attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, onPick: attributionControl.pick }}
+								attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0, onPick: attributionControl.pick }}
 							/>
 						</>
 					) : (
@@ -660,7 +661,7 @@ function ProjectFilesReader({
 							preferences={preferences}
 							targetLine={missing ? undefined : line ?? undefined}
 							targetSeq={matchSeq}
-							attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, onPick: attributionControl.pick }}
+							attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0, onPick: attributionControl.pick }}
 						/>
 					</>
 				)}

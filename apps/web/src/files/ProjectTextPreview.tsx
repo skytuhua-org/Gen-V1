@@ -33,6 +33,10 @@ export function parseSourceLines(text: string): SourceLine[] {
 function clamp(value: number, low: number, high: number) {
 	return Math.max(low, Math.min(high, value));
 }
+/** Rows outside the host logical-line model, including the preview's phantom trailing row, are not attribution picks. */
+export function canPickLineAttributionRow(row: number, lineCount: number): boolean {
+	return Number.isInteger(row) && row >= 1 && row <= lineCount;
+}
 /** Strict whole-number parse: optional whitespace, optional sign, base-10 digits only; null rejects fractions, exponents, letters and unsafe integers. */
 export function parseGoToLine(raw: string): number | null {
 	const trimmed = raw.trim();
@@ -52,7 +56,7 @@ interface ProjectTextPreviewProps {
 	targetLine?: number;
 	targetSeq?: number;
 	/** Line-attribution pick mode and retained logical line highlight. */
-	attribution?: { active: boolean; line: number | null; onPick: (line: number) => void };
+	attribution?: { active: boolean; line: number | null; lineCount: number; onPick: (line: number) => void };
 }
 
 export function ProjectTextPreview({
@@ -438,7 +442,7 @@ export function ProjectTextPreview({
 				className="files-text-row"
 				data-line={index}
 				data-attribution={attribution?.line === index + 1 ? "true" : undefined}
-				onClick={attribution?.active ? () => attribution.onPick(index + 1) : undefined}
+				onClick={attribution?.active && canPickLineAttributionRow(index + 1, attribution.lineCount) ? () => attribution.onPick(index + 1) : undefined}
 				data-target={target === index ? "true" : undefined}
 			>
 				<span className="files-text-gutter" aria-hidden="true">
