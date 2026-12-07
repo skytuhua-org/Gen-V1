@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import type { Thread } from '../packages/contracts/index.ts';
+import type { Operation, Thread } from '../packages/contracts/index.ts';
 import { Store } from '../packages/storage/store.ts';
 import { ServiceMemory, type ServiceMemoryHost } from '../packages/core/service-memory.ts';
 
@@ -74,4 +74,20 @@ it('uses validated stored thread evidence before idle curation admission', () =>
   corrupt.store.internal('fixture.corrupt-idle-scan', corrupt.thread.id, () => corrupt.store.put('thread', corrupt.thread.id, corrupt.thread.id, { ...corrupt.thread, epoch: '1' }));
   expect(() => corrupt.memory.curateIdle()).not.toThrow();
   expect(corrupt.store.get<{ lastCuratedAt?: string }>('learningStatus', 'global')?.lastCuratedAt).toBeUndefined();
+});
+
+it('validates operation and outbox admission evidence before idle learning admission', async () => {
+  const operationCase = fixture();
+  const operation: Operation = {
+    id: 'operation-a', threadId: operationCase.thread.id, revision: 1, kind: 'repository.test', description: 'fixture', args: {}, resourceIds: [], preconditions: {},
+    status: 'prepared', approved: false, createdAt: '2026-12-07T00:00:00.000Z',
+  };
+  operationCase.store.internal('fixture.corrupt-operation', operationCase.thread.id, () => operationCase.store.put('operation', operation.id, operationCase.thread.id, { ...operation, status: 7 }));
+  await expect(operationCase.memory.reviewAfter({ threadId: operationCase.thread.id, runId: 'run-a', epoch: 1 }, true)).rejects.toMatchObject({ code: 'EXECUTION_CONTEXT_STORE_INVALID' });
+  expect(operationCase.start).not.toHaveBeenCalled();
+
+  const outboxCase = fixture();
+  outboxCase.store.internal('fixture.corrupt-outbox', outboxCase.thread.id, () => outboxCase.store.put('outbox', 'outbox-a', outboxCase.thread.id, { threadId: outboxCase.thread.id, status: 'handled' }));
+  await expect(outboxCase.memory.reviewAfter({ threadId: outboxCase.thread.id, runId: 'run-a', epoch: 1 }, true)).rejects.toMatchObject({ code: 'MEMORY_AUXILIARY_STORE_INVALID' });
+  expect(outboxCase.start).not.toHaveBeenCalled();
 });

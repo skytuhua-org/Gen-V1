@@ -12,10 +12,11 @@ import { modelProvider } from './accounts.ts';
 import { isConnectionProviderId } from '../contracts/connections.ts';
 import { projectMemoryDeletionLedgerPath } from './security.ts';
 import { ProjectMemoryHost } from './project-memory-host.ts';
-import type { SourceWorkbench, WorkbenchQueuedInput } from './source-workbench.ts';
+import type { SourceWorkbench } from './source-workbench.ts';
 import type { RequestPreparationV1 } from '../contracts/request-context.ts';
 import type { RequestPreparationOptions } from './request-custody.ts';
-import { storedExecutionArchiveMarker, storedExecutionThread } from './execution-context-state.ts';
+import { storedExecutionArchiveMarker, storedExecutionOperation, storedExecutionThread } from './execution-context-state.ts';
+import { storedMemoryOutboxes } from './memory-state.ts';
 
 const now = () => new Date().toISOString();
 
@@ -47,6 +48,15 @@ function storedMemoryThreads(store: Store): Thread[] {
 	return rows.flatMap(row => {
 		const thread = storedExecutionThread(store, row.id);
 		return thread ? [thread] : [];
+	});
+}
+
+function storedMemoryOperations(store: Store, threadId: string): Operation[] {
+	const rows = store.db.prepare('SELECT id FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all('operation', threadId) as { id: string }[];
+	return rows.map(row => {
+		const operation = storedExecutionOperation(store, row.id);
+		if (!operation || operation.threadId !== threadId) throw new HarnessError('EXECUTION_CONTEXT_STORE_INVALID', 'Durable execution context state is invalid.');
+		return operation;
 	});
 }
 
@@ -119,7 +129,7 @@ export class ServiceMemory {
 		if (host.source()) return false;
 		if (host.isClosed() || !host.learningSupported() || host.learning.busy) return false;
 		const thread = storedExecutionThread(store, ctx.threadId), preferences = host.preferences();
-		if (!thread || thread.sideParentId || thread.mode === 'plan' || thread.epoch !== ctx.epoch || thread.runId || !thread.modelId || !isConnectionProviderId(modelProvider(thread.modelId)) || !['ready', 'completed'].includes(thread.status) || storedExecutionArchiveMarker(store, thread.id) || storedMemoryThreads(store).some(item => item.runId) || host.hasGate(thread.id) || store.all<WorkbenchQueuedInput>('outbox', thread.id).some(input => input.status !== 'handled') || store.all<Operation>('operation', thread.id).some(op => ['prepared', 'running', 'unknown'].includes(op.status)) || !preferences.learningEnabled || !force && (!preferences.learningInterval || (host.learningCalls.get(thread.id) ?? 0) < preferences.learningInterval)) return false;
+		if (!thread || thread.sideParentId || thread.mode === 'plan' || thread.epoch !== ctx.epoch || thread.runId || !thread.modelId || !isConnectionProviderId(modelProvider(thread.modelId)) || !['ready', 'completed'].includes(thread.status) || storedExecutionArchiveMarker(store, thread.id) || storedMemoryThreads(store).some(item => item.runId) || host.hasGate(thread.id) || storedMemoryOutboxes(store, thread.id).some(input => input.status !== 'handled') || storedMemoryOperations(store, thread.id).some(op => ['prepared', 'running', 'unknown'].includes(op.status)) || !preferences.learningEnabled || !force && (!preferences.learningInterval || (host.learningCalls.get(thread.id) ?? 0) < preferences.learningInterval)) return false;
 		if (!store.all<Message>('message', thread.id).some(message => message.role === 'assistant' && message.runId === ctx.runId)) return false;
 		const job: LearningJob = { source: { ...ctx }, modelId: thread.modelId, accountId: thread.accountId ?? null, thinkingLevel: thread.thinkingLevel, prompt: learningReviewPrompt(store, thread, ctx, skillIndex(store)) };
 		host.learningCalls.set(thread.id, 0);
