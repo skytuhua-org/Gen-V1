@@ -192,7 +192,10 @@ export class SecretScanHost {
     // v1 decision: approval is all-or-nothing per scan — no subset/superset.
     if (expected.length !== given.length || expected.some((fingerprint, index) => fingerprint !== given[index]))
       throw new HarnessError('INVALID_INPUT', 'The approval must cover exactly the findings of this scan.');
-    if (scan.result.findings.some((finding) => finding.confidence === 'high') && input.acknowledgedHigh !== true)
+    // A finding-capped scan may have dropped high-confidence findings the
+    // approver never saw, so capped scans always require the acknowledgement.
+    const capDropped = scan.result.incomplete !== false && scan.result.incomplete.reasons.includes('finding-cap');
+    if ((scan.result.findings.some((finding) => finding.confidence === 'high') || capDropped) && input.acknowledgedHigh !== true)
       throw new HarnessError('INVALID_INPUT', 'High-confidence findings require explicit acknowledgement.');
     const approvalId = randomUUID(), expiresAt = scan.expiresAt;
     const record: StoredSecretApproval = {

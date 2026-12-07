@@ -226,6 +226,26 @@ describe('scan completeness hardening (review round ac52ff6c4)', () => {
     expect((result.incomplete as { reasons: string[] }).reasons).toContain('long-line-truncated');
   });
 
+  it('finding-capped scans require high-confidence acknowledgement even when retained findings are low', () => {
+    const { host } = fixture();
+    __setCapabilityFlagForTests('workspace.secretScanV1', true as never);
+    // Synthesize a scan record whose retained findings are all low/medium but
+    // which was finding-capped: dropped content may hide high-confidence secrets.
+    const lowFinding = {
+      id: 'abc123456789-1', ruleId: 'generic-secret', ruleLabel: 'Generic secret', confidence: 'medium' as const,
+      path: 'src/a.ts', line: 1, preview: 'low…', fingerprint: 'a'.repeat(32),
+    };
+    const scanId = host.record({
+      projectId: 'project', threadId: 'thread', scope: 'push',
+      binding: { head: 'h', branch: 'b' },
+      result: { version: 1, rulesVersion: 1, scope: 'push', findings: [lowFinding], skipped: [], incomplete: { reasons: ['finding-cap'] } },
+    });
+    expect(scanId).toBeTruthy();
+    expect(() => host.approve({ projectId: 'project', threadId: 'thread', scanId: scanId!, fingerprints: [lowFinding.fingerprint], acknowledgedHigh: false })).toThrowError(/acknowledgement|acknowledge|High-confidence/i);
+    const ok = host.approve({ projectId: 'project', threadId: 'thread', scanId: scanId!, fingerprints: [lowFinding.fingerprint], acknowledgedHigh: true });
+    expect(ok.approvalId).toBeTruthy();
+  });
+
   it('caps findings at 500 with finding-cap so the approval schema stays satisfiable', () => {
     const { host } = fixture();
     const lines = Array.from({ length: 510 }, (_, i) => `+token${i} = "gh` + `p_${gen(36, i % 50)}"`).join('\n');
