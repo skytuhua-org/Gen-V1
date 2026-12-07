@@ -37,7 +37,7 @@ export interface IntegrationHostOptions {
 const denied=(message:string)=>new HarnessError('INTEGRATION_SCOPE_DENIED',message);
 const invalidIntegrationEvidence=():never=>{throw new HarnessError('INTEGRATION_HOST_STORE_INVALID','Durable integration host evidence is invalid.');};
 const integrationSettingsSchema=z.looseObject({
- theme:z.enum(['light','dark','system']),modelId:z.string().nullable(),
+ modelId:z.string().nullable().optional(),
  selectedAccounts:z.record(z.string(),z.string().nullable()).optional(),
 });
 function storedIntegrationSettings(store:Store):Snapshot['settings']|null{
