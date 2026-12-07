@@ -51,6 +51,7 @@ function accountUseRows(store:Store,tolerant=false):AccountUse[]{
 function accountRow(store:Store,id:string):ConnectionAccount|null{
  const found=entityRow(store,'account',id);if(!found)return null;const row=checkedAccountState(accountSchema,found.value);if(row.id!==id)invalidAccountState();return row;
 }
+export function storedAccount(store:Store,id:string):ConnectionAccount|null { return accountRow(store,id); }
 function loginLeaseRow(store:Store,id:string):LoginLease|null{
  const found=entityRow(store,'accountLogin',id);if(!found)return null;const row=checkedAccountState(loginLeaseSchema,found.value);if(row.id!==id)invalidAccountState();return row;
 }

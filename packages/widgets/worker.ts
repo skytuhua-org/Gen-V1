@@ -106,7 +106,12 @@ function snapshot() {
     // Fast path checks the whole attribute bag in one call; only a rejection
     // pays the per-attribute pass that keeps the valid names and drops the rest.
     if (!validateRender({ tree: [{ id, tag, attrs, children: [] }], css: '' })) {
-      for (const name of Object.keys(attrs)) if (name !== 'style' && !validateRender({ tree: [{ id, tag, attrs: { [name]: attrs[name]! }, children: [] }], css: '' })) delete attrs[name];
+      for (const name of Object.keys(attrs)) {
+        if (name === 'style' || validateRender({ tree: [{ id, tag, attrs: { [name]: attrs[name]! }, children: [] }], css: '' })) continue;
+        // Never degrade an input to plaintext.
+        if (name === 'type' && tag === 'input') return [];
+        delete attrs[name];
+      }
     }
     const result: RenderNode = { id, tag, attrs, children: Array.from(node.childNodes).flatMap(child => visit(child, depth + 1)) };
     if (['input', 'textarea', 'select', 'option'].includes(tag)) result.value = String(node.value ?? '');

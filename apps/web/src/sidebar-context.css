@@ -122,6 +122,17 @@
   font-size: 12px;
 }
 
+.sidebar .thread-group-project-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.sidebar .thread-group-monogram {
+  flex: 0 0 auto;
+}
+
 .sidebar .thread-group h2 > button {
   width: 100%;
   display: flex;

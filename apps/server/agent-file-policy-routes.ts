@@ -2,8 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Service } from '../../packages/core/service.ts';
 import { HarnessError } from '../../packages/contracts/index.ts';
-import type { ProjectSummary } from '../../packages/contracts/workspace.ts';
 import { agentFilePolicyScopeSchema, readAgentFilePolicy, saveAgentFilePolicy } from '../../packages/core/agent-file-policy-store.ts';
+import { storedWorkspaceProject } from '../../packages/workspace/workspace-custody-state.ts';
 
 const readQuery = z.strictObject({ scope: z.string() });
 const saveBody = z.strictObject({ scope: z.string(), baseRevision: z.number().int().nonnegative(), rulesText: z.string() });
@@ -13,7 +13,7 @@ export function registerAgentFilePolicyRoutes(app: FastifyInstance, service: Ser
 	const validateScope = (scope: string) => {
 		if (scope === 'global') return;
 		const projectId = scope.slice('project:'.length);
-		const project = service.store.get<ProjectSummary>('workspaceProject', projectId);
+		const project = storedWorkspaceProject(service.store, projectId);
 		if (!project || project.authority.kind !== 'local') throw new HarnessError('CAPABILITY_DENIED', 'The local project is unavailable.');
 	};
 	app.get('/api/agent-file-policy', async (request, reply) => {

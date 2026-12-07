@@ -79,3 +79,37 @@ describe('focus styling',()=>{
   expect(css).toContain('prefers-reduced-motion:reduce');
  });
 });
+
+describe('3780-T02 shell landmarks and skip links',()=>{
+ const app=read('apps/web/src/App.tsx');
+ const host=read('apps/web/src/WorkspaceHost.tsx');
+ const settings=read('apps/web/src/Settings.tsx');
+ const styles=read('apps/web/src/styles.css');
+ it('the primary App shell exposes one labelled main workarea with a skip link, never when embedded',()=>{
+  expect(app).toContain('href="#app-main-workarea" className="skip-link"');
+  expect(app).toContain('role:"main",id:"app-main-workarea",tabIndex:-1');
+  expect(app).toContain('embeddedThreadId?{}:{role:"main"');
+ });
+ it('the WorkspaceHost shell exposes one labelled main workarea with a skip link',()=>{
+  expect(host).toContain('href="#workspace-host-main-workarea" className="skip-link"');
+  expect(host).toContain('role="main" id="workspace-host-main-workarea"');
+  expect(host).toContain('aria-label="Workspace home"');
+ });
+ it('skip links are visually hidden until focused and surface a visible focus ring',()=>{
+  const rule=styles.match(/\.skip-link\s*\{([^}]+)\}/);
+  expect(rule,'skip-link base rule exists').not.toBeNull();
+  expect(rule![1]).toContain('clip:rect(0,0,0,0)');
+  const focus=styles.match(/\.skip-link:focus-visible\s*\{([^}]+)\}/);
+  expect(focus,'skip-link focus rule exists').not.toBeNull();
+  expect(focus![1]).toContain('outline:2px solid var(--ui-focus-ring)');
+  expect(focus![1]).toContain('clip:auto');
+ });
+ it('the Settings modal content is a div tabpanel, never a nested main landmark',()=>{
+  expect(settings).not.toMatch(/<main[\s>]/);
+  expect(settings).toContain('<div ref={content} className="settings-content" aria-label="Settings content" role="tabpanel" id="settings-panel"');
+ });
+ it('desktop surfaces keep their own existing main landmarks out of scope drift',()=>{
+  const entry=read('apps/web/src/DesktopEntry.tsx');
+  expect(entry).toContain('<main className="desktop-surface"');
+ });
+});

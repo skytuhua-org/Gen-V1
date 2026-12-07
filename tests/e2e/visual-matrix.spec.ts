@@ -143,6 +143,10 @@ for (const theme of ['dark', 'light'] as const) for (const [viewportName, physic
           await expect(button).toBeFocused();
         }
       }
+      // Active navigation stays theme-readable: repaired tokens never fall back to the dark-only #242424 surface.
+      for (const active of await page.locator('[aria-current="page"]:visible, [aria-current="true"]:visible').all()) {
+        expect(await active.evaluate(node => getComputedStyle(node).backgroundColor), 'active navigation never uses the dark-only fallback').not.toBe('rgb(36, 36, 36)');
+      }
       await page.screenshot({path: resolve(captures, `${name}-keyboard.png`), animations: 'disabled'});
       expect(errors).toEqual([]);
     });

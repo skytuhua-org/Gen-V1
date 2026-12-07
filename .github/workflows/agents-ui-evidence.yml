@@ -2,16 +2,38 @@ name: Agents UI evidence
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, closed]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  group: agents-ui-evidence-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    if: github.event.action != 'closed' && github.event.pull_request.draft == false
+    timeout-minutes: 3
+    outputs:
+      skip: ${{ steps.paths.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci-browser-paths.mjs
+          sparse-checkout-cone-mode: false
+      - id: paths
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/ci-browser-paths.mjs agents-ui-evidence
+
   evidence:
+    needs: changes
+    if: "!cancelled() && github.event.action != 'closed' && github.event.pull_request.draft == false && needs.changes.outputs.skip != 'true'"
     name: Agents grid UI evidence (Windows, pinned Edge)
     runs-on: windows-2022
     timeout-minutes: 20
