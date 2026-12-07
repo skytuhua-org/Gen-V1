@@ -1,4 +1,5 @@
 import {test,expect,type Page,type Route} from '@playwright/test';
+import {AxeBuilder} from '@axe-core/playwright';
 import {projectContext} from '../../scripts/capture-ui/browser-data';
 import {taskFixture,serveTaskFixture,serveTaskSplitLayout} from './task-interface-fixture.ts';
 
@@ -63,6 +64,7 @@ test('Project overview keyboard traversal enters, exits, and restores without a 
   await expect(overview).toBeVisible();await expect(connect).toBeFocused();
   expect(await overview.evaluate(node=>node.hasAttribute('tabindex'))).toBe(false);
   expect(await trigger.evaluate(node=>node.hasAttribute('aria-haspopup'))).toBe(false);
+  expect((await new AxeBuilder({page}).include('.project-overview-popover').analyze()).violations).toEqual([]);
   await expect(overview.locator('button:not([disabled])')).toHaveCount(1);
   await page.keyboard.press('Tab');
   await expect(overview).toHaveCount(0);await expect(page.locator('.workspace-layouts-trigger')).toBeFocused();
@@ -86,7 +88,7 @@ test('Project overview pointer opening keeps trigger focus and Tab enters the fi
   expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
 });
 
-for(const [width,motion] of [[500,'reduce'],[280,'off']] as const)test(`Project overview keyboard escape remains bounded at ${width}px with ${motion} motion`,async({page})=>{
+for(const [width,motion] of [[500,'reduce'],[360,'reduce'],[280,'off']] as const)test(`Project overview keyboard escape remains bounded at ${width}px with ${motion} motion`,async({page})=>{
   await page.setViewportSize({width,height:800});
   if(motion==='reduce')await page.emulateMedia({reducedMotion:'reduce'});
   await host(page);
