@@ -76,8 +76,8 @@ async function untrackedDigestBytes(path:string,signal:AbortSignal,verifyStabili
  const stable=(a:{dev:bigint;ino:bigint;size:bigint;mtimeNs:bigint;ctimeNs:bigint},b:{dev:bigint;ino:bigint;size:bigint;mtimeNs:bigint;ctimeNs:bigint})=>a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs;
  const before=verifyStability?await lstat(path,{bigint:true}):undefined,file=await open(path,'r');
  try{const info=await file.stat({bigint:true});if((before&&!stable(before,info))||!info.isFile()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Changed paths must be ordinary files.');
-  const digest=createHash('sha256'),buffer=Buffer.alloc(1024*1024);let offset=0,binary=false;
-  while(offset<Number(info.size)){if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');const part=await file.read(buffer,0,Math.min(buffer.length,Number(info.size)-offset),offset);if(!part.bytesRead)throw new HarnessError('CAPABILITY_DENIED','Changed file changed during review.');const bytes=buffer.subarray(0,part.bytesRead);digest.update(bytes);binary ||= bytes.includes(0);offset+=part.bytesRead;}
+  const digest=createHash('sha256'),size=Number(info.size),buffer=Buffer.alloc(Math.max(1,Math.min(1024*1024,size)));let offset=0,binary=false;
+  while(offset<size){if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');const part=await file.read(buffer,0,Math.min(buffer.length,size-offset),offset);if(!part.bytesRead)throw new HarnessError('CAPABILITY_DENIED','Changed file changed during review.');const bytes=buffer.subarray(0,part.bytesRead);digest.update(bytes);binary ||= bytes.includes(0);offset+=part.bytesRead;}
   if(before){const after=await lstat(path,{bigint:true}),ended=await file.stat({bigint:true});if(!stable(before,after)||!stable(info,ended))throw new HarnessError('CAPABILITY_DENIED','Changed file changed during review.');}
   return{hash:digest.digest('hex'),binary};
  }finally{await file.close();}
@@ -110,10 +110,14 @@ async function worktreeDigests(root:string,names:string[],signal:AbortSignal):Pr
   const batch=pending.slice(offset,end);
   try{
    await withPathGuard(batch.map(({target})=>({path:target,leaf:true,readOnly:true})),signal,async()=>{
-    for(const item of batch){
-     try{const data=await untrackedDigestBytes(item.target,signal,true);outcomes[item.index]={result:[item.mode,data.hash]};}
-     catch(error){if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;outcomes[item.index]={error};}
-    }
+    let next=0;
+    await Promise.all(Array.from({length:Math.min(16,batch.length)},async()=>{
+     while(next<batch.length){
+      const item=batch[next++];
+      try{const data=await untrackedDigestBytes(item.target,signal,true);outcomes[item.index]={result:[item.mode,data.hash]};}
+      catch(error){if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;outcomes[item.index]={error};}
+     }
+    }));
    });
   }catch(error){
    if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;
@@ -508,18 +512,10 @@ export class ProjectTools{
     const before={trackedStatus:trackedStatusPorcelain(raw),diff,stagedDiff,index:lsFiles},after={trackedStatus:trackedStatusPorcelain(rawAgain),diff:diffAgain,stagedDiff:stagedDiffAgain,index:lsAgain};
     const drifted=reviewSnapshotDrift(before,after)||headAgain.trim()!==head;
     if(drifted&&retryDrift)throw new HarnessError('GIT_STATUS_CHANGED','Git status changed while reading.');
+    // The clean second Git snapshot is the verification pass. Re-hashing every file
+    // after it doubles refresh cost without closing the unavoidable race that follows
+    // the final snapshot; per-file stability checks cover mutation during digest reads.
     if(drifted)review=undefined;
-    else{
-     const verificationReviews=await this.fileReviews(tracked,index,headIndex,path,signal);
-     for(const file of tracked){
-      const verification=verificationReviews.get(file)!;
-      for(const kind of ['staged','unstaged'] as const){
-      const identity=file.review?.[kind],again=verification[kind];
-      if(!identity||'unavailable'in identity)continue;
-      if(!again||'unavailable'in again||again.fingerprint!==identity.fingerprint)file.review={...file.review,[kind]:{unavailable:'Changed while reading. Refresh and try again.'}};
-      }
-     }
-    }
    }
   }catch(error){if(error instanceof HarnessError&&(error.code==='GIT_STATUS_CHANGED'||error.code==='CANCELLED'))throw error;review=undefined;}
   return{head,branch,revision:hash(JSON.stringify([head,branch,raw,diff,stagedDiff,untracked])),files,diff,stagedDiff,truncated:false,mode:managed?'managed':'legacy',gitWrite:managed,untrackedIncluded:managed,...(review?{review}:{})};

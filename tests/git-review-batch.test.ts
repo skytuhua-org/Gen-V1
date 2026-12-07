@@ -42,8 +42,8 @@ it('batches tracked worktree review digests instead of acquiring custody once pe
  const rows=result.files.filter((file:any)=>!file.untracked);
  expect(rows).toHaveLength(300);
  expect(rows.every((file:any)=>typeof file.review?.unstaged?.fingerprint==='string')).toBe(true);
- expect(acquired.batches).toBe(4);
- expect(acquired.sizes).toEqual([256,44,256,44]);
+ expect(acquired.batches).toBe(2);
+ expect(acquired.sizes).toEqual([256,44]);
 },60000);
 
 it('keeps one unsupported row unavailable without erasing other row identities',async()=>{
@@ -61,6 +61,6 @@ it('sizes custody batches by serialized UTF-8 bytes for multibyte paths',async()
  const rows=result.files.filter((file:any)=>!file.untracked);
  expect(rows).toHaveLength(200);
  expect(rows.every((file:any)=>typeof file.review?.unstaged?.fingerprint==='string')).toBe(true);
- expect(acquired.batches).toBeGreaterThan(2);
+ expect(acquired.batches).toBeGreaterThan(1);
  expect(Math.max(...acquired.bytes)).toBeLessThanOrEqual(48*1024);
 },60000);
