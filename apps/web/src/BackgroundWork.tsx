@@ -304,22 +304,29 @@ function refreshBackgroundWork(): Promise<void> {
         return;
       }
       state = { data: parsed.data, loading: false, error: '', sequence: parsed.data.sequence }; publish();
+      connectEvents();
     } catch (cause) {
       state = { ...state, loading: false, error: cause instanceof Error ? cause.message : 'Background work could not load.' }; publish();
     } finally { flight = undefined; }
   })();
 }
+let disconnectEvents: (() => void) | undefined;
+const eventsChanged = () => { clearTimeout(timer); timer = setTimeout(() => void refreshBackgroundWork(), 60); };
+function connectEvents() {
+  // A rejected snapshot has no trustworthy sequence; replaying events from zero can start a second refresh immediately.
+  if (disconnectEvents || !listeners.size) return;
+  // Desktop resyncs as soon as it registers. Wait out the earlier snapshot
+  // so the new read can see changes that preceded registration.
+  const snapshot = flight;
+  const reconnect = () => snapshot && flight === snapshot ? snapshot.then(refreshBackgroundWork) : refreshBackgroundWork();
+  disconnectEvents = subscribe(state.sequence, eventsChanged, connected => { if (!connected) { state = { ...state, error: 'Background work is reconnecting…' }; publish(); } }, reconnect);
+}
 function listen(listener: () => void) {
   listeners.add(listener);
   if (listeners.size === 1) {
-    let cancelled = false, disconnect: (() => void) | undefined;
-    const changed = () => { clearTimeout(timer); timer = setTimeout(() => void refreshBackgroundWork(), 60); };
-    void refreshBackgroundWork().then(() => {
-      if (cancelled || !listeners.size) return;
-      disconnect = subscribe(state.sequence, changed, connected => { if (!connected) { state = { ...state, error: 'Background work is reconnecting…' }; publish(); } }, refreshBackgroundWork);
-    });
-    window.addEventListener('focus', changed);
-    stop = () => { cancelled = true; disconnect?.(); window.removeEventListener('focus', changed); };
+    void refreshBackgroundWork();
+    window.addEventListener('focus', eventsChanged);
+    stop = () => { disconnectEvents?.(); disconnectEvents = undefined; window.removeEventListener('focus', eventsChanged); };
   }
   return () => { listeners.delete(listener); if (!listeners.size) { clearTimeout(timer); stop?.(); stop = undefined; } };
 }

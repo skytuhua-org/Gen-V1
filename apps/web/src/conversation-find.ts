@@ -1,3 +1,4 @@
+import {isPromptClipBoundary} from './prompt-clips';
 export interface TextOffset {start:number;end:number}
 export function findTextOffsets(text:string,query:string):TextOffset[]{
  if(!query)return [];
@@ -22,8 +23,13 @@ export function conversationRanges(root:HTMLElement,query:string,includeSurfaces
   const nodes:Text[]=[];let text='';
   const walker=root.ownerDocument.createTreeWalker(block,NodeFilter.SHOW_TEXT,{acceptNode(node){
    const parent=node.parentElement;
-   if(!parent||parent.closest('input, textarea, select, .sr-only, [hidden], [aria-hidden="true"], [inert], script, style'))return NodeFilter.FILTER_REJECT;
+   if(!parent||parent.closest('input, textarea, select, .sr-only, [hidden], [aria-hidden="true"], script, style'))return NodeFilter.FILTER_REJECT;
    if(!includeSurfaces&&parent.closest('.artifact'))return NodeFilter.FILTER_REJECT;
+   // Clipped prompt content remains searchable while every other inert owner
+   // retains its normal interaction/search exclusion.
+   for(let element:Element|null=parent;element;element=element.parentElement){
+    if(element.hasAttribute('inert')&&!isPromptClipBoundary(element))return NodeFilter.FILTER_REJECT;
+   }
    const closedDetails=parent.closest('details:not([open])');
    if((!parent.getClientRects().length&&!closedDetails)||getComputedStyle(parent).visibility==='hidden')return NodeFilter.FILTER_REJECT;
    const button=parent.closest('button');

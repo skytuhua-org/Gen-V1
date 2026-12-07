@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, it } from 'vitest';
-import { expect as browserExpect, type Browser } from '@playwright/test';
-import { createBundledAssetBrowser, openBundledPage } from './fixtures/bundled-browser.ts';
+import { it } from 'vitest';
+import { expect as browserExpect } from '@playwright/test';
+import { bundledAssetPageFixture } from './fixtures/bundled-browser.ts';
 
 // Issue #1948: an open ActionMenu must not survive focus leaving it — Tab and
 // Shift+Tab close the popup and focus continues in the natural tab order.
@@ -22,15 +22,10 @@ function App() {
 }
 createRoot(document.getElementById('root')!).render(<App />);
 `;
-
-let browser: Browser, javascript: string, css: string;
-beforeAll(async () => {
-  ({browser, javascript, css} = await createBundledAssetBrowser(entry, {launch: process.env.GEN_TEST_CHROMIUM_EXECUTABLE ? {executablePath: process.env.GEN_TEST_CHROMIUM_EXECUTABLE} : {}}));
-}, 30_000);
-afterAll(async () => { await browser?.close(); });
+const openStyled = bundledAssetPageFixture(entry, {launch: process.env.GEN_TEST_CHROMIUM_EXECUTABLE ? {executablePath: process.env.GEN_TEST_CHROMIUM_EXECUTABLE} : {}});
 
 async function mount() {
-  const page = await openBundledPage(browser, javascript, {beforeScript: page => page.addStyleTag({content: css})});
+  const page = await openStyled();
   const trigger = page.getByRole('button', { name: 'Add surface' });
   await trigger.click();
   await page.getByRole('menu').waitFor();

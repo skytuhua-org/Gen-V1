@@ -15,7 +15,7 @@ import type {PackageScreeningV1} from '../contracts/execution-profile.ts';
 const resources=(process as NodeJS.Process&{resourcesPath?:string}).resourcesPath;
 const packagedManifest=resources?join(resources,'host','package.json'):undefined;
 const dependencyManifest=process.versions.electron?(process.env.HARNESS_DESKTOP_HOST_ROOT?join(process.env.HARNESS_DESKTOP_HOST_ROOT,'package.json'):packagedManifest&&existsSync(packagedManifest)?packagedManifest:resolve('package.json')):import.meta.url;
-const semver=createRequire(dependencyManifest)('semver') as {valid:(version:string)=>string|null;validRange:(range:string)=>string|null;satisfies:(version:string,range:string)=>boolean};
+const semver=createRequire(dependencyManifest)('semver') as {valid:(version:string)=>string|null;parse:(version:string)=>{raw:string;version:string;build:string[]}|null;validRange:(range:string)=>string|null;satisfies:(version:string,range:string)=>boolean};
 const MAX_FILE_BYTES=16*1024*1024,VERIFY_CHUNK_BYTES=64*1024;
 const digestSchema=Sha256Hex;
 const inventorySchema=z.strictObject({version:z.literal(1),files:z.array(z.strictObject({path:pluginPathSchema,bytes:z.number().int().min(0).max(MAX_FILE_BYTES),sha256:digestSchema})).min(3).max(4096)});
@@ -37,6 +37,12 @@ const denied=()=>Error('Plug-in integrity verification failed.');
  * range. Anything malformed is incompatible. */
 export function versionCompatible(manifest:PluginManifest,genVersion:string){return Boolean(semver.valid(genVersion)&&semver.valid(manifest.version)&&semver.validRange(manifest.compatibleGenVersions)&&semver.satisfies(genVersion,manifest.compatibleGenVersions));}
 /** True when the string is a valid semantic version. */
+export function canonicalGenVersion(version:string):string|null{
+ const parsed=semver.parse(version);
+ if(!parsed||parsed.raw!==version)return null;
+ const canonical=parsed.version+(parsed.build.length?'+'+parsed.build.join('.'):'');
+ return canonical===version?version:null;
+}
 export function validGenVersion(version:string){return Boolean(semver.valid(version));}
 
 /** Reject junctions/symlinks in every existing ancestor before creating children. */

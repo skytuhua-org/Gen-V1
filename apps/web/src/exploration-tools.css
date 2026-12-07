@@ -36,4 +36,7 @@
 @media(pointer:coarse){.schedule-interval{min-height:44px}.log-event{min-height:44px}}
 .log-entry-mark{position:absolute;left:14px;top:22px;width:1px;height:12px;background:var(--accent);pointer-events:none;transform-origin:top}
 .log-correlation{font-family:var(--code-font,monospace);color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+:root:is([data-motion="reduced"],[data-motion="off"]) .annotation-pin-face{transition:background-color var(--ui-motion-press) var(--ui-ease-enter)}
+:root:is([data-motion="reduced"],[data-motion="off"]) .schedule-window,:root:is([data-motion="reduced"],[data-motion="off"]) .schedule-interval-band,:root:is([data-motion="reduced"],[data-motion="off"]) .log-event{transition:background-color var(--ui-motion-press) var(--ui-ease-enter)}
+:root:is([data-motion="reduced"],[data-motion="off"]) .log-event-indicator{transition:none}
 @media(prefers-reduced-motion:reduce){.annotation-pin-face{transition:background-color var(--ui-motion-press) var(--ui-ease-enter)}.schedule-window,.schedule-interval-band,.log-event{transition:background-color var(--ui-motion-press) var(--ui-ease-enter)}.log-event-indicator{transition:none}}

@@ -2,7 +2,7 @@
 .connection-providers { display:flex;flex-wrap:wrap;gap:8px;margin:12px 0; }
 .connection-providers button { display:inline-flex;align-items:center;min-height:32px;padding:5px 9px;border:1px solid var(--control-border);border-radius:7px;color:var(--text);background:var(--surface);font:inherit;transition:background-color var(--ui-motion-status) var(--ui-ease-enter),border-color var(--ui-motion-status) var(--ui-ease-enter),color var(--ui-motion-status) var(--ui-ease-enter); }
 .connection-providers button:focus-visible { outline:2px solid var(--ui-focus-ring);outline-offset:2px; }
-.connection-providers button:hover:not([aria-checked="true"]) { border-color:var(--muted);background:var(--surface-hover,var(--surface)); }
+.connection-providers button:hover:not([aria-checked="true"]) { border-color:var(--muted);background:var(--hover); }
 .connection-providers button[aria-checked="true"] { color:var(--accent-fg,var(--accent));background:var(--accent-bg,var(--accent-soft));border-color:var(--accent);font-weight:600; }
 .connection-providers button[aria-checked="true"]>svg { margin-right:4px;flex:none; }
 :root:is([data-motion=reduced],[data-motion=off]) .connection-providers button { transition:none; }
@@ -40,6 +40,8 @@
 .composer-account { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
 @media(max-width:600px) { .connection-account-line { align-items: flex-start; flex-wrap: wrap; gap: 5px; }.connection-account-actions { margin-left: 0; flex-wrap: wrap; min-width: 0; } }
 @keyframes connection-default-in { from { opacity: .25; } to { opacity: 1; } }
+:root:is([data-motion="reduced"],[data-motion="off"]) .connection-account-row { transition: background var(--ui-motion-press); }
+:root:is([data-motion="reduced"],[data-motion="off"]) .connection-account-badge,:root:is([data-motion="reduced"],[data-motion="off"]) .connection-account-form { animation-duration: var(--ui-motion-press); }
 @media(prefers-reduced-motion:reduce) { .connection-account-row { transition: background var(--ui-motion-press); }.connection-account-badge,.connection-account-form { animation-duration: var(--ui-motion-press); } }
 
 .connection-auth-summary { display:grid;justify-items:start;gap:6px; }

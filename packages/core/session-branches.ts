@@ -21,6 +21,7 @@ import {
   type SourceCutV1,
 } from '../contracts/session-branch.ts';
 import { digest, type Store } from '../storage/store.ts';
+import { storedAccount } from './accounts.ts';
 import type { ImportedConversationV1 } from '../contracts/session-branch.ts';
 
 /** M14 session branching. Source history stays immutable: Inspect copies a
@@ -410,7 +411,7 @@ export class SessionBranchReadModels {
     if (!thread || thread.kind === 'delegate') throw denied();
     if ((thread.projectId ?? null) !== capture.owner.projectId || (thread.accountId ?? null) !== capture.owner.accountId) throw denied();
     if ((thread.sideParentId ?? null) !== capture.owner.sideParentId) throw denied();
-    if (capture.owner.accountId && !this.store.get('account', capture.owner.accountId)) throw denied();
+    if (capture.owner.accountId && !storedAccount(this.store, capture.owner.accountId)) throw denied();
     return thread;
   }
 

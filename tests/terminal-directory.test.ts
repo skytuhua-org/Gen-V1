@@ -149,8 +149,10 @@ describe('TerminalHost directory launch', () => {
 	it('rejects forged, foreign-owner and expired proofs', async () => {
 		const { host, root } = fixture();
 		const good = await mint(root, 'packages/demo app');
-		const macStart = good.lastIndexOf('.') + 1, forged = good.slice(0, macStart) + (good[macStart] === 'A' ? 'B' : 'A') + good.slice(macStart + 1);
-		await expect(host.open(dir('packages/demo app', forged))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
+		const forgedParts = good.split('.');
+		const mac = forgedParts.at(-1)!;
+		forgedParts[forgedParts.length - 1] = (mac.startsWith('A') ? 'B' : 'A') + mac.slice(1);
+		await expect(host.open(dir('packages/demo app', forgedParts.join('.')))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
 		const foreign = await mint(root, 'packages/demo app', { projectId: 'project-b' });
 		await expect(host.open(dir('packages/demo app', foreign))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
 		const stale = await (async () => {
