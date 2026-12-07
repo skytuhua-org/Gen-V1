@@ -43,10 +43,11 @@ export function isPlainJsonValue(value: unknown): boolean {
     const array = Array.isArray(item);
     if (!array && ![Object.prototype, null].includes(Object.getPrototypeOf(item))) return false;
     const keys = Object.keys(item);
+    const names = Object.getOwnPropertyNames(item);
     if (array) {
-      if (keys.length !== item.length) return false;
+      if (Object.getOwnPropertySymbols(item).length || names.filter(key => key !== 'length').length !== keys.length || keys.length !== item.length) return false;
       for (const key of keys) if (!/^(0|[1-9]\d*)$/.test(key) || Number(key) >= item.length) return false;
-    } else if (Object.getOwnPropertySymbols(item).length || Object.getOwnPropertyNames(item).length !== keys.length) return false;
+    } else if (Object.getOwnPropertySymbols(item).length || names.length !== keys.length) return false;
     for (const key of keys) {
       const descriptor = Object.getOwnPropertyDescriptor(item, key);
       if (!descriptor || !('value' in descriptor)) return false;

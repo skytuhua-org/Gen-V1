@@ -31,6 +31,9 @@ describe('serialized JSON evidence', () => {
     const customArray: unknown[] & { extra?: unknown } = [];
     customArray.extra = 1;
     expect(isPlainJsonValue(customArray)).toBe(false);
+    const hiddenArray: unknown[] = [1];
+    Object.defineProperty(hiddenArray, 'secret', { value: 1 });
+    expect(isPlainJsonValue(hiddenArray)).toBe(false);
     const shared = { leaf: [1] };
     expect(isPlainJsonValue({ shared, again: shared })).toBe(true);
   });
