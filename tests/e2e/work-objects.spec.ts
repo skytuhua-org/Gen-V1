@@ -292,3 +292,32 @@ test('trace zero-duration spans are exact start markers and the caption counts s
  const geometry=await zero.evaluate(el=>{const rect=el.getBoundingClientRect(),track=el.parentElement!.getBoundingClientRect();return {width:rect.width,start:(rect.left-track.left)/track.width};});
  expect(geometry.width).toBeCloseTo(2,0);expect(geometry.start).toBeCloseTo(50/160,3);
 });
+
+test('filtered-out trace selection hides detail, disables the action, and restores on clear',async({page})=>{
+ await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');
+ await page.getByRole('treeitem',{name:'Parse document',exact:true}).click();
+ await expect(page.locator('.trace-detail')).toBeVisible();
+ const action=page.getByRole('button',{name:'Ask about this step',exact:true});
+ await expect(action).toBeEnabled();
+ await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('zzzz-no-match');
+ await expect(page.locator('.trace-detail')).toHaveCount(0);
+ await expect(page.getByRole('status').filter({hasText:'The selected step is hidden by the current filters. Clear the filters to inspect it.'})).toBeVisible();
+ await expect(action).toBeDisabled();
+ await expect(page.locator('.trace-waterfall .work-object-footer')).toContainText('Selected step hidden by filters.');
+ await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('');
+ await expect(page.locator('.trace-detail')).toBeVisible();
+ await expect(action).toBeEnabled();
+});
+
+test('trace selection hidden by non-empty filter results keeps footer precedence truthful',async({page})=>{
+ await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');
+ const footer=page.locator('.trace-waterfall .work-object-footer');
+ await expect(footer).toContainText('Select a step to inspect its timing.');
+ await page.getByRole('treeitem',{name:'Parse document',exact:true}).click();
+ await expect(footer).toContainText('Times come from the trace record.');
+ await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('legacy');
+ await expect(page.locator('.trace-filtered-selection')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Ask about this step',exact:true})).toBeDisabled();
+ await expect(footer).toContainText('Selected step hidden by filters.');
+ await expect(footer).not.toContainText('Times come from the trace record.');
+});

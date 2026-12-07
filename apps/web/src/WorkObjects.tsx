@@ -267,6 +267,9 @@ function TraceWaterfall({element:{props}}:ComponentRenderProps){
  const labelWidth=inline?Math.min(220,Math.max(120,viewportWidth*.45)):220;
  const errorCount=data.spans.filter(span=>span.status==='error').length;
  const range=layout.end>layout.start?layout.end-layout.start:1,tabEntry=layout.rows.some(row=>row.span.id===selected?.id)?selected?.id:layout.rows[0]?.span.id,trackWidth=inline?Math.max(1,viewportWidth-labelWidth):Math.max(360,viewportWidth-220)*zoom;
+ // Filtering never clears the saved selection, but a filtered-out step must not
+ // keep its detail or its action alive while the list says it is absent.
+ const visibleSelected=selected&&layout.rows.some(row=>row.span.id===selected.id)?selected:undefined,hiddenSelected=Boolean(selected&&!visibleSelected);
  return <section className="work-object trace-waterfall" aria-label={data.title??'Trace waterfall'} style={{'--trace-label-width':`${labelWidth}px`} as CSSProperties}>
   <header className="work-object-heading trace-heading">
    {data.title?<h3>{data.title}</h3>:<span/>}
@@ -287,8 +290,9 @@ function TraceWaterfall({element:{props}}:ComponentRenderProps){
    })}</div>
    {!layout.rows.length&&<p className="work-object-empty">{data.spans.length?'No steps match these filters.':'No steps in this trace record.'}</p>}
   </div></div>
-  <MotionRegion open={Boolean(selected)} animate={detailMotion.current}>{selected&&<div className="trace-detail"><div><h4>{selected.name}</h4>{selected.service&&<span className="trace-detail-service">{selected.service}</span>}{selected.detail&&<p>{selected.detail}</p>}</div><dl><div><dt>Status</dt><dd className={`trace-detail-status is-${selected.status}`}>{selected.status}</dd></div><div><dt>Relative start</dt><dd>{selected.startMs===undefined?'No timing in this record':milliseconds(selected.startMs)}</dd></div><div><dt>Duration</dt><dd>{selected.durationMs===undefined?'No timing in this record':milliseconds(selected.durationMs)}</dd></div></dl></div>}</MotionRegion>
-  {p.actionId&&<footer className="work-object-footer"><span className="work-object-footer-caption">Tells the agent you want to discuss the selected step.</span><span>{selected&&saved.sourceRevision!==data.revision?'Select a step again after the source changed.':'Times come from the trace record.'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||saved.sourceRevision!==data.revision} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Ask about this step'}</button></footer>}
+  {hiddenSelected&&<p className="trace-filtered-selection" role="status">The selected step is hidden by the current filters. Clear the filters to inspect it.</p>}
+  <MotionRegion open={Boolean(visibleSelected)} animate={detailMotion.current}>{visibleSelected&&<div className="trace-detail"><div><h4>{visibleSelected.name}</h4>{visibleSelected.service&&<span className="trace-detail-service">{visibleSelected.service}</span>}{visibleSelected.detail&&<p>{visibleSelected.detail}</p>}</div><dl><div><dt>Status</dt><dd className={`trace-detail-status is-${visibleSelected.status}`}>{visibleSelected.status}</dd></div><div><dt>Relative start</dt><dd>{visibleSelected.startMs===undefined?'No timing in this record':milliseconds(visibleSelected.startMs)}</dd></div><div><dt>Duration</dt><dd>{visibleSelected.durationMs===undefined?'No timing in this record':milliseconds(visibleSelected.durationMs)}</dd></div></dl></div>}</MotionRegion>
+  {p.actionId&&<footer className="work-object-footer"><span className="work-object-footer-caption">Tells the agent you want to discuss the selected step.</span><span>{selected&&saved.sourceRevision!==data.revision?'Select a step again after the source changed.':hiddenSelected?'Selected step hidden by filters.':visibleSelected?'Times come from the trace record.':'Select a step to inspect its timing.'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!visibleSelected||saved.sourceRevision!==data.revision||!data.spans.some(span=>span.id===visibleSelected?.id)} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Ask about this step'}</button></footer>}
   <ActionError error={selectionError||action.error}/>
  </section>;
 }

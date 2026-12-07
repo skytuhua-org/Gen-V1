@@ -23,3 +23,4 @@
 .trace-entry-tick{position:absolute;top:0;width:1px;height:8px;background:var(--accent);transform-origin:top;display:block}
 .workflow-move-select{display:block;min-width:0}
 @media(pointer:coarse){.trace-span-content,.trace-track{min-height:44px}.trace-bar{top:14px}}
+.trace-filtered-selection{margin:0;padding:12px 2px 2px;font-size:11px;line-height:1.5;color:var(--muted)}
