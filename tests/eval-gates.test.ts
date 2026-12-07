@@ -1,4 +1,11 @@
-import { expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as fixtures from "../scripts/create-fixtures.ts";
+import { runEvals } from "../evals/runner.ts";
 import { CASES, scoreResults, type EvalResult } from "../evals/cases.ts";
 import { applyReviews } from "../evals/review.ts";
 
@@ -31,4 +38,94 @@ it("requires the designated novel scenario twice",()=>{
 it("accepts the specified 30/36, ten-scenario, category and designated-novel boundary",()=>{
  const results=ledger(); for(const id of ["coding-quantity","research-reconcile"])for(const result of results.filter(r=>r.caseId===id))fail(result);
  expect(scoreResults(results)).toMatchObject({status:"pass",successfulRuns:30,successfulScenarios:10,aggregateGate:"pass",categoryGate:"pass",mandatoryNovelGate:"pass"});
+});
+
+describe("held-out runner", () => {
+ const host = "http://localhost";
+ const modelId = "fixture-model";
+ let root: string;
+ beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "eval-runner-test-")); });
+ afterEach(async () => {
+   vi.restoreAllMocks();
+   await rm(root, { recursive: true, force: true });
+ });
+
+ it("rejects malformed and out-of-range CLI counts before creating output, and keeps the offline report pending", () => {
+   const out = join(root, "report");
+   const run = (...args: string[]) => spawnSync(process.execPath, ["--import", "tsx", "evals/runner.ts", "--out", out, ...args], { encoding: "utf8" });
+   for (const value of ["abc", "0", "-1", "1.5", "0x1", "1e0", "4", "9007199254740993"]) {
+     const result = run("--repetitions", value);
+     expect(result.status, value).toBe(1);
+     expect(result.stderr).toMatch(/repetitions/);
+     expect(existsSync(out)).toBe(false);
+   }
+   const result = run();
+   expect(result.status).toBe(2);
+   expect(JSON.parse(result.stdout)).toMatchObject({ status: "pending", completed: 0, expected: CASES.length * 3 });
+ });
+
+ function fakeHost(snapshotStatus: "ready" | "completed", onPoll?: () => void, onStop?: () => void) {
+   const commands: string[] = [];
+   vi.spyOn(fixtures, "createFixtures").mockImplementation(async root => ({
+     root, repository: root, database: root, pdf: root, sources: [], files: {}, limitations: [], version: 1,
+   }));
+   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+     const path = new URL(String(url)).pathname;
+     if (path === "/api/bootstrap") return Response.json({ csrfToken: "synthetic" });
+     if (path === "/api/models") return Response.json({ models: [{ id: modelId }] });
+     if (path === "/api/commands") {
+       const { type } = JSON.parse(String(init?.body));
+       commands.push(type);
+       if (type === "run.stop") {
+         expect(init?.signal?.aborted).toBe(false);
+         onStop?.();
+       }
+       return Response.json({ result: { id: "thread" } });
+     }
+     if (path === "/api/threads/thread/snapshot") onPoll?.();
+     else expect(path).toBe("/api/snapshot");
+     return Response.json({ threads: [{ id: "thread", status: snapshotStatus }], messages: [], data: [], operations: [], artifacts: [] });
+   });
+   return commands;
+ }
+
+ it("runs each selected repetition when the host completes", async () => {
+   const commands = fakeHost("completed");
+   const report = await runEvals({ destination: join(root, "run"), host, modelId, repetitions: 2 });
+   expect(commands.filter(c => c === "message.send")).toHaveLength(CASES.length * 2);
+   expect(commands).not.toContain("run.stop");
+   expect(report.results.map(r => [r.caseId, r.repetition])).toEqual(CASES.flatMap(c => [[c.id, 1], [c.id, 2]]));
+ });
+
+ it("stops every timed-out run even when the host has not yet reported working", async () => {
+   const commands = fakeHost("ready");
+   const report = await runEvals({ destination: join(root, "timeouts"), host, modelId, repetitions: 1, timeoutMs: 5 });
+   expect(commands.filter(c => c === "run.stop")).toHaveLength(CASES.length);
+   expect(report.score.status).toBe("pending");
+   expect(report.results.every(r => r.assertions.every(a => a.status === "pending" && /timed out/.test(a.evidence)))).toBe(true);
+ });
+
+ it("retains timeout evidence and halts further dispatch when stop is unconfirmed", async () => {
+   const commands = fakeHost("ready", undefined, () => { throw new Error("stop request failed"); });
+   const destination = join(root, "unconfirmed");
+   await expect(runEvals({ destination, host, modelId, repetitions: 2, timeoutMs: 5 })).rejects.toThrow(/timed out.*Could not confirm run.stop/);
+   expect(commands.filter(c => c === "message.send")).toHaveLength(1);
+   expect(commands.filter(c => c === "run.stop")).toHaveLength(1);
+   const partial = JSON.parse(await readFile(join(destination, "results.json"), "utf8"));
+   expect(partial.score.status).toBe("pending");
+   expect(partial.results).toHaveLength(1);
+   expect(partial.results[0].assertions[0].evidence).toMatch(/Could not confirm run.stop/);
+ });
+
+ it("preserves partial results and stops the active run on cancellation", async () => {
+   const controller = new AbortController();
+   const commands = fakeHost("ready", () => controller.abort(new Error("fixture interruption")));
+   const destination = join(root, "aborted");
+   await expect(runEvals({ destination, host, modelId, repetitions: 1, signal: controller.signal })).rejects.toThrow("fixture interruption");
+   expect(commands.filter(c => c === "message.send")).toHaveLength(1);
+   expect(commands.filter(c => c === "run.stop")).toHaveLength(1);
+   const partial = JSON.parse(await readFile(join(destination, "results.json"), "utf8"));
+   expect(partial.score.status).toBe("pending");
+   expect(partial.results).toHaveLength(1);
+ });
 });

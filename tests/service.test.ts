@@ -158,7 +158,7 @@ describe("thread and UI integrity",()=>{
   const hash=createHash("sha256").update("before").digest("hex");
   const grant=await x.send("resource.grant",{path:filename,kind:"file",writable:true},x.threadId) as {result:{id:string}};
   await x.send("message.send",{content:"Prepare",modelId:"test/model"},x.threadId);
-  const op=await x.service.tool({name:"file_replace_prepare",args:{resourceId:grant.result.id,expectedSha256:hash,content:"after"}},x.ctx()) as {id:string;revision:number};
+  const op=await x.service.tool({name:"file_replace_prepare",args:{resourceId:grant.result.id,expectedSha256:hash,content:"after",changeSummary:"Replace before with after in source.txt"}},x.ctx()) as {id:string;revision:number};
   let terminal!:(status:string)=>void;const completed=new Promise<string>(resolve=>{terminal=resolve});
   const unsubscribe=x.store.subscribe(event=>{if(event.type==="data.published"&&x.store.all<{provenance:string}>("data").some(d=>d.provenance.includes("operation:"+op.id)))void x.send("run.stop",{},x.threadId);if(event.type==='operation.succeeded'||event.type==='operation.failed'){const status=x.store.get<{status:string}>('operation',op.id)?.status;if(status&&status!=='running'&&status!=='prepared')terminal(status);}});
   await x.send("operation.approve",{operationId:op.id,revision:op.revision},x.threadId);
@@ -166,6 +166,9 @@ describe("thread and UI integrity",()=>{
   // Windows helper. The test asserts Stop/receipt ordering rather than latency.
   expect(await completed).toBe('succeeded');unsubscribe();
   expect(readFileSync(filename,"utf8")).toBe("after");expect(x.store.get<Thread>("thread",x.threadId)?.status).toBe("stopped");
+  const writeReceipt=x.store.get<{content:string}>("outbox","operation-result:"+op.id);
+  expect(writeReceipt?.content).toContain("Replacement path:");
+  expect(writeReceipt?.content).toContain("Prepared change summary (untrusted model-authored text): \"Replace before with after in source.txt\"");
   expect(await x.service.resolveResource(x.threadId,grant.result.id)).toBe(filename);
  });
  it("a generated operation button leads to native approval and cannot approve by its label",async()=>{

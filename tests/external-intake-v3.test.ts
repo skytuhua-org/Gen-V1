@@ -138,6 +138,34 @@ describe("M10-S09 polling intake", () => {
   });
 });
 
+describe("external intake SQL custody validation", () => {
+  it("fails closed when global intake rows carry thread SQL custody", async () => {
+    const configured = fixture();
+    configured.store.db.prepare("UPDATE entities SET thread_id=? WHERE kind=? AND id=?").run("foreign-thread", "intakeConfig", "global");
+    expect(() => configured.intake.config()).toThrowError(expect.objectContaining({ code: "INTAKE_STORE_INVALID" }));
+
+    const recorded = fixture();
+    await recorded.intake.pollOnce();
+    const record = recorded.intake.records()[0]!;
+    recorded.store.db.prepare("UPDATE entities SET thread_id=? WHERE kind=? AND id=?").run("foreign-thread", "intakeRecord", record.intakeId);
+    expect(() => recorded.intake.records()).toThrowError(expect.objectContaining({ code: "INTAKE_STORE_INVALID" }));
+
+    const delivered = fixture();
+    await delivered.intake.pollOnce();
+    const deliveryKey = JSON.stringify([REPO, "I_issue1", "2026-11-16T00:00:00Z"]);
+    delivered.store.db.prepare("UPDATE entities SET thread_id=? WHERE kind=? AND id=?").run("foreign-thread", "intakeDelivery", deliveryKey);
+    await expect(delivered.intake.pollOnce()).rejects.toMatchObject({ code: "INTAKE_STORE_INVALID" });
+
+    const approving = fixture();
+    await approving.intake.pollOnce();
+    const proposal = approving.intake.records()[0]!;
+    const claim = { intakeId: proposal.intakeId, modelId: "test/model", projectId: null, threadCommandId: randomUUID(), messageCommandId: randomUUID(), createdAt: "2026-11-16T00:00:01Z" };
+    approving.store.internal("fixture.approval-claim", null, () => approving.store.put("intakeApprovalClaim", `approve:${proposal.intakeId}`, null, claim));
+    approving.store.db.prepare("UPDATE entities SET thread_id=? WHERE kind=? AND id=?").run("foreign-thread", "intakeApprovalClaim", `approve:${proposal.intakeId}`);
+    await expect(approving.intake.approve(command("intake.approve"), { intakeId: proposal.intakeId, modelId: "test/model" })).rejects.toMatchObject({ code: "INTAKE_STORE_INVALID" });
+  });
+});
+
 describe("M10-S11 retry classification", () => {
   it("retries only transient read failures with 1000ms and 2000ms delays", async () => {
     let attempts = 0;

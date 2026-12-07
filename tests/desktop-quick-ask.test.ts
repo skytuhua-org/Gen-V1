@@ -169,3 +169,29 @@ it('sent hides and focuses the main window on the sent thread', async () => {
   expect(toMain).not.toContainEqual([DESKTOP_CHANNELS.quickAskSent, { threadId: 'thread-9', target: 'new' }]);
   expect(created[0].window.isVisible()).toBe(false);
 });
+
+it.each(['disable', 'stop'])('discards a late opening after %s and coalesces a fresh retry', async action => {
+  const pending: {signal: AbortSignal; finish: (created: ReturnType<typeof fakeWindow>) => void}[] = [];
+  const { host, toWindow } = makeHost({
+    createWindow: signal => new Promise(resolve => pending.push({
+      signal, finish: ({window}) => resolve({window, webContents: window.webContents}),
+    })),
+  });
+  host.applyConfig(enabledConfig);
+  const first = host.trigger();
+  if (action === 'stop') host.stop(); else host.applyConfig({...enabledConfig, enabled: false});
+  expect(pending[0]!.signal.aborted).toBe(true);
+  host.applyConfig(enabledConfig);
+  const retry = host.trigger();
+  const concurrent = host.trigger();
+  expect(pending).toHaveLength(2);
+  const stale = fakeWindow(), fresh = fakeWindow();
+  pending[0]!.finish(stale);
+  await first;
+  expect(stale.window.isDestroyed()).toBe(true);
+  expect(toWindow).toEqual([]);
+  pending[1]!.finish(fresh);
+  await Promise.all([retry, concurrent]);
+  expect(fresh.window.isVisible()).toBe(true);
+  expect(toWindow).toHaveLength(1);
+});

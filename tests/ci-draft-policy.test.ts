@@ -310,7 +310,7 @@ it('cancels conflicted, closed or draft purge PRs through a trusted no-op event'
 it('keeps exact-source Linux and Windows purge acceptance and all existing path filters',()=>{
   const paths=[...purgeWorkflow.matchAll(/^      - '([^'\n]+)'$/gm)].map(match=>match[1]);
   expect(paths).toEqual(['.github/workflows/m05-purge-qualification.yml','tests/project-memory-service-v3.test.ts','tests/memory-forget-v3.test.ts','packages/core/project-memory.ts','packages/contracts/project-memory.ts','apps/server/project-memory-routes.ts','packages/core/service.ts']);
-  expect(purgeWorkflow).toContain('os: [ubuntu-24.04, windows-latest]');
+  expect(purgeWorkflow).toContain('os: [ubuntu-24.04, windows-2022]');
   expect(purgeWorkflow).toContain('ref: ${{ github.event.pull_request.head.sha || github.sha }}');
   expect(purgeWorkflow).toContain("if ($actual -ne $expected) { throw 'Purge test checkout source SHA mismatch' }");
   expect(purgeWorkflow).toContain('timeout-minutes: 30');

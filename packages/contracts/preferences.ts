@@ -101,6 +101,7 @@ export const DEFAULT_PREFERENCES: UiPreferences = {
     threadNextUnread: 'Alt+Shift+U' },
 };
 const patchSchema = preferencesSchema.partial().extend({ keybindings: keybindings.partial().optional() }).strict();
+export function parsePreferencePatch(value: unknown): PreferencePatch { return patchSchema.parse(value); }
 export function mergePreferences(current: UiPreferences, patch: unknown): UiPreferences {
   const next = patchSchema.parse(patch);
   return readPreferences({ ...current, ...next, keybindings: { ...current.keybindings, ...next.keybindings } });
