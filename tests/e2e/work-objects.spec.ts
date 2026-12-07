@@ -19,7 +19,7 @@ test('workflow lane headers remain fully below the scroll viewport edge',async({
  await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
  const viewport=page.locator('.workflow-lanes-scroll');
  await expect(viewport).toHaveCSS('padding-top','8px');
- const lane=page.getByRole('region',{name:'Ready',exact:true});
+ const lane=page.getByRole('region',{name:'Ready, 2 cards, no cards moved locally',exact:true});
  const header=await lane.locator('header').boundingBox(),container=await viewport.boundingBox();
  expect(header).not.toBeNull();expect(container).not.toBeNull();
  expect(header!.y).toBeGreaterThan(container!.y+8);
@@ -29,32 +29,36 @@ test('shared board move keyboard commits the exact proposal and a source change 
  const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
  const footer=page.locator('.workflow-board .work-object-footer');
  await expect(footer).toContainText('Sends your local moves to the agent as a proposal.');
- await expect(footer.getByRole('button',{name:'Send move (0 cards)',exact:true})).toBeDisabled();
+ await expect(footer.getByRole('button',{name:'No moves to send',exact:true})).toBeDisabled();
+ await expect(page.locator('.workflow-board header').first()).toContainText('3 cards · no unsent changes');
+ await expect(page.locator('.work-object-legend').first()).toHaveText('Lane dots show moved cards — empty = none · half-filled = some · filled = all');
  await page.getByRole('button',{name:retryName,exact:true}).click();
  const move=page.getByRole('combobox',{name:'Move selected card',exact:true});await move.focus();await move.press('ArrowDown');
  await expect(page.getByRole('listbox',{name:'Move selected card',exact:true})).toBeVisible();
  await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');await expect(page.getByRole('button',{name:retryMovedName,exact:true})).toBeFocused();
- await expect(page.getByRole('region',{name:'In review',exact:true})).toContainText('Keep retries ordered');
- await page.getByRole('button',{name:/Send move/,exact:true}).click();
+ await expect(page.getByRole('region',{name:'In review, 2 cards, some cards moved locally',exact:true})).toContainText('Keep retries ordered');
+ await expect(page.locator('.workflow-board header').first()).toContainText('3 cards · 1 unsent move');
+ await expect(footer.getByRole('button',{name:'Send 1 card',exact:true})).toBeEnabled();
+ await page.getByRole('button',{name:/^Send \d+ card/,exact:true}).click();
  await expect.poll(()=>host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({sourceRevision:'board-7',moves:[{cardId:'retry',fromLaneId:'ready',toLaneId:'review'}]});
  await move.click();host.setInput('data',{...suppliedBoard,revision:'board-8'});await host.publish();
  await expect(move).toBeDisabled();await expect(page.getByRole('listbox')).toHaveCount(0);
- await expect(page.getByRole('button',{name:/Send move/,exact:true})).toBeDisabled();
+ await expect(page.getByRole('button',{name:'No moves to send',exact:true})).toBeDisabled();
  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);
 });
 
 test('lane dots classify moved cards as none, some or all per lane',async({page})=>{
  await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
- const mark=(lane:string)=>page.getByRole('region',{name:lane,exact:true}).locator('.workflow-lane-mark');
+ const mark=(lane:string)=>page.getByRole('region',{name:lane}).locator('.workflow-lane-mark');
  await expect(mark('Ready')).toHaveClass(/mark-0/);await expect(mark('In review')).toHaveClass(/mark-0/);await expect(mark('Prepared')).toHaveClass(/mark-0/);
  await page.getByRole('button',{name:retryName,exact:true}).click();
  await page.getByRole('combobox',{name:'Move selected card',exact:true}).focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
- await expect(page.getByRole('region',{name:'In review',exact:true})).toContainText('Keep retries ordered');
+ await expect(page.getByRole('region',{name:'In review, 2 cards, some cards moved locally',exact:true})).toContainText('Keep retries ordered');
  await expect(mark('Ready')).toHaveClass(/mark-0/);
  await expect(mark('In review')).toHaveClass(/mark-1/);
  await page.getByRole('button',{name:notesName,exact:true}).click();
  await page.getByRole('combobox',{name:'Move selected card',exact:true}).focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
- await expect(page.getByRole('region',{name:'Prepared',exact:true})).toContainText('Prepare migration notes');
+ await expect(page.getByRole('region',{name:'Prepared, 1 card, all cards moved locally',exact:true})).toContainText('Prepare migration notes');
  await expect(mark('In review')).toHaveClass(/mark-2/);
  await expect(mark('Prepared')).toHaveClass(/mark-2/);
 });
@@ -74,18 +78,18 @@ test('shared trace choices retain numeric zoom and stale selection authority',as
  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
 });
 test('board keyboard moves are immediate, durable and submit only an explicit proposal',async({page})=>{
- const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');const card=page.getByRole('button',{name:retryName,exact:true});await card.click();await card.press('Alt+ArrowRight');await expect(page.getByRole('region',{name:'In review',exact:true})).toContainText('Keep retries ordered');
- await expect.poll(()=>(host.snapshot.userStates[0].values.view as { placements?: { cardId?: string; laneId?: unknown }[]; previous?: { sourceRevision?: unknown }; collapsedIds?: unknown; sourceRevision?: unknown })?.placements?.find((row)=>row.cardId==='retry')?.laneId).toBe('review');await page.reload();await expect(page.getByRole('region',{name:'In review',exact:true})).toContainText('Keep retries ordered');await page.getByRole('button',{name:/Send move/,exact:true}).click();await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);
+ const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');const card=page.getByRole('button',{name:retryName,exact:true});await card.click();await card.press('Alt+ArrowRight');await expect(page.getByRole('region',{name:'In review, 2 cards, some cards moved locally',exact:true})).toContainText('Keep retries ordered');
+ await expect.poll(()=>(host.snapshot.userStates[0].values.view as { placements?: { cardId?: string; laneId?: unknown }[]; previous?: { sourceRevision?: unknown }; collapsedIds?: unknown; sourceRevision?: unknown })?.placements?.find((row)=>row.cardId==='retry')?.laneId).toBe('review');await page.reload();await expect(page.getByRole('region',{name:'In review, 2 cards, some cards moved locally',exact:true})).toContainText('Keep retries ordered');await page.getByRole('button',{name:/^Send \d+ card/,exact:true}).click();await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);
  expect(host.commands.find(command=>command.type==='action.submit')!.payload.payload).toEqual({sourceRevision:'board-7',moves:[{cardId:'retry',fromLaneId:'ready',toLaneId:'review'}]});expect(host.commands.some(command=>command.type.startsWith('operation.'))).toBe(false);await expect(page.getByText('1 unsent move',{exact:true})).toBeVisible();
 });
 test('board pointer drop moves a card and changed or removed source cards cannot submit',async({page})=>{
- const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');await page.locator('[data-work-card="grant"]').dragTo(page.getByRole('region',{name:'Prepared',exact:true}));await expect(page.getByRole('region',{name:'Prepared',exact:true})).toContainText('Bound document grants');
- host.setInput('data',{...suppliedBoard,revision:'board-8',cards:suppliedBoard.cards.filter(card=>card.id!=='grant')});await host.publish();await expect(page.getByRole('button',{name:/Send move/,exact:true})).toBeDisabled();await expect(page.getByText('The source moved on. Your local move is out of date. Reset to the source or re-do the move.',{exact:true})).toBeVisible();expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+ const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');await page.locator('[data-work-card="grant"]').dragTo(page.getByRole('region',{name:'Prepared, 0 cards, no cards moved locally',exact:true}));await expect(page.getByRole('region',{name:'Prepared, 1 card, all cards moved locally',exact:true})).toContainText('Bound document grants');
+ host.setInput('data',{...suppliedBoard,revision:'board-8',cards:suppliedBoard.cards.filter(card=>card.id!=='grant')});await host.publish();await expect(page.getByRole('button',{name:'No moves to send',exact:true})).toBeDisabled();await expect(page.getByText('The source moved on. Your local move is out of date. Reset to the source or re-do the move.',{exact:true})).toBeVisible();expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
 });
 test('board reset keeps the original source draft recoverable when that revision returns',async({page})=>{
  const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');await page.getByRole('button',{name:retryName,exact:true}).click();await choose(page,'Move selected card','In review');
  host.setInput('data',{...suppliedBoard,revision:'board-8'});await host.publish();await page.getByRole('button',{name:'Reset to source',exact:true}).click();await expect.poll(()=>(host.snapshot.userStates[0].values.view as { placements?: { cardId?: string; laneId?: unknown }[]; previous?: { sourceRevision?: unknown }; collapsedIds?: unknown; sourceRevision?: unknown })?.previous?.sourceRevision).toBe('board-7');
- host.setInput('data',suppliedBoard);await host.publish();await expect(page.getByRole('region',{name:'In review',exact:true})).toContainText('Keep retries ordered');await expect(page.getByRole('button',{name:/Send move/,exact:true})).toBeEnabled();await page.getByRole('button',{name:/Send move/,exact:true}).click();await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);expect((host.commands.find(command=>command.type==='action.submit')!.payload.payload as { sourceRevision?: unknown }).sourceRevision).toBe('board-7');
+ host.setInput('data',suppliedBoard);await host.publish();await expect(page.getByRole('region',{name:'In review, 2 cards, some cards moved locally',exact:true})).toContainText('Keep retries ordered');await expect(page.getByRole('button',{name:/^Send \d+ card/,exact:true})).toBeEnabled();await page.getByRole('button',{name:/^Send \d+ card/,exact:true}).click();await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);expect((host.commands.find(command=>command.type==='action.submit')!.payload.payload as { sourceRevision?: unknown }).sourceRevision).toBe('board-7');
 });
 test('architecture keeps node selection and neighbor context attached to the supplied graph',async({page})=>{
  const {host}=await fixture(page,'ArchitectureCanvas',suppliedGraph);await page.goto('/');await page.getByRole('button',{name:parserName,exact:true}).click();await expect(page.locator('.architecture-detail')).toContainText('Parses only the supplied resource.');await page.getByRole('button',{name:'Focus neighbors',exact:true}).click();await expect(page.locator('[data-architecture-node="queue"]')).toHaveAttribute('data-dimmed','true');await page.reload();await expect(page.getByRole('button',{name:parserName,exact:true})).toHaveAttribute('aria-pressed','true');await expect(page.getByRole('button',{name:'Focus neighbors',exact:true})).toHaveAttribute('aria-pressed','true');await page.getByRole('button',{name:'Ask about this node',exact:true}).click();await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);expect(host.commands.find(command=>command.type==='action.submit')!.payload.payload).toEqual({sourceRevision:'architecture-2',nodeId:'parser'});
@@ -193,7 +197,7 @@ test('invalid replacement data shows an honest unavailable state without externa
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));const {host}=await fixture(page,'ArchitectureCanvas',suppliedGraph);await page.goto('/');await page.getByRole('button',{name:previewName,exact:true}).click();host.setInput('data',{...suppliedGraph,edges:[{from:'preview',to:'absent'}]});await host.publish();await expect(page.getByText('Architecture data is unavailable from the connected source.',{exact:true})).toBeVisible();await expect(page.locator('.architecture-canvas svg')).toHaveCount(0);expect(errors).toEqual([]);
 });
 test('pending proposal actions do not block local board movement or duplicate submission',async({page})=>{
- let release!:()=>void;const pending=new Promise<void>(resolve=>{release=resolve;});const {host}=await fixture(page,'WorkflowBoard',suppliedBoard,{},async()=>{await pending;return {};});try{await page.goto('/');await page.getByRole('button',{name:retryName,exact:true}).click();await choose(page,'Move selected card','In review');await page.getByRole('button',{name:/Send move/,exact:true}).click();await expect(page.getByRole('button',{name:'Sending\u2026',exact:true})).toBeDisabled();await choose(page,'Move selected card','Prepared');await expect(page.getByRole('region',{name:'Prepared',exact:true})).toContainText('Keep retries ordered');expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);}finally{release();}
+ let release!:()=>void;const pending=new Promise<void>(resolve=>{release=resolve;});const {host}=await fixture(page,'WorkflowBoard',suppliedBoard,{},async()=>{await pending;return {};});try{await page.goto('/');await page.getByRole('button',{name:retryName,exact:true}).click();await choose(page,'Move selected card','In review');await page.getByRole('button',{name:/^Send \d+ card/,exact:true}).click();await expect(page.getByRole('button',{name:'Sending\u2026',exact:true})).toBeDisabled();await choose(page,'Move selected card','Prepared');await expect(page.getByRole('region',{name:'Prepared, 1 card, all cards moved locally',exact:true})).toContainText('Keep retries ordered');expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);}finally{release();}
 });
 test('batched theme and narrow captures preserve distinct geometry and reduced motion',async({page},info)=>{
  // This case captures three surfaces in three theme and viewport combinations.
@@ -234,7 +238,7 @@ test('architecture and trace selections have subtle finite perimeter accents wit
 for(const policy of ['off','reduced'] as const){
  test(`app ${policy} settles active board motion and preserves keyboard focus`,async({page})=>{
   await page.emulateMedia({reducedMotion:'no-preference'});await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');const card=page.locator('[data-card-select="retry"]');
-  await page.locator('[data-work-card="retry"]').dragTo(page.getByRole('region',{name:'In review',exact:true}));
+  await page.locator('[data-work-card="retry"]').dragTo(page.getByRole('region',{name:'In review, 1 card, no cards moved locally',exact:true}));
   const result=await page.locator('[data-work-card="retry"]').evaluate(async(node,policy)=>{const before=node.getAnimations().length;document.documentElement.dataset.motion=policy;await Promise.resolve();return {before,after:node.getAnimations().length};},policy);
   expect(result.before).toBeGreaterThan(0);expect(result.after).toBe(0);await expect(card).toBeFocused();await page.evaluate(()=>document.documentElement.dataset.motion='system');expect(await page.locator('[data-work-card="retry"]').evaluate(node=>node.getAnimations().length)).toBe(0);
  });
