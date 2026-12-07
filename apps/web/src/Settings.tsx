@@ -18,6 +18,7 @@ import type { DesktopBridge, ExplorerIntegrationStatus, QuickAskRegistration } f
 import { PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, chordFor, chordNeedsModifier, findChordConflict, shortcutKeys, isReservedChord } from './keyboard-bindings';
 import { matchesShortcut } from './shell-layout';
 import { KeyboardReference } from './KeyboardReference';
+import { SettingsTransfer } from './SettingsTransfer';
 import { DEPENDENCY_NOTICES } from './dependency-notices';
 import { DraftTransfer } from './DraftTransfer';
 import { useDesktop } from './desktop-context';
@@ -87,6 +88,7 @@ export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('quick-ask-enabled', 'Quick ask', 'general', 'hotkey global shortcut quick ask popup any app'), row('quick-ask-shortcut', 'Quick ask shortcut', 'general', 'hotkey global shortcut chord keybinding alt space'),
   ...PREFERENCE_BINDINGS.filter(({ preference }) => preference !== 'quickAsk').map(({ preference, label }) => row(`harness-keybinding-${preference}`, label, 'keybindings', `keyboard shortcut ${preference}`)),
   row('harness-keyboard-reference', 'Shortcut reference', 'keybindings', 'all shortcuts cheat sheet kbd keys chords bindings list'),
+  row('settings-transfer', 'Settings file', 'maintenance', 'export import backup restore preferences profile transfer move another pc reinstall json'),
   row('harness-draft-transfer', 'Move browser drafts', 'maintenance', 'import export recovery transfer'), row('archive', 'Archived threads', 'maintenance', 'restore recovery'), row('harness-export-diagnostics', 'Workspace diagnostics', 'maintenance', 'snapshot counts uncertain operations refresh'), row('harness-paired-devices', 'Paired devices', 'maintenance', 'remote sync phone tablet pairing revoke read only'),
   row('app-version', 'Version & updates', 'about', 'update'), row('harness-licenses', 'T3 Code', 'about', 'copyright MIT license attribution settings account picker'), row('harness-hermes-license', 'Hermes Agent learning', 'about', 'Nous Research MIT license'), row('harness-dependency-notices', 'Dependency notices', 'about', 'licenses'),
   ...DEPENDENCY_NOTICES.map(([name, installed, license]) => row(`license-${name}`, name, 'about', `dependency ${installed} ${license}`)),
@@ -260,14 +262,14 @@ export interface SettingsActions {
 export function Settings({snapshot, ...actions}: SettingsActions & {snapshot: Snapshot}) {
   return <SettingsView {...actions} data={settingsDataFromSnapshot(snapshot)} draftReferences={() => Promise.resolve(snapshotDraftReferences(snapshot))}/>;
 }
-interface GrantResourceRow { id: string; threadId: string; kind: string; label: string; writable: boolean; path: string }
+type GrantResourceRow = SettingsData['resources'][number];
 function GrantResources({resources, busy, setBusy, setError, refresh}: {resources: readonly GrantResourceRow[]; busy: boolean; setBusy: (value: boolean) => void; setError: (message: string) => void; refresh: () => Promise<void>}) {
-  const groups: {key: string; label: string; kind: string; path: string; writable: boolean; grants: {id: string; threadId: string}[]}[] = [];
+  const groups: {key: string; label: string; kind: string; path: string; writable: boolean; grants: GrantResourceRow[]}[] = [];
   for (const resource of resources) {
     const key = `${resource.path}${resource.writable ? '|w' : '|r'}`;
     const existing = groups.find(group => group.key === key);
-    if (existing) existing.grants.push({id: resource.id, threadId: resource.threadId});
-    else groups.push({key, label: resource.label, kind: resource.kind, path: resource.path, writable: resource.writable, grants: [{id: resource.id, threadId: resource.threadId}]});
+    if (existing) existing.grants.push(resource);
+    else groups.push({key, label: resource.label, kind: resource.kind, path: resource.path, writable: resource.writable, grants: [resource]});
   }
   const [menu, setMenu] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -304,6 +306,8 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
   if (groups.length === 0) return <p className="settings-empty">No granted resources.</p>;
   return <>{groups.map(group => {
     const count = group.grants.length;
+    const ownerCount = new Set(group.grants.map(grant => grant.threadId)).size;
+    const ownerLabel = ownerCount === 1 ? group.grants[0].threadTitle || '1 thread' : `${ownerCount} threads`;
     const items = [
       {id: 'read-only', label: 'Read only', checked: !group.writable, onSelect: () => changePermission(group, false)},
       {id: 'approved-changes', label: 'Approved changes allowed', checked: group.writable, onSelect: () => changePermission(group, true)},
@@ -312,6 +316,7 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
     return <div key={group.key} ref={element => { if (element) rows.current.set(group.key, element); else rows.current.delete(group.key); }} className={`grant-row${removing === group.key ? ' removing' : ''}`}>
       <div className="grant-main">
         <strong>{group.label}{count > 1 && <span className="grant-count">×{count}</span>}</strong>
+        <span className="grant-owners" title={ownerLabel}>Granted to {ownerLabel}</span>
         <span>{group.kind} · {group.writable ? 'Approved changes allowed' : 'Read only'}</span>
         <code>{group.path}</code>
       </div>
@@ -367,7 +372,7 @@ export function resolveSettingsFocusTarget(root: HTMLElement, target: Pick<Pendi
 export function SettingsView({data, draftReferences, modelError, refresh, loadModels, close, addResource, initialSection = 'general', environmentSettings, openBrowser, leaveGuard}: SettingsActions & {data: SettingsData; draftReferences: DraftReferenceSource}) {
   const desktop = useDesktop();
   useLayoutEffect(() => registerEditorHandoff('settings-writes', settleSettingsOperations), []);
-  const navigation = useRef<HTMLElement>(null), content = useRef<HTMLElement>(null);
+  const navigation = useRef<HTMLElement>(null), content = useRef<HTMLDivElement>(null);
   const settingsLayout = useRef<HTMLDivElement>(null);
   const visibleSections = SETTINGS_SECTIONS.filter(([id]) => desktop || id !== 'browser');
   const target = legacySections[initialSection] ?? initialSection;
@@ -487,7 +492,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const heading = searching ? `Search results (${rows.length})` : visibleSections.find(([id]) => id === section)?.[1];
   const HeadingIcon = searching ? Search : SECTION_ICONS[section] ?? Settings2;
   const quickAskStatusText = quickAskStatus === 'ready' ? `Ready. Press ${shortcutKeys(preferences.keybindings.quickAsk)} in any app.` : quickAskStatus === 'in-use' ? `${shortcutKeys(preferences.keybindings.quickAsk)} is used by another app. Choose another shortcut, for example Ctrl+Alt+Space.` : quickAskStatus === 'invalid' ? 'Use a shortcut with Ctrl, Alt or Win, for example Alt+Space.' : '';
-  const customRows = new Set(['quick-ask-enabled', 'quick-ask-shortcut', 'harness-personalization', 'chat-width', 'word-wrap', 'harness-project-colors', 'harness-notification-controls', 'harness-accounts', 'harness-skills', 'harness-integrations', 'harness-keyboard-reference', 'harness-paired-devices', 'browser-start-page', 'app-version', 'start-at-sign-in', 'explorer-integration', 'agent-file-protection', 'network-proxy', ...APPEARANCE_FIELDS.map(field => field.id), ...SUBSCRIPTION_CONNECTIONS.map(connection => `provider-${connection.id}`)]);
+  const customRows = new Set(['quick-ask-enabled', 'quick-ask-shortcut', 'harness-personalization', 'chat-width', 'word-wrap', 'harness-project-colors', 'harness-notification-controls', 'harness-accounts', 'harness-skills', 'harness-integrations', 'harness-keyboard-reference', 'harness-paired-devices', 'browser-start-page', 'app-version', 'settings-transfer', 'start-at-sign-in', 'explorer-integration', 'agent-file-protection', 'network-proxy', ...APPEARANCE_FIELDS.map(field => field.id), ...SUBSCRIPTION_CONNECTIONS.map(connection => `provider-${connection.id}`)]);
   const chooseSection = (id: string, after?: () => void) => { if (id === section) { if(id==='providers')setConnectionsOpened(true);setQuery(''); after?.(); return; } requestLeave(() => { if(id==='providers')setConnectionsOpened(true);setQuery(''); setSection(id); after?.(); }); };
   const revealTarget = (item: SupportedSettingRow) => { chooseSection(item.section, () => { if(item.targetId.startsWith('provider-'))setConnectionProvider(item.targetId.slice('provider-'.length)); setPendingTarget({targetId: item.targetId, focusLabel: item.focusLabel, focusId: item.id}); }); };
   const details = (item: SettingsInventoryRow): { description: string; control: ReactNode } => {
@@ -528,7 +533,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
         })}
       </nav>
     </aside>
-    <main ref={content} className="settings-content" aria-label="Settings content" role="tabpanel" id="settings-panel" aria-labelledby={'settings-tab-' + section}><div className="settings-page-heading"><span className="settings-heading-icon"><HeadingIcon size={21} aria-hidden="true"/></span><div><h1>{heading}</h1></div><span className="settings-save-state" data-state={busy ? 'saving' : saved ? 'saved' : 'idle'} role="status">{busy ? 'Saving…' : saved ? <><Check size={12}/>Saved</> : null}</span></div>
+    <div ref={content} className="settings-content" aria-label="Settings content" role="tabpanel" id="settings-panel" aria-labelledby={'settings-tab-' + section}><div className="settings-page-heading"><span className="settings-heading-icon"><HeadingIcon size={21} aria-hidden="true"/></span><div><h1>{heading}</h1></div><span className="settings-save-state" data-state={busy ? 'saving' : saved ? 'saved' : 'idle'} role="status">{busy ? 'Saving…' : saved ? <><Check size={12}/>Saved</> : null}</span></div>
       {error && <p role="status" className="notice error-text">{error}</p>}
       {connectionsOpened && <div data-setting-id="harness-accounts" hidden={searching||section!=='providers'}><Connections snapshot={data} refresh={guardedRefresh} loadModels={refreshModels} onAuthChanged={notifyAccountAuthChanged} providerId={connectionProvider} onProviderChange={setConnectionProvider}/></div>}
       {section === 'appearance' && <div data-setting-id="harness-personalization" hidden={searching}><AppearanceSettings preferences={preferences} theme={data.settings.theme} projects={data.projects} busy={busy} save={(patch, theme, onAccepted) => persist({ preferences: patch, ...(theme ? { theme } : {}) }, onAccepted)} registerLeaveGuard={guard => { appearanceGuard.current = guard; }}/></div>}
@@ -540,6 +545,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
         {rows.length === 0 && <p className="settings-empty">No matching settings.</p>}
       </> : <>
       {matches('start-at-sign-in') && <StartupSettings/>}
+      {matches('settings-transfer') && <section className="settings-row" data-setting-id="settings-transfer"><SettingsTransfer theme={data.settings.theme} preferences={preferences} persist={persist}/></section>}
       {desktop && matches('quick-ask-enabled') && <section className="settings-row" data-setting-id="quick-ask-enabled"><div className="settings-row-copy"><h2>Quick ask</h2><p>Press the shortcut in any app to ask Gen V1 without switching windows.</p></div><div className="settings-row-control"><button type="button" role="switch" aria-label="Quick ask" aria-checked={preferences.quickAskEnabled} disabled={busy} className="settings-switch" onClick={() => void update({ quickAskEnabled: !preferences.quickAskEnabled })}><span/></button></div></section>}
       {desktop && matches('quick-ask-shortcut') && <section className="settings-row" data-setting-id="quick-ask-shortcut"><div className="settings-row-copy"><h2>Quick ask shortcut</h2>{quickAskStatusText && <p>{quickAskStatusText}</p>}</div><div className="settings-row-control"><ShortcutInput action="quickAsk" label="Quick ask" value={preferences.keybindings.quickAsk} bindings={preferences.keybindings} busy={busy || !preferences.quickAskEnabled} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/></div></section>}
       {rows.filter(item => !customRows.has(item.id)).map(item => { const { description, control } = details(item); const row = <section key={item.id} className="settings-row" data-setting-id={item.id==='harness-runtime'?'harness-runtime-summary':item.id} tabIndex={item.id.startsWith('harness-keybinding-')?-1:undefined}><div className="settings-row-copy"><h2>{item.title}</h2>{description&&<p>{description}</p>}</div><div className="settings-row-control">{control}</div></section>; return item.id === 'archive' || item.id === 'project-overview' || item.id === 'project-model-defaults' ? <div key={item.id} className="settings-row-group">{row}{item.id === 'archive' ? archiveRecords : item.id === 'project-overview' ? grantRecords : projectDefaultRecords}</div> : row; })}
@@ -557,6 +563,6 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
       {matches('app-version') && <div data-setting-id="app-version"><p className="settings-version">Gen V1 {version} · {desktop ? 'Windows desktop' : 'Browser build'}</p><UpdateControl/></div>}
       {matches('browser-start-page') && <section className="settings-card" data-setting-id="browser-start-page"><h2>Manual browser</h2>{openBrowser ? <form onSubmit={event => { event.preventDefault(); void persist({ preferences: { browserStartUrl: browserUrl } }); }}><label className="field">Start page<input aria-label="Browser start page" type="url" placeholder="Blank page" maxLength={2048} value={browserUrl} disabled={busy} onChange={event => setBrowserUrl(event.target.value)}/></label><div className="settings-inline-controls"><button className="secondary" data-setting-id="browser-save-start-page" disabled={busy || browserUrl === preferences.browserStartUrl}>Save start page</button><button type="button" className="secondary" data-setting-id="browser-open-browser" disabled={busy} onClick={() => { setBusy(true); void openBrowser(preferences.browserStartUrl).then(close).catch(cause => setError(String(cause))).finally(() => setBusy(false)); }}>Open browser</button></div></form> : <p className="settings-card-intro">Open the manual browser from the Windows desktop workspace. Navigation, reload and stop stay in its toolbar.</p>}</section>}
       </>}
-    </main>
+    </div>
   </div>;
 }

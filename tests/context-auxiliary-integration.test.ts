@@ -8,6 +8,7 @@ import { ContextAuxiliaryCoordinator } from '../packages/core/context-auxiliary'
 import { createPrecomputeExperiment } from '../packages/core/context-compaction';
 import type { RuntimeAdapter, RuntimeCallbacks, StartRun } from '../packages/contracts';
 import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import type { ServiceOptions } from '../packages/core/service.ts';
 
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -45,13 +46,16 @@ function outerRuntime(capture: { callbacks?: RuntimeCallbacks }): RuntimeAdapter
     cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
 }
 
+function auxiliaryServiceFixture(prefix: string, runtime: RuntimeAdapter, approval: NonNullable<ServiceOptions['contextAuxiliaryApproval']>, factory: NonNullable<ServiceOptions['contextAuxiliaryRuntimeFactory']>, admitted = true) {
+  const serviceOptions: ServiceOptions = { contextAuxiliaryApproval: approval, contextAuxiliaryRuntimeFactory: factory,
+    ...(admitted ? { contextAuxiliaryAdmission: async () => () => {} } : {}) };
+  return serviceTestFixture(prefix, { runtime, serviceOptions, removeRoot: true, removeRootRetries: 5, cleanup });
+}
+
 it('runs one approved shadow observer through the Service context.request path without foreground mutation', async () => {
   const outer: { callbacks?: RuntimeCallbacks } = {}, starts: StartRun[] = [], toolCalls: unknown[] = [];
-  const { store, service } = serviceTestFixture('m04-aux-service-', { runtime: outerRuntime(outer), serviceOptions: {
-    contextAuxiliaryApproval: purpose => purpose === 'shadow-relevance' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 2 } : null,
-    contextAuxiliaryRuntimeFactory: auxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":1216}', starts, toolCalls),
-    contextAuxiliaryAdmission: async () => () => {},
-  }, removeRoot: true, removeRootRetries: 5, cleanup });
+  const { store, service } = auxiliaryServiceFixture('m04-aux-service-', outerRuntime(outer), purpose => purpose === 'shadow-relevance' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 2 } : null,
+    auxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":1216}', starts, toolCalls));
   __setCapabilityFlagForTests('context.compilerV1', true);
   const ctx = { threadId: 'thread', runId: 'run', epoch: 2 };
   store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
@@ -80,10 +84,8 @@ it('runs one approved shadow observer through the Service context.request path w
 
 it('without explicit approval the Service shadow path dispatches zero model calls', async () => {
   const outer: { callbacks?: RuntimeCallbacks } = {}, starts: StartRun[] = [], toolCalls: unknown[] = [];
-  const { store, service } = serviceTestFixture('m04-aux-denied-', { runtime: outerRuntime(outer), serviceOptions: {
-    contextAuxiliaryApproval: () => null,
-    contextAuxiliaryRuntimeFactory: auxiliaryRuntime('{"candidateIds":[],"estimatedSavingsBytes":0}', starts, toolCalls),
-  }, removeRoot: true, removeRootRetries: 5, cleanup });
+  const { store, service } = auxiliaryServiceFixture('m04-aux-denied-', outerRuntime(outer), () => null,
+    auxiliaryRuntime('{"candidateIds":[],"estimatedSavingsBytes":0}', starts, toolCalls), false);
   __setCapabilityFlagForTests('context.compilerV1', true);
   const ctx = { threadId: 'thread', runId: 'run', epoch: 2 };
   store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
@@ -135,11 +137,8 @@ it('prepares precompute from the exact admitted Service source cut without delay
     compact: async () => {}, history: async () => [], dispose: async () => {},
   };
   const starts: StartRun[] = [], toolCalls: unknown[] = [];
-  const { store, service } = serviceTestFixture('m04-aux-service-precompute-', { runtime: outer, serviceOptions: {
-    contextAuxiliaryApproval: purpose => purpose === 'compaction-precompute' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 1 } : null,
-    contextAuxiliaryRuntimeFactory: auxiliaryRuntime('{"summary":"preserve the migration constraint and tool pair"}', starts, toolCalls),
-    contextAuxiliaryAdmission: async () => () => {},
-  }, removeRoot: true, removeRootRetries: 5, cleanup });
+  const { store, service } = auxiliaryServiceFixture('m04-aux-service-precompute-', outer, purpose => purpose === 'compaction-precompute' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 1 } : null,
+    auxiliaryRuntime('{"summary":"preserve the migration constraint and tool pair"}', starts, toolCalls));
   __setCapabilityFlagForTests('context.compilerV1', true);
   __setCapabilityFlagForTests('context.precomputeExperimentV1', true);
   store.internal('fixture', 'thread-precompute', () => {
@@ -187,15 +186,14 @@ function deferredAuxiliaryRuntime(text: string, starts: StartRun[]): { factory: 
   };
 }
 
-it('cancels shadow publication when a new foreground owner takes over during await while retaining late usage', async () => {
+it.each([
+  ['cancels', 'a new foreground owner takes over', 'm04-aux-owner-race-', 'owner'],
+  ['suppresses', 'context.compilerV1 is disabled', 'm04-aux-flag-off-', 'flag'],
+] as const)('%s shadow publication when %s during await while retaining late usage', async (_action, _condition, prefix, invalidation) => {
   const outer: { callbacks?: RuntimeCallbacks } = {}, starts: StartRun[] = [];
   const deferred = deferredAuxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":1216}', starts);
   cleanup.push(async () => { deferred.release(); });
-  const { store, service } = serviceTestFixture('m04-aux-owner-race-', { runtime: outerRuntime(outer), serviceOptions: {
-    contextAuxiliaryApproval: purpose => purpose === 'shadow-relevance' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 1 } : null,
-    contextAuxiliaryRuntimeFactory: deferred.factory,
-    contextAuxiliaryAdmission: async () => () => {},
-  }, removeRoot: true, removeRootRetries: 5, cleanup });
+  const { store, service } = auxiliaryServiceFixture(prefix, outerRuntime(outer), purpose => purpose === 'shadow-relevance' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 1 } : null, deferred.factory);
   __setCapabilityFlagForTests('context.compilerV1', true);
   const ctx = { threadId: 'thread', runId: 'run-1', epoch: 2 };
   store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
@@ -205,39 +203,10 @@ it('cancels shadow publication when a new foreground owner takes over during awa
   await service.tool({ name: 'ui_discover', args: { query: 'thread', limit: 1 } }, ctx);
   outer.callbacks!.onEvent({ ...ctx, type: 'context.request', provider: 'hermes', sequence: 4, promptBytes: 104, knownInputs: 1 });
   await eventually(() => starts.length === 1, 'shadow request did not start');
-  store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
+  if (invalidation === 'owner') store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
     id: ctx.threadId, epoch: ctx.epoch + 1, runId: 'run-2', title: 'Fixture', status: 'working', modelId: 'test/model', accountId: null,
   }));
-  deferred.release();
-  await eventually(() => store.all<any>('contextAuxiliaryRequest', ctx.threadId).some(record => record.settled), 'late usage was not retained');
-  await new Promise(resolve => setTimeout(resolve, 20));
-  const lastRequest = store.get<{ value: { lastRequest?: any } }>('usage', ctx.threadId)?.value?.lastRequest;
-  expect(lastRequest?.relevance?.shadow).toBeUndefined();
-  const records = store.all<any>('contextAuxiliaryRequest', ctx.threadId);
-  expect(records).toHaveLength(1);
-  expect(records[0]).toMatchObject({ purpose: 'shadow-relevance', status: 'COMPLETED', settled: true });
-  expect(records[0].modelRequest.usage).toMatchObject({ inputTokens: 13, outputTokens: 4 });
-});
-
-it('suppresses shadow publication when context.compilerV1 is disabled during await while retaining late usage', async () => {
-  const outer: { callbacks?: RuntimeCallbacks } = {}, starts: StartRun[] = [];
-  const deferred = deferredAuxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":1216}', starts);
-  cleanup.push(async () => { deferred.release(); });
-  const { store, service } = serviceTestFixture('m04-aux-flag-off-', { runtime: outerRuntime(outer), serviceOptions: {
-    contextAuxiliaryApproval: purpose => purpose === 'shadow-relevance' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 1 } : null,
-    contextAuxiliaryRuntimeFactory: deferred.factory,
-    contextAuxiliaryAdmission: async () => () => {},
-  }, removeRoot: true, removeRootRetries: 5, cleanup });
-  __setCapabilityFlagForTests('context.compilerV1', true);
-  const ctx = { threadId: 'thread', runId: 'run-1', epoch: 2 };
-  store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
-    id: ctx.threadId, epoch: ctx.epoch, runId: ctx.runId, title: 'Fixture', status: 'working', modelId: 'test/model', accountId: null,
-  }));
-  outer.callbacks!.onEvent({ ...ctx, type: 'context.request', provider: 'hermes', sequence: 1, promptBytes: 101, knownInputs: 1 });
-  await service.tool({ name: 'ui_discover', args: { query: 'thread', limit: 1 } }, ctx);
-  outer.callbacks!.onEvent({ ...ctx, type: 'context.request', provider: 'hermes', sequence: 4, promptBytes: 104, knownInputs: 1 });
-  await eventually(() => starts.length === 1, 'shadow request did not start');
-  __setCapabilityFlagForTests('context.compilerV1', false);
+  else __setCapabilityFlagForTests('context.compilerV1', false);
   deferred.release();
   await eventually(() => store.all<any>('contextAuxiliaryRequest', ctx.threadId).some(record => record.settled), 'late usage was not retained');
   await new Promise(resolve => setTimeout(resolve, 20));

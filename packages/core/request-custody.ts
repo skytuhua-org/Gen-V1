@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { HarnessError, type StartRun } from '../contracts/index.ts';
 import type { ContextCategory, RequestContextV1, RequestPreparationV1 } from '../contracts/request-context.ts';
 import { Store, digest } from '../storage/store.ts';
@@ -66,6 +67,17 @@ function freezeRequestValue<T>(input: T): T {
   freeze(value); return value;
 }
 const fail = (message: string, code = 'STALE_REQUEST_CONTEXT'): never => { throw new HarnessError(code, message, { sendAccepted: false }); };
+const requestGenerationSchema = z.looseObject({ generation: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER) });
+function storedRequestGeneration(store: Store, threadId: string): number | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('requestContextGeneration', threadId) as { threadId: string | null; body: string } | undefined;
+  if (!row) return null;
+  let value: unknown;
+  try { value = JSON.parse(row.body); } catch { fail('The context generation counter is unavailable.', 'INVALID_REQUEST_CONTEXT'); }
+  const parsed = requestGenerationSchema.safeParse(value);
+  const generation = parsed.success ? parsed.data?.generation : undefined;
+  if (typeof generation !== 'number' || row.threadId !== threadId) fail('The context generation counter is unavailable.', 'INVALID_REQUEST_CONTEXT');
+  return generation as number;
+}
 const sameBasis = (left: RequestContextBasis, right: RequestContextBasis): boolean => digest(left) === digest(right);
 
 /** Exact bytes appended to the host prompt, with no footer or role delimiter. */
@@ -120,7 +132,7 @@ export class RequestContextCustody {
     if (Buffer.byteLength(prompt) > 64 * 1024 || Buffer.byteLength(resolvedPrompt) > 256 * 1024) fail('The prepared draft exceeds its byte limit.', 'INVALID_REQUEST_CONTEXT');
     const requestId = 'request:' + randomUUID(), createdAt = Date.now();
     const contextGeneration = this.store.internal('request.context.preparing', basis.threadId, () => {
-      const previous = this.store.get<{ generation: number }>('requestContextGeneration', basis.threadId)?.generation ?? 0;
+      const previous = storedRequestGeneration(this.store, basis.threadId) ?? 0;
       if (!Number.isSafeInteger(previous) || previous < 0 || previous >= Number.MAX_SAFE_INTEGER) fail('The context generation counter is unavailable.', 'INVALID_REQUEST_CONTEXT');
       this.store.put('requestContextGeneration', basis.threadId, basis.threadId, { generation: previous + 1 });
       return previous + 1;

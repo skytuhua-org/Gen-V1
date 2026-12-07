@@ -1,0 +1,70 @@
+import { defineConfig, type PlaywrightTestConfig, type ReporterDescription } from '@playwright/test';
+import { resolve } from 'node:path';
+
+type Config = PlaywrightTestConfig;
+type Use = NonNullable<Config['use']>;
+
+type OutputOptions = {
+  dir: string;
+  dirEnv?: string;
+  jsonEnv?: string;
+};
+
+type WebServerOptions = {
+  viteConfig?: string;
+  port: number;
+  externalEnv?: string;
+  timeoutCommand?: boolean;
+  configLoader?: boolean;
+  includeHost?: boolean;
+  urlPath?: string;
+  command?: string;
+  serverTimeout?: number;
+  cwd?: string;
+};
+
+type E2eConfigOptions = {
+  testMatch?: Config['testMatch'];
+  projects?: Config['projects'];
+  grep?: Config['grep'];
+  timeout?: number;
+  expectTimeout?: number | null;
+  output: OutputOptions;
+  reporter?: Config['reporter'];
+  use: Use;
+  webServer?: WebServerOptions;
+};
+
+export function e2ePlaywrightConfig(options: E2eConfigOptions) {
+  const { output, webServer } = options;
+  const outputDir = output.dirEnv ? process.env[output.dirEnv] ?? output.dir : output.dir;
+  const reporter: Config['reporter'] = output.jsonEnv
+    ? [['list'], ['json', { outputFile: process.env[output.jsonEnv] ?? `${output.dir}/results.json` }]] as ReporterDescription[]
+    : options.reporter;
+  const prefix = webServer?.timeoutCommand && process.platform !== 'win32' ? 'exec timeout --kill-after=5s 300s ' : '';
+  const server = webServer && {
+    command: webServer.command ?? `${prefix}${[
+      'pnpm exec vite',
+      webServer.viteConfig ? `--config tests/e2e/${webServer.viteConfig}.vite.config.ts` : '',
+      webServer.configLoader ? '--configLoader runner' : '',
+      webServer.includeHost === false ? '' : '--host 127.0.0.1',
+      `--port ${webServer.port} --strictPort`,
+    ].filter(Boolean).join(' ')}`,
+    cwd: webServer.cwd ?? resolve(import.meta.dirname, '../..'),
+    url: `http://127.0.0.1:${webServer.port}${webServer.urlPath ?? ''}`,
+    reuseExistingServer: false,
+    ...(webServer.serverTimeout ? { timeout: webServer.serverTimeout } : {}),
+  };
+  return defineConfig({
+    testDir: '.',
+    ...(options.projects ? { projects: options.projects } : { testMatch: options.testMatch }),
+    ...(options.grep ? { grep: options.grep } : {}),
+    workers: 1,
+    timeout: options.timeout ?? 30_000,
+    ...(options.expectTimeout === null ? {} : { expect: { timeout: options.expectTimeout ?? 3_500 } }),
+    outputDir,
+    ...(reporter ? { reporter } : {}),
+    use: options.use,
+    ...(webServer ? { webServer: webServer.externalEnv && process.env[webServer.externalEnv] === '1' ? undefined : server } : {}),
+  });
+}

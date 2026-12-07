@@ -104,6 +104,22 @@ describe('official runtime storage and subprocess isolation', () => {
     } finally { await rm(dataDir, {recursive:true, force:true}); }
   });
 
+  it('rejects semantically malformed manifest evidence during save reconciliation without rewriting it', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'official-shape-'));
+    try {
+      const state = await openManifest(dataDir, 'claude-code', 'thread-a', null);
+      state.value.sessionId = 'native-session';
+      await saveManifest(state);
+      const malformed = { ...state.value, inputs: { evil: { inputIds: 'not-array', runId: 7, epoch: 'bad', observed: 'yes' } } };
+      const bytes = JSON.stringify(malformed);
+      await writeFile(state.path, bytes);
+      const stale = { ...state, value: { ...state.value, inputs: {} } };
+      await expect(saveManifest(stale)).rejects.toMatchObject({ code: 'OFFICIAL_SESSION_MISMATCH' });
+      expect(await readFile(state.path, 'utf8')).toBe(bytes);
+      expect(await readdir(dirname(state.path))).toEqual(['session.json']);
+    } finally { await rm(dataDir, { recursive: true, force: true }); }
+  });
+
   it.each(['hard-linked', 'oversized'] as const)('rejects %s manifest custody', async kind => {
     const dataDir = await mkdtemp(join(tmpdir(), 'official-manifest-bound-'));
     try {

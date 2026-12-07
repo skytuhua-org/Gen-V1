@@ -8,6 +8,7 @@ import {
   type ConversationUpdates,
 } from '../contracts/conversation-read-models.ts';
 import {digest, type Store} from '../storage/store.ts';
+import { messageSql, nextMessageOffset, sqlJson } from '../storage/message-projection.ts';
 
 type Target = z.output<typeof conversationTargetSchema>;
 interface OwnerRow extends ConversationOwner {kind: string | null; parentThreadId: string | null; sideParentId: string | null; workspaceId: string | null; accountId: string | null; createdAt: string; archived: number}
@@ -24,7 +25,6 @@ const cursorSchema = z.discriminatedUnion('kind', [
   z.strictObject({kind: z.literal('updates'), scope: z.string(), sequence: z.number().int().nonnegative(), revision: z.string()}),
 ]);
 type Cursor = z.infer<typeof cursorSchema>;
-const sqlJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
 const sqlJsonType = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_type(body,'${path}') END`;
 
 // Fixed projections never materialize a canonical Thread, Snapshot or global transcript.
@@ -42,10 +42,9 @@ const ownerSelect = `SELECT id AS threadId,substr(${sqlJson('$.title')},1,160) A
     AND ${sqlJsonType('$.projectName')} IN ('text','null') AND ${sqlJsonType('$.runId')} IN ('text','null')
     AND ${sqlJsonType('$.modelId')} IN ('text','null')`;
 const messageWhere = `kind='message' AND thread_id=? AND json_valid(body) AND ${sqlJson('$.threadId')}=? AND ${sqlJson('$.id')}=id AND ${sqlJsonType('$.id')}='text' AND ${sqlJsonType('$.threadId')}='text'`;
-const messageSelect = `SELECT rowid AS row,id,${sqlJson('$.threadId')} AS threadId,
-  ${sqlJson('$.role')} AS role,${sqlJson('$.createdAt')} AS createdAt,${sqlJson('$.runId')} AS runId,
+const messageSelect = `SELECT ${messageSql.columns},
   CASE WHEN ${sqlJsonType('$.content')}='text' AND instr(${sqlJson('$.content')},char(0))=0
-    THEN substr(${sqlJson('$.content')},?,4096) ELSE NULL END AS content,length(${sqlJson('$.content')}) AS contentLength,
+    THEN ${messageSql.slice} ELSE NULL END AS content,${messageSql.length} AS contentLength,
   gen_conversation_revision(body) AS revision FROM entities`;
 
 /** Read-only Personal capture. Scopes are bounded, revocable read fences, never command grants. */
@@ -199,11 +198,8 @@ export class ConversationReadModels {
   }
   private slice(row: MessageRow, scope: string, offset = 0): ConversationMessage {
     if (typeof row.content !== 'string') throw unavailable();
-    const length = [...row.content].length;
-    // SQLite counts an unpaired escaped surrogate once but its UTF-8 decoder can
-    // return several replacement characters. Never publish mismatched offsets.
-    if (!Number.isSafeInteger(row.contentLength) || row.contentLength < offset || length !== Math.min(4096, row.contentLength - offset)) throw unavailable();
-    const next = offset + length;
+    const next = nextMessageOffset(row.content, row.contentLength, offset);
+    if (next === null) throw unavailable();
     return conversationMessageSchema.parse({id: row.id, threadId: row.threadId, role: row.role, createdAt: row.createdAt, runId: row.runId, revision: row.revision,
       content: row.content, contentOffset: offset, contentLength: row.contentLength,
       nextContentCursor: next < row.contentLength ? this.encode({kind: 'content', scope, position: next, messageId: row.id, row: row.row, revision: row.revision}) : null});
