@@ -121,7 +121,7 @@ function HumanStepCard({ step, work, onRespond, onDecline, onSettled }: { step: 
         {cardError && <p role="alert" className="error-text">{cardError}</p>}
         <div className="background-actions">
           <button type="button" className="quiet" aria-label={`Decline response for ${work.title}`} disabled={busy} onClick={() => void run(() => onDecline(step.requestId, step.questionRevision, step.owner.threadId), declineButton)} ref={declineButton}>Decline</button>
-          <button ref={respondButton} className="primary" disabled={busy}>{busy ? 'Submitting…' : 'Respond'}</button>
+          <button ref={respondButton} className="primary" aria-label={`${busy ? 'Submit response' : 'Respond'} to human step for ${work.title}`} disabled={busy}>{busy ? 'Submitting…' : 'Respond'}</button>
         </div>
       </form>}
     {step.requiredAction === 'credential' && cardError && <p role="alert" className="error-text">{cardError}</p>}
@@ -191,7 +191,7 @@ function ScheduleRow({ schedule, props }: { schedule: Schedule; props: Backgroun
     </div>
     <div className="background-actions">
       <span className="background-state" data-state={schedule.state.toLowerCase()}>{schedule.paused ? 'Paused' : schedule.state}</span>
-      <button type="button" className="quiet" disabled={busy || schedule.state === 'CANCELLED'} onClick={() => void toggle()}>{schedule.paused ? 'Resume' : 'Pause'}</button>
+      <button type="button" className="quiet" aria-label={`${schedule.paused ? 'Resume' : 'Pause'} schedule: ${triggerLabel(schedule)}, next ${when(schedule.nextDueAtMs)}`} disabled={busy || schedule.state === 'CANCELLED'} onClick={() => void toggle()}>{schedule.paused ? 'Resume' : 'Pause'}</button>
     </div>
     {rowError && <p role="alert" className="error-text">{rowError}</p>}
   </li>;
@@ -228,8 +228,8 @@ function IntakeSection({ intake, models, defaultModelId, props }: { intake: Back
             <Select aria-label={`Model for approved task: ${record.proposedTask.title}`} value={modelId} onValueChange={setModelId} disabled={models.length === 0}
               options={[{ value: '', label: 'Choose a model' }, ...models.map(model => ({ value: model.id, label: model.name }))]} />
           </div>
-          <button type="button" className="quiet" disabled={busyId === record.intakeId} onClick={() => void act(record.intakeId, () => props.onReject(record.intakeId))}>Reject</button>
-          <button type="button" className="primary" disabled={busyId === record.intakeId || !modelId} onClick={() => void act(record.intakeId, () => props.onApprove(record.intakeId, modelId))}>Approve</button>
+          <button type="button" className="quiet" aria-label={`Reject external task: ${record.proposedTask.title}`} disabled={busyId === record.intakeId} onClick={() => void act(record.intakeId, () => props.onReject(record.intakeId))}>Reject</button>
+          <button type="button" className="primary" aria-label={`Approve external task: ${record.proposedTask.title}`} disabled={busyId === record.intakeId || !modelId} onClick={() => void act(record.intakeId, () => props.onApprove(record.intakeId, modelId))}>Approve</button>
         </div>
       </li>)}
     </ul>
