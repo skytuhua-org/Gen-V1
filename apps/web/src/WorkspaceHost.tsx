@@ -267,7 +267,7 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
   const openSettings = (target?: string) => fail(async () => {settingsInvoker.current = document.activeElement as HTMLElement | null; setSettingsTarget(target); await prepare(); setSettingsOpen(true);});
   const toggleShortcuts = () => {if (settingsOpen) {closeSettingsGuarded(); return;} if (!document.querySelector('dialog[open]')) void openSettings('keybindings');};
 
-  const stopFocused = () => {const card=(document.activeElement as HTMLElement|null)?.closest<HTMLElement>('[data-agent-id]');const agent=card?controller.getSnapshot().agents.find(item=>item.agentId===card.dataset.agentId):undefined;if(agent&&agent.status==='working')void composers.stop(agent);};
+  const stopFocused = () => {const card=(document.activeElement as HTMLElement|null)?.closest<HTMLElement>('[data-agent-id]');const agent=card?controller.getSnapshot().agents.find(item=>item.agentId===card.dataset.agentId):undefined;if(!agent||agent.status!=='working')return false;void composers.stop(agent);return true;};
   const shortcuts = useRef({action, openSettings, stopFocused, toggleShortcuts, settingsOpen}); shortcuts.current = {action, openSettings, stopFocused, toggleShortcuts, settingsOpen};
   const keybindings = JSON.stringify(preferences.keybindings);
   useEffect(() => {
@@ -278,13 +278,18 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
         event.preventDefault(); shortcuts.current.toggleShortcuts(); return;
       }
       if (document.querySelector('dialog[open]')) return;
-      const stopEscape = preferences.keybindings.stop === 'Escape' && matchesShortcut(event, 'Escape');
-      if (!stopEscape && !event.ctrlKey && !event.metaKey && !event.altKey && editableTarget) return;
+      // Editable targets own every key: no global binding may fire from text
+      // entry. The stop chord alone is evaluated, and only consumes the event
+      // when a working owner was actually found and stop was initiated.
+      if (editableTarget) {
+        if (matchesShortcut(event, preferences.keybindings.stop) && shortcuts.current.stopFocused()) event.preventDefault();
+        return;
+      }
       if (matchesShortcut(event, preferences.keybindings.openSettings)) {event.preventDefault(); shortcuts.current.openSettings();}
       else if (matchesShortcut(event, preferences.keybindings.newThread)) {event.preventDefault(); shortcuts.current.action('new-thread');}
       else if (matchesShortcut(event, preferences.keybindings.search)) {event.preventDefault(); setOpen(true); setLayout(value => ({...value, sidebarCollapsed: false})); setSearchFocusRequest(value => value + 1);}
       else if (matchesShortcut(event, preferences.keybindings.toggleSidebar)) {event.preventDefault(); if (mobile) setOpen(value => !value); else setLayout(value => ({...value, sidebarCollapsed: !value.sidebarCollapsed}));}
-      else if (matchesShortcut(event, preferences.keybindings.stop)) {event.preventDefault(); shortcuts.current.stopFocused();}
+      else if (matchesShortcut(event, preferences.keybindings.stop)) {if (shortcuts.current.stopFocused()) event.preventDefault();}
       else if (!editableTarget && matchesShortcut(event, chordFor('show-shortcuts'))) {event.preventDefault(); shortcuts.current.openSettings('keybindings');}
     };
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
