@@ -10,6 +10,7 @@ import { createAgentSession, ModelRuntime, SessionManager, SettingsManager, type
 import { cases, type TaskCase } from './cases.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
 import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
+import { driverArgvDigest } from './driver-argv.ts';
 import { createPiReadObserver, observedSourceEvidence, pathsEquivalent, prohibitedReadCount, type PiReadObservation } from './pi-read-provenance.ts';
 import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
@@ -115,7 +116,7 @@ function validateFrozenAuthorization(manifest: Manifest, costCap: number, timeou
   }
   const dependency = (JSON.parse(readFileSync('package.json', 'utf8')) as { dependencies?: Record<string, string> }).dependencies?.['@earendil-works/pi-coding-agent'];
   if (dependency !== '1.8.0') throw new Error('Standalone Pi control requires the source-pinned Pi SDK 1.8.0 dependency');
-  if (control.driver.argvDigest !== sha256(JSON.stringify(process.argv.slice(2)))) throw new Error('Frozen standalone Pi driver argv does not match this invocation');
+  if (control.driver.argvDigest !== driverArgvDigest(process.argv.slice(2))) throw new Error('Frozen standalone Pi driver argv does not match this invocation');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' }).trim();
   if (head !== control.commit || dirty) throw new Error('Live dispatch requires the exact clean frozen control-driver commit');
