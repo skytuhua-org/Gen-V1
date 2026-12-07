@@ -1,4 +1,4 @@
-import {afterAll, beforeAll} from 'vitest';
+import {afterAll, beforeAll, onTestFinished} from 'vitest';
 import {build, type Plugin} from 'esbuild';
 import {chromium, type Browser, type Page} from '@playwright/test';
 
@@ -18,11 +18,19 @@ function useBrowserLifecycle(start: () => unknown | Promise<unknown>, stop: () =
   afterAll(stop, closeTimeout);
 }
 
+export function closePageAfterTest(page: Page): void {
+  onTestFinished(async () => { if (!page.isClosed()) await page.close(); });
+}
+
 export type BundledBrowserFixtureOptions = BundledBrowserOptions & {timeout?: number; closeTimeout?: number};
 export type BundledBrowserFixture = {browser: Browser; script: string; open: (options?: BundledPageOptions) => Promise<Page>};
 
 export function bundledBrowserFixture(fixture: string, options: BundledBrowserFixtureOptions = {}): BundledBrowserFixture {
-  const bundled = {open: (pageOptions: BundledPageOptions = {}) => openBundledPage(bundled.browser, bundled.script, pageOptions)} as BundledBrowserFixture;
+  const bundled = {open: async (pageOptions: BundledPageOptions = {}) => {
+    const page = await openBundledPage(bundled.browser, bundled.script, pageOptions);
+    onTestFinished(async () => { if (!page.isClosed()) await page.close(); });
+    return page;
+  }} as BundledBrowserFixture;
   useBrowserLifecycle(async () => { Object.assign(bundled, await createBundledBrowser(fixture, options)); }, async () => { await bundled.browser?.close(); }, options.timeout, options.closeTimeout);
   return bundled;
 }

@@ -49,7 +49,7 @@ describe('project leaf loading states', () => {
   }
 
   it('reserves project rows immediately and reveals structural feedback only after 150ms', async () => {
-    const page=await open();try {
+    const page=await open();
       expect(await page.locator('.tool-loading-state [aria-busy="true"]').count()).toBe(1);
       expect(await page.locator('.loading-state-skeleton .loading-skeleton').count()).toBeGreaterThanOrEqual(3);
       expect(await page.getByText('No project connected.',{exact:true}).count()).toBe(0);
@@ -59,20 +59,18 @@ describe('project leaf loading states', () => {
       await page.clock.runFor(1);
       expect(await page.locator('.loading-state-skeleton').isVisible()).toBe(true);
       expect(await page.getByRole('status').innerText()).toBe('Loading project…');
-    }finally{await page.close();}
   });
 
   it('cancels delayed feedback for a fast load and shows real content immediately', async () => {
-    const page=await open();try {
+    const page=await open();
       await page.clock.runFor(100);await loaded(page);await page.clock.runFor(200);
       expect(await page.locator('.loading-state-skeleton').count()).toBe(0);
       expect(await page.getByRole('status').count()).toBe(0);
       expect(await page.getByText('Retained project',{exact:true}).isVisible()).toBe(true);
-    }finally{await page.close();}
   });
 
   it('retains the loaded input, selection, focus and draft throughout refresh and read failure', async () => {
-    const page=await open();try {
+    const page=await open();
       await loaded(page);await page.getByRole('button',{name:'main',exact:true}).click();
       const input=page.getByRole('textbox',{name:'New branch'});await input.fill('unsent-branch');await input.focus();
       await page.evaluate(()=>{const input=document.querySelector('input')!;input.setSelectionRange(2,7);(window as unknown as FixtureWindow).savedInput=input;(window as unknown as FixtureWindow).setLoad(true);});
@@ -85,11 +83,10 @@ describe('project leaf loading states', () => {
       expect(await input.evaluate(node=>node===(window as unknown as FixtureWindow).savedInput)).toBe(true);
       expect(await input.inputValue()).toBe('unsent-branch');
       expect(await page.getByRole('alert').innerText()).toBe('Project read failed');
-    }finally{await page.close();}
   });
 
   it('marks the pending action busy immediately, keeps its label and draft, and recovers locally after rejection', async () => {
-    const page=await open();try {
+    const page=await open();
       await loaded(page);await page.getByRole('button',{name:'main',exact:true}).click();
       const input=page.getByRole('textbox',{name:'New branch'}),button=page.getByRole('button',{name:'Create branch',exact:true});
       await input.fill('preserve-on-failure');await button.click();
@@ -101,20 +98,18 @@ describe('project leaf loading states', () => {
       expect(await page.getByRole('alert').innerText()).toBe('Project action failed');
       await button.click();await page.evaluate(()=>(window as unknown as FixtureWindow).acceptAction());
       await input.waitFor({state:'hidden'});
-    }finally{await page.close();}
   });
 
   it('ends first-load skeletons on error without inventing a connected project', async () => {
-    const page=await open();try {
+    const page=await open();
       await page.clock.runFor(160);await page.evaluate(()=>(window as unknown as FixtureWindow).failLoad());await page.getByRole('alert').waitFor();
       expect(await page.locator('.loading-state-skeleton').count()).toBe(0);
       expect(await page.getByRole('alert').innerText()).toBe('Project read failed');
       expect(await page.getByText('Retained project',{exact:true}).count()).toBe(0);
-    }finally{await page.close();}
   });
 
   it('keeps skeletons static with reduced motion, app motion off and reduced transparency', async () => {
-    const page=await open();try {
+    const page=await open();
       const session=await page.context().newCDPSession(page);
       await session.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'},{name:'prefers-reduced-transparency',value:'reduce'}]});
       await page.evaluate(()=>{document.documentElement.className='app-shell';document.documentElement.dataset.panelAnimations='false';});await page.clock.runFor(160);
@@ -122,11 +117,10 @@ describe('project leaf loading states', () => {
       const styles=await page.locator('.loading-skeleton').evaluateAll(nodes=>nodes.map(node=>{const style=getComputedStyle(node);return {animation:style.animationName,background:style.backgroundColor,filter:style.backdropFilter};}));
       expect(styles.every(style=>style.animation==='none'&&style.filter==='none'&&style.background!=='rgba(0, 0, 0, 0)')).toBe(true);
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-    }finally{await page.close();}
   });
 
   it('fills the tool width under the real app stylesheet instead of inheriting the legacy root loader flex layout', async () => {
-    const page=await open();try {
+    const page=await open();
       await page.emulateMedia({reducedMotion:'reduce'});
       await page.evaluate(()=>document.documentElement.dataset.theme='dark');
       await page.clock.runFor(160);
@@ -138,6 +132,5 @@ describe('project leaf loading states', () => {
       await loaded(page);
       const row=await page.getByRole('button',{name:'main',exact:true}).boundingBox();
       expect(row?.width).toBeGreaterThan(340);
-    }finally{await page.close();}
   });
 });

@@ -44,16 +44,15 @@ describe('saved draft committed ownership',()=>{
   return page;
  }
  it('keeps a pending restore available when a disabled render suspends',async()=>{
-  const page=await pendingRestore();try{
+  const page=await pendingRestore();
    await page.evaluate(()=>(window as unknown as FixtureWindow).suspend());
    await expect.poll(()=>page.evaluate(()=>Boolean((window as unknown as FixtureWindow).attempted))).toBe(true);
    expect(await page.getByRole('button',{name:'Saved drafts',exact:true}).isEnabled()).toBe(true);
    await page.evaluate(()=>(window as unknown as FixtureWindow).finishPlan!());
    await expect.poll(()=>page.getByRole('dialog',{name:'Restore saved draft'}).count()).toBe(1);
-  }finally{await page.close();}
  });
  it('blocks the pending restore when disabled commits and recovers after enabling',async()=>{
-  const page=await pendingRestore();try{
+  const page=await pendingRestore();
    await page.evaluate(()=>(window as unknown as FixtureWindow).disable());
    await expect.poll(()=>page.getByRole('button',{name:'Saved drafts',exact:true}).isDisabled()).toBe(true);
    await page.evaluate(()=>(window as unknown as FixtureWindow).finishPlan!());
@@ -64,6 +63,5 @@ describe('saved draft committed ownership',()=>{
    await page.getByRole('button',{name:'Restore',exact:true}).click();
    await page.evaluate(()=>(window as unknown as FixtureWindow).finishPlan!());
    await expect.poll(()=>page.getByRole('dialog',{name:'Restore saved draft'}).count()).toBe(1);
-  }finally{await page.close();}
  });
 });

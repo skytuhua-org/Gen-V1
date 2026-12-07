@@ -59,7 +59,6 @@ describe('structure-matched first-load feedback', () => {
 
   for (const [view, structure] of Object.entries(views)) for (const width of [1440, 1024, 768]) it(`${view} reserves its layout at ${width}, delays feedback 150ms, and retains edits on refresh`, async () => {
     const page = await open(view, width, true);
-    try {
       const skeleton = page.locator('.loading-state-skeleton');
       const before = await skeleton.boundingBox();
       const beforeStructure = await Promise.all(structure.map(selector => skeleton.locator(selector).first().boundingBox()));
@@ -105,12 +104,10 @@ describe('structure-matched first-load feedback', () => {
       await page.evaluate(() => (window as unknown as FixtureWindow).finish());
       await page.getByRole('status').waitFor({state: 'detached'});
       await expectStableBox(region, loadedRegion); await expectStableBox(input, loadedInput);
-    } finally {await page.close();}
   });
 
   for (const view of Object.keys(views)) it(`${view} cancels fast-load feedback and stays static with default motion`, async () => {
     const page = await open(view, 1024, false);
-    try {
       expect(await page.locator('.loading-skeleton').evaluateAll(nodes => nodes.every(node => getComputedStyle(node).animationName === 'none'))).toBe(true);
       await page.clock.runFor(100);
       await page.evaluate(() => (window as unknown as FixtureWindow).resolveLoad());
@@ -118,6 +115,5 @@ describe('structure-matched first-load feedback', () => {
       await page.clock.runFor(150);
       expect(await page.locator('.loading-state-skeleton').count()).toBe(0);
       expect(await page.getByRole('status').count()).toBe(0);
-    } finally {await page.close();}
   });
 });

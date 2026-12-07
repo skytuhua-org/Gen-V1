@@ -100,7 +100,6 @@ describe("web guard panels", () => {
 		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: null } }, controlModel: null, trustView: trustView("required", false) });
 		await expect.poll(() => page.evaluate(() => (window as any).fetchUrls.length)).toBeGreaterThan(0);
 		await browserExpect(page.locator(".control-consent-panel")).toHaveCount(0);
-		await page.close();
 	});
 	it("consent: unavailable with pending consent lists per-mode reasons and disables Stop", async () => {
 		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: consentModel.pendingConsent } }, controlModel: null, trustView: trustView("required", false) });
@@ -108,7 +107,6 @@ describe("web guard panels", () => {
 		await browserExpect(panel).toContainText("Unavailable");
 		await browserExpect(panel).toContainText("Fresh verification browser: unavailable (No driver)");
 		await browserExpect(panel.getByRole("button", { name: "Stop" })).toBeDisabled();
-		await page.close();
 	});
 	it("consent: pending consent names mode, observe/interact and origins; nothing to stop yet", async () => {
 		const page = await render({ controlResponse: { seq: 1, control: consentModel }, controlModel: null, trustView: trustView("required", false) });
@@ -123,7 +121,6 @@ describe("web guard panels", () => {
 		expect(await panel.getByRole("button", { name: "Stop" }).count()).toBe(0);
 		await browserExpect(panel.getByRole("button", { name: "Approve" })).toBeDisabled();
 		await browserExpect(panel.getByRole("button", { name: "Decline" })).toBeEnabled();
-		await page.close();
 	});
 	it("consent: an active grant shows the controlled target and Stop sends control.stop", async () => {
 		const page = await render({ controlResponse: { seq: 1, control: activeModel }, controlModel: activeModel, trustView: trustView("required", false) });
@@ -132,14 +129,12 @@ describe("web guard panels", () => {
 		await browserExpect(panel).toContainText("Observe allowed · Interact CLICK");
 		await panel.getByRole("button", { name: "Stop" }).click();
 		await expect.poll(() => page.evaluate(() => (window as any).commands)).toEqual([{ type: "control.stop", payload: {}, threadId: "t1" }]);
-		await page.close();
 	});
 
 	it("project trust: a disabled review renders nothing", async () => {
 		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("required", false) });
 		await expect.poll(() => page.evaluate(() => (window as any).readiness?.key)).toBe("k1");
 		await browserExpect(page.locator(".project-trust-summary")).toHaveCount(0);
-		await page.close();
 	});
 	it("project trust: a required review shows the label and enables approval only after the host checkbox", async () => {
 		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("required") });
@@ -157,7 +152,6 @@ describe("web guard panels", () => {
 			threadId: "t1", operationId: "op-1", operationRevision: 3,
 			reviewId: "rv-1", expectedTrustRevision: 5, decision: "trusted", executionMode: "TRUSTED_HOST",
 		}]);
-		await page.close();
 	});
 	it("project trust: a trusted decision offers revoke with the recorded trust identity", async () => {
 		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("trusted") });
@@ -169,6 +163,5 @@ describe("web guard panels", () => {
 			threadId: "t1", operationId: "op-1", operationRevision: 3,
 			trustId: "trust-1", expectedTrustRevision: 5,
 		}]);
-		await page.close();
 	});
 });
