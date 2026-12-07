@@ -68,6 +68,23 @@ test('a focus reload keeps the stale digest instead of overwriting an external e
   expect(host.errors).toEqual([]);
 });
 
+test('a focus reload adopts an external edit when the editor is clean', async ({page}) => {
+  // Regression: with no local draft the reload must take the new text and
+  // digest; pinning the stale pair failed the next save and made Reload a
+  // discard of a brand-new draft.
+  const host = await setup(page);
+  host.setView({text: 'External edit.', digest: 'c'.repeat(64), bytes: 14, updatedAt: '2026-11-22T00:00:00.000Z', status: 'OK'});
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(host.editor).toHaveValue('External edit.');
+  await expect(page.getByText('Changed on disk.')).toHaveCount(0);
+  await host.editor.fill('External edit.\nLocal addition.');
+  await page.getByRole('button', {name: 'Save', exact: true}).click();
+  const update = host.writes.find(write => write.body.type === 'instructions.personal.update');
+  expect((update!.body.payload as {baseDigest: string | null}).baseDigest).toBe('c'.repeat(64));
+  expect((update!.body.payload as {text: string}).text).toBe('External edit.\nLocal addition.');
+  expect(host.errors).toEqual([]);
+});
+
 test('revert restores the stored text and the off switch dims the editor', async ({page}) => {
   const host = await setup(page);
   await host.editor.fill('A draft the user abandons.');

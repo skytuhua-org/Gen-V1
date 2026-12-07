@@ -19,15 +19,23 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
-  const loaded = useRef<{digest: string | null}>({digest: null});
+  const loaded = useRef<{digest: string | null; text: string}>({digest: null, text: ''});
+  const editing = useRef('');
+  editing.current = draft;
 
   const reload = useCallback(async (keepDraft = false) => {
     const next = await getView(Boolean(desktop));
     const previous = loaded.current.digest;
     setView(next);
-    if (!keepDraft) { loaded.current = {digest: next.digest}; setDraft(next.text); setConflict(false); }
-    else if (previous !== null && next.digest !== previous) setConflict(true);
-    else loaded.current = {digest: next.digest};
+    if (!keepDraft) { loaded.current = {digest: next.digest, text: next.text}; setDraft(next.text); setConflict(false); }
+    else if (previous !== null && next.digest !== previous) {
+      // A clean editor has nothing to lose: adopt the external edit instead of
+      // pinning the stale digest, which would fail the next save and turn the
+      // conflict Reload into a discard of a brand-new draft.
+      if (editing.current === loaded.current.text) { loaded.current = {digest: next.digest, text: next.text}; setDraft(next.text); }
+      else setConflict(true);
+    }
+    else loaded.current = {digest: next.digest, text: next.text};
   }, [desktop]);
   useEffect(() => { void reload().catch(cause => setError(cause instanceof Error ? cause.message : 'Personal instructions unavailable')); }, [reload]);
   useEffect(() => {
@@ -45,7 +53,7 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
     setSaving(true); setError(''); setSaved(false);
     try {
       const next = await command('instructions.personal.update', {text: draft, baseDigest: loaded.current.digest}).then(() => getView(Boolean(desktop)));
-      setView(next); loaded.current = {digest: next.digest}; setDraft(next.text); setSaved(true); setConflict(false);
+      setView(next); loaded.current = {digest: next.digest, text: next.text}; setDraft(next.text); setSaved(true); setConflict(false);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Save failed';
       setError(message);
@@ -72,7 +80,7 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
       <span className="personal-instructions-actions">
         {desktop?.personalInstructions && <><button type="button" className="secondary" onClick={() => void desktop.personalInstructions!('open').catch(cause => setError(String(cause)))}>Open file</button>
         <button type="button" className="secondary" onClick={() => void desktop.personalInstructions!('reveal').catch(cause => setError(String(cause)))}>Show in folder</button></>}
-        <button type="button" className="secondary" disabled={!dirty || saving} onClick={() => { if (view) { loaded.current = {digest: view.digest}; setDraft(view.text); setConflict(false); } }}>Revert</button>
+        <button type="button" className="secondary" disabled={!dirty || saving} onClick={() => { if (view) { loaded.current = {digest: view.digest, text: view.text}; setDraft(view.text); setConflict(false); } }}>Revert</button>
         <button type="button" className="primary" disabled={!dirty || over || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button>
       </span>
     </div>
