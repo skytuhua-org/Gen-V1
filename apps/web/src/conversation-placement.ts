@@ -279,6 +279,11 @@ export function readConversationPlacement(raw:string|null,layout:SplitWorkspaceL
   mainBasis=basisFromLayout(layout,mainPaneId);
  }
 
- const unresolvedIntent=stored?.pending&&layout.revision===stored.pending.baseRevision?stored.pending:undefined;
- return {version:1,workspaceId:layout.id,mainPaneId,mainSelection,floating,mainBasis,...(unresolvedIntent?{pending:unresolvedIntent}:{}),...(recovery?{recovery}:{})};
+ return {version:1,workspaceId:layout.id,mainPaneId,mainSelection,floating,mainBasis,...(recovery?{recovery}:{})};
+}
+
+/** Raw unresolved intent local placement writes must carry forward without changing reader reconciliation semantics. */
+export function readUnresolvedPlacementIntent(raw:string|null,layout:SplitWorkspaceLayout):PendingPlacementIntent|undefined{
+ const pending=parseRecord(raw,layout.id)?.pending;
+ return pending&&layout.revision===pending.baseRevision?pending:undefined;
 }

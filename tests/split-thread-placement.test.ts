@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {createSplitWorkspaceLayout,applySplitWorkspaceCommand} from '../packages/core/split-workspace-layout.ts';
 import {threadPlacementCommand,threadReconciliationCommand} from '../apps/web/src/split-thread-placement.ts';
-import {chooseCascadeIndex,raiseFloatingPlacement,readConversationPlacement,type ConversationPlacementRecord,type PendingPlacementIntent} from '../apps/web/src/conversation-placement.ts';
+import {chooseCascadeIndex,raiseFloatingPlacement,readConversationPlacement,readUnresolvedPlacementIntent,type ConversationPlacementRecord,type PendingPlacementIntent} from '../apps/web/src/conversation-placement.ts';
 import type {Thread} from '../packages/contracts/index.ts';
 const thread={id:'thread-a',projectId:'project-a',title:'First',projectName:'One'} as Thread;
 describe('existing conversation placement',()=>{
@@ -61,10 +61,12 @@ describe('floating cascade and stacking placement',()=>{
    [viewB.id]:{view:layout.views[viewB.id]!,rect:{x:72,y:72,width:480,height:680}},
   };
   const stored={version:1,workspaceId:layout.id,mainPaneId:'pane-main',mainSelection:{kind:'empty'},floating:entries,mainBasis:{paneId:'pane-main',activeViewId:null,viewIds:[],revision:layout.revision},pending} as ConversationPlacementRecord;
-  const read=readConversationPlacement(JSON.stringify(stored),layout,[thread,second],{width:1600,height:900});
-  expect(read.pending).toEqual(pending);
-  expect(raiseFloatingPlacement(read,viewA.id).pending).toEqual(pending);
-  const consumed=readConversationPlacement(JSON.stringify({...stored,pending:{...pending,baseRevision:layout.revision-1}}),layout,[thread,second],{width:1600,height:900});
+  const raw=JSON.stringify(stored),read=readConversationPlacement(raw,layout,[thread,second],{width:1600,height:900}),unresolved=readUnresolvedPlacementIntent(raw,layout);
+  expect(read.pending).toBeUndefined();
+  expect(unresolved).toEqual(pending);
+  expect(raiseFloatingPlacement({...read,pending:unresolved},viewA.id).pending).toEqual(pending);
+  const consumedRaw=JSON.stringify({...stored,pending:{...pending,baseRevision:layout.revision-1}}),consumed=readConversationPlacement(consumedRaw,layout,[thread,second],{width:1600,height:900});
   expect(consumed.pending).toBeUndefined();
+  expect(readUnresolvedPlacementIntent(consumedRaw,layout)).toBeUndefined();
  });
 });

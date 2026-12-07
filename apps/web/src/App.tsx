@@ -109,7 +109,7 @@ import type {PanelBinding,PanelPlacement,WorkspacePanelKind,SurfaceRef} from '..
 import type {SplitDropEdge,SplitWorkspaceLayout} from '../../../packages/contracts/split-workspace.ts';
 import {WorkspaceSplitLayout,PaneCompactContext} from './WorkspaceSplitLayout';
 import {getSplitWorkspace,sendSplitWorkspaceCommand,useSplitWorkspaceState} from './split-workspace-api';
-import {readConversationPlacement,capturePlacementExpectation,expectationHolds,resolveMainPaneId,planVisible,conversationPlacementKey,isDefaultPlacement,defaultPlacementRecord,chooseCascadeIndex,raiseFloatingPlacement,type ConversationPlacementRecord,type PendingPlacementIntent,type MainBasis} from './conversation-placement';
+import {readConversationPlacement,readUnresolvedPlacementIntent,capturePlacementExpectation,expectationHolds,resolveMainPaneId,planVisible,conversationPlacementKey,isDefaultPlacement,defaultPlacementRecord,chooseCascadeIndex,raiseFloatingPlacement,type ConversationPlacementRecord,type PendingPlacementIntent,type MainBasis} from './conversation-placement';
 import {clampChatRect,readChatLayout,resetChatLayout,type ChatLayout,type ChatRect} from '../../../packages/ui-shell/chat-layout.ts';
 const storedChatLayout=():ChatLayout=>{try{return readChatLayout(localStorage);}catch{return {mode:'full',detached:false};}};
 import {useSplitWorkspaceProfiles,useSplitLayoutProfileActions} from './split-workspace-profiles';
@@ -1657,8 +1657,8 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const raiseFloat=(viewId:string)=>{
     const current=convSplitState.layout;
     if(!current)return;
-    const base=readConversationPlacement(readPlacementRaw(current.id),current,snapshot.threads,{width:window.innerWidth,height:window.innerHeight},selectedId);
-    const next=raiseFloatingPlacement(base,viewId);
+    const raw=readPlacementRaw(current.id),base=readConversationPlacement(raw,current,snapshot.threads,{width:window.innerWidth,height:window.innerHeight},selectedId),pending=readUnresolvedPlacementIntent(raw,current);
+    const next=raiseFloatingPlacement(pending?{...base,pending}:base,viewId);
     if(next===base)return;
     writePlacementRecord(next);
     setLayout(value=>({...value}));
