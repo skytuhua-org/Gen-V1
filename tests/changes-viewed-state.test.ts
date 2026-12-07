@@ -58,6 +58,29 @@ it('a reverted fingerprint keeps the tombstone instead of reviving the old mark'
  expect(states.get('a.txt')).toBe('changed');
 });
 
+it('preserves causally newer entries in stale snapshots and invalidates them in newer snapshots',()=>{
+ const newer={path:'a.txt',fingerprint:fp('1'),changedSinceViewed:false,snapshotRequestedAt:200};
+ const stale=reconcileViewed({version:1,entries:[newer]},members([['a.txt',{fingerprint:fp('9')}]]),100,0);
+ expect(stale.states.get('a.txt')).toBe('changed');
+ expect(stale.record.entries).toEqual([newer]);
+ expect(reconcileViewed({version:1,entries:[newer]},members([['a.txt',{fingerprint:fp('9')}]]),200,0).record.entries).toEqual([newer]);
+ const fresh=reconcileViewed({version:1,entries:[newer]},members([['a.txt',{fingerprint:fp('9')}]]),300,0);
+ expect(fresh.record.entries).toEqual([{path:'a.txt',fingerprint:fp('9'),changedSinceViewed:true,snapshotRequestedAt:300}]);
+});
+
+it('preserves causally newer entries absent or unavailable in a stale snapshot',()=>{
+ const newer={path:'gone.txt',fingerprint:fp('1'),changedSinceViewed:false,snapshotRequestedAt:200};
+ expect(reconcileViewed({version:1,entries:[newer]},members([]),100,0).record.entries).toEqual([newer]);
+ expect(reconcileViewed({version:1,entries:[newer]},members([]),300,0).record.entries).toEqual([]);
+ expect(reconcileViewed({version:1,entries:[newer]},members([['gone.txt',{unavailable:'Conflicted'}]]),100,0).record.entries).toEqual([newer]);
+});
+
+it('uses the journal write time only as a legacy causal fallback',()=>{
+ const legacy={path:'a.txt',fingerprint:fp('1'),changedSinceViewed:false};
+ expect(reconcileViewed({version:1,entries:[legacy]},members([['a.txt',{fingerprint:fp('9')}]]),100,200).record.entries).toEqual([legacy]);
+ expect(reconcileViewed({version:1,entries:[legacy]},members([['a.txt',{fingerprint:fp('9')}]]),300,200).record.entries[0]).toMatchObject({fingerprint:fp('9'),changedSinceViewed:true,snapshotRequestedAt:300});
+});
+
 it('merging an older reconciliation preserves newer marks and explicit unmarks',()=>{
  const base={version:1 as const,entries:[{path:'base.txt',fingerprint:fp('1'),changedSinceViewed:false},{path:'unmarked.txt',fingerprint:fp('2'),changedSinceViewed:false}]};
  const stale={version:1 as const,entries:[{path:'base.txt',fingerprint:fp('1'),changedSinceViewed:false},{path:'unmarked.txt',fingerprint:fp('2'),changedSinceViewed:false}]};
@@ -69,6 +92,13 @@ it('merging an older reconciliation preserves newer marks and explicit unmarks',
   {path:'base.txt',fingerprint:fp('9'),changedSinceViewed:false},
   {path:'fresh.txt',fingerprint:fp('3'),changedSinceViewed:false},
  ]);
+});
+
+it('merging a concurrent stale invalidation preserves the causally newer entry',()=>{
+ const newer={path:'a.txt',fingerprint:fp('1'),changedSinceViewed:false,snapshotRequestedAt:200};
+ const stale={path:'a.txt',fingerprint:fp('9'),changedSinceViewed:true,snapshotRequestedAt:100};
+ const base={version:1 as const,entries:[newer]},reconciled={version:1 as const,entries:[newer]},latest={version:1 as const,entries:[stale]};
+ expect(mergeReconciledViewed(base,reconciled,latest).entries).toEqual([newer]);
 });
 
 it('merging still applies snapshot invalidation only to rows unchanged since the base read',()=>{
@@ -83,6 +113,14 @@ it('mark replaces the entry, unmark removes it, capacity is enforced',()=>{
  expect(unmarkViewed(record,'a.txt').entries).toEqual([]);
  const full={version:1 as const,entries:Array.from({length:VIEWED_CAPACITY},(_,index)=>({path:'f'+index,fingerprint:fp('x'),changedSinceViewed:false}))};
  expect(()=>markViewed(full,'overflow',fp('y'))).toThrow(/full/i);
+});
+
+it('a mark from an older snapshot cannot overwrite a causally newer entry',()=>{
+ const newer={path:'a.txt',fingerprint:fp('2'),changedSinceViewed:true,snapshotRequestedAt:200};
+ const record={version:1 as const,entries:[newer]};
+ expect(markViewed(record,'a.txt',fp('1'),100).entries).toEqual([newer]);
+ expect(markViewed(record,'a.txt',fp('1'),200).entries).toEqual([{path:'a.txt',fingerprint:fp('1'),changedSinceViewed:false,snapshotRequestedAt:200}]);
+ expect(markViewed(record,'a.txt',fp('1'),300).entries).toEqual([{path:'a.txt',fingerprint:fp('1'),changedSinceViewed:false,snapshotRequestedAt:300}]);
 });
 
 it('mutateViewed retries CAS conflicts and stops after three attempts',async()=>{

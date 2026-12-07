@@ -7,7 +7,7 @@ export type ViewedView='staged'|'unstaged';
 export const VIEWED_CAPACITY=1000;
 
 const pathRule=z.string().min(1).max(1024).refine(value=>!value.includes('\0')&&!value.includes(':')&&!/^[\\/]|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(value),'invalid path');
-const entrySchema=z.strictObject({path:pathRule,fingerprint:z.string().regex(/^v1:[0-9a-f]{64}$/),changedSinceViewed:z.boolean()});
+const entrySchema=z.strictObject({path:pathRule,fingerprint:z.string().regex(/^v1:[0-9a-f]{64}$/),changedSinceViewed:z.boolean(),snapshotRequestedAt:z.number().int().nonnegative().optional()});
 export const viewedRecordSchema=z.strictObject({version:z.literal(1),entries:z.array(entrySchema).max(VIEWED_CAPACITY)});
 export type ViewedRecord=z.infer<typeof viewedRecordSchema>;
 export const emptyViewedRecord=():ViewedRecord=>({version:1,entries:[]});
@@ -17,20 +17,30 @@ export const viewedKey=(owner:string,view:ViewedView)=>'changes-viewed:v1:'+JSON
 export function parseViewedRecord(raw:unknown):ViewedRecord{return raw===undefined?emptyViewedRecord():viewedRecordSchema.parse(raw);}
 
 /** Reconcile one side's complete snapshot against stored marks: match stays viewed,
- * a fingerprint change becomes a reopen tombstone, absent/unavailable entries drop. */
-export function reconcileViewed(record:ViewedRecord,members:ReadonlyMap<string,FileReviewIdentity|undefined>):{record:ViewedRecord;states:Map<string,ViewedRowState>}{
- const states=new Map<string,ViewedRowState>(),saved=new Map(record.entries.map(entry=>[entry.path,entry])),entries:ViewedRecord['entries']=[];
+ * a fingerprint change becomes a reopen tombstone, absent/unavailable entries drop.
+ * Entries based on a causally newer or simultaneous snapshot are preserved rather than
+ * rewritten from a panel whose request cannot prove their ordering. */
+export function reconcileViewed(record:ViewedRecord,members:ReadonlyMap<string,FileReviewIdentity|undefined>,snapshotRequestedAt?:number,legacySnapshotRequestedAt=0):{record:ViewedRecord;states:Map<string,ViewedRowState>}{
+ const states=new Map<string,ViewedRowState>(),saved=new Map(record.entries.map(entry=>[entry.path,entry])),entries:ViewedRecord['entries']=[],preserved=new Set<string>(),currentIsOlder=(mark:ViewedRecord['entries'][number])=>snapshotRequestedAt!==undefined&&(mark.snapshotRequestedAt??legacySnapshotRequestedAt)>=snapshotRequestedAt;
  for(const [path,identity]of members){
   const mark=saved.get(path);
-  if(!identity||'unavailable'in identity){states.set(path,'unavailable');continue;}
+  if(!identity||'unavailable'in identity){
+   states.set(path,'unavailable');
+   if(mark&&currentIsOlder(mark)){entries.push(mark);preserved.add(path);}
+   continue;
+  }
   if(!mark){states.set(path,'unviewed');continue;}
-  if(mark.fingerprint===identity.fingerprint&&!mark.changedSinceViewed){entries.push(mark);states.set(path,'viewed');continue;}
-  entries.push({path,fingerprint:identity.fingerprint,changedSinceViewed:true});states.set(path,'changed');
+  const changed=mark.fingerprint!==identity.fingerprint||mark.changedSinceViewed;
+  states.set(path,changed?'changed':'viewed');
+  if(currentIsOlder(mark)){entries.push(mark);preserved.add(path);continue;}
+  if(!changed){entries.push(mark);continue;}
+  entries.push({path,fingerprint:identity.fingerprint,changedSinceViewed:true,...(snapshotRequestedAt===undefined?{}:{snapshotRequestedAt})});
  }
+ for(const mark of record.entries)if(!preserved.has(mark.path)&&!members.has(mark.path)&&currentIsOlder(mark))entries.push(mark);
  return{record:{version:1,entries},states};
 }
 
-const sameEntry=(a:{fingerprint:string;changedSinceViewed:boolean}|undefined,b:{fingerprint:string;changedSinceViewed:boolean}|undefined)=>!!a&&!!b&&a.fingerprint===b.fingerprint&&a.changedSinceViewed===b.changedSinceViewed;
+const sameEntry=(a:{fingerprint:string;changedSinceViewed:boolean;snapshotRequestedAt?:number}|undefined,b:{fingerprint:string;changedSinceViewed:boolean;snapshotRequestedAt?:number}|undefined)=>!!a&&!!b&&a.fingerprint===b.fingerprint&&a.changedSinceViewed===b.changedSinceViewed&&a.snapshotRequestedAt===b.snapshotRequestedAt;
 /** Three-way merge a snapshot reconciliation into the latest journal value. Rows changed
  * by another writer since this panel read the journal keep that newer state; only rows
  * still at the exact base entry are updated or pruned from the loaded snapshot. */
@@ -39,7 +49,10 @@ export function mergeReconciledViewed(base:ViewedRecord,reconciled:ViewedRecord,
  for(const row of reconciled.entries){
   const initial=before.get(row.path),now=current.get(row.path);
   if(sameEntry(initial,now))entries.push(row);
-  else if(now)entries.push(now);
+  else if(now){
+   const rowCausal=row.snapshotRequestedAt??-1,nowCausal=now.snapshotRequestedAt??-1;
+   entries.push(rowCausal>nowCausal?row:now);
+  }
   handled.add(row.path);
  }
  for(const row of latest.entries){
@@ -51,9 +64,11 @@ export function mergeReconciledViewed(base:ViewedRecord,reconciled:ViewedRecord,
  return{version:1,entries};
 }
 
-export function markViewed(record:ViewedRecord,path:string,fingerprint:string):ViewedRecord{
+export function markViewed(record:ViewedRecord,path:string,fingerprint:string,snapshotRequestedAt?:number):ViewedRecord{
+ const existing=record.entries.find(entry=>entry.path===path);
+ if(existing?.snapshotRequestedAt!==undefined&&snapshotRequestedAt!==undefined&&existing.snapshotRequestedAt>snapshotRequestedAt)return record;
  const entries=record.entries.filter(entry=>entry.path!==path);
- entries.push({path,fingerprint,changedSinceViewed:false});
+ entries.push({path,fingerprint,changedSinceViewed:false,...(snapshotRequestedAt===undefined?{}:{snapshotRequestedAt})});
  if(entries.length>VIEWED_CAPACITY)throw new Error('The viewed checklist is full. Clear viewed marks and try again.');
  return{version:1,entries};
 }

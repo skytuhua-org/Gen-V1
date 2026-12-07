@@ -119,10 +119,9 @@ function DiffBody({base,query,active,fallback,checkpointOwner,selectiveEnabled=f
   let cancelled=false;
   const hydrate=async()=>{
    try{
-    const snapshotRequestedAt=requestedAt.current,record=await journalReadRecord(key),stored=parseViewedRecord(record?.value),{record:next,states}=reconcileViewed(stored,members);
+    const snapshotRequestedAt=requestedAt.current,record=await journalReadRecord(key),stored=parseViewedRecord(record?.value),{record:next,states}=reconcileViewed(stored,members,snapshotRequestedAt,record?.updatedAt??0);
     if(cancelled||generation.current!==captured)return;
-    const snapshotMayMissJournal=(record?.updatedAt??0)>snapshotRequestedAt;
-    if(!snapshotMayMissJournal&&JSON.stringify(next)!==JSON.stringify(stored)&&!await mutateViewed(key,current=>mergeReconciledViewed(stored,next,current)))throw new Error('Viewed status could not be saved.');
+    if(JSON.stringify(next)!==JSON.stringify(stored)&&!await mutateViewed(key,current=>mergeReconciledViewed(stored,next,current)))throw new Error('Viewed status could not be saved.');
     if(cancelled||generation.current!==captured)return;
     const reopened=[...states.values()].filter(state=>state==='changed').length;
     setChecklist({state:'ready',states,viewed:[...states.values()].filter(state=>state==='viewed').length,total:members.size});
@@ -139,7 +138,7 @@ function DiffBody({base,query,active,fallback,checkpointOwner,selectiveEnabled=f
   const current=()=>viewedSaveStillCurrent({owner,view,fingerprint:identity.fingerprint},{owner:ownerRef.current,view:viewSelection.current,identity:membersRef.current.get(path)});
   setSaving(current=>new Set(current).add(path));setViewedError('');
   try{
-   const committed=await mutateViewed(viewedKey(owner,view),record=>mark?markViewed(record,path,identity.fingerprint):unmarkViewed(record,path));
+   const committed=await mutateViewed(viewedKey(owner,view),record=>mark?markViewed(record,path,identity.fingerprint,requestedAt.current):unmarkViewed(record,path));
    if(!committed)throw new Error('conflict');
    if(!current())return;
    setChecklist(current=>{const states=new Map(current.states);states.set(path,mark?'viewed':'unviewed');const next={...current,states,viewed:[...states.values()].filter(state=>state==='viewed').length};setAnnounce(`${next.viewed} of ${next.total} viewed.`);return next;});

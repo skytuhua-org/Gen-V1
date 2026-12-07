@@ -300,6 +300,50 @@ test('a stale panel cannot reopen or erase a mark written from a refreshed panel
  await expect(second.locator('.viewed-progress')).toHaveText('1 of 1 viewed');
 });
 
+test('an older panel’s mark is invalidated durably and does not reappear after revert',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[{path:'a.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}}];
+ const{panel:first,state}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ const second=page.getByRole('region',{name:'second PR panel',exact:true});
+ await expect(first.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ files[0]!.review!.unstaged!.fingerprint=fp('b');
+ state.revision='d'.repeat(64);
+ await second.getByRole('button',{name:'Refresh',exact:true}).click();
+ await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
+ await first.getByRole('checkbox',{name:'Mark a.txt as viewed',exact:true}).click();
+ await expect(first.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.live-change-list')).toContainText('Changed since viewed');
+ files[0]!.review!.unstaged!.fingerprint=fp('a');
+ state.revision='e'.repeat(64);
+ await second.getByRole('button',{name:'Refresh',exact:true}).click();
+ await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.live-change-list')).toContainText('Changed since viewed');
+});
+
+test('a stale-panel mark cannot revive after the newer edit is reverted',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[{path:'a.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}}];
+ const{panel:first,state}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ const second=page.getByRole('region',{name:'second PR panel',exact:true});
+ await expect(first.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ files[0]!.review!.unstaged!.fingerprint=fp('b');
+ state.revision='d'.repeat(64);
+ await second.getByRole('button',{name:'Refresh',exact:true}).click();
+ await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
+ await first.getByRole('checkbox',{name:'Mark a.txt as viewed',exact:true}).click();
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.live-change-list')).toContainText('Changed since viewed');
+ files[0]!.review!.unstaged!.fingerprint=fp('a');
+ state.revision='e'.repeat(64);
+ await second.getByRole('button',{name:'Refresh',exact:true}).click();
+ await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.live-change-list')).toContainText('Changed since viewed');
+});
+
 test('PR submission rechecks the worktree before creating or reviewing',async({page})=>{
  const{panel,state,actions}=await pullRequestFixture(page);await panel.getByRole('button',{name:'New draft PR',exact:true}).click();await panel.getByRole('textbox',{name:'Title',exact:true}).fill('Stale before submit');state.revision='d'.repeat(64);await panel.getByRole('button',{name:'Create draft PR',exact:true}).click();await expect(panel.locator('.error-text[role="status"]')).toContainText('changed');expect(actions).toHaveLength(0);
  state.revision='c'.repeat(64);await panel.getByRole('button',{name:'#12 PR 12',exact:true}).click();await panel.getByRole('textbox',{name:'Review comment',exact:true}).fill('Stale review');state.gitWrite=false;await panel.getByRole('button',{name:'Approve',exact:true}).click();await expect(panel.locator('.error-text[role="status"]')).toContainText('writable');expect(actions).toHaveLength(0);await expect(panel.getByRole('textbox',{name:'Review comment',exact:true})).toHaveValue('Stale review');
