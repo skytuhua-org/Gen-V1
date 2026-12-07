@@ -53,7 +53,7 @@ function useEntryOrnament(ref:RefObject<HTMLElement|null>,enabled:boolean,decora
 type PendingMove={cardId:string;laneId:string;revision:string;rects:Map<string,DOMRect>};
 
 export function workflowCardName(card:WorkflowData['cards'][number],moved:boolean){
- return [card.tag??'Work item',card.title,card.owner??'Unassigned',moved?'Moved — not sent':null].filter(Boolean).join(', ');
+ return [card.tag??'Work item',card.title,card.owner||'Unassigned',moved?'Moved — not sent':null].filter(Boolean).join(', ');
 }
 
 export function WorkflowBoard({element:{props}}:ComponentRenderProps){

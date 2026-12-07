@@ -53,6 +53,7 @@ describe('source-bound work objects',()=>{
   expect(workflowCardName(retry,false)).toBe('Runtime, Keep retries ordered, Mira');
   expect(workflowCardName(retry,true)).toBe('Runtime, Keep retries ordered, Mira, Moved — not sent');
   expect(workflowCardName({id:'untagged',laneId:'ready',title:'Prepare migration notes'},false)).toBe('Work item, Prepare migration notes, Unassigned');
+  expect(workflowCardName({id:'empty-owner',laneId:'ready',title:'Prepare migration notes',owner:''},false)).toBe('Work item, Prepare migration notes, Unassigned');
  });
  it('composes architecture node accessible names in kind-label order',()=>{
   expect(architectureNodeName({id:'preview',layerId:'client',kind:'client',label:'Document preview'})).toBe('client, Document preview');
