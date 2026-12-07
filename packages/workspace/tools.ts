@@ -82,15 +82,50 @@ async function untrackedDigestBytes(path:string,signal:AbortSignal,verifyStabili
   return{hash:digest.digest('hex'),binary};
  }finally{await file.close();}
 }
-/** Mode + content digest for a working-tree endpoint; symlinks and special files get no identity. */
+type WorktreeDigestOutcome={result:[string,string]}|{error:unknown};
+/** Validate and digest working-tree endpoints in shared guard batches. Errors stay per-file so one
+ * unsupported or unstable row does not erase review identity for every other changed row. */
+async function worktreeDigests(root:string,names:string[],signal:AbortSignal):Promise<WorktreeDigestOutcome[]>{
+ const base=resolve(root),outcomes:(WorktreeDigestOutcome|undefined)[]=new Array(names.length),pending:{index:number;target:string;mode:string}[]=[];
+ for(let i=0;i<names.length;i++)try{
+  if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');
+  const target=resolve(base,names[i]);
+  if(target!==base&&!target.startsWith(base+sep))throw new HarnessError('UNSUPPORTED_PATH','This entry type cannot be marked viewed.');
+  const info=await lstat(target);
+  if(info.isSymbolicLink())throw new HarnessError('UNSUPPORTED_PATH','Symlinked entries cannot be marked viewed.');
+  if(!info.isFile())throw new HarnessError('UNSUPPORTED_PATH','This entry type cannot be marked viewed.');
+  pending.push({index:i,target,mode:info.mode&0o111?'100755':'100644'});
+ }catch(error){if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;outcomes[i]={error};}
+ let offset=0;
+ while(offset<pending.length){
+  let bytes=0,end=offset;
+  while(end<pending.length&&end-offset<256){
+   const next=pending[end].target.length+64;
+   if(end>offset&&bytes+next>48*1024)break;
+   bytes+=next;end++;
+  }
+  const batch=pending.slice(offset,end);
+  try{
+   await withPathGuard(batch.map(({target})=>({path:target,leaf:true,readOnly:true})),signal,async()=>{
+    for(const item of batch){
+     try{const data=await untrackedDigestBytes(item.target,signal,true);outcomes[item.index]={result:[item.mode,data.hash]};}
+     catch(error){if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;outcomes[item.index]={error};}
+    }
+   });
+  }catch(error){
+   if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;
+   for(const item of batch)if(!outcomes[item.index])outcomes[item.index]={error};
+  }
+  offset=end;
+ }
+ return Array.from({length:names.length},(_,i)=>outcomes[i]??{error:new HarnessError('CAPABILITY_DENIED','Changed file changed during review.')});
+}
+/** Mode + content digest for one working-tree endpoint. Batched status review uses worktreeDigests;
+ * this remains for isolated callers and fallback behavior. */
 async function worktreeDigest(root:string,name:string,signal:AbortSignal):Promise<[string,string]>{
- const base=resolve(root),target=resolve(base,name);
- if(target!==base&&!target.startsWith(base+sep))throw new HarnessError('UNSUPPORTED_PATH','This entry type cannot be marked viewed.');
- const info=await lstat(target);
- if(info.isSymbolicLink())throw new HarnessError('UNSUPPORTED_PATH','Symlinked entries cannot be marked viewed.');
- if(!info.isFile())throw new HarnessError('UNSUPPORTED_PATH','This entry type cannot be marked viewed.');
- const[{hash:digest}]=await untrackedDigests([target],signal,true);
- return[info.mode&0o111?'100755':'100644',digest];
+ const[outcome]=await worktreeDigests(root,[name],signal);
+ if('error'in outcome)throw outcome.error;
+ return outcome.result;
 }
 const reviewFingerprint=(kind:'staged'|'unstaged',path:string,oldPath:string|undefined,base:[string,string]|undefined,result:[string,string]|undefined)=>'v1:'+hash(JSON.stringify(['gen-file-review:v1',kind,path,oldPath??'',base??'absent',result??'absent']));
 const lsEntries=(raw:string,shaIndex:number,stageIndex=-1)=>{const map=new Map<string,{mode:string;sha:string;stage:number}>();for(const row of raw.split('\0')){if(!row)continue;const cut=row.indexOf('\t');if(cut<0)continue;const meta=row.slice(0,cut).split(' ');map.set(row.slice(cut+1),{mode:meta[0]!,sha:meta[shaIndex]!,stage:stageIndex<0?0:Number(meta[stageIndex]??0)});}return map;};
@@ -400,7 +435,7 @@ export class ProjectTools{
   const owner=hash('gen-viewed-owner:v1\0'+JSON.stringify(['legacy',projectId,expected.dev,expected.ino]));
   return withLegacyGitView(imported,binding.path,binding.workspace,this.gitExecutable(),signal,(metadata,path,active)=>action(metadata,path,active,false,owner),expected);
  }
- private async fileReview(file:GitFile,index:Map<string,{mode:string;sha:string;stage:number}>,headIndex:Map<string,{mode:string;sha:string;stage:number}>,root:string,signal:AbortSignal):Promise<{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}>{
+ private async fileReview(file:GitFile,index:Map<string,{mode:string;sha:string;stage:number}>,headIndex:Map<string,{mode:string;sha:string;stage:number}>,root:string,signal:AbortSignal,worktreeOutcome?:WorktreeDigestOutcome):Promise<{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}>{
   if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');
   const review:{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}={};
   const conflict=unmerged(file);
@@ -421,12 +456,26 @@ export class ProjectTools{
     else if(indexed.mode==='160000')review.unstaged={unavailable:'Submodule entries cannot be marked viewed.'};
     else{
      let result:[string,string]|undefined;
-     if(file.worktree!=='D'){try{result=await worktreeDigest(root,file.path,signal);}catch(error){if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;review.unstaged={unavailable:reviewReason(error)};}}
+     if(file.worktree!=='D'){try{
+      if(worktreeOutcome){
+       if('error'in worktreeOutcome)throw worktreeOutcome.error;
+       result=worktreeOutcome.result;
+      }else result=await worktreeDigest(root,file.path,signal);
+     }catch(error){if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;review.unstaged={unavailable:reviewReason(error)};}}
      if(!review.unstaged)review.unstaged={fingerprint:reviewFingerprint('unstaged',file.path,undefined,blob(indexed),result)};
     }
    }
   }
   return review;
+ }
+ private async fileReviews(files:GitFile[],index:Map<string,{mode:string;sha:string;stage:number}>,headIndex:Map<string,{mode:string;sha:string;stage:number}>,root:string,signal:AbortSignal):Promise<Map<GitFile,{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}>>{
+  const digestFiles=files.filter(file=>{
+   if(file.worktree===' '||file.worktree==='?'||file.worktree==='D'||unmerged(file))return false;
+   const indexed=index.get(file.path);
+   return Boolean(indexed&&indexed.stage===0&&indexed.mode!=='160000');
+  }),outcomes=await worktreeDigests(root,digestFiles.map(file=>file.path),signal),positions=new Map(digestFiles.map((file,i)=>[file,outcomes[i]])),reviews=new Map<GitFile,{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}>();
+  for(const file of files)reviews.set(file,await this.fileReview(file,index,headIndex,root,signal,positions.get(file)));
+  return reviews;
  }
  private async status(metadata:string,path:string,signal:AbortSignal,managed:boolean,owner?:string,retryDrift=false):Promise<GitStatus>{
   const git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
@@ -450,18 +499,22 @@ export class ProjectTools{
    const tracked=files.filter(file=>!file.untracked);
    if(tracked.length){
     const lsFiles=await git(['ls-files','-s','-z']),index=lsEntries(lsFiles,1,2),headIndex=lsEntries(await git(['ls-tree','-r','-z','--full-tree','HEAD']),2);
-    for(const file of tracked)file.review=await this.fileReview(file,index,headIndex,path,signal);
+    const initialReviews=await this.fileReviews(tracked,index,headIndex,path,signal);
+    for(const file of tracked)file.review=initialReviews.get(file);
     const[rawAgain,lsAgain,diffAgain,stagedDiffAgain,headAgain]=await Promise.all([git(['status','--porcelain=v1','-b','-z',managed?'--untracked-files=all':'--untracked-files=no']),git(['ls-files','-s','-z']),git(['diff','--full-index','--no-ext-diff','--no-textconv']),git(['diff','--cached','--full-index','--no-ext-diff','--no-textconv']),git(['rev-parse','HEAD'])]);
     const before={trackedStatus:trackedStatusPorcelain(raw),diff,stagedDiff,index:lsFiles},after={trackedStatus:trackedStatusPorcelain(rawAgain),diff:diffAgain,stagedDiff:stagedDiffAgain,index:lsAgain};
     const drifted=reviewSnapshotDrift(before,after)||headAgain.trim()!==head;
     if(drifted&&retryDrift)throw new HarnessError('GIT_STATUS_CHANGED','Git status changed while reading.');
     if(drifted)review=undefined;
-    else for(const file of tracked){
-     const verification=await this.fileReview(file,index,headIndex,path,signal);
-     for(const kind of ['staged','unstaged'] as const){
+    else{
+     const verificationReviews=await this.fileReviews(tracked,index,headIndex,path,signal);
+     for(const file of tracked){
+      const verification=verificationReviews.get(file)!;
+      for(const kind of ['staged','unstaged'] as const){
       const identity=file.review?.[kind],again=verification[kind];
       if(!identity||'unavailable'in identity)continue;
       if(!again||'unavailable'in again||again.fingerprint!==identity.fingerprint)file.review={...file.review,[kind]:{unavailable:'Changed while reading. Refresh and try again.'}};
+      }
      }
     }
    }
