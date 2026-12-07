@@ -1,7 +1,7 @@
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
+import {beforeAll, describe, expect, it} from 'vitest';
 import {readFile} from 'node:fs/promises';
-import {type Browser, type Locator} from '@playwright/test';
-import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
+import {type Locator} from '@playwright/test';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
 
 const fixture = `
 import React, {useState} from 'react';
@@ -36,17 +36,16 @@ async function expectStableBox(locator: Locator, before: Awaited<ReturnType<Loca
 }
 
 describe('structure-matched first-load feedback', () => {
-  let browser: Browser, script: string, css: string;
+  const browserFixture = bundledBrowserFixture(fixture);
+  let css: string;
   beforeAll(async () => {
-    ({browser, script} = await createBundledBrowser(fixture));
     css = (await readFile('apps/web/src/styles.css', 'utf8')).replace(/^@import[^;]+;/, await readFile('packages/ui-shell/tokens.css', 'utf8'));
     for (const path of ['shell.css', 'settings.css', 'workspace-host.css', 'agents-workspace/agents-workspace.css', 'loading-state.css']) css += (await readFile('apps/web/src/' + path, 'utf8')).replace(/^@import[^;]+;/, '');
   });
-  afterAll(async () => {await browser?.close();});
 
   async function open(view: string, width: number, reducedMotion: boolean) {
     const time = new Date('2026-11-09T12:00:00Z');
-    const page = await openBundledPage(browser,script,{newPage:{viewport:{width,height:1000},reducedMotion:reducedMotion?'reduce':'no-preference'},html:`<html data-theme="dark"><body><main id="root" class="${view === 'settings' ? 'ui-modal settings-dialog' : view === 'agents' ? 'workspace-host-bootstrap agents-workspace' : 'workspace-host-bootstrap'}"></main></body></html>`,beforeScript:async page=>{
+    const page = await browserFixture.open({newPage:{viewport:{width,height:1000},reducedMotion:reducedMotion?'reduce':'no-preference'},html:`<html data-theme="dark"><body><main id="root" class="${view === 'settings' ? 'ui-modal settings-dialog' : view === 'agents' ? 'workspace-host-bootstrap agents-workspace' : 'workspace-host-bootstrap'}"></main></body></html>`,beforeScript:async page=>{
       await page.clock.install({time}); await page.clock.pauseAt(new Date(time.getTime() + 1000)); await page.addStyleTag({content: css});
       // Wait for injected app CSS before measuring the reserved layout.
       await expect.poll(()=>page.evaluate(()=>getComputedStyle(document.body).margin)).toBe('0px');

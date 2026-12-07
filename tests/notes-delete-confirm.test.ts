@@ -1,6 +1,6 @@
-import {afterAll,beforeAll,describe,expect,it} from 'vitest';
-import {createBundledBrowser} from './fixtures/bundled-browser.ts';
-import type {Browser,Page} from '@playwright/test';
+import {describe,expect,it} from 'vitest';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
+import type {Page} from '@playwright/test';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {MemoryNote,TaskMemory} from '../apps/web/src/TaskMemory.tsx';
@@ -52,14 +52,12 @@ createRoot(document.getElementById('root')).render(<TaskMemory snapshot={{memory
 `;
 
 describe('Notes delete confirmation interaction',()=>{
- let browser:Browser,script:string;
- beforeAll(async()=>{({browser,script}=await createBundledBrowser(fixture));});
- afterAll(async()=>{await browser?.close();});
+ const browserFixture=bundledBrowserFixture(fixture);
  async function openPage():Promise<Page>{
-  const page=await browser.newPage();
+  const page=await browserFixture.browser.newPage();
   await page.route('http://localhost/',route=>route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
   await page.goto('http://localhost/');
-  await page.addScriptTag({content:script});
+  await page.addScriptTag({content:browserFixture.script});
   await page.waitForSelector('button[aria-label="Forget date-format"]:not([disabled])');
   return page;
  }

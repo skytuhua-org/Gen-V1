@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { basename } from "node:path";
-import { expect as browserExpect, type Browser, type Page } from "@playwright/test";
-import { createBundledBrowser, openBundledPage } from "./fixtures/bundled-browser.ts";
+import { expect as browserExpect, type Page } from "@playwright/test";
+import { bundledBrowserFixture } from "./fixtures/bundled-browser.ts";
 
 // Renders the real PairedDevicesPanel in a browser DOM with only the ./api
 // boundary stubbed — same convention as web-guard-panels.test.ts (#1360).
@@ -28,22 +28,18 @@ const pendingTasks = { pairingId: 'pair-2', deviceIdentity: { deviceId: 'dev-8',
 const pendingInput = { pairingId: 'pair-3', deviceIdentity: { deviceId: 'dev-10', label: 'Tablet', fingerprint: 'fp-10' }, requestedScopes: ['VIEW_TASKS', 'SUBMIT_INPUT'], requestedProjects: ['personal'], claimedAt: null, expiresAt: '2100-01-01T00:00:00.000Z' };
 
 describe("paired devices panel", () => {
-	let browser: Browser, script: string;
-	beforeAll(async () => {
-		({ browser, script } = await createBundledBrowser(fixture, {
-			plugins: [{
-				name: "stub-api-boundary",
-				setup(plugin) {
-					plugin.onResolve({ filter: /^\.\/api$/ }, (args) =>
-						basename(args.importer) === "PairedDevicesPanel.tsx" ? { path: "api", namespace: "stub" } : undefined);
-					plugin.onLoad({ filter: /^api$/, namespace: "stub" }, () => ({ loader: "ts", contents: apiStub }));
-				},
-			}],
-		}));
+	const browserFixture = bundledBrowserFixture(fixture, {
+		plugins: [{
+			name: "stub-api-boundary",
+			setup(plugin) {
+				plugin.onResolve({ filter: /^\.\/api$/ }, (args) =>
+					basename(args.importer) === "PairedDevicesPanel.tsx" ? { path: "api", namespace: "stub" } : undefined);
+				plugin.onLoad({ filter: /^api$/, namespace: "stub" }, () => ({ loader: "ts", contents: apiStub }));
+			},
+		}],
 	});
-	afterAll(async () => { await browser?.close(); });
 	const render = async (seed: Record<string, unknown>): Promise<Page> => {
-		const page = await openBundledPage(browser, script, {
+		const page = await browserFixture.open({
 			beforeScript: page => page.evaluate((values) => Object.assign(window, { surface: { devices: [], pending: [], readOnly: true, submitInputAvailable: false }, postResponse: undefined }, values), seed),
 		});
 		await browserExpect(page.locator(".paired-devices")).toBeVisible();

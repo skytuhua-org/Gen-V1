@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { basename } from "node:path";
-import { expect as browserExpect, type Browser, type Page } from "@playwright/test";
-import { createBundledBrowser, openBundledPage } from "./fixtures/bundled-browser.ts";
+import { expect as browserExpect, type Page } from "@playwright/test";
+import { bundledBrowserFixture } from "./fixtures/bundled-browser.ts";
 
 // Exercises the real components in a browser DOM; only the two API boundary
 // modules are substituted (same convention as credential-entry-ime and
@@ -70,25 +70,21 @@ const trustView = (decision: string, enabled = true) => ({
 });
 
 describe("web guard panels", () => {
-	let browser: Browser, script: string;
-	beforeAll(async () => {
-		({ browser, script } = await createBundledBrowser(fixture, {
-			plugins: [{
-				name: "stub-api-boundaries",
-				setup(plugin) {
-					plugin.onResolve({ filter: /^\.\/api$/ }, (args) =>
-						basename(args.importer) === "ControlConsentPanel.tsx" ? { path: "api", namespace: "stub" } : undefined);
-					plugin.onResolve({ filter: /^\.\/operation-project-trust-api$/ }, (args) =>
-						basename(args.importer) === "OperationProjectTrust.tsx" ? { path: "trust-api", namespace: "stub" } : undefined);
-					plugin.onLoad({ filter: /^api$/, namespace: "stub" }, () => ({ loader: "ts", contents: apiStub }));
-					plugin.onLoad({ filter: /^trust-api$/, namespace: "stub" }, () => ({ loader: "ts", contents: trustApiStub }));
-				},
-			}],
-		}));
+	const browserFixture = bundledBrowserFixture(fixture, {
+		plugins: [{
+			name: "stub-api-boundaries",
+			setup(plugin) {
+				plugin.onResolve({ filter: /^\.\/api$/ }, (args) =>
+					basename(args.importer) === "ControlConsentPanel.tsx" ? { path: "api", namespace: "stub" } : undefined);
+				plugin.onResolve({ filter: /^\.\/operation-project-trust-api$/ }, (args) =>
+					basename(args.importer) === "OperationProjectTrust.tsx" ? { path: "trust-api", namespace: "stub" } : undefined);
+				plugin.onLoad({ filter: /^api$/, namespace: "stub" }, () => ({ loader: "ts", contents: apiStub }));
+				plugin.onLoad({ filter: /^trust-api$/, namespace: "stub" }, () => ({ loader: "ts", contents: trustApiStub }));
+			},
+		}],
 	});
-	afterAll(async () => { await browser?.close(); });
 	const render = async (seed: Record<string, unknown>): Promise<Page> => {
-		const page = await openBundledPage(browser, script, {
+		const page = await browserFixture.open({
 			beforeScript: page => page.evaluate(
 				(values) => Object.assign(window, {
 					operation: { threadId: "t1", id: "op-1", revision: 3, status: "running" },
