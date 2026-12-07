@@ -2,7 +2,6 @@ import {beforeAll, describe, expect, it} from 'vitest';
 import {readFile} from 'node:fs/promises';
 import type {Page} from '@playwright/test';
 import {useBundledBrowserServer} from './fixtures/bundled-browser-server.ts';
-import {closePageAfterTest} from './fixtures/bundled-browser.ts';
 
 const fixture = `
 import React, {useState} from 'react';
@@ -34,8 +33,7 @@ describe('content motion', () => {
   });
   const browserFixture = useBundledBrowserServer(fixture, {scriptPath: null, htmlContentType: 'text/html', edgeOnWindows: true, html: script => `<meta charset="utf-8"><style>${css}</style><div id="root"></div><script>${script}</script>`});
   async function open(): Promise<Page> {
-    const page = await browserFixture.browser.newPage();
-    closePageAfterTest(page);
+    const page = await browserFixture.newPage();
     await page.goto(`${browserFixture.origin}/`);
     return page;
   }

@@ -2,9 +2,10 @@ import {afterAll,beforeAll} from 'vitest';
 import {build,type BuildOptions,type Loader,type Plugin} from 'esbuild';
 import {createServer,type IncomingMessage,type Server,type ServerResponse} from 'node:http';
 import type {AddressInfo} from 'node:net';
-import {chromium,type Browser} from '@playwright/test';
+import {chromium,type Browser,type Page} from '@playwright/test';
+import {closePageAfterTest} from './bundled-browser.ts';
 
-export type BundledBrowserServer={browser:Browser;origin:string};
+export type BundledBrowserServer={browser:Browser;origin:string;newPage:()=>Promise<Page>};
 type Options={scriptPath?:string|null;scriptContentType?:string;htmlContentType?:string;html?:string|((script:string)=>string);loader?:Record<string,Loader>;plugins?:Plugin[];timeout?:number;edgeOnWindows?:boolean;notFound?:boolean;jsx?:BuildOptions["jsx"];handle?:(request:IncomingMessage,response:ServerResponse,script:string)=>boolean};
 
 export function useBundledBrowserServer(contents:string,options:Options={}):BundledBrowserServer{
@@ -22,6 +23,7 @@ export function useBundledBrowserServer(contents:string,options:Options={}):Bund
   await new Promise<void>(resolve=>server!.listen(0,'127.0.0.1',resolve));fixture.origin=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   fixture.browser=await chromium.launch({headless:true,...(options.edgeOnWindows&&process.platform==='win32'?{channel:'msedge'}:{})});
  },options.timeout);
+ fixture.newPage=async()=>{const page=await fixture.browser.newPage();closePageAfterTest(page);return page;};
  afterAll(async()=>{try{await fixture.browser?.close()}finally{if(server?.listening)await new Promise<void>(resolve=>server!.close(()=>resolve()));}});
  return fixture;
 }

@@ -1,6 +1,5 @@
 import {expect,it} from 'vitest';
 import {useBundledBrowserServer} from './fixtures/bundled-browser-server.ts';
-import {closePageAfterTest} from './fixtures/bundled-browser.ts';
 
 // Harness: render a saved note, emulate /api/bootstrap and /api/commands with
 // server-side content normalization (trim) exactly as packages/core/task-memory.ts does.
@@ -38,8 +37,7 @@ const saveButton = (page: import('@playwright/test').Page) => page.getByRole('bu
 const editor = (page: import('@playwright/test').Page) => page.locator('.memory-note textarea');
 
 it('keeps Save disabled for a whitespace-only diff against the trimmed server content', async () => {
-  const page = await browserFixture.browser.newPage();
-  closePageAfterTest(page);
+  const page = await browserFixture.newPage();
     await page.goto(`${browserFixture.origin}/`);
     const area = editor(page);
     await expect.poll(async () => area.inputValue()).toBe('remember this');
@@ -48,8 +46,7 @@ it('keeps Save disabled for a whitespace-only diff against the trimmed server co
 });
 
 it('adopts the trimmed server content after save and does not re-arm Save for a no-op', async () => {
-  const page = await browserFixture.browser.newPage();
-  closePageAfterTest(page);
+  const page = await browserFixture.newPage();
     await page.goto(`${browserFixture.origin}/`);
     const area = editor(page);
     await area.fill('remember this plus more   ');
