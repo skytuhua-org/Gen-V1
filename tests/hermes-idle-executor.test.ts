@@ -115,6 +115,33 @@ it('uses an inspection context for settled parents and catches snapshot rejectio
  expect(admission).not.toHaveBeenCalled();
 });
 
+it('validates parent owner and resource evidence before allocating a review fork',async()=>{
+ const malformedParent=await fixture();
+ malformedParent.store.internal('fixture.bad-parent',malformedParent.thread.id,()=>malformedParent.store.put('thread',malformedParent.thread.id,malformedParent.thread.id,{...malformedParent.thread,modelId:42}));
+ const admission=vi.fn();
+ const first=createHermesIdleExecutor({store:malformedParent.store,runtime:malformedParent.runtime,service:()=>({backgroundWork:{admitReviewFork:admission}})});
+ await expect(first(work(malformedParent.thread),new AbortController().signal)).resolves.toMatchObject({outcome:'FAILED',teardownConfirmed:true,advisory:null,error:expect.stringContaining('Durable idle-review evidence is invalid')});
+ expect(admission).not.toHaveBeenCalled();
+
+ const malformedGrant=await fixture(),grant:ResourceGrant={id:'grant-bad',threadId:malformedGrant.thread.id,kind:'project',path:'C:/project',label:'Project',writable:true,createdAt:new Date().toISOString()};
+ malformedGrant.store.internal('fixture.bad-grant',malformedGrant.thread.id,()=>malformedGrant.store.put('resource',grant.id,malformedGrant.thread.id,{...grant,writable:'corrupt'}));
+ const secondAdmission=vi.fn();
+ const second=createHermesIdleExecutor({store:malformedGrant.store,runtime:malformedGrant.runtime,service:()=>({backgroundWork:{admitReviewFork:secondAdmission}})});
+ await expect(second(work(malformedGrant.thread),new AbortController().signal)).resolves.toMatchObject({outcome:'FAILED',teardownConfirmed:true,advisory:null,error:expect.stringContaining('Durable idle-review evidence is invalid')});
+ expect(secondAdmission).not.toHaveBeenCalled();
+});
+
+it('fails closed before fork allocation when resource evidence exceeds the complete-set bound',async()=>{
+ const f=await fixture();
+ const grant=(index:number):ResourceGrant=>({id:`overflow-${String(index).padStart(3,'0')}`,threadId:f.thread.id,kind:'file',path:`C:/project/${index}.ts`,label:`Grant ${index}`,writable:true,createdAt:new Date().toISOString()});
+ f.store.internal('fixture.overflow',f.thread.id,()=>{for(let index=0;index<257;index++)f.store.put('resource',grant(index).id,f.thread.id,grant(index));});
+ const admission=vi.fn();
+ const executor=createHermesIdleExecutor({store:f.store,runtime:f.runtime,service:()=>({backgroundWork:{admitReviewFork:admission}})});
+ await expect(executor(work(f.thread),new AbortController().signal)).resolves.toMatchObject({outcome:'FAILED',teardownConfirmed:true,advisory:null,error:expect.stringContaining('Durable idle-review evidence is invalid')});
+ expect(admission).not.toHaveBeenCalled();
+ expect((f.runtime as {nativeHistoryDigest:ReturnType<typeof vi.fn>}).nativeHistoryDigest).not.toHaveBeenCalled();
+});
+
 it('retains unconfirmed custody when the admitted fork has no runtime and disposal fails',async()=>{
  const f=await fixture();
  const fork={forkId:'missing-child',deadlineMs:Date.now()+1000,teardownConfirmed:false,cancel:vi.fn(async()=>{}),dispose:vi.fn(async()=>{throw Error('synthetic dispose failure');})};
