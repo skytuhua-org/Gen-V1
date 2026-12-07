@@ -4,13 +4,13 @@ import type {DesktopBrowserBoundsResult,DesktopBrowserState,DesktopBrowserFindSt
 import {DesktopWindowActions,useDesktop} from './desktop-context';
 import {browserSlotRect} from './browser-slot-bounds';
 import {throttleLatest} from './coalesced-updates';
-function DesktopBrowserFindBar({find,run}:{find:DesktopBrowserFindState;run:(action:()=>Promise<unknown>)=>void}){
- const desktop=useDesktop(),input=useRef<HTMLInputElement>(null),timer=useRef<ReturnType<typeof setTimeout>>(undefined);
+function DesktopBrowserFindBar({find,run}:{find:DesktopBrowserFindState;run:(action:()=>Promise<unknown>)=>Promise<boolean>}){
+ const desktop=useDesktop(),input=useRef<HTMLInputElement>(null),timer=useRef<ReturnType<typeof setTimeout>>(undefined),editSequence=useRef(0);
  const [draft,setDraft]=useState(find.query);
  useEffect(()=>{setDraft(find.query);const node=input.current;if(node){node.focus();node.select();}},[find.openRequest]);
  useEffect(()=>()=>clearTimeout(timer.current),[]);
- const change=(value:string)=>{setDraft(value);clearTimeout(timer.current);timer.current=setTimeout(()=>{if(desktop)run(()=>desktop.bridge.browser({type:'find-query',query:value}));},120);};
- const step=(forward:boolean)=>{if(desktop)run(()=>desktop.bridge.browser({type:forward?'find-next':'find-prev'}));};
+ const change=(value:string)=>{editSequence.current++;setDraft(value);clearTimeout(timer.current);timer.current=setTimeout(()=>{timer.current=undefined;if(desktop)void run(()=>desktop.bridge.browser({type:'find-query',query:value}));},120);};
+ const step=(forward:boolean)=>{if(!desktop)return;const sequence=editSequence.current,sendStep=()=>{void run(()=>desktop.bridge.browser({type:forward?'find-next':'find-prev'}));};if(timer.current!==undefined){clearTimeout(timer.current);timer.current=undefined;void run(()=>desktop.bridge.browser({type:'find-query',query:draft})).then(ok=>{if(ok&&sequence===editSequence.current)sendStep();});}else sendStep();};
  const close=()=>{if(desktop)run(()=>desktop.bridge.browser({type:'find-close'}));};
  return <div className="desktop-browser-find" role="search">
   <input ref={input} aria-label="Find in page" placeholder="Find in page" value={draft} maxLength={1024} onChange={event=>change(event.target.value)} onKeyDown={event=>{if(event.nativeEvent.isComposing)return;if(event.key==='Enter'){event.preventDefault();step(!event.shiftKey);}else if(event.key==='Escape'){event.preventDefault();close();}}}/>
@@ -43,7 +43,7 @@ export interface BrowserSlotSizing {
 export function DesktopBrowserToolbar({state,detached=false,sizing}:{state?:DesktopBrowserState;detached?:boolean;sizing?:BrowserSizingView}){
  const desktop=useDesktop(),[url,setUrl]=useState(state?.url??''),[error,setError]=useState('');useEffect(()=>setUrl(state?.url==='about:blank'?'':state?.url??''),[state?.url]);
  const actionSequence=useRef(0),fitButton=useRef<HTMLButtonElement>(null),lastAvailability=useRef(sizing?.availability);
- const run=(action:()=>Promise<unknown>)=>{const sequence=++actionSequence.current;void action().then(()=>{if(sequence===actionSequence.current)setError('');},cause=>{if(sequence===actionSequence.current)setError(cause instanceof Error?cause.message:'Browser action failed.');});};
+ const run=(action:()=>Promise<unknown>)=>{const sequence=++actionSequence.current;return action().then(()=>{if(sequence===actionSequence.current)setError('');return sequence===actionSequence.current;},cause=>{if(sequence===actionSequence.current)setError(cause instanceof Error?cause.message:'Browser action failed.');return false;});};
  const find=state?.find;
  useEffect(()=>{if(!sizing)return;for(const option of [390,768] as const)if(lastAvailability.current?.[option]!==false&&sizing.availability?.[option]===false&&document.activeElement instanceof HTMLElement&&document.activeElement.dataset.preset===String(option))fitButton.current?.focus();lastAvailability.current=sizing.availability;},[sizing,sizing?.availability]);
  const reason=(option:DesktopBrowserWidthPreset)=>option!=='fit'&&sizing?.availability?.[option]===false?`${option} px needs ${option} px; available width is too small`:'';

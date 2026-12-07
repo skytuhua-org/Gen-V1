@@ -22,6 +22,10 @@ test('docked browser toolbar scopes Ctrl+F to the browser and the bar drives fin
  await expect.poll(()=>calls(page)).toContain('find-query');
  expect(await page.evaluate(()=>window.findCalls.filter(command=>command.type==='find-query').at(-1))).toMatchObject({query:'need'});
  await input.press('Enter');await expect.poll(()=>calls(page)).toContain('find-next');
+ await input.fill('fast');await input.press('Enter');await page.waitForTimeout(180);
+ const immediate=await page.evaluate(()=>window.findCalls.map(command=>command.type==='find-query'?`find-query:${command.query}`:command.type));
+ const flushed=immediate.lastIndexOf('find-query:fast');
+ expect(flushed).toBeGreaterThan(-1);expect(immediate.indexOf('find-next',flushed)).toBe(flushed+1);
  await input.press('Shift+Enter');await expect.poll(()=>calls(page)).toContain('find-prev');
  await page.evaluate(()=>window.pushFindState({windows:[],dockedBrowser:{browserId:'owned-browser',state:{url:'https://reading.example/page',title:'Synthetic reading page',canGoBack:true,canGoForward:false,loading:false,find:{open:true,openRequest:1,query:'need',ordinal:2,matches:5,searching:false}}}}));
  await expect(page.locator('.desktop-browser-find-count')).toHaveText('2 of 5');
