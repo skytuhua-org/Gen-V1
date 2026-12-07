@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Sha256Hex } from './hashing.ts';
+import { serializedJsonBytes } from './json-evidence.ts';
 import { provisionManifestV1Schema, repositoryGroupV1Schema } from './workspace-checkpoints.ts';
 
 // M09 typed multi-agent work: the durable contracts for admitted child work,
@@ -64,8 +65,11 @@ const AgentWorkBudgetSchema = z.strictObject({
 
 
 const jsonSchema = z.record(z.string(), z.unknown()).refine(
-  value => utf8(JSON.stringify(value)) <= AGENT_WORK_LIMITS.schemaBytes,
-  `Output schema must fit within ${AGENT_WORK_LIMITS.schemaBytes} UTF-8 bytes`,
+  value => {
+    const bytes = serializedJsonBytes(value);
+    return bytes !== null && bytes <= AGENT_WORK_LIMITS.schemaBytes;
+  },
+  `Output schema must be exact JSON data within ${AGENT_WORK_LIMITS.schemaBytes} UTF-8 bytes`,
 );
 
 

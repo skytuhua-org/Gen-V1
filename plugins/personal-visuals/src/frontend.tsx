@@ -384,10 +384,24 @@ function App() {
 		hasEdits = useRef(false),
 		file = useRef<HTMLInputElement>(null),
 		exportButton = useRef<HTMLButtonElement>(null),
-		exportInput = useRef<HTMLTextAreaElement>(null);
+		exportInput = useRef<HTMLTextAreaElement>(null),
+		editButton = useRef<HTMLButtonElement>(null),
+		jsonEditor = useRef<HTMLTextAreaElement>(null),
+		examplesSummary = useRef<HTMLElement>(null),
+		replaceReturn = useRef<HTMLElement | null>(null),
+		keepEditing = useRef<HTMLButtonElement>(null);
 	useEffect(() => {
 		if (exportText !== undefined) exportInput.current?.focus();
 	}, [exportText]);
+	useEffect(() => {
+		if (!pendingReplace) return;
+		replaceReturn.current =
+			document.activeElement instanceof HTMLElement
+				? document.activeElement
+				: null;
+		const frame = requestAnimationFrame(() => keepEditing.current?.focus());
+		return () => cancelAnimationFrame(frame);
+	}, [pendingReplace]);
 	// Host presentation is hide-only: a persisted dismissal never reopens the intro.
 	useEffect(
 		() =>
@@ -556,18 +570,35 @@ function App() {
 			void enqueue("draft", latest.current).catch(() => {});
 		}, 250);
 	}
-	function stage(value: DiagramDocument) {
+	function closeReplace() {
+		setPendingReplace(undefined);
+		requestAnimationFrame(() => {
+			const target = replaceReturn.current;
+			if (target?.isConnected) target.focus();
+			else examplesSummary.current?.focus();
+		});
+	}
+	function closeReplacement() {
+		if (!pendingReplace || !stage(pendingReplace)) return;
+		requestAnimationFrame(() => {
+			if (editing) jsonEditor.current?.focus();
+			else editButton.current?.focus();
+		});
+	}
+	function stage(value: DiagramDocument): boolean {
 		try {
 			const prepared = prepareVisualDraft(value);
-			if (!readyRef.current || unconfirmed.current) return;
+			if (!readyRef.current || unconfirmed.current) return false;
 			acceptEdit(prepared.text, prepared);
 			setPendingReplace(undefined);
+			return true;
 		} catch (cause) {
 			setError(
 				cause instanceof Error
 					? cause.message
 					: "The diagram could not be staged.",
 			);
+			return false;
 		}
 	}
 	function propose(value: DiagramDocument) {
@@ -750,6 +781,7 @@ function App() {
 					Import JSON
 				</button>
 				<button
+					ref={editButton}
 					disabled={!ready}
 					onClick={() => setEditing(!editing)}
 					aria-expanded={editing}
@@ -798,7 +830,7 @@ function App() {
 					</button>
 				)}
 				<details>
-					<summary>Examples</summary>
+					<summary ref={examplesSummary}>Examples</summary>
 					<div>
 						{(
 							["architecture", "dependencies", "flow", "timeline"] as const
@@ -840,6 +872,7 @@ function App() {
 						<section className="pv-editor">
 							<label htmlFor="pv-json">Structured diagram JSON</label>
 							<textarea
+								ref={jsonEditor}
 								id="pv-json"
 								spellCheck={false}
 								value={text}
@@ -1014,17 +1047,37 @@ function App() {
 						role="dialog"
 						aria-modal="true"
 						aria-labelledby="pv-replace-title"
+						aria-describedby="pv-replace-copy"
 						className="pv-dialog"
+						onKeyDown={(event) => {
+							if (event.key === "Escape") {
+								event.preventDefault();
+								event.stopPropagation();
+								closeReplace();
+							} else if (event.key === "Tab") {
+								const controls =
+										event.currentTarget.querySelectorAll<HTMLElement>("button"),
+									first = controls[0],
+									last = controls[controls.length - 1];
+								if (event.shiftKey && document.activeElement === first) {
+									event.preventDefault();
+									last?.focus();
+								} else if (!event.shiftKey && document.activeElement === last) {
+									event.preventDefault();
+									first?.focus();
+								}
+							}
+						}}
 					>
 						<h2 id="pv-replace-title">Replace the current draft?</h2>
-						<p>
+						<p id="pv-replace-copy">
 							The committed document stays unchanged until you save. Export the
 							current draft first if you want another copy.
 						</p>
-						<button onClick={() => setPendingReplace(undefined)}>
+						<button ref={keepEditing} onClick={closeReplace}>
 							Keep editing
 						</button>
-						<button onClick={() => stage(pendingReplace)}>Replace draft</button>
+						<button onClick={closeReplacement}>Replace draft</button>
 					</section>
 				</div>
 			)}

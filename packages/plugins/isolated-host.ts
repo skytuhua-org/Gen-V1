@@ -169,7 +169,8 @@ export interface SpawnWorkerOptions{
 export function createSpawnWorkerLauncher(options:SpawnWorkerOptions):WorkerLauncher{
  return{async launch(spec){
   const args=[...(options.importLoader?['--import',options.importLoader]:[]),options.entryPath,spec.packageDir,spec.dataDir,options.genVersion];
-  const child=spawn(options.execPath??process.execPath,args,{cwd:spec.dataDir,env:spec.env,stdio:['pipe','pipe','pipe'],detached:process.platform!=='win32',windowsHide:true});
+  // Discard private diagnostics without buffering or forwarding them in the host.
+  const child=spawn(options.execPath??process.execPath,args,{cwd:spec.dataDir,env:spec.env,stdio:['pipe','pipe','ignore'],detached:process.platform!=='win32',windowsHide:true});
   return new PipeWorkerTransport(child);
  }};
 }

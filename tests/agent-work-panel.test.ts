@@ -25,7 +25,7 @@ const work = (over) => {
   return row;
 };
 window.__work = work;
-window.__works = [];window.__inputs = [];if (typeof crypto.randomUUID !== 'function') crypto.randomUUID = () => 'uuid-' + Math.random().toString(36).slice(2);
+window.__works = [];window.__inputs = [];window.__roles = {CODE_WORKTREE: {available: true}};window.__budget = {reservedTokens: 5000, reservedMs: 60000, spentTokens: 1000, spentMs: 10000, admitted: 1, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: 10000, ms: 120000}};if (typeof crypto.randomUUID !== 'function') crypto.randomUUID = () => 'uuid-' + Math.random().toString(36).slice(2);
 window.__sent = [];
 window.__failList = false;
 window.fetch = async (url, init) => {
@@ -38,7 +38,7 @@ window.fetch = async (url, init) => {
   if (path.startsWith('/api/agent-work/output')) return json({workId: 'w1', output: {result: 'done'}, lateArtifacts: 0, reportedOutcome: 'COMPLETED', verification: 'VERIFIED', outputStatus: 'current', evidence: []});
   if (path.startsWith('/api/agent-work')) {
     if (window.__failList) return new Response(JSON.stringify({error: {code: 'UNAVAILABLE'}}), {status: 503, headers: {'Content-Type': 'application/json'}});
-    return json({enabled: true, works: window.__works, budget: {reservedTokens: 5000, reservedMs: 60000, spentTokens: 1000, spentMs: 10000, admitted: 1, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: 10000, ms: 120000}}, roles: {CODE_WORKTREE: {available: true}}, resources: []});
+    return json({enabled: true, works: window.__works, budget: window.__budget, roles: window.__roles, resources: []});
   }
   if (path.startsWith('/api/commands')) { window.__sent.push(JSON.parse(init.body)); return json({commandId: 'c1', result: {}, seq: 1}); }
   return new Response('not found', {status: 404});
@@ -68,8 +68,65 @@ describe('AgentWorkPanel', () => {
     await page.evaluate(() => { window.__works = [(window as unknown as {__work:(over:Record<string,unknown>)=>Record<string,unknown>}).__work({workId: 'w-budget', owner: {threadId: 'owner-budget', runId: null, epoch: 1}, worktree: null, budget: {tokens: 5000, ms: 60000}, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: '2026-01-01T00:00:00Z'})]; });
     await expect(page.locator('.agents-disclosure')).toHaveText('Agent work · 1', {timeout: 8000});
     await page.locator('.agents-disclosure').click();
-    await expect(page.locator('.agents-work-body')).toContainText('global budget reserved 5000tok/60000ms · lifetime charged 1000tok/10000ms · remaining 4000tok/50000ms');
+    await expect(page.locator('.agents-work-body')).toContainText('Global budget: 5000 tokens / 60000 ms reserved · 1000 tokens / 10000 ms charged · remaining 4000 tokens / 50000 ms');
     await expect(page.locator('.agents-work-row')).toContainText('5000tok/60000ms reserved · used/remaining unknown');
+  });
+
+  it('formats singular and uncapped global budget measurements with spaces', async () => {
+    const page = await open();
+    await page.evaluate(() => {
+      (window as unknown as {__budget: unknown}).__budget = {reservedTokens: 1, reservedMs: 0, spentTokens: 0, spentMs: 1, admitted: 1, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}};
+    });
+    await expect(page.locator('.agents-disclosure')).toHaveText('Agent work · 0', {timeout: 8000});
+    await page.locator('.agents-disclosure').click();
+    await expect(page.locator('.agents-work-body')).toContainText('Global budget: 1 token / 0 ms reserved · 0 tokens / 1 ms charged · remaining uncapped', {timeout: 8000});
+  });
+
+  it('shows a static truthful unavailable state and hides admission controls when no roles are available', async () => {
+    const page = await open({beforeScript: async target => {
+      await target.addStyleTag({content: ':root{--border:#666;--muted:#aaa;--text:#eee}'});
+      await target.addStyleTag({path: 'apps/web/src/agents-workspace/agents-workspace.css'});
+    }});
+    await page.evaluate(() => {
+      (window as unknown as {__roles: Record<string, {available: boolean; reason?: string}>}).__roles = {
+        PLAN_READ: {available: false, reason: 'no plan capability proof'},
+        RESEARCH_READ: {available: false},
+        CODE_WORKTREE: {available: false, reason: '   '},
+        QA: {available: false, reason: 'no verification capability proof'},
+      };
+    });
+    await expect(page.locator('.agents-disclosure')).toHaveText('Agent work · 0', {timeout: 8000});
+    await page.locator('.agents-disclosure').click();
+    const panel = page.locator('.agents-work-unavailable');
+    await expect(panel).toBeVisible({timeout: 8000});
+    await expect(panel.locator('h3')).toHaveText('Agent work unavailable');
+    await expect(panel).toContainText('No work can be admitted because every role is unavailable.');
+    await expect(panel.locator('li')).toHaveText([
+      'Plan read — unavailable: no plan capability proof',
+      'Research read — unavailable',
+      'Code worktree — unavailable',
+      'QA — unavailable: no verification capability proof',
+    ]);
+    await expect(panel).toContainText('Global budget: 5000 tokens / 60000 ms reserved · 1000 tokens / 10000 ms charged · remaining 4000 tokens / 50000 ms');
+    await expect(page.getByText('Admit agent work')).toHaveCount(0);
+    await expect(page.getByLabel('Role')).toHaveCount(0);
+    await expect(panel.locator('a,button,input,select,textarea,summary,[tabindex]')).toHaveCount(0);
+    await expect(panel).not.toContainText('PLAN_READ');
+    await expect(panel).not.toContainText('RESEARCH_READ');
+    await expect(panel).not.toContainText('CODE_WORKTREE');
+    const style = await panel.evaluate(element => {
+      const computed = getComputedStyle(element);
+      const heading = getComputedStyle(element.querySelector('h3')!);
+      return {marginTop: computed.marginTop, padding: computed.padding, border: computed.border, borderRadius: computed.borderRadius, background: computed.backgroundColor, display: computed.display, flexDirection: computed.flexDirection, gap: computed.gap, headingFontSize: heading.fontSize, headingLineHeight: heading.lineHeight, headingFontWeight: heading.fontWeight, transitionDuration: computed.transitionDuration};
+    });
+    expect(style).toMatchObject({marginTop: '8px', padding: '8px', borderRadius: '6px', display: 'flex', flexDirection: 'column', gap: '6px', headingFontSize: '12px', headingLineHeight: '16px', headingFontWeight: '600', transitionDuration: '0s'});
+    expect(style.border).toContain('1px');
+    await page.evaluate(() => { window.__works = [(window as unknown as {__work:(over:Record<string,unknown>)=>Record<string,unknown>}).__work({workId: 'w-zero', role: 'QA', owner: {threadId: 'owner-zero', runId: null, epoch: 0}, worktree: null, budget: {tokens: 1, ms: null}, evidence: {refs: 0, stale: 0, outputRevision: null}, updatedAt: '2026-01-01T00:00:00Z'})]; });
+    await expect(page.locator('.agents-disclosure')).toHaveText('Agent work · 1', {timeout: 8000});
+    await expect(panel).toBeVisible();
+    await expect(page.getByText('Admit agent work')).toHaveCount(0);
+    await expect(page.locator('.agents-work-row')).toHaveCount(1);
+    await expect(page.getByRole('button', {name: 'Open evidence for w-zero'})).toBeVisible();
   });
 
   it('enables Steer only for a running steerable work and posts agentWork.input', async () => {

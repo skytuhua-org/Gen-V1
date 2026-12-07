@@ -1,4 +1,4 @@
-import {useId,useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import {useId,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {displayThreadTitle} from './thread-title';
 import {useCiFixEnabled,useCiFailureReport,CiCheckLogDisclosure,CiFixSection} from './CiFailurePanel';
 import {GitPullRequest} from 'lucide-react';
@@ -6,7 +6,8 @@ import {isRunActive,type Snapshot} from '../../../packages/contracts/index.ts';
 import type {PanelBinding,WorkspacePanelKind} from '../../../packages/contracts/workspace.ts';
 import {workspaceActionEnvelopeSchema,workspaceActionPayloadSchemas,createdPullRequestResultSchema} from '../../../packages/contracts/workspace-action-outcomes';
 import {projectPullRequestListResponseSchema} from '../../../packages/contracts/workspace';
-import type {GitFile,GitStatus} from '../../../packages/workspace/tools.ts';
+import type {FileReviewIdentity,GitFile,GitStatus} from '../../../packages/workspace/tools.ts';
+import {type ViewedRowState,type ViewedView,markViewed,mutateViewed,parseViewedRecord,reconcileViewed,mergeReconciledViewed,sameViewedEntries,unmarkViewed,viewedKey} from './changes-viewed-state.ts';
 import {Modal} from '../../../packages/ui-shell/Modal';
 import {toast} from '../../../packages/ui-shell/Toast';
 import {ApiError,authenticated,csrfToken,read} from './api.ts';
@@ -18,7 +19,7 @@ import {PlanStatus} from './PlanStatus.tsx';
 import {TaskMemory} from './TaskMemory.tsx';
 import {z} from 'zod';
 import {Sha256Hex,Sha256HexCaseInsensitive} from '../../../packages/contracts/hashing.ts';
-import {journalRead,journalWrite,journalSubscribe,journalFlush,journalGeneration,journalCompareAndSwap} from './journal.ts';
+import {journalRead,journalReadRecord,journalWrite,journalSubscribe,journalFlush,journalGeneration,journalCompareAndSwap} from './journal.ts';
 import {useDesktopCloseGuard} from './desktop-context.tsx';
 import {GitHubSignIn} from './GitHubSignIn.tsx';
 import {RemoteSync} from './RemoteSync.tsx';
@@ -38,10 +39,10 @@ const get=<T,>(url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{cre
 const post=<T,>(url:string,body:unknown,isCurrent?:()=>boolean)=>authenticated(()=>{if(isCurrent&&!isCurrent())throw new ApiError('CAPABILITY_DENIED','The owning workspace changed.');return fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)});}).then(read<T>);
 const message=(error:unknown)=>error instanceof Error?error.message:'The project tool could not complete this request.';
 function useProjectRequest<T>(url:string,active:boolean,schema?:z.ZodType<T>){
- const[value,setValue]=useState<T|null>(null),[error,setError]=useState(''),[errorCode,setErrorCode]=useState(''),generation=useRef(0),pending=useRef<AbortController|null>(null),activeLoad=useRef<(()=>Promise<void>)|null>(null);
- const load=useCallback(async():Promise<void>=>{if(activeLoad.current!==load)return;const captured=++generation.current;pending.current?.abort();const controller=new AbortController();pending.current=controller;setError('');setErrorCode('');try{const raw=await get<unknown>(url,controller.signal);let next:T;if(schema){const parsed=schema.safeParse(raw);if(!parsed.success)throw Error('The project response is invalid.');next=parsed.data;}else next=raw as T;if(captured===generation.current)setValue(next);}catch(error){if(captured===generation.current&&!controller.signal.aborted){setError(message(error));setErrorCode(error instanceof ApiError?error.code:'');}}finally{if(pending.current===controller)pending.current=null;}},[url,schema]);
+ const[value,setValue]=useState<T|null>(null),[error,setError]=useState(''),[errorCode,setErrorCode]=useState(''),requestedAt=useRef(0),generation=useRef(0),pending=useRef<AbortController|null>(null),activeLoad=useRef<(()=>Promise<void>)|null>(null);
+ const load=useCallback(async():Promise<void>=>{if(activeLoad.current!==load)return;const captured=++generation.current,started=Date.now();pending.current?.abort();const controller=new AbortController();pending.current=controller;setError('');setErrorCode('');try{const raw=await get<unknown>(url,controller.signal);let next:T;if(schema){const parsed=schema.safeParse(raw);if(!parsed.success)throw Error('The project response is invalid.');next=parsed.data;}else next=raw as T;if(captured===generation.current){requestedAt.current=started;setValue(next);}}catch(error){if(captured===generation.current&&!controller.signal.aborted){setError(message(error));setErrorCode(error instanceof ApiError?error.code:'');}}finally{if(pending.current===controller)pending.current=null;}},[url,schema]);
  activeLoad.current=load;
- useEffect(()=>{activeLoad.current=load;setValue(null);if(active)void load();return()=>{activeLoad.current=null;generation.current++;pending.current?.abort();pending.current=null;};},[load,active]);return{value,error,errorCode,load,setError};
+ useEffect(()=>{activeLoad.current=load;setValue(null);requestedAt.current=0;if(active)void load();return()=>{activeLoad.current=null;generation.current++;pending.current?.abort();pending.current=null;requestedAt.current=0;};},[load,active]);return{value,error,errorCode,load,setError,requestedAt};
 }
 function FilesBody({base,query,active,fallback,preferences,onOpenTerminalIn}:{base:string;query:URLSearchParams;active:boolean;fallback:ReactNode;preferences:UiPreferences;onOpenTerminalIn?:(dir:{path:string;proof:string})=>Promise<void>}){
  const owner=base+'?'+query.toString();
@@ -52,6 +53,9 @@ export function porcelainStatus(index:string,worktree:string):string{
  if(codes==='AA'||codes==='DD')return 'Unmerged';
  for(const [letter,word] of [['U','Unmerged'],['R','Renamed'],['C','Copied'],['D','Deleted'],['A','Added'],['T','Type changed'],['M','Modified'],['?','Untracked']] as const)if(codes.includes(letter))return word;
  return 'Modified';
+}
+export function viewedSaveStillCurrent(captured:{owner:string;view:ViewedView;fingerprint:string},current:{owner:string|undefined;view:ViewedView;identity:FileReviewIdentity|undefined}):boolean{
+ return current.owner===captured.owner&&current.view===captured.view&&!!current.identity&&!('unavailable'in current.identity)&&current.identity.fingerprint===captured.fingerprint;
 }
 const selectiveHunkSchema=z.strictObject({path:z.string(),index:z.number().int().nonnegative(),digest:Sha256Hex});
 const selectivePreviewSchema=z.strictObject({repositoryIdentity:z.string(),managedWorktreeId:z.string(),branch:z.string(),expectedHead:z.string().regex(/^[a-f0-9]{40}$/),candidates:z.array(selectiveHunkSchema.extend({patch:z.string(),attribution:z.enum(['proven','process-window','unattributed']),requiresExplicitSelection:z.boolean()})).max(2000)});
@@ -80,16 +84,69 @@ function SelectiveCommitPanel({base,threadId,owner,active,onCommitted,onError}:{
  </section>;
 }
 function DiffBody({base,query,active,fallback,checkpointOwner,selectiveEnabled=false,runActive,checkpointsAvailable}:{base:string;query:URLSearchParams;active:boolean;fallback:ReactNode;checkpointOwner?:CheckpointOwner;selectiveEnabled?:boolean;runActive?:boolean;checkpointsAvailable?:boolean}){
- const{value,error,errorCode,load,setError}=useProjectRequest<GitStatus>(base+'/git?'+query,active),[staged,setStaged]=useState(false),[pending,setPending]=useState(false),[syncTick,setSyncTick]=useState(0),[announcement,setAnnouncement]=useState('');
+ const{value,error,errorCode,load,setError,requestedAt}=useProjectRequest<GitStatus>(base+'/git?'+query,active),[staged,setStaged]=useState(false),[pending,setPending]=useState(false),[syncTick,setSyncTick]=useState(0),[announcement,setAnnouncement]=useState('');
+ const viewSelection=useRef<ViewedView>('unstaged');
  const emptyDiff='No tracked changes in this view.';
  const diff=staged?value?.stagedDiff:value?.diff;
  const lines=useMemo(()=>diff?.trim()?splitDiffLines(diff):[],[diff]);
+ const staleViewSnapshot=useRef<GitStatus|null>(null);
  const changeStage=(next:boolean)=>{
+  staleViewSnapshot.current=value;
+  viewSelection.current=next?'staged':'unstaged';
+  setChecklist(current=>({...current,state:'loading'}));
   setStaged(next);
+  void load();
   if(!value)return;
   const first=(next?value.stagedDiff:value.diff)?.trim().split(/\r?\n/,1)[0]?.slice(0,160);
   setAnnouncement(`${next?'Staged diff':'Unstaged diff'}. ${first||emptyDiff}`);
  };
+ const[unviewedOnly,setUnviewedOnly]=useState(false),[saving,setSaving]=useState<ReadonlySet<string>>(new Set()),[viewedError,setViewedError]=useState(''),[announce,setAnnounce]=useState('');
+ const viewedBaseId=useId();
+ const view:ViewedView=viewSelection.current;
+ interface ViewedChecklist{state:'loading'|'ready'|'error'|'none';states:Map<string,ViewedRowState>;viewed:number;total:number}
+ const[checklist,setChecklist]=useState<ViewedChecklist>({state:'none',states:new Map(),viewed:0,total:0});
+ const members=useMemo(()=>{const map=new Map<string,FileReviewIdentity|undefined>();for(const file of value?.files??[]){const identity=file.untracked?undefined:view==='staged'?file.review?.staged:file.review?.unstaged;if(identity!==undefined)map.set(file.path,identity);}return map;},[value,view]);
+ const owner=value?.review?.owner,generation=useRef(0),ownerRef=useRef(owner),membersRef=useRef(members),focusedPath=useRef<string|null>(null),listRef=useRef<HTMLUListElement>(null),filterRef=useRef<HTMLButtonElement>(null),orderRef=useRef<string[]>([]);
+ ownerRef.current=owner;membersRef.current=members;
+ useEffect(()=>{
+  const captured=++generation.current;
+  if(!active||!value){setChecklist({state:'none',states:new Map(),viewed:0,total:0});return;}
+  if(!owner){setChecklist({state:'none',states:new Map(),viewed:0,total:members.size});return;}
+  if(staleViewSnapshot.current===value){setChecklist(current=>({...current,state:'loading',total:members.size}));return;}
+  staleViewSnapshot.current=null;
+  setChecklist(current=>({...current,state:'loading',total:members.size}));
+  const key=viewedKey(owner,view);
+  let cancelled=false;
+  const hydrate=async()=>{
+   try{
+    const snapshotRequestedAt=requestedAt.current,record=await journalReadRecord(key),stored=parseViewedRecord(record?.value),{record:next,states}=reconcileViewed(stored,members,snapshotRequestedAt,record?.updatedAt??0);
+    if(cancelled||generation.current!==captured)return;
+    if(!sameViewedEntries(next.entries,stored.entries)&&!await mutateViewed(key,current=>mergeReconciledViewed(stored,next,current)))throw new Error('Viewed status could not be saved.');
+    if(cancelled||generation.current!==captured)return;
+    const reopened=[...states.values()].filter(state=>state==='changed').length;
+    setChecklist({state:'ready',states,viewed:[...states.values()].filter(state=>state==='viewed').length,total:members.size});
+    if(reopened)setAnnounce(reopened===1?'1 file changed since viewed.':`${reopened} files changed since viewed.`);
+   }catch{if(!cancelled&&generation.current===captured)setChecklist(current=>({...current,state:'error',total:members.size}));}
+  };
+  const unsubscribe=journalSubscribe(key,()=>{void hydrate();});
+  void hydrate();
+  return()=>{cancelled=true;unsubscribe();};
+ },[value,view,owner,members,active]);
+ const setMark=async(path:string,mark:boolean)=>{
+  const identity=members.get(path);
+  if(!owner||!identity||'unavailable'in identity||saving.has(path))return;
+  const current=()=>viewedSaveStillCurrent({owner,view,fingerprint:identity.fingerprint},{owner:ownerRef.current,view:viewSelection.current,identity:membersRef.current.get(path)});
+  setSaving(current=>new Set(current).add(path));setViewedError('');
+  try{
+   const committed=await mutateViewed(viewedKey(owner,view),record=>mark?markViewed(record,path,identity.fingerprint,requestedAt.current):unmarkViewed(record,path));
+   if(!committed)throw new Error('conflict');
+   if(!current())return;
+   setChecklist(current=>{const states=new Map(current.states);states.set(path,mark?'viewed':'unviewed');const next={...current,states,viewed:[...states.values()].filter(state=>state==='viewed').length};setAnnounce(`${next.viewed} of ${next.total} viewed.`);return next;});
+  }catch{
+   if(current()){setViewedError('Viewed status could not be saved. Retry.');setAnnounce('Viewed status could not be saved.');}
+  }finally{setSaving(current=>{const next=new Set(current);next.delete(path);return next;});}
+ };
+ const retry=useCallback(()=>{generation.current++;setChecklist(current=>({...current,state:'loading'}));void load();},[load]);
  const apply=async(type:string,path:string)=>{if(!value||value.gitWrite!==true||pending)return;setPending(true);try{await post(base+'/actions',{id:crypto.randomUUID(),type,payload:{paths:[path],revision:value.revision,expectedHead:value.head},...(query.get('threadId')?{threadId:query.get('threadId')}:{})});await load();}catch(error){setError(message(error));}finally{setPending(false);}};
  const[discarding,setDiscarding]=useState<GitFile|null>(null),[discardPending,setDiscardPending]=useState(false),[discardError,setDiscardError]=useState(''),[leaving,setLeaving]=useState(''),cancelRef=useRef<HTMLButtonElement|null>(null);
  const discardText=(file:GitFile)=>{
@@ -110,9 +167,20 @@ function DiffBody({base,query,active,fallback,checkpointOwner,selectiveEnabled=f
    else setDiscardError(message(error));
   }finally{setDiscardPending(false);}
  };
+ const inSelectedView=(file:GitFile)=>file.untracked?view==='unstaged':view==='staged'?file.staged:file.worktree!==' '&&file.worktree!=='?';
+ const rows=(value?.files??[]).filter(inSelectedView).map(file=>({file,identity:members.get(file.path),state:checklist.states.get(file.path)??'unviewed'as ViewedRowState}));
+ const visible=unviewedOnly?rows.filter(row=>!row.file.untracked&&row.state!=='viewed'):rows;
+ const visiblePaths=visible.map(row=>row.file.path);
+ useLayoutEffect(()=>{
+  const previous=orderRef.current;orderRef.current=visiblePaths;const path=focusedPath.current;
+  if(!path||document.activeElement!==document.body)return;
+  const index=previous.indexOf(path),ordered=visiblePaths.slice(index).concat(visiblePaths.slice(0,index).reverse());
+  for(const candidate of ordered){const element=listRef.current?.querySelector<HTMLInputElement>(`[data-viewed-path="${CSS.escape(candidate)}"]`);if(element&&!element.disabled){element.focus();return;}}
+  filterRef.current?.focus();
+ });
  if(errorCode==='PROJECT_NOT_CONNECTED')return fallback;
  const legacy=(value as (GitStatus&{mode?:string})|null)?.mode==='legacy';
- return <div className="live-review"><div className="panel-toolbar"><strong>Changes</strong><span className="review-branch" title={value?.branch}>{value?.branch}</span>{value?.gitWrite===true&&<RemoteSync base={base} query={query} active={active} tick={syncTick} onChanged={load}/>}<button title="Refresh the changed-file list" onClick={()=>{void load();setSyncTick(tick=>tick+1);}}>Refresh</button><label><input type="checkbox" aria-label="Show staged changes" checked={staged} onChange={event=>changeStage(event.target.checked)}/>Staged</label></div><p className="sr-only live-diff-announcement" role="status">{announcement}</p>{error&&<><p role="status" className="error-text">{error}</p>{errorCode==='CAPABILITY_DENIED'&&<p className="panel-note file-access-guidance">This folder can't be opened safely here. Connect a different folder for this project and try again.</p>}</>}{legacy&&<p className="panel-note">Original working copy · tracked changes only. Git actions are available in an agent’s isolated working copy.</p>}{value&&<><small className="review-revision" title={value.revision}>Reviewing {value.head.slice(0,10)} · {value.files.length===0?'no changed files':value.files.length===1?'1 changed file':value.files.length+' changed files'}</small><ul className="live-change-list">{value.files.map(file=><li key={file.path} data-leaving={leaving===file.path||undefined}><span>{file.oldPath?file.oldPath+' → ':''}{file.path}</span><small className="live-change-status" title={`${file.index}${file.worktree}`}>{file.binary?'Binary':porcelainStatus(file.index,file.worktree)}</small>{!file.binary&&(file.added!=null||file.removed!=null)&&<small className="live-change-count">{file.added!=null?`+${file.added}`:''}{file.added!=null&&file.removed!=null?' ':''}{file.removed!=null?`−${file.removed}`:''}</small>}<button disabled={pending||value.gitWrite!==true} title={value.gitWrite===false?'Git writes are disabled for this project':undefined} onClick={()=>void apply(file.staged?'unstage':'stage',file.path)}>{file.staged?'Unstage':'Stage'}</button><button type="button" className="live-discard" aria-haspopup="dialog" aria-label={`Discard changes to ${file.path}`} title={runActive?'Stop the run to discard files.':undefined} disabled={pending||value.gitWrite!==true||runActive} onClick={()=>{setDiscarding(file);setDiscardError('');}}>Discard…</button></li>)}</ul>{lines.length?<pre className="live-diff unified-diff" aria-label={staged?'Staged diff':'Unstaged diff'}>{lines.map(({text,kind},index)=><span key={index} data-kind={kind==='context'?undefined:kind}>{text||' '}{'\n'}</span>)}</pre>:<p className="file-checkpoints-note">{emptyDiff}</p>}{selectiveEnabled&&checkpointOwner&&value.gitWrite===true&&<SelectiveCommitPanel base={base} threadId={query.get('threadId')??undefined} owner={checkpointOwner} active={active} onCommitted={load} onError={text=>setError(text)}/>}<CodeIntelligencePanel base={base} query={query} active={active}/></>}
+ return <div className="live-review"><div className="panel-toolbar"><strong>Changes</strong><span className="review-branch" title={value?.branch}>{value?.branch}</span>{value?.gitWrite===true&&<RemoteSync base={base} query={query} active={active} tick={syncTick} onChanged={load}/>}<button title="Refresh the changed-file list" onClick={()=>{void load();setSyncTick(tick=>tick+1);}}>Refresh</button><label><input type="checkbox" aria-label="Show staged changes" checked={staged} onChange={event=>changeStage(event.target.checked)}/>Staged</label><button ref={filterRef} aria-pressed={unviewedOnly} disabled={!owner} title={owner?'Only show files still to review':'Viewed tracking unavailable on this comparison.'} onClick={()=>setUnviewedOnly(current=>!current)}>Unviewed</button></div><p className="sr-only live-diff-announcement" role="status">{announcement}</p>{error&&<><p role="status" className="error-text">{error}</p>{errorCode==='CAPABILITY_DENIED'&&<p className="panel-note file-access-guidance">This folder can't be opened safely here. Connect a different folder for this project and try again.</p>}</>}{viewedError&&<p role="status" className="error-text">{viewedError}</p>}{legacy&&<p className="panel-note">Original working copy · tracked changes only. Git actions are available in an agent’s isolated working copy.</p>}{value&&<><small className="review-revision" title={value.revision}>Reviewing {value.head.slice(0,10)} · {value.files.length===0?'no changed files':value.files.length===1?'1 changed file':value.files.length+' changed files'}</small>{owner&&(checklist.state==='loading'?<small className="viewed-progress">Loading viewed status…</small>:checklist.state==='error'?<small className="viewed-progress">Viewed status unavailable <button className="viewed-retry" onClick={retry}>Retry viewed status</button></small>:<small className="viewed-progress">{checklist.viewed} of {checklist.total} viewed</small>)}<p role="status" aria-live="polite" aria-atomic="true" className="viewed-announce">{announce}</p><ul className="live-change-list" ref={listRef} aria-busy={saving.size>0}>{visible.map(({file,identity,state},rowIndex)=>{const reason=file.untracked?'Untracked · not included in viewed tracking':identity&&'unavailable'in identity?identity.unavailable:owner&&!identity?'Review identity is unavailable.':'';const checkable=!!owner&&checklist.state!=='error'&&!file.untracked&&!!identity&&!('unavailable'in identity);return <li key={file.path} className={state==='changed'?'viewed-reopened':undefined} data-leaving={leaving===file.path||undefined}><label className="viewed-check"><input type="checkbox" data-viewed-path={file.path} disabled={!checkable||saving.has(file.path)||checklist.state==='loading'} checked={state==='viewed'} aria-label={state==='viewed'?'Mark '+file.path+' as unviewed':'Mark '+file.path+' as viewed'} aria-describedby={reason?viewedBaseId+'-reason-'+rowIndex:undefined} onFocus={()=>{focusedPath.current=file.path;}} onChange={event=>void setMark(file.path,event.target.checked)}/><span>Viewed</span></label><span className="viewed-path">{file.oldPath?file.oldPath+' → ':''}{file.path}</span><small className="live-change-status" title={`${file.index}${file.worktree}`}>{file.binary?'Binary':porcelainStatus(file.index,file.worktree)}</small>{!file.binary&&(file.added!=null||file.removed!=null)&&<small className="live-change-count">{file.added!=null?`+${file.added}`:''}{file.added!=null&&file.removed!=null?' ':''}{file.removed!=null?`−${file.removed}`:''}</small>}{saving.has(file.path)&&<small className="viewed-saving">Saving…</small>}{state==='changed'&&<small className="viewed-reopen">Changed since viewed</small>}{reason&&<small id={viewedBaseId+'-reason-'+rowIndex} className="viewed-reason">{reason}</small>}<button disabled={pending||value.gitWrite!==true} title={value.gitWrite===false?'Git writes are disabled for this project':undefined} onClick={()=>void apply(file.staged?'unstage':'stage',file.path)}>{file.staged?'Unstage':'Stage'}</button><button type="button" className="live-discard" aria-haspopup="dialog" aria-label={`Discard changes to ${file.path}`} title={runActive?'Stop the run to discard files.':undefined} disabled={pending||value.gitWrite!==true||runActive} onClick={()=>{setDiscarding(file);setDiscardError('');}}>Discard…</button></li>;})}</ul>{unviewedOnly&&visible.length===0&&<p className="panel-note">{checklist.total?'All tracked changes in this view are viewed.':'No tracked changes in this view.'} <button onClick={()=>setUnviewedOnly(false)}>Show all</button></p>}{lines.length?<pre className="live-diff unified-diff" aria-label={staged?'Staged diff':'Unstaged diff'}>{lines.map(({text,kind},index)=><span key={index} data-kind={kind==='context'?undefined:kind}>{text||' '}{'\n'}</span>)}</pre>:<p className="file-checkpoints-note">{emptyDiff}</p>}{selectiveEnabled&&checkpointOwner&&value.gitWrite===true&&<SelectiveCommitPanel base={base} threadId={query.get('threadId')??undefined} owner={checkpointOwner} active={active} onCommitted={load} onError={text=>setError(text)}/>}<CodeIntelligencePanel base={base} query={query} active={active}/></>}
  <Modal open={discarding!==null} title="Discard changes" className="discard-dialog" initialFocusRef={cancelRef} onClose={()=>{if(!discardPending){setDiscarding(null);setDiscardError('');}}}>
   {discarding&&<><code className="discard-path">{discarding.path}</code><p>{discardText(discarding).body}</p>{discardError&&<p role="alert" className="error-text">{discardError}</p>}<div className="dialog-actions" aria-busy={discardPending||undefined}><button type="button" ref={cancelRef} disabled={discardPending} onClick={()=>{if(!discardPending)setDiscarding(null);}}>Cancel</button><button type="button" className="live-discard" disabled={discardPending} onClick={()=>void discard(discarding)}>{discardPending?'Discarding…':discardText(discarding).confirm}</button></div></>}
  </Modal></div>;

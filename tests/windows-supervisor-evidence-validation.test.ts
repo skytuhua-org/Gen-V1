@@ -91,8 +91,12 @@ it('bootstraps the exact service worker as a separate detached process',async()=
   const bootstrapPid=bootstrap.pid;
   const exitCode=await new Promise(resolve=>bootstrap.once('close',resolve));
   expect(exitCode).toBe(0);
-  for(let attempt=0;attempt<100&&!existsSync(receiptPath);attempt+=1)await new Promise(resolve=>setTimeout(resolve,50));
-  expect(existsSync(receiptPath)).toBe(true);
+  const terminalEvidence=()=>{
+    try{return existsSync(receiptPath)&&existsSync(statusPath)&&JSON.parse(readFileSync(statusPath,'utf8')).state==='exited';}
+    catch{return false;}
+  };
+  for(let attempt=0;attempt<100&&!terminalEvidence();attempt+=1)await new Promise(resolve=>setTimeout(resolve,50));
+  expect(terminalEvidence()).toBe(true);
   const receiptRow=JSON.parse(readFileSync(receiptPath,'utf8'));
   const statusRow=JSON.parse(readFileSync(statusPath,'utf8'));
   expect(receiptRow).toMatchObject({specDigest,exitCode:0,termination:'NONE'});
