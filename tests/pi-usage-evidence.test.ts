@@ -274,7 +274,7 @@ it('treats a documented pre-stream client rejection as a zero-usage physical fai
   expect(completeExactPhysicalCoverage(emitted, 0)).toBe(true);
 });
 
-it('treats a documented pre-stream server rejection as a zero-usage physical failure', async () => {
+it('treats a documented direct-admission server rejection as a zero-usage physical failure', async () => {
   const emitted = await measure({ stopReason: 'error', httpStatus: 503 });
   expect(emitted).toHaveLength(1);
   expect(emitted[0]).toMatchObject({
@@ -282,6 +282,15 @@ it('treats a documented pre-stream server rejection as a zero-usage physical fai
     raw: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, reportedCost: null },
   });
   expect(completeExactPhysicalCoverage(emitted, 0)).toBe(true);
+});
+
+it('keeps gateway timeout and internal server rejections uncertain even when a retry succeeds', async () => {
+  for (const httpStatus of [500, 502, 504]) {
+    const emitted = await measure({ events: [created, completed], httpStatus, successResponse: true, maxRetries: 1 });
+    expect(emitted.some(receipt => receipt.attemptScope === 'unresolved' && receipt.measurementCoverage === 'exact'), `HTTP ${httpStatus}`).toBe(true);
+    expect(emitted.some(receipt => receipt.attemptScope === 'physical_attempt' && receipt.outcome === 'failed' && receipt.raw.input === 0), `HTTP ${httpStatus}`).toBe(false);
+    expect(completeExactPhysicalCoverage(emitted, 0), `HTTP ${httpStatus}`).toBe(false);
+  }
 });
 
 it('keeps network-era failures without a response uncertain even when a later attempt succeeds', async () => {

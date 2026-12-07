@@ -94,6 +94,7 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
     let physicalObserved = false;
     let preStreamRejection = false;
     let hiddenNetworkFailure = false;
+    let uncertainPreStreamFailure = false;
     const active = new Map<string, PiAttemptUsage>();
     const observe = (frame: unknown, actual: Model) => {
       // Never infer a raw format from a provider name or a compatible route.
@@ -129,7 +130,7 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
     };
     const settle = (outcome: Outcome) => {
       if (outcome === 'unknown') return;
-      if (exactCoverage && hiddenNetworkFailure) publish({ ...coverage, outcome });
+      if (exactCoverage && (hiddenNetworkFailure || uncertainPreStreamFailure)) publish({ ...coverage, outcome });
       else if ((!exactCoverage || !physicalObserved) && !preStreamRejection) publish({ ...coverage, outcome });
       if (outcome === 'completed') return;
       for (const receipt of active.values()) publish({ ...receipt, outcome });
@@ -152,13 +153,22 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
           try {
             if (!physicalObserved && sameModel(selected, model) && sameModel(selected, actual)) {
               if (response.status >= 400) {
-                preStreamRejection = true;
-                const raw = { ...rejectedUsage };
-                publish({
-                  ...coverage, attemptId: randomUUID(), attemptScope: 'physical_attempt', dispatch: 'dispatched', outcome: 'failed',
-                  source: 'provider_response', format: 'openai-responses', raw,
-                  pricing: derivedPricing(selected, raw), measurementRef: 'pi-ai@1.8.0:openai@7.59.0:responses-pre-stream-rejection',
-                });
+                // Client rejections and direct-admission 503 responses are returned before a
+                // Responses stream opens. Other server/gateway failures can represent post-processing
+                // uncertainty, so they must remain unknown rather than fabricated as zero usage.
+                if (response.status < 500 || response.status === 503) {
+                  preStreamRejection = true;
+                  const raw = { ...rejectedUsage };
+                  publish({
+                    ...coverage, attemptId: randomUUID(), attemptScope: 'physical_attempt', dispatch: 'dispatched', outcome: 'failed',
+                    source: 'provider_response', format: 'openai-responses', raw,
+                    pricing: derivedPricing(selected, raw), measurementRef: 'pi-ai@1.8.0:openai@7.59.0:responses-pre-stream-rejection',
+                  });
+                }
+                else {
+                  preStreamRejection = false;
+                  uncertainPreStreamFailure = true;
+                }
               }
               else preStreamRejection = false;
             }
