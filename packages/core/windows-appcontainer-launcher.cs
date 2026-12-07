@@ -299,7 +299,7 @@ static class Program {
         }
         // Waiting launchers have exact revocation identity but no grant or
         // reservation. Ignoring live waiters avoids mutual ledger deadlock;
-        // the ACL lock serializes the transition to reserved.
+        // the ACL lock serializes snapshot/grant transitions.
         if (custody == CustodyEvidence.Live && state == "waiting") continue;
         // A dead overlapping ledger can still own an unrestored DACL snapshot.
         // Never snapshot over it: clean it under this ACL lock first, then
@@ -420,14 +420,14 @@ static class Program {
     FileLock gate = null;
     try {
       if (!aclLockHeld) gate = AclLock(o.Ledger);
-      // Roots are touched only for a grant-bearing reservation. A waiting
-      // launcher has exact revocation identity but has neither snapshotted nor
-      // modified its declared roots; rewriting those DACLs would be unprovable
-      // mutation rather than cleanup. Legacy ledgers without a state remain on
-      // the reserved path.
+      // Roots are touched only after snapshot evidence exists and the launcher
+      // has entered the grant-bearing phase. Waiting/snapshotting ledgers have
+      // exact revocation identity but have not modified their declared roots;
+      // rewriting those DACLs would be unprovable mutation rather than cleanup.
+      // Legacy or unknown later states fail closed onto the grant-bearing path.
       var ledgerState = "reserved";
       if (File.Exists(ledger)) foreach (var line in File.ReadAllLines(ledger, Encoding.UTF8)) if (line.StartsWith("state ")) ledgerState = line.Substring(6);
-      var grantReserved = File.Exists(ledger) && ledgerState != "waiting";
+      var grantReserved = File.Exists(ledger) && ledgerState != "waiting" && ledgerState != "snapshotting";
       if (grantReserved) {
         foreach (var dir in roots) try { SetRootGrant(dir, sid, 0, false); } catch (Exception e) { failures.Add(dir + ": " + e.Message); }
         RestoreSnapshot(o, failures);
@@ -519,10 +519,12 @@ static class Program {
         WriteLedger(o, "waiting");
         var gate = Reserve(o, roots);
         try {
-          WriteLedger(o, "reserved");
+          WriteLedger(o, "snapshotting");
           WriteSnapshot(o, roots);
+          WriteLedger(o, "granting");
           foreach (var dir in o.Rw) SetRootGrant(dir, sid, FileSystemRights.Modify, true);
           foreach (var dir in o.Ro) SetRootGrant(dir, sid, FileSystemRights.ReadAndExecute, true);
+          WriteLedger(o, "granted");
         } finally { Release(gate); }
         return Launch(o, sid, raw);
       } finally {
@@ -570,16 +572,32 @@ static class Program {
     if (!Native.AssignProcessToJobObject(job, pi.process)) { Native.TerminateProcess(pi.process, 126); throw Fail("AssignProcessToJobObject"); }
     WriteStatus(o.Status, "{\"state\":\"RUNNING\",\"pid\":" + pi.pid + ",\"launcherPid\":" + System.Diagnostics.Process.GetCurrentProcess().Id + ",\"appContainerSid\":\"" + sid.Value + "\",\"lpac\":" + (o.Lpac ? "true" : "false") + "}");
     if (Native.ResumeThread(pi.thread) == 0xFFFFFFFF) { Native.TerminateJobObject(job, 126); throw Fail("ResumeThread"); }
-    uint waited = Native.WaitForSingleObject(pi.process, o.TimeoutMs);
-    uint exitCode; bool timedOut = waited != 0;
-    if (timedOut) { Native.TerminateJobObject(job, 124); Native.WaitForSingleObject(pi.process, 10000); exitCode = 124; } else Native.GetExitCodeProcess(pi.process, out exitCode);
+    uint remaining = o.TimeoutMs, waited = 1;
+    bool stopRequested = false;
+    while (true) {
+      uint slice = remaining < 50 ? remaining : 50;
+      waited = Native.WaitForSingleObject(pi.process, slice);
+      if (waited == 0) break;
+      if (File.Exists(o.Status + ".stop")) {
+        stopRequested = true;
+        Native.TerminateJobObject(job, 125);
+        Native.WaitForSingleObject(pi.process, 10000);
+        break;
+      }
+      if (slice >= remaining) break;
+      remaining -= slice;
+    }
+    uint exitCode; bool timedOut = !stopRequested && waited != 0;
+    if (timedOut) { Native.TerminateJobObject(job, 124); Native.WaitForSingleObject(pi.process, 10000); exitCode = 124; }
+    else if (stopRequested) exitCode = 125;
+    else Native.GetExitCodeProcess(pi.process, out exitCode);
     Native.TerminateJobObject(job, exitCode);
     var accounting = new JOBOBJECT_BASIC_ACCOUNTING_INFORMATION();
     for (int attempt = 0; attempt < 100; attempt++) {
       if (!Native.QueryInformationJobObject(job, 1, out accounting, Marshal.SizeOf(accounting), IntPtr.Zero)) throw Fail("QueryInformationJobObject");
       if (accounting.active == 0) break; Thread.Sleep(50);
     }
-    WriteStatus(o.Status, "{\"state\":\"EXITED\",\"pid\":" + pi.pid + ",\"exitCode\":" + exitCode + ",\"timedOut\":" + (timedOut ? "true" : "false") + ",\"jobProcessesTotal\":" + accounting.total + ",\"jobProcessesActive\":" + accounting.active + ",\"appContainerSid\":\"" + sid.Value + "\"}");
+    WriteStatus(o.Status, "{\"state\":\"EXITED\",\"pid\":" + pi.pid + ",\"exitCode\":" + exitCode + ",\"timedOut\":" + (timedOut ? "true" : "false") + ",\"jobProcessesTotal\":" + accounting.total + ",\"jobProcessesActive\":" + accounting.active + ",\"appContainerSid\":\"" + sid.Value + "\",\"stopRequested\":" + (stopRequested ? "true" : "false") + "}");
     Native.CloseHandle(pi.thread); Native.CloseHandle(pi.process); Native.CloseHandle(job);
     if (accounting.active != 0) throw new LauncherError(5, "job processes remained after termination");
     return (int)exitCode;

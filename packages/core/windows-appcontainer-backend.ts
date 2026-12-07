@@ -12,7 +12,6 @@ import type {ObservedVerificationBackend} from './verification-executor-binding.
 import type {LaunchedProcess} from './project-verification.ts';
 import {canonical,fileSha256,inside,stableJson} from './security.ts';
 import {readBoundFile} from './file-access.ts';
-import {windowsSystemTool} from '../capabilities/windows-system-tools.ts';
 
 /** Native Windows AppContainer execution backend candidate. The launcher
  * (`windows-appcontainer-launcher.cs`) creates a fresh zero-capability
@@ -126,9 +125,6 @@ async function runToCompletion(file:string,args:readonly string[],timeoutMs:numb
   const timer=setTimeout(()=>run.child.kill(),timeoutMs);
   try{const exitCode=await run.exit;return{exitCode,text:run.log().text};}finally{clearTimeout(timer);}
 }
-async function forceKill(pid:number):Promise<void>{
-  await runToCompletion(windowsSystemTool('taskkill.exe'),['/pid',String(pid),'/t','/f'],15_000).catch(()=>{});
-}
 function processAlive(pid:number):boolean{
   try{process.kill(pid,0);return true;}catch(error){return (error as NodeJS.ErrnoException).code==='EPERM';}
 }
@@ -137,7 +133,7 @@ const nonNegativeSafeInteger=z.number().int().nonnegative().max(Number.MAX_SAFE_
 const appContainerSidSchema=z.string().regex(/^S-1-15-2(?:-\d+){7}$/);
 export const windowsAppContainerLauncherStatusSchema=z.discriminatedUnion('state',[
   z.strictObject({state:z.literal('RUNNING'),pid:positiveSafeInteger,launcherPid:positiveSafeInteger,appContainerSid:appContainerSidSchema,lpac:z.boolean()}),
-  z.strictObject({state:z.literal('EXITED'),pid:positiveSafeInteger,exitCode:z.number().int().min(0).max(4294967295),timedOut:z.boolean(),jobProcessesTotal:nonNegativeSafeInteger,jobProcessesActive:nonNegativeSafeInteger,appContainerSid:appContainerSidSchema}),
+  z.strictObject({state:z.literal('EXITED'),pid:positiveSafeInteger,exitCode:z.number().int().min(0).max(4294967295),timedOut:z.boolean(),jobProcessesTotal:nonNegativeSafeInteger,jobProcessesActive:nonNegativeSafeInteger,appContainerSid:appContainerSidSchema,stopRequested:z.boolean()}),
 ]);
 type LauncherStatus=z.infer<typeof windowsAppContainerLauncherStatusSchema>;
 async function readStatus(path:string):Promise<LauncherStatus|null>{
@@ -382,7 +378,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
         await run.exit.catch(()=>null);
         backendError('VERIFICATION_BACKEND_FAILED','The AppContainer launcher did not start a confined process.',{log:run.log().text.slice(0,2000)});
       }
-      const observed=observe(run,status,statusFile,cleanup,request.signal);
+      const observed=observe(run,status,statusFile,cleanup);
       // The status wait can take up to ~80 s: a lapse during it must not publish the launch.
       try{assertApproval();}catch(lapse){await observed.terminate();throw lapse;}
       return{launched:observed,run};
@@ -395,34 +391,36 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     }
   }
 
-  function observe(run:LauncherRun,started:LauncherStatus,statusFile:string,cleanup:()=>Promise<void>,signal:AbortSignal):LaunchedProcess{
+  function observe(run:LauncherRun,started:LauncherStatus,statusFile:string,cleanup:()=>Promise<void>):LaunchedProcess{
     const pid=started.pid,launcherPid=started.state==='RUNNING'?started.launcherPid:run.child.pid;
-    let terminated:Promise<void>|undefined,revoked=false,terminationRequested=false;
+    let terminated:Promise<void>|undefined,revoked=false,finalObserved=false;
     const wait=(async()=>{
       const launcherExit=await run.exit;
       const final=await readStatus(statusFile);
       if(revoked)backendError('APPROVAL_LAPSED','The AppContainer approval lapsed; the launch was terminated.',{pid});
       if(!final||final.state!=='EXITED'||final.pid!==pid||final.jobProcessesActive!==0)
         backendError('VERIFICATION_BACKEND_FAILED','The AppContainer launcher did not confirm workload exit and job emptiness.',{launcherExit});
+      finalObserved=true;
       if(final.timedOut)return{exitCode:null,termination:'TIMEOUT' as const};
-      if(signal.aborted||terminationRequested)return{exitCode:null,termination:'CANCELLED' as const};
+      if(final.stopRequested)return{exitCode:null,termination:'CANCELLED' as const};
       return{exitCode:final.exitCode,termination:'NONE' as const};
     })();
     void wait.catch(()=>{});
     const terminate=():Promise<void>=>terminated??=(async()=>{
       try{
-        terminationRequested=true;
-        // Kill the confined workload first so the launcher survives long enough
-        // to publish its exact exit/job-empty receipt. Killing the launcher
-        // remains only a fallback when the workload cannot be terminated.
+        // Signal the exact owning launcher, which terminates its own job object.
+        // Never taskkill the payload PID: after a fast exit that integer can be
+        // reused by an unrelated process. Killing the launcher is only the
+        // fallback, and Node's child handle still pins that exact process.
         const currentStatus=await readStatus(statusFile);
         const alreadyExited=currentStatus?.state==='EXITED'&&currentStatus.pid===pid&&currentStatus.jobProcessesActive===0;
-        if(!alreadyExited&&processAlive(pid))await forceKill(pid);
+        if(!alreadyExited){
+          await writeFile(`${statusFile}.stop`,'stop\n','utf8');
+        }
         await Promise.race([run.exit.catch(()=>null),pause(15_000)]);
-        if(run.child.exitCode===null&&run.child.signalCode===null&&launcherPid)await forceKill(launcherPid);
+        if(run.child.exitCode===null&&run.child.signalCode===null&&launcherPid)run.child.kill();
         await Promise.race([run.exit.catch(()=>null),pause(15_000)]);
-        for(let attempt=0;attempt<100&&processAlive(pid);attempt++)await pause(50);
-        if(processAlive(pid))backendError('CLEANUP_FAILED','The confined AppContainer process survived termination.',{pid});
+        if(run.child.exitCode===null&&run.child.signalCode===null)backendError('CLEANUP_FAILED','The owning AppContainer launcher survived termination.',{pid});
         await cleanup();
         owned.delete(entry);
       }catch(error){terminated=undefined;throw error;}
@@ -434,7 +432,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       identityToken:`windows-appcontainer:${started.appContainerSid}:${pid}`,
       // The confined root is the only host identity reported by the launcher;
       // descendants share its job and AppContainer token.
-      tree:async()=>processAlive(pid)?[pid]:[],
+      tree:async()=>!finalObserved&&processAlive(pid)?[pid]:[],
       wait:()=>wait,
       terminate,
       log:async()=>run.log(),

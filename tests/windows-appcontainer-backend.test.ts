@@ -130,6 +130,29 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     expect(existsSync(join(ledger,live!))).toBe(false);
     expect(readdirSync(ledger).filter(name=>name.startsWith(live!.slice(0,-5)))).toEqual([]);
   },60_000);
+  it('does not cancel a payload that already exited before the stop request',async()=>{
+    const f=await nativeFixture('already-exited-stop');
+    await writeFile(join(f.workspace,'done.js'),"process.exit(0)");
+    const launched=await f.backend.launchObserved(request({executableSha256:f.executableSha256,argv:['--preserve-symlinks','--preserve-symlinks-main','done.js'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never);
+    const staging=join(f.base,'staging');
+    let exited=false;
+    for(let attempt=0;attempt<400&&!exited;attempt++){
+      try{
+        for(const entry of readdirSync(staging,{withFileTypes:true})){
+          if(!entry.isDirectory()||!entry.name.startsWith('gen-m03-'))continue;
+          try{
+            const status=JSON.parse(await readFile(join(staging,entry.name,'status.json'),'utf8'));
+            if(status.state==='EXITED'&&status.jobProcessesActive===0){exited=true;break;}
+          }catch{}
+        }
+      }catch{}
+      if(!exited)await new Promise(resolve=>setTimeout(resolve,10));
+    }
+    expect(exited).toBe(true);
+    await launched.terminate();
+    await expect(launched.wait()).resolves.toEqual({exitCode:0,termination:'NONE'});
+  },60_000);
+
   it('revokes every owned live launch of every consumer on approval lapse and admits no new launch',async()=>{
     const f=await nativeFixture('revoke');
     const lapse=createApprovalFence({statementId:'00000000-0000-4000-8000-000000000003',supersessionEpoch:1,notAfter:new Date(Date.now()+86_400_000).toISOString(),keys:[]},async()=>({status:'UNAVAILABLE',reason:'synthetic'}),{setTimer:()=>({cancel:()=>{}})});
@@ -338,6 +361,26 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     expect(revoke.status).toBe(0);
     expect(dacl(f.workspace)).toBe(before);
   },120_000);
+
+  it('does not rewrite root ACLs when snapshotting fails before any grant',async()=>{
+    const f=await nativeFixture('failed-snapshot-cleanup');
+    const {spawnSync}=await import('node:child_process');
+    const {randomBytes}=await import('node:crypto');
+    const junction=join(f.workspace,'reparse-junction');
+    const link=spawnSync('powershell',['-NoProfile','-NonInteractive','-Command',`New-Item -ItemType Junction -Path '${junction.replace(/'/g,"''")}' -Target '${f.outside.replace(/'/g,"''")}' | Out-Null`],{encoding:'utf8',windowsHide:true});
+    expect(link.status).toBe(0);
+    const dacl=(path:string)=>spawnSync('powershell',['-NoProfile','-NonInteractive','-Command','(Get-Acl -LiteralPath $env:M03_ACL_PATH).Sddl'],{encoding:'utf8',windowsHide:true,env:{...process.env,M03_ACL_PATH:path}}).stdout.trim();
+    const beforeRoot=dacl(f.workspace),beforeFile=dacl(join(f.workspace,'reparse-junction'));
+    const profile='gen-m03-'+randomBytes(12).toString('hex');
+    const direct=await directLauncher(f,profile,'process.exit(0)');
+    const exit=await Promise.race([direct.exit.then(value=>({value})),new Promise<{timeout:true}>(resolve=>setTimeout(()=>resolve({timeout:true}),20_000))]);
+    expect(exit).not.toEqual({timeout:true});
+    expect((exit as {value:number|null}).value).not.toBe(0);
+    expect(direct.output()).not.toContain('DACL snapshot missing');
+    expect(dacl(f.workspace)).toBe(beforeRoot);
+    expect(dacl(junction)).toBe(beforeFile);
+    expect(existsSync(join(direct.ledger,profile+'.ledger'))).toBe(false);
+  },60_000);
 
   it('never exposes a missing-status gap during launcher exit publication',async()=>{
     const f=await nativeFixture('atomic-status');

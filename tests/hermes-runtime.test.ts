@@ -167,6 +167,14 @@ it('boots the shared source for library recovery, captures async settings and ex
  }finally{await f.runtime.dispose();}expect(f.catalog.dispose).toHaveBeenCalledOnce();
 });
 
+it('rejects self-classified background review phase outside an admitted read-only fork',async()=>{
+ const f=await fixture();
+ try{
+  await expect(f.runtime.start(run({executionPhase:'background_review'}))).rejects.toMatchObject({code:'HERMES_PHASE_DENIED'});
+  expect(f.sources).toHaveLength(0);
+ }finally{await f.runtime.dispose();}
+});
+
 it('passes eval retry parity to the source app retry configuration without changing the default',async()=>{
  for(const retryDisabled of [true,undefined]){
   const f=await fixture({retryDisabled,settings:()=>({config:{agent:{existing:'preserved'},skills:{creation_nudge_interval:7}}})});
@@ -1056,6 +1064,7 @@ it('review forks enforce immutable source identity, read-only tools, ownership a
  expect(starts).toEqual([]);
  await fork.runtime.start({threadId:fork.forkId,runId:'run',epoch:1,inputId:'in',modelId:'openai/model',sessionPath,prompt:'x',resources:[]});
  expect(starts).toHaveLength(1);
+ expect(starts[0]).toMatchObject({executionPhase:'background_review'});
  expect(fork.teardownConfirmed).toBe(false);
  await fork.dispose();
  expect(fork.teardownConfirmed).toBe(true);
@@ -1092,6 +1101,7 @@ it('materializes an exact internal source cut into a real read-only fork migrati
   await fork.runtime.start({threadId:fork.forkId,runId:'fork-run',epoch:1,inputId:'fork-input',modelId:'openai/model',accountId:null,sessionPath:parentPath,prompt:'review',resources:[]});
   const started=f.sources.at(-1)!.calls.filter(call=>call.method==='agent.start').at(-1)!.params;
   expect(started).toMatchObject({history:messages,hostTools:[],sessionId:fork.forkId});
+  expect(started.ctx).toMatchObject({phase:'background_review'});
   expect(started.sessionPath).not.toBe(parentPath);
   await fork.dispose();
   expect(fork.teardownConfirmed).toBe(true);
@@ -1107,7 +1117,7 @@ it('review forks reconcile token over-spend before admitting another model reque
   await fork.runtime.start({threadId:fork.forkId,runId:'fork-run',epoch:1,inputId:'fork-input',modelId:'openai/model',accountId:null,sessionPath:parentPath,prompt:'review',resources:[]});
   const forkSource=f.sources.at(-1)!,started=forkSource.calls.filter(call=>call.method==='agent.start').at(-1)!.params;
   const request=(sequence:number)=>{
-   forkSource.options.onEvent?.({event:'model_request',ctx:{...(started.ctx as Record<string,unknown>),phase:'background_review'},data:{sequence,inputIds:[]}});
+   forkSource.options.onEvent?.({event:'model_request',ctx:started.ctx as Record<string,unknown>,data:{sequence,inputIds:[]}});
    return fetch(started.brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+(started.jobKey as string),'content-type':'application/json'},body:JSON.stringify({sessionId:started.sessionId,modelId:'openai/model',prompt:'bounded review request'})});
   };
   const first=request(1);
