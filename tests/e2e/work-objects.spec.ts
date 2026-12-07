@@ -162,6 +162,23 @@ test('trace ruler and span tracks share an exact time origin at desktop and narr
 test('fractional trace timing uses the same scale as its ruler',async({page})=>{
  await fixture(page,'TraceWaterfall',{revision:'fractional',spans:[{id:'one',name:'Fast span',status:'ok',startMs:0,durationMs:.5}]});await page.goto('/');const row=page.getByRole('treeitem',{name:'Fast span',exact:true});await expect(row).toBeVisible();expect(await row.evaluate(node=>{const track=node.querySelector('.trace-track')!.getBoundingClientRect(),bar=node.querySelector('.trace-bar')!.getBoundingClientRect();return bar.width/track.width;})).toBeCloseTo(1,2);
 });
+test('trace timing summary treats start-only spans as a partial lower bound',async({page})=>{
+ await fixture(page,'TraceWaterfall',{revision:'partial',spans:[{id:'done',name:'Complete step',status:'ok',startMs:0,durationMs:50},{id:'started',name:'Started step',status:'unknown',startMs:180}]});await page.goto('/');
+ await expect(page.locator('.trace-stat-total')).toHaveText('180 ms+');await expect(page.getByRole('treeitem',{name:'Started step',exact:true})).toContainText('No timing in this record');
+});
+
+test('trace service labels truncate before hiding step names',async({page})=>{
+ await fixture(page,'TraceWaterfall',{revision:'labels',spans:[{id:'long-service',name:'Parse document',service:'very-long-service-name-'.repeat(6),status:'ok',startMs:0,durationMs:10}]});await page.goto('/');
+ const metrics=await page.getByRole('treeitem',{name:'Parse document',exact:true}).locator('.trace-span-label').evaluate(label=>{const name=label.querySelector('strong')!.getBoundingClientRect(),service=label.querySelector('small')!,serviceRect=service.getBoundingClientRect(),box=label.getBoundingClientRect();return {nameWidth:name.width,serviceWidth:serviceRect.width,serviceScroll:service.scrollWidth,boxWidth:box.width};});
+ expect(metrics.nameWidth).toBeGreaterThanOrEqual(47);expect(metrics.serviceWidth).toBeLessThan(metrics.serviceScroll);expect(metrics.nameWidth+metrics.serviceWidth).toBeLessThan(metrics.boxWidth);
+});
+
+test('trace duration labels do not cover short edge bars',async({page})=>{
+ await fixture(page,'TraceWaterfall',{revision:'edge',spans:[{id:'base',name:'Base step',status:'ok',startMs:0,durationMs:100},{id:'edge',name:'Edge step',status:'ok',startMs:99,durationMs:1}]});await page.goto('/');
+ const overlap=await page.getByRole('treeitem',{name:'Edge step',exact:true}).evaluate(row=>{const bar=row.querySelector('.trace-bar')!.getBoundingClientRect(),duration=row.querySelector('.trace-duration')!.getBoundingClientRect();return Math.min(bar.right,duration.right)-Math.max(bar.left,duration.left)>0&&Math.min(bar.bottom,duration.bottom)-Math.max(bar.top,duration.top)>0;});
+ expect(overlap).toBe(false);
+});
+
 test('filtered and collapsed trace views always retain a keyboard entry',async({page})=>{
  await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');await page.getByRole('treeitem',{name:'Parse document',exact:true}).click();await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('Legacy');await expect(page.getByRole('treeitem',{name:'Import request',exact:true})).toHaveAttribute('tabindex','0');
  await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('');await page.getByRole('treeitem',{name:'Read source bytes',exact:true}).click();await page.getByRole('button',{name:'Collapse Parse document',exact:true}).click();await expect(page.getByRole('treeitem',{name:'Import request',exact:true})).toHaveAttribute('tabindex','0');
