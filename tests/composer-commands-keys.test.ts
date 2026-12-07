@@ -62,7 +62,6 @@ describe('slash-command palette list navigation keys', () => {
     await box.press('Home');
     await active(page, '-model');
     expect(await page.evaluate(() => (window as unknown as HarnessWindow).calls.filter(url => url.includes('cursor=more')).length)).toBe(1);
-    await page.close();
   });
   it('PageDown and PageUp move by the rendered page size without wrapping', async () => {
     const page = await open();
@@ -76,7 +75,6 @@ describe('slash-command palette list navigation keys', () => {
     await active(page, '-model');
     await box.press('PageUp');
     await active(page, '-model');
-    await page.close();
   });
   it('Shift+End is left to the textarea and does not move the palette selection', async () => {
     const page = await open();
@@ -87,6 +85,5 @@ describe('slash-command palette list navigation keys', () => {
     await page.waitForTimeout(100);
     await active(page, '-model');
     expect(await page.evaluate(() => document.querySelector('textarea')!.selectionStart)).toBe(1);
-    await page.close();
   });
 });

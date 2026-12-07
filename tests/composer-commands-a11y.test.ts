@@ -55,20 +55,17 @@ describe('slash-command palette combobox semantics', () => {
     expect(await box.getAttribute('aria-controls')).toBeNull();
     expect(await box.getAttribute('aria-autocomplete')).toBeNull();
     expect(await box.getAttribute('aria-activedescendant')).toBeNull();
-    await page.close();
   });
   it('keeps the native textbox semantics before the palette ever opens', async () => {
     const page = await open();
     expect(await textarea(page).getAttribute('role')).toBeNull();
     expect(await textarea(page).getAttribute('aria-expanded')).toBeNull();
     expect(await textarea(page).getAttribute('aria-haspopup')).toBeNull();
-    await page.close();
   });
   it('documents Tab in the hint', async () => {
     const page = await open();
     await page.evaluate(() => (window as unknown as HarnessWindow).type('/mod'));
     await page.locator('.composer-command-option').first().waitFor({state: 'visible'});
     expect(await page.locator('.composer-command-hint').innerText()).toBe('↑↓ PgUp PgDn Navigate · Enter Tab Select · Esc Close');
-    await page.close();
   });
 });

@@ -40,7 +40,7 @@ async function retain(page:Page,editor:Locator,event:typeof composing[number]){
  expect(await page.evaluate(()=>({values:window.store.getSnapshot(),updates:window.updates}))).toEqual(before);
 }
 it('a foreign pointer cannot end a document window move',async()=>{
- const page=await browserFixture.browser.newPage();try{
+ const page=await browserFixture.newPage();
   await mount(page,'document');await documentEditor(page);
   const handle=page.getByRole('button',{name:'Move IME notes'}),window=page.getByRole('region',{name:'IME notes document window'}),box=(await handle.boundingBox())!;
   await page.mouse.move(box.x+5,box.y+5);await page.mouse.down();
@@ -49,10 +49,9 @@ it('a foreign pointer cannot end a document window move',async()=>{
   await page.evaluate(()=>globalThis.window.dispatchEvent(new PointerEvent('pointercancel',{pointerId:77})));
   await page.mouse.move(box.x+65,box.y+25);await page.mouse.up();
   expect(await window.evaluate(element=>(element as HTMLElement).style.left)).not.toBe('');
- }finally{await page.close();}
 });
 it('external dismissal cancels a pending document move',async()=>{
- const page=await browserFixture.browser.newPage();try{
+ const page=await browserFixture.newPage();
   await mount(page,'document');await documentEditor(page);
   const handle=page.getByRole('button',{name:'Move IME notes'}),box=(await handle.boundingBox())!;
   await page.mouse.move(box.x+5,box.y+5);await page.mouse.down();
@@ -61,35 +60,34 @@ it('external dismissal cancels a pending document move',async()=>{
   await page.mouse.move(box.x+65,box.y+25);await page.mouse.up();
   await browserExpect(page.getByRole('region',{name:'IME notes document window'})).toHaveCount(0);
   expect(await page.evaluate(()=>window.placeCalls??0)).toBe(0);
- }finally{await page.close();}
 });
 for(const event of composing){
  it(`modal capture preserves composing Escape (${event.name})`,async()=>{
-  const page=await browserFixture.browser.newPage();try{await mount(page,'modal');const editor=page.getByRole('textbox',{name:'Outer editor'});await retain(page,editor,event);await browserExpect(page.locator('#region')).toBeVisible();await editor.press('Escape');expect(await page.evaluate(()=>window.regionCloses)).toBe(1);}finally{await page.close();}
+  const page=await browserFixture.newPage();await mount(page,'modal');const editor=page.getByRole('textbox',{name:'Outer editor'});await retain(page,editor,event);await browserExpect(page.locator('#region')).toBeVisible();await editor.press('Escape');expect(await page.evaluate(()=>window.regionCloses)).toBe(1);
  });
  for(const mode of ['close','collapse','minimize'])it(`floating owners preserve composing Escape (${event.name}, ${mode})`,async()=>{
-  const page=await browserFixture.browser.newPage();try{
+  const page=await browserFixture.newPage();
    await mount(page,'floating',mode);const editor=page.getByRole('textbox',{name:'Floating editor'});await retain(page,editor,event);
    const owner=page.locator('[data-floating-id="ime-floating"]');await browserExpect(owner).toHaveAttribute('data-collapsed','false');await editor.press('Escape');
    if(mode==='close'){expect(await page.evaluate(()=>window.regionCloses)).toBe(1);await browserExpect(owner).toBeHidden();}else{
     await browserExpect(owner).toHaveAttribute('data-collapsed','true');expect(await page.evaluate(()=>window.regionCloses)).toBe(0);
     await page.keyboard.press('Escape');expect(await page.evaluate(()=>window.regionCloses)).toBe(mode==='collapse'?1:0);
    }
-  }finally{await page.close();}
+
  });
  it(`document window preserves composing Escape (${event.name})`,async()=>{
-  const page=await browserFixture.browser.newPage();try{await mount(page,'document');const editor=await documentEditor(page);await retain(page,editor,event);await browserExpect(page.getByRole('region',{name:'IME notes document window'})).toBeVisible();await editor.press('Escape');expect(await page.evaluate(()=>window.documentClosed)).toBe(1);await browserExpect(editor).toHaveCount(0);}finally{await page.close();}
+  const page=await browserFixture.newPage();await mount(page,'document');const editor=await documentEditor(page);await retain(page,editor,event);await browserExpect(page.getByRole('region',{name:'IME notes document window'})).toBeVisible();await editor.press('Escape');expect(await page.evaluate(()=>window.documentClosed)).toBe(1);await browserExpect(editor).toHaveCount(0);
  });
  it(`ordinary Escape dismisses child before region (${event.name})`,async()=>{
-  const page=await browserFixture.browser.newPage();try{
+  const page=await browserFixture.newPage();
    await mount(page,'nested');const editor=await documentEditor(page);await retain(page,editor,event);await editor.press('Escape');
    expect(await page.evaluate(()=>window.documentClosed)).toBe(1);expect(await page.evaluate(()=>window.regionCloses)).toBe(0);await browserExpect(page.locator('#region')).toBeVisible();
    await page.getByRole('textbox',{name:'Outer editor'}).press('Escape');expect(await page.evaluate(()=>window.regionCloses)).toBe(1);await browserExpect(page.locator('#prior')).toBeFocused();
-  }finally{await page.close();}
+
  });
 }
 it('hierarchy fixture delegates nested scope and restores focus/inert on region disposal',async()=>{
- const page=await browserFixture.browser.newPage();try{
+ const page=await browserFixture.newPage();
   await mount(page,'hierarchy');await browserExpect(page.locator('#region')).toBeVisible();
   expect(await page.locator('#prior').evaluate(element=>(element as HTMLElement).inert)).toBe(true);
   await page.getByRole('textbox',{name:'Popup editor'}).press('Escape');expect(await page.evaluate(()=>window.popupClosed)).toBe(1);expect(await page.evaluate(()=>window.regionCloses)).toBe(0);
@@ -97,5 +95,4 @@ it('hierarchy fixture delegates nested scope and restores focus/inert on region 
   expect(await page.locator('#prior').evaluate(element=>(element as HTMLElement).inert)).toBe(false);expect(await page.locator('#already-inert').evaluate(element=>(element as HTMLElement).inert)).toBe(true);
   await page.evaluate(()=>{const replacement=document.createElement('textarea');replacement.id='replacement';replacement.value='Retained draft';document.getElementById('root')!.append(replacement);replacement.focus();});await page.locator('#replacement').press('Escape');
   expect(await page.evaluate(()=>window.regionCloses)).toBe(0);await browserExpect(page.locator('#replacement')).toBeFocused();await browserExpect(page.locator('#replacement')).toHaveValue('Retained draft');
- }finally{await page.close();}
 });

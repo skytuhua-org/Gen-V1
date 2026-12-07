@@ -3,11 +3,30 @@ import {z} from 'zod';
 import {HarnessError, type Thread} from '../../packages/contracts/index.ts';
 import type {AgentWorkRole, AgentWorkV1} from '../../packages/contracts/agent-work.ts';
 import {PLANNING_PROVENANCE} from '../../packages/contracts/planning.ts';
+import {managedChildWorkspaceBindingV1Schema} from '../../packages/contracts/managed-child-workspace.ts';
 import type {Service} from '../../packages/core/service.ts';
+import type {Store} from '../../packages/storage/store.ts';
 import {readServerAgentInputs,readServerDataRecord,readServerResourceRows,readServerThread,readServerWorkspaceBinding,readServerWorkspaceProject} from './server-durable-state.ts';
 
 const id = z.string().min(1).max(200).regex(/^[\w:.-]+$/);
 const roles: AgentWorkRole[] = ['PLAN_READ', 'RESEARCH_READ', 'CODE_WORKTREE', 'QA'];
+function invalidAgentWorkReadState(): never {
+  throw new HarnessError('AGENT_WORK_READ_STORE_INVALID', 'Durable agent work read state is invalid.');
+}
+function checkedAgentWorkReadState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidAgentWorkReadState();
+  return parsed.data as T;
+}
+function agentWorkReadJson(body: string): unknown {
+  try { return JSON.parse(body); }
+  catch { invalidAgentWorkReadState(); }
+}
+function storedRouteAllocations(store: Store, parentThreadId: string, workId: string) {
+  return (store.db.prepare('SELECT id, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all('managedChildWorkspace', parentThreadId) as {id: string; body: string}[])
+    .map(row => checkedAgentWorkReadState(managedChildWorkspaceBindingV1Schema, agentWorkReadJson(row.body)))
+    .filter(allocation => allocation.workId === workId);
+}
 
 /** M09 read-model routes. Mutations go through /api/commands as agentWork.*
  * commands so they share the host's session, authority and dedupe plumbing.
@@ -78,7 +97,7 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
     const project = childThread?.projectId
       ? readServerWorkspaceProject(store, childThread.projectId)
       : null;
-    const allocation = store.all<{workId: string; state: string; revision: number}>('managedChildWorkspace').find(item => item.workId === work.workId) ?? null;
+    const allocation = storedRouteAllocations(store, work.parentOwner.threadId, work.workId)[0] ?? null;
     const writable = grants.find(grant => grant.writable)?.path ?? null;
     return {
       workId: work.workId, role: work.role, state: work.state, failureReason: work.failureReason ?? null,

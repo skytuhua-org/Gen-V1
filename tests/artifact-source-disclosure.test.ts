@@ -32,7 +32,7 @@ describe('artifact source disclosure behavior', () => {
   });
 
   it('exposes trigger state, closes from every control, and restores focus', async () => {
-    const page = await browserFixture.browser.newPage();
+    const page = await browserFixture.newPage();
     await page.addInitScript(resetJournal);
     await page.route('**/api/**', route => route.fulfill({ status: 404 }));
     await page.goto(browserFixture.origin);
@@ -64,6 +64,5 @@ describe('artifact source disclosure behavior', () => {
     await pw(trigger).toBeFocused();
     await pw(region).toBeHidden();
     await pw(trigger).toHaveAttribute('aria-expanded', 'false');
-    await page.close();
   }, 30_000);
 });

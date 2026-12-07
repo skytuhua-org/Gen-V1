@@ -556,9 +556,9 @@
   }
  },
  "currentFollowupVerification": {
-  "updatedAt": "2026-12-06T21:38:25.476399Z",
-  "source": "PR #3883 head 6671e20403910524fb29bbd3df1b61b3458719c7 candidate evidence; final merged-source/package proof still pending",
-  "localValidation": "tests/background-work-v3.test.ts 136/136; tests/hermes-idle-executor.test.ts 6/6; tests/windows-appcontainer-backend.test.ts 20/20; typecheck/lint/build PASS; exact-head CI green; Devin Review 0 findings; candidate schema-v3 proof 39/39 PASS; trusted-install service close/reconnect/output/stop and controlled faults PASS; installed ordinary RUN close/reopen lifecycle PASS",
+  "updatedAt": "2026-12-07T18:07:32.965785Z",
+  "source": "exact merged main source head 4c40c54198fb9bc86c9be98c84da5ed79dd4e48b final package evidence",
+  "localValidation": "schema-v3 proof 39/39 PASS; trusted-install service close/reconnect/output/stop and controlled faults PASS; installed ordinary RUN close/reopen lifecycle PASS; exact-head CI and repository gates must be recorded in the issuing checkpoint",
   "remainingExternalGates": [
    "PR #3789 and PR #3883 merge",
    "final merged-source/package reproof",
@@ -567,13 +567,16 @@
    "independent organizational approval if the self-signed waiver is insufficient"
   ],
   "candidateNativeValidation": {
-   "proofEvidenceSha256": "66ff2a89d6e275f1d0eaf324afa2591da86e118f4f3bc2bdd993f1530d14bc5c",
-   "approvalStatementId": "ece744be-76ed-47dd-9bf4-8b6d43988e28",
-   "approvalSupersessionEpoch": 3,
-   "installerSha256": "e493efd9afa0877a57729eda22f2b44530bf952b5fcd6dcda384e9d8e757e421",
-   "serviceJob": "GenV1-M10-518f87d5f2c6c11bf351282ec60f07b7",
+   "proofEvidenceSha256": "9a0f9e12e8afa670a108f229403165fc6ff32da91229643f4c66a0198f1f2052",
+   "approvalStatementId": "cc5b6ef6-7468-4491-bb78-c9791b08342f",
+   "approvalSupersessionEpoch": 7,
+   "installerSha256": "f9ddee2227f608e2875c7b4465f8db6c117c6194f2dc998316f9f218a4170931",
+   "serviceJob": "GenV1-M10-2e2ba7c96ff63b9808095c73f4c077ea",
    "controlledFaults": "abrupt payload termination, tampered immutable spec, and lost terminal receipt all PASS on the exact candidate trusted install",
-   "ordinaryRun": "exact AppContainer process identity/output custody, cancellation, graceful close/reopen, frozen heartbeat, no uncertain or active work"
+   "ordinaryRun": "exact AppContainer process identity/output custody, cancellation, graceful close/reopen, frozen heartbeat, no uncertain or active work",
+   "serviceSupervisorRestart": "PASS same worker identity reconnected after real Task Scheduler service restart and exact stop teardown confirmed",
+   "liveReviewFork": "PASS real OpenAI OAuth fork; exact source cut; mutable tool denial; measured call/token use; cancellation/teardown; late successful advisory historical-only",
+   "liveHumanNative": "PASS real OpenAI production human response entered native processing, completed handled exactly once, replayed without duplicate, and created no approval"
   }
  }
 }
