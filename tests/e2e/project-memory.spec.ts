@@ -79,6 +79,35 @@ test('opens lazily, keeps all four tabs keyboard accessible and fits a narrow vi
   await page.keyboard.press('Escape'); await expect(panel).toHaveCount(0); await expect(page.getByRole('button', {name: 'Project memory', exact: true})).toBeFocused();
 });
 
+test('keeps initial focus on the close button through the first memory load', async ({page}) => {
+  await host(page); await page.goto('/project-memory'); await page.getByRole('button', {name: 'Project memory', exact: true}).click();
+  const panel = modal(page), close = panel.getByRole('button', {name: 'Close dialog', exact: true});
+  await expect(close).toBeFocused();
+  await expect(panel).toContainText('Use UTC for exported dates.');
+  await expect(close).toBeFocused();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(close).toBeFocused();
+});
+
+test('does not steal focus from header controls during refresh state changes', async ({page}) => {
+  await host(page); await open(page); const panel = modal(page);
+  const refresh = panel.getByRole('button', {name: 'Refresh', exact: true});
+  await refresh.focus(); await page.keyboard.press('Enter');
+  await expect(panel).not.toContainText('Refreshing project memory…');
+  await expect(refresh).toBeFocused();
+  const summary = panel.getByText('Source conversations (1)', {exact: true});
+  await summary.focus(); await refresh.evaluate((button: HTMLButtonElement) => button.click());
+  await expect(panel).not.toContainText('Refreshing project memory…');
+  await expect(summary).toBeFocused();
+});
+
+test('moves focus to the selected tab when the focused row action disappears', async ({page}) => {
+  await host(page); await open(page); const panel = modal(page); await panel.getByRole('tab', {name: 'Proposals', exact: true}).click();
+  await panel.getByRole('button', {name: 'Accept proposal', exact: true}).click();
+  await expect(panel).not.toContainText('Keep reports in CSV.');
+  await expect(panel.getByRole('tab', {name: 'Proposals', exact: true})).toBeFocused();
+});
+
 test('requires an explicit source selection before enabling the project', async ({page}) => {
   const fixture = await host(page, {enabled: false}); await open(page); const panel = modal(page);
   const enable = panel.getByRole('button', {name: 'Enable for this project', exact: true}); await expect(enable).toBeDisabled();
