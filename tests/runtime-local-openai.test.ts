@@ -99,7 +99,7 @@ it.each(['oversize', 'deadline', 'stop'] as const)('bounds the local completion 
    if (mode === 'stop') await driver.close();
    await vi.advanceTimersByTimeAsync(0);
    expect(cancel).toHaveBeenCalledTimes(1);
-   expect(settled).toBe(mode === 'stop');
+   if (mode === 'stop') expect(settled).toBeUndefined(); else expect(settled).toBe(false);
    expect(errors).toEqual(mode === 'stop' ? [] : [mode === 'deadline' ? 'The local model endpoint timed out.' : 'The local model endpoint returned an oversized response.']);
    expect(stream.locked).toBe(false);
    expect(vi.getTimerCount()).toBe(0);
