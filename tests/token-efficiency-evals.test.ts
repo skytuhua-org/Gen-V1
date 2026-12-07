@@ -24,8 +24,10 @@ afterEach(async () => {
 it('canonicalizes frozen driver argv identity without local evidence locations', () => {
   const invocation = ['--manifest', 'D:/run-a/manifest.json', '--out', 'D:/run-a/pi-control', '--auth-file', 'D:/secrets/auth.json', '--cost-cap', '10.0', '--timeout-ms', '120000', '--gen-v1-rows', 'D:/run-a/gen-v1/live-rows.json'];
   const relocated = ['--manifest', 'E:/retry/manifest.json', '--out', 'E:/retry/pi-control', '--auth-file', 'E:/secrets/auth.json', '--cost-cap', '10.0', '--timeout-ms', '120000', '--gen-v1-rows', 'E:/retry/gen-v1/live-rows.json'];
-  expect(semanticDriverArgv(invocation)).toEqual(['--cost-cap', '10.0', '--timeout-ms', '120000']);
+  expect(semanticDriverArgv(invocation)).toEqual(['--auth-file', '<redacted-location>', '--cost-cap', '10.0', '--gen-v1-rows', '<redacted-location>', '--manifest', '<redacted-location>', '--out', '<redacted-location>', '--timeout-ms', '120000']);
   expect(driverArgvDigest(invocation)).toBe(driverArgvDigest(relocated));
+  const missingPairedLedger = invocation.filter((value, index) => value !== '--gen-v1-rows' && invocation[index - 1] !== '--gen-v1-rows');
+  expect(driverArgvDigest(invocation)).not.toBe(driverArgvDigest(missingPairedLedger));
   const reordered = ['--timeout-ms', '120000', '--gen-v1-rows', 'D:/run-a/gen-v1/live-rows.json', '--cost-cap', '10.0', '--auth-file', 'D:/secrets/auth.json', '--out', 'D:/run-a/pi-control', '--manifest', 'D:/run-a/manifest.json'];
   expect(driverArgvDigest(invocation)).toBe(driverArgvDigest(reordered));
   const changedBudget = invocation.map(value => value === '10.0' ? '11.0' : value);

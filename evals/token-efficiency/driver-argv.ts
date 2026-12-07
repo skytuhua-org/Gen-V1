@@ -12,6 +12,7 @@ export function semanticDriverArgv(argv: readonly string[]): string[] {
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]!;
     if (nonsemanticLocationArgs.has(arg)) {
+      semantic.push([arg, '<redacted-location>']);
       index++;
       continue;
     }
