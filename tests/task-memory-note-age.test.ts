@@ -54,7 +54,7 @@ const browserFixture=useBundledBrowserServer(`
   `);
 
 it('renders author, separator and relative age with the ISO title on saved notes only', async () => {
-  const page = await browserFixture.browser.newPage(); try {
+  const page = await browserFixture.newPage();
     await page.goto(`${browserFixture.origin}/`);
     const header = page.locator('.memory-note header small');
     await expect.poll(() => header.innerText()).toContain('Agent note');
@@ -65,5 +65,4 @@ it('renders author, separator and relative age with the ISO title on saved notes
     // Only the saved note renders a timestamp; the collapsed create form has none.
     expect(await page.locator('.memory-note').count()).toBe(1);
     expect(await page.locator('.memory-note header small span[title]').count()).toBe(1);
-  } finally { await page.close(); }
 });

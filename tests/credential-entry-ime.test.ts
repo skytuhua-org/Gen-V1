@@ -46,10 +46,9 @@ const browserFixture=useBundledBrowserServer(`
 async function flush(page:Page){await page.evaluate(async()=>{await Promise.resolve();await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);});}
 async function mutations(page:Page){return page.evaluate(()=>(window as unknown as Harness).operations.filter(value=>value.operation!=='get'));}
 async function withFixture(existing:boolean,run:(page:Page)=>Promise<void>,pending=false){
-  const page=await browserFixture.browser.newPage(),requests:string[]=[],errors:string[]=[];
+  const page=await browserFixture.newPage(),requests:string[]=[],errors:string[]=[];
   page.on('request',request=>requests.push(`${request.method()} ${new URL(request.url()).pathname}`));
   page.on('pageerror',error=>errors.push(error.message));
-  try{
     await page.goto(`${browserFixture.origin}/?${new URLSearchParams({...existing?{existing:'1'}:{},...pending?{pending:'1'}:{}})}`);
     if(!pending)await browserExpect(page.getByLabel('Synthetic test value')).toBeEnabled();
     else await browserExpect(page.getByRole('status')).toHaveText('Checking private token…');
@@ -57,7 +56,6 @@ async function withFixture(existing:boolean,run:(page:Page)=>Promise<void>,pendi
     expect(errors).toEqual([]);
     // The component must not introduce commands or any other network operation.
     expect(requests).toEqual(['GET /','GET /component.js']);
-  }finally{await page.close();}
 }
 const confirmations=[{name:'native composition',key:'Enter',isComposing:true,keyCode:13},{name:'legacy composition',key:'Enter',isComposing:false,keyCode:229}];
 const slots=[{name:'empty slot',existing:false,version:0,button:'Save token',status:'No token saved'},{name:'saved slot',existing:true,version:7,button:'Replace token',status:'Saved for this host session'}];
