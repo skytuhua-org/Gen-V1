@@ -96,11 +96,14 @@ async function worktreeDigests(root:string,names:string[],signal:AbortSignal):Pr
   if(!info.isFile())throw new HarnessError('UNSUPPORTED_PATH','This entry type cannot be marked viewed.');
   pending.push({index:i,target,mode:info.mode&0o111?'100755':'100644'});
  }catch(error){if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;outcomes[i]={error};}
+ // Size the exact serialized acquire request. Broker framing is UTF-8 bytes, so
+ // string length is not a safe proxy for multibyte or escaped paths.
+ const acquireBaseBytes=Buffer.byteLength('{"command":"acquire","id":"00000000-0000-4000-8000-000000000000","paths":[]}\n','utf8'),guardEntryBytes=(target:string)=>Buffer.byteLength(JSON.stringify({path:target,leaf:true,readOnly:true}),'utf8');
  let offset=0;
  while(offset<pending.length){
-  let bytes=0,end=offset;
+  let bytes=acquireBaseBytes,end=offset;
   while(end<pending.length&&end-offset<256){
-   const next=pending[end].target.length+64;
+   const next=guardEntryBytes(pending[end].target)+(end>offset?1:0);
    if(end>offset&&bytes+next>48*1024)break;
    bytes+=next;end++;
   }
