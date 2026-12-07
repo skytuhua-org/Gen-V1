@@ -11,6 +11,7 @@ import { artifactAnswer, evidenceFor as liveEvidenceFor, findJsonValue, hasUnset
 import { evidenceFor, numericCost as piNumericCost, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase, terminalAssistantError, usageTotals as piUsageTotals } from '../evals/token-efficiency/pi-control-driver.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
+import { driverArgvDigest, semanticDriverArgv } from '../evals/token-efficiency/driver-argv.ts';
 import type { Snapshot } from '../packages/contracts/index.ts';
 
 const roots: string[] = [];
@@ -19,6 +20,17 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
 });
 
+
+it('canonicalizes frozen driver argv identity without local evidence locations', () => {
+  const invocation = ['--manifest', 'D:/run-a/manifest.json', '--out', 'D:/run-a/pi-control', '--auth-file', 'D:/secrets/auth.json', '--cost-cap', '10.0', '--timeout-ms', '120000', '--gen-v1-rows', 'D:/run-a/gen-v1/live-rows.json'];
+  const relocated = ['--manifest', 'E:/retry/manifest.json', '--out', 'E:/retry/pi-control', '--auth-file', 'E:/secrets/auth.json', '--cost-cap', '10.0', '--timeout-ms', '120000', '--gen-v1-rows', 'E:/retry/gen-v1/live-rows.json'];
+  expect(semanticDriverArgv(invocation)).toEqual(['--cost-cap', '10.0', '--timeout-ms', '120000']);
+  expect(driverArgvDigest(invocation)).toBe(driverArgvDigest(relocated));
+  const reordered = ['--timeout-ms', '120000', '--gen-v1-rows', 'D:/run-a/gen-v1/live-rows.json', '--cost-cap', '10.0', '--auth-file', 'D:/secrets/auth.json', '--out', 'D:/run-a/pi-control', '--manifest', 'D:/run-a/manifest.json'];
+  expect(driverArgvDigest(invocation)).toBe(driverArgvDigest(reordered));
+  const changedBudget = invocation.map(value => value === '10.0' ? '11.0' : value);
+  expect(driverArgvDigest(invocation)).not.toBe(driverArgvDigest(changedBudget));
+});
 
 it('persists a rotated benchmark OAuth credential before deleting the host copy', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'oauth-rotation-'));
