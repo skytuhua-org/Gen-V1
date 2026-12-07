@@ -1112,6 +1112,26 @@ it('materializes an exact internal source cut into a real read-only fork migrati
  }finally{await f.runtime.dispose();}
 });
 
+it('executes only admitted read-only host tools in a fork background phase',async()=>{
+ const f=await fixture({hostTools:[{name:'repository_files',description:'read repository',parameters:{}}]});
+ try{
+  const messages=[{role:'user',content:'tool source'}],digest=hermesSourceCutDigest(messages),parentPath=join(f.dataDir,'hermes','sessions','parent.json');
+  const fork=f.runtime.fork({sourceCutDigest:digest,sourceCut:{sessionPath:parentPath,messages},toolList:['repository_files'],auxiliaryBudget:{maxCalls:1,maxTokens:100},parentThreadId:'thread'});
+  const toolCalls:{name:string;args:Record<string,unknown>}[]=[];
+  fork.runtime.configure({onEvent(){},onTool:async call=>{toolCalls.push({name:call.name,args:call.args as Record<string,unknown>});return{ok:true};}});
+  await fork.runtime.start({threadId:fork.forkId,runId:'fork-run',epoch:1,inputId:'fork-input',modelId:'openai/model',accountId:null,sessionPath:parentPath,prompt:'review',resources:[]});
+  const forkSource=f.sources.at(-1)!,started=forkSource.calls.filter(call=>call.method==='agent.start').at(-1)!.params,ctx=started.ctx as Record<string,unknown>;
+  expect((started.hostTools as {name:string}[]).map(tool=>tool.name)).toEqual(['repository_files']);
+  const call=(name:string)=>forkSource.options.onHostCall!({id:name,name,args:{path:'README.md'},ctx});
+  await expect(call('repository_files')).resolves.toEqual({ok:true});
+  expect(toolCalls).toEqual([{name:'repository_files',args:{path:'README.md'}}]);
+  await expect(call('ui_present')).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  forkSource.options.onEvent?.({event:'settled',ctx,data:{}});
+  await fork.dispose();
+  expect(fork.teardownConfirmed).toBe(true);
+ }finally{await f.runtime.dispose();}
+});
+
 it('review forks reconcile token over-spend before admitting another model request',async()=>{
  const f=await fixture(),acquire=vi.spyOn(hermesRequestScheduler,'acquire'),observed:RuntimeEvent[]=[];
  try{

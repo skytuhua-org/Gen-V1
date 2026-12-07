@@ -210,7 +210,8 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
   }
   if(call.name==='$transport.observation'){if(call.args.jobKey!==owner.broker.key||!Number.isSafeInteger(call.args.sequence))throw error('HERMES_USAGE_MISMATCH','Observation belongs to another model job.');return owner.broker.observation(call.args.sequence as number)??{};}
  if(call.name==='$transport.usage'){if(call.args.jobKey!==owner.broker.key||!Number.isSafeInteger(call.args.sequence))throw error('HERMES_USAGE_MISMATCH','Usage belongs to another model job.');return owner.broker.usage(call.args.sequence as number)??{};}
-  if(!owner.foreground||call.ctx?.phase==='background_review'||!owner.known.size||sourceNames.has(call.name))throw error('HERMES_TOOL_DENIED','This source phase cannot execute a host workflow tool.');
+  const admittedReviewTool=options.readOnly===true&&options.admittedReviewFork===true&&call.ctx?.phase==='background_review';
+  if(!owner.foreground||(call.ctx?.phase==='background_review'&&!admittedReviewTool)||!owner.known.size||sourceNames.has(call.name))throw error('HERMES_TOOL_DENIED','This source phase cannot execute a host workflow tool.');
   if(call.name==='$context.tools.snapshot'){
    if(!owner.progressiveTools||!progressiveEnabled())throw error('HERMES_TOOL_DENIED','Progressive tool disclosure is not admitted for this run.');
    const sequence=call.args.sequence;
