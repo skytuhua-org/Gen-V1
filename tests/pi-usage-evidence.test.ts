@@ -178,10 +178,16 @@ const selected = {
 
 type Frame = Record<string, unknown>;
 
-async function measure(options: { events?: Frame[]; maxRetries?: number; stopReason?: string; httpStatus?: number }): Promise<PiAttemptUsage[]> {
+async function measure(options: { events?: Frame[]; maxRetries?: number; stopReason?: string; httpStatus?: number; httpStatuses?: number[]; networkFailure?: boolean; successResponse?: boolean }): Promise<PiAttemptUsage[]> {
   const emitted: PiAttemptUsage[] = [];
-  const stream = vi.fn((model: typeof selected, _context: unknown, streamOptions: Record<string, unknown> | undefined) => {
-    if (options.httpStatus !== undefined) void (streamOptions as { onResponse?: (response: { status: number; headers: Record<string, string> }, actual: typeof selected) => void })?.onResponse?.({ status: options.httpStatus, headers: {} }, model);
+  const stream = vi.fn(async (model: typeof selected, _context: unknown, streamOptions: Record<string, unknown> | undefined) => {
+    if (options.networkFailure) {
+      try { await (streamOptions as { fetch?: typeof fetch })?.fetch?.('https://api.openai.com/v1/responses'); } catch { /* simulated transport failure */ }
+    }
+    for (const status of options.httpStatuses ?? (options.httpStatus === undefined ? [] : [options.httpStatus])) {
+      void (streamOptions as { onResponse?: (response: { status: number; headers: Record<string, string> }, actual: typeof selected) => void })?.onResponse?.({ status, headers: {} }, model);
+    }
+    if (options.successResponse) void (streamOptions as { onResponse?: (response: { status: number; headers: Record<string, string> }, actual: typeof selected) => void })?.onResponse?.({ status: 200, headers: {} }, model);
     for (const event of options.events ?? []) {
       void (streamOptions as { onProviderStreamEvent?: (frame: unknown, actual: typeof selected) => void })?.onProviderStreamEvent?.(event, model);
     }
@@ -190,6 +196,10 @@ async function measure(options: { events?: Frame[]; maxRetries?: number; stopRea
   const wrapped = observePiAttemptUsage(stream as never, selected as never, () => 'foreground', receipt => emitted.push(receipt));
   const response = await wrapped(selected as never, { messages: [] } as never, {
     ...(options.maxRetries === undefined ? {} : { maxRetries: options.maxRetries }),
+    fetch: async () => {
+      if (options.networkFailure) throw new Error('synthetic network failure');
+      return new Response('{}');
+    },
   } as never);
   await response.result();
   await new Promise(resolve => setImmediate(resolve));
@@ -218,10 +228,11 @@ it('attests exact dispatch coverage when the pinned stream cannot hide retries',
   expect(emitted.at(-1)).toMatchObject({ outcome: 'completed', raw: { input: 10, output: 2 } });
 });
 
-it('keeps positive per-call retry coverage opaque even when a response is observed', async () => {
+it('keeps positive per-call retry coverage exact when transport failures are observable', async () => {
   const emitted = await measure({ events: [created, completed], maxRetries: 1 });
-  expect(emitted[0]).toMatchObject({ attemptScope: 'unresolved', measurementCoverage: 'opaque', dispatch: 'dispatch_uncertain' });
-  expect(emitted.some(receipt => receipt.attemptScope === 'physical_attempt')).toBe(true);
+  expect(emitted).toHaveLength(2);
+  expect(emitted.every(receipt => receipt.measurementCoverage === 'exact')).toBe(true);
+  expect(emitted.every(receipt => receipt.attemptScope === 'physical_attempt')).toBe(true);
 });
 
 it('keeps an exact invocation without an observed provider response unresolved', async () => {
@@ -263,13 +274,36 @@ it('treats a documented pre-stream client rejection as a zero-usage physical fai
   expect(completeExactPhysicalCoverage(emitted, 0)).toBe(true);
 });
 
-it('keeps server and network-era failures without a response uncertain', async () => {
-  const emitted = await measure({ stopReason: 'error', httpStatus: 500 });
+it('treats a documented pre-stream server rejection as a zero-usage physical failure', async () => {
+  const emitted = await measure({ stopReason: 'error', httpStatus: 503 });
   expect(emitted).toHaveLength(1);
   expect(emitted[0]).toMatchObject({
-    attemptScope: 'unresolved', measurementCoverage: 'exact', dispatch: 'dispatch_uncertain', outcome: 'failed',
-    raw: { input: null, output: null },
+    attemptScope: 'physical_attempt', measurementCoverage: 'exact', dispatch: 'dispatched', outcome: 'failed',
+    raw: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, reportedCost: null },
   });
+  expect(completeExactPhysicalCoverage(emitted, 0)).toBe(true);
+});
+
+it('keeps network-era failures without a response uncertain even when a later attempt succeeds', async () => {
+  const emitted = await measure({ stopReason: 'stop', events: [created, completed], networkFailure: true });
+  expect(emitted.some(receipt => receipt.attemptScope === 'unresolved' && receipt.measurementCoverage === 'exact' && receipt.dispatch === 'dispatch_uncertain')).toBe(true);
+  expect(completeExactPhysicalCoverage(emitted, 0)).toBe(false);
+});
+
+it('represents every visible pre-stream retry rejection as its own zero-usage physical attempt', async () => {
+  const emitted = await measure({ events: [created, completed], httpStatuses: [429, 503], maxRetries: 2 });
+  const failed = emitted.filter(receipt => receipt.outcome === 'failed');
+  expect(failed).toHaveLength(2);
+  expect(new Set(failed.map(receipt => receipt.attemptId)).size).toBe(2);
+  expect(failed.every(receipt => receipt.raw.input === 0 && receipt.raw.output === 0 && receipt.attemptScope === 'physical_attempt')).toBe(true);
+  expect(emitted.at(-1)).toMatchObject({ outcome: 'completed', raw: { input: 10, output: 2 } });
+  expect(completeExactPhysicalCoverage(emitted, 0)).toBe(true);
+});
+
+it('does not let an earlier pre-stream rejection hide an unobserved retried success stream', async () => {
+  const emitted = await measure({ stopReason: 'error', httpStatus: 429, successResponse: true, maxRetries: 1 });
+  expect(emitted.some(receipt => receipt.attemptScope === 'physical_attempt' && receipt.outcome === 'failed' && receipt.raw.input === 0)).toBe(true);
+  expect(emitted.some(receipt => receipt.attemptScope === 'unresolved' && receipt.outcome === 'failed')).toBe(true);
   expect(completeExactPhysicalCoverage(emitted, 0)).toBe(false);
 });
 
