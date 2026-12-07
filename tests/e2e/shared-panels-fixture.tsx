@@ -43,4 +43,6 @@ function Fixture(){
   <WorkspacePanel snapshot={snapshot} threadId="task-thread" preferences={DEFAULT_PREFERENCES} layout={layout} close={()=>{}} setWidth={()=>{}} refresh={async()=>{setRefreshes(value=>value+1);}} onConnect={()=>setConnectCalls(value=>value+1)}/>
  </WorkspaceProvider>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+const rootHost=document.getElementById('root')! as HTMLElement&{__genRoot?:ReturnType<typeof createRoot>};
+if(!rootHost.__genRoot)rootHost.__genRoot=createRoot(rootHost);
+rootHost.__genRoot.render(<Fixture/>);
