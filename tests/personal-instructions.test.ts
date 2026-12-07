@@ -3,6 +3,7 @@ import {mkdtemp, rm, symlink, writeFile, mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {capturePersonalInstructions, capturePersonalInstructionsSync, personalInstructionsPath, readPersonalInstructions, writePersonalInstructions} from '../packages/core/personal-instructions.ts';
+import {personalInstructionsViewSchema} from '../packages/contracts/personal-instructions.ts';
 import {resolveGrant} from '../packages/core/security.ts';
 import type {ResourceGrant} from '../packages/contracts/index.ts';
 
@@ -10,11 +11,41 @@ const dirs: string[] = [];
 const dir = async () => { const value = await mkdtemp(join(tmpdir(), 'pi-test-')); dirs.push(value); return value; };
 afterEach(async () => { while (dirs.length) await rm(dirs.pop()!, {recursive: true, force: true}); });
 
+describe('personal instructions view evidence schema', () => {
+  const digest = 'a'.repeat(64), updatedAt = '2026-11-20T00:00:00.000Z';
+  const ok = {text: 'Prefer pnpm.\n', digest, bytes: Buffer.byteLength('Prefer pnpm.\n'), updatedAt, status: 'OK'};
+  it('accepts exact OK, ABSENT, and EXCLUDED host evidence', () => {
+    for (const view of [
+      ok,
+      {text: '', digest: null, bytes: 0, updatedAt: null, status: 'ABSENT'},
+      {text: '', digest, bytes: 17 * 1024, updatedAt, status: 'EXCLUDED', reason: 'SOURCE_TOO_LARGE'},
+      {text: '!include x', digest, bytes: 10, updatedAt, status: 'EXCLUDED', reason: 'UNSUPPORTED_DIRECTIVE', path: 'C:\\data\\personal-instructions\\AGENTS.md'},
+      {text: '', digest: null, bytes: 0, updatedAt: null, status: 'EXCLUDED', reason: 'UNAVAILABLE_SOURCE'},
+    ]) expect(personalInstructionsViewSchema.safeParse(view).success).toBe(true);
+  });
+  it('fails closed when state, digest, time, byte, or exclusion evidence is inconsistent', () => {
+    for (const view of [
+      {...ok, digest: null},
+      {...ok, bytes: 1},
+      {...ok, updatedAt: null},
+      {...ok, reason: 'UNSUPPORTED_DIRECTIVE'},
+      {text: '', digest: null, bytes: 0, updatedAt: null, status: 'ABSENT', reason: 'SOURCE_TOO_LARGE'},
+      {text: '', digest, bytes: 17 * 1024, updatedAt, status: 'EXCLUDED'},
+      {text: 'µ', digest, bytes: 1, updatedAt, status: 'EXCLUDED', reason: 'UNSUPPORTED_DIRECTIVE'},
+      {text: '', digest, bytes: 1024, updatedAt, status: 'EXCLUDED', reason: 'SOURCE_TOO_LARGE'},
+      {text: 'decoded', digest, bytes: 7, updatedAt, status: 'EXCLUDED', reason: 'SOURCE_NOT_TEXT'},
+      {text: '', digest, bytes: 0, updatedAt: null, status: 'EXCLUDED', reason: 'UNAVAILABLE_SOURCE'},
+      {...ok, unexpected: true},
+    ]) expect(personalInstructionsViewSchema.safeParse(view).success).toBe(false);
+  });
+});
+
 describe('personal instructions storage', () => {
   it('writes then reads a round trip with a stable digest', async () => {
     const dataDir = await dir();
     const view = await writePersonalInstructions(dataDir, 'Prefer pnpm.\r\nAsk first.\r\n', null);
     expect(view.status).toBe('OK');
+    expect(personalInstructionsViewSchema.safeParse(view).success).toBe(true);
     expect(view.text).toBe('Prefer pnpm.\nAsk first.');
     const reread = await readPersonalInstructions(dataDir);
     expect(reread.digest).toBe(view.digest);
@@ -28,7 +59,7 @@ describe('personal instructions storage', () => {
     expect(cleared.status).toBe('ABSENT');
   });
   it('reports ABSENT for a missing file', async () => {
-    expect((await readPersonalInstructions(await dir())).status).toBe('ABSENT');
+    expect(personalInstructionsViewSchema.safeParse(await readPersonalInstructions(await dir())).success).toBe(true);
   });
   it('refuses text over 16 KiB on save', async () => {
     await expect(writePersonalInstructions(await dir(), 'x'.repeat(17 * 1024), null)).rejects.toThrow('under 16 KB');
@@ -63,7 +94,9 @@ describe('personal instructions storage', () => {
     await mkdir(join(dataDir, 'personal-instructions'), {recursive: true});
     await writeFile(join(dataDir, 'real.md'), 'text');
     await symlink(join(dataDir, 'real.md'), personalInstructionsPath(dataDir));
-    expect((await readPersonalInstructions(dataDir)).reason).toBe('UNAVAILABLE_SOURCE');
+    const unavailable = await readPersonalInstructions(dataDir);
+    expect(unavailable.reason).toBe('UNAVAILABLE_SOURCE');
+    expect(personalInstructionsViewSchema.safeParse(unavailable).success).toBe(true);
   });
   it('serializes overlapping saves so the second one sees the new digest', async () => {
     const dataDir = await dir();

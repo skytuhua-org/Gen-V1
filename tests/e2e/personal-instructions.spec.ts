@@ -90,11 +90,11 @@ test('a recreated file conflicts with a draft written after adopting a deletion'
   // a digest change like any other — accepting it silently would overwrite
   // the recreation on the next save.
   const host = await setup(page);
-  host.setView({text: '', digest: null, bytes: 0, updatedAt: null, status: 'OK'} as unknown as PersonalInstructionsView);
+  host.setView({text: '', digest: null, bytes: 0, updatedAt: null, status: 'ABSENT'});
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(host.editor).toHaveValue('');
   await host.editor.fill('My new draft.');
-  host.setView({text: 'Recreated instructions.', digest: 'd'.repeat(64), bytes: 24, updatedAt: '2026-11-23T00:00:00.000Z', status: 'OK'});
+  host.setView({text: 'Recreated instructions.', digest: 'd'.repeat(64), bytes: 23, updatedAt: '2026-11-23T00:00:00.000Z', status: 'OK'});
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByText('Changed on disk.')).toBeVisible();
   await expect(host.editor).toHaveValue('My new draft.');
@@ -131,8 +131,21 @@ test('revert restores the stored text and the off switch dims the editor', async
   expect(host.errors).toEqual([]);
 });
 
+test('malformed host evidence is rejected without replacing the loaded digest', async ({page}) => {
+  const host = await setup(page);
+  host.setView({text: 'Forged host edit.', digest: null, bytes: 17, updatedAt: null, status: 'OK'} as PersonalInstructionsView);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('The personal instructions response is invalid.')).toBeVisible();
+  await expect(host.editor).toHaveValue('Prefer pnpm.\n');
+  await host.editor.fill('My local draft.');
+  await page.getByRole('button', {name: 'Save', exact: true}).click();
+  const update = host.writes.find(write => write.body.type === 'instructions.personal.update');
+  expect((update!.body.payload as {baseDigest: string | null}).baseDigest).toBe('a'.repeat(64));
+  expect(host.errors).toEqual([]);
+});
+
 test('over-limit drafts block saving and excluded sources explain why', async ({page}) => {
-  const host = await setup(page, {text: '', digest: null, bytes: 0, updatedAt: null, status: 'EXCLUDED', reason: 'SOURCE_TOO_LARGE'} as unknown as PersonalInstructionsView);
+  const host = await setup(page, {text: '', digest: 'e'.repeat(64), bytes: 17 * 1024, updatedAt: '2026-11-23T00:00:00.000Z', status: 'EXCLUDED', reason: 'SOURCE_TOO_LARGE'});
   await expect(page.getByRole('alert').filter({hasText: 'over the size limit'})).toBeVisible();
   await host.editor.fill('x'.repeat(17 * 1024));
   const save = page.getByRole('button', {name: 'Save', exact: true});
