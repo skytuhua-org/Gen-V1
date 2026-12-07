@@ -178,8 +178,9 @@ const selected = {
 
 type Frame = Record<string, unknown>;
 
-async function measure(options: { events?: Frame[]; maxRetries?: number; stopReason?: string; httpStatus?: number; httpStatuses?: number[]; networkFailure?: boolean; successResponse?: boolean }): Promise<PiAttemptUsage[]> {
+async function measure(options: { events?: Frame[]; maxRetries?: number; stopReason?: string; httpStatus?: number; httpStatuses?: number[]; networkFailure?: boolean; successResponse?: boolean; compatibleRoute?: boolean }): Promise<PiAttemptUsage[]> {
   const emitted: PiAttemptUsage[] = [];
+  const measured = options.compatibleRoute ? { ...selected, baseUrl: 'https://compatible.example.invalid/v1' } : selected;
   const stream = vi.fn(async (model: typeof selected, _context: unknown, streamOptions: Record<string, unknown> | undefined) => {
     if (options.networkFailure) {
       try { await (streamOptions as { fetch?: typeof fetch })?.fetch?.('https://api.openai.com/v1/responses'); } catch { /* simulated transport failure */ }
@@ -193,8 +194,8 @@ async function measure(options: { events?: Frame[]; maxRetries?: number; stopRea
     }
     return { result: async () => ({ stopReason: options.stopReason ?? 'stop' }) };
   });
-  const wrapped = observePiAttemptUsage(stream as never, selected as never, () => 'foreground', receipt => emitted.push(receipt));
-  const response = await wrapped(selected as never, { messages: [] } as never, {
+  const wrapped = observePiAttemptUsage(stream as never, measured as never, () => 'foreground', receipt => emitted.push(receipt));
+  const response = await wrapped(measured as never, { messages: [] } as never, {
     ...(options.maxRetries === undefined ? {} : { maxRetries: options.maxRetries }),
     fetch: async () => {
       if (options.networkFailure) throw new Error('synthetic network failure');
@@ -233,6 +234,14 @@ it('keeps positive per-call retry coverage exact when transport failures are obs
   expect(emitted).toHaveLength(2);
   expect(emitted.every(receipt => receipt.measurementCoverage === 'exact')).toBe(true);
   expect(emitted.every(receipt => receipt.attemptScope === 'physical_attempt')).toBe(true);
+});
+
+it('keeps compatible non-pinned route HTTP errors opaque instead of manufacturing zero usage', async () => {
+  const emitted = await measure({ httpStatus: 503, compatibleRoute: true });
+  expect(emitted.length).toBeGreaterThan(0);
+  expect(emitted.every(receipt => receipt.attemptScope === 'unresolved')).toBe(true);
+  expect(emitted.every(receipt => receipt.measurementCoverage === 'opaque')).toBe(true);
+  expect(emitted.every(receipt => receipt.raw.input === null && receipt.raw.output === null)).toBe(true);
 });
 
 it('keeps an exact invocation without an observed provider response unresolved', async () => {

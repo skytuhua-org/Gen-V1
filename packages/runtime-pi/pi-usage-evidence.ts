@@ -151,7 +151,7 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
         },
         async onResponse(response, actual) {
           try {
-            if (!physicalObserved && sameModel(selected, model) && sameModel(selected, actual)) {
+            if (!physicalObserved && knownRoute && sameModel(selected, model) && sameModel(selected, actual)) {
               if (response.status >= 400) {
                 // Client rejections and direct-admission 503 responses are returned before a
                 // Responses stream opens. Other server/gateway failures can represent post-processing
