@@ -309,12 +309,19 @@ export class WorkspaceActionOutcomes {
     } catch (error) {
       // Provably pre-write refusals (auth negotiation fails before any ref update) may roll a 'started' marker back to not-applied and surface the real error code.
       const refused = error instanceof HarnessError && error.code === 'GITHUB_AUTH_REQUIRED';
-      if (started && !refused) return { state: 'uncertain' };
+      // R08/R16: the commit secret-scan gate provably runs before any git write
+      // (the scan of verified bytes precedes beforeWrite and the commit itself in
+      // gitAction), so its refusals stay pre-write even though beginWrite already
+      // ran for the ordinary commit path. Without this the generic 'started'
+      // branch below returns uncertain and the finding sheet can never surface.
+      const secretRefused = error instanceof HarnessError && (error.code === 'SECRET_DETECTED' || error.code === 'SECRET_APPROVAL_INVALID' || error.code === 'SECRET_SCAN_FAILED');
+      const preWrite = refused || secretRefused;
+      if (started && !preWrite) return { state: 'uncertain' };
       // This invocation owns the reservation and has never entered a write tool.
       try {
         this.store.internal('project.action.not-applied', input.threadId ?? null, () => {
           const current = this.read(command);
-          if (!current || current.ownerFence !== fence.hash || (refused ? current.status !== 'prepared' && current.status !== 'started' : current.status !== 'prepared')) throw denied();
+          if (!current || current.ownerFence !== fence.hash || (preWrite ? current.status !== 'prepared' && current.status !== 'started' : current.status !== 'prepared')) throw denied();
           this.store.put(kind, input.id, input.threadId ?? null, { ...current, status: 'not-applied' });
           return this.summary(command, this.current(fence) ? 'not-applied' : 'revoked');
         });
