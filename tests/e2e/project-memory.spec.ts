@@ -115,6 +115,7 @@ test('does not steal deliberate in-body focus when a remembered row action disap
   await source.focus(); await expect(source).toBeFocused();
   await accept.evaluate((button: HTMLButtonElement) => button.click());
   await expect(panel).not.toContainText('Keep reports in CSV.');
+  await expect(panel.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
   await expect(source).toBeFocused();
 });
 
