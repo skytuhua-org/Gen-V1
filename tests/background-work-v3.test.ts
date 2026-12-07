@@ -618,6 +618,18 @@ describe("M10-S04 revalidation", () => {
     expect(wakeup.blockedReason).toBe("OWNER_REVOKED");
     expect(f.coordinator.work(admitted.workId).state).toBe("QUEUED");
   });
+  it("blocks delivery when a foreground-free owner epoch changed", async () => {
+    const f = fixture();
+    enable("jobs.backgroundV1");
+    const admitted = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "epoch without run" });
+    f.coordinator.scheduler.register(command("background.wakeup.register"), { taskId: admitted.workId, trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    f.store.internal("fixture.epoch", f.thread.id, () => f.store.put("thread", f.thread.id, f.thread.id, { ...f.thread, epoch: 1 }));
+    await f.coordinator.scheduler.tick();
+    const wakeup = f.coordinator.scheduler.schedules()[0]!;
+    expect(wakeup.state).toBe("BLOCKED");
+    expect(wakeup.blockedReason).toBe("OWNER_REVOKED");
+    expect(f.coordinator.work(admitted.workId).state).toBe("QUEUED");
+  });
 });
 
 describe("M10-S06/T03 idle opt-in, preemption and permit custody", () => {
@@ -791,6 +803,16 @@ describe("M10-S07/G01 fork and service gates", () => {
     expect(finished.outcome).toBe("CANCELLED");
     expect(terminated).toBe(1);
     expect(unregistered).toBe(1);
+  });
+
+  it("does not infer cancellation for non-idle running work without owned custody", () => {
+    const f = fixture();
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "recovering service", command: { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" } });
+    f.store.internal("fixture.running-without-custody", null, () => f.store.put("backgroundWork", work.workId, f.owner.threadId, { ...work, state: "RUNNING" }));
+    f.coordinator.cancel(command("background.work.cancel"), work.workId);
+    expect(f.coordinator.work(work.workId).state).toBe("RUNNING");
+    expect(f.coordinator.work(work.workId).outcome).toBeNull();
   });
 
   it("marks an interrupted registered service launch UNKNOWN instead of replaying it", () => {
@@ -1071,6 +1093,7 @@ describe("M10-S07/G01 fork and service gates", () => {
     const registration = childProcess.spawnSync("schtasks.exe", ["/Query", "/TN", job.jobName, "/XML"], { windowsHide: true, encoding: "utf8" });
     expect(registration.status).toBe(0);
     expect(registration.stdout).toContain("<LogonType>InteractiveToken</LogonType>");
+    expect(registration.stdout).toContain("--bootstrap");
     expect(registration.stdout).toContain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>");
     expect(registration.stdout).toContain("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>");
     const statusPath = join(f.jobs, job.jobName, "status.json");
@@ -1550,6 +1573,73 @@ describe("M10 review regressions", () => {
     f.store.internal("fixture.revoke", f.owner.threadId, () => f.store.put("thread", f.owner.threadId, f.owner.threadId, { ...f.thread, runId: "run-2" }));
     expect(() => f.coordinator.respondHumanStep(command("background.human.respond", {}, "thread-1"), { requestId: "req-1", revision: 1, response: { a: 1 } })).toThrowError(expect.objectContaining({ code: "CAPABILITY_DENIED" }));
     expect(followUps).toHaveLength(0);
+  });
+  it("an accepted human answer authorizes its bounded continuation epoch", async () => {
+    const f = fixture({ executionGate: allowObserved, enqueueFollowUp: input => {
+      f.store.put("outbox", input.id, input.threadId, { id: input.id, threadId: input.threadId, content: input.content, status: "persisted", runId: null });
+    } });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "continued", command: cmdSpec(f.root, ["-e", "0"]) });
+    f.coordinator.requestHumanStep(command("background.human.request"), { requestId: "req-cont", owner: f.owner, questionRevision: 1, responseSchema: {}, requiredAction: "answer", workId: work.workId });
+    f.coordinator.respondHumanStep(command("background.human.respond", {}, "thread-1"), { requestId: "req-cont", revision: 1, response: { ok: true } });
+    const inputId = "human:req-cont:1";
+    const current = f.store.get<Thread>("thread", f.thread.id)!;
+    f.store.internal("fixture.continuation-delivery", f.thread.id, () => {
+      const input = f.store.get<{ id: string; threadId: string; content: string }>("outbox", inputId)!;
+      f.store.put("outbox", inputId, f.thread.id, { ...input, status: "handled", runId: "continuation-run" });
+      f.coordinator.noteFollowUpDispatch([{ id: inputId, threadId: f.thread.id }], "continuation-run", current.epoch + 1);
+      f.store.put("thread", f.thread.id, f.thread.id, { ...current, runId: null, epoch: current.epoch + 1, status: "ready" });
+    });
+    const started = await f.coordinator.startCommand(work.workId);
+    expect(started.blockedReason).toBeNull();
+    await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED");
+    expect(f.coordinator.work(work.workId).outcome).toBe("SUCCEEDED");
+  });
+  it("a human continuation does not revive work after a later foreground epoch", async () => {
+    const f = fixture({ executionGate: allowObserved, enqueueFollowUp: input => {
+      f.store.put("outbox", input.id, input.threadId, { id: input.id, threadId: input.threadId, content: input.content, status: "persisted", runId: null });
+    } });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "stale continuation", command: cmdSpec(f.root, ["-e", "0"]) });
+    f.coordinator.requestHumanStep(command("background.human.request"), { requestId: "req-stale-cont", owner: f.owner, questionRevision: 1, responseSchema: {}, requiredAction: "answer", workId: work.workId });
+    f.coordinator.respondHumanStep(command("background.human.respond", {}, "thread-1"), { requestId: "req-stale-cont", revision: 1, response: { ok: true } });
+    const inputId = "human:req-stale-cont:1";
+    const current = f.store.get<Thread>("thread", f.thread.id)!;
+    f.store.internal("fixture.continuation-delivery", f.thread.id, () => {
+      const input = f.store.get<{ id: string; threadId: string; content: string }>("outbox", inputId)!;
+      f.store.put("outbox", inputId, f.thread.id, { ...input, status: "handled", runId: "continuation-run" });
+      f.coordinator.noteFollowUpDispatch([{ id: inputId, threadId: f.thread.id }], "continuation-run", current.epoch + 1);
+      f.store.put("thread", f.thread.id, f.thread.id, { ...current, runId: null, epoch: current.epoch + 1, status: "ready" });
+    });
+    f.store.internal("fixture.independent-run", f.thread.id, () => {
+      const latest = f.store.get<Thread>("thread", f.thread.id)!;
+      f.store.put("thread", f.thread.id, f.thread.id, { ...latest, runId: "independent-run", epoch: latest.epoch + 1, status: "working" });
+    });
+    const result = await f.coordinator.startCommand(work.workId);
+    expect(result.state).toBe("BLOCKED");
+    expect(result.blockedReason).toBe("OWNER_REVOKED");
+    expect(result.processIdentity).toBeNull();
+  });
+  it("a stop before follow-up dispatch keeps the queued answer revoked", async () => {
+    const f = fixture({ executionGate: allowObserved, enqueueFollowUp: input => {
+      f.store.put("outbox", input.id, input.threadId, { id: input.id, threadId: input.threadId, content: input.content, status: "persisted", runId: null });
+    } });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "stopped continuation", command: cmdSpec(f.root, ["-e", "0"]) });
+    f.coordinator.requestHumanStep(command("background.human.request"), { requestId: "req-stop-cont", owner: f.owner, questionRevision: 1, responseSchema: {}, requiredAction: "answer", workId: work.workId });
+    f.coordinator.respondHumanStep(command("background.human.respond", {}, "thread-1"), { requestId: "req-stop-cont", revision: 1, response: { ok: true } });
+    const inputId = "human:req-stop-cont:1";
+    f.store.internal("fixture.stop-before-delivery", f.thread.id, () => {
+      const stopped = { ...f.thread, runId: null, epoch: 1, status: "stopped" as const };
+      f.store.put("thread", f.thread.id, f.thread.id, stopped);
+      const input = f.store.get<{ id: string; threadId: string; content: string }>("outbox", inputId)!;
+      f.store.put("outbox", inputId, f.thread.id, { ...input, status: "handled", runId: "post-stop-run" });
+      f.coordinator.noteFollowUpDispatch([{ id: inputId, threadId: f.thread.id }], "post-stop-run", 2);
+      f.store.put("thread", f.thread.id, f.thread.id, { ...stopped, epoch: 2, status: "ready" });
+    });
+    const result = await f.coordinator.startCommand(work.workId);
+    expect(result.state).toBe("BLOCKED");
+    expect(result.blockedReason).toBe("OWNER_REVOKED");
   });
   it("host-event wakeups deliver when the host publishes an allowlisted event", async () => {
     const f = fixture({ executionGate: allowObserved });
@@ -2308,6 +2398,16 @@ describe("M10 v6 completeness regressions", () => {
     const release = await gate.acquire("background", null);
     release();
   });
+  it("cancels recurrent idle work while it waits for the next interval", async () => {
+    const f = fixture({ idleExecutor: async () => ({ outcome: "SUCCEEDED", teardownConfirmed: true }) });
+    const work = await startIdle(f);
+    await waitFor(() => !f.coordinator.scheduler.busy);
+    expect(f.coordinator.work(work.workId).state).toBe("RUNNING");
+    f.coordinator.cancel(command("background.work.cancel"), work.workId);
+    expect(f.coordinator.work(work.workId)).toMatchObject({ state: "SETTLED", outcome: "CANCELLED" });
+    const idle = { projectId: "p1", profileId: "verify", intervalMs: 60_000 };
+    expect(() => f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "replacement", idle })).not.toThrow();
+  });
   async function startIdle(f: ReturnType<typeof fixture>) {
     enable("jobs.backgroundV1", "jobs.idleReviewV1");
     const idle = { projectId: "p1", profileId: "verify", intervalMs: 60_000 };
@@ -2422,7 +2522,7 @@ describe("M10 v6 completeness regressions", () => {
   });
 
 
-  it("clears stale invalidation when a fresh recurrent review occurrence starts", async () => {
+  it("foreground admission cancels recurrent idle work waiting for the next interval", async () => {
     const f = fixture({ gate: new ModelCapacity(1), forkApi: () => { throw new Error("not needed"); }, idleExecutor: async () => ({ outcome: "SUCCEEDED", teardownConfirmed: true, advisory: { kind: "idle-review", content: "fresh" } }) });
     enable("jobs.backgroundV1", "jobs.idleReviewV1");
     const idle = { projectId: "p1", profileId: "verify", intervalMs: 60_000 };
@@ -2431,14 +2531,13 @@ describe("M10 v6 completeness regressions", () => {
     f.advance(60_000);
     await f.coordinator.scheduler.tick();
     await waitFor(() => !f.coordinator.permitHeld(work.workId) && !f.coordinator.scheduler.busy);
+    expect(f.coordinator.work(work.workId).state).toBe("RUNNING");
     f.coordinator.noteForegroundAdmission(f.owner.threadId);
-    expect(f.coordinator.work(work.workId).invalidated).toBe(true);
+    expect(f.coordinator.work(work.workId)).toMatchObject({ state: "SETTLED", outcome: "CANCELLED", invalidated: true });
+    expect(f.store.get("backgroundWakeup", `${work.workId}:idle`)).toMatchObject({ state: "CANCELLED", nextDueAtMs: null });
     f.advance(60_000);
     await f.coordinator.scheduler.tick();
-    await waitFor(() => f.store.all<{ workId: string }>("backgroundAdvisory").filter(row => row.workId === work.workId).length === 2 && !f.coordinator.scheduler.busy);
-    const rows = f.store.all<{ workId: string; invalidated: boolean }>("backgroundAdvisory").filter(row => row.workId === work.workId);
-    expect(rows.at(-1)?.invalidated).toBe(false);
-    expect(f.coordinator.work(work.workId).invalidated).toBe(false);
+    expect(f.store.all<{ workId: string }>("backgroundAdvisory").filter(row => row.workId === work.workId)).toHaveLength(1);
   });
 
   it("records idle executor failure instead of confirming the occurrence and still releases a vacuous permit", async () => {

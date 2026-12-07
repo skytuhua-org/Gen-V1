@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { sha256HexSchema } from './execution-profile.ts';
+import { serializedJsonBytes } from './json-evidence.ts';
 
 /** The current personal Context7 reference only. No value, resolver, or digest
  * of a credential is part of this public metadata boundary. */
@@ -40,6 +41,7 @@ export const integrationPrepareArgsSchema = z.strictObject({
   if (value.action === 'call_tool' ? !value.tool : value.tool !== undefined || value.args !== undefined) {
     ctx.addIssue({ code: 'custom', message: 'Choose tool discovery or one named Context7 tool call.' });
   }
-  if (JSON.stringify(value).length > 128 * 1024) ctx.addIssue({ code: 'custom', message: 'Context7 arguments exceed their bound.' });
+  const serializedBytes = serializedJsonBytes(value);
+  if (serializedBytes === null || serializedBytes > 128 * 1024) ctx.addIssue({ code: 'custom', message: 'Context7 arguments exceed their bound.' });
 });
 export type IntegrationPrepareArgs = z.infer<typeof integrationPrepareArgsSchema>;

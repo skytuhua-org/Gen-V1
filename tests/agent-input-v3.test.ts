@@ -210,6 +210,12 @@ describe('durable agent inbox state validation', () => {
     expect(g.inbox.messages('t-other')).toEqual([]);
   });
 
+  it('fails closed when delegate ownership evidence is malformed', () => {
+    const f = fixture(), sender = owner('t-child'), recipient = owner('t-parent');
+    f.store.internal('fixture.bad-owner', 't-child', () => f.store.put('thread', 't-child', 't-child', {...f.child, parentThreadId: 42}));
+    expect(() => f.inbox.postMessage(sender, {messageId: 'm-owner-bad', taskId: 't-parent', recipientOwner: recipient, topic: 'report', text: 'hello'})).toThrowError(expect.objectContaining({code: 'AGENT_INBOX_STORE_INVALID'}));
+  });
+
   it('uses SQL custody to isolate foreign invalid JSON but fail closed in the requested mailbox', () => {
     const f = fixture();
     f.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('agentMessageV1', 'bad-foreign', 't-other', '{invalid');
