@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-07T11:14:18.169Z",
+  "generatedAt": "2026-12-07T11:26:14.720Z",
   "candidateOnly": true,
-  "candidateSource": "branch devin/m10-task-scheduler-interactive source commits through 63f26c8368c6d674f06035aa5e5f1f8fb78b47a4; live harness run finished 2026-12-07T11:14:18Z; artifact commit only records the evidence",
+  "candidateSource": "branch devin/m10-task-scheduler-interactive live proof source commit 3970400fbd9d211365ef495cff308b6db549c917; current source through 18b192a52173bb6638130cdd6d4fd684c545a53a changes only service status publication retry outside this live review lane; live harness run finished 2026-12-07T11:26:14Z; rerun after merge/final package if merged product content differs",
   "credentialPath": "OpenAI OAuth account material stored locally in the host-approved Pi credential store; secret contents intentionally absent",
   "modelId": "openai/gpt-5.6-luna",
   "status": "PASS",
@@ -20,13 +20,13 @@
     "preemptionHistoricalAdvisory": true,
     "foregroundCompleted": true
   },
-  "startedAt": "2026-12-07T11:11:42.557Z",
+  "startedAt": "2026-12-07T11:23:39.002Z",
   "dataDir": "<harness-data>",
   "projectRoot": "<review-project>",
   "setup": {
-    "projectId": "07499e64-8250-4414-8d7b-820438bd8937",
-    "threadId": "98e92cd9-211f-45b4-9e68-7a646bfb5e23",
-    "resourceId": "e151e21a-0eee-4177-9339-0a79260490fa"
+    "projectId": "cf3056e7-01e9-469e-9873-5d34e97330d0",
+    "threadId": "54f6123c-c8f2-41f1-97be-f9a79df01db1",
+    "resourceId": "973b9081-e325-4483-9f0d-cd29256397b9"
   },
   "parent": {
     "status": "ready",
@@ -34,24 +34,24 @@
     "modelId": "openai/gpt-5.6-luna",
     "accountId": null,
     "epoch": 1,
-    "runId": "c4078f6e-3ad4-458d-aa53-6d8300110fad",
-    "sentAtMs": 1796641909985,
+    "runId": "ed9aa578-588c-4d93-8ced-8621a5e1d224",
+    "sentAtMs": 1796642626309,
     "turnTiming": {
-      "runId": "c4078f6e-3ad4-458d-aa53-6d8300110fad",
-      "threadId": "98e92cd9-211f-45b4-9e68-7a646bfb5e23",
-      "startedAt": "2026-12-07T11:11:52.712Z",
-      "endedAt": "2026-12-07T11:12:00.602Z",
+      "runId": "ed9aa578-588c-4d93-8ced-8621a5e1d224",
+      "threadId": "54f6123c-c8f2-41f1-97be-f9a79df01db1",
+      "startedAt": "2026-12-07T11:23:49.210Z",
+      "endedAt": "2026-12-07T11:23:56.407Z",
       "outcome": "completed"
     }
   },
   "delegatedParent": {
     "status": "ready",
-    "runId": "fbc73e1a-43ca-4e9f-be91-b1cff8bbfdb4",
+    "runId": "8051ddc8-5f3c-464b-821d-583a460663ea",
     "turnTiming": {
-      "runId": "fbc73e1a-43ca-4e9f-be91-b1cff8bbfdb4",
-      "threadId": "98e92cd9-211f-45b4-9e68-7a646bfb5e23",
-      "startedAt": "2026-12-07T11:12:00.841Z",
-      "endedAt": "2026-12-07T11:12:06.486Z",
+      "runId": "8051ddc8-5f3c-464b-821d-583a460663ea",
+      "threadId": "54f6123c-c8f2-41f1-97be-f9a79df01db1",
+      "startedAt": "2026-12-07T11:23:56.791Z",
+      "endedAt": "2026-12-07T11:24:01.960Z",
       "outcome": "completed"
     }
   },
@@ -63,49 +63,49 @@
     }
   },
   "successLane": {
-    "workId": "7377bdbd-99eb-4f0e-bead-b3fc11ffcca3",
+    "workId": "5672e433-5b2b-4381-a9e6-ecb0ae3da0a3",
     "admittedState": "QUEUED",
     "blockedReason": null,
     "advisory": {
-      "forkId": "fork-6243655a4ec6-9ba270af-1f37-4d35-a82d-591d0c626c0f",
-      "parentThreadId": "98e92cd9-211f-45b4-9e68-7a646bfb5e23",
-      "sourceCutDigest": "6243655a4ec638a4f05d58ef1ee716cc6acee64ae156a3eebc06fad5f62dbfe8",
+      "forkId": "fork-23aa2c50a486-9ecacae2-7cb7-4385-8312-e958f73ad2c3",
+      "parentThreadId": "54f6123c-c8f2-41f1-97be-f9a79df01db1",
+      "sourceCutDigest": "23aa2c50a486df56e5935850f7bee19a0d518217fb0711a630d46f545a663e54",
       "historical": false,
-      "contentLength": 2548,
-      "contentPreview": "1. **Unfinished work:** The source cut contains no implementation diff, runtime traces, or completed verification. This review can establish the custody boundary, but it cannot claim repository-specific failure evidence.\n\n2. **In-process ownership** is simplest and gives the best native locking and budget accounting, but supervisor restart or host close terminates the worker and loses volatile state. Orphaned grandchildren are possible if child creation escapes the supervisor\u2019s cancellation tree",
+      "contentLength": 3215,
+      "contentPreview": "1. **The four custody strategies have different durability boundaries:** (A) supervisor-owned in-process work is simplest but dies with the supervisor; (B) a detached OS process or job survives supervisor restart but complicates cleanup; (C) a durable queue with leased workers recovers work through lease expiry and retry; (D) an external orchestrator/service gives the strongest isolation and policy control at the cost of operational complexity. Failure evidence: no strategy that keeps authoritat",
       "modelEvidence": {
         "budget": {
           "maxCalls": 2,
           "maxTokens": 16000
         },
         "requestCount": 1,
-        "inputTokens": 10366,
-        "outputTokens": 1487,
+        "inputTokens": 10381,
+        "outputTokens": 1505,
         "cacheReadTokens": null,
         "cacheWriteTokens": null,
-        "totalTokens": 11853,
+        "totalTokens": 11886,
         "requests": [
           {
             "sequence": 1,
             "phase": "background",
             "outcome": "completed",
             "usage": {
-              "inputTokens": 10366,
-              "outputTokens": 1487,
+              "inputTokens": 10381,
+              "outputTokens": 1505,
               "cacheReadTokens": null,
               "cacheWriteTokens": null,
               "cost": null
             },
             "usageConvention": "provider-reported",
             "timings": {
-              "queued": 1796641992990,
-              "acquired": 0.22950000000128057,
-              "runtimeReady": 0.39429999999993015,
-              "requestSent": 0.3974000000016531,
-              "firstProviderDelta": 22979.294900000008,
+              "queued": 1796642708579,
+              "acquired": 0.21829999999317806,
+              "runtimeReady": 0.3266999999905238,
+              "requestSent": 0.3279999999940628,
+              "firstProviderDelta": 20880.394799999995,
               "firstPublicDelta": null,
-              "settled": 30750.91750000001,
-              "teardownConfirmed": 30750.973700000002
+              "settled": 31249.307199999996,
+              "teardownConfirmed": 31249.36559999999
             }
           }
         ]
@@ -117,43 +117,43 @@
       "error": null,
       "invalidated": false
     },
-    "occurrenceKey": "[\"7377bdbd-99eb-4f0e-bead-b3fc11ffcca3:idle\",1,1796641986902]",
+    "occurrenceKey": "[\"5672e433-5b2b-4381-a9e6-ecb0ae3da0a3:idle\",1,1796642702351]",
     "cancellation": {
       "state": "SETTLED",
       "outcome": "CANCELLED",
       "error": null,
-      "settledAtMs": 1796642024335,
+      "settledAtMs": 1796642740333,
       "wakeupState": "CANCELLED"
     }
   },
   "preemptionLane": {
-    "workId": "616e7348-397c-4911-ade7-7cf1c728e1d1",
+    "workId": "7f42be91-8c90-4a85-9069-9b62f1338991",
     "admittedState": "QUEUED",
     "blockedReason": null,
     "runningObserved": {
       "state": "RUNNING",
-      "startedAtMs": 1796642024751,
-      "lastRunAtMs": 1796642024751
+      "startedAtMs": 1796642740358,
+      "lastRunAtMs": 1796642740358
     },
     "nativeSession": {
       "path": "<pi-session>",
-      "mtimeMs": 1796642032665.5974,
-      "birthtimeMs": 1796642032665.5974,
+      "mtimeMs": 1796642748765.4673,
+      "birthtimeMs": 1796642748757.913,
       "size": 48887
     },
     "dynamicPreemptTiming": {
-      "assistantSeenAtMs": 1796642051704,
-      "preemptionSentAtMs": 1796642051814,
-      "sendAfterAssistantMs": 110,
-      "nativeSessionMs": 1796642032665.5974,
-      "runningToNativeMs": 7914.597412109375
+      "assistantSeenAtMs": 1796642768834,
+      "preemptionSentAtMs": 1796642768950,
+      "sendAfterAssistantMs": 116,
+      "nativeSessionMs": 1796642748765.4673,
+      "runningToNativeMs": 8407.46728515625
     },
     "advisories": [
       {
-        "occurrenceKey": "[\"616e7348-397c-4911-ade7-7cf1c728e1d1:idle\",1,1796642024340]",
+        "occurrenceKey": "[\"7f42be91-8c90-4a85-9069-9b62f1338991:idle\",1,1796642740337]",
         "invalidated": true,
         "hasAdvisory": true,
-        "contentLength": 2334,
+        "contentLength": 2238,
         "historical": true,
         "modelEvidence": {
           "budget": {
@@ -161,33 +161,33 @@
             "maxTokens": 16000
           },
           "requestCount": 1,
-          "inputTokens": 10370,
-          "outputTokens": 944,
+          "inputTokens": 10361,
+          "outputTokens": 921,
           "cacheReadTokens": null,
           "cacheWriteTokens": null,
-          "totalTokens": 11314,
+          "totalTokens": 11282,
           "requests": [
             {
               "sequence": 1,
               "phase": "background",
               "outcome": "completed",
               "usage": {
-                "inputTokens": 10370,
-                "outputTokens": 944,
+                "inputTokens": 10361,
+                "outputTokens": 921,
                 "cacheReadTokens": null,
                 "cacheWriteTokens": null,
                 "cost": null
               },
               "usageConvention": "provider-reported",
               "timings": {
-                "queued": 1796642030055,
-                "acquired": 0.11720000000786968,
-                "runtimeReady": 0.20829999999841675,
-                "requestSent": 0.20979999999690335,
-                "firstProviderDelta": 14481.833100000003,
+                "queued": 1796642745900,
+                "acquired": 0.1352000000042608,
+                "runtimeReady": 0.26679999999760184,
+                "requestSent": 0.26850000000558794,
+                "firstProviderDelta": 18533.953599999993,
                 "firstPublicDelta": null,
-                "settled": 21737.76109999999,
-                "teardownConfirmed": 21737.811
+                "settled": 23011.52459999999,
+                "teardownConfirmed": 23011.57590000001
               }
             }
           ]
@@ -198,27 +198,27 @@
       "state": "SETTLED",
       "outcome": "CANCELLED",
       "error": "Cancellation requested by new foreground work.",
-      "settledAtMs": 1796642052096
+      "settledAtMs": 1796642769186
     },
     "permitCustody": {
       "heldBeforePreemption": true,
       "heldAfterSettle": false,
-      "preemptionSentAtMs": 1796642051814,
-      "teardownSettlementAtMs": 1796642052096,
-      "settlementLatencyMs": 282,
+      "preemptionSentAtMs": 1796642768950,
+      "teardownSettlementAtMs": 1796642769186,
+      "settlementLatencyMs": 236,
       "interpretation": "Settlement of an active preempted fork occurs only after the idle executor reports confirmed native teardown; the capacity permit must still have been held before preemption and be absent after settlement."
     },
     "foregroundAfter": {
       "status": "ready",
       "runId": null,
-      "proofRunId": "b3bb162d-372c-4b5d-88b6-40fee0327b45",
+      "proofRunId": "3a8e0347-ff9f-45fc-a4b5-1b53a5525489",
       "sessionPathPresent": true,
-      "sentAtMs": 1796642051814,
+      "sentAtMs": 1796642768950,
       "turnTiming": {
-        "runId": "b3bb162d-372c-4b5d-88b6-40fee0327b45",
-        "threadId": "98e92cd9-211f-45b4-9e68-7a646bfb5e23",
-        "startedAt": "2026-12-07T11:14:11.878Z",
-        "endedAt": "2026-12-07T11:14:17.747Z",
+        "runId": "3a8e0347-ff9f-45fc-a4b5-1b53a5525489",
+        "threadId": "54f6123c-c8f2-41f1-97be-f9a79df01db1",
+        "startedAt": "2026-12-07T11:26:08.993Z",
+        "endedAt": "2026-12-07T11:26:14.030Z",
         "outcome": "completed"
       }
     }
@@ -228,11 +228,11 @@
     "store": true,
     "profile": true
   },
-  "finishedAt": "2026-12-07T11:14:18.169Z",
+  "finishedAt": "2026-12-07T11:26:14.720Z",
   "acceptanceEvidence": {
     "immutableSourceCut": "PASS: exact 64 hex source-cut digest retained in the real advisory",
     "readOnlyToolBoundary": "PASS: mutable ui_present admission failed closed before fork allocation; exact-head regression also proves admitted read-only repository tools execute while unadmitted tools remain denied",
-    "callTokenBudget": "PASS for this live lane: 1 measured request(s), 11853 total tokens against maxCalls=2/maxTokens=16000. Budget enforcement is admission plus reconciled measured spend, not a provider-imposed hard cap.",
+    "callTokenBudget": "PASS for this live lane: 1 measured request(s), 11886 total tokens against maxCalls=2/maxTokens=16000. Budget enforcement is admission plus reconciled measured spend, not a provider-imposed hard cap.",
     "backgroundReviewPhase": "PASS: every measured fork model request is broker/scheduler evidence phase background; no foreground review request evidence remains",
     "foregroundPreemption": "PASS: active idle work settled CANCELLED after confirmed teardown, its permit lease was released, and foreground completed; exact timings retained",
     "historicalInvalidation": "PASS: the live late successful review result was retained only as invalidated historical advisory content and did not merge into foreground messages",
@@ -242,7 +242,7 @@
     "forkDeadlineMs": 60000,
     "maxCalls": 2,
     "maxTokens": 16000,
-    "measuredTotalTokens": 11853,
+    "measuredTotalTokens": 11886,
     "tokenEnforcementBoundary": "Budget accounting is admission plus reconciled measured spend; it cannot retroactively prevent provider-billed tokens inside a call that overshoots. This lane measured within budget."
   },
   "liveReviewInvalidationLane": {
@@ -251,44 +251,44 @@
     "workKind": "REVIEW",
     "runningObserved": {
       "state": "RUNNING",
-      "startedAtMs": 1796642024751,
-      "lastRunAtMs": 1796642024751
+      "startedAtMs": 1796642740358,
+      "lastRunAtMs": 1796642740358
     },
     "nativeSession": {
       "path": "<pi-session>",
-      "mtimeMs": 1796642032665.5974,
-      "birthtimeMs": 1796642032665.5974,
+      "mtimeMs": 1796642748765.4673,
+      "birthtimeMs": 1796642748757.913,
       "size": 48887
     },
     "dynamicPreemptTiming": {
-      "assistantSeenAtMs": 1796642051704,
-      "preemptionSentAtMs": 1796642051814,
-      "sendAfterAssistantMs": 110,
-      "nativeSessionMs": 1796642032665.5974,
-      "runningToNativeMs": 7914.597412109375
+      "assistantSeenAtMs": 1796642768834,
+      "preemptionSentAtMs": 1796642768950,
+      "sendAfterAssistantMs": 116,
+      "nativeSessionMs": 1796642748765.4673,
+      "runningToNativeMs": 8407.46728515625
     },
-    "foregroundSentAtMs": 1796642051814,
+    "foregroundSentAtMs": 1796642768950,
     "foregroundTurnOutcome": "completed",
     "workAfter": {
       "state": "SETTLED",
       "outcome": "CANCELLED",
       "error": "Cancellation requested by new foreground work.",
-      "settledAtMs": 1796642052096
+      "settledAtMs": 1796642769186
     },
     "permitCustody": {
       "heldBeforePreemption": true,
       "heldAfterSettle": false,
-      "preemptionSentAtMs": 1796642051814,
-      "teardownSettlementAtMs": 1796642052096,
-      "settlementLatencyMs": 282,
+      "preemptionSentAtMs": 1796642768950,
+      "teardownSettlementAtMs": 1796642769186,
+      "settlementLatencyMs": 236,
       "interpretation": "Settlement of an active preempted fork occurs only after the idle executor reports confirmed native teardown; the capacity permit must still have been held before preemption and be absent after settlement."
     },
     "advisories": [
       {
-        "occurrenceKey": "[\"616e7348-397c-4911-ade7-7cf1c728e1d1:idle\",1,1796642024340]",
+        "occurrenceKey": "[\"7f42be91-8c90-4a85-9069-9b62f1338991:idle\",1,1796642740337]",
         "invalidated": true,
         "hasAdvisory": true,
-        "contentLength": 2334,
+        "contentLength": 2238,
         "historical": true,
         "modelEvidence": {
           "budget": {
@@ -296,33 +296,33 @@
             "maxTokens": 16000
           },
           "requestCount": 1,
-          "inputTokens": 10370,
-          "outputTokens": 944,
+          "inputTokens": 10361,
+          "outputTokens": 921,
           "cacheReadTokens": null,
           "cacheWriteTokens": null,
-          "totalTokens": 11314,
+          "totalTokens": 11282,
           "requests": [
             {
               "sequence": 1,
               "phase": "background",
               "outcome": "completed",
               "usage": {
-                "inputTokens": 10370,
-                "outputTokens": 944,
+                "inputTokens": 10361,
+                "outputTokens": 921,
                 "cacheReadTokens": null,
                 "cacheWriteTokens": null,
                 "cost": null
               },
               "usageConvention": "provider-reported",
               "timings": {
-                "queued": 1796642030055,
-                "acquired": 0.11720000000786968,
-                "runtimeReady": 0.20829999999841675,
-                "requestSent": 0.20979999999690335,
-                "firstProviderDelta": 14481.833100000003,
+                "queued": 1796642745900,
+                "acquired": 0.1352000000042608,
+                "runtimeReady": 0.26679999999760184,
+                "requestSent": 0.26850000000558794,
+                "firstProviderDelta": 18533.953599999993,
                 "firstPublicDelta": null,
-                "settled": 21737.76109999999,
-                "teardownConfirmed": 21737.811
+                "settled": 23011.52459999999,
+                "teardownConfirmed": 23011.57590000001
               }
             }
           ]
