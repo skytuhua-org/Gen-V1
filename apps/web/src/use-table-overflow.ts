@@ -10,9 +10,9 @@ export function useTableOverflow(ref: RefObject<HTMLDivElement | null>) {
     observer.observe(container);
     // The table can mount or be replaced after this effect runs; a container
     // that overflows by scrolling never resizes, so re-attach on DOM changes.
-    let table: HTMLTableElement | null = null;
+    let table: Element | null = null;
     const attach = () => {
-      const next = container.querySelector('table');
+      const next = container.querySelector('table, [role="table"]');
       if (next === table) return;
       if (table) observer.unobserve(table);
       table = next;

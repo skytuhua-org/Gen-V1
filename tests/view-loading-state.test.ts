@@ -102,7 +102,7 @@ describe('structure-matched first-load feedback', () => {
       expect(await skeleton.count()).toBe(0);
       expect(await input.inputValue()).toBe('Unsent edits');
       expect(await input.evaluate((node: HTMLInputElement) => node === (window as unknown as FixtureWindow).retained && document.activeElement === node && node.selectionStart === 2 && node.selectionEnd === 7)).toBe(true);
-      await expect.poll(() => input.evaluate(node => ({focused: node.matches(':focus-visible'), outline: getComputedStyle(node).outlineStyle}))).toEqual({focused: true, outline: 'none'});
+      await expect.poll(() => input.evaluate(node => ({focused: node.matches(':focus-visible'), outline: getComputedStyle(node).outlineStyle}))).toEqual({focused: true, outline: 'solid'});
       await page.evaluate(() => (window as unknown as FixtureWindow).finish());
       await page.getByRole('status').waitFor({state: 'detached'});
       await expectStableBox(region, loadedRegion); await expectStableBox(input, loadedInput);
