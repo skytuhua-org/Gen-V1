@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Sha256Hex } from './hashing.ts';
 import { toolOwnerSchema } from './tool-effects.ts';
+import { isPlainJsonValue } from './json-evidence.ts';
 
 /** M16 consented browser and desktop actions — contract layer.
  * A grant authorizes exactly one user-selected target for at most 10 minutes.
@@ -102,7 +103,7 @@ export const controlActionV1Schema = z.strictObject({
   grantId: nonEmpty,
   target: controlTargetIdentityV1Schema,
   action: controlActionKindSchema,
-  redactedParameters: z.record(z.string(), z.unknown()),
+  redactedParameters: z.record(z.string(), z.unknown()).refine(isPlainJsonValue, 'Redacted parameters must be exact JSON data'),
   preObservationRef: z.string().nullable(),
   postObservationRef: z.string().nullable(),
   effectReceipt: z.string().nullable(),
