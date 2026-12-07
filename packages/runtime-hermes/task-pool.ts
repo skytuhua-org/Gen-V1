@@ -71,6 +71,7 @@ export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:H
     requestBudget:new ReviewForkRequestBudget(request.auxiliaryBudget.maxTokens,request.auxiliaryBudget.maxCalls),
     initialHistory:async()=>structuredClone([...messages]),
     admittedSourceMigration:true,
+    admittedReviewFork:true,
    });
    let active:RunContext|undefined,started=false,confirmed=false,disposingFork:Promise<void>|undefined;
    const dispose=()=>disposingFork??=(async()=>{

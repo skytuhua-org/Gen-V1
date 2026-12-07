@@ -171,6 +171,10 @@ it('rejects self-classified background review phase outside an admitted read-onl
  const f=await fixture();
  try{
   await expect(f.runtime.start(run({executionPhase:'background_review'}))).rejects.toMatchObject({code:'HERMES_PHASE_DENIED'});
+  const child=f.runtime.createTaskRuntime();
+  child.configure({onEvent(){},onTool:async()=>({})});
+  await expect(child.start(run({threadId:'read-only-child',sessionPath:null,executionPhase:'background_review'}))).rejects.toMatchObject({code:'HERMES_PHASE_DENIED'});
+  await child.dispose();
   expect(f.sources).toHaveLength(0);
  }finally{await f.runtime.dispose();}
 });
