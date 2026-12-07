@@ -112,3 +112,14 @@ describe('agent file policy routes', () => {
 		expect(bad.statusCode).toBeGreaterThanOrEqual(400);
 	});
 });
+
+describe('agent file policy project custody', () => {
+	it('rejects contradictory workspace project SQL custody before policy mutation', async () => {
+		const f = await fixture();
+		const project = f.store.get<{ id: string }>('workspaceProject', f.projectId)!;
+		f.store.internal('fixture.foreign-project-custody', 'foreign', () => f.store.put('workspaceProject', f.projectId, 'foreign', project));
+		const response = await f.app!.inject({ method: 'PUT', url: '/api/agent-file-policy', headers: { ...f.headers, 'content-type': 'application/json' }, payload: { scope: `project:${f.projectId}`, baseRevision: 0, rulesText: 'confidential/**' } });
+		expect(response.statusCode).toBeGreaterThanOrEqual(400);
+		expect(response.json().error.code).toBe('WORKSPACE_CUSTODY_STORE_INVALID');
+	});
+});

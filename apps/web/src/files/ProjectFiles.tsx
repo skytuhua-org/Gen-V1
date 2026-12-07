@@ -39,6 +39,11 @@ import {
 	type ProjectSearchAdapter,
 	type ProjectSearchMatch,
 } from "./project-search-api";
+import {
+	lookupLineAttribution,
+	useLineAttribution,
+} from "./line-attribution";
+import { lineAttributionTextLineCount } from "../../../../packages/contracts/file-line-attribution.ts";
 import { useFilesRead } from "./useFilesRead";
 import { readEditCapability } from "./manual-edit-api";
 import { editDisabledReason } from "./manual-edit-state";
@@ -110,6 +115,7 @@ function ProjectFilesReader({
 		[capReason, setCapReason] = useState(false),
 		[slotStatus, setSlotStatus] = useState(""),
 		[searchRefresh, setSearchRefresh] = useState(0),
+		[attributionLine, setAttributionLine] = useState<number | null>(null),
 		[editing, setEditing] = useState(false),
 		[editorUi, setEditorUi] = useState<EditorUiState | null>(null),
 		[moreOpen, setMoreOpen] = useState(false),
@@ -325,6 +331,33 @@ function ProjectFilesReader({
 		file &&
 		file.sha256.toLowerCase() !== selectedMatch.sha256.toLowerCase()
 	);
+	const line =
+		selectedMatch?.kind === "text" && !stale ? selectedMatch.line : undefined;
+	const attribution = file?.lineAttribution,
+		logicalLines = file?.text != null ? lineAttributionTextLineCount(file.text) : 0,
+		attributionEligible = attribution?.kind === "eligible" && attribution.lineCount === logicalLines,
+		attributionProof = attribution?.kind === "eligible" ? attribution.previewProof : "";
+	const attributionControl = useLineAttribution({
+		eligible: attributionEligible,
+		reason: attribution?.kind === "unavailable" ? attribution.reason : "unavailable",
+		lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0,
+		fence: [active, owner.projectId, owner.threadId, bindingId, selected?.path, file?.sha256, attributionProof, preview.pending].join("|"),
+		preferredLine: line ?? undefined,
+		lookup: (selectedLine, signal) =>
+			lookupLineAttribution(
+				base,
+				owner.threadId,
+				{
+					path: selected!.path,
+					previewSha256: file!.sha256,
+					previewProof: attributionProof,
+					line: selectedLine,
+				},
+				signal,
+			),
+		onLine: setAttributionLine,
+		onRefreshPreview: preview.refresh,
+	});
 	// Leaving edit mode clears the header toolbar copy for the next open.
 	useEffect(() => {
 		if (!editing) setEditorUi(null);
@@ -390,8 +423,6 @@ function ProjectFilesReader({
 		[selected?.path, apply, editing],
 	);
 	if (folder.errorCode === "PROJECT_NOT_CONNECTED") return fallback;
-	const line =
-		selectedMatch?.kind === "text" && !stale ? selectedMatch.line : undefined;
 	const logical = file?.text !== null && file?.text !== undefined ? parseSourceLines(file.text).length : 0;
 	const missing = !!line && line > logical;
 	const contentCopy =
@@ -591,6 +622,7 @@ function ProjectFilesReader({
 								preferences={preferences}
 								targetLine={missing ? undefined : line ?? undefined}
 								targetSeq={matchSeq}
+								attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0, onPick: attributionControl.pick }}
 							/>
 						</>
 					) : (
@@ -629,6 +661,7 @@ function ProjectFilesReader({
 							preferences={preferences}
 							targetLine={missing ? undefined : line ?? undefined}
 							targetSeq={matchSeq}
+							attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0, onPick: attributionControl.pick }}
 						/>
 					</>
 				)}
@@ -681,6 +714,7 @@ function ProjectFilesReader({
 				folder={folder}
 				selected={selected}
 				headerActions={headerActions}
+				lineAttribution={attribution && selected ? { action: attributionControl.action, inspector: attributionControl.inspector } : undefined}
 				dirtyPath={editing && editorUi?.dirty ? selected?.path : undefined}
 				onPreviewKeyDown={previewKeyDown}
 				projectSearch={{

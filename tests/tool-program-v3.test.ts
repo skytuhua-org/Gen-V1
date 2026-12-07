@@ -2,14 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Store, digest } from '../packages/storage/store.ts';
+import { digest } from '../packages/storage/store.ts';
 import { ToolAuthority, buildToolRegistry } from '../packages/core/tool-authority.ts';
 import { ToolEffectLedger, createToolEffectFlags } from '../packages/core/tool-effects.ts';
-import { ToolDisclosure } from '../packages/core/tool-disclosure.ts';
-import { PrivateToolResults } from '../packages/core/tool-results.ts';
-import { ToolPrograms } from '../packages/core/tool-programs.ts';
 import { ToolProgramHost } from '../packages/core/tool-program-host.ts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
+import { openToolProgramFixture, prepareToolProgram as prepare, syntheticToolProgramExecutor as syntheticExecutor, toolProgramTestHash as hash, toolProgramTestOwner as owner } from './fixtures/tool-program-fixture.ts';
 import { registeredCapabilityFlags } from '../packages/core/capability-flags.ts';
 import {
   DEFAULT_PROGRAM_LIMITS, toolProgramV1Schema, nestedCallV1Schema,
@@ -19,9 +17,6 @@ import type { ProgramExecutionRequest, ProgramExecutor } from '../packages/contr
 import { HarnessError, type ResourceGrant } from '../packages/contracts/index.ts';
 import { TOOL_RESULT_LIMITS } from '../packages/contracts/tool-results.ts';
 import { PythonKernels } from '../packages/core/python-kernels.ts';
-
-const owner = { threadId: 'thread', runId: 'run', epoch: 1, projectId: 'project', workspaceId: 'workspace', accountBinding: 'account' };
-const hash = 'a'.repeat(64);
 
 describe('M12 protocol contracts before executor installation', () => {
   it('bounds every program budget and rejects ambient capability fields', () => {
@@ -56,23 +51,19 @@ describe('M12 protocol contracts before executor installation', () => {
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
-function syntheticExecutor(execute: (request: ProgramExecutionRequest) => Promise<unknown>): ProgramExecutor {
-  return { proof: { backendId: 'synthetic-protocol-only', language: 'JAVASCRIPT', runtimeFingerprint: hash, platform: 'synthetic', isolation: 'WASM_NO_HOST_IMPORTS', memoryScope: 'SYNTHETIC_CONTRACT', memoryLimitBytes: 134_217_728, wholeExecutorMemoryLimitBytes: null, hardMemoryLimit: true, tested: true, evidenceRef: 'CORE fixture; not platform proof' }, execute, stop: async () => {} };
-}
-function fixture(executeRead: (name: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>) {
-  const dir = mkdtempSync(join(tmpdir(), 'm12-program-')), store = new Store(dir);
-  let current = { ...owner };
-  const authority = new ToolAuthority(buildToolRegistry());
-  const disclosure = new ToolDisclosure(store, authority, { currentOwner: () => current, eligibleTools: ['repository_read', 'repository_log', 'file_replace_prepare'] });
-  disclosure.disclose(owner, ['repository_read']);
-  const results = new PrivateToolResults(store, { currentOwner: () => current });
-  const effects = new ToolEffectLedger(store, authority);
-  const programs = new ToolPrograms(store, { authority, disclosure, results, effects, currentOwner: () => current,
-    enabled: () => true, executeRead: (call, _owner, signal) => executeRead(call.name, call.args, signal) });
-  cleanups.push(async () => { await programs.close(); store.close(); rmSync(dir, { recursive: true, force: true }); });
-  return { programs, store, results, effects, disclosure, setOwner: (next: typeof owner) => { current = next; } };
-}
-const prepare = (programs: ToolPrograms, executor: ProgramExecutor, extra = {}) => programs.prepare({ owner, language: 'JAVASCRIPT', source: 'synthetic fixture', allowedTools: ['repository_read'], inputRefs: [], requestedAggregate: 'sum requested rows', ...extra }, executor);
+const fixture = (executeRead: Parameters<typeof openToolProgramFixture>[0]) => openToolProgramFixture(executeRead, 'm12-program-', cleanup => cleanups.push(cleanup));
+
+const pythonExecutor = (execute: (request: ProgramExecutionRequest) => Promise<unknown>, stop?: () => Promise<void>): ProgramExecutor => {
+  const fixtureExecutor = syntheticExecutor(execute);
+  return { ...fixtureExecutor, ...(stop ? { stop } : {}), proof: { ...fixtureExecutor.proof, language: 'PYTHON', isolation: 'M03_CONFINED_PROCESS' } };
+};
+const pythonKernel = async (f: ReturnType<typeof fixture>, executor: ProgramExecutor) => {
+  const kernels = new PythonKernels(f.store, f.programs, { currentOwner: () => owner, enabled: () => true });
+  cleanups.unshift(() => kernels.close());
+  const kernel = await kernels.create({ owner, interpreterDigest: hash, configurationDigest: hash,
+    cwdIdentity: 'device:inode', toolRegistryDigest: hash, executionProfileDigest: hash }, () => executor);
+  return { kernels, kernel };
+};
 
 describe('M12 non-replaying synthetic host protocol', () => {
   it('accounts retained result bytes without reparsing stored payload rows', async () => {
@@ -103,12 +94,8 @@ describe('M12 non-replaying synthetic host protocol', () => {
     const witnesses = await f.results.captureGrants(owner, [{ resourceId: grant.id }]);
     const inputRef = await f.results.save({ owner, programId: 'fixture-input', status: 'SUCCEEDED', value: 1, grants: witnesses });
     const execute = vi.fn(async () => 1);
-    const fixtureExecutor = syntheticExecutor(execute);
-    const executor: ProgramExecutor = { ...fixtureExecutor, proof: { ...fixtureExecutor.proof, language: 'PYTHON', isolation: 'M03_CONFINED_PROCESS' } };
-    const kernels = new PythonKernels(f.store, f.programs, { currentOwner: () => owner, enabled: () => true });
-    cleanups.unshift(() => kernels.close());
-    const kernel = await kernels.create({ owner, interpreterDigest: hash, configurationDigest: hash,
-      cwdIdentity: 'device:inode', toolRegistryDigest: hash, executionProfileDigest: hash }, () => executor);
+    const executor = pythonExecutor(execute);
+    const { kernels, kernel } = await pythonKernel(f, executor);
     const cell = { source: 'result = 1', allowedTools: [], requestedAggregate: 'Fixture value' };
 
     const first = await kernels.cell(kernel.kernelId, owner, { ...cell, inputRefs: [inputRef] });
@@ -149,12 +136,8 @@ describe('M12 non-replaying synthetic host protocol', () => {
       return retained;
     });
     const stop = vi.fn(async () => { retained = 0; });
-    const fixtureExecutor = syntheticExecutor(execute);
-    const executor: ProgramExecutor = { ...fixtureExecutor, stop, proof: { ...fixtureExecutor.proof, language: 'PYTHON', isolation: 'M03_CONFINED_PROCESS' } };
-    const kernels = new PythonKernels(f.store, f.programs, { currentOwner: () => owner, enabled: () => true });
-    cleanups.unshift(() => kernels.close());
-    const kernel = await kernels.create({ owner, interpreterDigest: hash, configurationDigest: hash,
-      cwdIdentity: 'device:inode', toolRegistryDigest: hash, executionProfileDigest: hash }, () => executor);
+    const executor = pythonExecutor(execute, stop);
+    const { kernels, kernel } = await pythonKernel(f, executor);
     const cell = { source: 'retained = 42', allowedTools: [], requestedAggregate: 'Fixture value' };
 
     try {
@@ -186,12 +169,8 @@ describe('M12 non-replaying synthetic host protocol', () => {
       return Promise.reject(error);
     });
     const stop = vi.fn(async () => { retained = 0; });
-    const fixtureExecutor = syntheticExecutor(execute);
-    const executor: ProgramExecutor = { ...fixtureExecutor, stop, proof: { ...fixtureExecutor.proof, language: 'PYTHON', isolation: 'M03_CONFINED_PROCESS' } };
-    const kernels = new PythonKernels(f.store, f.programs, { currentOwner: () => owner, enabled: () => true });
-    cleanups.unshift(() => kernels.close());
-    const kernel = await kernels.create({ owner, interpreterDigest: hash, configurationDigest: hash,
-      cwdIdentity: 'device:inode', toolRegistryDigest: hash, executionProfileDigest: hash }, () => executor);
+    const executor = pythonExecutor(execute, stop);
+    const { kernels, kernel } = await pythonKernel(f, executor);
     const cell = { source: 'retained = 42', allowedTools: [], requestedAggregate: 'Fixture value' };
     expect((await kernels.cell(kernel.kernelId, owner, cell)).aggregate).toBe(42);
     const failed = await kernels.cell(kernel.kernelId, owner, { ...cell, source: 'retained = 99; fail()' });
