@@ -55,6 +55,50 @@ async function openDialog(page:Page){
   return page.getByRole('dialog',{name:'Connect project',exact:true});
 }
 
+test('Project overview keyboard traversal enters, exits, and restores without a focus loop',async({page})=>{
+  await host(page);
+  const trigger=page.locator('.workspace-overview-trigger');
+  await trigger.focus();await page.keyboard.press('Enter');
+  const overview=page.locator('.project-overview-popover'),connect=overview.getByRole('button',{name:'Connect this project to a local folder',exact:true});
+  await expect(overview).toBeVisible();await expect(connect).toBeFocused();
+  expect(await overview.evaluate(node=>node.hasAttribute('tabindex'))).toBe(false);
+  expect(await trigger.evaluate(node=>node.hasAttribute('aria-haspopup'))).toBe(false);
+  await expect(overview.locator('button:not([disabled])')).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  await expect(overview).toHaveCount(0);await expect(page.locator('.workspace-layouts-trigger')).toBeFocused();
+  expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+  const collapsed=page.locator('.workspace-overview-trigger');
+  await collapsed.focus();await page.keyboard.press('Enter');
+  await expect(connect).toBeFocused();await page.keyboard.press('Shift+Tab');
+  await expect(overview).toHaveCount(0);await expect(collapsed).toBeFocused();
+  expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+});
+
+test('Project overview pointer opening keeps trigger focus and Tab enters the first action',async({page})=>{
+  await host(page);
+  const trigger=page.locator('.workspace-overview-trigger');
+  await trigger.click();
+  const overview=page.locator('.project-overview-popover'),connect=overview.getByRole('button',{name:'Connect this project to a local folder',exact:true});
+  await expect(trigger).toBeFocused();await expect(connect).not.toBeFocused();
+  await page.keyboard.press('Tab');await expect(connect).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(overview).toHaveCount(0);await expect(trigger).toBeFocused();
+  expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+});
+
+for(const [width,motion] of [[500,'reduce'],[280,'off']] as const)test(`Project overview keyboard escape remains bounded at ${width}px with ${motion} motion`,async({page})=>{
+  await page.setViewportSize({width,height:800});
+  if(motion==='reduce')await page.emulateMedia({reducedMotion:'reduce'});
+  await host(page);
+  if(motion==='off')await page.evaluate(()=>{document.documentElement.dataset.motion='off';});
+  const trigger=page.locator('.workspace-overview-trigger');
+  await trigger.focus();await page.keyboard.press('Enter');
+  const overview=page.locator('.project-overview-popover');
+  await expect(overview).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.keyboard.press('Escape');await expect(overview).toHaveCount(0);await expect(trigger).toBeFocused();
+  expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+});
+
 test('Connect project opens from Project overview with Linux placeholder and name hint',async({page})=>{
   await host(page);
   const dialog=await openDialog(page);
