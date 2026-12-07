@@ -172,13 +172,12 @@ function measuredCost(row: Row): { exactUsd: number; unresolvedAttempts: number 
 export async function spliceSegments(args: SpliceArgs): Promise<{ slots: number; exactSlots: number; failureSpendUsd: number; unresolvedAttempts: number; complete: boolean }> {
   const manifest = (await readJson(args.manifest)) as Manifest;
   if (!Array.isArray(manifest.slots) || typeof manifest.digest !== 'string') fail('canonical manifest missing slots or digest');
-  const candidateSlots = new Map<string, unknown>();
+  const manifestSlots = new Map<string, { arm: string; fixtureDigest: unknown }>();
   for (const slot of manifest.slots) {
-    if (slot.arm === 'candidate' || String(slot.id).endsWith('-candidate')) {
-      candidateSlots.set(String(slot.id), slot.fixtureDigest);
-    }
+    const id = String(slot.id);
+    const arm = typeof slot.arm === 'string' ? slot.arm : id.endsWith('-baseline') ? 'baseline' : 'candidate';
+    manifestSlots.set(id, { arm, fixtureDigest: slot.fixtureDigest });
   }
-  if (candidateSlots.size === 0) fail('canonical manifest contains no candidate slots');
   const canonicalStripped = canonicalize(stripGenerationSpecific(manifest));
 
   const segments: { root: string; file: SegmentFile; sourceFile: string; index: number }[] = [];
@@ -210,18 +209,34 @@ export async function spliceSegments(args: SpliceArgs): Promise<{ slots: number;
   if (cap === null) fail('segment cost cap missing or non-numeric');
 
   // Per-slot identity validation against the canonical manifest + one immutable commit.
+  // The live driver measures whichever arm it is assigned, so the measured arm is
+  // inferred from the rows themselves: every row across every segment must belong
+  // to exactly one arm, and the cohort census is every manifest slot of that arm.
   const commits = new Set<string>();
+  const armsSeen = new Set<string>();
+  let totalRows = 0;
   for (const segment of segments) {
     for (const row of segment.file.rows as Row[]) {
       const slot = String(row.slotId ?? '');
       if (!slot) fail(`${segment.root}: row missing slotId`);
-      if (!candidateSlots.has(slot)) fail(`${segment.root}: row slot ${slot} is not a candidate slot of the canonical manifest`);
-      if (row.fixtureDigest !== candidateSlots.get(slot)) {
+      const manifestSlot = manifestSlots.get(slot);
+      if (!manifestSlot) fail(`${segment.root}: row slot ${slot} is not a slot of the canonical manifest`);
+      if (row.fixtureDigest !== manifestSlot.fixtureDigest) {
         fail(`${segment.root}: row slot ${slot} fixture digest does not match the canonical manifest`);
       }
+      armsSeen.add(manifestSlot.arm);
+      totalRows += 1;
       commits.add(String(row.harnessCommit));
     }
   }
+  if (totalRows === 0) fail('segments contain no rows — cannot infer the measured arm');
+  if (armsSeen.size !== 1) fail(`rows span multiple arms (${[...armsSeen].join(', ')}) — refusing to mix measurement assignments`);
+  const measuredArm = [...armsSeen][0];
+  const candidateSlots = new Map<string, unknown>();
+  for (const [id, slot] of manifestSlots) {
+    if (slot.arm === measuredArm) candidateSlots.set(id, slot.fixtureDigest);
+  }
+  if (candidateSlots.size === 0) fail(`canonical manifest contains no ${measuredArm} slots`);
   if (commits.size !== 1) fail(`distinct harness commits present: ${[...commits].join(', ')}`);
   const harnessCommit = [...commits][0];
   if (args.expectHarnessCommit && harnessCommit !== args.expectHarnessCommit) {

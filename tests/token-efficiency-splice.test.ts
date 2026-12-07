@@ -170,7 +170,7 @@ describe('splice-controlled-segments', () => {
     const s1 = path.join(root, 's1');
     await writeSegment(s1, [row('slot-z-candidate')], manifest);
     await expect(spliceSegments({ segments: [s1], manifest: manifestPath, out: path.join(root, 'out') }))
-      .rejects.toThrow(/not a candidate slot/);
+      .rejects.toThrow(/not a slot of the canonical manifest/);
   });
 
   it('refuses mixed measurement configurations across segments', async () => {
@@ -222,5 +222,32 @@ describe('splice-controlled-segments', () => {
     await writeFile(path.join(s1, 'gen-v1', 'live-rows.json'), JSON.stringify(segmentRows([row('slot-a-candidate')])));
     await expect(spliceSegments({ segments: [s1], manifest: manifestPath, out: path.join(root, 'out') }))
       .rejects.toThrow(/manifest missing/);
+  });
+
+  it('splices baseline-arm measurements when Gen-V1 is assigned the baseline arm', async () => {
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate']);
+    const baseline = JSON.parse(JSON.stringify(manifest));
+    baseline.slots = manifest.slots.map((slot: { id: string }) => ({
+      ...slot,
+      id: slot.id.replace(/-candidate$/, '-baseline'),
+      arm: 'baseline',
+      fixtureDigest: `digest-${slot.id.replace(/-candidate$/, '-baseline')}`,
+    }));
+    await writeFile(manifestPath, JSON.stringify(baseline));
+    const s1 = path.join(root, 's1');
+    await writeSegment(s1, [row('slot-a-baseline')], baseline);
+    const summary = await spliceSegments({ segments: [s1], manifest: manifestPath, out: path.join(root, 'out') });
+    expect(summary.complete).toBe(true);
+    expect(summary.exactSlots).toBe(1);
+  });
+
+  it('refuses rows spanning multiple arms', async () => {
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate']);
+    manifest.slots.push({ ...manifest.slots[0], id: 'slot-a-baseline', arm: 'baseline', fixtureDigest: 'digest-slot-a-baseline' });
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    const s1 = path.join(root, 's1');
+    await writeSegment(s1, [row('slot-a-candidate'), row('slot-a-baseline')], manifest);
+    await expect(spliceSegments({ segments: [s1], manifest: manifestPath, out: path.join(root, 'out') }))
+      .rejects.toThrow(/multiple arms/);
   });
 });
