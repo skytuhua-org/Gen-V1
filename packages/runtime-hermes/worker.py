@@ -346,7 +346,9 @@ class Worker:
     def current_ctx(self):
         context = dict(getattr(self.library_context, "ctx", None) or self.ctx or {})
         provenance = sys.modules.get("tools.skill_provenance")
-        context["phase"] = "background_review" if provenance and provenance.is_background_review() else "foreground"
+        internal_review = bool(provenance and provenance.is_background_review())
+        admitted_review = context.get("phase") == "background_review"
+        context["phase"] = "background_review" if internal_review or admitted_review else "foreground"
         return context
 
     def event(self, name, data):

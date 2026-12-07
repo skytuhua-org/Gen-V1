@@ -65,6 +65,27 @@ it('open previews are bounded to 8 per run and 256 KiB aggregate',()=>{
  expect(registry.get(preview.previewId,owner)!.state).toBe('INVALID');
 });
 
+it('terminal preview history remains bounded while a newer preview stays visible',async()=>{
+ const registry=new EditPreviewRegistry();
+ const raw=args('a.ts','terminal history');
+ const ids:string[]=[];
+ for(let index=0;index<CODE_INTELLIGENCE_LIMITS.previewHistoryPerOwner;index++){
+  const preview=registry.begin(owner,schemaDigest);
+  ids.push(preview.previewId);
+  registry.append(preview.previewId,owner,raw);
+  await registry.seal(preview.previewId,owner,()=>null);
+  registry.validateFinal(preview.previewId,owner,sha(raw));
+  registry.settle(preview.previewId,owner,'APPLIED');
+ }
+ expect(registry.list(owner)).toHaveLength(CODE_INTELLIGENCE_LIMITS.previewHistoryPerOwner);
+ const newer=registry.begin(owner,schemaDigest);
+ const listed=registry.list(owner);
+ expect(listed).toHaveLength(CODE_INTELLIGENCE_LIMITS.previewHistoryPerOwner);
+ expect(registry.get(ids[0]!,owner)).toBeNull();
+ expect(listed.at(-1)).toMatchObject({previewId:newer.previewId,state:'STREAMING_UNAPPLIED'});
+ expect(listed.filter(preview=>preview.state==='APPLIED')).toHaveLength(CODE_INTELLIGENCE_LIMITS.previewHistoryPerOwner-1);
+});
+
 it('cancellation discards the preview entirely',()=>{
  const registry=new EditPreviewRegistry();
  const preview=registry.begin(owner,schemaDigest);

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
+import type { Thread } from '../packages/contracts/index.ts';
 import type { NestedCallV1, ToolProgramV1 } from '../packages/contracts/tool-program.ts';
 import type { ToolEffectRecord, ToolOwner } from '../packages/contracts/tool-effects.ts';
 import { Service } from '../packages/core/service.ts';
@@ -14,6 +14,7 @@ import { Store, digest } from '../packages/storage/store.ts';
 import * as domain from '../packages/capabilities/index.ts';
 import { REPLAY_OWNER, m12Ledger, m12EffectAuthenticator, type CrashPoint, type ReplayFixtureState } from './fixtures/tool-program-replay-harness-v3.ts';
 import { assertCrashDeath } from './fixtures/tool-program-crash-death-v3.ts';
+import { mockedRecordingRuntime } from './fixtures/synthetic-runtime.ts';
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -63,10 +64,7 @@ async function crashed(point: CrashPoint) {
     call: { name: 'repository_read', args: { invocationId: `${programId}:call:63` } },
     owner: REPLAY_OWNER, definition: authority.require('repository_read'), parentInvocationId: `${programId}:attempt:1`,
   });
-  const runtime: RuntimeAdapter = {
-    configure: vi.fn(), models: vi.fn(async () => []), start: vi.fn(async () => {}), followUp: vi.fn(async () => {}),
-    cancel: vi.fn(async () => {}), compact: vi.fn(async () => {}), history: vi.fn(async () => []), dispose: vi.fn(async () => {}),
-  };
+  const { runtime } = mockedRecordingRuntime({ models: [] });
   const executeRead = vi.spyOn(domain, 'handleDomainTool').mockRejectedValue(new Error('Recovery must not execute a tool'));
   // No M12 program flag overrides and no program executor: exercise actual
   // default-off program startup. The reopened store holds audit-mode receipts,
@@ -287,5 +285,31 @@ describe('private result durable state validation', () => {
     const grant = { id: 'grant-corrupt', threadId: REPLAY_OWNER.threadId, kind: 'file', path: '/tmp/x', label: 'x', writable: false, createdAt: '' };
     f.store.internal('fixture.corrupt-grant', REPLAY_OWNER.threadId, () => f.store.put('resource', grant.id, REPLAY_OWNER.threadId, { ...grant, writable: 'no' }));
     await expect(f.results.captureGrants(REPLAY_OWNER, [{ resourceId: grant.id }])).rejects.toMatchObject({ code: 'RESULT_ACCESS_DENIED' });
+  });
+
+  it('fails closed when SQL custody contradicts result, access, or resource owners', async () => {
+    const f = privateFixture();
+    const ref = await f.results.save({ owner: REPLAY_OWNER, programId: 'program', invocationId: 'call', status: 'SUCCEEDED', value: 7, grants: [] });
+    f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'privateToolResult', ref);
+    expect(() => f.results.recoveryMetadata(REPLAY_OWNER, ref, { programId: 'program', invocationId: 'call' })).toThrowError(expect.objectContaining({ code: 'RESULT_INTEGRITY' }));
+
+    const scan = privateFixture();
+    const scanRef = await scan.results.save({ owner: REPLAY_OWNER, programId: 'program', invocationId: 'scan-call', status: 'SUCCEEDED', value: 7, grants: [] });
+    const scanRow = scan.store.get<Record<string, unknown>>('privateToolResult', scanRef)!;
+    const foreignOwner: ToolOwner = { ...REPLAY_OWNER, threadId: 'foreign-thread' };
+    scan.store.internal('fixture.corrupt-scan-owner', REPLAY_OWNER.threadId, () => scan.store.put('privateToolResult', scanRef, REPLAY_OWNER.threadId, { ...scanRow, owner: foreignOwner, ownerDigest: digest(foreignOwner) }));
+    await expect(scan.results.save({ owner: REPLAY_OWNER, programId: 'program', status: 'SUCCEEDED', value: 8, grants: [] })).rejects.toMatchObject({ code: 'RESULT_INTEGRITY' });
+
+    const clean = privateFixture();
+    const cleanRef = await clean.results.save({ owner: REPLAY_OWNER, programId: 'program', status: 'SUCCEEDED', value: 7, grants: [] });
+    await clean.results.authorizeInput(REPLAY_OWNER, cleanRef, 'target-program');
+    const key = digest({ owner: REPLAY_OWNER, resultRef: cleanRef, programId: 'target-program' });
+    clean.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'privateToolResultAccess', key);
+    await expect(clean.results.read(REPLAY_OWNER, cleanRef, { programId: 'target-program' })).rejects.toMatchObject({ code: 'RESULT_ACCESS_DENIED' });
+
+    const grant = { id: 'grant-custody', threadId: REPLAY_OWNER.threadId, kind: 'file', path: '/tmp/x', label: 'x', writable: false, createdAt: '' };
+    clean.store.internal('fixture.grant-custody', REPLAY_OWNER.threadId, () => clean.store.put('resource', grant.id, REPLAY_OWNER.threadId, grant));
+    clean.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'resource', grant.id);
+    await expect(clean.results.captureGrants(REPLAY_OWNER, [{ resourceId: grant.id }])).rejects.toMatchObject({ code: 'RESULT_ACCESS_DENIED' });
   });
 });

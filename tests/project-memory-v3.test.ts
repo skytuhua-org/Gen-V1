@@ -1,5 +1,5 @@
-import { afterEach, expect, it } from 'vitest';
-import { rmSync, renameSync, mkdirSync } from 'node:fs';
+import { expect, it } from 'vitest';
+import { renameSync, mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { registeredCapabilityFlags } from '../packages/core/capability-flags.ts';
 import { memoryFixture } from './project-memory-fixture.ts';
@@ -8,9 +8,7 @@ import { lexicalRecall } from '../packages/core/memory-retrieval.ts';
 import { digest } from '../packages/storage/store.ts';
 import { MemoryConsolidator } from '../packages/core/memory-consolidation.ts';
 
-const fixtures: Awaited<ReturnType<typeof memoryFixture>>[] = [];
-async function fixture() { const value = await memoryFixture(); fixtures.push(value); return value; }
-afterEach(() => { for (const f of fixtures.splice(0)) { f.store.close(); rmSync(f.root, { recursive: true, force: true }); } });
+const fixture = memoryFixture;
 
 it('registers only the two host-owned M05 capability flags, disabled by default', () => {
   const flags = registeredCapabilityFlags();
@@ -119,6 +117,31 @@ it('allows disabling project memory after a selected source conversation becomes
 });
 
 
+it('fails closed on malformed project authority evidence before memory access', async () => {
+  const f = await fixture(), project = f.store.get<Record<string, unknown>>('workspaceProject', 'project')!;
+  f.store.internal('fixture.corrupt-project-authority', null, () => f.store.put('workspaceProject', 'project', null, { ...project, authority: null }));
+  expect(() => f.memory.currentAccess('project', 'thread')).toThrowError(expect.objectContaining({ code: 'WORKSPACE_CUSTODY_STORE_INVALID' }));
+});
+
+it('fails closed on malformed owning-thread evidence before memory access', async () => {
+  const f = await fixture(), thread = f.store.get<Record<string, unknown>>('thread', 'thread')!;
+  f.store.internal('fixture.corrupt-memory-thread', 'thread', () => f.store.put('thread', 'thread', 'thread', { ...thread, epoch: null }));
+  expect(() => f.memory.currentAccess('project', 'thread')).toThrowError(expect.objectContaining({ code: 'WORKSPACE_CUSTODY_STORE_INVALID' }));
+});
+
+it('fails closed on malformed workspace evidence before memory access', async () => {
+  const f = await fixture(), thread = f.store.get<Record<string, unknown>>('thread', 'thread')!;
+  const physical = f.store.get<{ identity: { dev: string; ino: string } }>('workspaceProjectRoot', 'project')!.identity;
+  f.store.internal('fixture.workspace', 'thread', () => {
+    f.store.put('workspaceBinding', 'workspace', 'thread', { id: 'workspace', threadId: 'thread', projectId: 'project', path: f.path, identity: physical });
+    f.store.put('thread', 'thread', 'thread', { ...thread, workspaceId: 'workspace' });
+  });
+  await expect(f.memory.access('project', 'thread')).resolves.toMatchObject({ projectId: 'project' });
+  const binding = f.store.get<Record<string, unknown>>('workspaceBinding', 'workspace')!;
+  f.store.internal('fixture.corrupt-memory-workspace', 'thread', () => f.store.put('workspaceBinding', 'workspace', 'thread', { ...binding, path: null }));
+  expect(() => f.memory.currentAccess('project', 'thread')).toThrowError(expect.objectContaining({ code: 'WORKSPACE_CUSTODY_STORE_INVALID' }));
+});
+
 it('fails closed instead of trusting malformed stored project-memory rows', async () => {
   const f = await fixture(), item = f.accept();
   const row = f.store.get<Record<string, unknown>>('projectMemoryItem', item.id)!;
@@ -181,7 +204,6 @@ it('creates guarded memory indexes when malformed rows predate memory initializa
   const f = await memoryFixture(store => {
     store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('projectMemoryAuxiliaryUsage', 'preexisting-corruption', null, '{malformed');
   });
-  fixtures.push(f);
   expect(() => f.memory.usage(f.access)).toThrow(/stored project memory is invalid/i);
   expect(() => f.memory.usage(f.access)).not.toThrow(/malformed JSON/i);
 });

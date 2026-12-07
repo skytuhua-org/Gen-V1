@@ -81,20 +81,28 @@ test('directory navigation rejects a file response from the previous selection',
  await expect(panel.locator('.live-files .panel-toolbar')).toContainText('next');await expect(panel.getByRole('region',{name:'File content'})).not.toContainText('Content from the previous directory');
 });
 
-async function pullRequestFixture(page:Page,options:{gitWrite?:boolean;missingWrite?:boolean;kind?:string;dirty?:boolean;loseAcknowledgment?:boolean;gitAccessDenied?:boolean;files?:Record<string,unknown>[];runActive?:boolean}={}){
+async function pullRequestFixture(page:Page,options:{gitWrite?:boolean;missingWrite?:boolean;kind?:string;dirty?:boolean;loseAcknowledgment?:boolean;gitAccessDenied?:boolean;files?:Record<string,unknown>[];runActive?:boolean;malformedList?:boolean}={}){
  const state={head:'a'.repeat(40),revision:'c'.repeat(64),gitWrite:options.gitWrite??true,remoteHead:'a'.repeat(40)},actions:Record<string,any>[]=[],lists:string[]=[];
  let pendingCreate:Route|undefined,pendingReview:Route|undefined,holdCreate=false,holdReview=false;
  const receipts=new Map<string,{command:Record<string,any>;receipt:unknown}>();
  const receiptFor=(command:Record<string,any>)=>({commandId:command.id,seq:1,result:command.type==='create-pr'?{url:'https://github.com/fixture/project/pull/14',repo:'fixture/project',head:command.payload.head,revision:command.payload.revision}:command.type==='review-pr'?{operationId:command.id,operation:'review-pr',state:'confirmed'}:{url:'https://github.com/fixture/project/pull/14'}});
  await page.route('**/api/bootstrap',route=>route.fulfill({json:{csrfToken:'fixture'}}));
  await page.route('**/api/projects/project-one/git?*',route=>options.gitAccessDenied?route.fulfill({status:400,json:{error:{code:'CAPABILITY_DENIED',message:'File access check failed — the folder could not be opened safely for this action'}}}):route.fulfill({json:{head:state.head,revision:state.revision,branch:'gen/review',mode:'managed',...(options.missingWrite?{}:{gitWrite:state.gitWrite}),files:options.dirty?(options.files??[{path:'source.ts',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0}]):[],diff:'',stagedDiff:'',truncated:false}}));
- await page.route('**/api/projects/project-one/pull-requests?*',route=>{lists.push(route.request().url());return route.fulfill({json:{repo:'fixture/project',items:[12,13].map(number=>({number,title:'PR '+number,url:'https://github.com/fixture/project/pull/'+number,state:'OPEN'}))}});});
+ await page.route('**/api/projects/project-one/pull-requests?*',route=>{lists.push(route.request().url());const items=[12,13].map(number=>({number,title:'PR '+number,url:'https://github.com/fixture/project/pull/'+number,state:'OPEN'}));return route.fulfill({json:options.malformedList?{repo:'fixture/project',items:[{...items[0],foreignEvidence:true}]}:{repo:'fixture/project',items}});});
  await page.route('**/api/projects/project-one/pull-requests/*?*',route=>{const number=Number(new URL(route.request().url()).pathname.split('/').at(-1));return route.fulfill({json:{item:{number,title:'PR '+number,headRefOid:state.remoteHead,state:'OPEN',files:[],statusCheckRollup:[]},head:state.head,revision:state.revision,canReview:true}});});
  await page.route('**/api/projects/project-one/actions',async route=>{const command=route.request().postDataJSON();actions.push(command);if(command.type==='create-pr'&&holdCreate){pendingCreate=route;return;}if(command.type==='review-pr'&&holdReview){pendingReview=route;return;}if(options.loseAcknowledgment){if(!receipts.has(command.id)){receipts.set(command.id,{command,receipt:receiptFor(command)});if(receipts.size===1)return route.fulfill({status:200,contentType:'application/json',body:'{"commandId":'});}const stored=receipts.get(command.id)!;expect(command).toEqual(stored.command);return route.fulfill({json:stored.receipt});}await route.fulfill({json:receiptFor(command)});});
  await page.goto('/shared-panels-check?project=1&pr-panels='+(options.kind??'pull-request')+(options.runActive?'&run-active=1':''));
- const panel=page.getByRole('region',{name:'first PR panel',exact:true});if(options.kind==='diff'&&!options.gitAccessDenied)await expect(panel.getByRole('button',{name:'Stage',exact:true})).toBeVisible();else if(options.kind!=='diff')await expect(panel.getByRole('button',{name:'#12 PR 12',exact:true})).toBeVisible();
+ const panel=page.getByRole('region',{name:'first PR panel',exact:true});if(options.kind==='diff'&&!options.gitAccessDenied)await expect(panel.getByRole('button',{name:'Stage',exact:true})).toBeVisible();else if(options.kind!=='diff'&&!options.malformedList)await expect(panel.getByRole('button',{name:'#12 PR 12',exact:true})).toBeVisible();
  return{panel,state,actions,lists,get effects(){return receipts.size;},holdCreate:()=>{holdCreate=true;},holdReview:()=>{holdReview=true;},releaseCreate:async()=>{await expect.poll(()=>Boolean(pendingCreate)).toBe(true);await pendingCreate!.fulfill({json:receiptFor(pendingCreate!.request().postDataJSON())});},releaseReview:async()=>{await expect.poll(()=>Boolean(pendingReview)).toBe(true);await pendingReview!.fulfill({json:receiptFor(pendingReview!.request().postDataJSON())});}};
 }
+
+
+test('malformed pull-request list responses fail closed before rendering host links',async({page})=>{
+ const host=await pullRequestFixture(page,{malformedList:true});
+ await expect(host.panel.locator('.error-text[role="status"]')).toContainText('The project response is invalid.');
+ await expect(host.panel.getByRole('button',{name:/#12/})).toHaveCount(0);
+ await expect(host.panel.locator('a[href*="fixture/project/pull"]')).toHaveCount(0);
+});
 
 for(const operation of ['create','review'] as const)test(`an interrupted ${operation} acknowledgment cannot repeat its accepted effect`,async({page})=>{
  const host=await pullRequestFixture(page,{loseAcknowledgment:true}),{panel}=host;
@@ -349,7 +357,7 @@ test('Add surface distinguishes open tabs from the Usage dialog action', async (
  await expect(opened).toHaveAttribute('aria-selected','true');
  await expect(opened).toBeFocused();
  await expect(opened).toHaveAttribute('title','Terminal');
- await expect(opened).toHaveAttribute('aria-description','Terminal tab — press Delete to close');
+ await expect(opened).toHaveAttribute('aria-description','Terminal tab. Press Delete to close');
  await expect(panel.getByRole('button',{name:'Close Terminal tab',exact:true})).toHaveAttribute('title','Close Terminal tab');
  await panel.getByRole('tab',{name:'Artifact',exact:true}).click();
  await panel.getByRole('button',{name:'Add surface',exact:true}).click();

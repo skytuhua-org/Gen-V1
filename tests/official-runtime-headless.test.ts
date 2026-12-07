@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { writeFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -100,7 +101,41 @@ describe('Gemini official headless native continuation', () => {
     await expect(readGeminiNativeHistory(dataDir, manifest)).rejects.toMatchObject({ code: 'OFFICIAL_SESSION_MISMATCH' });
   });
 
-  it.each(['before-exit','after-exit','during-cancel','cancel-timeout','without-final-newline','malformed-clean-close','malformed-failed-close','receipt-write-failure','throwing-observer'])('handles native resume stream lifecycle %s', async phase => {
+  it('rejects malformed scratch settings before native resume instead of leaking a parser failure', async () => {
+    const { dataDir, manifest } = await fixture();
+    const calls: any[] = [];
+    const spawn = vi.fn((file: string, args: string[], settings: any) => {
+      const child: any = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.exitCode = null; child.signalCode = null;
+      child.kill = () => { child.exitCode = 0; child.emit('exit', 0, null); child.emit('close', 0, null); return true; };
+      calls.push({ file, args, settings });
+      const isAcp = args.includes('--acp');
+      child.stdin = new Writable({ write(chunk, _encoding, done) {
+        if (isAcp) for (const line of chunk.toString().trim().split(String.fromCharCode(10))) {
+          const request = JSON.parse(line); const reply = (result: unknown) => child.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result }) + String.fromCharCode(10));
+          if (request.method === 'initialize') reply({ protocolVersion: 1, authMethods: [{ id: 'oauth-personal' }], agentCapabilities: { mcpCapabilities: { http: true } } });
+          else if (request.method === 'authenticate' || request.method === 'session/set_model') reply({});
+          else if (request.method === 'session/new') reply({ sessionId: 'preflight-only', models: { availableModels: [{ modelId: 'model-from-runtime', name: 'Official model' }] } });
+        }
+        done();
+      }, final(done) {
+        if (isAcp) {
+          writeFileSync(settings.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH, '[');
+          child.exitCode = 0; queueMicrotask(() => { child.emit('exit', 0, null); child.emit('close', 0, null); });
+        }
+        done();
+      } });
+      return child;
+    });
+    const runtime = createOfficialRuntime({ dataDir }, { spawn: spawn as any });
+    runtime.configure({ onEvent: () => {}, onTool: async () => null });
+    try {
+      await expect(runtime.start(input({ sessionPath: manifest.path }))).rejects.toMatchObject({ code: 'OFFICIAL_PROTOCOL_INVALID' });
+      expect(calls).toHaveLength(1);
+      expect(await scratchFiles(manifest.path)).toEqual([]);
+    } finally { await runtime.dispose().catch(() => {}); await rm(dataDir, { recursive: true, force: true }); }
+  });
+
+  it.each(['before-exit','after-exit','during-cancel','cancel-timeout','without-final-newline','scalar-frame','malformed-clean-close','malformed-failed-close','receipt-write-failure','throwing-observer'])('handles native resume stream lifecycle %s', async phase => {
     const { dataDir, manifest } = await fixture();
     const children: any[] = []; const calls: any[] = []; const inputs: string[] = [];
     const spawn = vi.fn((file: string, args: string[], settings: any) => {
@@ -176,6 +211,22 @@ describe('Gemini official headless native continuation', () => {
       return;
     }
     if(phase==='after-exit'){child.exitCode=0;child.emit('exit',0,null);await new Promise(done=>setImmediate(done));}
+    if (phase === 'scalar-frame') {
+      try {
+        child.emitFrame(42);
+        child.emitFrame({ type: 'message', role: 'assistant', content: 'must not be admitted' });
+        child.emitFrame({ type: 'result', status: 'success' });
+        child.exitCode = 0;
+        child.emit('exit', 0, null);
+        child.stdout.end();
+        child.emit('close', 0, null);
+        await vi.waitFor(() => expect(events.some(event => event.type === 'settled')).toBe(true));
+        expect(events.find(event => event.type === 'error')?.message).toContain('non-object JSON frame');
+        expect(events.some(event => event.type === 'assistant.message' || event.type === 'input.processing' || event.type === 'usage')).toBe(false);
+        expect(await scratchFiles(manifest.path)).toEqual([]);
+      } finally { await runtime.dispose(); }
+      return;
+    }
     if (phase === 'malformed-clean-close' || phase === 'malformed-failed-close') {
       try {
         child.stdout.write('{"type":"result"');

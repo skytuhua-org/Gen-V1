@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { z } from 'zod';
 import type { ModelInfo } from '../../../packages/contracts';
+import { backgroundHumanStepResponseSchema, backgroundOutputPageResponseSchema, backgroundScheduleResponseSchema, backgroundViewResponseSchema, backgroundWorkItemResponseSchema } from '../../../packages/contracts/background-work.ts';
 import { authenticated, command, getModels, read, subscribe } from './api';
 import { SchemaFields, schemaDefaults } from './registry';
 import { Select } from '../../../packages/ui-shell/Select';
@@ -10,43 +11,16 @@ import './background-work.css';
  * testable; the container binds the real host read/command paths. Dismissing
  * a notification never completes or approves work. */
 
-const ownerSchema = z.object({ threadId: z.string(), runId: z.string().nullable(), epoch: z.number(), projectId: z.string().nullable(), workspaceId: z.string().nullable(), accountBinding: z.string().nullable() });
-const workSchema = z.object({
-  workId: z.string(), owner: ownerSchema, kind: z.string(), lifetime: z.string(), state: z.string(),
-  outcome: z.string().nullable(), blockedReason: z.string().nullable(), title: z.string(),
-  command: z.object({ executable: z.string(), argv: z.array(z.string()), cwd: z.string() }).nullable(),
-  processIdentity: z.object({ pid: z.number(), creationToken: z.string().nullable() }).nullable(),
-  deadlineMs: z.number(), startedAtMs: z.number().nullable(), settledAtMs: z.number().nullable(),
-  outputRef: z.string().nullable(), error: z.string().nullable(), createdAt: z.string(), updatedAt: z.string(),
-});
-const scheduleSchema = z.object({
-  wakeupId: z.string(), taskId: z.string(), state: z.string(), paused: z.boolean(),
-  trigger: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('AT_UTC'), dueAtMs: z.number() }),
-    z.object({ kind: z.literal('INTERVAL_UTC'), anchorMs: z.number(), intervalMs: z.number() }),
-    z.object({ kind: z.literal('HOST_EVENT'), eventKind: z.string(), correlationKey: z.string() }),
-  ]),
-  scheduleTimezone: z.string().nullable(), nextDueAtMs: z.number().nullable(), lastRunAtMs: z.number().nullable(), skippedTotal: z.number(),
-});
-const stepSchema = z.object({ requestId: z.string(), owner: ownerSchema, questionRevision: z.number(), responseSchema: z.record(z.string(), z.unknown()), requiredAction: z.string(), deliveryState: z.string(), resumeBinding: z.object({ workId: z.string(), threadId: z.string() }) });
-const intakeRecordSchema = z.object({ intakeId: z.string(), sourceInstallation: z.string(), repositoryId: z.number(), eventId: z.string(), receivedAt: z.string(), disposition: z.string(), rejectionReason: z.string().nullable(), proposedTask: z.object({ title: z.string(), sourceUrl: z.string(), issueNumber: z.number() }), decision: z.object({ threadId: z.string().nullable() }).nullable() });
-const viewSchema = z.object({
-  sequence: z.number(),
-  works: z.array(workSchema).max(200),
-  schedules: z.array(scheduleSchema).max(200),
-  humanSteps: z.array(stepSchema).max(200),
-  intake: z.object({
-    status: z.object({ enabled: z.boolean(), available: z.boolean(), config: z.object({ repositoryId: z.number(), enabled: z.boolean(), sourceInstallation: z.string().nullable() }).nullable(), lastPollAt: z.string().nullable(), lastError: z.string().nullable() }),
-    records: z.array(intakeRecordSchema).max(200),
-  }),
-  closeSummary: z.object({ serviceSupervisorProven: z.boolean(), runWorkStopsWithApp: z.boolean(), uncertainWork: z.number(), activeWork: z.number() }),
-});
-export type BackgroundViewData = z.infer<typeof viewSchema>;
-type Work = z.infer<typeof workSchema>;
-type Schedule = z.infer<typeof scheduleSchema>;
-type Step = z.infer<typeof stepSchema>;
-
-export interface OutputPage { output: string; cursor: number; exited: boolean; exitCode: number | null }
+export type BackgroundViewData = z.infer<typeof backgroundViewResponseSchema>;
+type Work = z.infer<typeof backgroundWorkItemResponseSchema>;
+type Schedule = z.infer<typeof backgroundScheduleResponseSchema>;
+type Step = z.infer<typeof backgroundHumanStepResponseSchema>;
+export type OutputPage = z.infer<typeof backgroundOutputPageResponseSchema>;
+const readOutputPage = (value: unknown): OutputPage => {
+  const parsed = backgroundOutputPageResponseSchema.safeParse(value);
+  if (!parsed.success) throw new Error('The host returned an unexpected response.');
+  return parsed.data;
+};
 interface BackgroundWorkViewProps {
   data: BackgroundViewData | null;
   loading: boolean;
@@ -147,7 +121,7 @@ function HumanStepCard({ step, work, onRespond, onDecline, onSettled }: { step: 
         {cardError && <p role="alert" className="error-text">{cardError}</p>}
         <div className="background-actions">
           <button type="button" className="quiet" aria-label={`Decline response for ${work.title}`} disabled={busy} onClick={() => void run(() => onDecline(step.requestId, step.questionRevision, step.owner.threadId), declineButton)} ref={declineButton}>Decline</button>
-          <button ref={respondButton} className="primary" disabled={busy}>{busy ? 'Submitting…' : 'Respond'}</button>
+          <button ref={respondButton} className="primary" aria-label={`${busy ? 'Submit response' : 'Respond'} to human step for ${work.title}`} disabled={busy}>{busy ? 'Submitting…' : 'Respond'}</button>
         </div>
       </form>}
     {step.requiredAction === 'credential' && cardError && <p role="alert" className="error-text">{cardError}</p>}
@@ -217,7 +191,7 @@ function ScheduleRow({ schedule, props }: { schedule: Schedule; props: Backgroun
     </div>
     <div className="background-actions">
       <span className="background-state" data-state={schedule.state.toLowerCase()}>{schedule.paused ? 'Paused' : schedule.state}</span>
-      <button type="button" className="quiet" disabled={busy || schedule.state === 'CANCELLED'} onClick={() => void toggle()}>{schedule.paused ? 'Resume' : 'Pause'}</button>
+      <button type="button" className="quiet" aria-label={`${schedule.paused ? 'Resume' : 'Pause'} schedule: ${triggerLabel(schedule)}, next ${when(schedule.nextDueAtMs)}`} disabled={busy || schedule.state === 'CANCELLED'} onClick={() => void toggle()}>{schedule.paused ? 'Resume' : 'Pause'}</button>
     </div>
     {rowError && <p role="alert" className="error-text">{rowError}</p>}
   </li>;
@@ -254,8 +228,8 @@ function IntakeSection({ intake, models, defaultModelId, props }: { intake: Back
             <Select aria-label={`Model for approved task: ${record.proposedTask.title}`} value={modelId} onValueChange={setModelId} disabled={models.length === 0}
               options={[{ value: '', label: 'Choose a model' }, ...models.map(model => ({ value: model.id, label: model.name }))]} />
           </div>
-          <button type="button" className="quiet" disabled={busyId === record.intakeId} onClick={() => void act(record.intakeId, () => props.onReject(record.intakeId))}>Reject</button>
-          <button type="button" className="primary" disabled={busyId === record.intakeId || !modelId} onClick={() => void act(record.intakeId, () => props.onApprove(record.intakeId, modelId))}>Approve</button>
+          <button type="button" className="quiet" aria-label={`Reject external task: ${record.proposedTask.title}`} disabled={busyId === record.intakeId} onClick={() => void act(record.intakeId, () => props.onReject(record.intakeId))}>Reject</button>
+          <button type="button" className="primary" aria-label={`Approve external task: ${record.proposedTask.title}`} disabled={busyId === record.intakeId || !modelId} onClick={() => void act(record.intakeId, () => props.onApprove(record.intakeId, modelId))}>Approve</button>
         </div>
       </li>)}
     </ul>
@@ -285,10 +259,10 @@ export function BackgroundWorkView(props: BackgroundWorkViewProps) {
   };
   const announce = loading || error || !data ? '' : `Background work updated: ${data.works.length} work item(s), ${data.schedules.length} schedule(s), ${data.intake.records.length} intake record(s).`;
   return <div className="background-work">
-    <header className="background-toolbar">
+    <div className="background-toolbar">
       <h2>Background work</h2>
       <button ref={refreshButton} type="button" className="quiet" onClick={props.onRefresh}>Refresh</button>
-    </header>
+    </div>
     <p className="sr-only" role="status" aria-live="polite">{announce}</p>
     <p className="background-close-warning" role="note">
       {data?.closeSummary.serviceSupervisorProven
@@ -324,24 +298,35 @@ function refreshBackgroundWork(): Promise<void> {
     state = { ...state, loading: true }; publish();
     try {
       const value = await authenticated(() => fetch('/api/background', { credentials: 'same-origin', cache: 'no-store', redirect: 'error' })).then(read<unknown>);
-      const parsed = viewSchema.parse(value);
-      state = { data: parsed, loading: false, error: '', sequence: parsed.sequence }; publish();
+      const parsed = backgroundViewResponseSchema.safeParse(value);
+      if (!parsed.success) {
+        state = { ...state, loading: false, error: 'The host returned an unexpected response.' }; publish();
+        return;
+      }
+      state = { data: parsed.data, loading: false, error: '', sequence: parsed.data.sequence }; publish();
+      connectEvents();
     } catch (cause) {
       state = { ...state, loading: false, error: cause instanceof Error ? cause.message : 'Background work could not load.' }; publish();
     } finally { flight = undefined; }
   })();
 }
+let disconnectEvents: (() => void) | undefined;
+const eventsChanged = () => { clearTimeout(timer); timer = setTimeout(() => void refreshBackgroundWork(), 60); };
+function connectEvents() {
+  // A rejected snapshot has no trustworthy sequence; replaying events from zero can start a second refresh immediately.
+  if (disconnectEvents || !listeners.size) return;
+  // Desktop resyncs as soon as it registers. Wait out the earlier snapshot
+  // so the new read can see changes that preceded registration.
+  const snapshot = flight;
+  const reconnect = () => snapshot && flight === snapshot ? snapshot.then(refreshBackgroundWork) : refreshBackgroundWork();
+  disconnectEvents = subscribe(state.sequence, eventsChanged, connected => { if (!connected) { state = { ...state, error: 'Background work is reconnecting…' }; publish(); } }, reconnect);
+}
 function listen(listener: () => void) {
   listeners.add(listener);
   if (listeners.size === 1) {
-    let cancelled = false, disconnect: (() => void) | undefined;
-    const changed = () => { clearTimeout(timer); timer = setTimeout(() => void refreshBackgroundWork(), 60); };
-    void refreshBackgroundWork().then(() => {
-      if (cancelled || !listeners.size) return;
-      disconnect = subscribe(state.sequence, changed, connected => { if (!connected) { state = { ...state, error: 'Background work is reconnecting…' }; publish(); } }, refreshBackgroundWork);
-    });
-    window.addEventListener('focus', changed);
-    stop = () => { cancelled = true; disconnect?.(); window.removeEventListener('focus', changed); };
+    void refreshBackgroundWork();
+    window.addEventListener('focus', eventsChanged);
+    stop = () => { disconnectEvents?.(); disconnectEvents = undefined; window.removeEventListener('focus', eventsChanged); };
   }
   return () => { listeners.delete(listener); if (!listeners.size) { clearTimeout(timer); stop?.(); stop = undefined; } };
 }
@@ -377,7 +362,7 @@ export function BackgroundWork({ active = true, onOpenThread, defaultModelId = n
     onOpenThread={id => void onOpenThread(id)}
     loadOutput={async (workId, threadId, cursor) => {
       const query = new URLSearchParams({ threadId, cursor: String(cursor) });
-      return authenticated(() => fetch(`/api/background/work/${encodeURIComponent(workId)}/output?${query}`, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' })).then(read<OutputPage>);
+      return authenticated(() => fetch(`/api/background/work/${encodeURIComponent(workId)}/output?${query}`, { credentials: 'same-origin', cache: 'no-store', redirect: 'error' })).then(read<unknown>).then(readOutputPage);
     }}
   />;
 }

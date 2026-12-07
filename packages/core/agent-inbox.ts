@@ -92,6 +92,14 @@ function storedInputText(store: Store, inputId: string, taskId?: string): {id: s
   if (text.id !== inputId || (taskId !== undefined && row.threadId !== taskId)) invalidInboxState();
   return text;
 }
+const inboxThreadSchema = z.looseObject({id: z.string().min(1), kind: z.enum(['main', 'side', 'delegate']).optional(), parentThreadId: z.string().optional()});
+function storedInboxThread(store: Store, threadId: string): Thread | null {
+  const row = inboxValue(store, 'thread', threadId);
+  if (!row) return null;
+  const thread = checkedInboxState(inboxThreadSchema, row.value) as unknown as Thread;
+  if (thread.id !== threadId || (row.threadId !== null && row.threadId !== threadId)) invalidInboxState();
+  return thread;
+}
 function storedMessage(store: Store, messageId: string): AgentMessageV1 | null {
   const row = inboxValue(store, MESSAGE_KIND, messageId);
   return row === null ? null : checkedMessage(row.value, messageId, row.threadId);
@@ -314,7 +322,7 @@ export class AgentInbox {
   /* ---------------- bounded task message board ---------------- */
 
   private ownerRegistered(taskId: string, owner: AgentWorkOwner): boolean {
-    const thread = this.hooks.store.get<Thread>('thread', owner.threadId);
+    const thread = storedInboxThread(this.hooks.store, owner.threadId);
     if (!thread) return false;
     if (owner.threadId === taskId) return true;
     return thread.kind === 'delegate' && thread.parentThreadId === taskId;

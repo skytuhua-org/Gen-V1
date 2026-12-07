@@ -10,7 +10,7 @@ import {modelAttemptDigest,RequestMetrics} from '../runtime/request-metrics.ts';
 import {attemptUsageInputV1Schema,type AttemptUsageInputV1} from '../contracts/token-efficiency.ts';
 import {aggregateAttemptUsage,upsertAttemptUsage,type AttemptUsageLedger} from '../runtime/token-usage-normalization.ts';
 import type {NativeContextCompilation} from './context.ts';
-import type {ContextInferenceBudgetV1} from '../contracts/request-context.ts';
+import {INPUT_BATCH_LIMIT,type ContextInferenceBudgetV1} from '../contracts/request-context.ts';
 import {createInferenceBudgetLedger,type InferenceBudgetAnchor} from './context-budget.ts';
 
 export interface ModelRequest {sequence:number;inputIds:string[];phase:'foreground'|'background_review';nativeContext?:NativeContextCompilation;nativeSourcesUnavailable?:'UNSUPPORTED_ADAPTER'}
@@ -85,8 +85,8 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
    };
    owner=active={ctx:nativeInput,controller:new AbortController(),cancelled:false,completion,operation:Promise.resolve()};
    const owned=owner;
-   const requestPhase=options.attemptPhase??(metadata.phase==='foreground'?'foreground':'background');
-   let attemptLedger:AttemptUsageLedger=new Map(), unknownCoverage=false;
+   const requestPhase=options.attemptPhase??(metadata.phase==='foreground'?'foreground':'learning');
+   let attemptLedger:AttemptUsageLedger=new Map(), unknownCoverage=false, exactCoverage=false;
    const appendAttempt=(receipt:NativeAttemptUsageV1)=>{
     if(!attemptSink||configDigest===null)return;
     const candidate=attemptUsageInputV1Schema.safeParse({
@@ -101,6 +101,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
     if(update.status!=='inserted'&&update.status!=='updated')return;
     attemptLedger=update.ledger;
     if(receipt.attemptScope==='unresolved')unknownCoverage=true;
+    if(receipt.measurementCoverage==='exact')exactCoverage=true;
     try{attemptSink(candidate.data);}catch{/* Evidence cannot prevent delivery or teardown. */}
    };
    const capture=(ctx:RunContext,receipt:NativeAttemptUsageV1)=>{
@@ -161,7 +162,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
       // Every dispatched request spends a call, usage report or not; missing
       // usage never means zero spend. A request cancelled before dispatch
       // consumed no model call.
-      if(attemptSink&&(!enteredStart||!unknownCoverage)){
+      if(attemptSink&&(!enteredStart||(!unknownCoverage&&!exactCoverage))){
        // A broker call never proves how many physical attempts an SDK made.
        // A failure inside start can be post-dispatch, even without an ack.
        appendAttempt({
@@ -201,7 +202,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
  const address=server.address();if(!address||typeof address==='string')throw invalid();
  return{
   url:`http://127.0.0.1:${address.port}/model`,key,
-  expect(request){if(closed||active||pending||!Number.isSafeInteger(request.sequence)||request.sequence<=lastSequence||!Array.isArray(request.inputIds)||request.inputIds.some(id=>typeof id!=='string'||!id)||!['foreground','background_review'].includes(request.phase))throw invalid();lastSequence=request.sequence;pending=structuredClone(request);},
+  expect(request){if(closed||active||pending||!Number.isSafeInteger(request.sequence)||request.sequence<=lastSequence||!Array.isArray(request.inputIds)||request.inputIds.length>INPUT_BATCH_LIMIT||request.inputIds.some(id=>typeof id!=='string'||!id)||!['foreground','background_review'].includes(request.phase))throw invalid();lastSequence=request.sequence;pending=structuredClone(request);},
   usage(sequence){const value=usages.get(sequence);return value?structuredClone(value):null;},
   observation(sequence){const value=observations.get(sequence);return value?structuredClone(value):null;},
   close(){return closing??=(async()=>{closed=true;pending=undefined;const operation=active?.operation;await cancel().catch(()=>{});await Promise.allSettled(operation?[operation]:[]);await new Promise<void>(done=>{server.close(()=>done());server.closeAllConnections();});if(cleanupError)throw cleanupError;})();},

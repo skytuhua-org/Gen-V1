@@ -85,6 +85,14 @@ it('a passing checklist navigates, asserts and captures bound visual observation
  expect(driver.profileDir).toContain('profile');
 });
 
+it('fails closed for contradictory durable archive custody before browser evidence collection',async()=>{
+ const store=stateStore();
+ store.internal('fixture.bad-archive','foreign-thread',()=>store.put('archivedThread','t1','foreign-thread',true));
+ const driver=fakeDriver(),result=await run(store,[{kind:'NAVIGATE',url:'http://127.0.0.1:4100/'}],driver);
+ expect(result.outcome).toBe('BLOCKED');expect(driver.launched).toBe(0);
+ expect(result.observations.some(obs=>obs.observed.includes('Durable execution context state is invalid'))).toBe(true);
+});
+
 it('navigation or traffic outside the approved origins fails closed',async()=>{
  const store=stateStore();
  const denied=await run(store,[{kind:'NAVIGATE',url:'https://attacker.example/'}],fakeDriver());

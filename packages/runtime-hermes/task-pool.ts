@@ -71,6 +71,7 @@ export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:H
     requestBudget:new ReviewForkRequestBudget(request.auxiliaryBudget.maxTokens,request.auxiliaryBudget.maxCalls),
     initialHistory:async()=>structuredClone([...messages]),
     admittedSourceMigration:true,
+    admittedReviewFork:true,
    });
    let active:RunContext|undefined,started=false,confirmed=false,disposingFork:Promise<void>|undefined;
    const dispose=()=>disposingFork??=(async()=>{
@@ -91,7 +92,7 @@ export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:H
      if(input.threadId!==forkId)throw new HarnessError('HERMES_FORK_OWNER','A review fork cannot write the parent conversation.');
      if(resolve(input.sessionPath??'')!==resolve(request.sourceCut.sessionPath))throw new HarnessError('HERMES_SOURCE_DRIFT','A review fork requires the exact admitted source session path.');
      started=true;active={threadId:input.threadId,runId:input.runId,epoch:input.epoch};
-     await engine.start(input);
+     await engine.start({...input,executionPhase:'background_review'});
     },
     async followUp(input){
      if(!active||input.threadId!==active.threadId||input.runId!==active.runId||input.epoch!==active.epoch)throw new HarnessError('HERMES_FORK_OWNER','A review fork cannot leave its admitted run.');

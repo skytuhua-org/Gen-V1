@@ -28,7 +28,7 @@ describe('editable-target guard (#1704 T01)', () => {
     `, resolveDir: process.cwd(), loader: 'ts'}, bundle: true, write: false, format: 'iife', platform: 'browser'})).outputFiles[0]!.text;
     browser = await chromium.launch({headless: true, ...(process.platform === 'win32' ? {channel: 'msedge'} : {})});
     page = await browser.newPage();
-    await page.setContent('<div id="root"><textarea id="t"></textarea><div id="ce" contenteditable="true"></div><button id="b">x</button><input id="i"/><select id="s"></select><div class="xterm-host"><span id="x"></span></div></div>');
+    await page.setContent('<div id="root"><textarea id="t"></textarea><div id="ce" contenteditable="true"></div><div id="ceEmpty" contenteditable></div><div id="cePlain" contenteditable="plaintext-only"></div><div id="ceFalse" contenteditable="false"></div><button id="b">x</button><input id="i"/><select id="s"></select><div class="xterm-host"><span id="x"></span></div></div>');
     await page.addScriptTag({content: script});
   });
   afterAll(async () => { await browser?.close(); }, 45000);
@@ -44,6 +44,13 @@ describe('editable-target guard (#1704 T01)', () => {
   it('a bare key on a non-editable target is not blocked', async () => {
     expect(await blocked('#b', bare)).toBe(false);
   });
+  it.each(['#ceEmpty', '#cePlain'])('a bare key inside %s (empty/plaintext-only contenteditable) is swallowed by the guard', async selector => {
+    expect(await blocked(selector, bare)).toBe(true);
+  });
+  it('a contenteditable=false target is not treated as editable', async () => {
+    expect(await blocked('#ceFalse', bare)).toBe(false);
+  });
+
   it('a modifier chord still matches inside a textarea', async () => {
     const ctrl = {...bare, ctrlKey: true};
     expect(await blocked('#t', ctrl)).toBe(false);

@@ -1,8 +1,8 @@
 # Tool authority matrix evidence
 
 - Command: `pnpm exec tsx scripts/tool-authority-matrix.ts --out docs/review-evidence/issue-3503/tool-authority-matrix.json --markdown docs/review-evidence/issue-3503/tool-authority-matrix.md`
-- Generated: 2026-12-05T15:14:30.949Z
-- Registry: 40 entries, digest `da7a51998d4d5dda5e7685d09adc171f523418272d06fd7124a97a201c46ea07`
+- Generated: 2026-12-06T12:58:14.972Z
+- Registry: 41 entries, digest `eb80d31e2b8618d6714b3cabb79ce186702e09310460bf842fa0ac8d5d7eb905`
 - Evidence class: synthetic offline authority/ledger admission. This is not domain-effect, provider, native, installed, or live-model evidence.
 
 | Tool | Positive admission/evidence | Deny | Owner revocation | Cancel/history |
@@ -40,6 +40,7 @@
 | `repository_diff` | ALLOW / DISPATCH_SUCCEEDED | ROLE_DENIED_RECORDED | OWNER_REVOKED | CANCEL_TRANSITION_RETAINED; SUCCEEDED_TRANSITIONS_RETAINED |
 | `repository_log` | ALLOW / DISPATCH_SUCCEEDED | ROLE_DENIED_RECORDED | OWNER_REVOKED | CANCEL_TRANSITION_RETAINED; SUCCEEDED_TRANSITIONS_RETAINED |
 | `database_inspect` | ALLOW / DISPATCH_SUCCEEDED | ROLE_DENIED_RECORDED | OWNER_REVOKED | CANCEL_TRANSITION_RETAINED; SUCCEEDED_TRANSITIONS_RETAINED |
+| `dependency_check_read` | ALLOW / DISPATCH_SUCCEEDED | ROLE_DENIED_RECORDED | OWNER_REVOKED | CANCEL_TRANSITION_RETAINED; SUCCEEDED_TRANSITIONS_RETAINED |
 | `pdf_inspect` | ALLOW / DISPATCH_SUCCEEDED | ROLE_DENIED_RECORDED | OWNER_REVOKED | CANCEL_TRANSITION_RETAINED; SUCCEEDED_TRANSITIONS_RETAINED |
 | `text_import` | ALLOW / DISPATCH_SUCCEEDED | ROLE_DENIED_RECORDED | OWNER_REVOKED | CANCEL_TRANSITION_RETAINED; SUCCEEDED_TRANSITIONS_RETAINED |
 | `knowledge_publish` | ALLOW / DISPATCH_SUCCEEDED | ROLE_DENIED_RECORDED | OWNER_REVOKED | CANCEL_TRANSITION_RETAINED; SUCCEEDED_TRANSITIONS_RETAINED |

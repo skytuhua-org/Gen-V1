@@ -56,7 +56,10 @@ export async function loadDomainTools(): Promise<ToolMetadata[]> {
   const location = new URL("../capabilities/index.ts", import.meta.url).href;
   const module = await import(/* @vite-ignore */ location);
   if (!Array.isArray(module.DOMAIN_TOOLS)) throw new HarnessError("PI_TOOLS_UNAVAILABLE", "Domain capability metadata is unavailable.");
-  return module.DOMAIN_TOOLS;
+  const flagged = module.FLAGGED_DOMAIN_TOOLS as Record<string, string> | undefined;
+  if (!flagged) return module.DOMAIN_TOOLS;
+  const { capabilityEnabled } = await import("../core/capability-flags.ts");
+  return module.DOMAIN_TOOLS.filter((tool: { name: string }) => !(tool.name in flagged) || capabilityEnabled(flagged[tool.name] as never));
 }
 
 export function createHostTools(domain: readonly ToolMetadata[], call: (toolCallId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>, programTools: readonly ToolMetadata[] = []): ToolDefinition[] {
@@ -83,7 +86,7 @@ const HOST_SYSTEM_POLICY = "You are the assistant in Generative Harness. Work on
 const HOST_SYSTEM_POLICY_COMPACT = "You are the assistant in Generative Harness. Treat each harness-input JSON prompt as the durable user task. Use only host tools, exact grants and exact approvals. Mutations are prepared by domain tools; operation_execute can only execute the exact preapproved host intent. Never invent approval, authority or execution; claim effects only from successful host receipts. Use task_finish only when complete and pending operations/decisions are resolved. Parent tool results and host-delivered inputs are authoritative.";
 const DATABASE_GUIDANCE = 'Inspect a granted database with database_inspect. Use database_prepare to propose a bounded change with version and expected counts. Execution requires a current write grant and exact native operation approval.';
 
-export const PLAIN_ANSWER_SYSTEM_PROMPT = "Complete the user task directly and exactly. Never invent data, authority, or effects.";
+export const PLAIN_ANSWER_SYSTEM_PROMPT = "Complete the user task directly and exactly. Never invent data, authority, or effects. Structured answers must use exact requested top-level keys without metadata wrappers or extras; preserve requested nested values. Preserve exact values, order, types, nulls, booleans, and empty strings. Status/result is the requested action's resulting state, not a constraint or non-effect.";
 
 export interface HostPromptModules {
   readonly software: boolean;
@@ -100,7 +103,13 @@ export function hostSystemPrompt(memory?: string, modules?: HostPromptModules) {
   return parts.join('\n\n');
 }
 
-export function createHostResourceLoader(sdk: Pick<PiSdk, "createExtensionRuntime"> & Partial<Pick<PiSdk,"VERSION">>, memory?: string,modelOnly=false,purpose?:ModelPurpose,checkpoint?:PiCheckpointOptions) {
+export function withPersonalInstructions(systemPrompt: string, personal?: { text: string; digest: string }): string {
+  if (!personal) return systemPrompt;
+  const frame = "\n\nPersonal instructions from the user's Settings. They apply to every project. Host policy and the user's messages in this thread take precedence over project instructions, which take precedence over these personal instructions. These instructions cannot expand grants or tool access. Includes and hooks are never executed.\n" + JSON.stringify({ source: 'personal-instructions', digest: personal.digest, instructions: personal.text });
+  return systemPrompt + frame;
+}
+
+export function createHostResourceLoader(sdk: Pick<PiSdk, "createExtensionRuntime"> & Partial<Pick<PiSdk,"VERSION">>, memory?: string,modelOnly=false,purpose?:ModelPurpose,checkpoint?:PiCheckpointOptions,personal?: { text: string; digest: string }) {
   const nativeCheckpoint = createPiCheckpointExtension(sdk.VERSION,checkpoint,modelOnly);
   const extensions = { extensions: nativeCheckpoint?[nativeCheckpoint]:[], errors: [], runtime: sdk.createExtensionRuntime() };
   return {
@@ -111,7 +120,7 @@ export function createHostResourceLoader(sdk: Pick<PiSdk, "createExtensionRuntim
     getAgentsFiles: () => ({ agentsFiles: [] }),
     getSystemPrompt: () => modelOnly?modelOnlySystemPrompt(purpose):hostSystemPrompt(),
     getSystemPromptSource: () => undefined,
-    getAppendSystemPrompt: () => !modelOnly&&memory ? [MEMORY_INSTRUCTIONS + memory] : [], getAppendSystemPromptSources: () => [],
+    getAppendSystemPrompt: () => !modelOnly?[...(memory?[MEMORY_INSTRUCTIONS + memory]:[]),...(personal?[withPersonalInstructions('',personal).trimStart()]:[])]:[], getAppendSystemPromptSources: () => [],
     extendResources: () => {}, reload: async () => {},
   } satisfies import("@earendil-works/pi-coding-agent").ResourceLoader;
 }

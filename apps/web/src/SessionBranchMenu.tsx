@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { GitBranch, History, Import, RotateCcw } from 'lucide-react';
+import { PaneCompactContext } from './WorkspaceSplitLayout';
 import { ActionMenu, type ActionMenuItem } from '../../../packages/ui-shell/ActionMenu';
 import { Modal } from '../../../packages/ui-shell/Modal';
 import { ApiError } from './api';
@@ -168,6 +169,7 @@ export interface SessionBranchMenuProps {
  * capability), Start new task with quoted context, and ArchiveV1 import. */
 export function SessionBranchMenu({ thread, messages, onOpenThread, onOpenFileCheckpoints, onChanged, overview, reloadOverview }: SessionBranchMenuProps) {
   const [open, setOpen] = useState(false), [error, setError] = useState<string | null>(null);
+  const compact = useContext(PaneCompactContext);
   const [captureId, setCaptureId] = useState<string | null>(null), [importId, setImportId] = useState<string | null>(null);
   const [quoteOpen, setQuoteOpen] = useState(false), [staged, setStaged] = useState<StageOutcome | null>(null);
   const [restoreAvailable, setRestoreAvailable] = useState(false);
@@ -204,7 +206,7 @@ export function SessionBranchMenu({ thread, messages, onOpenThread, onOpenFileCh
       onSelect: () => run(inspectPoint(thread.id)),
     },
     {
-      id: 'quote', label: 'Start new task with quoted context', description: 'A new task quoting selected messages — not a replay. Files don\'t change.',
+      id: 'quote', label: 'Start new task with quoted context', description: 'A new task quoting selected messages without replaying them. Files don\'t change.',
       icon: <GitBranch size={14} />, disabled: !branchEnabled || !messages.some(message => message.role !== 'activity'),
       onSelect: () => setQuoteOpen(true),
     },
@@ -237,7 +239,7 @@ export function SessionBranchMenu({ thread, messages, onOpenThread, onOpenFileCh
     }] : []),
   ];
   return <>
-    <ActionMenu label="History" icon={<History size={13} />} open={open} onOpenChange={setOpen} items={items} disabled={!overview} menuClassName="session-branch-history-menu" menuWidth={320} menuHeight={Math.min(480, items.length * 80 + 28)} />
+    <ActionMenu label="History" icon={<History size={13} />} iconOnly={compact} open={open} onOpenChange={setOpen} items={items} disabled={!overview} menuClassName="session-branch-history-menu" menuWidth={320} menuHeight={Math.min(480, items.length * 80 + 28)} />
     <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) pickFile(file); }} />
     {error && <span className="error-text" role="alert">{error}</span>}
     {captureId && <CaptureViewer captureId={captureId} onClose={() => setCaptureId(null)} />}

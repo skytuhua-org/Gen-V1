@@ -1,14 +1,15 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {ArrowDown,ArrowDownToLine,ArrowUp,Check,CloudOff,GitFork,RefreshCw} from 'lucide-react';
-import type {GitSyncResult,GitSyncBlocker} from '../../../packages/contracts/workspace-sync.ts';
+import {gitSyncResultSchema,type GitSyncResult,type GitSyncBlocker} from '../../../packages/contracts/workspace-sync.ts';
+import {workspaceActionSummaryReceiptResponseSchema} from '../../../packages/contracts/workspace-action-outcomes.ts';
 import {ApiError,authenticated,csrfToken,read} from './api.ts';
 import {toast} from '../../../packages/ui-shell/Toast';
 import {GitHubSignIn} from './GitHubSignIn.tsx';
 import {formatLocalDateTime,type TimeFormat} from './time-format';
 import './remote-sync.css';
 
-const getSync=<T,>(url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<T>);
-const postAction=<T,>(url:string,body:unknown)=>authenticated(()=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)})).then(read<T>);
+const getSync=(url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<unknown>).then(value=>{const parsed=gitSyncResultSchema.safeParse(value);if(!parsed.success)throw new Error('The Git sync response is invalid.');return parsed.data;});
+const postAction=(url:string,body:unknown)=>authenticated(()=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)})).then(read<unknown>).then(value=>{const parsed=workspaceActionSummaryReceiptResponseSchema.safeParse(value);if(!parsed.success)throw new Error('The Git sync action response is invalid.');return parsed.data;});
 
 const pullBlockedReason=(blockers:GitSyncBlocker[],overlapPath?:string)=>{
  if(blockers.includes('RUN_ACTIVE'))return 'Wait for the agent to finish before pulling.';
@@ -55,7 +56,7 @@ export function RemoteSync({base,query,active,tick=0,onChanged,timeFormat='syste
  const load=useCallback(async()=>{
   const captured=++generation.current;
   try{
-   const next=await getSync<GitSyncResult>(base+'/git/sync?'+query);
+   const next=await getSync(base+'/git/sync?'+query);
    if(mounted.current&&captured===generation.current)setSync(next);
   }catch{/* Keep the last good read; the chip is advisory. */}
  },[base,query]);
@@ -65,8 +66,9 @@ export function RemoteSync({base,query,active,tick=0,onChanged,timeFormat='syste
   if(!sync||busy)return;
   setBusy(type);setError('');setErrorCode('');
   try{
-   await postAction(base+'/actions',{id:crypto.randomUUID(),type,payload:{revision:sync.revision,expectedHead:sync.head},...(query.get('threadId')?{threadId:query.get('threadId')}:{})});
-   const next=await getSync<GitSyncResult>(base+'/git/sync?'+query).catch(()=>null);
+   const id=crypto.randomUUID(),receipt=await postAction(base+'/actions',{id,type,payload:{revision:sync.revision,expectedHead:sync.head},...(query.get('threadId')?{threadId:query.get('threadId')}:{})});
+   if(receipt.commandId!==id||receipt.result.operation!==type||receipt.result.state!=='confirmed')throw new Error('The Git sync action response is invalid.');
+   const next=await getSync(base+'/git/sync?'+query).catch(()=>null);
    if(!mounted.current)return;
    if(next)setSync(next);
    const short=next?.upstream?.short??sync.upstream?.short??'origin';

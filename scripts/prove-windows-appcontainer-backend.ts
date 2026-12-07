@@ -445,7 +445,8 @@ async function main() {
       const childPid = Number(started?.childPid ?? 0);
       const leaks = Object.values(sddlSnapshot([], [workspace])).filter(value => value.includes(sid)).length;
       const stagingLeft = (await readdir(staging)).filter(name => name !== 'ledger').length;
-      const ledgerLeft = existsSync(join(staging, 'ledger')) ? (await readdir(join(staging, 'ledger'))).length : 0;
+      // acl.lock is the permanent cross-launch coordination file, not a per-profile artifact.
+      const ledgerLeft = existsSync(join(staging, 'ledger')) ? (await readdir(join(staging, 'ledger'))).filter(name => name !== 'acl.lock').length : 0;
       killEffects = {started: !!started, rootAlive: alive(launched.pid), childAlive: childPid > 0 && alive(childPid), profileMappingExists: mappingExists(sid), workspaceTreeAcesWithSid: leaks, stagingEntries: stagingLeft, ledgerEntries: ledgerLeft};
       if (started && !killEffects.rootAlive && !killEffects.childAlive && childPid > 0 && !killEffects.profileMappingExists && leaks === 0 && stagingLeft === 0 && ledgerLeft === 0) killStatus = 'PASS';
     } catch (error) { killDetail += ' error=' + String((error as Error).message).slice(0, 200); }

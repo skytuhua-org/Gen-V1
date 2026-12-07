@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react';
 import { authenticated, csrfToken, read } from './api';
+import { checkedResponse } from './response-validation';
+import { devicePairingChallengeResponseSchema, deviceSurfaceSchema, type DeviceSurface, type DeviceSurfacePending, type DeviceSurfaceRow } from '../../../packages/contracts/paired-device.ts';
 import { settingsOperation } from './settings-operations';
 import { useDisposal, usePolling, type PollingTaskState } from './usePolling';
 
@@ -12,16 +14,8 @@ import { useDisposal, usePolling, type PollingTaskState } from './usePolling';
  * requires a configured authenticated TLS transport; downloaded device data
  * cannot be remotely undisclosed with certainty (S09). */
 
-interface DeviceRow {
-  grantId: string; deviceId: string; label: string | null; fingerprint: string | null;
-  scopes: string[]; approvedProjects: string[]; issuedAt: string; expiresAt: string | null;
-  revokedAt: string | null; lastSeenAt: string | null; grantGeneration: number; state: string;
-}
-interface PendingRow {
-  pairingId: string; deviceIdentity: { deviceId: string; label: string | null; fingerprint: string | null } | null;
-  requestedScopes: string[]; requestedProjects: string[]; claimedAt: string | null; expiresAt: string;
-}
-interface DeviceSurface { devices: DeviceRow[]; pending: PendingRow[]; readOnly: boolean; submitInputAvailable: boolean }
+type DeviceRow = DeviceSurfaceRow;
+type PendingRow = DeviceSurfacePending;
 
 const post = (url: string, body: unknown = {}) =>
   authenticated(() => fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body) })).then(read<unknown>);
@@ -40,12 +34,12 @@ export function PairedDevicesPanel() {
   const [evidenceConsent, setEvidenceConsent] = useState(false);
   const lifecycle = useDisposal();
   const load = useCallback((polling: PollingTaskState) => authenticated(() => fetch('/api/devices', { credentials: 'same-origin', cache: 'no-store' }))
-    .then(read<DeviceSurface>).then(value => { if (!polling.disposed && !lifecycle.disposed) { setSurface(value); setError(''); } }), [lifecycle]);
+    .then(read<unknown>).then(value=>checkedResponse(deviceSurfaceSchema,value,'The paired devices response is invalid.')).then(value => { if (!polling.disposed && !lifecycle.disposed) { setSurface(value); setError(''); } }), [lifecycle]);
   const report = useCallback((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)), []);
   usePolling(load, 5000, report);
   const run = (action: () => Promise<unknown>) => { setBusy(true); void action().then(() => load(lifecycle)).catch(cause => setError(cause instanceof Error ? cause.message : String(cause))).finally(() => setBusy(false)); };
 
-  const issue = () => run(async () => { setChallenge(await settingsOperation(() => post('/api/device-pairing/challenges')) as { pairingId: string; challenge: string; expiresAt: string }); });
+  const issue = () => run(async () => { setChallenge(await settingsOperation(() => post('/api/device-pairing/challenges').then(value=>checkedResponse(devicePairingChallengeResponseSchema,value,'The pairing challenge response is invalid.')))); });
   const confirm = (pending: PendingRow) => run(async () => {
     await settingsOperation(() => post(`/api/device-pairing/${encodeURIComponent(pending.pairingId)}/confirm`, {
       scopes: pending.requestedScopes, projects: pending.requestedProjects,

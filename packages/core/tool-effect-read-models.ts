@@ -45,7 +45,7 @@ function publicEffect(effect: ToolEffectRecord): PublicToolEffect {
     providerReceiptRef: effect.providerReceiptRef, createdAt: effect.createdAt, updatedAt: effect.updatedAt,
     transitions: effect.transitions.map(item => ({ from: item.from, to: item.to, at: item.at,
       ...(item.note === undefined ? {} : { note: item.note }) })),
-    ...(effect.outcome === undefined ? {} : { outcome: effect.outcome }),
+    ...(effect.outcome === undefined ? {} : { outcome: { ...(effect.outcome.value === undefined ? {} : { value: effect.outcome.value }), ...(effect.outcome.error === undefined ? {} : { error: effect.outcome.error }) } }),
   };
 }
 function publicApproval(approval: ApprovalV1): PublicApproval {

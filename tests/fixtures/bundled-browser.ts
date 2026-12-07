@@ -1,3 +1,4 @@
+import {afterAll, beforeAll} from 'vitest';
 import {build, type Plugin} from 'esbuild';
 import {chromium, type Browser, type Page} from '@playwright/test';
 
@@ -12,6 +13,20 @@ export async function createBundledBrowser(fixture: string, options: BundledBrow
   return {browser, script};
 }
 
+function useBrowserLifecycle(start: () => unknown | Promise<unknown>, stop: () => unknown | Promise<unknown>, timeout = 30_000, closeTimeout?: number) {
+  beforeAll(start, timeout);
+  afterAll(stop, closeTimeout);
+}
+
+export type BundledBrowserFixtureOptions = BundledBrowserOptions & {timeout?: number; closeTimeout?: number};
+export type BundledBrowserFixture = {browser: Browser; script: string; open: (options?: BundledPageOptions) => Promise<Page>};
+
+export function bundledBrowserFixture(fixture: string, options: BundledBrowserFixtureOptions = {}): BundledBrowserFixture {
+  const bundled = {open: (pageOptions: BundledPageOptions = {}) => openBundledPage(bundled.browser, bundled.script, pageOptions)} as BundledBrowserFixture;
+  useBrowserLifecycle(async () => { Object.assign(bundled, await createBundledBrowser(fixture, options)); }, async () => { await bundled.browser?.close(); }, options.timeout, options.closeTimeout);
+  return bundled;
+}
+
 export type BundledAssetBrowserOptions = {launch?: LaunchOptions};
 
 export async function createBundledAssetBrowser(fixture: string, options: BundledAssetBrowserOptions = {}): Promise<{browser: Browser; javascript: string; css: string}> {
@@ -20,6 +35,12 @@ export async function createBundledAssetBrowser(fixture: string, options: Bundle
   const css = bundle.outputFiles.find(file => file.path.endsWith('.css'))?.text ?? '';
   const browser = await chromium.launch({headless: true, ...options.launch});
   return {browser, javascript, css};
+}
+
+export function bundledAssetPageFixture(fixture: string, options: BundledAssetBrowserOptions = {}) {
+  let browser: Browser, javascript: string, css: string;
+  useBrowserLifecycle(async () => { ({browser, javascript, css} = await createBundledAssetBrowser(fixture, options)); }, async () => { await browser?.close(); });
+  return (pageOptions: BundledPageOptions = {}) => openBundledPage(browser, javascript, {...pageOptions, beforeScript: async page => { await page.addStyleTag({content: css}); await pageOptions.beforeScript?.(page); }});
 }
 
 export async function openBundledPage(browser: Browser, script: string, options: BundledPageOptions = {}): Promise<Page> {

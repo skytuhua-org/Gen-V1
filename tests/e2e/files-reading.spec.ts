@@ -816,16 +816,112 @@ test("narrow keyboard selection keeps focus in the visible preview", async ({
 	await go();
 	await page.getByRole("button", { name: "ok.txt", exact: true }).focus();
 	await page.keyboard.press("Enter");
-	await expect(
-		page.getByRole("region", { name: "File content" }),
-	).toBeFocused();
+	await expect(page.locator(".files-preview-content")).toBeFocused();
 	await expect(
 		page.getByRole("navigation", { name: "Project files", exact: true }),
 	).toBeHidden();
 	await page.keyboard.press("Shift+Tab");
+	expect(
+		await page.evaluate(() =>
+			document.activeElement?.closest(".files-preview") !== null,
+		),
+	).toBe(true);
+});
+
+test("project file activation focuses the scrollable preview and End reaches its maximum", async ({
+	page,
+}) => {
+	const go = await fixture(page);
+	const longText = Array.from(
+		{ length: 140 },
+		(_, index) => `${index}: ・ ${"long project text ".repeat(8)}`,
+	).join("\n");
+	await project(page, [entry("long.txt")]);
+	await page.route("**/api/projects/*/file?*", (route) =>
+		route.fulfill({ json: text(longText) }),
+	);
+	await go();
+	await page.getByRole("button", { name: "long.txt", exact: true }).click();
+	const content = page.locator(".files-preview-content");
+	await expect(content).toBeFocused();
+	await expect(content).toHaveAttribute("aria-label", "File preview");
+	await expect(content).toContainText("・");
+	const metrics = await content.evaluate((node) => ({
+		max: node.scrollHeight - node.clientHeight,
+		overflowY: getComputedStyle(node).overflowY,
+	}));
+	expect(metrics.max).toBeGreaterThan(0);
+	expect(metrics.overflowY).toBe("auto");
+	const distanceToEnd = async () =>
+		metrics.max - (await content.evaluate((node) => node.scrollTop));
+	await page.keyboard.press("End");
+	await expect.poll(distanceToEnd).toBeLessThan(2);
+	await page.keyboard.press("Home");
+	await expect.poll(async () =>
+		content.evaluate((node) => node.scrollTop),
+	).toBeLessThan(2);
 	await expect(
-		page.getByRole("button", { name: "Project files", exact: true }),
-	).toBeFocused();
+		page.getByRole("region", { name: "Numbered file text", exact: true }),
+	).toBeVisible();
+});
+
+test("granted UTF-8 file activation focuses the scrollable preview and uses native scroll keys", async ({
+	page,
+}) => {
+	const go = await fixture(page, "?granted=1");
+	const longText = Array.from(
+		{ length: 130 },
+		(_, index) => `${index}:  emoji 🌿 ${"granted text ".repeat(9)}`,
+	).join("\n");
+	await granted(page, [entry("granted-long.txt")]);
+	await page.route("**/api/resources/*/content*", (route) =>
+		route.fulfill({ contentType: "text/plain; charset=utf-8", body: longText }),
+	);
+	await go();
+	await page
+		.getByRole("button", { name: "granted-long.txt", exact: true })
+		.click();
+	const content = page.locator(".files-preview-content");
+	await expect(content).toBeFocused();
+	await expect(content).toContainText(" emoji 🌿");
+	const max = await content.evaluate(
+		(node) => node.scrollHeight - node.clientHeight,
+	);
+	expect(max).toBeGreaterThan(0);
+	const distanceToEnd = async () =>
+		max - (await content.evaluate((node) => node.scrollTop));
+	await page.keyboard.press("End");
+	await expect.poll(distanceToEnd).toBeLessThan(2);
+	await page.keyboard.press("Home");
+	await expect.poll(async () =>
+		content.evaluate((node) => node.scrollTop),
+	).toBeLessThan(2);
+	await page.keyboard.press("ArrowDown");
+	await expect.poll(async () =>
+		content.evaluate((node) => node.scrollTop),
+	).toBeGreaterThan(0);
+	const afterArrow = await content.evaluate((node) => node.scrollTop);
+	await page.keyboard.press("PageDown");
+	await expect.poll(async () =>
+		content.evaluate((node) => node.scrollTop),
+	).toBeGreaterThan(afterArrow);
+	const afterPage = await content.evaluate((node) => node.scrollTop);
+	await page.keyboard.press("PageUp");
+	await expect.poll(async () =>
+		content.evaluate((node) => node.scrollTop),
+	).toBeLessThan(afterPage);
+	await page.keyboard.press("End");
+	await expect.poll(distanceToEnd).toBeLessThan(2);
+	await page.keyboard.press("ArrowUp");
+	await expect.poll(distanceToEnd).toBeGreaterThan(1);
+	await page.keyboard.press("Home");
+	await expect.poll(async () =>
+		content.evaluate((node) => node.scrollTop),
+	).toBeLessThan(2);
+	await page.keyboard.press("Space");
+	await expect.poll(async () =>
+		content.evaluate((node) => node.scrollTop),
+	).toBeGreaterThan(0);
 });
 
 test("project empty text, binary and too-large errors remain distinct", async ({
@@ -1526,4 +1622,160 @@ test("granted resources never show the local-host file menu", async ({
 		.click({ button: "right" });
 	await expect(page.getByRole("menu")).toHaveCount(0);
 	expect(await projectCalls(page)).toEqual([]);
+	});
+
+
+const launchEntries = () => [
+	{
+		name: "next",
+		path: "next",
+		kind: "directory",
+		terminalDirectoryProof: "proof-next",
+	},
+	{ name: "ok.txt", path: "ok.txt", kind: "file", bytes: 10 },
+];
+async function launchMocks(page: Page) {
+	await page.route("**/api/projects/*/files?*", (route) =>
+		route.fulfill({
+			json: { bindingId: "b".repeat(64), entries: launchEntries(), terminalDirectoryProof: "proof-root" },
+		}),
+	);
+	await page.route("**/api/projects/*/file?*", (route) =>
+		route.fulfill({ json: text() }),
+	);
+}
+
+test("directory terminal launch: toolbar and row actions call the coordinator once with each directory's own proof", async ({
+	page,
+}) => {
+	const go = await fixture(page);
+	await launchMocks(page);
+	await go();
+	const toolbar = page.getByRole("button", {
+		name: "Open terminal here",
+		exact: true,
+	});
+	await expect(toolbar).toBeVisible();
+	const rowAction = page.getByRole("button", {
+		name: "Open terminal here: next",
+	});
+	await expect(rowAction).toBeVisible();
+	await rowAction.click();
+	await expect
+		.poll(() =>
+			page.evaluate(
+				() =>
+					(window as unknown as { __terminalLaunches?: unknown[] })
+						.__terminalLaunches?.length ?? 0,
+			),
+		)
+		.toBe(1);
+	const launch = await page.evaluate(
+		() =>
+			(window as unknown as { __terminalLaunches: { dir: unknown }[] })
+				.__terminalLaunches[0],
+	);
+	expect(launch).toMatchObject({
+		projectId: "project-one",
+		threadId: "task-thread",
+		dir: { path: "next", proof: "proof-next" },
+	});
+	await toolbar.click();
+	await expect
+		.poll(() =>
+			page.evaluate(
+				() =>
+					(window as unknown as { __terminalLaunches?: unknown[] })
+						.__terminalLaunches?.length ?? 0,
+			),
+		)
+		.toBe(2);
+	const root = await page.evaluate(
+		() =>
+			(
+				window as unknown as {
+					__terminalLaunches: { dir: { path: string; proof: string } }[];
+				}
+			).__terminalLaunches[1],
+	);
+	expect(root.dir).toMatchObject({ path: "", proof: "proof-root" });
+});
+
+test("directory terminal launch failure stays scoped to the files surface and the retry reopens", async ({
+	page,
+}) => {
+	const go = await fixture(page, "?launch-fail");
+	await launchMocks(page);
+	await go();
+	await page
+		.getByRole("button", { name: "Open terminal here: next" })
+		.click();
+	await expect(page.locator(".files-error[role=alert]")).toContainText(
+		"Placement refused",
+	);
+	await page.getByRole("button", { name: "Retry opening" }).click();
+	await expect(page.locator(".files-error[role=alert]")).toHaveCount(0);
+	await expect
+		.poll(() =>
+			page.evaluate(
+				() =>
+					(window as unknown as { __terminalLaunches?: unknown[] })
+						.__terminalLaunches?.length ?? 0,
+			),
+		)
+		.toBe(2);
+});
+
+test("attach-only terminal reads the owning session and never posts a new start", async ({
+	page,
+}) => {
+	const go = await fixture(page, "?attach=1");
+	let posts = 0;
+	await page.route("**/api/terminals", (route) => {
+		posts++;
+		route.fulfill({
+			status: 500,
+			json: { error: { message: "Start must not be posted" } },
+		});
+	});
+	await page.route("**/api/terminals/term-attach?*", (route) =>
+		route.fulfill({
+			json: {
+				id: "term-attach",
+				projectId: "project-one",
+				threadId: "task-thread",
+				output: "attached output",
+				start: 0,
+				cursor: 15,
+				exited: false,
+				exitCode: null,
+			},
+		}),
+	);
+	await go();
+	await expect(page.locator(".live-terminal")).toBeVisible();
+	await expect(
+		page.locator(".live-terminal .panel-toolbar [role=status]"),
+	).toContainText("Running");
+	expect(posts).toBe(0);
+});
+
+test("attach-only terminal surfaces a denied attach instead of falling back to a new start", async ({
+	page,
+}) => {
+	const go = await fixture(page, "?attach=1");
+	let posts = 0;
+	await page.route("**/api/terminals", (route) => {
+		posts++;
+		route.fulfill({
+			status: 500,
+			json: { error: { message: "Start must not be posted" } },
+		});
+	});
+	await page.route("**/api/terminals/term-attach?*", (route) => deny(route));
+	await go();
+	await expect(page.locator(".live-terminal .error-text")).toContainText(
+		"Denied",
+	);
+	expect(posts).toBe(0);
 });

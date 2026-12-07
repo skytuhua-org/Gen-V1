@@ -265,7 +265,7 @@ it('agent work rows and output evidence expose reported outcome and per-ref fres
     evidenceRefs: [{id: 'ev-current', revision: 1}, {id: 'ev-stale', revision: 1}, {id: 'ev-missing', revision: 1}, {id: 'ev-foreign', revision: 1}]};
   f.store.internal('agent evidence fixture', f.threadId, () => {
     f.store.put('thread', f.threadId, f.threadId, thread);
-    f.store.put('thread', 'child-evidence', f.threadId, {
+    f.store.put('thread', 'child-evidence', 'child-evidence', {
       ...thread, id: 'child-evidence', kind: 'delegate', parentThreadId: f.threadId,
       projectId: 'project-evidence', workspaceId: 'workspace-evidence', projectName: 'Evidence repository',
     });

@@ -1,4 +1,4 @@
-{"argv":["pnpm","exec","vitest","run","tests/execution-boundary-v3.test.ts","tests/execution-platform-proof-v3.test.ts","tests/project-trust-hardlinks-v3.test.ts","tests/project-trust-custody-v3.test.ts","tests/project-trust-verification-races-v3.test.mjs","tests/operation-project-trust-v3.test.ts","tests/secret-resolution-races-v3.test.ts"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-03T12:37:00.725Z","endedAt":"2026-12-03T12:37:20.491Z","gitHead":"71182dcd65d33795d9587a41d1b36859dda9cf80","worktreeClean":true}
+{"argv":["pnpm","exec","vitest","run","tests/execution-boundary-v3.test.ts","tests/execution-platform-proof-v3.test.ts","tests/project-trust-hardlinks-v3.test.ts","tests/project-trust-custody-v3.test.ts","tests/project-trust-verification-races-v3.test.mjs","tests/operation-project-trust-v3.test.ts","tests/secret-resolution-races-v3.test.ts"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-05T23:06:29.637Z","endedAt":"2026-12-05T23:06:48.604Z","gitHead":"548f7bf1a36458edc5103af0aa12f00ffe5ccb76","worktreeClean":true}
 
 --- stdout ---
 
@@ -6,9 +6,9 @@
 
 
  Test Files  7 passed (7)
-      Tests  75 passed (75)
-   Start at  12:37:01
-   Duration  19.01s (tests 91%, import 6%, transform 3%)
+      Tests  77 passed (77)
+   Start at  23:06:30
+   Duration  18.30s (tests 90%, import 6%, transform 3%)
 
 
 --- stderr ---

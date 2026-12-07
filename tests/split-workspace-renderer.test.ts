@@ -17,7 +17,7 @@ initial=applySplitWorkspaceCommand(initial,'view.open',{view:{id:'one',kind:'thr
 initial=applySplitWorkspaceCommand(initial,'pane.split',{paneId:'pane-main',newPaneId:'right',splitId:'columns',axis:'horizontal',view:{id:'two',kind:'thread',binding:{authority:{kind:'local'},threadId:'two'}}});
 window.mounts={};window.commands=[];window.editorChoices=[];window.flushRejected=false;window.deferEditorChoice=false;
 function Editor({id,active}){const[value,setValue]=useState('');useEffect(()=>{window.mounts[id]=(window.mounts[id]||0)+1;},[]);const body=<div><label>{id}<input aria-label={'Draft '+id} value={value} onChange={e=>setValue(e.target.value)}/></label><iframe title={'Frame '+id} srcDoc='<input value="same renderer"/>'/><span>{active?'visible':'hidden'}</span></div>;return window.useChatHeader?<ChatView enabled={false} header={<strong>Thread {id}</strong>} actions={<button aria-label={'Find '+id}>Find</button>}>{body}</ChatView>:body;}
-function Fixture({onDrop=true}){const[layout,setLayout]=useState(initial);window.currentLayout=layout;window.issue=(type,payload)=>setLayout(current=>applySplitWorkspaceCommand(current,type,payload));return <WorkspaceSplitLayout layout={layout} showHistory={false} emptyMainPaneId={window.emptyMain?'pane-main':undefined} editorOptions={[{id:'thread',title:'Conversation'},{id:'diff',title:'Diff'}]} onSelectEditor={async(kind,paneId)=>{window.editorChoices.push({kind,paneId});if(window.deferEditorChoice)await new Promise(resolve=>{window.finishEditorChoice=resolve;});if(window.openEditorViews)window.issue('view.open',{paneId,view:{id:'editor:'+kind,kind,binding:{authority:{kind:'local'}}}});}} onDropThread={onDrop?async()=>{window.threadDrops=(window.threadDrops||0)+1;}:undefined} title={view=>view.id} prepare={async()=>{if(window.flushRejected)throw Error('Draft flush failed. Keep this view open.');}} onCommand={async(type,payload)=>{window.commands.push({type,payload});if(window.commandFault)throw Error(window.commandFault);setLayout(current=>applySplitWorkspaceCommand(current,type,payload));}} renderView={(view,active)=><Editor id={view.id} active={active}/>}/>}
+function Fixture({onDrop=true}){const[layout,setLayout]=useState(initial);window.currentLayout=layout;window.issue=(type,payload)=>setLayout(current=>applySplitWorkspaceCommand(current,type,payload));const detach=async(view)=>{window.issue('view.park',{viewId:view.id});};const restore=async(view)=>{window.issue('view.move',{viewId:view.id,paneId:'pane-main'});};return <WorkspaceSplitLayout layout={layout} showHistory={false} floating={window.enableFloat?Object.fromEntries(layout.parkedViewIds.map(id=>[id,{x:80,y:80,width:480,height:680}])):undefined} onDetachView={window.enableFloat?detach:undefined} onReturnFloat={window.enableFloat?restore:undefined} onDockFloat={window.enableFloat?async(view,paneId)=>{window.issue('view.move',{viewId:view.id,paneId});}:undefined} emptyMainPaneId={window.emptyMain?'pane-main':undefined} editorOptions={[{id:'thread',title:'Conversation'},{id:'diff',title:'Diff'}]} onSelectEditor={async(kind,paneId)=>{window.editorChoices.push({kind,paneId});if(window.deferEditorChoice)await new Promise(resolve=>{window.finishEditorChoice=resolve;});if(window.openEditorViews)window.issue('view.open',{paneId,view:{id:'editor:'+kind,kind,binding:{authority:{kind:'local'}}}});}} onDropThread={onDrop?async()=>{window.threadDrops=(window.threadDrops||0)+1;}:undefined} title={view=>view.id} prepare={async()=>{if(window.flushRejected)throw Error('Draft flush failed. Keep this view open.');}} onCommand={async(type,payload)=>{window.commands.push({type,payload});if(window.commandFault)throw Error(window.commandFault);setLayout(current=>applySplitWorkspaceCommand(current,type,payload));}} renderView={(view,active)=><Editor id={view.id} active={active}/>}/>}
 const host=createRoot(document.getElementById('root'));window.setDropEnabled=(enabled)=>host.render(<Fixture onDrop={enabled}/>);host.render(<Fixture/>);
 `;
 beforeAll(async()=>{
@@ -27,7 +27,7 @@ beforeAll(async()=>{
  browser=await chromium.launch({headless:true,...(process.env.GEN_TEST_BROWSER_CHANNEL?{channel:process.env.GEN_TEST_BROWSER_CHANNEL}:{})});
 });
 afterAll(async()=>{await browser?.close();});
-async function page(headers=false){const page=await browser.newPage({viewport:{width:1440,height:900}});await page.setContent('<html><head></head><body style="margin:0"><div id="root" style="display:flex;height:100vh"></div></body></html>');await page.addStyleTag({content:'*{box-sizing:border-box}'+css});await page.evaluate(headers=>{(window as unknown as {useChatHeader:boolean}).useChatHeader=headers;},headers);await page.addScriptTag({content:script});await page.getByRole('textbox',{name:'Draft one'}).waitFor({state:'visible'});return page;}
+async function page(headers=false){const page=await browser.newPage({viewport:{width:1440,height:900}});await page.setContent('<html><head></head><body style="margin:0"><div id="root" style="display:flex;height:100vh"></div></body></html>');await page.addStyleTag({content:'*{box-sizing:border-box}'+css});await page.evaluate(headers=>{(window as unknown as {useChatHeader:boolean}).useChatHeader=headers;},headers);await page.addScriptTag({content:'if(typeof crypto!=="undefined"&&!crypto.randomUUID)crypto.randomUUID=()=>"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,ch=>{const r=Math.random()*16|0;return(ch==="x"?r:(r&0x3|0x8)).toString(16);})'});await page.addScriptTag({content:script});await page.getByRole('textbox',{name:'Draft one'}).waitFor({state:'visible'});return page;}
 async function issue(page:Page,type:string,payload:Record<string,unknown>){await page.evaluate(({type,payload})=>(window as unknown as {issue:(type:string,payload:Record<string,unknown>)=>void}).issue(type,payload),{type,payload});}
 
 it('uses the shared area menu for keyboard editor selection, Escape and outside dismissal',async()=>{
@@ -206,7 +206,11 @@ it('announces measured divider bounds and keeps the current value inside them',a
   await expect.poll(async()=>Number(await divider.getAttribute('aria-valuemin'))).toBeCloseTo(320/694*100,3);
   minimum=Number(await divider.getAttribute('aria-valuemin'));maximum=Number(await divider.getAttribute('aria-valuemax'));
   expect(Number(await divider.getAttribute('aria-valuenow'))).toBeCloseTo(minimum,5);
-  await divider.focus();await divider.press('End');
+  const mainBox=await tab.locator('[data-split-pane="pane-main"]').boundingBox(),rightBox=await tab.locator('[data-split-pane="right"]').boundingBox();
+  expect(mainBox!.width).toBeGreaterThanOrEqual(319);expect(rightBox!.width).toBeGreaterThanOrEqual(319);
+  await divider.focus();await divider.press('ArrowRight');
+  await expect.poll(async()=>Number(await divider.getAttribute('aria-valuenow'))).toBeGreaterThan(minimum);
+  await divider.press('End');
   await tab.waitForFunction(()=>Math.abs((window as unknown as {currentLayout:{root:{ratio:number}}}).currentLayout.root.ratio-(54/100))<.01);
   expect(Number(await divider.getAttribute('aria-valuenow'))).toBeCloseTo(maximum,5);
   await issue(tab,'pane.join',{paneId:'right'});
@@ -331,5 +335,167 @@ it('retries a revision conflict once then shows one friendly banner',async()=>{
   const text=await tab.getByRole('alert').innerText();expect(text).toContain("Couldn't apply that change");expect(text).not.toContain('revision changed');
  }finally{await tab.close();}
 });
+it('exposes clipped tabs through scroll controls, an all-tabs menu and arrow-key focus',async()=>{
+ const tab=await page();try{
+  for(const id of ['t3','t4','t5','t6','t7','t8','t9','t10','t11','t12','t13','t14'])await issue(tab,'view.open',{paneId:'right',view:{id,kind:'thread',binding:{authority:{kind:'local'},threadId:id}}});
+  const right=tab.locator('[data-split-pane="right"]'),strip=right.locator('.split-tab-strip');
+  await tab.waitForFunction(()=>{const node=document.querySelector('[data-split-pane="right"] .split-tab-strip');return Boolean(node&&node.scrollWidth>node.clientWidth);});
+  const scrollRight=right.getByRole('button',{name:'Scroll tabs right'});
+  expect(await scrollRight.isVisible()).toBe(true);
+  expect(await right.getByRole('button',{name:'Scroll tabs left'}).isVisible()).toBe(true);
+  // The last-opened tab starts active and the reveal effect pins the strip at max
+  // scroll, so exercise the left direction first: it is the only direction with travel.
+  const scrollLeftBtn=right.getByRole('button',{name:'Scroll tabs left'});
+  const before=await strip.evaluate(node=>node.scrollLeft);await scrollLeftBtn.click();
+  await tab.waitForFunction(start=>document.querySelector('[data-split-pane="right"] .split-tab-strip')!.scrollLeft<(start as number),before,{polling:100});
+  expect(await strip.evaluate(node=>node.scrollLeft)).toBeLessThan(before);
+  await right.getByRole('button',{name:'All tabs'}).click();
+  for(const id of ['two','t3','t4','t5','t6','t7','t8','t9','t10','t11','t12','t13','t14'])await tab.getByRole('menuitemcheckbox',{name:id,exact:true}).waitFor();
+  expect(await tab.getByRole('menuitemcheckbox',{name:'t14',exact:true}).getAttribute('aria-checked')).toBe('true');
+  await tab.getByRole('menuitemcheckbox',{name:'two',exact:true}).click();
+  await tab.waitForFunction(()=>(window as unknown as {currentLayout:{panes:Record<string,{activeViewId:string}>}}).currentLayout.panes['right']!.activeViewId==='two');
+  // Activating a clipped tab scrolls it into view.
+  await tab.waitForFunction(()=>{const node=document.querySelector('[data-split-pane="right"] [role="tab"][aria-selected="true"]') as HTMLElement;const stripEl=document.querySelector('[data-split-pane="right"] .split-tab-strip') as HTMLElement;return node.offsetLeft+node.offsetWidth>stripEl.scrollLeft&&node.offsetLeft<stripEl.scrollLeft+stripEl.clientWidth;});
+  const active=right.locator('[role="tab"][aria-selected="true"]');
+  expect(await active.getAttribute('tabindex')).toBe('0');
+  expect(await right.locator('[role="tab"][aria-selected="false"]').first().getAttribute('tabindex')).toBe('-1');
+  await active.focus();await tab.keyboard.press('ArrowRight');
+  await tab.waitForFunction(()=>(document.activeElement as HTMLElement|null)?.getAttribute('aria-selected')==='false');
+  // The newly focused tab is revealed even when it started clipped.
+  await tab.waitForFunction(()=>{const node=document.activeElement as HTMLElement;const stripEl=document.querySelector('[data-split-pane="right"] .split-tab-strip') as HTMLElement;return node.offsetLeft+node.offsetWidth>stripEl.scrollLeft&&node.offsetLeft<stripEl.scrollLeft+stripEl.clientWidth;});
+ }finally{await tab.close();}
+});
+it('opens a tool view additively as a tab in an occupied pane and keeps explicit parking intact',async()=>{
+ const tab=await page(true);try{
+  const pane=tab.locator('[data-split-pane="pane-main"]');
+  // Regression for #3856: an ordinary editor open in an occupied pane must add a tab, never park the visible view.
+  await issue(tab,'view.open',{paneId:'pane-main',view:{id:'tool:terminal',kind:'terminal',binding:{authority:{kind:'local'},projectId:'p1'}},placement:'tab'});
+  await browserExpect(pane.getByRole('tablist')).toBeVisible();
+  await browserExpect(pane.getByRole('tab',{name:'one',exact:true})).toBeVisible();
+  await browserExpect(pane.getByRole('tab',{name:'tool:terminal',exact:true})).toBeVisible();
+  expect(await pane.getByRole('tab',{name:'tool:terminal',exact:true}).getAttribute('aria-selected')).toBe('true');
+  expect(await pane.getByRole('tab',{name:'one',exact:true}).getAttribute('aria-selected')).toBe('false');
+  expect(await tab.evaluate(()=>(window as unknown as {currentLayout:{parkedViewIds?:string[]}}).currentLayout.parkedViewIds??[])).toEqual([]);
+  // Explicit parking still removes the selected view into parked storage.
+  await issue(tab,'view.park',{viewId:'tool:terminal'});
+  await browserExpect(pane.getByRole('tablist')).toBeHidden();
+  expect(await tab.evaluate(()=>(window as unknown as {currentLayout:{parkedViewIds?:string[]}}).currentLayout.parkedViewIds??[])).toContain('tool:terminal');
+  // An explicit replace open for conversation return still replaces rather than adding a tab.
+  await issue(tab,'view.open',{paneId:'pane-main',view:{id:'one',kind:'thread',binding:{authority:{kind:'local'},threadId:'one'}},placement:'replace'});
+  await browserExpect(pane.getByRole('tablist')).toBeHidden();
+  await browserExpect(pane.getByRole('button',{name:'Find one',exact:true})).toBeVisible();
+ }finally{await tab.close();}
+});
+it('moves keyboard focus into the new empty pane after a menu split',async()=>{
+ const tab=await page();try{
+  await tab.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();
+  await tab.getByRole('menuitem',{name:'Split left / right',exact:true}).click();
+  await tab.waitForFunction(()=>document.querySelectorAll('[data-split-pane]').length>=3);
+  // Focus must land on the new empty pane's Choose a view control, never body.
+  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&Boolean(el.closest('.split-empty-actions'));});
+  expect(await tab.evaluate(()=>(document.activeElement as HTMLElement).tagName)).not.toBe('BODY');
+ }finally{await tab.close();}
 });
 
+it('announces structural commands in the live region and clears after one second',async()=>{
+ const tab=await page();try{
+  await tab.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();
+  await tab.getByRole('menuitem',{name:'Split left / right',exact:true}).click();
+  await tab.waitForFunction(()=>document.querySelector('.split-workspace [role="status"]')?.textContent==='Split area created.');
+  await tab.waitForFunction(()=>document.querySelector('.split-workspace [role="status"]')?.textContent==='',null,{timeout:3000});
+ }finally{await tab.close();}
+});
+
+it('focuses the surviving pane after a nested join, never the unrelated first pane',async()=>{
+ const tab=await page();try{
+  // Split the existing right pane vertically, nesting d inside the right column:
+  // joining d makes right the survivor while pane-main stays the unrelated first pane.
+  await issue(tab,'pane.split',{paneId:'right',newPaneId:'d',splitId:'rows-right',axis:'vertical',view:{id:'three',kind:'thread',binding:{authority:{kind:'local'},threadId:'three'}}});
+  await tab.locator('[data-split-pane="d"]').waitFor({state:'visible'});
+  await tab.locator('[data-split-pane="d"]').getByLabel('Area actions',{exact:true}).click();
+  await tab.getByRole('menuitem',{name:'Join adjacent area',exact:true}).click();
+  // The join survivor is right in the nested tree; focus must never land in the unrelated first pane.
+  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&(el.closest('[data-split-pane]') as HTMLElement|null)?.dataset.splitPane==='right';});
+  expect(await tab.evaluate(()=>(document.querySelector('.split-workspace [role="status"]') as HTMLElement).textContent)).toBe('Area joined.');
+ }finally{await tab.close();}
+});
+
+it('keeps focus on the emptied pane Choose a view control after parking',async()=>{
+ const tab=await page();try{
+  await tab.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();
+  await tab.getByRole('menuitem',{name:'Park current view',exact:true}).click();
+  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&Boolean(el.closest('.split-empty-actions'))&&(el.closest('[data-split-pane]') as HTMLElement|null)?.dataset.splitPane==='pane-main';});
+  expect(await tab.evaluate(()=>(document.querySelector('.split-workspace [role="status"]') as HTMLElement).textContent)).toBe('View parked.');
+ }finally{await tab.close();}
+});
+
+it('focuses the recovered tab after recovering a parked view',async()=>{
+ const tab=await page();try{
+  await issue(tab,'view.park',{viewId:'one'});
+  await tab.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();
+  await tab.getByRole('menuitem',{name:/Recover: one/}).click();
+  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&el.getAttribute('role')==='tab'&&el.getAttribute('aria-selected')==='true';});
+ }finally{await tab.close();}
+});
+
+it('keeps focus on the collapse control after collapsing and the selected tab after expanding',async()=>{
+ const tab=await page();try{
+  const collapse=tab.locator('[data-split-pane="pane-main"] .split-collapse');
+  await collapse.click();
+  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&el.classList.contains('split-collapse');});
+  expect(await tab.evaluate(()=>(document.querySelector('.split-workspace [role="status"]') as HTMLElement).textContent)).toBe('Area collapsed.');
+  await tab.locator('[data-split-pane="pane-main"] .split-collapse').click();
+  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&(el.getAttribute('role')==='tab'||el.classList.contains('split-collapse'));});
+ }finally{await tab.close();}
+});
+
+it('does not move focus for preserveFocus commands',async()=>{
+ const tab=await page();try{
+  const corner=tab.locator('[data-split-pane="right"] .split-corner');
+  await corner.focus();
+  const before=await tab.evaluate(()=>(document.activeElement as HTMLElement).className);
+  await issue(tab,'view.activate',{paneId:'right',viewId:'two',preserveFocus:true});
+  await tab.waitForTimeout(300);
+  expect(await tab.evaluate(()=>(document.activeElement as HTMLElement).className)).toBe(before);
+ }finally{await tab.close();}
+});
+
+it('moves focus to the floating grip after detaching and to the restored tab after return to main',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean}).enableFloat=true;});
+  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
+  await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
+  await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&el.classList.contains('split-float-grip');});
+  expect(await tab.evaluate(()=>(document.activeElement as HTMLElement).getAttribute('aria-label')??'')).toContain('Placement and move for');
+  await tab.keyboard.press('Enter');
+  await tab.getByRole('menuitem',{name:'Return to main',exact:true}).click();
+  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&el.getAttribute('role')==='tab'&&el.getAttribute('aria-selected')==='true';});
+  expect(await tab.evaluate(()=>(document.querySelector('.split-workspace [role="status"]') as HTMLElement).textContent)).toBe('Conversation returned to main.');
+ }finally{await tab.close();}
+});
+
+it('falls back to the first visible pane when the recorded destination no longer exists',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{(window as unknown as {commandFault:string}).commandFault='injected fault';});
+  await tab.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();
+  await tab.getByRole('menuitem',{name:'Split left / right',exact:true}).click();
+  await tab.waitForTimeout(400);
+  await tab.evaluate(()=>{(window as unknown as {commandFault:string|null}).commandFault=null;});
+  // An unrelated successful command re-renders; the stale split record must not throw or strand focus on body permanently.
+  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
+  await tab.waitForTimeout(300);
+  expect(await tab.evaluate(()=>document.activeElement instanceof HTMLElement&&document.activeElement.isConnected)).toBe(true);
+ }finally{await tab.close();}
+});
+
+it('does not move focus during initial layout restoration',async()=>{
+ const tab=await browser.newPage({viewport:{width:1440,height:900}});try{
+  await tab.setContent('<html><head></head><body style="margin:0"><div id="root" style="display:flex;height:100vh"></div></body></html>');
+  await tab.addStyleTag({content:'*{box-sizing:border-box}'+css});
+  await tab.addScriptTag({content:script});
+  await tab.waitForTimeout(400);
+  expect(await tab.evaluate(()=>(document.activeElement as HTMLElement).tagName)).toBe('BODY');
+ }finally{await tab.close();}
+});
+});

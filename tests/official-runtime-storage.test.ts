@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { officialRuntimeEnvironment, officialRuntimeHome, officialRuntimeCommand } from '../packages/runtime-official/environment.ts';
 import { openManifest, readManifest, saveManifest } from '../packages/runtime-official/manifest.ts';
+import { readOfficialIdentity } from '../packages/runtime-official/account-identity.ts';
 
 vi.mock('node:child_process', async original => {
   const actual = await original<typeof import('node:child_process')>();
@@ -103,6 +104,22 @@ describe('official runtime storage and subprocess isolation', () => {
     } finally { await rm(dataDir, {recursive:true, force:true}); }
   });
 
+  it('rejects semantically malformed manifest evidence during save reconciliation without rewriting it', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'official-shape-'));
+    try {
+      const state = await openManifest(dataDir, 'claude-code', 'thread-a', null);
+      state.value.sessionId = 'native-session';
+      await saveManifest(state);
+      const malformed = { ...state.value, inputs: { evil: { inputIds: 'not-array', runId: 7, epoch: 'bad', observed: 'yes' } } };
+      const bytes = JSON.stringify(malformed);
+      await writeFile(state.path, bytes);
+      const stale = { ...state, value: { ...state.value, inputs: {} } };
+      await expect(saveManifest(stale)).rejects.toMatchObject({ code: 'OFFICIAL_SESSION_MISMATCH' });
+      expect(await readFile(state.path, 'utf8')).toBe(bytes);
+      expect(await readdir(dirname(state.path))).toEqual(['session.json']);
+    } finally { await rm(dataDir, { recursive: true, force: true }); }
+  });
+
   it.each(['hard-linked', 'oversized'] as const)('rejects %s manifest custody', async kind => {
     const dataDir = await mkdtemp(join(tmpdir(), 'official-manifest-bound-'));
     try {
@@ -127,6 +144,22 @@ describe('official runtime storage and subprocess isolation', () => {
     await mkdir(join(other, 'official'), { recursive: true });
     await symlink(outside, join(other, 'official', 'claude-code'), process.platform === 'win32' ? 'junction' : 'dir');
     await expect(openManifest(other, 'claude-code', 'thread-a', null)).rejects.toMatchObject({ code: 'OFFICIAL_SESSION_MISMATCH' });
+  });
+
+  it('rejects malformed durable account identity evidence through the controlled custody boundary', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'official-identity-'));
+    try {
+      const home = officialRuntimeHome(dataDir, 'claude-code');
+      await mkdir(home, { recursive: true });
+      const file = join(home, 'harness-account-identity.json');
+      await writeFile(file, '{');
+      await expect(readOfficialIdentity(dataDir, 'claude-code')).rejects.toMatchObject({ code: 'ACCOUNT_IDENTITY_MISMATCH' });
+      const identity = { availability: 'metadata', subject: null, email: 'user@example.com', organization: null, subscription: null };
+      await writeFile(file, JSON.stringify({ ...identity, organization: { unexpected: true } }));
+      await expect(readOfficialIdentity(dataDir, 'claude-code')).rejects.toMatchObject({ code: 'ACCOUNT_IDENTITY_MISMATCH' });
+      await writeFile(file, JSON.stringify(identity));
+      await expect(readOfficialIdentity(dataDir, 'claude-code')).resolves.toEqual(identity);
+    } finally { await rm(dataDir, { recursive: true, force: true }); }
   });
 
   it('keeps receipts when history reconciliation and active input append save concurrently', async () => {

@@ -6,6 +6,9 @@ import { modelOnlySystemPrompt } from '../runtime/model-only.ts';
 const PROVIDER = 'local-openai';
 const DEFAULT_BASE_URL = 'http://127.0.0.1:8080/v1';
 const MAX_BODY_BYTES = 1024 * 1024;
+// Allow slow local inference, including model loading, while bounding both
+// the initial fetch and the complete response body.
+const COMPLETION_TIMEOUT_MS = 15 * 60_000;
 const maxTokens = (env: NodeJS.ProcessEnv) => {
   const raw = env.GEN_LOCAL_OPENAI_MAX_TOKENS;
   const value = raw === undefined ? 2048 : Number(raw);
@@ -53,15 +56,42 @@ export function localOpenAiBaseUrl(env: NodeJS.ProcessEnv = process.env): string
   return url.toString().replace(/\/+$/, '');
 }
 
-async function readJson(url: string, init: RequestInit, timeoutMs: number): Promise<unknown> {
-  const controller = new AbortController(), timer = setTimeout(() => controller.abort(new Error('The local model endpoint timed out.')), timeoutMs);
+async function readJson(url: string, init: RequestInit, timeoutMs = COMPLETION_TIMEOUT_MS): Promise<unknown> {
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), timeoutMs);
+  const signal = init.signal ? AbortSignal.any([deadline.signal, init.signal]) : deadline.signal;
   try {
-    const response = await fetch(url, { ...init, signal: controller.signal, redirect: 'error', cache: 'no-store' });
-    const text = await response.text();
-    if (Buffer.byteLength(text) > MAX_BODY_BYTES) throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned an oversized response.');
-    if (!response.ok) throw new HarnessError('LOCAL_OPENAI_UNAVAILABLE', 'The local model endpoint rejected the request.');
-    return text ? JSON.parse(text) : null;
+    const response = await fetch(url, { ...init, signal, redirect: 'error', cache: 'no-store' });
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      throw new HarnessError('LOCAL_OPENAI_UNAVAILABLE', 'The local model endpoint rejected inference.');
+    }
+    if (!response.body) throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned unreadable JSON.');
+    const reader = response.body.getReader();
+    const cancel = () => { void reader.cancel().catch(() => {}); };
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      signal.throwIfAborted();
+      const bytes = Buffer.allocUnsafe(MAX_BODY_BYTES);
+      let length = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        signal.throwIfAborted();
+        if (done) break;
+        if (value.byteLength > MAX_BODY_BYTES - length) throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned an oversized response.');
+        bytes.set(value, length);
+        length += value.byteLength;
+      }
+      // Response.text() strips a leading UTF-8 BOM; preserve that behavior.
+      try { return JSON.parse(new TextDecoder().decode(bytes.subarray(0, length))); }
+      catch { throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned unreadable JSON.'); }
+    } finally {
+      signal.removeEventListener('abort', cancel);
+      cancel();
+      reader.releaseLock();
+    }
   } catch (error) {
+    if (deadline.signal.aborted) throw new HarnessError('LOCAL_OPENAI_TIMEOUT', 'The local model endpoint timed out.');
     if (error instanceof HarnessError) throw error;
     throw new HarnessError('LOCAL_OPENAI_UNAVAILABLE', 'The local model endpoint is unavailable.');
   } finally { clearTimeout(timer); }
@@ -87,7 +117,8 @@ export async function openLocalOpenAi(context: DriverContext, modelId: string | 
   if (!modelId || !discovered.some(model => model.id === `${PROVIDER}/${modelId}`)) throw new HarnessError('OFFICIAL_MODEL_UNAVAILABLE', 'The selected local model is not advertised by the loopback OpenAI-compatible endpoint.');
   const queue: WireInput[] = [];
   let closed = false, processing = false, controller: AbortController | undefined;
-  const assert = () => { if (closed || !context.current()) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'The local model run was revoked.'); };
+  const current = () => !closed && context.current();
+  const assert = () => { if (!current()) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'The local model run was revoked.'); };
   async function requestCompletion(text: string, wireMemory?: string) {
     assert();
     controller = new AbortController();
@@ -97,47 +128,51 @@ export async function openLocalOpenAi(context: DriverContext, modelId: string | 
       ...(memory ? [{ role: 'system', content: memory }] : []),
       { role: 'user', content: text },
     ];
-    const response = await fetch(base + '/chat/completions', {
+    const value = await readJson(base + '/chat/completions', {
       method: 'POST', redirect: 'error', cache: 'no-store', signal: controller.signal,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ model: modelId, messages, stream: false, temperature: 0, max_tokens: context.purpose === 'memory-extraction' ? maxTokens(env) : Math.min(maxTokens(env), 64), ...(context.purpose === 'memory-extraction' ? { response_format: extractionResponseFormat } : {}), ...(env.GEN_LOCAL_OPENAI_DISABLE_THINKING === '1' ? { chat_template_kwargs: { enable_thinking: false } } : {}) }),
     });
-    const textBody = await response.text();
-    if (Buffer.byteLength(textBody) > MAX_BODY_BYTES) throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned an oversized response.');
-    if (!response.ok) throw new HarnessError('LOCAL_OPENAI_UNAVAILABLE', 'The local model endpoint rejected inference.');
-    const value: unknown = JSON.parse(textBody);
     if (!record(value) || !Array.isArray(value.choices) || !record(value.choices[0])) throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned no completion choice.');
     const message = value.choices[0].message;
     if (!record(message) || typeof message.content !== 'string') throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned no text content.');
     const usage = record(value.usage) ? value.usage : {};
     return { content: message.content, inputTokens: finite(usage.prompt_tokens), outputTokens: finite(usage.completion_tokens), contextTokens: finite(usage.total_tokens) };
   }
+  function reportError(error: unknown) {
+    if (!current()) return;
+    try { context.event('error', { message: error instanceof Error ? error.message : 'The local model endpoint failed.' }); }
+    catch { /* Notification cannot prevent settlement. */ }
+  }
   async function drain() {
     if (processing) return;
     processing = true;
     try {
-      while (queue.length) {
-        assert(); const wire = queue.shift()!;
-        let aborted = false, result: Awaited<ReturnType<typeof requestCompletion>> | undefined;
+      while (current() && queue.length) {
+        const wire = queue.shift()!;
+        let result: Awaited<ReturnType<typeof requestCompletion>> | undefined;
         try { result = await requestCompletion(wire.text, wire.memory); }
-        catch (error) {
-          aborted = controller?.signal.aborted === true;
-          if (!aborted) {
-            try { context.event('error', { message: error instanceof Error ? error.message : 'The local model endpoint failed.' }); } catch { /* Notification cannot prevent settlement. */ }
-          }
-        }
-        if (!aborted && result) {
+        catch (error) { reportError(error); }
+        if (!current()) break;
+        if (result) {
           await context.observed(wire.uuid);
+          if (!current()) break;
           if (result.content) context.event('assistant.message', { messageId: randomUUID(), content: result.content, inputIds: context.inputIds([wire.uuid]) });
         }
-        context.event('usage', { usage: { ...EMPTY_USAGE, inputTokens: result?.inputTokens ?? null, outputTokens: result?.outputTokens ?? null, contextTokens: result?.contextTokens ?? null, cost: 0, activity: queue.length ? 'running' : 'idle' } });
-        if (!queue.length) context.event('settled', { aborted });
+        if (current()) context.event('usage', { usage: { ...EMPTY_USAGE, inputTokens: result?.inputTokens ?? null, outputTokens: result?.outputTokens ?? null, contextTokens: result?.contextTokens ?? null, cost: 0, activity: queue.length ? 'running' : 'idle' } });
       }
-    } finally { processing = false; }
+    } catch (error) { reportError(error); }
+    finally {
+      queue.length = 0;
+      controller = undefined;
+      processing = false;
+      // OfficialRuntime.cancel owns the terminal notification for revoked runs.
+      if (current()) context.event('settled', { aborted: false });
+    }
   }
   const driver: OfficialDriver = {
     models: discovered,
-    async submit(wire) { assert(); queue.push(wire); void drain(); },
+    async submit(wire) { assert(); queue.push(wire); void drain().catch(reportError); },
     async compact() {
       assert();
       // The loopback transport is stateless: every request is already bounded and no

@@ -193,12 +193,12 @@ it('fails an oversized auxiliary output and keeps the unreported-cost observatio
 });
 
 it('does not store a precompute summary from non-JSON or fenced model output but retains the call', async () => {
-  const texts = ['```json\n{"summary":"retain constraint"}\n```', 'Here is a summary: retain constraint', '{"summary":""}'];
+  const texts = ['```json\n{"summary":"retain constraint"}\n```', 'Here is a summary: retain constraint', '{"summary":""}', '{'];
   const h = harness((input, callbacks) => settle(input, callbacks, texts[h.starts.length - 1]), precomputeApproval());
   for (const [index] of texts.entries())
     await expect(h.coordinator.summarizePrecompute({ threadId: 'thread', epoch: 1, binding, prefixDigest: String(index).repeat(64), sourceText: 'fixed prefix' })).rejects.toThrow();
-  expect(h.starts).toHaveLength(3);
-  expect(records(h.store).map(record => [record.status, record.settled])).toEqual([['COMPLETED', true], ['COMPLETED', true], ['COMPLETED', true]]);
+  expect(h.starts).toHaveLength(4);
+  expect(records(h.store).map(record => [record.status, record.settled])).toEqual([['COMPLETED', true], ['COMPLETED', true], ['COMPLETED', true], ['COMPLETED', true]]);
   expect(h.store.all('contextAuxiliaryArtifact', 'thread')).toEqual([]);
 });
 

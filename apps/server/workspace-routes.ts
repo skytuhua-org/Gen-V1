@@ -4,7 +4,6 @@ import {z} from 'zod';
 import { Sha256Hex } from '../../packages/contracts/hashing.ts';
 import type {Service} from '../../packages/core/service.ts';
 import {HarnessError} from '../../packages/contracts/index.ts';
-import type {Thread} from '../../packages/contracts/index.ts';
 import {MANUAL_EDIT_LIMITS,manualEditCapabilityV1,manualEditSaveRequestV1,manualEditSaveResponseV1} from '../../packages/contracts/manual-edit.ts';
 import {integrationIdSchema} from '../../packages/contracts/integrations.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,GitHistoryCommitQuerySchema,GitHistoryFileQuerySchema,GitHistoryQuerySchema} from '../../packages/contracts/code-review.ts';
@@ -18,11 +17,15 @@ import {SplitWorkspaceRepository} from '../../packages/core/split-workspace.ts';
 import {WorkspaceActionOutcomes} from '../../packages/workspace/action-outcomes.ts';
 import {PublishService} from '../../packages/workspace/publish.ts';
 import {workspaceActionTypeSchema,workspaceActionOperationSchema} from '../../packages/contracts/workspace-action-outcomes.ts';
+import {LINE_ATTRIBUTION_LIMITS,lineAttributionRequestSchema} from '../../packages/contracts/file-line-attribution.ts';
+import {projectPullRequestListResponseSchema} from '../../packages/contracts/workspace.ts';
 import {capabilityEnabled} from '../../packages/core/capability-flags.ts';
 import {EditJournal,workspaceOwnerScope} from '../../packages/workspace/edit-journal.ts';
 import {SelectiveCommitService} from '../../packages/workspace/selective-commit.ts';
 import {CheckpointService} from '../../packages/workspace/checkpoints.ts';
 import type {CheckpointScope} from '../../packages/contracts/workspace-checkpoints.ts';
+import {terminalDirectorySelectionSchema} from '../../packages/workspace/terminal-directory.ts';
+import {storedExecutionArchiveMarker,storedExecutionOperation,storedExecutionThread} from '../../packages/core/execution-context-state.ts';
 
 const identifier=z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/),record=z.record(z.string(),z.unknown());
 const envelope=z.strictObject({id:identifier,type:z.string().min(1).max(100),payload:record,threadId:identifier.optional()});
@@ -57,6 +60,67 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=publishQuery.parse(request.query);
   return publish.read(projectId,threadId);
  });
+ // Dependency vulnerability check (workspace.dependencyCheckV1): sealed local
+ // inventory, approved egress, scoped evidence. Everything gates on the flag.
+ const depScan=host.dependencyScan;
+ const depEnabled=()=>depScan!==undefined&&capabilityEnabled('workspace.dependencyCheckV1');
+ const depScope=async(projectId:string,threadId:string|undefined)=>{
+  const bound=await projects.binding(projectId,threadId);
+  return{root:bound.path,owner:workspaceOwnerScope(projectId,threadId,bound.workspace)};
+ };
+ const depGithubOrigin=async(projectId:string,threadId:string|undefined)=>{
+  try{const{repo}=await github.repo(projectId,threadId);const split=repo.split('/');return split.length===2?{owner:split[0],repo:split[1]}:null;}catch{return null;}
+ };
+ app.get('/api/projects/:projectId/dependency-check/capability',async request=>{
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=querySchema.parse(request.query);
+  if(!depEnabled())return{available:false};
+  await depScope(projectId,threadId);
+  return depScan!.capability(await depGithubOrigin(projectId,threadId));
+ });
+ app.post('/api/projects/:projectId/dependency-check/scan',{bodyLimit:64*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=z.strictObject({threadId:identifier,sources:z.strictObject({github:z.boolean().optional()}).optional()}).parse(request.body);
+  if(!depEnabled())throw new HarnessError('CAPABILITY_DENIED','Dependency check is disabled.');
+  const{root,owner}=await depScope(projectId,input.threadId);
+  const githubOrigin=input.sources?.github?await depGithubOrigin(projectId,input.threadId):null;
+  const op=await depScan!.prepare({projectId,threadId:input.threadId,binding:{root,owner},sources:{github:githubOrigin!=null},githubOrigin:githubOrigin??undefined});
+  depScan!.markStale(owner,op.preconditions.inputDigest!);
+  service.store.internal('operation.prepared',input.threadId,()=>{service.store.put('operation',op.id,input.threadId,op);return op;});
+  return op;
+ });
+ app.post('/api/projects/:projectId/dependency-check/scan/run',{bodyLimit:64*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=z.strictObject({threadId:identifier,operationId:identifier}).parse(request.body);
+  if(!depEnabled())throw new HarnessError('CAPABILITY_DENIED','Dependency check is disabled.');
+  const op=storedExecutionOperation(service.store,input.operationId);
+  if(!op||op.threadId!==input.threadId||op.kind!=='integration.dependency.scan'||!op.approved||!['prepared','running','succeeded','failed','cancelled','unknown'].includes(op.status))throw new HarnessError('APPROVAL_REQUIRED','Approve this prepared check first');
+  if((op.args as{owner?:{projectId?:string}}).owner?.projectId!==projectId)throw new HarnessError('CAPABILITY_DENIED','The check belongs to another project.');
+  if(op.status!=='prepared')return op;
+  void service.dispatchOperation(op.id).catch(()=>{});
+  return {...op,status:'running'};
+ });
+ app.get('/api/projects/:projectId/dependency-check/scan/status',async request=>{
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,operationId}=querySchema.extend({operationId:identifier}).parse(request.query);
+  if(!depEnabled())throw new HarnessError('CAPABILITY_DENIED','Dependency check is disabled.');
+  const op=storedExecutionOperation(service.store,operationId);
+  if(!op||op.threadId!==threadId||op.kind!=='integration.dependency.scan')throw new HarnessError('NOT_FOUND','Dependency check not found');
+  if((op.args as{owner?:{projectId?:string}}).owner?.projectId!==projectId)throw new HarnessError('CAPABILITY_DENIED','The check belongs to another project.');
+  return{id:op.id,status:op.status,...(op.error?{error:op.error}:{})};
+ });
+ app.post('/api/projects/:projectId/dependency-check/scan/cancel',{bodyLimit:64*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=z.strictObject({threadId:identifier,operationId:identifier}).parse(request.body);
+  if(!depEnabled())throw new HarnessError('CAPABILITY_DENIED','Dependency check is disabled.');
+  const op=depScan!.cancel(input.operationId,input.threadId);
+  if((op.args as{owner?:{projectId?:string}}).owner?.projectId!==projectId)throw new HarnessError('CAPABILITY_DENIED','The check belongs to another project.');
+  return op;
+ });
+ app.get('/api/projects/:projectId/dependency-check/result',async request=>{
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,...q}=querySchema.extend({scanId:identifier.optional(),cursor:z.string().max(64).optional()}).parse(request.query);
+  if(!depEnabled())return{available:false};
+  const{owner}=await depScope(projectId,threadId);
+  return depScan!.read(owner,{scanId:q.scanId,cursor:q.cursor});
+ });
  // Read-only inspection uses POST so private journal payloads never enter URLs.
  app.post('/api/projects/:projectId/action-outcomes/inspect',{bodyLimit:1024*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
@@ -65,6 +129,8 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   return actionOutcomes.inspect(operation);
  });
  registerGitHubAuthRoutes(app,github.auth);
+ const activeAttribution=new Set<AbortController>();
+ app.addHook('preClose',async()=>{for(const controller of activeAttribution)controller.abort();});
  app.addHook('onClose',async()=>{await terminals.dispose();await projects.dispose();});
  app.get('/api/workspace',async()=>projects.workspace.read());
  app.post('/api/workspace/commands',{bodyLimit:1024*1024},async request=>{const input=envelope.parse(request.body);return input.type==='workspace.project.connect'?projects.connect(input):projects.workspace.command(input);});
@@ -114,8 +180,19 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,...input}=ComparisonFileRequestSchema.extend({threadId:identifier.optional()}).parse(request.query);
   return github.comparisonFile(projectId,threadId,input);
  });
- app.get('/api/projects/:projectId/files',async request=>{const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,path}=querySchema.parse(request.query);return projects.files(projectId,threadId,path);});
+ app.get('/api/projects/:projectId/files',async request=>{const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,path,terminalLaunch}=querySchema.extend({terminalLaunch:z.literal('1').optional()}).parse(request.query);return projects.files(projectId,threadId,path,terminalLaunch==='1');});
  app.get('/api/projects/:projectId/file',async request=>{const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,path}=querySchema.parse(request.query);return projects.file(projectId,threadId,z.string().min(1).parse(path));});
+ app.post('/api/projects/:projectId/file/line-attribution',{bodyLimit:LINE_ATTRIBUTION_LIMITS.requestBodyBytes},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),input=lineAttributionRequestSchema.parse(request.body);
+  const controller=new AbortController();
+  const abort=()=>controller.abort(),closed=()=>{if(!reply.raw.writableFinished)abort();};
+  activeAttribution.add(controller);
+  request.raw.once('aborted',abort);reply.raw.once('close',closed);
+  if(request.raw.aborted||reply.raw.destroyed)abort();
+  try{return await projects.fileLineAttribution(projectId,input,controller.signal);}
+  finally{activeAttribution.delete(controller);request.raw.off('aborted',abort);reply.raw.off('close',closed);}
+ });
  app.get('/api/projects/:projectId/file/image',async(request,reply)=>{
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,path}=querySchema.parse(request.query),image=await projects.fileImage(projectId,threadId,z.string().min(1).parse(path));
   reply.header('Content-Type',image.mime).header('Content-Security-Policy',"sandbox; default-src 'none'").header('X-Content-Type-Options','nosniff').header('Cache-Control','no-store').header('X-File-Sha256',image.sha256);
@@ -126,8 +203,8 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=z.strictObject({threadId:identifier.optional()}).parse(request.query);
   if(!capabilityEnabled('workspace.manualEditV1'))return manualEditCapabilityV1.parse({available:false,checkpoints:false,reason:'flag_off'});
   const checkpoints=capabilityEnabled('workspace.checkpointsV1');
-  if(threadId&&service.store.get('archivedThread',threadId))return manualEditCapabilityV1.parse({available:false,checkpoints,reason:'archived'});
-  const thread=threadId?service.store.get<Thread>('thread',threadId):undefined;
+  if(threadId&&storedExecutionArchiveMarker(service.store,threadId))return manualEditCapabilityV1.parse({available:false,checkpoints,reason:'archived'});
+  const thread=threadId?storedExecutionThread(service.store,threadId):undefined;
   if(thread&&(thread.kind==='side'||thread.kind==='delegate'||thread.sideParentId))return manualEditCapabilityV1.parse({available:false,checkpoints,reason:'thread_kind'});
   try{await projects.binding(projectId,threadId);return manualEditCapabilityV1.parse({available:true,checkpoints});}
   catch{return manualEditCapabilityV1.parse({available:false,checkpoints,reason:'no_project'});}
@@ -147,10 +224,12 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   return manualEditSaveResponseV1.parse({sha256:result.sha256,bytes:result.bytes,checkpoint,...(checkpointId?{checkpointId}:{})});
  });
  app.get('/api/projects/:projectId/pull-requests',async request=>{
-  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,linked}=pullQuerySchema.parse(request.query);if(!linked)return github.list(projectId,threadId);
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,linked}=pullQuerySchema.parse(request.query);
+  const projectItem=(item:{number:number;[key:string]:unknown})=>({number:item.number,title:item.title,url:item.url,state:item.state});
+  if(!linked){const result=await github.list(projectId,threadId);return projectPullRequestListResponseSchema.parse({repo:result.repo,items:result.items.map(projectItem)});}
   await projects.binding(projectId,threadId);const{repo}=await github.repo(projectId,threadId);
   const saved=service.store.all<LinkedPullRequest>('linkedPullRequest').filter(value=>value.projectId===projectId&&(value.threadId??null)===(threadId??null)&&value.repo===repo).sort((a,b)=>(a.linkedAt??'').localeCompare(b.linkedAt??''));
-  return{repo,items:[...new Map(saved.map(value=>[value.item.number,value.item])).values()]};
+  return projectPullRequestListResponseSchema.parse({repo,items:[...new Map(saved.map(value=>[value.item.number,projectItem(value.item)])).values()]});
  });
  app.get('/api/projects/:projectId/pull-requests/:number',async request=>{const{projectId,number}=z.object({projectId:identifier,number:z.coerce.number().int().positive()}).parse(request.params),{threadId}=z.strictObject({threadId:identifier.optional(),path:z.string().max(1024).optional(),refresh:z.literal('1').optional()}).parse(request.query);return github.details(projectId,threadId,number,false);});
  // M18 CI failure evidence. The capability flag is enforced inside failedChecks.
@@ -309,7 +388,7 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   if(input.type==='open-editor'){const{spawn}=await import('node:child_process');if(process.platform!=='win32')throw new HarnessError('UNAVAILABLE','This editor launcher is available on Windows.');await new Promise<void>((accept,reject)=>{const child=spawn((process.env.SystemRoot??'C:/Windows')+'/explorer.exe',[binding.path],{windowsHide:true,stdio:'ignore'});child.once('spawn',()=>{child.unref();accept();});child.once('error',reject);});return{opened:true};}
   throw new HarnessError('INVALID_INPUT','Unknown project action.');
  });
- app.post('/api/terminals',{bodyLimit:4096},async request=>terminals.open(z.strictObject({projectId:identifier,threadId:identifier.optional(),terminalId:identifier.optional(),cols:z.number().int().optional(),rows:z.number().int().optional()}).parse(request.body)));
+ app.post('/api/terminals',{bodyLimit:4096},async request=>{const input=z.strictObject({projectId:identifier,threadId:identifier.optional(),terminalId:identifier.optional(),cols:z.number().int().optional(),rows:z.number().int().optional(),directory:terminalDirectorySelectionSchema.optional()}).parse(request.body);if(input.directory&&!input.terminalId)throw new HarnessError('INVALID_INPUT','A directory launch requires a caller terminal ID.');return terminals.open(input);});
  app.get('/api/terminals/:terminalId',async request=>{const{terminalId}=z.object({terminalId:identifier}).parse(request.params),p=z.strictObject({projectId:identifier,threadId:identifier.optional(),cursor:z.coerce.number().int().nonnegative().optional()}).parse(request.query);return terminals.read(terminalId,p.projectId,p.threadId,p.cursor);});
  app.post('/api/terminals/:terminalId/commands',{bodyLimit:128*1024},async request=>{const{terminalId}=z.object({terminalId:identifier}).parse(request.params),p=z.union([z.strictObject({projectId:identifier,threadId:identifier.optional(),type:z.literal('rename'),name:z.string().max(256)}),z.strictObject({projectId:identifier,threadId:identifier.optional(),type:z.enum(['input','resize','stop']),data:z.string().optional(),cols:z.number().optional(),rows:z.number().optional()})]).parse(request.body);return terminals.command(terminalId,p.projectId,p.threadId,p);});
  app.get('/api/integrations',async()=>({integrations:host.integrations?await host.integrations.inventory():[]}));

@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ServiceOptions } from '../packages/core/service.ts';
 import { serviceTestFixture } from './fixtures/server-test-app.ts';
-import type { Message, RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
+import { mockedRecordingRuntime } from './fixtures/synthetic-runtime.ts';
+import type { Message, Thread } from '../packages/contracts/index.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import { rejectsHarness, throwsHarness } from './fixtures/harness-error.ts';
 import {
@@ -25,11 +26,7 @@ afterEach(async () => {
 });
 
 async function fixture(options: ServiceOptions = {}) {
-  const runtime: RuntimeAdapter = {
-    configure() {}, models: vi.fn(async () => []),
-    start: vi.fn(async () => {}), followUp: vi.fn(async () => {}), cancel: vi.fn(async () => {}),
-    compact: vi.fn(async () => {}), history: vi.fn(async () => []), dispose: vi.fn(async () => {}),
-  };
+  const { runtime } = mockedRecordingRuntime({ models: [] });
   const { root: base, store, service } = serviceTestFixture('m14-branch-', { runtime, serviceOptions: options, storePath: path => join(path, 'profile'), removeRoot: true, cleanup: cleanups });
   const reads = new SessionBranchReadModels(store);
   const send = (type: string, payload: Record<string, unknown> = {}, threadId?: string, id: string = crypto.randomUUID()) =>
@@ -177,15 +174,16 @@ describe('Inspect point — immutable fixed cut', () => {
   it('fences capture reads to the recorded owner — revocation and removal stay unavailable', async () => {
     __setCapabilityFlagForTests('sessions.branchV1', true);
     const f = await fixture();
-    f.store.internal('fixture.owner', f.thread.id, () => f.store.put('thread', f.thread.id, f.thread.id, { ...f.thread, accountId: 'acct-1' }));
-    f.store.internal('fixture.account', null, () => f.store.put('account', 'acct-1', null, { id: 'acct-1' }));
+    const accountId='11111111-1111-4111-8111-111111111111';
+    f.store.internal('fixture.owner', f.thread.id, () => f.store.put('thread', f.thread.id, f.thread.id, { ...f.thread, accountId }));
+    f.store.internal('fixture.account', null, () => f.store.put('account', accountId, null, { id: accountId, providerId: 'openai', label: 'Fixture account', enabled: true, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }));
     f.message('m1', 'owned content');
     const result = (await f.send('session.branch', { intent: 'INSPECT' }, f.thread.id)).result as { capture: { captureId: string } };
     f.store.internal('fixture.revoke', f.thread.id, () => {
       f.store.put('thread', f.thread.id, f.thread.id, { ...f.store.get<Thread>('thread', f.thread.id)!, accountId: 'other-account' });
     });
     expect(throwsHarness(() => f.reads.captureMessages(result.capture.captureId)).code).toBe('CAPABILITY_DENIED');
-    f.store.internal('fixture.restore', f.thread.id, () => f.store.put('thread', f.thread.id, f.thread.id, { ...f.store.get<Thread>('thread', f.thread.id)!, accountId: 'acct-1' }));
+    f.store.internal('fixture.restore', f.thread.id, () => f.store.put('thread', f.thread.id, f.thread.id, { ...f.store.get<Thread>('thread', f.thread.id)!, accountId }));
     expect(f.reads.captureMessages(result.capture.captureId).messages).toHaveLength(1);
     f.store.internal('fixture.remove', f.thread.id, () => f.store.remove('thread', f.thread.id));
     expect(throwsHarness(() => f.reads.captureMessages(result.capture.captureId)).code).toBe('CAPABILITY_DENIED');
@@ -373,4 +371,18 @@ describe('durable session branch state validation', () => {
     }));
     expect(throwsHarness(() => f.reads.overview(f.thread.id)).code).toBe('HISTORY_STORE_INVALID');
   });
+});
+
+
+it('fails closed when a capture owner account row is malformed durable evidence', async () => {
+  __setCapabilityFlagForTests('sessions.branchV1', true);
+  const f = await fixture(), accountId='22222222-2222-4222-8222-222222222222';
+  f.store.internal('fixture.owner', f.thread.id, () => {
+    f.store.put('thread', f.thread.id, f.thread.id, { ...f.thread, accountId });
+    f.store.put('account', accountId, null, { id: accountId, providerId: 'openai', label: 'Fixture account', enabled: true, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' });
+  });
+  f.message('m1', 'owned content');
+  const result = (await f.send('session.branch', { intent: 'INSPECT' }, f.thread.id)).result as { capture: { captureId: string } };
+  f.store.internal('fixture.corrupt-account', null, () => f.store.put('account', accountId, null, { id: accountId }));
+  expect(throwsHarness(() => f.reads.captureMessages(result.capture.captureId)).code).toBe('ACCOUNT_STORE_INVALID');
 });

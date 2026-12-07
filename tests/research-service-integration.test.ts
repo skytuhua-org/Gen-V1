@@ -4,6 +4,7 @@ import {Service} from '../packages/core/service.ts';
 import type {RuntimeAdapter} from '../packages/contracts/index.ts';
 import {digest, Store} from '../packages/storage/store.ts';
 import {abcHash, command, context, researchFixture, textSource} from './research-fixture.ts';
+import {currentResearchGrant} from '../packages/research/capture.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {for (const close of cleanups.splice(0).reverse()) await close();});
@@ -65,4 +66,11 @@ it('reads stored source and document revisions after restart without invoking a 
   store.internal('revoke-grant', null, () => store.put('resource', f.grant.id, context.threadId, {...f.grant, path: f.grant.path + '.changed'}));
   expect(() => service.research.passage(context, ref)).toThrow(expect.objectContaining({code: 'CAPABILITY_DENIED'}));
   expect(service.research.document(context, 'doc-a').citations[0].status).toBe('unavailable');
+});
+
+it('fails closed when research resource evidence contradicts SQL custody', async () => {
+  const f = await researchFixture(); cleanups.push(f.close);
+  expect(currentResearchGrant(f.store, context, f.grant.id)).toEqual(f.grant);
+  f.store.internal('fixture.foreign-resource-custody', 'foreign-thread', () => f.store.put('resource', f.grant.id, 'foreign-thread', f.grant));
+  expect(() => currentResearchGrant(f.store, context, f.grant.id)).toThrow(expect.objectContaining({code: 'RESEARCH_STORE_INVALID'}));
 });

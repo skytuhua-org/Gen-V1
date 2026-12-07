@@ -1,11 +1,11 @@
 {
   "schemaVersion": 3,
   "auditAncestorSha": "5d29dd2a33647e97272c4576b0be8d9d7b28f6c5",
-  "executionBaseSha": "71182dcd65d33795d9587a41d1b36859dda9cf80",
+  "executionBaseSha": "548f7bf1a36458edc5103af0aa12f00ffe5ccb76",
   "inspectedPaths": [
     {
       "path": "apps/server/host.ts",
-      "blobSha": "ef59b2b18cc74d5bfd9fc911a657156200fda645"
+      "blobSha": "3ab4d7bf0c20aea85eabbc505d28588463bf720c"
     },
     {
       "path": "apps/server/main.ts",
@@ -29,7 +29,7 @@
     },
     {
       "path": "packages/core/project-trust.ts",
-      "blobSha": "bb6a1709b1f60f917f3cbdde64dac21c5c1b1253"
+      "blobSha": "404c11cf516dab897c67eb5e7605882317997ba4"
     },
     {
       "path": "packages/core/secret-references.ts",
@@ -45,31 +45,31 @@
     },
     {
       "path": "packages/core/verification-executor-binding.ts",
-      "blobSha": "3bba7834207badaab664771972a00c6c19da26ac"
+      "blobSha": "2151e653c9986ac1aa50d8e7d1010b4db89ac183"
     },
     {
       "path": "packages/core/windows-appcontainer-approval-fence.ts",
-      "blobSha": "e7ce21a34bbf45cf8b20f98ad45d96fc39e68bc5"
+      "blobSha": "e0ac250a333028b909b0156496e034a9347a7528"
     },
     {
       "path": "packages/core/windows-appcontainer-approval-host.ts",
-      "blobSha": "b61e43a255dcd00e800268e51b999e11884b24e4"
+      "blobSha": "5874891532490f6e4f9d6240a81d1d19901e74c1"
     },
     {
       "path": "packages/core/windows-appcontainer-approval-verifier.ts",
-      "blobSha": "750fe7810f8010e991173021a41c50c21dd0d968"
+      "blobSha": "4875e4b01160f0c25b838e1e7ba5094903aeba6c"
     },
     {
       "path": "packages/core/windows-appcontainer-backend.ts",
-      "blobSha": "e0f119e3c67777dbaee773b0023a4998ebe701c4"
+      "blobSha": "0b2168599ef9986fa8e6fc32420fdfb19dafa5ca"
     },
     {
       "path": "packages/core/windows-appcontainer-host-config.ts",
-      "blobSha": "065d3e2f882c3bf31404206939a0d48f26eaa064"
+      "blobSha": "d5b1200b4ee63ffd3a3efad7d2d646fcb934ee8b"
     },
     {
       "path": "packages/core/windows-appcontainer-install-custody.ts",
-      "blobSha": "3aa3ee29d85809c3a2bda952f93c039ff642ad36"
+      "blobSha": "b5ef17faa2824bd950d8269bfb8afdd1268e059c"
     },
     {
       "path": "packages/core/windows-appcontainer-launcher.cs",
@@ -105,7 +105,7 @@
     },
     {
       "path": "tests/m03-final-evidence-controller.test.ts",
-      "blobSha": "2920f899e9dfede64fc6e97f13982baa027884ff"
+      "blobSha": "0a15952abc252dc211e1c14816478d5b22726c7b"
     },
     {
       "path": "tests/m14-evidence-gates.test.ts",
@@ -113,11 +113,11 @@
     },
     {
       "path": "tests/package-screening-cache-v3.test.ts",
-      "blobSha": "d8e9ff258b52f038e66c5eb5fde4038bafa79f72"
+      "blobSha": "a4de10b7e156acec0eb65e88c427ec05e4ab35e1"
     },
     {
       "path": "tests/project-trust-custody-v3.test.ts",
-      "blobSha": "943709086f42e9948a6a08dbc44c1e456c4b9564"
+      "blobSha": "53a38679c15e1fe35c2cc57d8419d9227a0e54bc"
     },
     {
       "path": "tests/project-trust-hardlinks-v3.test.ts",
@@ -125,7 +125,7 @@
     },
     {
       "path": "tests/project-trust-v3.test.ts",
-      "blobSha": "ee54f65336f04176edc275cfa289ea262c66f461"
+      "blobSha": "4ae485da85e2046b3e2a75181f98b0bdb58e5fcf"
     },
     {
       "path": "tests/project-trust-verification-races-v3.test.mjs",
@@ -165,19 +165,19 @@
     },
     {
       "path": "tests/windows-appcontainer-approval-tooling.test.ts",
-      "blobSha": "ce2515454f5cbebd1d83e13d9dd3b8329c4a8bf1"
+      "blobSha": "e2b1d681e6f75e5108184ca470d5055d22b38127"
     },
     {
       "path": "tests/windows-appcontainer-backend.test.ts",
-      "blobSha": "6e161756399d3df126971b57add9c8dec4a569b2"
+      "blobSha": "5d9ea77159c38d59739b52112bdaffb061298ca7"
     },
     {
       "path": "tests/windows-appcontainer-host-wiring.test.ts",
-      "blobSha": "86a5b6c784a6919ef9c413a04f1c2b8e1b1e9d6b"
+      "blobSha": "a6f9d438d649e9c49e6de7057544aee6448878d4"
     },
     {
       "path": "tests/windows-appcontainer-worker-lifecycle.test.ts",
-      "blobSha": "58dd28f38e1af9553b06ba2837a18f119beaf26d"
+      "blobSha": "9cef26f0d0b857fe4901741d412b878acc667ece"
     }
   ],
   "publicContracts": [
@@ -199,7 +199,7 @@
     },
     {
       "name": "M03.ProjectTrustV1",
-      "version": "bb6a1709b1f60f917f3cbdde64dac21c5c1b1253",
+      "version": "404c11cf516dab897c67eb5e7605882317997ba4",
       "testIds": [
         "tests/project-trust-v3.test.ts",
         "tests/project-trust-hardlinks-v3.test.ts",
@@ -235,7 +235,7 @@
     },
     {
       "name": "M03.VerificationExecutorBinding",
-      "version": "3bba7834207badaab664771972a00c6c19da26ac",
+      "version": "2151e653c9986ac1aa50d8e7d1010b4db89ac183",
       "testIds": [
         "tests/verification-executor-binding.test.ts",
         "tests/verification-executor.test.ts"
