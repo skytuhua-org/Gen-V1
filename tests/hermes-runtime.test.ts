@@ -1113,11 +1113,11 @@ it('materializes an exact internal source cut into a real read-only fork migrati
 });
 
 it('review forks reconcile token over-spend before admitting another model request',async()=>{
- const f=await fixture();
+ const f=await fixture(),acquire=vi.spyOn(hermesRequestScheduler,'acquire'),observed:RuntimeEvent[]=[];
  try{
   const messages=[{role:'user',content:'budget source'}],digest=hermesSourceCutDigest(messages),parentPath=join(f.dataDir,'hermes','sessions','parent.json');
   const fork=f.runtime.fork({sourceCutDigest:digest,sourceCut:{sessionPath:parentPath,messages},toolList:[],auxiliaryBudget:{maxCalls:4,maxTokens:20},parentThreadId:'thread'});
-  fork.runtime.configure({onEvent:()=>{},onTool:async()=>({})});
+  fork.runtime.configure({onEvent:event=>observed.push(event),onTool:async()=>({})});
   await fork.runtime.start({threadId:fork.forkId,runId:'fork-run',epoch:1,inputId:'fork-input',modelId:'openai/model',accountId:null,sessionPath:parentPath,prompt:'review',resources:[]});
   const forkSource=f.sources.at(-1)!,started=forkSource.calls.filter(call=>call.method==='agent.start').at(-1)!.params;
   const request=(sequence:number)=>{
@@ -1132,12 +1132,14 @@ it('review forks reconcile token over-spend before admitting another model reque
   native.callbacks.onEvent({...native.input,type:'usage',usage:{inputTokens:15,outputTokens:10}});
   native.callbacks.onEvent({...native.input,type:'settled'});
   expect((await first).status).toBe(200);
+  expect(acquire).toHaveBeenCalledWith('openai',null,expect.any(AbortSignal),{requestClass:'background'});
+  expect(observed.find(event=>event.type==='model.observation')).toMatchObject({observation:{owner:{phase:'background'}}});
   expect((await request(2)).status).toBe(400);
   expect(f.natives).toHaveLength(1);
   forkSource.options.onEvent?.({event:'settled',ctx:started.ctx as Record<string,unknown>,data:{}});
   await fork.dispose();
   expect(fork.teardownConfirmed).toBe(true);
- }finally{await f.runtime.dispose();}
+ }finally{acquire.mockRestore();await f.runtime.dispose();}
 });
 
 function makeBareHermesEngine():HermesEngine{
