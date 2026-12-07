@@ -39,7 +39,7 @@ export const everyday: readonly Workload[] = ([
   ['symmetric-difference', 'Return sorted values appearing in exactly one of [1,2,4] and [2,3,4]. Use key values.', { values: [1, 3] }],
   ['deadline-weekend', 'Workdays are Monday to Friday with no holidays. A request submitted Friday is due two workdays later. Return weekday.', { weekday: 'Tuesday' }],
   ['temperature-offset', 'Convert 68 Fahrenheit into Celsius using (F−32)×5/9. Return celsius.', { celsius: 20 }],
-  ['quota-inclusion', 'A group has 12 members, including 4 coordinators, and 3 guests. Return people and nonCoordinators.', { people: 15, nonCoordinators: 11 }],
+  ['quota-inclusion', 'A group has 12 members, including 4 coordinators, and 3 guests. Count guests as people and as non-coordinators. Return people and nonCoordinators.', { people: 15, nonCoordinators: 11 }],
   ['year-rollover', 'Add 90 seconds to 2026-12-31T23:59:30Z. Return iso.', { iso: '2027-01-01T00:01:00Z' }],
   ['literal-empty', 'Return deliveryNote as an empty string and recipient as null because the recipient is unknown. Do not omit either key.', { deliveryNote: '', recipient: null }],
   ['escaped-text', 'Return the two-line text "dock" then "open", separated by one LF without a trailing LF, under text.', { text: 'dock\nopen' }],

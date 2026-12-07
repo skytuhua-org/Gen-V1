@@ -1,6 +1,5 @@
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
-import type {Browser} from '@playwright/test';
+import {describe, expect, it} from 'vitest';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
 
 const fixture = `
 import React, {useRef, useState} from 'react';
@@ -20,11 +19,9 @@ createRoot(document.getElementById('root')).render(<Fixture />);
 `;
 
 describe('useTableOverflow', () => {
-  let browser: Browser, script: string;
-  beforeAll(async () => { ({ browser, script } = await createBundledBrowser(fixture)); });
   // Playwright's closeOrKill window is 30 seconds; allow owned cleanup to finish.
-  afterAll(async () => { await browser?.close(); }, 45000);
-  const open = () => openBundledPage(browser, script);
+  const browserFixture = bundledBrowserFixture(fixture, {closeTimeout: 45_000});
+  const open = browserFixture.open;
 
   it('detects overflow when a wide table mounts after the container', async () => {
     const page = await open();

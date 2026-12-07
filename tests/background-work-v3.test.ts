@@ -95,15 +95,16 @@ function directObservedBackend() {
       child.stdout?.on("data", chunk => { const bytes = new Uint8Array(chunk); outputEvents.push({ stream: 0, bytes }); text += Buffer.from(bytes).toString("utf8"); });
       child.stderr?.on("data", chunk => { const bytes = new Uint8Array(chunk); outputEvents.push({ stream: 1, bytes }); text += Buffer.from(bytes).toString("utf8"); });
       const closed = new Promise<void>(resolve => child.once("close", () => resolve()));
+      let termination: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" = "NONE";
       const waiting = new Promise<{ exitCode: number | null; termination: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" }>(resolve => {
-        child.once("exit", exitCode => resolve({ exitCode, termination: "NONE" }));
+        child.once("exit", exitCode => resolve({ exitCode, termination }));
         child.once("error", () => resolve({ exitCode: null, termination: "SPAWN_ERROR" }));
       });
       return {
         pid: child.pid ?? 0,
         tree: async () => [child.pid ?? 0],
         wait: () => waiting,
-        terminate: async () => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); },
+        terminate: async () => { if (child.exitCode === null && child.signalCode === null) { termination = "CANCELLED"; child.kill("SIGKILL"); } },
         log: async () => ({ text, truncated: false }),
         stdioClosed: closed,
         outputEvents: async () => ({ start: 0, streamStart: [0, 0] as [number, number], events: outputEvents }),
@@ -125,7 +126,7 @@ async function allowObserved({ spec }: { spec: { executable: string; argv: strin
 }
 
 
-function fixture(options: { idleExecutor?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["idleExecutor"]; gate?: ModelCapacity; executionGate?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["executionGate"]; enqueueFollowUp?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["enqueueFollowUp"]; forkApi?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["forkApi"]; publishOutput?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["publishOutput"]; serviceSupervisor?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["serviceSupervisor"]; realClock?: boolean } = {}) {
+function fixture(options: { idleExecutor?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["idleExecutor"]; gate?: ModelCapacity; executionGate?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["executionGate"]; enqueueFollowUp?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["enqueueFollowUp"]; forkApi?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["forkApi"]; publishOutput?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["publishOutput"]; serviceSupervisor?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["serviceSupervisor"]; revalidateAuthority?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["revalidateAuthority"]; realClock?: boolean } = {}) {
   const { root, openStore } = temporaryStore("m10-background-");
   const store = openStore();
   let clock = 1_700_000_000_000;
@@ -141,7 +142,7 @@ function fixture(options: { idleExecutor?: ConstructorParameters<typeof Backgrou
     await custody.put(record.handle, input.bytes, record);
     return record;
   });
-  const coordinator = new BackgroundWorkCoordinator({ store, now, gate: options.gate, idleExecutor: options.idleExecutor, executionGate: options.executionGate, enqueueFollowUp: options.enqueueFollowUp, forkApi: options.forkApi, publishOutput, serviceSupervisor: options.serviceSupervisor });
+  const coordinator = new BackgroundWorkCoordinator({ store, now, gate: options.gate, idleExecutor: options.idleExecutor, executionGate: options.executionGate, enqueueFollowUp: options.enqueueFollowUp, forkApi: options.forkApi, publishOutput, serviceSupervisor: options.serviceSupervisor, revalidateAuthority: options.revalidateAuthority });
   cleanups.push(() => coordinator.dispose());
   const thread: Thread = { id: "thread-1", title: "Owner", projectName: null, createdAt: new Date(clock).toISOString(), updatedAt: new Date(clock).toISOString(), status: "ready", epoch: 0, runId: null, modelId: null, sessionPath: null };
   store.internal("fixture.thread", thread.id, () => store.put("thread", thread.id, thread.id, thread));
@@ -255,6 +256,88 @@ describe("M10-G02 host-owned flags", () => {
 });
 
 describe("M10-S01/T01 scheduler claims and restart", () => {
+  it("ticks past terminal history and dispatches tied wakeups in registration order", async () => {
+    const f = fixture();
+    const delivered: string[] = [];
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async delivery => {
+      delivered.push(delivery.wakeup.wakeupId);
+      return { status: "DELIVERED" };
+    } });
+    cleanups.push(() => scheduler.stop());
+    const tied = Array.from({ length: 53 }, (_, i) => `tied-${53 - i}`);
+    for (const wakeupId of tied) {
+      scheduler.register(command("background.wakeup.register"), { wakeupId, taskId: "task", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    }
+    f.store.internal("fixture.scheduler-history", null, () => {
+      for (let i = 0; i < 2500; i++)
+        f.store.put("backgroundWakeup", `past-${i}`, null, { state: "CANCELLED" });
+    });
+    const selected = vi.spyOn(f.store, "dueWakeupRows");
+    const prepare = vi.spyOn(f.store.db, "prepare");
+    const parse = vi.spyOn(JSON, "parse");
+    expect((await scheduler.tick()).map(item => item.wakeup.wakeupId)).toEqual(tied.slice(0, 50));
+    await scheduler.tick();
+    await scheduler.tick();
+    expect(delivered).toEqual(tied);
+    expect(selected.mock.results.map(result => result.value.length)).toEqual([50, 3, 0]);
+    expect(parse.mock.calls.some(([body]) => body === '{"state":"CANCELLED"}')).toBe(false);
+    const dueSql = prepare.mock.calls.find(([sql]) => sql.includes("INDEXED BY wakeup_due"))![0];
+    const plan = f.store.db.prepare(`EXPLAIN QUERY PLAN ${dueSql}`).all(f.now(), 50);
+    expect(plan.map(row => row.detail)).toEqual([expect.stringMatching(/SEARCH entities USING INDEX wakeup_due/)]);
+    const leaseSql = prepare.mock.calls.find(([sql]) => sql.includes("INDEXED BY wakeup_expired_claims"))![0];
+    const leasePlan = f.store.db.prepare(`EXPLAIN QUERY PLAN ${leaseSql}`).all(f.now(), 50);
+    expect(leasePlan.map(row => row.detail)).toContainEqual(expect.stringMatching(/SEARCH occurrence USING INDEX wakeup_expired_claims .*<expr>=.*<expr></));
+
+  });
+
+  it.each([{ state: null }, { paused: 1 }])("reports malformed due fields %j while delivering an independent wakeup", async invalid => {
+    const f = fixture();
+    const delivered: string[] = [];
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async item => {
+      delivered.push(item.wakeup.wakeupId);
+      return { status: "DELIVERED" };
+    } });
+    cleanups.push(() => scheduler.stop());
+    const due = { taskId: "task", trigger: { kind: "AT_UTC" as const, dueAtMs: f.now() } };
+    const bad = scheduler.register(command("background.wakeup.register"), { ...due, wakeupId: "bad" });
+    scheduler.register(command("background.wakeup.register"), { ...due, wakeupId: "good" });
+    f.store.internal("fixture.malformed-active", null, () => f.store.put("backgroundWakeup", bad.wakeupId, null, { ...bad, ...invalid }));
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(delivered).toEqual(["good"]);
+  });
+
+  it("a full batch of malformed active rows cannot starve later wakeups or expired lease recovery", async () => {
+    const f = fixture();
+    const delivered: string[] = [];
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async item => {
+      delivered.push(item.wakeup.wakeupId);
+      return { status: "DELIVERED" };
+    } });
+    cleanups.push(() => scheduler.stop());
+    const malformed = scheduler.register(command("background.wakeup.register"), { wakeupId: "bad", taskId: "task", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    f.store.internal("fixture.malformed-due-page", null, () => {
+      for (let i = 0; i < BACKGROUND_SCHEDULER_LIMITS.dueBatchLimit; i++) {
+        const id = i === 0 ? malformed.wakeupId : `bad-${i}`;
+        f.store.put("backgroundWakeup", id, null, { ...malformed, wakeupId: id, paused: "invalid" });
+      }
+    });
+    scheduler.register(command("background.wakeup.register"), { wakeupId: "good", taskId: "task", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    const event = scheduler.register(command("background.wakeup.register"), { wakeupId: "lease", taskId: "task", trigger: { kind: "HOST_EVENT", eventKind: "runtime.settled", correlationKey: "event" } });
+    const key = occurrenceKeyForEvent(event.wakeupId, 1, "event"), stamp = new Date(f.now()).toISOString();
+    f.store.internal("fixture.scheduler-active", null, () => {
+      f.store.put("backgroundOccurrence", key, null, {
+        occurrenceKey: key, wakeupId: event.wakeupId, scheduleRevision: 1, scheduledDueAtMs: null, hostEventId: "event",
+        state: "CLAIMED", dispatch: "NOT_DISPATCHED", claimGeneration: 1, admissionId: null,
+        leaseExpiresAtMs: f.now() - 1, createdAt: stamp, updatedAt: stamp,
+      } satisfies BackgroundOccurrenceV1);
+    });
+    await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
+    expect(delivered).toEqual([]);
+    await scheduler.tick();
+    expect(delivered).toEqual(["good", "lease"]);
+    expect(f.store.all("backgroundAdmission")).toHaveLength(2);
+  });
+
   it("restart recovery skips malformed terminal scheduler rows", () => {
     const f = fixture();
     f.coordinator.scheduler.register(command("background.wakeup.register"), { taskId: "pending-owner", trigger: { kind: "AT_UTC", dueAtMs: f.now() + 60_000 } });
@@ -369,7 +452,7 @@ describe("M10-S01/T01 scheduler claims and restart", () => {
     expect(f.store.all("backgroundOccurrence")).toEqual([]);
   });
 
-  it("fails closed when durable wakeup JSON is malformed", async () => {
+  it("reports malformed wakeup JSON after delivering independent valid work", async () => {
     const f = fixture();
     const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
     const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
@@ -377,7 +460,7 @@ describe("M10-S01/T01 scheduler claims and restart", () => {
     scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
     f.store.db.prepare("INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)").run("backgroundWakeup", "corrupt-json", null, "{malformed");
     await expect(scheduler.tick()).rejects.toMatchObject({ code: "BACKGROUND_STORE_INVALID" });
-    expect(deliver).not.toHaveBeenCalled();
+    expect(deliver).toHaveBeenCalledTimes(1);
   });
 
   it("fails closed when expired occurrence JSON is malformed", async () => {
@@ -918,7 +1001,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect(work.state).toBe("QUEUED");
       const started = await f.coordinator.startCommand(work.workId);
       work = started;
-      // A non-interactive short service command may legitimately finish before
+      // A short service command may legitimately finish before
       // the launch admission call returns; both states must carry the same job.
       expect(["RUNNING", "SETTLED"]).toContain(started.state);
       expect(started.launchAdmission?.serviceJob?.adapterId).toBe("windows-task-scheduler-v1");
@@ -987,7 +1070,7 @@ describe("M10-S07/G01 fork and service gates", () => {
     await waitFor(() => f.coordinator!.readOutput(f.work!.workId, f.thread.id, 0).output.includes("restart-service-started"));
     const registration = childProcess.spawnSync("schtasks.exe", ["/Query", "/TN", job.jobName, "/XML"], { windowsHide: true, encoding: "utf8" });
     expect(registration.status).toBe(0);
-    expect(registration.stdout).toContain("<LogonType>S4U</LogonType>");
+    expect(registration.stdout).toContain("<LogonType>InteractiveToken</LogonType>");
     expect(registration.stdout).toContain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>");
     expect(registration.stdout).toContain("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>");
     const statusPath = join(f.jobs, job.jobName, "status.json");
@@ -1142,6 +1225,26 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
     await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED");
     expect(f.coordinator.work(work.workId).outcome).toBe("FAILED");
   });
+  it("stops exact AppContainer-owned work and records cancellation", async () => {
+    const backend = directObservedBackend();
+    const appContainerBackend = {
+      ...backend,
+      launchObserved: async (request: ApprovedLaunch & { environment: Readonly<Record<string, string>> }) => {
+        const handle = await backend.launchObserved!(request);
+        return { ...handle, identityToken: `windows-appcontainer:S-1-15-2-test:${handle.pid}` };
+      },
+    };
+    const gate = async (input: Parameters<typeof allowObserved>[0]) => ({ ...(await allowObserved(input)), backend: appContainerBackend });
+    const f = fixture({ executionGate: gate });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "confined sleep", command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{}, 30000)"], cwd: f.root, profileId: "p" } });
+    const started = await f.coordinator.startCommand(work.workId);
+    expect(started.processIdentity?.creationToken).toContain("windows-appcontainer:");
+    const result = await f.coordinator.stopCommand(work.workId);
+    expect(result).toEqual({ stopped: true, state: "SETTLED" });
+    expect(f.coordinator.work(work.workId).outcome).toBe("CANCELLED");
+  });
+
   it("PID reuse yields UNKNOWN and never signals the reused PID", async () => {
     const f = fixture({ executionGate: allowObserved });
     enable("jobs.backgroundV1");
@@ -1868,6 +1971,64 @@ describe("M10 v6 completeness regressions", () => {
     expect(coordinator.scheduler.schedules()[0]!.blockedReason).toBe("BUDGET_EXHAUSTED");
     expect(store.all("backgroundAdmission")).toHaveLength(0);
   });
+  it("S04: a scheduled approved RUN starts once through the approved backend", async () => {
+    const f = fixture({ executionGate: allowObserved });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "scheduled approved run", command: { executable: process.execPath, argv: ["-e", "require('fs').appendFileSync('scheduled-count.txt','x')"], cwd: f.root, profileId: "p" } });
+    f.coordinator.scheduler.register(command("background.wakeup.register"), { taskId: work.workId, trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    await f.coordinator.scheduler.tick();
+    await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED");
+    expect(f.coordinator.work(work.workId).outcome).toBe("SUCCEEDED");
+    expect(readFileSync(join(f.root, "scheduled-count.txt"), "utf8")).toBe("x");
+    expect(f.store.all("backgroundAdmission")).toHaveLength(1);
+    await f.coordinator.scheduler.tick();
+    expect(readFileSync(join(f.root, "scheduled-count.txt"), "utf8")).toBe("x");
+    expect(f.store.all("backgroundAdmission")).toHaveLength(1);
+  });
+
+  it("S04: scheduled RUN owner drift blocks before launch and does not tight-retry", async () => {
+    const cases = [
+      { name: "account", initial: { accountId: "acct-1" }, owner: { accountBinding: "acct-1" }, mutate: { accountId: "acct-2" }, reason: "ACCOUNT_MISMATCH" },
+      { name: "epoch", initial: { runId: "run-1", epoch: 0 }, owner: { runId: "run-1", epoch: 0 }, mutate: { runId: "run-2", epoch: 1 }, reason: "OWNER_REVOKED" },
+      { name: "project", initial: { projectId: "project-1" }, owner: { projectId: "project-1" }, mutate: { projectId: "project-2" }, reason: "SCOPE_CHANGED" },
+      { name: "workspace", initial: { workspaceId: "workspace-1" }, owner: { workspaceId: "workspace-1" }, mutate: { workspaceId: "workspace-2" }, reason: "SCOPE_CHANGED" },
+    ] as const;
+    for (const item of cases) {
+      const executionGate = vi.fn(allowObserved);
+      const f = fixture({ executionGate });
+      enable("jobs.backgroundV1");
+      f.store.internal(`fixture.scheduled-${item.name}`, f.thread.id, () => f.store.put("thread", f.thread.id, f.thread.id, { ...f.thread, ...item.initial } as Thread));
+      const work = f.coordinator.admit(command("background.work.admit"), { owner: { ...f.owner, ...item.owner }, kind: "COMMAND", title: `scheduled ${item.name} drift`, command: { executable: process.execPath, argv: ["-e", "require('fs').writeFileSync('must-not-launch','x')"], cwd: f.root, profileId: "p" } });
+      f.coordinator.scheduler.register(command("background.wakeup.register"), { taskId: work.workId, trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+      f.store.internal(`fixture.scheduled-${item.name}-drift`, f.thread.id, () => f.store.put("thread", f.thread.id, f.thread.id, { ...f.store.get<Thread>("thread", f.thread.id)!, ...item.mutate } as Thread));
+      await f.coordinator.scheduler.tick();
+      expect(f.coordinator.scheduler.schedules()[0]).toMatchObject({ state: "BLOCKED", blockedReason: item.reason });
+      expect(f.coordinator.work(work.workId)).toMatchObject({ state: "QUEUED", processIdentity: null });
+      expect(executionGate).not.toHaveBeenCalled();
+      await f.coordinator.scheduler.tick();
+      expect(executionGate).not.toHaveBeenCalled();
+      expect(f.store.all("backgroundAdmission")).toHaveLength(0);
+    }
+  });
+
+  it("S04: scheduled RUN grant/budget denial and missing approved profile block without tight retry", async () => {
+    for (const mode of ["authority", "profile"] as const) {
+      const executionGate = mode === "authority" ? vi.fn(allowObserved) : undefined;
+      const f = fixture(mode === "authority" ? { executionGate, revalidateAuthority: () => ({ ok: false as const, blockedReason: "BUDGET_EXHAUSTED" }) } : {});
+      enable("jobs.backgroundV1");
+      const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: `scheduled ${mode} denial`, command: { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" } });
+      f.coordinator.scheduler.register(command("background.wakeup.register"), { taskId: work.workId, trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+      await f.coordinator.scheduler.tick();
+      const reason = mode === "authority" ? "BUDGET_EXHAUSTED" : BACKGROUND_HOLD_REASONS.executionProfile;
+      expect(f.coordinator.scheduler.schedules()[0]).toMatchObject({ state: "BLOCKED", blockedReason: reason });
+      expect(f.coordinator.work(work.workId).processIdentity).toBeNull();
+      if (executionGate) expect(executionGate).not.toHaveBeenCalled();
+      await f.coordinator.scheduler.tick();
+      if (executionGate) expect(executionGate).not.toHaveBeenCalled();
+      expect(f.store.all("backgroundAdmission")).toHaveLength(0);
+    }
+  });
+
   it("S01: one tick inspects at most 50 due records across wakeups and expired claims", async () => {
     const f = fixture();
     const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async () => ({ status: "DELIVERED" as const }) });
@@ -2228,6 +2389,58 @@ describe("M10 v6 completeness regressions", () => {
     release();
   });
 
+  it("cancels recurrent idle work waiting between confirmed occurrences", async () => {
+    const f = fixture({ idleExecutor: async () => ({ outcome: "SUCCEEDED", teardownConfirmed: true }) });
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    const idle = { projectId: "p1", profileId: "verify", intervalMs: 60_000 };
+    f.coordinator.configureIdle(command("background.idle.configure"), { ...idle, enabled: true });
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "idle", idle });
+    f.advance(60_000);
+    await f.coordinator.scheduler.tick();
+    await waitFor(() => f.coordinator.work(work.workId).state === "RUNNING" && !f.coordinator.permitHeld(work.workId) && !f.coordinator.scheduler.busy);
+    const cancelled = f.coordinator.cancel(command("background.work.cancel"), work.workId);
+    expect(cancelled).toMatchObject({ state: "SETTLED", outcome: "CANCELLED" });
+    expect(f.store.get("backgroundWakeup", `${work.workId}:idle`)).toMatchObject({ state: "CANCELLED", nextDueAtMs: null });
+  });
+
+  it("stores a late active idle review result as historical after a new parent turn", async () => {
+    let finish!: () => void;
+    const f = fixture({ gate: new ModelCapacity(1), forkApi: () => { throw new Error("not needed before executor completion"); }, idleExecutor: () => new Promise(resolve => { finish = () => resolve({ outcome: "SUCCEEDED", teardownConfirmed: true, advisory: { kind: "idle-review", content: "late" } }); }) });
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    const idle = { projectId: "p1", profileId: "verify", intervalMs: 60_000 };
+    f.coordinator.configureIdle(command("background.idle.configure"), { ...idle, enabled: true });
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "idle review", parentThreadId: f.owner.threadId, advisory: true, idle });
+    f.advance(60_000);
+    const ticking = f.coordinator.scheduler.tick();
+    await waitFor(() => f.coordinator.permitHeld(work.workId));
+    f.coordinator.noteForegroundAdmission(f.owner.threadId);
+    expect(f.coordinator.work(work.workId)).toMatchObject({ invalidated: true, error: "Cancellation requested by new foreground work." });
+    finish();
+    await ticking;
+    await waitFor(() => f.store.all<{ workId: string }>("backgroundAdvisory").some(row => row.workId === work.workId));
+    expect(f.store.all<{ workId: string }>("backgroundAdvisory").find(row => row.workId === work.workId)).toMatchObject({ invalidated: true, advisory: { kind: "idle-review", historical: true } });
+  });
+
+
+  it("clears stale invalidation when a fresh recurrent review occurrence starts", async () => {
+    const f = fixture({ gate: new ModelCapacity(1), forkApi: () => { throw new Error("not needed"); }, idleExecutor: async () => ({ outcome: "SUCCEEDED", teardownConfirmed: true, advisory: { kind: "idle-review", content: "fresh" } }) });
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    const idle = { projectId: "p1", profileId: "verify", intervalMs: 60_000 };
+    f.coordinator.configureIdle(command("background.idle.configure"), { ...idle, enabled: true });
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "idle review", parentThreadId: f.owner.threadId, advisory: true, idle });
+    f.advance(60_000);
+    await f.coordinator.scheduler.tick();
+    await waitFor(() => !f.coordinator.permitHeld(work.workId) && !f.coordinator.scheduler.busy);
+    f.coordinator.noteForegroundAdmission(f.owner.threadId);
+    expect(f.coordinator.work(work.workId).invalidated).toBe(true);
+    f.advance(60_000);
+    await f.coordinator.scheduler.tick();
+    await waitFor(() => f.store.all<{ workId: string }>("backgroundAdvisory").filter(row => row.workId === work.workId).length === 2 && !f.coordinator.scheduler.busy);
+    const rows = f.store.all<{ workId: string; invalidated: boolean }>("backgroundAdvisory").filter(row => row.workId === work.workId);
+    expect(rows.at(-1)?.invalidated).toBe(false);
+    expect(f.coordinator.work(work.workId).invalidated).toBe(false);
+  });
+
   it("records idle executor failure instead of confirming the occurrence and still releases a vacuous permit", async () => {
     const gate = new ModelCapacity(1);
     const f = fixture({ gate, idleExecutor: async () => ({ outcome: "FAILED", teardownConfirmed: true, error: "source snapshot unavailable" }) });
@@ -2540,6 +2753,23 @@ describe("M10-T04 composed verification (#2014)", () => {
     }
   });
 
+  it("scheduled RUN with a missing provider account blocks before launch through the production Service", async () => {
+    enable("jobs.backgroundV1");
+    const { store, service, root } = serviceFixture();
+    await service.recover();
+    const thread = await liveThread(service, store, "M10 missing provider");
+    const missingAccount = randomUUID();
+    store.internal("t04.missing-provider-owner", thread.id, () => store.put("thread", thread.id, thread.id, { ...thread, modelId: "openai/model", accountId: missingAccount } as Thread));
+    const work = (await service.command(command("background.work.admit", { kind: "COMMAND", title: "missing provider", command: spec(root, ["-e", "require('fs').writeFileSync('provider-must-not-launch','x')"]) }, thread.id))).result as BackgroundWorkRecord;
+    await service.command(command("background.wakeup.register", { taskId: work.workId, trigger: { kind: "AT_UTC", dueAtMs: Date.now() } }, thread.id));
+    await service.backgroundWork.scheduler.tick();
+    expect(service.backgroundWork.scheduler.schedules()[0]).toMatchObject({ state: "BLOCKED", blockedReason: "ACCOUNT_NOT_FOUND" });
+    expect(service.backgroundWork.work(work.workId)).toMatchObject({ state: "QUEUED", processIdentity: null });
+    expect(existsSync(join(root, "provider-must-not-launch"))).toBe(false);
+    await service.backgroundWork.scheduler.tick();
+    expect(existsSync(join(root, "provider-must-not-launch"))).toBe(false);
+  });
+
   it("approved process → bounded byte drawer window → canonical handle → context_result_read range", async () => {
     enable("jobs.backgroundV1");
     __setCapabilityFlagForTests("context.compilerV1", true); __setCapabilityFlagForTests("tools.deferredV1", true);
@@ -2712,12 +2942,20 @@ describe("foreground process transfer runner foundation", () => {
     let output = "";
     foreground.stdout?.on("data", chunk => { output += chunk.toString("utf8"); });
     const closed = new Promise<void>(resolve => foreground.once("close", () => resolve()));
-    const waiting = new Promise<{ exitCode: number | null; termination: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" }>(resolve => foreground.once("exit", exitCode => resolve({ exitCode, termination: "NONE" })));
+    let releaseWait = (_value: { exitCode: number | null; termination: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" }) => {};
+    const waiting = new Promise<{ exitCode: number | null; termination: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" }>(resolve => { releaseWait = value => resolve(value); });
+    let releaseTeardown = () => {};
+    const teardownGate = new Promise<void>(resolve => { releaseTeardown = () => resolve(); });
+    let teardownStarted = false;
     const processHandle = {
       pid: foreground.pid ?? 0,
       tree: async () => [foreground.pid ?? 0],
       wait: () => waiting,
-      terminate: async () => { if (foreground.exitCode === null && foreground.signalCode === null) foreground.kill("SIGKILL"); },
+      terminate: async () => {
+        teardownStarted = true;
+        if (foreground.exitCode === null && foreground.signalCode === null) foreground.kill("SIGKILL");
+        await teardownGate;
+      },
       log: async () => ({ text: output, truncated: false }),
       stdioClosed: closed,
     };
@@ -2730,6 +2968,11 @@ describe("foreground process transfer runner foundation", () => {
       profileId: "direct-test-profile", profileVersion: 1, executableSha256: "0".repeat(64),
       argv: ["-e", "setTimeout(()=>process.stdout.write('must-be-cut'),5000)"], cwd: f.root, admittedAt: new Date().toISOString(),
     });
+    await waitFor(() => teardownStarted, 3_000);
+    releaseWait({ exitCode: null, termination: "CANCELLED" });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(f.coordinator.work(work.workId).state).toBe("RUNNING");
+    releaseTeardown();
     await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED", 3_000);
     expect(f.coordinator.work(work.workId).outcome).toBe("FAILED");
     expect(output).not.toContain("must-be-cut");
