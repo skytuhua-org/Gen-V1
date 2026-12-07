@@ -335,7 +335,9 @@ export class WorkspaceActionOutcomes {
         ? { code: error.code, message: error.message, details: error.details }
         : undefined;
       const state = this.current(fence) ? ('not-applied' as const) : ('revoked' as const);
-      return secretReason ? { state, reason: secretReason } : { state };
+      // A revoked caller no longer has workspace access: surface the state
+      // without the scan details, which belong to the workspace they left.
+      return secretReason && state === 'not-applied' ? { state, reason: secretReason } : { state };
     }
   }
   /** Read only: no commands, retries, current diff inspection, or remote review searches. */
