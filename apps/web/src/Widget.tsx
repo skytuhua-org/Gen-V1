@@ -85,6 +85,7 @@ function WidgetOwner({ ref: widgetRef, artifact, inputs, values, stateRevision, 
     if (!mount) return;
     let active = true;
     let checkpointing = false;
+    let checkpointLeaseHeld = false;
     const sameOwner = () => active && latest.current.artifact.id === artifact.id && latest.current.artifact.revision === artifact.revision && latest.current.artifact.stateId === artifact.stateId && latest.current.artifact.threadId === artifact.threadId;
     const reportError = (error: unknown, fallback: string) => { if (sameOwner()) setError(error instanceof Error ? error.message : fallback); };
     const send = (type: string, payload: Record<string, unknown> = {}) => {
@@ -148,7 +149,15 @@ function WidgetOwner({ ref: widgetRef, artifact, inputs, values, stateRevision, 
         leaseDirty.current = stillDirty;
         latest.current.onDirty(stillDirty);
         send('checkpoint.ack', { requestId: payload.requestId, stateRevision: state.revision });
-        if (!stillDirty) await command('edit.end', { stateId: artifact.stateId, clientId: clientId.current }, artifact.threadId);
+        if (!stillDirty) {
+          checkpointLeaseHeld = true;
+          try {
+            await command('edit.end', { stateId: artifact.stateId, clientId: leaseClientId }, artifact.threadId);
+            checkpointLeaseHeld = false;
+          } catch {
+            if (sameOwner()) setError('The checkpoint was saved, but its edit lease could not be released.');
+          }
+        }
       }).catch(error => send('checkpoint.error', { requestId: payload.requestId, message: errorMessage(error, 'Checkpoint was not saved.') })).finally(() => { checkpointing = false; checkpointPending.current = null; });
     };
     if (!iframe.current || !artifact.widget) return;
@@ -161,7 +170,7 @@ function WidgetOwner({ ref: widgetRef, artifact, inputs, values, stateRevision, 
     const beat = () => { if (sameOwner() && leaseDirty.current && !leaseSuspended.current) void lease().catch(error => reportError(error, 'The edit lease expired.')); if (active) timer = setTimeout(beat, heartbeatMs()); };
     timer = setTimeout(beat, heartbeatMs());
     const leaseClientId = clientId.current;
-    return () => { active = false; runtime.current?.dispose(); runtime.current = null; clearTimeout(timer); window.removeEventListener('message', receive); if (!leaseSuspended.current && (leaseDirty.current || leasePending.current || checkpointPending.current || pendingActions.current.size)) void Promise.allSettled([leasePending.current, checkpointPending.current, ...pendingActions.current]).then(() => command('edit.end', { stateId: artifact.stateId, clientId: leaseClientId }, artifact.threadId)).catch(() => {}); };
+    return () => { active = false; runtime.current?.dispose(); runtime.current = null; clearTimeout(timer); window.removeEventListener('message', receive); if (!leaseSuspended.current && (checkpointLeaseHeld || leaseDirty.current || leasePending.current || checkpointPending.current || pendingActions.current.size)) void Promise.allSettled([leasePending.current, checkpointPending.current, ...pendingActions.current]).then(() => command('edit.end', { stateId: artifact.stateId, clientId: leaseClientId }, artifact.threadId)).catch(() => {}); };
   }, [mount, artifact.id, artifact.revision, artifact.stateId, artifact.threadId, validators]);
 
   useEffect(() => {

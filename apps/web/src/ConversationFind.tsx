@@ -3,6 +3,8 @@ import {ChatHeaderTargetContext} from '../../../packages/ui-shell/ChatView';
 import {ArrowDown,ArrowUp,Search,X} from 'lucide-react';
 import {usableFocusable} from '../../../packages/ui-shell/focus-retention';
 import {coalescedTranscriptScan,conversationRanges,highlightConversation,nextFindIndex,retainFindIndex,type ConversationMatch} from './conversation-find';
+import {promptClipBoundary,promptClipEntry,rangeClippedBy} from './prompt-clips';
+import {scrollConversation} from './conversation-scroll';
 import {Select} from '../../../packages/ui-shell/Select';
 import {ariaKeyShortcuts,chordFor,shortcutKeys} from './keyboard-bindings';
 import {matchesShortcut} from './shell-layout';
@@ -85,12 +87,26 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
  // The bar overlays pane chrome and can be clipped by narrow split surfaces: cap its
  // width to the measured conversation width so the field never hides inside the clip.
  const [barMax,setBarMax]=useState<number|null>(null);
- const matches=useRef<ConversationMatch[]>([]),selected=useRef<string|null>(null),lastQuery=useRef('');
+ const matches=useRef<ConversationMatch[]>([]),selected=useRef<string|null>(null),lastQuery=useRef(''),pendingReveal=useRef<string|null>(null);
  const openRef=useRef(false);openRef.current=open;
  const navigateRef=useRef(onNavigate);navigateRef.current=onNavigate;
  const beforeNavigateRef=useRef(onBeforeNavigate);beforeNavigateRef.current=onBeforeNavigate;
  const jump=useCallback((value:number)=>{
   const match=matches.current[value],root=transcript.current;if(!match||!root)return;
+  const boundary=promptClipBoundary(match.range.commonAncestorContainer);
+  if(boundary){
+   const entry=promptClipEntry(boundary),clip=entry?.clip();
+   if(entry&&clip&&entry.collapsed()&&rangeClippedBy(clip,match.range)){
+    pendingReveal.current=match.key;
+    entry.reveal(()=>{
+     const key=pendingReveal.current;pendingReveal.current=null;
+     if(!key||!openRef.current)return;
+     const latest=matches.current.findIndex(candidate=>candidate.key===key);
+     if(latest>=0)jump(latest);
+    });
+    return;
+   }
+  }
   const start=match.range.startContainer,startElement=start.nodeType===Node.ELEMENT_NODE?start as Element:start.parentElement;
   const details=startElement?.closest<HTMLDetailsElement>('details:not([open])');if(details)details.open=true;
   const node=match.range.startContainer.parentElement;
@@ -99,7 +115,7 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
    node.scrollIntoView({block:'nearest',inline:'nearest',behavior:reduced?'auto':'smooth'});
   }else{
    const rect=match.range.getBoundingClientRect(),bounds=root.getBoundingClientRect();
-   beforeNavigateRef.current?.();root.scrollTop+=rect.top-bounds.top-root.clientHeight/2+rect.height/2;
+   beforeNavigateRef.current?.();scrollConversation(root,root.scrollTop+rect.top-bounds.top-root.clientHeight/2+rect.height/2);
   }
   selected.current=match.key;setIndex(value);highlightConversation(root.ownerDocument,id,matches.current,value);navigateRef.current?.();
  },[transcript,id]);
@@ -117,7 +133,7 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
   setEmpty(previous=>previous===isEmpty?previous:isEmpty);
   if(isEmpty&&openRef.current)close();
  });
- useLayoutEffect(()=>{setOpen(false);setQuery('');selected.current=null;matches.current=[];setCount(0);setIndex(-1);},[ownerKey]);
+ useLayoutEffect(()=>{setOpen(false);setQuery('');selected.current=null;matches.current=[];setCount(0);setIndex(-1);pendingReveal.current=null;},[ownerKey]);
  const showFromShortcut=useRef<(element:HTMLElement|null)=>void>(()=>{});
  showFromShortcut.current=element=>{
   if(!open){opener.current=element;setOpen(true);return;}

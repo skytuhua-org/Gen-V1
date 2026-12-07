@@ -3,10 +3,10 @@
   "kind": "TOOL_AUTHORITY_MATRIX_V1",
   "evidenceClass": "SYNTHETIC_OFFLINE_AUTHORITY_LEDGER",
   "command": "pnpm exec tsx scripts/tool-authority-matrix.ts --out docs/review-evidence/issue-3503/tool-authority-matrix.json --markdown docs/review-evidence/issue-3503/tool-authority-matrix.md",
-  "generatedAt": "2026-12-05T21:59:53.099Z",
+  "generatedAt": "2026-12-06T12:58:14.972Z",
   "platform": "win32",
   "nodeVersion": "v24.22.2",
-  "registryDigest": "7dd40d245f8e2dc0e37b193b6f2e28260bb6bf5677005ae782b147a7751c93c1",
+  "registryDigest": "eb80d31e2b8618d6714b3cabb79ce186702e09310460bf842fa0ac8d5d7eb905",
   "registryEntries": 41,
   "rows": [
     {
