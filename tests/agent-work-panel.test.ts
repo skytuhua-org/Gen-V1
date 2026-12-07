@@ -104,7 +104,7 @@ describe('AgentWorkPanel', () => {
     const first = page.locator('.agents-work-input').filter({hasText: 'first queued'});
     await expect(first).toContainText('#1');
     await expect(page.locator('.agents-work-input').filter({hasText: 'already entered'})).toContainText('entered runtime');
-    await expect(page.locator('.agents-work-input').filter({hasText: 'ambiguous'})).toContainText('unknown — awaiting native receipt reconciliation: acknowledgment lost');
+    await expect(page.locator('.agents-work-input').filter({hasText: 'ambiguous'})).toContainText('unknown, awaiting native receipt reconciliation: acknowledgment lost');
     await expect(page.locator('.agents-work-input').filter({hasText: 'already entered'}).getByLabel('Edit input')).toHaveCount(0);
     await first.getByLabel('Move input later').click();
     await expect.poll(async () => page.evaluate(() => window.__sent.map((entry: {type?:string;payload?:Record<string,unknown>}) => `${entry.type}:${(entry.payload?.orderedIds as string[] | undefined)?.join(',')}`))).toContain('agentWork.input.reorder:in-2,in-1');

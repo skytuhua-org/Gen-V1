@@ -25,7 +25,7 @@ export const integrationStatusSchema=z.strictObject({
  mode:ponytailModeSchema.optional(),
 });
 export const integrationInventoryResponseSchema=z.strictObject({integrations:z.array(integrationStatusSchema).max(INTEGRATION_IDS.length)});
-export interface IntegrationStatus {id:IntegrationId;name:string;version:string;installed:boolean;enabled:boolean;state:'ready'|'disabled'|'missing'|'starting'|'running'|'stopping'|'error'|'needs-configuration';capabilities:{skills:string[];mcp:boolean;hooks:string[];commands:string[]};error?:string;configured?:boolean;mode?:PonytailMode}
+export type IntegrationStatus = z.infer<typeof integrationStatusSchema>;
 export interface IntegrationScope {authority:{kind:'local'}|{kind:'company';companyId:string};projectId?:string;threadId?:string;modelId?:string;accountId?:string|null}
 export interface NativeCompletion {output:string;usage?:Partial<RuntimeUsage>}
 export type HostComplete=(scope:IntegrationScope,prompt:string,signal?:AbortSignal)=>Promise<NativeCompletion>;

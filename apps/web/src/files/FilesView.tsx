@@ -66,6 +66,7 @@ export function FilesView({
 	preview,
 	selector,
 	download,
+	lineAttribution,
 	headerActions,
 	dirtyPath,
 	onPreviewKeyDown,
@@ -93,6 +94,7 @@ export function FilesView({
 	download?: string;
 	/** Manual-edit toolbar rendered in the preview header (T06); absent in view mode. */
 	headerActions?: ReactNode;
+	lineAttribution?: { action: ReactNode; inspector: ReactNode };
 	/** Selected row marked as having unsaved edits. */
 	dirtyPath?: string;
 	/** Scoped key handling for the preview region (files.edit on E). */
@@ -623,6 +625,7 @@ export function FilesView({
 									{displayFilePath(selected.name)}
 								</strong>
 								{preview.controls}
+								{lineAttribution?.action}
 								{projectPreviews && slots && (
 									<>
 										<button
@@ -708,6 +711,7 @@ export function FilesView({
 									/>
 								)}
 							</header>
+							{lineAttribution?.inspector}
 							<div
 								className="files-preview-content"
 								tabIndex={0}
