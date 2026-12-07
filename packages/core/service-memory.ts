@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import { existsSync } from 'node:fs';
 import { Store } from "../storage/store.ts";
 import { capabilityEnabled } from "./capability-flags.ts";
@@ -48,6 +49,26 @@ function storedMemoryThreads(store: Store): Thread[] {
 	return rows.flatMap(row => {
 		const thread = storedExecutionThread(store, row.id);
 		return thread ? [thread] : [];
+	});
+}
+
+function invalidMemoryAdmissionState(): never {
+	throw new HarnessError('MEMORY_ADMISSION_STORE_INVALID', 'Durable learning admission state is invalid.');
+}
+const memoryMessageSchema = z.looseObject({
+	id: z.string().min(1), threadId: z.string().min(1), role: z.enum(['user', 'assistant', 'activity']), runId: z.string().nullable().optional(),
+});
+function storedMemoryMessages(store: Store, threadId: string): Message[] {
+	const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all('message', threadId) as { id: string; threadId: string | null; body: string }[];
+	return rows.map(row => {
+		let value: unknown;
+		try { value = JSON.parse(row.body); }
+		catch { invalidMemoryAdmissionState(); }
+		const parsed = memoryMessageSchema.safeParse(value);
+		if (!parsed.success) invalidMemoryAdmissionState();
+		const message = parsed.data as unknown as Message;
+		if (message.id !== row.id || message.threadId !== threadId || row.threadId !== threadId) invalidMemoryAdmissionState();
+		return message;
 	});
 }
 
@@ -130,7 +151,7 @@ export class ServiceMemory {
 		if (host.isClosed() || !host.learningSupported() || host.learning.busy) return false;
 		const thread = storedExecutionThread(store, ctx.threadId), preferences = host.preferences();
 		if (!thread || thread.sideParentId || thread.mode === 'plan' || thread.epoch !== ctx.epoch || thread.runId || !thread.modelId || !isConnectionProviderId(modelProvider(thread.modelId)) || !['ready', 'completed'].includes(thread.status) || storedExecutionArchiveMarker(store, thread.id) || storedMemoryThreads(store).some(item => item.runId) || host.hasGate(thread.id) || storedMemoryOutboxes(store, thread.id).some(input => input.status !== 'handled') || storedMemoryOperations(store, thread.id).some(op => ['prepared', 'running', 'unknown'].includes(op.status)) || !preferences.learningEnabled || !force && (!preferences.learningInterval || (host.learningCalls.get(thread.id) ?? 0) < preferences.learningInterval)) return false;
-		if (!store.all<Message>('message', thread.id).some(message => message.role === 'assistant' && message.runId === ctx.runId)) return false;
+		if (!storedMemoryMessages(store, thread.id).some(message => message.role === 'assistant' && message.runId === ctx.runId)) return false;
 		const job: LearningJob = { source: { ...ctx }, modelId: thread.modelId, accountId: thread.accountId ?? null, thinkingLevel: thread.thinkingLevel, prompt: learningReviewPrompt(store, thread, ctx, skillIndex(store)) };
 		host.learningCalls.set(thread.id, 0);
 		store.internal('learning.started', thread.id, () => { const old = store.get<Snapshot['learning']>('learningStatus', 'global'); store.put('learningStatus', 'global', null, { ...old, supported: true, status: 'reviewing', lastReview: { sourceThreadId: thread.id, sourceRunId: ctx.runId, modelId: job.modelId, accountId: job.accountId, status: 'reviewing', startedAt: now(), toolCalls: 0, inputBytes: Buffer.byteLength(job.prompt), appliedChanges: 0 } }); });

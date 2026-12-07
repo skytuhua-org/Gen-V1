@@ -91,3 +91,12 @@ it('validates operation and outbox admission evidence before idle learning admis
   await expect(outboxCase.memory.reviewAfter({ threadId: outboxCase.thread.id, runId: 'run-a', epoch: 1 }, true)).rejects.toMatchObject({ code: 'MEMORY_AUXILIARY_STORE_INVALID' });
   expect(outboxCase.start).not.toHaveBeenCalled();
 });
+
+it('rejects custody-inconsistent message evidence before idle learning admission', async () => {
+  const x = fixture();
+  x.store.internal('fixture.miscustodied-message', x.thread.id, () => x.store.put('message', 'message-a', x.thread.id, {
+    id: 'message-a', threadId: 'foreign-thread', role: 'assistant', content: 'Completed the requested work.', createdAt: '2026-12-07T00:00:00.000Z', runId: 'run-a',
+  }));
+  await expect(x.memory.reviewAfter({ threadId: x.thread.id, runId: 'run-a', epoch: 1 }, true)).rejects.toMatchObject({ code: 'MEMORY_ADMISSION_STORE_INVALID' });
+  expect(x.start).not.toHaveBeenCalled();
+});
