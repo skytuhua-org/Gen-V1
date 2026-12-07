@@ -36,6 +36,7 @@ import { sha256Hex } from '../../packages/core/hash.ts';
 import { writeStoreEvent, type Store } from '../../packages/storage/store.ts';
 import type { ReadSyncHost } from '../../packages/core/read-sync.ts';
 
+const PAIRING_PRUNE_BATCH = 16;
 const TLS_IDENTITY_MAX_BYTES = 64 * 1024;
 
 /** M17 device pairing host (S02/D01/D02). The host owns pairing records and
@@ -60,6 +61,11 @@ function pairingRow(store: Store, kind: string, id: string): { threadId: string 
   const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
   return row === undefined ? null : { threadId: row.threadId, value: parsePairingJson(row.body) };
 }
+function checkedPairingState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidPairingState();
+  return parsed.data as T;
+}
 function checkedPairingRequest(value: unknown, pairingId: string, threadId: string | null): PairingRequestV1 {
   const parsed = pairingRequestV1Schema.safeParse(value);
   if (!parsed.success || parsed.data.pairingId !== pairingId || threadId !== null) invalidPairingState();
@@ -79,6 +85,15 @@ function storedDeviceGrant(store: Store, grantId: string): DeviceGrantV1 | null 
   return row === null ? null : checkedDeviceGrant(row.value, grantId, row.threadId);
 }
 
+const pairingProjectSchema = z.looseObject({id: z.string().min(1), authority: z.looseObject({kind: z.string().min(1)})});
+function storedPairingProject(store: Store, projectId: string): {id: string; authority: {kind?: string}} | null {
+  const row = pairingRow(store, 'workspaceProject', projectId);
+  if (!row) return null;
+  const project = checkedPairingState(pairingProjectSchema, row.value) as {id: string; authority: {kind?: string}};
+  if (project.id !== projectId || row.threadId !== null) invalidPairingState();
+  return project;
+}
+
 interface RateDeps { now?: () => number; submitInputAvailable?: () => boolean }
 
 export class DevicePairingHost {
@@ -96,13 +111,23 @@ export class DevicePairingHost {
    * pending records. */
   private rateLimit(binding: string) {
     const cutoff = this.now() - PAIRING_FAILED_ATTEMPT_WINDOW_MS;
-    const kept = (this.failures.get(binding) ?? []).filter(at => at > cutoff);
-    if (kept.length >= PAIRING_MAX_FAILED_ATTEMPTS) throw new HarnessError(PAIRING_RATE_LIMITED, 'Too many failed pairing attempts. Try again later.');
-    this.failures.set(binding, kept);
+    // fail() moves the latest failure to the end. Reclaim idle identities in
+    // bounded batches without allocating counters for successful callers.
+    let pruned = 0;
+    for (const [key, hits] of this.failures) {
+      if (pruned === PAIRING_PRUNE_BATCH || hits.some(at => at > cutoff)) break;
+      this.failures.delete(key);
+      pruned++;
+    }
+    const hits = this.failures.get(binding);
+    if (hits && hits.filter(at => at > cutoff).length >= PAIRING_MAX_FAILED_ATTEMPTS)
+      throw new HarnessError(PAIRING_RATE_LIMITED, 'Too many failed pairing attempts. Try again later.');
   }
   private fail(binding: string) {
-    const kept = (this.failures.get(binding) ?? []).filter(at => at > this.now() - PAIRING_FAILED_ATTEMPT_WINDOW_MS);
-    kept.push(this.now());
+    const stamp = this.now();
+    const kept = (this.failures.get(binding) ?? []).filter(at => at > stamp - PAIRING_FAILED_ATTEMPT_WINDOW_MS);
+    kept.push(stamp);
+    this.failures.delete(binding);
     this.failures.set(binding, kept);
   }
 
@@ -124,8 +149,6 @@ export class DevicePairingHost {
     if (!capabilityEnabled('remote.readSyncV1')) throw new HarnessError('CAPABILITY_DENIED', 'Remote read synchronization is disabled on this host.');
     this.rateLimit(clientBinding);
     const cutoff = this.now();
-    const pending = this.requests().filter(item => (item.state === 'ISSUED' || item.state === 'PENDING_APPROVAL') && Date.parse(item.expiresAt) > cutoff);
-    if (pending.length >= PAIRING_MAX_PENDING) throw new HarnessError(PAIRING_RATE_LIMITED, 'Too many pending pairing requests. Approve or deny existing requests first.');
     const challenge = randomBytes(PAIRING_CHALLENGE_BYTES).toString('hex');
     const request: PairingRequestV1 = pairingRequestV1Schema.parse({
       pairingId: `pair-${randomUUID()}`,
@@ -140,6 +163,18 @@ export class DevicePairingHost {
       consumedAt: null,
     });
     const issued = writeStoreEvent(this.store,'device.pairing.issued', () => {
+      let pending = 0, pruned = 0;
+      for (const item of this.requests()) {
+        const expires = Date.parse(item.expiresAt);
+        if (expires > cutoff && (item.state === 'ISSUED' || item.state === 'PENDING_APPROVAL')) pending++;
+        // Preserve recent expiry/replay diagnostics. Only the one-time request
+        // expires here; grants, events and receipts remain durable.
+        if (expires <= cutoff - PAIRING_CHALLENGE_TTL_MS && pruned < PAIRING_PRUNE_BATCH) {
+          this.store.remove('pairingRequest', item.pairingId);
+          pruned++;
+        }
+      }
+      if (pending >= PAIRING_MAX_PENDING) throw new HarnessError(PAIRING_RATE_LIMITED, 'Too many pending pairing requests. Approve or deny existing requests first.');
       this.store.put('pairingRequest', request.pairingId, null, request);
       return { pairingId: request.pairingId, expiresAt: request.expiresAt };
     });
@@ -174,7 +209,7 @@ export class DevicePairingHost {
   private projectsExist(projects: readonly string[]) {
     for (const projectId of projects) {
       if (projectId === PERSONAL_PROJECT_SCOPE) continue;
-      const project = this.store.get<{ authority?: { kind?: string } }>('workspaceProject', projectId);
+      const project = storedPairingProject(this.store, projectId);
       if (!project || project.authority?.kind !== 'local') throw new HarnessError('CAPABILITY_DENIED', 'A requested project is not a connected personal project.');
     }
   }
@@ -306,7 +341,7 @@ export class DevicePairingHost {
         revokedAt: grant.revokedAt, lastSeenAt: grant.lastSeenAt, grantGeneration: grant.grantGeneration,
         state: grant.revokedAt ? 'revoked' : grant.expiresAt && Date.parse(grant.expiresAt) <= now ? 'expired' : 'active',
       })),
-      pending: this.requests().filter(item => item.state === 'PENDING_APPROVAL').map(item => ({
+      pending: this.requests().filter(item => item.state === 'PENDING_APPROVAL' && Date.parse(item.expiresAt) > now).map(item => ({
         pairingId: item.pairingId, deviceIdentity: item.deviceIdentity, requestedScopes: item.requestedScopes,
         requestedProjects: item.requestedProjects, claimedAt: item.claimedAt, expiresAt: item.expiresAt,
       })),

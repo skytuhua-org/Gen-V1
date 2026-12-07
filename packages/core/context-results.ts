@@ -1,5 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { types } from 'node:util';
+import { sha256Hex as digest } from './hash.ts';
 import type { ContextResultOwnerV1, ToolResultHandleV1 } from '../contracts/request-context.ts';
 
 export const CONTEXT_PREVIEW_CAP_BYTES = 16 * 1024;
@@ -20,7 +21,6 @@ type Read = { owner: ContextResultOwnerV1; handle: string; offset: number; lengt
 type Preview = { preview: string; omittedBytes: number; handle: string | null; status: 'AVAILABLE' | 'FULL_RESULT_UNAVAILABLE' };
 type Range = { status: 'OK'; bytes: Uint8Array; offset: number; totalBytes: number; omittedBytes: number } |
   { status: 'UNAVAILABLE' | 'INVALID_RANGE' };
-const digest = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const sameOwner = (a: ContextResultOwnerV1, b: ContextResultOwnerV1) =>
   a.threadId === b.threadId && a.workspaceId === b.workspaceId && a.accountId === b.accountId;
 

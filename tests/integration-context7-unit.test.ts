@@ -4,7 +4,7 @@ import fs,{link,mkdtemp,rm,truncate,utimes,writeFile} from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {inlineJson} from '../packages/integrations/inline-json.ts';
+import {boundedIntegrationJson,inlineJson} from '../packages/integrations/inline-json.ts';
 import {Context7SecretReferences,observeContext7Executable} from '../packages/integrations/context7-secret-reference.ts';
 import {captureContext7Binding,withContext7Binding,type Context7LaunchDescriptor} from '../packages/integrations/context7-execution.ts';
 import {ordinaryFile,payloadPath,readManifest,verifyDefinition} from '../packages/integrations/manifest.ts';
@@ -36,6 +36,21 @@ describe('inlineJson',()=>{
   expect(()=>inlineJson(Array.from({length:10001},()=>0))).toThrow('exceeds its bound');
   const wide:{[k:string]:string}={};for(let i=0;i<9;i++)wide['k'+i]='x'.repeat(120*1024);
   expect(()=>inlineJson(wide)).toThrow('exceeds its bound');
+ });
+});
+
+describe('boundedIntegrationJson',()=>{
+ it('copies ordinary JSON data while allowing loader-looking strings as data',()=>{
+  const input={query:'file://ordinary text',nested:['package:ordinary text',1,null,true]};
+  const output=boundedIntegrationJson(input) as typeof input;
+  expect(output).toEqual(input);expect(output.nested).not.toBe(input.nested);
+ });
+ it('rejects non-JSON values, excessive structure and oversized payloads',()=>{
+  for(const value of [undefined,Number.NaN,Number.POSITIVE_INFINITY,()=>1,new Date(),new Map()])expect(()=>boundedIntegrationJson(value)).toThrow('inline JSON values');
+  let deep:unknown={v:1};for(let i=0;i<21;i++)deep=[deep];
+  expect(()=>boundedIntegrationJson(deep)).toThrow('exceeds its bound');
+  expect(()=>boundedIntegrationJson(Array.from({length:10001},()=>0))).toThrow('exceeds its bound');
+  expect(()=>boundedIntegrationJson(['x'.repeat(512*1024),'y'.repeat(512*1024)])).toThrow('exceeds its bound');
  });
 });
 
