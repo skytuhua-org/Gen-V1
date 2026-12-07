@@ -344,6 +344,35 @@ test('a stale-panel mark cannot revive after the newer edit is reverted',async({
  await expect(second.locator('.live-change-list')).toContainText('Changed since viewed');
 });
 
+test('a failed refresh does not gain causal authority over a newer viewed mark',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[{path:'a.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}}];
+ const{panel:first,state}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ const second=page.getByRole('region',{name:'second PR panel',exact:true});
+ await expect(first.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ let failNext=false;
+ await page.route('**/api/projects/project-one/git?*',route=>{
+  if(failNext){failNext=false;return route.fulfill({status:500,json:{error:{message:'Synthetic refresh failure'}}});}
+  return route.fulfill({json:{head:state.head,revision:state.revision,branch:'gen/review',mode:'managed',gitWrite:state.gitWrite,files,diff:'',stagedDiff:'',truncated:false,review:{version:1,owner:'owner-fixture'}}});
+ });
+ failNext=true;
+ await first.getByRole('button',{name:'Refresh',exact:true}).click();
+ await expect(first.locator('.error-text[role="status"]').filter({hasText:'Synthetic refresh failure'})).toBeVisible();
+ files.push({path:'b.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('b')}}});
+ state.revision='d'.repeat(64);
+ await second.getByRole('button',{name:'Refresh',exact:true}).click();
+ await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 2 viewed');
+ await second.getByRole('checkbox',{name:'Mark b.txt as viewed',exact:true}).click();
+ await expect(second.locator('.viewed-progress')).toHaveText('1 of 2 viewed');
+ await page.waitForTimeout(100);
+ state.revision='e'.repeat(64);
+ await first.getByRole('button',{name:'Refresh',exact:true}).click();
+ await expect(first.locator('.review-revision')).toHaveAttribute('title',state.revision);
+ await expect(first.locator('.viewed-progress')).toHaveText('1 of 2 viewed');
+});
+
 test('PR submission rechecks the worktree before creating or reviewing',async({page})=>{
  const{panel,state,actions}=await pullRequestFixture(page);await panel.getByRole('button',{name:'New draft PR',exact:true}).click();await panel.getByRole('textbox',{name:'Title',exact:true}).fill('Stale before submit');state.revision='d'.repeat(64);await panel.getByRole('button',{name:'Create draft PR',exact:true}).click();await expect(panel.locator('.error-text[role="status"]')).toContainText('changed');expect(actions).toHaveLength(0);
  state.revision='c'.repeat(64);await panel.getByRole('button',{name:'#12 PR 12',exact:true}).click();await panel.getByRole('textbox',{name:'Review comment',exact:true}).fill('Stale review');state.gitWrite=false;await panel.getByRole('button',{name:'Approve',exact:true}).click();await expect(panel.locator('.error-text[role="status"]')).toContainText('writable');expect(actions).toHaveLength(0);await expect(panel.getByRole('textbox',{name:'Review comment',exact:true})).toHaveValue('Stale review');

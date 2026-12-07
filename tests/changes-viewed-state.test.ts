@@ -6,7 +6,7 @@ vi.mock('../apps/web/src/journal.ts',()=>({
 }));
 
 const {journalReadRecord,journalCompareAndSwap}=await import('../apps/web/src/journal.ts');
-const {VIEWED_CAPACITY,emptyViewedRecord,markViewed,mutateViewed,parseViewedRecord,reconcileViewed,mergeReconciledViewed,unmarkViewed,viewedKey}=await import('../apps/web/src/changes-viewed-state.ts');
+const {VIEWED_CAPACITY,emptyViewedRecord,markViewed,mutateViewed,parseViewedRecord,reconcileViewed,mergeReconciledViewed,sameViewedEntries,unmarkViewed,viewedKey}=await import('../apps/web/src/changes-viewed-state.ts');
 
 const fp=(tag:string)=>`v1:${tag.padEnd(64,'0')}`.slice(0,67) as string;
 const members=(entries:[string,{fingerprint:string}|{unavailable:string}|undefined][])=>new Map(entries);
@@ -101,6 +101,22 @@ it('merging a concurrent stale invalidation preserves the causally newer entry',
  expect(mergeReconciledViewed(base,reconciled,latest).entries).toEqual([newer]);
 });
 
+it('compares checklist entries independently of panel row order',()=>{
+ const first={path:'a.txt',fingerprint:fp('1'),changedSinceViewed:false,snapshotRequestedAt:100};
+ const second={path:'b.txt',fingerprint:fp('2'),changedSinceViewed:true,snapshotRequestedAt:200};
+ expect(sameViewedEntries([first,second],[second,first])).toBe(true);
+ expect(sameViewedEntries([first,second],[second,{...first,changedSinceViewed:true}])).toBe(false);
+ expect(sameViewedEntries([first,second],[second])).toBe(false);
+});
+
+it('a saved viewed mark for the same fingerprint beats an automatic reopening',()=>{
+ const reopening={path:'a.txt',fingerprint:fp('1'),changedSinceViewed:true,snapshotRequestedAt:200};
+ const viewed={path:'a.txt',fingerprint:fp('1'),changedSinceViewed:false,snapshotRequestedAt:150};
+ const base={version:1 as const,entries:[]},reconciled={version:1 as const,entries:[reopening]},latest={version:1 as const,entries:[viewed]};
+ expect(mergeReconciledViewed(base,reconciled,latest).entries).toEqual([viewed]);
+ expect(mergeReconciledViewed(base,{version:1,entries:[viewed]},{version:1,entries:[reopening]}).entries).toEqual([viewed]);
+});
+
 it('merging still applies snapshot invalidation only to rows unchanged since the base read',()=>{
  const base={version:1 as const,entries:[{path:'edited.txt',fingerprint:fp('1'),changedSinceViewed:false},{path:'gone.txt',fingerprint:fp('2'),changedSinceViewed:false}]};
  const reconciled={version:1 as const,entries:[{path:'edited.txt',fingerprint:fp('9'),changedSinceViewed:true}]};
@@ -118,7 +134,9 @@ it('mark replaces the entry, unmark removes it, capacity is enforced',()=>{
 it('a mark from an older snapshot cannot overwrite a causally newer entry',()=>{
  const newer={path:'a.txt',fingerprint:fp('2'),changedSinceViewed:true,snapshotRequestedAt:200};
  const record={version:1 as const,entries:[newer]};
- expect(markViewed(record,'a.txt',fp('1'),100).entries).toEqual([newer]);
+ expect(()=>markViewed(record,'a.txt',fp('1'),100)).toThrow(/newer changed state/i);
+ const alreadyViewed={path:'a.txt',fingerprint:fp('2'),changedSinceViewed:false,snapshotRequestedAt:200};
+ expect(markViewed({version:1,entries:[alreadyViewed]},'a.txt',fp('1'),100).entries).toEqual([alreadyViewed]);
  expect(markViewed(record,'a.txt',fp('1'),200).entries).toEqual([{path:'a.txt',fingerprint:fp('1'),changedSinceViewed:false,snapshotRequestedAt:200}]);
  expect(markViewed(record,'a.txt',fp('1'),300).entries).toEqual([{path:'a.txt',fingerprint:fp('1'),changedSinceViewed:false,snapshotRequestedAt:300}]);
 });

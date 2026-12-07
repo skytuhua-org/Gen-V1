@@ -7,7 +7,7 @@ import type {PanelBinding,WorkspacePanelKind} from '../../../packages/contracts/
 import {workspaceActionEnvelopeSchema,workspaceActionPayloadSchemas,createdPullRequestResultSchema} from '../../../packages/contracts/workspace-action-outcomes';
 import {projectPullRequestListResponseSchema} from '../../../packages/contracts/workspace';
 import type {FileReviewIdentity,GitFile,GitStatus} from '../../../packages/workspace/tools.ts';
-import {type ViewedRowState,type ViewedView,markViewed,mutateViewed,parseViewedRecord,reconcileViewed,mergeReconciledViewed,unmarkViewed,viewedKey} from './changes-viewed-state.ts';
+import {type ViewedRowState,type ViewedView,markViewed,mutateViewed,parseViewedRecord,reconcileViewed,mergeReconciledViewed,sameViewedEntries,unmarkViewed,viewedKey} from './changes-viewed-state.ts';
 import {Modal} from '../../../packages/ui-shell/Modal';
 import {toast} from '../../../packages/ui-shell/Toast';
 import {ApiError,authenticated,csrfToken,read} from './api.ts';
@@ -40,7 +40,7 @@ const post=<T,>(url:string,body:unknown,isCurrent?:()=>boolean)=>authenticated((
 const message=(error:unknown)=>error instanceof Error?error.message:'The project tool could not complete this request.';
 function useProjectRequest<T>(url:string,active:boolean,schema?:z.ZodType<T>){
  const[value,setValue]=useState<T|null>(null),[error,setError]=useState(''),[errorCode,setErrorCode]=useState(''),requestedAt=useRef(0),generation=useRef(0),pending=useRef<AbortController|null>(null),activeLoad=useRef<(()=>Promise<void>)|null>(null);
- const load=useCallback(async():Promise<void>=>{if(activeLoad.current!==load)return;const captured=++generation.current,started=Date.now();requestedAt.current=started;pending.current?.abort();const controller=new AbortController();pending.current=controller;setError('');setErrorCode('');try{const raw=await get<unknown>(url,controller.signal);let next:T;if(schema){const parsed=schema.safeParse(raw);if(!parsed.success)throw Error('The project response is invalid.');next=parsed.data;}else next=raw as T;if(captured===generation.current)setValue(next);}catch(error){if(captured===generation.current&&!controller.signal.aborted){setError(message(error));setErrorCode(error instanceof ApiError?error.code:'');}}finally{if(pending.current===controller)pending.current=null;}},[url,schema]);
+ const load=useCallback(async():Promise<void>=>{if(activeLoad.current!==load)return;const captured=++generation.current,started=Date.now();pending.current?.abort();const controller=new AbortController();pending.current=controller;setError('');setErrorCode('');try{const raw=await get<unknown>(url,controller.signal);let next:T;if(schema){const parsed=schema.safeParse(raw);if(!parsed.success)throw Error('The project response is invalid.');next=parsed.data;}else next=raw as T;if(captured===generation.current){requestedAt.current=started;setValue(next);}}catch(error){if(captured===generation.current&&!controller.signal.aborted){setError(message(error));setErrorCode(error instanceof ApiError?error.code:'');}}finally{if(pending.current===controller)pending.current=null;}},[url,schema]);
  activeLoad.current=load;
  useEffect(()=>{activeLoad.current=load;setValue(null);requestedAt.current=0;if(active)void load();return()=>{activeLoad.current=null;generation.current++;pending.current?.abort();pending.current=null;requestedAt.current=0;};},[load,active]);return{value,error,errorCode,load,setError,requestedAt};
 }
@@ -121,7 +121,7 @@ function DiffBody({base,query,active,fallback,checkpointOwner,selectiveEnabled=f
    try{
     const snapshotRequestedAt=requestedAt.current,record=await journalReadRecord(key),stored=parseViewedRecord(record?.value),{record:next,states}=reconcileViewed(stored,members,snapshotRequestedAt,record?.updatedAt??0);
     if(cancelled||generation.current!==captured)return;
-    if(JSON.stringify(next)!==JSON.stringify(stored)&&!await mutateViewed(key,current=>mergeReconciledViewed(stored,next,current)))throw new Error('Viewed status could not be saved.');
+    if(!sameViewedEntries(next.entries,stored.entries)&&!await mutateViewed(key,current=>mergeReconciledViewed(stored,next,current)))throw new Error('Viewed status could not be saved.');
     if(cancelled||generation.current!==captured)return;
     const reopened=[...states.values()].filter(state=>state==='changed').length;
     setChecklist({state:'ready',states,viewed:[...states.values()].filter(state=>state==='viewed').length,total:members.size});

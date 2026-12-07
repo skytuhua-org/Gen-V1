@@ -41,6 +41,20 @@ export function reconcileViewed(record:ViewedRecord,members:ReadonlyMap<string,F
 }
 
 const sameEntry=(a:{fingerprint:string;changedSinceViewed:boolean;snapshotRequestedAt?:number}|undefined,b:{fingerprint:string;changedSinceViewed:boolean;snapshotRequestedAt?:number}|undefined)=>!!a&&!!b&&a.fingerprint===b.fingerprint&&a.changedSinceViewed===b.changedSinceViewed&&a.snapshotRequestedAt===b.snapshotRequestedAt;
+const entryKey=(entry:ViewedRecord['entries'][number])=>[entry.path,entry.fingerprint,entry.changedSinceViewed?'1':'0',entry.snapshotRequestedAt??''].join('\0');
+/** Order is presentation-local, not viewed-state evidence. Compare entries as a multiset so
+ * two panels with different row order do not rewrite each other's equivalent checklist forever. */
+export function sameViewedEntries(a:ViewedRecord['entries'],b:ViewedRecord['entries']):boolean{
+ if(a.length!==b.length)return false;
+ const counts=new Map<string,number>();
+ for(const entry of a)counts.set(entryKey(entry),(counts.get(entryKey(entry))??0)+1);
+ for(const entry of b){
+  const key=entryKey(entry),count=counts.get(key);
+  if(!count)return false;
+  if(count===1)counts.delete(key);else counts.set(key,count-1);
+ }
+ return counts.size===0;
+}
 /** Three-way merge a snapshot reconciliation into the latest journal value. Rows changed
  * by another writer since this panel read the journal keep that newer state; only rows
  * still at the exact base entry are updated or pruned from the loaded snapshot. */
@@ -50,8 +64,11 @@ export function mergeReconciledViewed(base:ViewedRecord,reconciled:ViewedRecord,
   const initial=before.get(row.path),now=current.get(row.path);
   if(sameEntry(initial,now))entries.push(row);
   else if(now){
-   const rowCausal=row.snapshotRequestedAt??-1,nowCausal=now.snapshotRequestedAt??-1;
-   entries.push(rowCausal>nowCausal?row:now);
+   if(row.fingerprint===now.fingerprint&&row.changedSinceViewed!==now.changedSinceViewed)entries.push(row.changedSinceViewed?now:row);
+   else{
+    const rowCausal=row.snapshotRequestedAt??-1,nowCausal=now.snapshotRequestedAt??-1;
+    entries.push(rowCausal>nowCausal?row:now);
+   }
   }
   handled.add(row.path);
  }
@@ -66,7 +83,10 @@ export function mergeReconciledViewed(base:ViewedRecord,reconciled:ViewedRecord,
 
 export function markViewed(record:ViewedRecord,path:string,fingerprint:string,snapshotRequestedAt?:number):ViewedRecord{
  const existing=record.entries.find(entry=>entry.path===path);
- if(existing?.snapshotRequestedAt!==undefined&&snapshotRequestedAt!==undefined&&existing.snapshotRequestedAt>snapshotRequestedAt)return record;
+ if(existing?.snapshotRequestedAt!==undefined&&snapshotRequestedAt!==undefined&&existing.snapshotRequestedAt>snapshotRequestedAt){
+  if(existing.changedSinceViewed)throw new Error('A newer changed state is already saved. Refresh before marking this file viewed.');
+  return record;
+ }
  const entries=record.entries.filter(entry=>entry.path!==path);
  entries.push({path,fingerprint,changedSinceViewed:false,...(snapshotRequestedAt===undefined?{}:{snapshotRequestedAt})});
  if(entries.length>VIEWED_CAPACITY)throw new Error('The viewed checklist is full. Clear viewed marks and try again.');
