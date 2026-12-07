@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T19:35:19Z",
+  "generatedAt": "2026-12-07T11:14:18.169Z",
   "candidateOnly": true,
-  "candidateSource": "branch devin/m10-task-scheduler-interactive source commit 29a3001107dd818efad876ce98df2b1fc3720fed; rerun after merge/final package if merged product content differs",
+  "candidateSource": "branch devin/m10-task-scheduler-interactive source commits through 63f26c8368c6d674f06035aa5e5f1f8fb78b47a4; live harness run finished 2026-12-07T11:14:18Z; artifact commit only records the evidence",
   "credentialPath": "OpenAI OAuth account material stored locally in the host-approved Pi credential store; secret contents intentionally absent",
   "modelId": "openai/gpt-5.6-luna",
   "status": "PASS",
@@ -13,9 +13,20 @@
     "successNotUnknownOrFailed": true,
     "successCancellationSettled": true,
     "liveModelEvidence": true,
+    "backgroundReviewPhase": true,
     "mutableToolDenied": true,
     "preemptionCancelled": true,
+    "preemptionPermitReleased": true,
+    "preemptionHistoricalAdvisory": true,
     "foregroundCompleted": true
+  },
+  "startedAt": "2026-12-07T11:11:42.557Z",
+  "dataDir": "<harness-data>",
+  "projectRoot": "<review-project>",
+  "setup": {
+    "projectId": "07499e64-8250-4414-8d7b-820438bd8937",
+    "threadId": "98e92cd9-211f-45b4-9e68-7a646bfb5e23",
+    "resourceId": "e151e21a-0eee-4177-9339-0a79260490fa"
   },
   "parent": {
     "status": "ready",
@@ -23,13 +34,24 @@
     "modelId": "openai/gpt-5.6-luna",
     "accountId": null,
     "epoch": 1,
-    "runId": "b00beae5-8212-49a3-93f4-508385c39419",
-    "sentAtMs": 1796583698555,
+    "runId": "c4078f6e-3ad4-458d-aa53-6d8300110fad",
+    "sentAtMs": 1796641909985,
     "turnTiming": {
-      "runId": "b00beae5-8212-49a3-93f4-508385c39419",
-      "threadId": "47b97451-c07b-4e0a-8ced-aea0024a97dd",
-      "startedAt": "2026-12-06T19:01:41.126Z",
-      "endedAt": "2026-12-06T19:01:47.875Z",
+      "runId": "c4078f6e-3ad4-458d-aa53-6d8300110fad",
+      "threadId": "98e92cd9-211f-45b4-9e68-7a646bfb5e23",
+      "startedAt": "2026-12-07T11:11:52.712Z",
+      "endedAt": "2026-12-07T11:12:00.602Z",
+      "outcome": "completed"
+    }
+  },
+  "delegatedParent": {
+    "status": "ready",
+    "runId": "fbc73e1a-43ca-4e9f-be91-b1cff8bbfdb4",
+    "turnTiming": {
+      "runId": "fbc73e1a-43ca-4e9f-be91-b1cff8bbfdb4",
+      "threadId": "98e92cd9-211f-45b4-9e68-7a646bfb5e23",
+      "startedAt": "2026-12-07T11:12:00.841Z",
+      "endedAt": "2026-12-07T11:12:06.486Z",
       "outcome": "completed"
     }
   },
@@ -41,49 +63,49 @@
     }
   },
   "successLane": {
-    "workId": "bb8c5811-93ed-4ce1-910f-93c1191f5fbc",
+    "workId": "7377bdbd-99eb-4f0e-bead-b3fc11ffcca3",
     "admittedState": "QUEUED",
     "blockedReason": null,
     "advisory": {
-      "forkId": "fork-bffb48abf0ba-13771bd2-b022-42e2-a9dd-5194ff5555a7",
-      "parentThreadId": "47b97451-c07b-4e0a-8ced-aea0024a97dd",
-      "sourceCutDigest": "bffb48abf0baa3cff4773f8390c1284b17e3ec52498a4c8c2a8320c3f4bdfc1a",
+      "forkId": "fork-6243655a4ec6-9ba270af-1f37-4d35-a82d-591d0c626c0f",
+      "parentThreadId": "98e92cd9-211f-45b4-9e68-7a646bfb5e23",
+      "sourceCutDigest": "6243655a4ec638a4f05d58ef1ee716cc6acee64ae156a3eebc06fad5f62dbfe8",
       "historical": false,
-      "contentLength": 295,
-      "contentPreview": "No action needed. The source cut contains only the readiness acknowledgment; no unfinished implementation, verification, or blocker is identified.\n\nSkipped: repository inspection, since the source cut provides no task to review.  \nRisk: later parent messages may introduce work not present here.",
+      "contentLength": 2548,
+      "contentPreview": "1. **Unfinished work:** The source cut contains no implementation diff, runtime traces, or completed verification. This review can establish the custody boundary, but it cannot claim repository-specific failure evidence.\n\n2. **In-process ownership** is simplest and gives the best native locking and budget accounting, but supervisor restart or host close terminates the worker and loses volatile state. Orphaned grandchildren are possible if child creation escapes the supervisor\u2019s cancellation tree",
       "modelEvidence": {
         "budget": {
           "maxCalls": 2,
           "maxTokens": 16000
         },
         "requestCount": 1,
-        "inputTokens": 9902,
-        "outputTokens": 127,
+        "inputTokens": 10366,
+        "outputTokens": 1487,
         "cacheReadTokens": null,
         "cacheWriteTokens": null,
-        "totalTokens": 10029,
+        "totalTokens": 11853,
         "requests": [
           {
             "sequence": 1,
-            "phase": "foreground",
+            "phase": "background",
             "outcome": "completed",
             "usage": {
-              "inputTokens": 9902,
-              "outputTokens": 127,
+              "inputTokens": 10366,
+              "outputTokens": 1487,
               "cacheReadTokens": null,
               "cacheWriteTokens": null,
               "cost": null
             },
             "usageConvention": "provider-reported",
             "timings": {
-              "queued": 1796583773829,
-              "acquired": 0.25539999999455176,
-              "runtimeReady": 0.3570999999938067,
-              "requestSent": 0.390400000003865,
-              "firstProviderDelta": 6444.495299999995,
+              "queued": 1796641992990,
+              "acquired": 0.22950000000128057,
+              "runtimeReady": 0.39429999999993015,
+              "requestSent": 0.3974000000016531,
+              "firstProviderDelta": 22979.294900000008,
               "firstPublicDelta": null,
-              "settled": 7336.567299999995,
-              "teardownConfirmed": 7336.659100000004
+              "settled": 30750.91750000001,
+              "teardownConfirmed": 30750.973700000002
             }
           }
         ]
@@ -95,41 +117,108 @@
       "error": null,
       "invalidated": false
     },
-    "occurrenceKey": "[\"bb8c5811-93ed-4ce1-910f-93c1191f5fbc:idle\",1,1796583768194]",
+    "occurrenceKey": "[\"7377bdbd-99eb-4f0e-bead-b3fc11ffcca3:idle\",1,1796641986902]",
     "cancellation": {
       "state": "SETTLED",
       "outcome": "CANCELLED",
       "error": null,
-      "settledAtMs": 1796583781440,
+      "settledAtMs": 1796642024335,
       "wakeupState": "CANCELLED"
     }
   },
   "preemptionLane": {
-    "workId": "2619f4b6-d313-4b31-a521-ef3d0c4090bc",
+    "workId": "616e7348-397c-4911-ade7-7cf1c728e1d1",
     "admittedState": "QUEUED",
     "blockedReason": null,
     "runningObserved": {
       "state": "RUNNING",
-      "startedAtMs": 1796583781760,
-      "lastRunAtMs": 1796583781760
+      "startedAtMs": 1796642024751,
+      "lastRunAtMs": 1796642024751
     },
+    "nativeSession": {
+      "path": "<pi-session>",
+      "mtimeMs": 1796642032665.5974,
+      "birthtimeMs": 1796642032665.5974,
+      "size": 48887
+    },
+    "dynamicPreemptTiming": {
+      "assistantSeenAtMs": 1796642051704,
+      "preemptionSentAtMs": 1796642051814,
+      "sendAfterAssistantMs": 110,
+      "nativeSessionMs": 1796642032665.5974,
+      "runningToNativeMs": 7914.597412109375
+    },
+    "advisories": [
+      {
+        "occurrenceKey": "[\"616e7348-397c-4911-ade7-7cf1c728e1d1:idle\",1,1796642024340]",
+        "invalidated": true,
+        "hasAdvisory": true,
+        "contentLength": 2334,
+        "historical": true,
+        "modelEvidence": {
+          "budget": {
+            "maxCalls": 2,
+            "maxTokens": 16000
+          },
+          "requestCount": 1,
+          "inputTokens": 10370,
+          "outputTokens": 944,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "totalTokens": 11314,
+          "requests": [
+            {
+              "sequence": 1,
+              "phase": "background",
+              "outcome": "completed",
+              "usage": {
+                "inputTokens": 10370,
+                "outputTokens": 944,
+                "cacheReadTokens": null,
+                "cacheWriteTokens": null,
+                "cost": null
+              },
+              "usageConvention": "provider-reported",
+              "timings": {
+                "queued": 1796642030055,
+                "acquired": 0.11720000000786968,
+                "runtimeReady": 0.20829999999841675,
+                "requestSent": 0.20979999999690335,
+                "firstProviderDelta": 14481.833100000003,
+                "firstPublicDelta": null,
+                "settled": 21737.76109999999,
+                "teardownConfirmed": 21737.811
+              }
+            }
+          ]
+        }
+      }
+    ],
     "workAfter": {
       "state": "SETTLED",
       "outcome": "CANCELLED",
       "error": "Cancellation requested by new foreground work.",
-      "settledAtMs": 1796583785372
+      "settledAtMs": 1796642052096
+    },
+    "permitCustody": {
+      "heldBeforePreemption": true,
+      "heldAfterSettle": false,
+      "preemptionSentAtMs": 1796642051814,
+      "teardownSettlementAtMs": 1796642052096,
+      "settlementLatencyMs": 282,
+      "interpretation": "Settlement of an active preempted fork occurs only after the idle executor reports confirmed native teardown; the capacity permit must still have been held before preemption and be absent after settlement."
     },
     "foregroundAfter": {
       "status": "ready",
       "runId": null,
-      "proofRunId": "f1cea8e3-f1e1-459a-8c1d-deaf478643d3",
+      "proofRunId": "b3bb162d-372c-4b5d-88b6-40fee0327b45",
       "sessionPathPresent": true,
-      "sentAtMs": 1796583781960,
+      "sentAtMs": 1796642051814,
       "turnTiming": {
-        "runId": "f1cea8e3-f1e1-459a-8c1d-deaf478643d3",
-        "threadId": "47b97451-c07b-4e0a-8ced-aea0024a97dd",
-        "startedAt": "2026-12-06T19:03:02.009Z",
-        "endedAt": "2026-12-06T19:03:06.824Z",
+        "runId": "b3bb162d-372c-4b5d-88b6-40fee0327b45",
+        "threadId": "98e92cd9-211f-45b4-9e68-7a646bfb5e23",
+        "startedAt": "2026-12-07T11:14:11.878Z",
+        "endedAt": "2026-12-07T11:14:17.747Z",
         "outcome": "completed"
       }
     }
@@ -139,47 +228,107 @@
     "store": true,
     "profile": true
   },
+  "finishedAt": "2026-12-07T11:14:18.169Z",
   "acceptanceEvidence": {
     "immutableSourceCut": "PASS: exact 64 hex source-cut digest retained in the real advisory",
-    "readOnlyToolBoundary": "PASS: mutable ui_present admission failed closed with INVALID_INPUT before fork allocation; standalone probe also denied file_write and repository_write",
-    "callTokenBudget": "PASS for this live lane: 1 measured request(s), 10029 total tokens against maxCalls=2/maxTokens=16000. Budget enforcement is admission plus reconciled measured spend, not a provider-imposed hard cap.",
-    "foregroundPreemption": "PASS: active idle work settled CANCELLED and foreground completed; exact timings retained",
-    "historicalInvalidation": "PASS combined evidence: live REVIEW lane v7 invalidates active work on a new parent foreground turn and publishes no actionable advisory; deterministic regression proves late completed native output is retained only as invalidated/historical content. The v7 live race itself ended in cancellation before assistant content, so live late-content preservation is not overclaimed.",
+    "readOnlyToolBoundary": "PASS: mutable ui_present admission failed closed before fork allocation; exact-head regression also proves admitted read-only repository tools execute while unadmitted tools remain denied",
+    "callTokenBudget": "PASS for this live lane: 1 measured request(s), 11853 total tokens against maxCalls=2/maxTokens=16000. Budget enforcement is admission plus reconciled measured spend, not a provider-imposed hard cap.",
+    "backgroundReviewPhase": "PASS: every measured fork model request is broker/scheduler evidence phase background; no foreground review request evidence remains",
+    "foregroundPreemption": "PASS: active idle work settled CANCELLED after confirmed teardown, its permit lease was released, and foreground completed; exact timings retained",
+    "historicalInvalidation": "PASS: the live late successful review result was retained only as invalidated historical advisory content and did not merge into foreground messages",
     "nativeLiveLane": "PASS: real OpenAI OAuth parent session, real fork advisory, teardownConfirmed timings, cancellation, and disposal all completed on Windows source"
   },
   "limits": {
     "forkDeadlineMs": 60000,
     "maxCalls": 2,
     "maxTokens": 16000,
-    "measuredTotalTokens": 10029,
+    "measuredTotalTokens": 11853,
     "tokenEnforcementBoundary": "Budget accounting is admission plus reconciled measured spend; it cannot retroactively prevent provider-billed tokens inside a call that overshoots. This lane measured within budget."
   },
   "liveReviewInvalidationLane": {
-    "harness": "live-review-fork-proof-v7",
+    "harness": "live-review-fork-proof-v21",
     "status": "PASS",
     "workKind": "REVIEW",
     "runningObserved": {
       "state": "RUNNING",
-      "startedAtMs": 1796585583356,
-      "lastRunAtMs": 1796585583356
+      "startedAtMs": 1796642024751,
+      "lastRunAtMs": 1796642024751
     },
-    "foregroundSentAtMs": 1796585590649,
+    "nativeSession": {
+      "path": "<pi-session>",
+      "mtimeMs": 1796642032665.5974,
+      "birthtimeMs": 1796642032665.5974,
+      "size": 48887
+    },
+    "dynamicPreemptTiming": {
+      "assistantSeenAtMs": 1796642051704,
+      "preemptionSentAtMs": 1796642051814,
+      "sendAfterAssistantMs": 110,
+      "nativeSessionMs": 1796642032665.5974,
+      "runningToNativeMs": 7914.597412109375
+    },
+    "foregroundSentAtMs": 1796642051814,
     "foregroundTurnOutcome": "completed",
     "workAfter": {
       "state": "SETTLED",
       "outcome": "CANCELLED",
       "error": "Cancellation requested by new foreground work.",
-      "settledAtMs": 1796585591470
+      "settledAtMs": 1796642052096
+    },
+    "permitCustody": {
+      "heldBeforePreemption": true,
+      "heldAfterSettle": false,
+      "preemptionSentAtMs": 1796642051814,
+      "teardownSettlementAtMs": 1796642052096,
+      "settlementLatencyMs": 282,
+      "interpretation": "Settlement of an active preempted fork occurs only after the idle executor reports confirmed native teardown; the capacity permit must still have been held before preemption and be absent after settlement."
     },
     "advisories": [
       {
-        "occurrenceKey": "[\"37228d2f-6dc7-4260-a58c-04c2be6d1234:idle\",1,1796585582628]",
+        "occurrenceKey": "[\"616e7348-397c-4911-ade7-7cf1c728e1d1:idle\",1,1796642024340]",
         "invalidated": true,
-        "hasAdvisory": false,
-        "contentLength": 0,
-        "modelEvidence": null
+        "hasAdvisory": true,
+        "contentLength": 2334,
+        "historical": true,
+        "modelEvidence": {
+          "budget": {
+            "maxCalls": 2,
+            "maxTokens": 16000
+          },
+          "requestCount": 1,
+          "inputTokens": 10370,
+          "outputTokens": 944,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "totalTokens": 11314,
+          "requests": [
+            {
+              "sequence": 1,
+              "phase": "background",
+              "outcome": "completed",
+              "usage": {
+                "inputTokens": 10370,
+                "outputTokens": 944,
+                "cacheReadTokens": null,
+                "cacheWriteTokens": null,
+                "cost": null
+              },
+              "usageConvention": "provider-reported",
+              "timings": {
+                "queued": 1796642030055,
+                "acquired": 0.11720000000786968,
+                "runtimeReady": 0.20829999999841675,
+                "requestSent": 0.20979999999690335,
+                "firstProviderDelta": 14481.833100000003,
+                "firstPublicDelta": null,
+                "settled": 21737.76109999999,
+                "teardownConfirmed": 21737.811
+              }
+            }
+          ]
+        }
       }
     ],
-    "interpretation": "PASS for live invalidation custody: a new parent foreground turn invalidated active REVIEW work, cancellation settled, foreground completed, and no actionable advisory was published. Because native cancellation won this live race, no late assistant content existed to preserve; late successful content preservation is proven by deterministic regression coverage rather than claimed from this live run."
+    "interpretation": "PASS for live invalidation custody: a new parent foreground turn invalidated active REVIEW work, cancellation settled only after teardown, the foreground completed, and the late successful review advisory remained available only as invalidated historical output."
   }
 }
