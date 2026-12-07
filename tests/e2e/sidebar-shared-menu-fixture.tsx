@@ -45,7 +45,7 @@ function Fixture() {
           const update=()=>setRows(current=>current.map(row=>row.id===thread.id?{...row,presentation:{...row.presentation,...value}}:row));
           if(mode==='hold')update();else if(Object.hasOwn(value,'completionAlertsMuted'))setTimeout(update,0);return true;
         }} rename={thread => calls.push({rename: thread})}
-        archive={id => calls.push({archive: id})} detachThread={() => calls.push({detach: true})}
+        archive={id => calls.push({archive: id})} detachThread={async()=>{calls.push({detach: true});return true;}}
         {...(!query.has('custom') ? {onPlaceThread: (thread: ThreadNavigationRow) => calls.push({place: thread})} : {})}/>
       <Toaster/><main><p>Synthetic sidebar menu fixture</p><button onClick={() => setVisible(false)}>Hide mobile sidebar</button>
         <button onClick={() => setLayout(value => ({...value, sidebarCollapsed: true}))}>Collapse sidebar</button>
