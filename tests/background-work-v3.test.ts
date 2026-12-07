@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { drainFixtureCleanups } from "./fixtures/store-fixture-cleanup.ts";
 import { createHash, randomUUID } from "node:crypto";
 import * as childProcess from "node:child_process";
 import { Store } from "../packages/storage/store.ts";
@@ -44,11 +45,29 @@ vi.mock("../packages/core/file-access.ts", async importOriginal => {
   } satisfies typeof actual;
 });
 
-const cleanups: (() => void | Promise<void>)[] = [];
+type FixtureCleanup = () => void | Promise<void>;
+const cleanups: FixtureCleanup[] = [];
+
+// Register each resource as it is acquired, before later setup can throw.
+// The cleanup stack unwinds the coordinator, the current Store, then its root.
+function temporaryStore(prefix: string) {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), prefix));
+  cleanups.push(() => rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }));
+  let active: Store | undefined;
+  cleanups.push(() => active?.close());
+  function openStore() {
+    active?.close();
+    active = undefined;
+    active = new Store(join(root, "state"));
+    return active;
+  }
+  return { root, openStore };
+}
+
 afterEach(async () => {
   for (const key of ["jobs.backgroundV1", "jobs.serviceLifetimeV1", "jobs.idleReviewV1", "integrations.intakeV1", "context.compilerV1", "tools.deferredV1"] as const) __setCapabilityFlagForTests(key, undefined);
   vi.restoreAllMocks();
-  while (cleanups.length) await cleanups.pop()!();
+  await drainFixtureCleanups(cleanups);
 });
 
 const M10_FLAGS = ["jobs.backgroundV1", "jobs.serviceLifetimeV1", "jobs.idleReviewV1", "integrations.intakeV1"] as const;
@@ -107,8 +126,8 @@ async function allowObserved({ spec }: { spec: { executable: string; argv: strin
 
 
 function fixture(options: { idleExecutor?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["idleExecutor"]; gate?: ModelCapacity; executionGate?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["executionGate"]; enqueueFollowUp?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["enqueueFollowUp"]; forkApi?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["forkApi"]; publishOutput?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["publishOutput"]; serviceSupervisor?: ConstructorParameters<typeof BackgroundWorkCoordinator>[0]["serviceSupervisor"]; realClock?: boolean } = {}) {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "m10-background-"));
-  const store = new Store(join(root, "state"));
+  const { root, openStore } = temporaryStore("m10-background-");
+  const store = openStore();
   let clock = 1_700_000_000_000;
   const now = options.realClock ? () => Date.now() : () => clock;
   const advance = (ms: number) => { clock += ms; };
@@ -123,12 +142,46 @@ function fixture(options: { idleExecutor?: ConstructorParameters<typeof Backgrou
     return record;
   });
   const coordinator = new BackgroundWorkCoordinator({ store, now, gate: options.gate, idleExecutor: options.idleExecutor, executionGate: options.executionGate, enqueueFollowUp: options.enqueueFollowUp, forkApi: options.forkApi, publishOutput, serviceSupervisor: options.serviceSupervisor });
+  cleanups.push(() => coordinator.dispose());
   const thread: Thread = { id: "thread-1", title: "Owner", projectName: null, createdAt: new Date(clock).toISOString(), updatedAt: new Date(clock).toISOString(), status: "ready", epoch: 0, runId: null, modelId: null, sessionPath: null };
   store.internal("fixture.thread", thread.id, () => store.put("thread", thread.id, thread.id, thread));
-  cleanups.push(() => { coordinator.dispose(); store.close(); rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); });
   const owner = { threadId: thread.id, runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null };
   return { root, store, coordinator, now, advance, owner, thread };
 }
+
+it("cleans temporary storage after background fixture setup fails", async () => {
+  const stores: Store[] = [];
+  vi.spyOn(Store.prototype, "internal").mockImplementationOnce(function (this: Store) {
+    stores.push(this);
+    throw new Error("fixture setup failed");
+  });
+  const start = cleanups.length;
+  expect(() => fixture()).toThrow("fixture setup failed");
+  const store = stores[0];
+  const root = dirname(store.dataDir);
+  try {
+    await drainFixtureCleanups(cleanups.splice(start));
+    expect(existsSync(root)).toBe(false);
+    expect(() => store.snapshot()).toThrow();
+  } finally {
+    if (existsSync(root)) {
+      try { store.close(); } finally { rmSync(root, { recursive: true, force: true }); }
+    }
+  }
+});
+
+it("finishes background fixture cleanup after a disposal error without disturbing another fixture", async () => {
+  const survivor = fixture();
+  const start = cleanups.length;
+  const failed = fixture();
+  const error = new Error("fixture teardown failed");
+  cleanups.push(() => { throw error; });
+  await expect(drainFixtureCleanups(cleanups.splice(start))).rejects.toMatchObject({ errors: [error] });
+  expect(() => failed.store.snapshot()).toThrow();
+  expect(existsSync(failed.root)).toBe(false);
+  expect(survivor.store.snapshot().threads).toHaveLength(1);
+  expect(existsSync(survivor.root)).toBe(true);
+});
 
 const command = (type: string, payload: Record<string, unknown> = {}, threadId?: string) => ({ id: randomUUID(), type, payload, ...(threadId ? { threadId } : {}) });
 
@@ -697,6 +750,120 @@ describe("M10-S07/G01 fork and service gates", () => {
       expect(existsSync(join(occupied, "foreign-marker"))).toBe(true);
     } finally { rmSync(probe, { recursive: true, force: true }); }
   });
+  it.skipIf(process.platform !== "win32")("does not treat unconfirmed backend-owned service teardown as success", async () => {
+    const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-teardown-failure-"));
+    const jobs = join(probe, "jobs");
+    const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
+    let job: Awaited<ReturnType<WindowsTaskSchedulerSupervisor["launch"]>>["job"] | null = null;
+    try {
+      const launched = await supervisor.launch({
+        workId: randomUUID(), deadlineMs: Date.now() + 30_000,
+        spec: {
+          executable: process.execPath, argv: ["-e", "0"], cwd: probe,
+          teardown: { executable: process.execPath, argv: ["-e", "process.exit(2)"], cwd: probe, timeoutMs: 5_000 },
+        },
+      });
+      job = launched.job;
+      await expect(launched.process.wait()).rejects.toThrowError(expect.objectContaining({ code: "CLEANUP_FAILED" }));
+      const receipt = JSON.parse(readFileSync(join(jobs, job.jobName, "exit-receipt.json"), "utf8")) as { teardownConfirmed?: boolean; teardownExitCode?: number };
+      expect(receipt.teardownConfirmed).toBe(false);
+      expect(receipt.teardownExitCode).toBe(2);
+      expect(await supervisor.unregister(job)).toBe(true);
+    } finally {
+      if (job) await deleteServiceTask(job.jobName, join(jobs, job.jobName, "stop-request"));
+      rmSync(probe, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+    }
+  });
+
+  it.skipIf(process.platform !== "win32")("runs abandoned backend teardown when service admission changes before start", async () => {
+    const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-abandoned-teardown-"));
+    const jobs = join(probe, "jobs"), marker = join(probe, "teardown-marker.txt");
+    const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
+    try {
+      let checks = 0, jobName: string | null = null;
+      await expect(supervisor.launch({
+        workId: randomUUID(), deadlineMs: Date.now() + 30_000,
+        spec: {
+          executable: process.execPath, argv: ["-e", "setTimeout(()=>{},30000)"], cwd: probe,
+          teardown: { executable: process.execPath, argv: ["-e", "require('node:fs').writeFileSync(process.env.TEARDOWN_MARKER,'yes')"], cwd: probe, environment: { TEARDOWN_MARKER: marker }, timeoutMs: 5_000 },
+        },
+        onJobRegistered: job => { jobName = job.jobName; },
+        assertCurrent: () => { checks += 1; if (checks === 2) throw new Error("admission changed"); },
+      })).rejects.toThrow("admission changed");
+      expect(readFileSync(marker, "utf8")).toBe("yes");
+      expect(jobName).not.toBeNull();
+      expect(existsSync(join(jobs, jobName!))).toBe(false);
+    } finally { rmSync(probe, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); }
+  });
+
+  it.skipIf(process.platform !== "win32")("accepts a finishing worker as startup acknowledgment", async () => {
+    const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-start-finishing-"));
+    const jobs = join(probe, "jobs");
+    const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
+    const control = supervisor as unknown as { runSchtasks: (args: string[], timeoutMs?: number) => { ok: boolean; status: number | null; stdout: string; stderr: string } };
+    const originalRunSchtasks = control.runSchtasks.bind(supervisor);
+    control.runSchtasks = (args, timeoutMs) => {
+      const result = originalRunSchtasks(args, timeoutMs);
+      if (args[0] === "/Run") childProcess.spawnSync(process.execPath, ["-e", "setTimeout(()=>{},700)"], { stdio: "ignore" });
+      return result;
+    };
+    let job: Awaited<ReturnType<WindowsTaskSchedulerSupervisor["launch"]>>["job"] | null = null;
+    try {
+      const launched = await supervisor.launch({
+        workId: randomUUID(), deadlineMs: Date.now() + 30_000,
+        spec: {
+          executable: process.execPath, argv: ["-e", "0"], cwd: probe,
+          teardown: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},11500)"], cwd: probe, timeoutMs: 15_000 },
+        },
+      });
+      job = launched.job;
+      expect(await launched.process.wait()).toEqual(expect.objectContaining({ termination: "NONE" }));
+      const receipt = JSON.parse(readFileSync(join(jobs, job.jobName, "exit-receipt.json"), "utf8")) as { teardownConfirmed?: boolean };
+      expect(receipt.teardownConfirmed).toBe(true);
+      expect(await supervisor.unregister(job)).toBe(true);
+    } finally {
+      if (job) await deleteServiceTask(job.jobName, join(jobs, job.jobName, "stop-request"));
+      rmSync(probe, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+    }
+  }, 35_000);
+
+  it.skipIf(process.platform !== "win32")("allows bounded service teardown to finish before hard stop", async () => {
+    const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-slow-teardown-"));
+    const jobs = join(probe, "jobs");
+    const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
+    let job: Awaited<ReturnType<WindowsTaskSchedulerSupervisor["launch"]>>["job"] | null = null;
+    try {
+      const launched = await supervisor.launch({
+        workId: randomUUID(), deadlineMs: Date.now() + 30_000,
+        spec: {
+          executable: process.execPath, argv: ["-e", "setTimeout(()=>{},30000)"], cwd: probe,
+          teardown: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},6500)"], cwd: probe, timeoutMs: 10_000 },
+        },
+      });
+      job = launched.job;
+      const started = Date.now();
+      const stopping = launched.process.terminate();
+      let finishing = false;
+      for (let attempt = 0; attempt < 50 && !finishing; attempt++) {
+        try { finishing = (JSON.parse(readFileSync(join(jobs, job.jobName, "status.json"), "utf8")) as { state?: string }).state === "finishing"; } catch { /* status rewrite in progress */ }
+        if (!finishing) await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      expect(finishing).toBe(true);
+      const reconnectSupervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
+      const reconnected = await reconnectSupervisor.reconnect(launched.job);
+      expect(reconnected).not.toBeNull();
+      await stopping;
+      expect(Date.now() - started).toBeGreaterThanOrEqual(5_000);
+      expect(await reconnected!.wait()).toEqual(expect.objectContaining({ termination: "CANCELLED" }));
+      const receipt = JSON.parse(readFileSync(join(jobs, job.jobName, "exit-receipt.json"), "utf8")) as { teardownConfirmed?: boolean };
+      expect(receipt.teardownConfirmed).toBe(true);
+      expect(await supervisor.unregister(job)).toBe(true);
+    } finally {
+      if (job) await deleteServiceTask(job.jobName, join(jobs, job.jobName, "stop-request"));
+      rmSync(probe, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+    }
+  }, 30_000);
+
   it.skipIf(process.platform !== "win32")("refuses service reconnect when the exact worker runtime bytes change", async () => {
     const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-runtime-drift-"));
     const jobs = join(probe, "jobs");
@@ -771,21 +938,18 @@ describe("M10-S07/G01 fork and service gates", () => {
   });
 
   const serviceRecoveryFixture = (prefix: string) => {
-    const root = mkdtempSync(join(realpathSync(tmpdir()), prefix));
-    const state = join(root, "state"), jobs = join(root, "jobs");
+    const { root, openStore } = temporaryStore(prefix);
+    const jobs = join(root, "jobs");
     const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: jobs });
     const thread: Thread = { id: "thread-1", title: "Owner", projectName: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), status: "ready", epoch: 0, runId: null, modelId: null, sessionPath: null };
     const owner = { threadId: thread.id, runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null };
-    let store = new Store(state);
+    let store = openStore();
     let coordinator: BackgroundWorkCoordinator | null = null;
     let work: BackgroundWorkRecord | null = null;
-    const cleanup = async () => {
+    cleanups.push(() => coordinator?.dispose());
+    cleanups.push(async () => {
       if (work?.launchAdmission?.serviceJob) await deleteServiceTask(work.launchAdmission.serviceJob.jobName, join(jobs, work.launchAdmission.serviceJob.jobName, "stop-request"));
-      try { coordinator?.dispose(); } catch { /* best-effort test cleanup */ }
-      try { store.close(); } catch { /* already closed in the simulated crash path */ }
-      rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
-    };
-    cleanups.push(cleanup);
+    });
     enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
     const connect = (executionGate: typeof allowObserved = allowObserved) => {
       coordinator = new BackgroundWorkCoordinator({ store, executionGate, serviceSupervisor: supervisor });
@@ -808,8 +972,7 @@ describe("M10-S07/G01 fork and service gates", () => {
       archiveOwner: () => store.internal("fixture.owner-revoked", thread.id, () => store.put("archivedThread", thread.id, null, true)),
       loseHost: (executionGate: typeof allowObserved = allowObserved) => {
         (coordinator as unknown as { sessions: Map<string, unknown> }).sessions.clear();
-        store.close();
-        store = new Store(state);
+        store = openStore();
         const reopened = connect(executionGate);
         reopened.recover();
         return reopened;

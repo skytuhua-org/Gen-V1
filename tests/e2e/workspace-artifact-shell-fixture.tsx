@@ -14,4 +14,6 @@ function Fixture(){
  window.__moveArtifactOffscreen=(offscreen:boolean)=>setCanvas(value=>({...value,panels:value.panels.map(panel=>({...panel,bounds:{...panel.bounds,x:offscreen?9000:24}}))}));
  return <div style={{height:'100vh',display:'flex',flexDirection:'column'}}><WorkspaceCanvas canvas={canvas} panels={canvas.panels} projects={[]} disabledKinds={[]} title={()=>'Artifact fixture'} updatePanel={async(panel,patch)=>setCanvas(value=>({...value,panels:value.panels.map(item=>item.id===panel.id?{...item,...patch}:item)}))} updateViewport={async viewport=>setCanvas(value=>({...value,viewport}))} setFilter={async()=>{}} renderBody={(_panel,active)=><ArtifactBody active={active}/>}/></div>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+const rootHost=document.getElementById('root')! as HTMLElement&{__genRoot?:ReturnType<typeof createRoot>};
+if(!rootHost.__genRoot)rootHost.__genRoot=createRoot(rootHost);
+rootHost.__genRoot.render(<Fixture/>);

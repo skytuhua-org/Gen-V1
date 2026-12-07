@@ -399,3 +399,12 @@ it('resolves the source learn expansion once and dispatches the same captured te
   expect(f.starts[0].prompt).toContain('Captured original learn expansion'); expect(f.starts[0].prompt).not.toContain('Late source replacement');
   expect(f.starts[0].requestContext?.requestId).toBe(preparation.requestId);
 });
+
+
+it.each(['foreign custody', 'malformed generation'] as const)('fails closed for a request generation counter with %s', async corruption => {
+  const f = await fixture();
+  f.store.internal('fixture.generation', f.thread.id, () => f.store.put('requestContextGeneration', f.thread.id, f.thread.id, { generation: 1 }));
+  if (corruption === 'foreign custody') f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'requestContextGeneration', f.thread.id);
+  else f.store.internal('fixture.corrupt-generation', f.thread.id, () => f.store.put('requestContextGeneration', f.thread.id, f.thread.id, { generation: '1' }));
+  await expect(f.prepare('Durable counter evidence')).rejects.toMatchObject({ code: 'INVALID_REQUEST_CONTEXT' });
+});

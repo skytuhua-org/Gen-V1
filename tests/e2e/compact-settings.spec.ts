@@ -6,7 +6,10 @@ import {DEFAULT_PREFERENCES, getPreferences} from '../../packages/contracts/pref
 
 const thread = (id: string): ThreadNavigationRow => ({id, title: 'Archived ' + id, status: 'ready', projectName: 'Synthetic project', runId: null, createdAt: '2026-11-06T00:00:00.000Z', updatedAt: '2026-11-06T00:00:00.000Z'});
 async function setup(page: Page, { archiveTotal=125, archiveListed=archiveTotal, desktop=false }: { archiveTotal?:number; archiveListed?:number; desktop?:boolean } = {}) {
-  const grants = Array.from({length: 125}, (_, i) => ({id: 'r' + i, threadId: 'authorized-thread', kind: 'file' as const, label: 'Exact grant ' + i, path: 'C:/authorized/' + i, writable: false}));
+  const grants = Array.from({length: 125}, (_, i) => ({id: 'r' + i, threadId: 'authorized-thread', threadTitle: 'Sign the agreement', kind: 'file' as const, label: 'Exact grant ' + i, path: 'C:/authorized/' + i, writable: false}));
+  // Three grants to two owners share the same resource and permission.
+  for (const index of [2, 3]) Object.assign(grants[index], {path: grants[1].path, label: grants[1].label});
+  Object.assign(grants[3], {threadId: 'other-thread', threadTitle: 'Review the agreement'});
   const archives = Array.from({length: archiveListed}, (_, i) => thread('a' + i));
   const model: ShellSettingsReadModel = {sequence: 7, settings: {theme: 'dark', modelId: 'model-one', selectedAccounts: {openai: 'account-one'}, preferences: DEFAULT_PREFERENCES}, accounts: [{id: 'account-one', providerId: 'openai', label: 'First account', enabled: true, createdAt: '2026-11-06T00:00:00.000Z', updatedAt: '2026-11-06T00:00:00.000Z'}, {id: 'account-two', providerId: 'openai', label: 'Second account', enabled: true, createdAt: '2026-11-06T00:00:00.000Z', updatedAt: '2026-11-06T00:00:00.000Z'}], skills: [{name: 'saved-skill', description: 'Synthetic saved skill', category: 'general', revision: 2, state: 'active', enabled: true, protected: false, origin: 'user', managed: true, author: 'user', createdAt: '2026-11-06T00:00:00.000Z', updatedAt: '2026-11-06T00:00:00.000Z', lastUsedAt: null, useCount: 4, patchCount: 1}], skillProposals: [], learning: {supported: true, status: 'idle', lastReview: null}, projects: [{id: 'project', name: 'Synthetic project'}], resources: grants.slice(0, 100), resourcePage: {total: 125, nextCursor: 'resource-100'}, counts: {threads: 205, archivedThreads: archiveTotal, artifacts: 37, resources: 125, uncertainOperations: 4}};
   const commands: HostCommand[] = [], reads: string[] = [];
@@ -259,4 +262,14 @@ test('a refused or unconfirmed saved credential shows its readiness, explanation
   state = 'unavailable'; const kimiChecks = () => checks.filter(id => id === 'kimi-coding').length, before = kimiChecks(); await provider.getByRole('button', {name: 'Check connection', exact: true}).click();
   await expect(auth).toHaveAttribute('data-state', 'unavailable'); await expect(auth.locator('.connection-auth-summary strong')).toHaveText('Unavailable'); await expect(auth).toContainText(messages.unavailable);
   expect(kimiChecks()).toBeGreaterThan(before);
+});
+
+
+test('grant rows identify one thread by title and count distinct owners of shared resources', async ({page}) => {
+  const host = await setup(page);
+  await host.open();
+  await host.nav.getByRole('tab', {name: 'Projects & Working Copies', exact: true}).click();
+  const row = (label: string) => host.dialog.locator('.grant-row').filter({has: page.getByRole('button', {name: label + ' options', exact: true})});
+  await expect(row('Exact grant 0').getByText('Granted to Sign the agreement', {exact: true})).toBeVisible();
+  await expect(row('Exact grant 1').getByText('Granted to 2 threads', {exact: true})).toBeVisible();
 });

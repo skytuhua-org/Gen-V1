@@ -213,7 +213,7 @@ const workArtifactSchema = z.strictObject({
   id: agentRowId, workId: agentRowId, kind: z.enum(['raw-output', 'late-output']),
   value: z.string().refine(value => Buffer.byteLength(value, 'utf8') <= AGENT_WORK_LIMITS.rawOutputBytes), createdAt: z.string().min(1),
 });
-function storedAgentThread(store: Store, threadId: string): Thread | null {
+export function storedAgentThread(store: Store, threadId: string): Thread | null {
   const row = agentWorkRow(store, 'thread', threadId);
   if (!row) return null;
   const thread = checkedAgentWorkState(agentThreadSchema, row.value) as unknown as Thread;
@@ -225,7 +225,7 @@ function checkedAgentWork(value: unknown, rowId: string, rowThreadId: string | n
   if (work.workId !== rowId || rowThreadId !== work.parentOwner.threadId) invalidAgentWorkState();
   return work;
 }
-function storedAgentWorkRecord(store: Store, workId: string): AgentWorkV1 | null {
+export function storedAgentWorkRecord(store: Store, workId: string): AgentWorkV1 | null {
   const row = agentWorkRow(store, WORK_KIND, workId);
   return row ? checkedAgentWork(row.value, workId, row.threadId) : null;
 }

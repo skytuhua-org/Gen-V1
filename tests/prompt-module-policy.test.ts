@@ -297,6 +297,10 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(receiptLane.answerLane).toBe('scoped-coding');
   expect(receiptLane.plainAnswerFreshSession).toBe(true);
   expect(receiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
+  expect(receiptLane.systemPrompt).toContain('summarize the actual receipt outcome and specific prepared replacement');
+  expect(receiptLane.systemPrompt).toContain('include a concise changeSummary with file_replace_prepare');
+  expect(receiptLane.systemPrompt).toContain('Do not claim independent inspection or tests');
+  expect(receiptLane.systemPrompt).toContain('or request unavailable evidence');
 
   store.internal('fixture.fullToolReceipt', input.threadId, () => store.put('message', 'scoped-preparation-handoff', input.threadId, {
     ...store.get<NonNullable<unknown>>('message', 'scoped-preparation-handoff') as object, content: 'The file was replaced.',

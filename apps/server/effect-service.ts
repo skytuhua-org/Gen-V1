@@ -30,13 +30,14 @@ export async function createProtectedHermesService(store: Store, native: Runtime
   try {
     // Inspect row presence separately: a retained JSON null is corrupt state,
     // not a new profile for which another signing key may be generated.
-    const query = store.db.prepare('SELECT body FROM entities WHERE kind=? AND id=?');
-    const read = () => query.get(markerKind, markerId) as { body: string } | undefined;
+    const query = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?');
+    const read = () => query.get(markerKind, markerId) as { threadId: string | null; body: string } | undefined;
     const row = read(), fresh = row === undefined;
+    if (row !== undefined && row.threadId !== null) throw unavailable();
     const marker = fresh ? { version: 1 as const, keyId: randomUUID(), state: 'initializing' as const }
       : markerSchema.parse(JSON.parse(row.body));
     let expectedBody = fresh ? JSON.stringify(marker) : row.body;
-    const assertReserved = () => { if (read()?.body !== expectedBody) throw unavailable(); };
+    const assertReserved = () => { const current = read(); if (current?.body !== expectedBody || (current?.threadId ?? null) !== (row?.threadId ?? null)) throw unavailable(); };
     if (fresh) store.internal('effectAuthority.reserved', null, () => {
       if (read() !== undefined) throw unavailable();
       store.put(markerKind, markerId, null, marker);
