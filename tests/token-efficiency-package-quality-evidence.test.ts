@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +15,7 @@ function writeJson(path: string, value: unknown): void {
   writeFileSync(path, JSON.stringify(value, null, 2));
 }
 
-function fixtureRoot() {
+function fixtureRoot(reverseHarnesses = false) {
   const root = mkdtempSync(join(tmpdir(), 'quality-package-'));
   const caseId = 'coding-case';
   const pairId = `${caseId}-r1`;
@@ -52,9 +53,12 @@ function fixtureRoot() {
     codingVerifierInputs: [],
   };
   const fixturesDocument = [{ id: caseId, files: { 'src/solve.mjs': 'export const solve = () => false;' + String.fromCharCode(10) }, fileDigests: {} }];
+  const harnesses = reverseHarnesses
+    ? { baseline: 'gen-v1-production-host', candidate: 'pi-standalone-sdk' }
+    : { baseline: 'pi-standalone-sdk', candidate: 'gen-v1-production-host' };
   const manifestBody = {
     slots,
-    options: { config: { arms: { baseline: { commit }, candidate: { commit } } } },
+    options: { config: { arms: { baseline: { commit, harness: harnesses.baseline }, candidate: { commit, harness: harnesses.candidate } } } },
     casesDigest: hashJson(casesDocument.cases),
     fixturesDigest: hashJson(fixturesDocument),
     codingInputsDigest: hashJson(casesDocument.codingVerifierInputs),
@@ -65,8 +69,9 @@ function fixtureRoot() {
   writeJson(join(root, 'manifest', 'fixtures.json'), fixturesDocument);
   writeJson(join(root, 'pi-control', 'combined-rows.json'), { manifestDigest: manifest.digest, rows: slots.map(row) });
   for (const slot of slots) {
-    const workspace = slot.arm === 'candidate'
-      ? join(root, 'gen-v1.fixtures', 'candidate', slot.id)
+    const harness = harnesses[slot.arm as 'baseline' | 'candidate'];
+    const workspace = harness === 'gen-v1-production-host'
+      ? join(root, 'gen-v1.fixtures', slot.arm, slot.id)
       : join(root, 'pi-control.hosts', slot.id, 'workspace');
     mkdirSync(join(workspace, 'src'), { recursive: true });
     writeFileSync(join(workspace, 'src', 'solve.mjs'), 'export const solve = () => true;\n');
@@ -96,6 +101,11 @@ describe('offline blind quality evidence packaging', () => {
     if (process.platform !== 'win32') {
       expect(statSync(join(outDir, 'pregrader-batch.json')).mode & 0o077).toBe(0);
       expect(statSync(outDir).mode & 0o077).toBe(0);
+    } else {
+      const owner = execFileSync('whoami', { encoding: 'utf8' }).trim().toLowerCase();
+      const acl = execFileSync('icacls', [outDir], { encoding: 'utf8' }).toLowerCase();
+      expect(acl).toContain(owner);
+      expect(acl).not.toContain('builtin\\users');
     }
   });
 
@@ -125,6 +135,21 @@ describe('offline blind quality evidence packaging', () => {
     const candidate = slots.find(slot => slot.arm === 'candidate')!;
     rmSync(join(root, 'gen-v1.fixtures', 'candidate', candidate.id), { recursive: true, force: true });
     expect(() => packageOfflineQualityEvidence({ root, outDir: join(root, 'out'), largerTaskCategories: ['coding'], blindingKey: 'test-key' })).toThrow('Missing archived workspace');
+  });
+
+
+  it('rejects a captured changed file missing from the archived workspace', () => {
+    const { root, slots } = fixtureRoot();
+    const candidate = slots.find(slot => slot.arm === 'candidate')!;
+    rmSync(join(root, 'gen-v1.fixtures', 'candidate', candidate.id, 'src', 'solve.mjs'), { force: true });
+    expect(() => packageOfflineQualityEvidence({ root, outDir: join(root, 'out'), largerTaskCategories: ['coding'], blindingKey: 'test-key' })).toThrow('Incomplete archived artifact evidence');
+  });
+
+  it('uses manifest harness assignment rather than arm names for reversed workspaces', () => {
+    const { root } = fixtureRoot(true);
+    const outDir = join(root, 'out');
+    const result = packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' });
+    expect(result).toMatchObject({ packages: 2, cases: 1, executions: 2 });
   });
 
   it('rejects frozen sidecars that drifted from the manifest digests', () => {
