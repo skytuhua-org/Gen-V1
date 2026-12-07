@@ -395,23 +395,24 @@ it('keeps the Hermes lease while a concurrent settled frame awaits forced source
   expect(f.events.filter(event=>event.type==='settled'&&event.runId===input.runId)).toHaveLength(1);
  }finally{confirm();await f.runtime.dispose();}
 });
-it('signals unconfirmed Hermes broker teardown without releasing native capacity or the account lease',async()=>{
- const f=await fixture(),input=run(),releasePermit=vi.fn(),rejected=vi.fn();
- const acquire=vi.spyOn(hermesRequestScheduler,'acquire').mockResolvedValueOnce({release:releasePermit,queuedMs:0,requestClass:'foreground'});
+it('signals unconfirmed Hermes broker teardown behind a custody hold without releasing the account lease',async()=>{
+ const f=await fixture(),input=run(),releasePermit=vi.fn(),releaseUnconfirmed=vi.fn(()=>({confirm:vi.fn()})),rejected=vi.fn();
+ const acquire=vi.spyOn(hermesRequestScheduler,'acquire').mockResolvedValueOnce({release:releasePermit,releaseUnconfirmedTeardown:releaseUnconfirmed,queuedMs:0,requestClass:'foreground'});
  try{
   await f.runtime.start(input);
   f.event('model_request',{sequence:1,inputIds:['input']});
   const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'fixture',modelId:input.modelId,prompt:'Synthetic teardown fixture'})});
   await vi.waitFor(()=>expect(f.natives[0]?.input).toBeDefined());
   const native=f.natives[0];
-  vi.mocked(native.runtime.dispose).mockRejectedValueOnce(Error('Synthetic unconfirmed native teardown'));
+  vi.mocked(native.runtime.dispose).mockRejectedValue(Error('Synthetic unconfirmed native teardown'));
   native.callbacks.onEvent({...native.input,type:'settled'});
   expect((await response).status).toBe(400);
   f.event('settled');
   void f.runtime.start(run({runId:'blocked-by-native',epoch:2,inputId:'next'})).catch(rejected);
   await vi.waitFor(()=>expect(rejected).toHaveBeenCalledWith(expect.objectContaining({code:'HERMES_CLEANUP_UNCONFIRMED'})));
   await expect(f.runtime.cancel(input)).rejects.toBeInstanceOf(AggregateError);
-  expect(native.runtime.dispose).toHaveBeenCalledOnce();
+  expect(native.runtime.dispose).toHaveBeenCalled();
+  expect(releaseUnconfirmed).toHaveBeenCalledOnce();
   expect(releasePermit).not.toHaveBeenCalled();
   expect(f.accounts.claimUse).toHaveBeenCalledOnce();
   expect(f.accounts.releaseUse).not.toHaveBeenCalled();

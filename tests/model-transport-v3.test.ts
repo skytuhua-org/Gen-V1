@@ -116,7 +116,7 @@ it('thrown failures record a failed outcome and failed disposal never confirms t
   expect(observation.timings.teardownConfirmed).not.toBeNull();
  }finally{await b.close();}
  const n2=native();n2.runtime.dispose=vi.fn(async()=>{throw new Error('leak');});
- const b2=await createHermesBroker({input,createRuntime:()=>n2.runtime});try{
+ const b2=await createHermesBroker({input:{...input,accountId:'failed-dispose-account'},createRuntime:()=>n2.runtime});try{
   b2.expect({sequence:1,inputIds:[],phase:'foreground'});
   const response=post(b2,{sessionId:'acp',modelId:input.modelId,prompt:'x'});await vi.waitFor(()=>expect(n2.runtime.start).toHaveBeenCalled());
   n2.event('assistant.message',{content:'hi'});n2.event('settled');
@@ -156,8 +156,8 @@ it.each(['start','dispose'] as const)('%s failure never copies source prose or c
   }else{
    expect(stored.timings.requestSent).toBeGreaterThanOrEqual(stored.timings.runtimeReady!);expect(stored.timings.firstProviderDelta).toBeGreaterThanOrEqual(stored.timings.requestSent!);expect(stored.timings.settled).toBeGreaterThanOrEqual(stored.timings.firstProviderDelta!);
    expect(stored.timings.teardownConfirmed).toBeNull();expect(stored.usageConvention).toBe('provider-reported');expect(stored.usage).toMatchObject({inputTokens:7,outputTokens:3});
-   // Failed native disposal still owns its permit; telemetry redaction must not release it.
-   const abort=new AbortController(),queued=scheduler.acquire('openai','selected-account',abort.signal);abort.abort();await expect(queued).rejects.toMatchObject({code:'MODEL_REQUEST_CANCELLED'});
+   // Failed native disposal releases capacity only behind a same-account custody hold.
+   const abort=new AbortController(),queued=scheduler.acquire('openai','selected-account',abort.signal);abort.abort();await expect(queued).rejects.toMatchObject({code:'HERMES_CLEANUP_UNCONFIRMED'});
   }
  }finally{if(phase==='dispose')await expect(b.close()).rejects.toBe(failure);else await b.close();}
 });

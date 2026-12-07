@@ -1,6 +1,7 @@
 import {expect,it,vi} from 'vitest';
 import type {RuntimeAdapter,RuntimeCallbacks,StartRun} from '../packages/contracts/index.ts';
 import {createHermesBroker} from '../packages/runtime-hermes/broker.ts';
+import {RequestScheduler} from '../packages/runtime/request-scheduler.ts';
 import type {ContextInferenceBudgetV1} from '../packages/contracts/request-context.ts';
 
 const input:StartRun={threadId:'outer',runId:'run',epoch:3,inputId:'input',inputIds:['input'],modelId:'openai/model',accountId:'selected-account',prompt:'user',sessionPath:null,resources:[]};
@@ -113,4 +114,32 @@ it.each([undefined,null,false])('records a failed native start with an empty rej
   expect(b.observation(1)).toMatchObject({outcome:'failed',error:'The owned model request failed.'});
   expect(n.runtime.dispose).toHaveBeenCalledOnce();
  }finally{await b.close();}
+});
+
+it('settles rejected teardown custody without wedging or re-admitting the account',async()=>{
+ const scheduler=new RequestScheduler(1),first=native(),queued=native(),other=native();
+ first.runtime.dispose=vi.fn().mockRejectedValueOnce(new Error('teardown rejected')).mockRejectedValueOnce(new Error('teardown still rejected')).mockResolvedValue(undefined);
+ const one=await createHermesBroker({input,createRuntime:()=>first.runtime,scheduler});
+ const two=await createHermesBroker({input:{...input,threadId:'queued-same'},createRuntime:()=>queued.runtime,scheduler});
+ const unrelated=await createHermesBroker({input:{...input,threadId:'other-account',accountId:'other-account'},createRuntime:()=>other.runtime,scheduler});
+ try{
+  one.expect({sequence:1,inputIds:['input'],phase:'foreground'});const firstResponse=post(one,{sessionId:'acp',modelId:input.modelId,prompt:'first'});
+  await vi.waitFor(()=>expect(first.runtime.start).toHaveBeenCalledTimes(1));
+  two.expect({sequence:1,inputIds:['input'],phase:'foreground'});let queuedSettled=false;const queuedResponse=post(two,{sessionId:'acp',modelId:input.modelId,prompt:'queued'}).then(value=>{queuedSettled=true;return value;});
+  unrelated.expect({sequence:1,inputIds:['input'],phase:'foreground'});const otherResponse=post(unrelated,{sessionId:'acp',modelId:input.modelId,prompt:'other'});
+  first.event('settled');
+  await vi.waitFor(()=>expect(first.runtime.dispose).toHaveBeenCalledTimes(1));
+  expect((await firstResponse).status).toBe(400);
+  await vi.waitFor(()=>expect(other.runtime.start).toHaveBeenCalledTimes(1));
+  other.event('settled');expect((await otherResponse).status).toBe(200);
+  await vi.waitFor(()=>expect(queuedSettled).toBe(true));
+  expect((await queuedResponse).status).toBe(400);
+  expect(queued.runtime.start).not.toHaveBeenCalled();
+  await expect(one.close()).rejects.toThrow('teardown still rejected');
+  await expect(one.close()).resolves.toBeUndefined();
+  expect(first.runtime.dispose).toHaveBeenCalledTimes(3);
+  two.expect({sequence:2,inputIds:['input'],phase:'foreground'});const recoveredResponse=post(two,{sessionId:'acp',modelId:input.modelId,prompt:'recovered'});
+  await vi.waitFor(()=>expect(queued.runtime.start).toHaveBeenCalledTimes(1));
+  queued.event('settled');expect((await recoveredResponse).status).toBe(200);
+ }finally{await Promise.allSettled([one.close(),two.close(),unrelated.close()]);}
 });
