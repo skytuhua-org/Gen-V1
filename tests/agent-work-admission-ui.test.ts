@@ -1,6 +1,6 @@
-import {afterAll, beforeAll, describe, it} from 'vitest';
-import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
-import {expect, type Browser} from '@playwright/test';
+import {describe, it} from 'vitest';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
+import {expect} from '@playwright/test';
 
 type FixtureWindow = Window & typeof globalThis & {__sent: {id: string; payload: Record<string, any>}[]; __failList: boolean; __failCreate: boolean};
 
@@ -41,10 +41,8 @@ createRoot(document.getElementById('root')).render(<AgentWorkPanel threadId="thr
 `;
 
 describe('AgentWorkPanel admission UI', () => {
-  let browser: Browser, script: string;
-  beforeAll(async () => { ({ browser, script } = await createBundledBrowser(fixture)); });
-  afterAll(async () => { await browser?.close(); }, 45000);
-  const open = () => openBundledPage(browser, script);
+  const browserFixture = bundledBrowserFixture(fixture, {closeTimeout: 45_000});
+  const open = browserFixture.open;
 
   it('keeps empty and failed states visible instead of hiding the panel', async () => {
     const page = await open();

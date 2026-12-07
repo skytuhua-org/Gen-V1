@@ -1,8 +1,7 @@
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {build} from 'esbuild';
+import {beforeAll, describe, expect, it} from 'vitest';
 import {readFile} from 'node:fs/promises';
-import {createServer, type Server} from 'node:http';
-import {chromium, type Browser, type Page} from '@playwright/test';
+import type {Page} from '@playwright/test';
+import {useBundledBrowserServer} from './fixtures/bundled-browser-server.ts';
 
 const fixture = `
 import React, {useState} from 'react';
@@ -28,19 +27,14 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
 `;
 
 describe('content motion', () => {
-  let browser: Browser, server: Server, base: string, script: string, css: string;
+  let css: string;
   beforeAll(async () => {
-    script = (await build({stdin:{contents:fixture,resolveDir:process.cwd(),loader:'tsx'},loader:{'.css':'empty'},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'}})).outputFiles[0]!.text;
     css = await readFile('packages/ui-shell/tokens.css','utf8') + await readFile('packages/ui-shell/feedback.css','utf8') + await readFile('apps/web/src/styles.css','utf8') + await readFile('apps/web/src/shell.css','utf8') + await readFile('apps/web/src/loading-state.css','utf8') + await readFile('apps/web/src/composer-entry.css','utf8') + await readFile('apps/web/src/appearance.css','utf8');
-    server = createServer((_request, response) => { response.setHeader('content-type', 'text/html'); response.end(`<meta charset="utf-8"><style>${css}</style><div id="root"></div><script>${script}</script>`); });
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-    const address = server.address(); base = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
-    browser = await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})});
   });
-  afterAll(async () => { await browser?.close(); server?.close(); });
+  const browserFixture = useBundledBrowserServer(fixture, {scriptPath: null, htmlContentType: 'text/html', edgeOnWindows: true, html: script => `<meta charset="utf-8"><style>${css}</style><div id="root"></div><script>${script}</script>`});
   async function open(): Promise<Page> {
-    const page = await browser.newPage();
-    await page.goto(`${base}/`);
+    const page = await browserFixture.browser.newPage();
+    await page.goto(`${browserFixture.origin}/`);
     return page;
   }
 
