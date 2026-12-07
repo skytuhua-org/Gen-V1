@@ -176,6 +176,8 @@ it('discloses cancellation status and elapsed-time input units', () => {
   expect(cancel.turns[1]).toContain('evaluator separately checks that no work is dispatched');
   const elapsed = cases.find(row => row.id === 'coding-elapsed-time')!;
   expect(elapsed.turns.join('\n')).toContain('start and end inputs are seconds');
+  const quota = cases.find(row => row.id === 'everyday-quota-inclusion')!;
+  expect(quota.turns.join('\n')).toContain('Count guests as people and as non-coordinators');
 });
 
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
