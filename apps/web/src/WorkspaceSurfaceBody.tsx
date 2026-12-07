@@ -7,7 +7,7 @@ import type {PanelBinding,WorkspacePanelKind} from '../../../packages/contracts/
 import {workspaceActionEnvelopeSchema,workspaceActionPayloadSchemas,createdPullRequestResultSchema} from '../../../packages/contracts/workspace-action-outcomes';
 import {projectPullRequestListResponseSchema} from '../../../packages/contracts/workspace';
 import type {FileReviewIdentity,GitFile,GitStatus} from '../../../packages/workspace/tools.ts';
-import {type ViewedRowState,type ViewedView,markViewed,mutateViewed,parseViewedRecord,reconcileViewed,unmarkViewed,viewedKey} from './changes-viewed-state.ts';
+import {type ViewedRowState,type ViewedView,markViewed,mutateViewed,parseViewedRecord,reconcileViewed,mergeReconciledViewed,unmarkViewed,viewedKey} from './changes-viewed-state.ts';
 import {Modal} from '../../../packages/ui-shell/Modal';
 import {toast} from '../../../packages/ui-shell/Toast';
 import {ApiError,authenticated,csrfToken,read} from './api.ts';
@@ -113,7 +113,7 @@ function DiffBody({base,query,active,fallback,checkpointOwner,selectiveEnabled=f
   void journalReadRecord(key).then(async record=>{
    const stored=parseViewedRecord(record?.value),{record:next,states}=reconcileViewed(stored,members);
    if(generation.current!==captured)return;
-   if(JSON.stringify(next)!==JSON.stringify(stored)&&!await mutateViewed(key,()=>next))throw new Error('Viewed status could not be saved.');
+   if(JSON.stringify(next)!==JSON.stringify(stored)&&!await mutateViewed(key,current=>mergeReconciledViewed(stored,next,current)))throw new Error('Viewed status could not be saved.');
    if(generation.current!==captured)return;
    const reopened=[...states.values()].filter(state=>state==='changed').length;
    setChecklist({state:'ready',states,viewed:[...states.values()].filter(state=>state==='viewed').length,total:members.size});

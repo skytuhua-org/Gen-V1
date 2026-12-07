@@ -6,7 +6,7 @@ vi.mock('../apps/web/src/journal.ts',()=>({
 }));
 
 const {journalReadRecord,journalCompareAndSwap}=await import('../apps/web/src/journal.ts');
-const {VIEWED_CAPACITY,emptyViewedRecord,markViewed,mutateViewed,parseViewedRecord,reconcileViewed,unmarkViewed,viewedKey}=await import('../apps/web/src/changes-viewed-state.ts');
+const {VIEWED_CAPACITY,emptyViewedRecord,markViewed,mutateViewed,parseViewedRecord,reconcileViewed,mergeReconciledViewed,unmarkViewed,viewedKey}=await import('../apps/web/src/changes-viewed-state.ts');
 
 const fp=(tag:string)=>`v1:${tag.padEnd(64,'0')}`.slice(0,67) as string;
 const members=(entries:[string,{fingerprint:string}|{unavailable:string}|undefined][])=>new Map(entries);
@@ -56,6 +56,25 @@ it('a reverted fingerprint keeps the tombstone instead of reviving the old mark'
  const record={version:1 as const,entries:[{path:'a.txt',fingerprint:fp('new'),changedSinceViewed:true}]};
  const {states}=reconcileViewed(record,members([['a.txt',{fingerprint:fp('old')}]]));
  expect(states.get('a.txt')).toBe('changed');
+});
+
+it('merging an older reconciliation preserves newer marks and explicit unmarks',()=>{
+ const base={version:1 as const,entries:[{path:'base.txt',fingerprint:fp('1'),changedSinceViewed:false},{path:'unmarked.txt',fingerprint:fp('2'),changedSinceViewed:false}]};
+ const stale={version:1 as const,entries:[{path:'base.txt',fingerprint:fp('1'),changedSinceViewed:false},{path:'unmarked.txt',fingerprint:fp('2'),changedSinceViewed:false}]};
+ const latest={version:1 as const,entries:[
+  {path:'base.txt',fingerprint:fp('9'),changedSinceViewed:false},
+  {path:'fresh.txt',fingerprint:fp('3'),changedSinceViewed:false},
+ ]};
+ expect(mergeReconciledViewed(base,stale,latest).entries).toEqual([
+  {path:'base.txt',fingerprint:fp('9'),changedSinceViewed:false},
+  {path:'fresh.txt',fingerprint:fp('3'),changedSinceViewed:false},
+ ]);
+});
+
+it('merging still applies snapshot invalidation only to rows unchanged since the base read',()=>{
+ const base={version:1 as const,entries:[{path:'edited.txt',fingerprint:fp('1'),changedSinceViewed:false},{path:'gone.txt',fingerprint:fp('2'),changedSinceViewed:false}]};
+ const reconciled={version:1 as const,entries:[{path:'edited.txt',fingerprint:fp('9'),changedSinceViewed:true}]};
+ expect(mergeReconciledViewed(base,reconciled,base).entries).toEqual([{path:'edited.txt',fingerprint:fp('9'),changedSinceViewed:true}]);
 });
 
 it('mark replaces the entry, unmark removes it, capacity is enforced',()=>{

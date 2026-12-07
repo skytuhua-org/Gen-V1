@@ -72,10 +72,13 @@ const manualEditState=(relativePath:string,data:Buffer,binary:boolean):ManualEdi
  if(protectedPath(relativePath))return{editable:false,reason:'protected',bom,lineSeparator};
  return{editable:true,bom,lineSeparator};
 };
-async function untrackedDigestBytes(path:string,signal:AbortSignal){
- const file=await open(path,'r');try{const info=await file.stat({bigint:true});if(!info.isFile()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Changed paths must be ordinary files.');
+async function untrackedDigestBytes(path:string,signal:AbortSignal,verifyStability=false){
+ const stable=(a:{dev:bigint;ino:bigint;size:bigint;mtimeNs:bigint;ctimeNs:bigint},b:{dev:bigint;ino:bigint;size:bigint;mtimeNs:bigint;ctimeNs:bigint})=>a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs;
+ const before=verifyStability?await lstat(path,{bigint:true}):undefined,file=await open(path,'r');
+ try{const info=await file.stat({bigint:true});if((before&&!stable(before,info))||!info.isFile()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Changed paths must be ordinary files.');
   const digest=createHash('sha256'),buffer=Buffer.alloc(1024*1024);let offset=0,binary=false;
   while(offset<Number(info.size)){if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');const part=await file.read(buffer,0,Math.min(buffer.length,Number(info.size)-offset),offset);if(!part.bytesRead)throw new HarnessError('CAPABILITY_DENIED','Changed file changed during review.');const bytes=buffer.subarray(0,part.bytesRead);digest.update(bytes);binary ||= bytes.includes(0);offset+=part.bytesRead;}
+  if(before){const after=await lstat(path,{bigint:true}),ended=await file.stat({bigint:true});if(!stable(before,after)||!stable(info,ended))throw new HarnessError('CAPABILITY_DENIED','Changed file changed during review.');}
   return{hash:digest.digest('hex'),binary};
  }finally{await file.close();}
 }
@@ -86,18 +89,33 @@ async function worktreeDigest(root:string,name:string,signal:AbortSignal):Promis
  const info=await lstat(target);
  if(info.isSymbolicLink())throw new HarnessError('UNSUPPORTED_PATH','Symlinked entries cannot be marked viewed.');
  if(!info.isFile())throw new HarnessError('UNSUPPORTED_PATH','This entry type cannot be marked viewed.');
- const[{hash:digest}]=await untrackedDigests([target],signal);
+ const[{hash:digest}]=await untrackedDigests([target],signal,true);
  return[info.mode&0o111?'100755':'100644',digest];
 }
 const reviewFingerprint=(kind:'staged'|'unstaged',path:string,oldPath:string|undefined,base:[string,string]|undefined,result:[string,string]|undefined)=>'v1:'+hash(JSON.stringify(['gen-file-review:v1',kind,path,oldPath??'',base??'absent',result??'absent']));
 const lsEntries=(raw:string,shaIndex:number,stageIndex=-1)=>{const map=new Map<string,{mode:string;sha:string;stage:number}>();for(const row of raw.split('\0')){if(!row)continue;const cut=row.indexOf('\t');if(cut<0)continue;const meta=row.slice(0,cut).split(' ');map.set(row.slice(cut+1),{mode:meta[0]!,sha:meta[shaIndex]!,stage:stageIndex<0?0:Number(meta[stageIndex]??0)});}return map;};
+export interface ReviewSnapshotParts{trackedStatus:string;diff:string;stagedDiff:string;index:string}
+/** Porcelain for tracked rows only. Review fingerprints for tracked endpoints do not depend
+ * on untracked files, so untracked-only churn must not invalidate every tracked identity. */
+export function trackedStatusPorcelain(raw:string):string{
+ const entries=raw.split('\0'),out=[entries[0]??''];
+ for(let i=1;i<entries.length;i++){
+  const entry=entries[i];if(!entry)continue;
+  const index=entry[0]??'',worktree=entry[1]??'';
+  if(index==='?')continue;
+  out.push(entry);
+  if(/[RC]/.test(index+worktree))out.push(entries[++i]??'');
+ }
+ return out.join('\0');
+}
+export const reviewSnapshotDrift=(before:ReviewSnapshotParts,after:ReviewSnapshotParts)=>before.trackedStatus!==after.trackedStatus||before.diff!==after.diff||before.stagedDiff!==after.stagedDiff||before.index!==after.index;
 const unmerged=(file:GitFile)=>file.index==='U'||file.worktree==='U'||(file.index==='A'&&file.worktree==='A')||(file.index==='D'&&file.worktree==='D');
 const reviewReason=(error:unknown)=>error instanceof HarnessError?error.message:'Review identity is unavailable.';
 // Digest each untracked path under as few guard acquisitions as the broker
 // allows: at most 256 paths and ~48 KiB of JSON per acquire — a request over
 // the broker's 64 KiB line limit makes it exit mid-session. Order and error
 // propagation match the previous per-file loop.
-async function untrackedDigests(paths:string[],signal:AbortSignal){
+async function untrackedDigests(paths:string[],signal:AbortSignal,verifyStability=false){
  const results:{hash:string,binary:boolean}[]=[];
  let i=0;
  while(i<paths.length){
@@ -109,7 +127,7 @@ async function untrackedDigests(paths:string[],signal:AbortSignal){
   }
   const batch=paths.slice(i,j);
   await withPathGuard(batch.map(path=>({path,leaf:true,readOnly:true})),signal,async()=>{
-   for(const path of batch)results.push(await untrackedDigestBytes(path,signal));
+   for(const path of batch)results.push(await untrackedDigestBytes(path,signal,verifyStability));
   });
   i=j;
  }
@@ -432,8 +450,15 @@ export class ProjectTools{
    if(tracked.length){
     const lsFiles=await git(['ls-files','-s','-z']),index=lsEntries(lsFiles,1,2),headIndex=lsEntries(await git(['ls-tree','-r','-z','--full-tree','HEAD']),2);
     for(const file of tracked)file.review=await this.fileReview(file,index,headIndex,path,signal);
-    const[rawAgain,lsAgain]=await Promise.all([git(['status','--porcelain=v1','-b','-z',managed?'--untracked-files=all':'--untracked-files=no']),git(['ls-files','-s','-z'])]);
-    if(rawAgain!==raw||lsAgain!==lsFiles)for(const file of tracked)file.review={staged:{unavailable:'Changed while reading. Refresh and try again.'},unstaged:{unavailable:'Changed while reading. Refresh and try again.'}};
+    const[rawAgain,lsAgain,diffAgain,stagedDiffAgain]=await Promise.all([git(['status','--porcelain=v1','-b','-z',managed?'--untracked-files=all':'--untracked-files=no']),git(['ls-files','-s','-z']),git(['diff','--full-index','--no-ext-diff','--no-textconv']),git(['diff','--cached','--full-index','--no-ext-diff','--no-textconv'])]);
+    const before={trackedStatus:trackedStatusPorcelain(raw),diff,stagedDiff,index:lsFiles},after={trackedStatus:trackedStatusPorcelain(rawAgain),diff:diffAgain,stagedDiff:stagedDiffAgain,index:lsAgain};
+    if(reviewSnapshotDrift(before,after))for(const file of tracked)file.review={staged:{unavailable:'Changed while reading. Refresh and try again.'},unstaged:{unavailable:'Changed while reading. Refresh and try again.'}};
+    else for(const file of tracked){
+     const unstaged=file.review?.unstaged;
+     if(!unstaged||'unavailable'in unstaged)continue;
+     const verification=(await this.fileReview(file,index,headIndex,path,signal)).unstaged;
+     if(!verification||'unavailable'in verification||verification.fingerprint!==unstaged.fingerprint)file.review={...file.review,unstaged:{unavailable:'Changed while reading. Refresh and try again.'}};
+    }
    }
   }catch{review=undefined;}
   return{head,branch,revision:hash(JSON.stringify([head,branch,raw,diff,stagedDiff,untracked])),files,diff,stagedDiff,truncated:false,mode:managed?'managed':'legacy',gitWrite:managed,untrackedIncluded:managed,...(review?{review}:{})};

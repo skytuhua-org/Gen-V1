@@ -30,6 +30,27 @@ export function reconcileViewed(record:ViewedRecord,members:ReadonlyMap<string,F
  return{record:{version:1,entries},states};
 }
 
+const sameEntry=(a:{fingerprint:string;changedSinceViewed:boolean}|undefined,b:{fingerprint:string;changedSinceViewed:boolean}|undefined)=>!!a&&!!b&&a.fingerprint===b.fingerprint&&a.changedSinceViewed===b.changedSinceViewed;
+/** Three-way merge a snapshot reconciliation into the latest journal value. Rows changed
+ * by another writer since this panel read the journal keep that newer state; only rows
+ * still at the exact base entry are updated or pruned from the loaded snapshot. */
+export function mergeReconciledViewed(base:ViewedRecord,reconciled:ViewedRecord,latest:ViewedRecord):ViewedRecord{
+ const before=new Map(base.entries.map(entry=>[entry.path,entry])),current=new Map(latest.entries.map(entry=>[entry.path,entry])),entries:ViewedRecord['entries']=[],handled=new Set<string>();
+ for(const row of reconciled.entries){
+  const initial=before.get(row.path),now=current.get(row.path);
+  if(sameEntry(initial,now))entries.push(row);
+  else if(now)entries.push(now);
+  handled.add(row.path);
+ }
+ for(const row of latest.entries){
+  if(handled.has(row.path))continue;
+  const initial=before.get(row.path);
+  if(!initial||!sameEntry(initial,row))entries.push(row);
+ }
+ if(entries.length>VIEWED_CAPACITY)throw new Error('The viewed checklist is full. Clear viewed marks and try again.');
+ return{version:1,entries};
+}
+
 export function markViewed(record:ViewedRecord,path:string,fingerprint:string):ViewedRecord{
  const entries=record.entries.filter(entry=>entry.path!==path);
  entries.push({path,fingerprint,changedSinceViewed:false});
