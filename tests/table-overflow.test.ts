@@ -33,6 +33,5 @@ describe('useTableOverflow', () => {
     await expect.poll(() => container.getAttribute('data-overflowing')).toBe('true');
     await page.evaluate('window.setWide(false)');
     await expect.poll(() => container.getAttribute('data-overflowing')).toBe('false');
-    await page.close();
   });
 });
