@@ -5,7 +5,7 @@ import '../../../apps/web/src/styles.css';
 
 type Mode = 'success' | 'reject' | 'stale';
 type Call = { type: string; id?: string; revision?: number; response?: unknown; modelId?: string; cursor?: number };
-declare global { interface Window { backgroundWork: { calls: Call[]; respondMode: Mode; declineMode: Mode; approveMode: Mode; refreshMode: 'success' | 'error' | 'empty' | 'loading'; holdRefresh?: Promise<void>; outputMode: 'success' | 'reject'; setData?: (updater: (current: BackgroundViewData | null) => BackgroundViewData | null) => void } } }
+declare global { interface Window { backgroundWork: { calls: Call[]; respondMode: Mode; declineMode: Mode; approveMode: Mode; refreshMode: 'success' | 'error' | 'empty' | 'loading'; holdRefresh?: Promise<void>; outputMode: 'success' | 'reject'; removedIntake?: BackgroundViewData['intake']['records'][number]; setData?: (updater: (current: BackgroundViewData | null) => BackgroundViewData | null) => void } } }
 window.backgroundWork = { calls: [], respondMode: 'success', declineMode: 'success', approveMode: 'success', refreshMode: 'success', outputMode: 'success' };
 
 const owner = (threadId: string) => ({ threadId, runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null });
@@ -36,6 +36,7 @@ const initial: BackgroundViewData = {
     status: { enabled: true, available: true, config: { repositoryId: 1442565952, enabled: true, sourceInstallation: 'octocat' }, lastPollAt: '2026-11-16T00:01:00Z', lastError: null },
     records: [
       { intakeId: 'i-proposed', sourceInstallation: 'octocat', repositoryId: 1442565952, eventId: 'I_1', receivedAt: '2026-11-16T00:00:30Z', disposition: 'PROPOSED', rejectionReason: null, proposedTask: { title: 'Repair the export path', sourceUrl: 'https://github.com/skytuhua-org/Gen-V1/issues/7', issueNumber: 7 }, decision: null },
+      { intakeId: 'i-proposed-2', sourceInstallation: 'octocat', repositoryId: 1442565952, eventId: 'I_4', receivedAt: '2026-11-16T00:00:28Z', disposition: 'PROPOSED', rejectionReason: null, proposedTask: { title: 'Triage the import regression', sourceUrl: 'https://github.com/skytuhua-org/Gen-V1/issues/9', issueNumber: 9 }, decision: null },
       { intakeId: 'i-approved', sourceInstallation: 'octocat', repositoryId: 1442565952, eventId: 'I_2', receivedAt: '2026-11-16T00:00:20Z', disposition: 'APPROVED', rejectionReason: null, proposedTask: { title: 'Document the scheduler', sourceUrl: 'https://github.com/skytuhua-org/Gen-V1/issues/8', issueNumber: 8 }, decision: { commandId: 'command-approved', at: '2026-11-16T00:00:25Z', threadId: 'thread-approved' } },
       { intakeId: 'i-rejected', sourceInstallation: 'octocat', repositoryId: 1442565952, eventId: 'I_3', receivedAt: '2026-11-16T00:00:10Z', disposition: 'REJECTED', rejectionReason: 'WRONG_REPOSITORY', proposedTask: { title: 'Wrong repo', sourceUrl: 'https://github.com/other/repo/issues/1', issueNumber: 1 }, decision: null },
     ],
@@ -60,7 +61,7 @@ function Fixture() {
   return <main><p>Synthetic source fixture · no live host or approval authority</p><div className="fixture-background">
     <BackgroundWorkView
       data={data} loading={loading} error={error}
-      models={[{ id: 'test/model', provider: 'test', name: 'Test model' }]} defaultModelId={null}
+      models={[{ id: 'test/model', provider: 'test', name: 'Test model' }, { id: 'test/model-two', provider: 'test', name: 'Second test model' }]} defaultModelId={null}
       onRefresh={async () => {
         window.backgroundWork.calls.push({ type: 'refresh' });
         const mode = window.backgroundWork.refreshMode;

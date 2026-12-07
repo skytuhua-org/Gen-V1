@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { AxeBuilder } from '@axe-core/playwright';
 
 async function fixture(page: Page) {
   const requests: string[] = [], errors: string[] = [];
@@ -129,7 +130,7 @@ test('external inbox separates proposed from approved and gates approval on a mo
   await expect(proposed).toContainText('Repair the export path');
   await expect(proposed.getByRole('button', { name: 'Approve' })).toBeDisabled();
   await proposed.getByRole('combobox', { name: 'Model for approved task: Repair the export path', exact: true }).click();
-  await page.getByRole('option', { name: 'Test model' }).click();
+  await page.getByRole('option', { name: 'Test model', exact: true }).click();
   await expect(proposed.getByRole('button', { name: 'Approve' })).toBeEnabled();
   await proposed.getByRole('button', { name: 'Approve' }).click();
   await expect.poll(() => calls(page)).toContainEqual({ type: 'approve', id: 'i-proposed', modelId: 'test/model' });
@@ -139,6 +140,70 @@ test('external inbox separates proposed from approved and gates approval on a mo
   expect(await calls(page)).toContainEqual({ type: 'open', id: 'thread-approved' });
   await expect(inbox).toContainText('Rejected or duplicate deliveries: 1 (WRONG_REPOSITORY)');
   expect(requests).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('external intake model selection stays independent and is pruned with the row', async ({ page }) => {
+  const { requests, errors } = await fixture(page);
+  const inbox = page.locator('.background-intake');
+  const first = inbox.locator('.background-intake-row[data-intake-id="i-proposed"]');
+  const second = inbox.locator('.background-intake-row[data-intake-id="i-proposed-2"]');
+  const firstSelect = first.getByRole('combobox', { name: 'Model for approved task: Repair the export path', exact: true });
+  const secondSelect = second.getByRole('combobox', { name: 'Model for approved task: Triage the import regression', exact: true });
+  await expect(firstSelect).toContainText('Choose a model');
+  await expect(secondSelect).toContainText('Choose a model');
+  await expect(first.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  await expect(second.getByRole('button', { name: 'Approve' })).toBeDisabled();
+
+  await firstSelect.click();
+  await page.getByRole('option', { name: 'Test model', exact: true }).click();
+  await expect(firstSelect).toContainText('Test model');
+  await expect(secondSelect).toContainText('Choose a model');
+  await expect(second.getByRole('button', { name: 'Approve' })).toBeDisabled();
+
+  await secondSelect.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('listbox', { name: 'Model for approved task: Triage the import regression', exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(secondSelect).toContainText('Second test model');
+  await expect(firstSelect).toContainText('Test model');
+  expect((await new AxeBuilder({ page }).include('.background-intake').analyze()).violations).toEqual([]);
+
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(firstSelect).toContainText('Test model');
+  await expect(secondSelect).toContainText('Second test model');
+
+  await page.evaluate(() => { window.backgroundWork.approveMode = 'reject'; });
+  await first.getByRole('button', { name: 'Approve' }).click();
+  await expect(page.getByRole('alert')).toContainText('The decision could not be recorded.');
+  await expect(firstSelect).toContainText('Test model');
+  await expect(secondSelect).toContainText('Second test model');
+  expect(await calls(page)).toContainEqual({ type: 'approve', id: 'i-proposed', modelId: 'test/model' });
+
+  await page.evaluate(() => { window.backgroundWork.approveMode = 'success'; });
+  await second.getByRole('button', { name: 'Approve' }).click();
+  expect(await calls(page)).toContainEqual({ type: 'approve', id: 'i-proposed-2', modelId: 'test/model-two' });
+  await expect(inbox.locator('[data-intake-list="proposed"] .background-intake-row[data-intake-id="i-proposed-2"]')).toHaveCount(0);
+  await expect(firstSelect).toContainText('Test model');
+
+  await page.evaluate(() => window.backgroundWork.setData?.(current => {
+    if (!current) return current;
+    window.backgroundWork.removedIntake = current.intake.records.find(record => record.intakeId === 'i-proposed-2');
+    return { ...current, intake: { ...current.intake, records: current.intake.records.filter(record => record.intakeId !== 'i-proposed-2') } };
+  }));
+  await expect(inbox.locator('.background-intake-row[data-intake-id="i-proposed-2"]')).toHaveCount(0);
+  await page.evaluate(() => window.backgroundWork.setData?.(current => {
+    if (!current || !window.backgroundWork.removedIntake) return current;
+    const restored = { ...window.backgroundWork.removedIntake, disposition: 'PROPOSED' as const, decision: null };
+    return { ...current, intake: { ...current.intake, records: [...current.intake.records, restored] } };
+  }));
+  const readded = inbox.locator('[data-intake-list="proposed"] .background-intake-row[data-intake-id="i-proposed-2"]');
+  await expect(readded).toHaveCount(1);
+  await expect(readded.getByRole('combobox', { name: 'Model for approved task: Triage the import regression', exact: true })).toContainText('Choose a model');
+  await expect(readded.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  expect(requests).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test('close warning never promises sleep execution and quarantine stays visible', async ({ page }) => {
