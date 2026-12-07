@@ -36,14 +36,16 @@ function secureOwnerOnly(path: string, directory: boolean): void {
     const script = `
 $ErrorActionPreference = 'Stop'
 $path = [System.IO.Path]::GetFullPath($env:GEN_V1_ACL_PATH)
-$acl = Get-Acl -LiteralPath $path
+$isDirectory = [System.IO.Directory]::Exists($path)
+$info = if ($isDirectory) { [System.IO.DirectoryInfo]::new($path) } else { [System.IO.FileInfo]::new($path) }
+$acl = $info.GetAccessControl()
 foreach ($existing in @($acl.Access)) { [void]$acl.RemoveAccessRule($existing) }
 $acl.SetAccessRuleProtection($true, $false)
 $identity = New-Object System.Security.Principal.SecurityIdentifier($env:GEN_V1_ACL_SID)
 $inheritance = if ($env:GEN_V1_ACL_DIRECTORY -eq '1') { 'ContainerInherit,ObjectInherit' } else { 'None' }
 $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', $inheritance, 'None', 'Allow')
 [void]$acl.SetAccessRule($rule)
-Set-Acl -LiteralPath $path -AclObject $acl
+$info.SetAccessControl($acl)
 `;
     execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
       env: { ...process.env, GEN_V1_ACL_PATH: path, GEN_V1_ACL_SID: sid, GEN_V1_ACL_DIRECTORY: directory ? '1' : '0' },
