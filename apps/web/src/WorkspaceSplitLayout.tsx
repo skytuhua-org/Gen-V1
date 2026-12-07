@@ -77,7 +77,7 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
  const layoutRef=useRef(layout);layoutRef.current=layout;
  const queued=useRef<{action:()=>Promise<unknown>;flush:boolean;kind:'resize'|'op'}|null>(null),errorSeq=useRef(0);
  const revisionConflict=(cause:unknown)=>cause instanceof Error&&((cause as{code?:string}).code==='WORKSPACE_CHANGED'||/revision/i.test(cause.message));
- const pushError=(cause:unknown)=>{const raw=cause instanceof Error?cause.message:typeof cause==='string'?cause:'The layout could not be saved. Your views are retained.';const text=revisionConflict(cause)?"Couldn't apply that change \u2014 the layout changed. Try again.":raw;setErrors(list=>list.some(item=>item.text===text)?list:[...list,{id:++errorSeq.current,text}]);};
+ const pushError=(cause:unknown)=>{const raw=cause instanceof Error?cause.message:typeof cause==='string'?cause:'The layout could not be saved. Your views are retained.';const text=revisionConflict(cause)?"Couldn't apply that change because the layout changed. Try again.":raw;setErrors(list=>list.some(item=>item.text===text)?list:[...list,{id:++errorSeq.current,text}]);};
  const dropRef=useRef<{paneId:string;edge:SplitDropEdge;outer?:boolean;joinFrom?:string}|null>(null);
  const setDrop=useCallback((next:{paneId:string;edge:SplitDropEdge;outer?:boolean;joinFrom?:string}|null)=>{const cur=dropRef.current;if(cur===next||(cur&&next&&cur.paneId===next.paneId&&cur.edge===next.edge&&cur.outer===next.outer&&cur.joinFrom===next.joinFrom))return;dropRef.current=next;setDropState(next);},[]);
  const resizeFrame=useRef(0),floatFrame=useRef(0),pendingFloatPoint=useRef<{x:number;y:number}|null>(null);
