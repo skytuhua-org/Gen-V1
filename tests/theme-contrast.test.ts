@@ -282,7 +282,7 @@ describe('appearance theme contrast audit', () => {
       'apps/web/src/sidebar-context.css': ['.sidebar .search-field'],
       'apps/web/src/interaction-tools.css': ['.review-item-nav[aria-current=step]', '.review-decision-choice'],
       'apps/web/src/connections.css': ['.connection-providers button'],
-      'apps/web/src/software-development.css': ['.software-list button', '.software-blocking-checks button'],
+      'apps/web/src/software-development.css': ['.software-list button'],
       'apps/web/src/model-picker.css': ['.model-picker-new-task', '.model-picker-search'],
       'apps/web/src/task-table.css': ['.task-table .task-table-follow', '.task-table-filter-field'],
       'apps/web/src/composer-toolbar.css': ['.composer-context-chip'],

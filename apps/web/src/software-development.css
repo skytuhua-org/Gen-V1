@@ -30,12 +30,12 @@
 @container software (min-width:640px) { .software-investigation { display:grid; grid-template-columns:clamp(220px,calc(100% - 416px),240px) minmax(0,1fr); gap:14px; align-items:start; } }
 .software-file-review .software-list { gap:2px; padding-bottom:0; border-bottom:1px solid var(--border); }
 .software-file-review .software-list button { flex-direction:row; align-items:center; gap:10px; min-height:30px; padding:5px 9px; border:0; border-radius:5px 5px 0 0; transition:none; }
-.software-file-review .software-list button[aria-selected=true] { box-shadow:inset 0 -2px 0 var(--text); }
+.software-file-review .software-list button[aria-selected=true] { background:transparent; box-shadow:inset 0 -2px 0 var(--text); }
 .software-file-review .software-list .software-item-meta { padding-left:0; gap:10px; }
 @media(pointer:coarse) { .software-file-review .software-list button { min-height:36px; } }
 .software-contract .software-list { gap:0; padding-bottom:0; border-bottom:1px solid var(--border); }
 .software-contract .software-list button { border:0; border-radius:5px 5px 0 0; padding:6px 10px; min-height:32px; }
-.software-contract .software-list button[aria-selected=true] { box-shadow:inset 0 -2px 0 var(--text); }
+.software-contract .software-list button[aria-selected=true] { background:transparent; box-shadow:inset 0 -2px 0 var(--text); }
 .software-contract .software-detail { border-top:0; }
 .software-detail-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:8px; }
 .software-detail-heading h4 { margin:0; font-size:13px; line-height:1.5; font-weight:600; letter-spacing:-.01em; overflow-wrap:anywhere; }
@@ -152,7 +152,7 @@
 .software-stage-node.software-state-running { border-color:color-mix(in srgb,var(--accent-fg) 50%,var(--border)); }
 .software-dependencies { display:flex; align-items:center; gap:6px; margin:0 0 16px; color:var(--muted); font-size:11px; }
 .software-blocking-checks { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
-.software-blocking-checks button { display:flex; align-items:center; gap:7px; padding:5px 9px; border:1px solid var(--control-border); border-radius:6px; background:var(--subtle); color:var(--text); font-size:11px; }
+.software-blocking-checks button { display:flex; align-items:center; gap:7px; padding:5px 9px; border:0; border-radius:6px; background:var(--subtle); color:var(--text); font-size:11px; }
 .software-stage-description { margin:8px 0; color:var(--text); font-size:12px; }
 .software-command { display:flex; gap:8px; align-items:flex-start; padding:8px 10px; margin-top:10px; border-radius:7px; background:var(--subtle); color:var(--muted); font-size:11px; }
 .software-command code { overflow-wrap:anywhere; white-space:pre-wrap; font:inherit; }

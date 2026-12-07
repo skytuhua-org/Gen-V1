@@ -52,6 +52,25 @@ test('the release view opens at its actual blocker and makes ordered prerequisit
  const panel=page.getByRole('tabpanel',{name:'Typecheck',exact:true});await expect(panel).toContainText('Failed');await expect(panel).toContainText('Requires Tests');await expect(panel.getByText('src/orders.ts:42: Type number is not assignable to type string.',{exact:true})).toBeVisible();
 });
 
+test('compact selection language keeps underline tabs unfilled and blocking checks borderless',async({page})=>{
+ await open(page,'ChangeSet');
+ const fileTab=page.locator('.software-file-review .software-list button[aria-selected=true]').first();
+ await expect(fileTab).toBeVisible();
+ const fileStyle=await fileTab.evaluate(node=>({background:getComputedStyle(node).backgroundColor,border:getComputedStyle(node).borderTopWidth,shadow:getComputedStyle(node).boxShadow}));
+ expect(fileStyle.background).toBe('rgba(0, 0, 0, 0)');expect(fileStyle.border).toBe('0px');expect(fileStyle.shadow).toContain('inset');
+
+ await open(page,'ApiExplorer');
+ const endpointTab=page.locator('.software-contract .software-list button[aria-selected=true]').first();
+ await expect(endpointTab).toBeVisible();
+ expect(await endpointTab.evaluate(node=>getComputedStyle(node).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+
+ await open(page,'Pipeline');
+ await page.getByRole('tab',{name:'Build',exact:true}).click();
+ const pill=page.locator('.software-blocking-checks button').first();
+ await expect(pill).toBeVisible();
+ expect(await pill.evaluate(node=>getComputedStyle(node).borderTopWidth)).toBe('0px');
+});
+
 for(const name of ['Diagnostics','ChangeSet','ApiExplorer','Pipeline'] as const)test(`${name} remains readable within a phone-width artifact`,async({page})=>{
  await page.setViewportSize({width:390,height:900});await open(page,name);expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);await expect(page.locator('.software-detail')).toBeVisible();
 });

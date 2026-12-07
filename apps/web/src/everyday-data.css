@@ -76,7 +76,7 @@
 .everyday-diff-row.is-head>span {position:relative;font-size:10px;color:var(--muted);font-weight:400;padding:6px 12px;}
 .everyday-diff-label {color:var(--muted);font-size:10px;padding-top:9px;}
 .everyday-diff-label small {display:block;font-size:9px;margin-top:2px;}
-.everyday-diff-row .is-selected {background:var(--accent-soft);}
+.everyday-diff-row .is-selected {background:color-mix(in srgb,var(--accent-soft) 35%,transparent);box-shadow:inset 1px 0 0 var(--text),inset -1px 0 0 var(--text);}
 .everyday-diff-row .is-unavailable {color:var(--muted);font-size:10px;}
 .everyday-comparison-footer {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:12px;}
 .everyday-comparison-footer p {display:flex;align-items:center;gap:8px;font-size:11px;}
@@ -92,7 +92,7 @@
 .everyday-source-values :is(th,td) { padding:6px 12px 6px 0; }
 .everyday-source-values .number,.everyday-diff .number { text-align:right; white-space:nowrap; overflow:visible; text-overflow:clip; }
 .everyday-source-values tbody tr:hover,.everyday-diff-row:hover { background:var(--hover); }
-.everyday-diff-row:hover .is-selected { background:var(--accent-soft); }
+.everyday-diff-row:hover .is-selected { background:color-mix(in srgb,var(--accent-soft) 35%,transparent); box-shadow:inset 1px 0 0 var(--text),inset -1px 0 0 var(--text); }
 
 .artifact[data-artifact-inline=true] .artifact-content .everyday-source-values table { width:max-content; table-layout:auto; }
 .artifact[data-artifact-inline=true] .artifact-content .everyday-source-values .number,.artifact[data-artifact-inline=true] .artifact-content .everyday-diff .number { white-space:nowrap; overflow-wrap:normal; }
