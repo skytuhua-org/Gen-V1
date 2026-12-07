@@ -164,7 +164,7 @@ it('freezes 5 development and 25 distinct screening cases per category, with fix
 });
 
 it('accepts only the standard comparison or deferred-tools-only ablation flags', () => {
-  const candidate = { 'context.compilerV1': true, 'context.promptModulesV1': true, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': true };
+  const candidate = { 'context.compilerV1': true, 'context.promptModulesV1': true, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': false };
   const baseline = { ...candidate, 'context.compilerV1': false, 'context.promptModulesV1': false };
   expect(validFrozenGenArmFlags(candidate)).toBe(true);
   expect(validFrozenGenArmFlags({ ...candidate, 'tools.deferredV1': 'true' })).toBe(false);

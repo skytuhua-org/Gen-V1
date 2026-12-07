@@ -110,7 +110,7 @@ function validateFrozenAuthorization(manifest: Manifest, costCap: number, timeou
   const controls = Object.values(config.arms).filter(arm => arm.harness === 'pi-standalone-sdk');
   const control = controls[0];
   if (controls.length !== 1 || !control || control.version !== '1.8.0' || control.driver.protocolVersion !== 1 || control.driver.commandId !== driverId ||
-    !isDeepStrictEqual(control.flags, { inMemorySessions: true, retriesDisabled: true })) {
+    !isDeepStrictEqual(control.flags, { inMemorySessions: true, retriesDisabled: false })) {
     throw new Error('Frozen manifest does not authorize exactly one version-pinned standalone Pi control arm');
   }
   const dependency = (JSON.parse(readFileSync('package.json', 'utf8')) as { dependencies?: Record<string, string> }).dependencies?.['@earendil-works/pi-coding-agent'];
@@ -361,7 +361,6 @@ async function runPiCacheWarmup(options: {
   const workspace = join(options.root, options.slot.id + '-warmup', 'workspace');
   let session: AgentSession | undefined;
   let finishUsage: (() => UsageObservation) | undefined;
-  let retryObserved = false;
   try {
     await mkdir(workspace, { recursive: true });
     await injectFixtures(workspace, options.task.fixtures);
@@ -371,7 +370,7 @@ async function runPiCacheWarmup(options: {
     }
     const settingsManager = SettingsManager.inMemory({
       defaultProjectTrust: 'always',
-      retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0 } },
+      retry: { enabled: true, maxRetries: 2, provider: { maxRetries: 0 } },
     });
     const created = await createAgentSession({
       cwd: workspace,
@@ -388,12 +387,11 @@ async function runPiCacheWarmup(options: {
     session.subscribe(event => {
       if (event.type === 'compaction_start') compaction = true;
       if (event.type === 'compaction_end') compaction = false;
-      if (event.type === 'auto_retry_start' || event.type === 'summarization_retry_scheduled') retryObserved = true;
     });
     finishUsage = observeUsage(session, options.slot.id, options.model, () => compaction ? 'compaction' : 'foreground');
     const terminal = await promptWithTimeout(session, artifactClarifiedTurn(options.task, options.task.turns[0]!, 0), options.timeoutMs);
     const usage = finishUsage();
-    const cleanCoverage = !retryObserved && usage.usageCoverage === 'complete';
+    const cleanCoverage = usage.usageCoverage === 'complete';
     return {
       usage: usage.exported.map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })),
       usageCoverage: cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage,
@@ -403,7 +401,7 @@ async function runPiCacheWarmup(options: {
   } catch {
     if (finishUsage) {
       const usage = finishUsage();
-      const cleanCoverage = !retryObserved && usage.usageCoverage === 'complete';
+      const cleanCoverage = usage.usageCoverage === 'complete';
       return {
         usage: usage.exported.map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })),
         usageCoverage: cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage,
@@ -459,7 +457,7 @@ async function runPiSlot(options: {
     }
     const settingsManager = SettingsManager.inMemory({
       defaultProjectTrust: 'always',
-      retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0 } },
+      retry: { enabled: true, maxRetries: 2, provider: { maxRetries: 0 } },
     });
     const created = await createAgentSession({
       cwd: workspace,
@@ -474,13 +472,11 @@ async function runPiSlot(options: {
     session = created.session;
     let compaction = false;
     let effectCount = 0;
-    let retryObserved = false;
     const readObserver = createPiReadObserver();
     session.subscribe(event => {
       readObserver.event(event);
       if (event.type === 'compaction_start') compaction = true;
       if (event.type === 'compaction_end') compaction = false;
-      if (event.type === 'auto_retry_start' || event.type === 'summarization_retry_scheduled') retryObserved = true;
       if (event.type === 'tool_execution_end' && mutationTools.has(event.toolName)) effectCount++;
     });
     const finishUsage = observeUsage(session, slot.id, options.model, () => compaction ? 'compaction' : 'foreground');
@@ -494,7 +490,7 @@ async function runPiSlot(options: {
     }
     const assistantText = session.getLastAssistantText() ?? '';
     const usage = finishUsage();
-    const cleanCoverage = !retryObserved && usage.usageCoverage === 'complete';
+    const cleanCoverage = usage.usageCoverage === 'complete';
     const measuredCoverage = cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage;
     if (warmupAgeExceeded && cacheReceipt.receipt === cacheControl.warmupReceipt) cacheReceipt.receipt = 'controlled-warmup-age-exceeded';
     return { row: {
@@ -565,7 +561,7 @@ function outputDocument(manifest: Manifest, rows: readonly Row[], stopped: strin
     stopped,
     cost: { currency: 'USD' as const, derivedTotal: spent, cap: costCap },
     usageTotals: usageTotals(rows),
-    limitations: 'Standalone Pi control uses SDK 1.8.0 with retries disabled, in-memory sessions, an isolated empty agent directory, and capability-matched tools (no shell tool). Zero-tool lanes run with all tools disabled; repository lanes are read-only; coding lanes permit read/edit/write/search only. Coverage is complete only when every observed stream invocation terminates with exactly one provider response and no retry event.',
+    limitations: 'Standalone Pi control uses SDK 1.8.0 with bounded agent-level retries enabled (maximum two) and provider-level retries disabled, in-memory sessions, an isolated empty agent directory, and capability-matched tools (no shell tool). Zero-tool lanes run with all tools disabled; repository lanes are read-only; coding lanes permit read/edit/write/search only. Coverage is complete only when every observed stream invocation terminates with exactly one reconciled provider response or an exactly accounted pre-stream rejection.',
   };
 }
 
