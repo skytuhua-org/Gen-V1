@@ -1,7 +1,9 @@
-import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
+import {spawn} from 'node:child_process';
+import {existsSync,mkdtempSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {realpathSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
 import {afterEach,expect,it} from 'vitest';
 import {windowsAppContainerLauncherStatusSchema} from '../packages/core/windows-appcontainer-backend.ts';
 import {WINDOWS_TASK_SCHEDULER_SUPERVISOR_ID,WindowsTaskSchedulerSupervisor,windowsTaskSchedulerExitReceiptSchema,windowsTaskSchedulerWorkerStatusSchema,type ServiceJobMetadataV1} from '../packages/core/windows-task-scheduler-supervisor.ts';
@@ -75,4 +77,28 @@ it('requires the terminal receipt to match the exact status worker and command d
     f.write('exit-receipt.json',replacement);
     await expect(host.processFacade(f.metadata,exitedStatus).wait()).rejects.toThrowError(expect.objectContaining({code:'VERIFICATION_BACKEND_FAILED'}));
   }
+});
+
+it('bootstraps the exact service worker as a separate detached process',async()=>{
+  const directory=root();
+  const specPath=join(directory,'spec.json'),statusPath=join(directory,'status.json'),receiptPath=join(directory,'exit-receipt.json');
+  writeFileSync(specPath,JSON.stringify({
+    schemaVersion:1,specDigest,executable:process.execPath,argv:['-e','process.stdout.write("bootstrap-ok")'],cwd:directory,environment:{},deadlineMs:null,
+    statusPath,receiptPath,stopPath:join(directory,'stop-request'),stdoutPath:join(directory,'stdout.bin'),stderrPath:join(directory,'stderr.bin'),
+  }));
+  const workerPath=fileURLToPath(new URL('../packages/core/windows-service-worker.mjs',import.meta.url));
+  const bootstrap=spawn(process.execPath,[workerPath,'--bootstrap',specPath],{stdio:'ignore',windowsHide:true});
+  const bootstrapPid=bootstrap.pid;
+  const exitCode=await new Promise(resolve=>bootstrap.once('close',resolve));
+  expect(exitCode).toBe(0);
+  for(let attempt=0;attempt<100&&!existsSync(receiptPath);attempt+=1)await new Promise(resolve=>setTimeout(resolve,50));
+  expect(existsSync(receiptPath)).toBe(true);
+  const receiptRow=JSON.parse(readFileSync(receiptPath,'utf8'));
+  const statusRow=JSON.parse(readFileSync(statusPath,'utf8'));
+  expect(receiptRow).toMatchObject({specDigest,exitCode:0,termination:'NONE'});
+  expect(statusRow).toMatchObject({specDigest,state:'exited',exitCode:0,termination:'NONE'});
+  expect(receiptRow.workerPid).toBeGreaterThan(0);
+  expect(receiptRow.workerPid).not.toBe(bootstrapPid);
+  expect(receiptRow.childPid).toBeGreaterThan(0);
+  expect(readFileSync(join(directory,'stdout.bin'),'utf8')).toBe('bootstrap-ok');
 });

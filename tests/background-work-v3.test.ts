@@ -989,6 +989,7 @@ describe("M10-S07/G01 fork and service gates", () => {
     const registration = childProcess.spawnSync("schtasks.exe", ["/Query", "/TN", job.jobName, "/XML"], { windowsHide: true, encoding: "utf8" });
     expect(registration.status).toBe(0);
     expect(registration.stdout).toContain("<LogonType>InteractiveToken</LogonType>");
+    expect(registration.stdout).toContain("--bootstrap");
     expect(registration.stdout).toContain("<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>");
     expect(registration.stdout).toContain("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>");
     const statusPath = join(f.jobs, job.jobName, "status.json");
