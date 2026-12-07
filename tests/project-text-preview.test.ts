@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {parseGoToLine,parseSourceLines} from "../apps/web/src/files/ProjectTextPreview";
+import {canPickLineAttributionRow,parseGoToLine,parseSourceLines} from "../apps/web/src/files/ProjectTextPreview";
 
 describe("parseSourceLines",()=>{
 	it("returns one empty line for empty text",()=>{expect(parseSourceLines("")).toEqual([{start:0,end:0}]);});
@@ -16,4 +16,13 @@ describe("parseGoToLine",()=>{
 	it("rejects fractions and exponents",()=>{expect(parseGoToLine("2.5")).toBeNull();expect(parseGoToLine("1e3")).toBeNull();});
 	it("rejects non-numeric text",()=>{expect(parseGoToLine("abc")).toBeNull();expect(parseGoToLine("3a")).toBeNull();});
 	it("rejects unsafe integers",()=>{expect(parseGoToLine("99999999999999999999")).toBeNull();});
+});
+
+describe("canPickLineAttributionRow",()=>{
+	it("accepts real logical lines and rejects the phantom trailing row",()=>{
+		expect(canPickLineAttributionRow(1,1)).toBe(true);
+		expect(canPickLineAttributionRow(3,3)).toBe(true);
+		expect(canPickLineAttributionRow(4,3)).toBe(false);
+		expect(canPickLineAttributionRow(0,3)).toBe(false);
+	});
 });

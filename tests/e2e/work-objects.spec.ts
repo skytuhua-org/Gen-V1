@@ -26,7 +26,7 @@ test('workflow lane headers remain fully below the scroll viewport edge',async({
 
 test('shared board move keyboard commits the exact proposal and a source change disables an open choice',async({page})=>{
  const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
- await expect.poll(()=>page.locator('.workflow-board .work-object-footer').textContent()).toBe('Drag cards or use Alt + Left / Right Send move proposal');
+ await expect.poll(()=>page.locator('.workflow-board .work-object-footer').textContent()).toBe('Sends your local moves to the agent as a proposal. Send move (0 cards)');
  await page.getByRole('button',{name:'Keep retries ordered',exact:true}).click();
  const move=page.getByRole('combobox',{name:'Move selected card',exact:true});await move.focus();await move.press('ArrowDown');
  await expect(page.getByRole('listbox',{name:'Move selected card',exact:true})).toBeVisible();
@@ -77,7 +77,7 @@ test('board keyboard moves are immediate, durable and submit only an explicit pr
 });
 test('board pointer drop moves a card and changed or removed source cards cannot submit',async({page})=>{
  const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');await page.locator('[data-work-card="grant"]').dragTo(page.getByRole('region',{name:'Prepared',exact:true}));await expect(page.getByRole('region',{name:'Prepared',exact:true})).toContainText('Bound document grants');
- host.setInput('data',{...suppliedBoard,revision:'board-8',cards:suppliedBoard.cards.filter(card=>card.id!=='grant')});await host.publish();await expect(page.getByRole('button',{name:/Send move/,exact:true})).toBeDisabled();await expect(page.getByText('The source moved on — your local move is out of date. Reset to the source or re-do the move.',{exact:true})).toBeVisible();expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
+ host.setInput('data',{...suppliedBoard,revision:'board-8',cards:suppliedBoard.cards.filter(card=>card.id!=='grant')});await host.publish();await expect(page.getByRole('button',{name:/Send move/,exact:true})).toBeDisabled();await expect(page.getByText('The source moved on. Your local move is out of date. Reset to the source or re-do the move.',{exact:true})).toBeVisible();expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
 });
 test('board reset keeps the original source draft recoverable when that revision returns',async({page})=>{
  const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');await page.getByRole('button',{name:'Keep retries ordered',exact:true}).click();await choose(page,'Move selected card','In review');
@@ -181,7 +181,7 @@ test('batched theme and narrow captures preserve distinct geometry and reduced m
 
 
 test('architecture pointer reselection refreshes source authority without replaying decoration',async({page})=>{
- const {host}=await fixture(page,'ArchitectureCanvas',suppliedGraph);await page.goto('/');const node=page.getByRole('button',{name:'Bounded parser',exact:true}),ask=page.getByRole('button',{name:'Ask about node',exact:true});
+ const {host}=await fixture(page,'ArchitectureCanvas',suppliedGraph);await page.goto('/');const node=page.getByRole('button',{name:'Bounded parser',exact:true}),ask=page.getByRole('button',{name:'Ask about this node',exact:true});
  await node.click();await expect(page.locator('.work-selection-halo')).toHaveCount(1);await expect(page.locator('.work-selection-halo')).toHaveCount(0);
  host.setInput('data',{...suppliedGraph,revision:'architecture-3'});await host.publish();await expect(ask).toBeDisabled();
  await node.click();await expect(ask).toBeEnabled();expect(await page.locator('.work-selection-halo').count()).toBe(0);
@@ -189,7 +189,7 @@ test('architecture pointer reselection refreshes source authority without replay
 });
 
 test('trace pointer reselection refreshes source authority without replaying decoration',async({page})=>{
- const {host}=await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');const span=page.getByRole('treeitem',{name:'Parse document',exact:true}),ask=page.getByRole('button',{name:'Ask about span',exact:true});
+ const {host}=await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');const span=page.getByRole('treeitem',{name:'Parse document',exact:true}),ask=page.getByRole('button',{name:'Ask about this step',exact:true});
  await span.click();await expect(page.locator('.work-selection-halo')).toHaveCount(1);await expect(page.locator('.work-selection-halo')).toHaveCount(0);
  host.setInput('data',{...suppliedTrace,revision:'trace-5'});await host.publish();await expect(ask).toBeDisabled();
  await span.click();await expect(ask).toBeEnabled();expect(await page.locator('.work-selection-halo').count()).toBe(0);

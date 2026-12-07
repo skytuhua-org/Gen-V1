@@ -117,6 +117,8 @@ import {threadPlacementCommand,threadReconciliationCommand} from './split-thread
 import {toolPlacementCommand} from './split-tool-placement';
 import {useAppearance} from './useAppearance';
 import {EnvironmentSettings} from './EnvironmentSettings';
+import {PublishReviewSheet} from './PublishReview';
+import {loadPublishDraft} from './publish-api';
 import {PlanStatus} from './PlanStatus';
 import './workspace-integration.css';
 import './liquid-glass.css';
@@ -523,8 +525,20 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
     if(!thread){await journalWrite('mode:'+key,mode);setDraftMode(mode);return;}
     await command('thread.mode',{mode},thread.id);await refresh();
   };
-  const preparePR=()=>{const intent='Create a pull request for the current changes.';const current=draftLatest.current;updateDraft(current.startsWith(intent)?current:intent+(current.trim()?'\n\n'+current:''));input.current?.focus();};
+  const [publishReview,setPublishReview]=useState<{projectId:string;threadId:string}|null>(null);
+  const preparePR=async()=>{
+    const projectId=thread?.projectId;
+    if(projectId&&thread){
+      // workspace.publishV1: a writable managed copy opens the review sheet; other states keep the prompt-insertion behaviour.
+      try{await loadPublishDraft(projectId,thread.id);setPublishReview({projectId,threadId:thread.id});return;}catch(cause){
+        if(cause instanceof ApiError&&cause.code==='GITHUB_AUTH_REQUIRED'){setPublishReview({projectId,threadId:thread.id});return;}
+        if(!(cause instanceof ApiError&&(cause.code==='CAPABILITY_DENIED'||cause.code==='PROJECT_READ_ONLY'||cause.code==='NOT_FOUND')))throw cause;
+      }
+    }
+    const intent='Create a pull request for the current changes.';const current=draftLatest.current;updateDraft(current.startsWith(intent)?current:intent+(current.trim()?'\n\n'+current:''));input.current?.focus();
+  };
   return <div className="composer-dock" data-composer-thread={thread?.id} ref={dockRef}>
+    {publishReview&&<PublishReviewSheet projectId={publishReview.projectId} threadId={publishReview.threadId} onClose={()=>setPublishReview(null)}/>}
     {thread && !working && ['stopped', 'interrupted', 'failed'].includes(thread.status) && <div className="resume-strip" role="status"><span>{thread.status === 'interrupted' ? 'This session was interrupted.' : thread.status === 'stopped' ? 'Agent stopped. Your work is saved.' : 'The agent could not finish this run.'}</span><button className="secondary" disabled={!modelId || resuming} title={!modelId ? 'Choose an available model before resuming.' : undefined} onClick={resume} aria-busy={resuming || undefined}>{resuming ? <><Spinner size={12} />Resuming…</> : <>Resume<ChevronRight size={13} /></>}</button></div>}
     {localSkills.error&&!shared&&<p role="alert" className="composer-error">{localSkills.error}</p>}
     {error && <div className="composer-error" role="alert"><span>{error}</span><span className="composer-error-actions">{resumeRequired&&thread&&<button className="quiet" disabled={!modelId} onClick={resume}>Resume thread</button>}<button className="icon-button" aria-label="Dismiss composer error" onClick={dismissError}><X size={14} /></button></span></div>}
@@ -1888,7 +1902,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
           onBlur={()=>setProjectPathTouched(true)} onChange={event=>{setProjectPath(event.target.value);setProjectConnectError('');}}/></label>
         <p id="connect-project-path-hint" className="field-hint">Absolute path on the host machine</p>
         {projectConnectFormError&&<p role="alert" className="error-text">{projectConnectFormError}</p>}
-        {projectPathError? <p role="alert" id="connect-project-path-error" className="error-text">Enter an absolute folder path — it must start with / (or a drive letter on Windows).</p> : projectConnectError&&<p role="alert" id="connect-project-path-error" className="error-text">{`Couldn't connect that folder: ${projectConnectError}`}</p>}
+        {projectPathError? <p role="alert" id="connect-project-path-error" className="error-text">Enter an absolute folder path. It must start with / (or a drive letter on Windows).</p> : projectConnectError&&<p role="alert" id="connect-project-path-error" className="error-text">{`Couldn't connect that folder: ${projectConnectError}`}</p>}
         <footer className="dialog-actions">
           <button type="button" className="quiet" disabled={projectConnecting} onClick={closeProjectConnect}>Cancel</button>
           <button className="primary" disabled={projectConnecting||!projectName.trim()||!projectPath.trim()}>{projectConnecting?'Connecting…':'Connect project'}</button>

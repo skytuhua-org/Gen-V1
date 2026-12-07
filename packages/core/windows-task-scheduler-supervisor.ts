@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { open, readFile, stat, writeFile } from "node:fs/promises";
 import { userInfo, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { sha256Hex as sha256 } from "./hash.ts";
 import { HarnessError } from "../contracts/index.ts";
 import { Sha256Hex } from "../contracts/hashing.ts";
 import type { LaunchedProcess } from "./project-verification.ts";
@@ -72,7 +72,6 @@ type WorkerStatus = z.infer<typeof windowsTaskSchedulerWorkerStatusSchema>;
 type WorkerExitReceipt = z.infer<typeof windowsTaskSchedulerExitReceiptSchema>;
 const serviceSpecTeardownSchema = z.object({ teardown: z.object({ timeoutMs: positiveSafeInteger.optional() }).optional() });
 
-const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
 const iso = () => new Date().toISOString();
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const quoteArg = (value: string) => `"${value.replaceAll('"', '\\"')}"`;

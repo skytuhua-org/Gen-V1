@@ -25,7 +25,7 @@ snapshot.usage={'thread-a':{...EMPTY_USAGE,inputTokens:18321,outputTokens:791,co
 snapshot.memory=[{id:'note',threadId:'thread-a',key:'decision',content:'Keep the owning thread notes.',revision:1,author:'user',updatedAt:'2026-11-10T00:00:00Z'}];
 snapshot.data=[{id:'recorded',threadId:'thread-a',revision:1,createdAt:'2026-11-10T00:00:00Z',provenance:'Synthetic recorded executor comparison',value:{title:'Recorded comparison',before:'old recorded value',after:'new recorded value'}}];
 if(state==='disconnected')snapshot.data=[];
-const context:ProjectContext={project:{id:'project-one',name:'Gen V1',rootPath:'C:/Synthetic/Gen-V1',authority:{kind:'local'},createdAt:'2026-11-10T00:00:00Z'},threadId:'thread-a',workingCopy:{id:'copy-a',path:'C:/Synthetic/copy-a'},machineName:'Fixture machine',editor:{available:false,label:'Editor'},branch:'work/layout',head:'abc123',revision:'work-r1',changes:{files:1,added:4,removed:2},lineage:[],scripts:[],capabilities:{git:true,terminal:false,pullRequests:false}};
+const context:ProjectContext={project:{id:'project-one',name:'Gen V1',rootPath:'C:/Synthetic/Gen-V1',authority:{kind:'local'},createdAt:'2026-11-10T00:00:00Z'},threadId:'thread-a',workingCopy:{id:'copy-a',path:'C:/Synthetic/copy-a'},machineName:'Fixture machine',editor:{available:false,label:'Editor'},branch:'work/layout',head:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',revision:'work-r1',changes:{files:1,added:4,removed:2},lineage:[],scripts:[],capabilities:{git:true,terminal:false,pullRequests:false}};
 // Synthetic responses stay inside this fixture; production hooks and renderers run unchanged.
 window.fetch=async(input,options)=>{
  const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url,location.origin);
