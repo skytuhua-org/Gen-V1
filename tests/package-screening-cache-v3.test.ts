@@ -114,6 +114,31 @@ describe('M03 cached package screening authority', () => {
     await expect(screenPackage(identity, { database: `${database}x`, query: advisory.query }, { now })).rejects.toThrow(/bounded advisory database/i);
   });
 
+  it('bounds distinct astral advisory identifiers without splitting surrogate pairs', async () => {
+    const database = `db-${'d'.repeat(197)}`;
+    const advisoryIds = Array.from({ length: 4 }, (_, index) => String.fromCodePoint(0x1f4a5 + index).repeat(200) + `-${index}`);
+    const advisory: AdvisoryDatabase = {
+      database,
+      query: async () => ({ status: 'MATCH', asOf: checkedAt, advisoryIds }),
+    };
+    const result = await screenPackage(identity, advisory, { now });
+    const hasUnpairedSurrogate = (value: string) => {
+      for (let index = 0; index < value.length; index++) {
+        const code = value.charCodeAt(index);
+        if (code >= 0xd800 && code <= 0xdbff) {
+          const next = value.charCodeAt(index + 1);
+          if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+          index++;
+        } else if (code >= 0xdc00 && code <= 0xdfff) return true;
+      }
+      return false;
+    };
+    expect(result.record.decision).toBe('DENY');
+    expect(result.record.reason.length).toBeLessThanOrEqual(500);
+    expect(result.record.reason).toContain('…');
+    expect(hasUnpairedSurrogate(result.record.reason)).toBe(false);
+  });
+
   it('preserves an exact-match denial when the provider snapshot timestamp is malformed', async () => {
     const advisory: AdvisoryDatabase = {
       database: 'current-db',

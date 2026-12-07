@@ -51,6 +51,13 @@ const cacheKey = (identity: PackageIdentity) => JSON.stringify([identity.name, i
 /** Advisory identifiers are diagnostic evidence, not the decision authority.
  * Keep the durable reason inside its 500-character contract even when a
  * database reports many or unusually long identifiers for one exact match. */
+function utf16SliceWithoutSurrogateSplit(value: string, end: number): string {
+  if (end > 0 && end < value.length) {
+    const last = value.charCodeAt(end - 1), next = value.charCodeAt(end);
+    if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) return value.slice(0, end - 1);
+  }
+  return value.slice(0, end);
+}
 function advisorySummary(input: readonly string[] | undefined): string {
   const values = Array.isArray(input) ? input : [];
   const unique = [...new Set(values.flatMap(value => {
@@ -58,7 +65,7 @@ function advisorySummary(input: readonly string[] | undefined): string {
     const clean = value.replace(/[\u0000-\u001f\u007f-\u009f]/g, '?').trim();
     return clean ? [clean] : [];
   }))];
-  const shown = unique.slice(0, ADVISORY_ID_DISPLAY_LIMIT).map(value => value.length > ADVISORY_ID_DISPLAY_CHARS ? value.slice(0, ADVISORY_ID_DISPLAY_CHARS - 1) + '…' : value);
+  const shown = unique.slice(0, ADVISORY_ID_DISPLAY_LIMIT).map(value => value.length > ADVISORY_ID_DISPLAY_CHARS ? utf16SliceWithoutSurrogateSplit(value, ADVISORY_ID_DISPLAY_CHARS - 1) + '…' : value);
   const omitted = unique.length - shown.length;
   const summary = shown.join(', ') || 'unidentified';
   return omitted > 0 ? `${summary}, +${omitted} more` : summary;
@@ -67,7 +74,7 @@ function matchReason(database: string, input: readonly string[] | undefined): st
   const prefix = `Exact advisory match on ${database}: `;
   const summary = advisorySummary(input);
   const available = 500 - prefix.length - 1;
-  const bounded = summary.length > available ? [...summary].slice(0, Math.max(0, available - 1)).join('') + '…' : summary;
+  const bounded = summary.length > available ? utf16SliceWithoutSurrogateSplit(summary, Math.max(0, available - 1)) + '…' : summary;
   return prefix + bounded + '.';
 }
 function validateAdvisoryDatabase(advisory: AdvisoryDatabase): void {
