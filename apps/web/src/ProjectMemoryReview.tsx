@@ -119,17 +119,17 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
       if (action) {
         // The modal's header Close is also its recovery target; only focus inside
         // the review body proves deliberate newer intent.
-        const focusMissing = !focused || !body.contains(focused) || focused.hasAttribute('disabled');
+        const focusMissing = !focused || !body.contains(focused) || focused.matches(':disabled');
         if (action.element.isConnected) {
-          if (!action.element.hasAttribute('disabled') && focused !== action.element && focusMissing) action.element.focus();
+          if (!action.element.matches(':disabled') && focused !== action.element && focusMissing) action.element.focus();
           return;
         }
         const sameLogicalAction = Array.from(body.querySelectorAll<HTMLElement>('.project-memory-row button')).find(button => (button.getAttribute('aria-label') ?? button.textContent) === action.label);
         if (sameLogicalAction) {
-          if (!sameLogicalAction.hasAttribute('disabled') && focusMissing) sameLogicalAction.focus();
+          if (!sameLogicalAction.matches(':disabled') && focusMissing) sameLogicalAction.focus();
           return;
         }
-        const fallback = selectedTab(); if (fallback) fallback.focus();
+        if (focusMissing) {const fallback = selectedTab(); if (fallback) fallback.focus();}
         focusedMemoryAction.current = undefined;
         return;
       }
