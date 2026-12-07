@@ -1,6 +1,10 @@
 import {execFile} from 'node:child_process';
-import {scanDiff} from './secret-scan.ts';
+import {scanDiff,SECRET_SCAN_FINDING_CAP} from './secret-scan.ts';
 import {SecretScanHost} from './secret-scan-host.ts';
+// Scan output ceiling: with -U0 the patch is proportional to added bytes,
+// so 20 MiB always covers the scanner's 16 MiB total cap; larger pushes end
+// up scan-incomplete (approvable) instead of hitting the git output limit.
+const SCAN_OUTPUT_LIMIT=20*1024*1024;
 import {capabilityEnabled} from '../core/capability-flags.ts';
 import { networkProxyFetch } from '../core/network-proxy-transport.ts';
 import {lstat,mkdir,mkdtemp,open} from 'node:fs/promises';
@@ -241,13 +245,14 @@ export class GitHubTools{
      const merged={version:1 as const,rulesVersion:1 as const,scope:'push' as const,findings:[] as import('./secret-scan.ts').SecretScanResultV1['findings'],skipped:[] as import('./secret-scan.ts').SecretScanResultV1['skipped'],incompleteReasons:new Set<string>()};
      if(capped)merged.incompleteReasons.add('commit-cap');
      for(const sha of scanShas){
-      const diff=await this.projects.git(path,['show','--full-index','--no-ext-diff','--no-textconv','--format=','--patch',sha]);
+      const diff=await this.projects.git(path,['show','-m','--unified=0','--full-index','--no-ext-diff','--no-textconv','--format=','--patch',sha],undefined,undefined,SCAN_OUTPUT_LIMIT);
       const part=scanDiff(diff,{scope:'push',fingerprintKey:scanHost.key(),commit:{sha}});
       merged.findings.push(...part.findings);
       merged.skipped.push(...part.skipped);
       if(part.incomplete!==false)for(const reason of part.incomplete.reasons)merged.incompleteReasons.add(reason);
      }
      merged.findings.sort((a,b)=>a.path.localeCompare(b.path)||a.line-b.line);
+     if(merged.findings.length>SECRET_SCAN_FINDING_CAP){merged.findings.length=SECRET_SCAN_FINDING_CAP;merged.incompleteReasons.add('finding-cap');}
      const scanResult:import('./secret-scan.ts').SecretScanResultV1={version:1,rulesVersion:1,scope:'push',findings:merged.findings,skipped:merged.skipped,incomplete:merged.incompleteReasons.size===0?false:{reasons:[...merged.incompleteReasons] as never}};
      scanHost.enforce({projectId,threadId:threadId??'',scope:'push',binding,result:scanResult,...((input as {secretApprovalId?:string}).secretApprovalId!==undefined?{secretApprovalId:(input as {secretApprovalId?:string}).secretApprovalId!}:{})});
     }catch(error){
