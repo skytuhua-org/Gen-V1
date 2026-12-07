@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import { sha256Hex as sha256 } from '../core/hash.ts';
 import {HarnessError, type Operation} from '../contracts/index.ts';
 import type {Store} from '../storage/store.ts';
+import {storedExecutionOperation} from '../core/execution-context-state.ts';
 import {capabilityEnabled} from '../core/capability-flags.ts';
 import type {HostOperationExecutor} from '../core/service.ts';
 import {
@@ -19,6 +20,25 @@ export const DEPENDENCY_SCAN_KIND = 'integration.dependency.scan';
 export const DEPENDENCY_SCAN_RESULT = 'dependencyScan';
 export const dependencyScopeKey = (owner: unknown) => sha256(JSON.stringify(owner));
 const RESULT_PAGE = 100;
+function invalidDependencyScanState(): never {
+ throw new HarnessError('DEPENDENCY_SCAN_STORE_INVALID', 'Durable dependency check state is invalid.');
+}
+function storedScanResult(store: Store, key: string, threadId: string | null): DependencyScanResult | null {
+ const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(DEPENDENCY_SCAN_RESULT, key) as {threadId: string | null; body: string} | undefined;
+ if (!row) return null;
+ let value: unknown;
+ try { value = JSON.parse(row.body); } catch { invalidDependencyScanState(); }
+ const parsed = dependencyScanResultSchema.safeParse(value);
+ if (!parsed.success || parsed.data.scopeKey !== key || (row.threadId !== null && row.threadId !== threadId)) invalidDependencyScanState();
+ return parsed.data;
+}
+function storedScanResultForReplacement(store: Store, key: string, threadId: string | null): DependencyScanResult | null {
+ try { return storedScanResult(store, key, threadId); }
+ catch (error) {
+  if (error instanceof HarnessError && error.code === 'DEPENDENCY_SCAN_STORE_INVALID') return null;
+  throw error;
+ }
+}
 
 export interface DependencyScanBinding {
  root: string;
@@ -51,7 +71,7 @@ export class DependencyScanService {
 
  /** Cancel a prepared or running scan: marks the op cancelled and aborts its in-flight requests. */
  cancel(operationId: string, threadId: string): Operation {
-  const op = this.store.get<Operation>('operation', operationId);
+  const op = storedExecutionOperation(this.store, operationId);
   if (!op || op.threadId !== threadId || op.kind !== DEPENDENCY_SCAN_KIND) throw new HarnessError('NOT_FOUND', 'Dependency check not found');
   if (op.status !== 'prepared' && op.status !== 'running') return op;
   const next: Operation = {...op, status: 'cancelled', approved: false};
@@ -118,7 +138,7 @@ export class DependencyScanService {
   if (args.version !== 1 || typeof args.scopeKey !== 'string' || typeof args.root !== 'string' || !Array.isArray(args.occurrences))
    throw new HarnessError('INVALID_OPERATION', 'Malformed dependency scan arguments');
   const stored = () => {
-   const op = this.store.get<Operation>('operation', operation.id);
+   const op = storedExecutionOperation(this.store, operation.id);
    if (!op || op.threadId !== operation.threadId || op.kind !== DEPENDENCY_SCAN_KIND || op.revision !== operation.revision || op.status !== 'running' || !op.approved || sha256(JSON.stringify(op.args)) !== sha256(JSON.stringify(args)))
     throw new HarnessError('STALE_REVISION', 'The approved dependency check changed or was cancelled');
    return op;
@@ -133,7 +153,7 @@ export class DependencyScanService {
   const finish = async (result: Omit<DependencyScanResult, 'scanId'> & {scanId: string}) => {
    assertCurrent();
    const parsed = dependencyScanResultSchema.parse(result);
-   const existing = this.store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, args.scopeKey);
+   const existing = storedScanResultForReplacement(this.store, args.scopeKey, operation.threadId);
    if (existing && existing.checkedAt >= parsed.checkedAt && existing.scanId !== parsed.scanId) return parsed; // late result rejected
    this.store.internal('dependencyScan.accepted', operation.threadId, () => this.store.put(DEPENDENCY_SCAN_RESULT, args.scopeKey, operation.threadId, parsed));
    return parsed;
@@ -192,17 +212,17 @@ export class DependencyScanService {
  /** Same-scope bounded read for the route and the dependency_check_read tool. */
  async read(scope: {projectId: string; threadId: string | null; workingCopyId: string | null; binding: unknown}, input: {scanId?: string; cursor?: string} = {}): Promise<DependencyScanResult> {
   const key = dependencyScopeKey(scope);
-  let result = this.store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, key);
+  let result = storedScanResult(this.store, key, scope.threadId);
   if (!result || (input.scanId !== undefined && result.scanId !== input.scanId))
    throw new HarnessError('STALE_REVISION', 'No current dependency check result for this scope; run a new check');
   if (result.fresh) {
    const inventory = this.deps.inventory ?? inventoryDependencies;
    for (let attempt = 0; attempt < 2 && result.fresh; attempt++) {
-    const op = this.store.get<Operation>('operation', result.scanId);
+    const op = storedExecutionOperation(this.store, result.scanId);
     const root = (op?.args as {root?: unknown} | undefined)?.root;
     if (typeof root !== 'string') break;
     const generation = result, snapshot = await inventory(root, {scopeKey: key});
-    const current = this.store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, key);
+    const current = storedScanResult(this.store, key, scope.threadId);
     if (!current || (input.scanId !== undefined && current.scanId !== input.scanId))
      throw new HarnessError('STALE_REVISION', 'No current dependency check result for this scope; run a new check');
     result = current;
@@ -214,11 +234,11 @@ export class DependencyScanService {
     if (snapshot.inputDigest !== current.inputDigest) {
      const stale = {...current, fresh: false, status: 'stale' as const};
      this.store.internal('dependencyScan.stale', scope.threadId, () => {
-      const latest = this.store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, key);
+      const latest = storedScanResult(this.store, key, scope.threadId);
       if (latest?.scanId === current.scanId && latest.checkedAt === current.checkedAt && latest.inputDigest === current.inputDigest && latest.fresh)
        this.store.put(DEPENDENCY_SCAN_RESULT, key, scope.threadId, stale);
      });
-     result = this.store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, key) ?? stale;
+     result = storedScanResult(this.store, key, scope.threadId) ?? stale;
     }
     break;
    }
@@ -231,7 +251,7 @@ export class DependencyScanService {
 
  /** Mark the stored result stale (called when a new prepare observes a different basis). */
  markStale(scope: {projectId: string; threadId: string | null; workingCopyId: string | null; binding: unknown}, inputDigest: string): void {
-  const key = dependencyScopeKey(scope), result = this.store.get<DependencyScanResult>(DEPENDENCY_SCAN_RESULT, key);
+  const key = dependencyScopeKey(scope), result = storedScanResultForReplacement(this.store, key, scope.threadId);
   if (result && result.inputDigest !== inputDigest && result.fresh)
    this.store.internal('dependencyScan.stale', scope.threadId, () => this.store.put(DEPENDENCY_SCAN_RESULT, key, scope.threadId, {...result, fresh: false, status: 'stale'}));
  }

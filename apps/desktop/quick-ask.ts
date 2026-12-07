@@ -38,7 +38,7 @@ export function quickAskOpenTarget(context:QuickAskContext,focused:boolean):Quic
 
 export interface QuickAskWindow {window:BrowserWindow;webContents:BrowserWindow['webContents']}
 export interface QuickAskHostDeps {
- createWindow:()=>Promise<QuickAskWindow>;
+ createWindow:(signal:AbortSignal)=>Promise<QuickAskWindow>;
  register:(accelerator:string,action:()=>void)=>boolean;
  unregister:(accelerator:string)=>void;
  readCache:()=>Promise<QuickAskConfig|null>;
@@ -55,39 +55,52 @@ export interface QuickAskHostDeps {
  focusMainAndSelect:(threadId:string)=>Promise<void>;
 }
 export function createQuickAskHost(deps:QuickAskHostDeps) {
- let view:QuickAskWindow|undefined,opening:Promise<QuickAskWindow>|undefined,accelerator='',context:QuickAskContext={currentThreadId:null,currentThreadTitle:null,currentThreadSendable:false,currentProjectId:null,currentProjectName:null},registration:QuickAskRegistration='off';
+ let opening:{controller:AbortController;promise:Promise<void>}|undefined;
+ let view:QuickAskWindow|undefined,accelerator='',context:QuickAskContext={currentThreadId:null,currentThreadTitle:null,currentThreadSendable:false,currentProjectId:null,currentProjectName:null},registration:QuickAskRegistration='off';
  let writeChain=Promise.resolve();
  const writeCache=(config:QuickAskConfig)=>{writeChain=writeChain.then(()=>deps.writeCache(config)).catch(()=>{});};
  const setRegistration=(next:QuickAskRegistration)=>{if(registration===next)return;registration=next;deps.sendToMain(channels.quickAskRegistration,next);};
  const alive=()=>Boolean(view&&!view.window.isDestroyed());
  const hide=()=>{if(!alive())return;view!.window.hide();};
+ const cancelOpening=()=>{
+  const pending=opening;
+  opening=undefined;
+  pending?.controller.abort();
+ };
  const applyConfig=(config:QuickAskConfig)=>{
   writeCache(config);
   if(accelerator){deps.unregister(accelerator);accelerator='';}
-  if(!config.enabled){setRegistration('off');hide();return registration;}
+  if(!config.enabled){cancelOpening();setRegistration('off');hide();return registration;}
   const resolved=toElectronAccelerator(config.shortcut);
-  if(!resolved){setRegistration('invalid');hide();return registration;}
+  if(!resolved){cancelOpening();setRegistration('invalid');hide();return registration;}
   accelerator=resolved;
   let registered=false;
-  try{registered=deps.register(accelerator,()=>void trigger());}catch{registered=false;}
+  try{registered=deps.register(accelerator,()=>{void trigger().catch(()=>console.warn('Quick ask could not open. Try the shortcut again.'));});}catch{registered=false;}
   if(!registered)accelerator='';
   setRegistration(registered?'ready':'in-use');
   return registration;
  };
- const windowOnce=()=>{
-  if(alive())return Promise.resolve(view!);
-  opening??=deps.createWindow().then(created=>{view=created;opening=undefined;return created;},error=>{opening=undefined;throw error;});
-  return opening;
- };
- const trigger=async()=>{
-  if(alive()&&view!.window.isVisible()){hide();return;}
-  const created=await windowOnce();
+ const show=(created:QuickAskWindow)=>{
   const area=deps.cursorArea(),width=Math.min(640,Math.max(72,area.width-32)),height=QUICK_ASK_HEIGHT.min;
   created.window.setBounds({x:Math.round(area.x+(area.width-width)/2),y:Math.round(area.y+area.height*.22),width,height});
   created.window.show();created.window.focus();
   deps.sendToWindow(channels.quickAskOpen,{...context,target:quickAskOpenTarget(context,deps.mainFocused())} satisfies QuickAskOpen);
  };
- const stop=()=>{if(accelerator){deps.unregister(accelerator);accelerator='';}if(alive())view!.window.destroy();view=undefined;};
+ const trigger=async()=>{
+  if(alive()){if(view!.window.isVisible())hide();else show(view!);return;}
+  if(opening)return opening.promise;
+  const controller=new AbortController();
+  const promise=deps.createWindow(controller.signal).then(created=>{
+   if(controller.signal.aborted){if(!created.window.isDestroyed())created.window.destroy();return;}
+   view=created;
+   show(created);
+  },error=>{if(!controller.signal.aborted)throw error;}).finally(()=>{
+   if(opening?.controller===controller)opening=undefined;
+  });
+  opening={controller,promise};
+  return promise;
+ };
+ const stop=()=>{cancelOpening();if(accelerator){deps.unregister(accelerator);accelerator='';}if(alive())view!.window.destroy();view=undefined;};
  return {
   start:async()=>{const cached=await deps.readCache().catch(()=>null);if(quickAskConfigValid(cached))applyConfig(cached);},
   applyConfig,
