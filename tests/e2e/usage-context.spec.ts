@@ -2,7 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import {crc32, deflateSync} from 'node:zlib';
-const fixture = '/@fs/' + resolve('tests/e2e/usage-context-fixture.tsx').replaceAll('\\', '/');
+// Vite treats /@fs//absolute and /@fs/absolute as distinct modules; use one slash while preserving Windows drive letters.
+const fixture = '/@fs/' + resolve('tests/e2e/usage-context-fixture.tsx').replaceAll('\\', '/').replace(/^\/+/, '');
 const update = async (page: Page, action: string) => {
   await expect(page.locator('html')).toHaveAttribute('data-usage-fixture-ready', 'true');
   await page.evaluate(value => window.dispatchEvent(new CustomEvent('usage-fixture', { detail: value })), action);
