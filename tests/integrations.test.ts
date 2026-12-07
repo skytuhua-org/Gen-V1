@@ -57,7 +57,7 @@ it('records original upstream payload hashes and keeps the later Impeccable hook
  expect(impeccable.files.some((file:{path:string;sha256:string})=>file.path.endsWith('.exe')&&file.sha256==='8f61e96b0c97001546a824d79b44f46b423b560f3eb1a0cc44a8695a1b395d9f')).toBe(true);
 });
 
-it.each(['missing-skill-file','capability-mismatch','unexpected-key','byte-mismatch','runtime-entry-escape','invalid-json'] as const)('rejects malformed bundled registry evidence: %s',async kind=>{
+it.each(['missing-skill-file','capability-mismatch','unexpected-key','byte-mismatch','runtime-entry-escape','invalid-json','created-at-naive','created-at-offset','too-many-additional-sources'] as const)('rejects malformed bundled registry evidence: %s',async kind=>{
  const manifest=JSON.parse(await readFile('third-party/integrations/manifest.json','utf8'));
  const humanizer=manifest.integrations.find((item:{id:string})=>item.id==='humanizer');
  if(kind==='missing-skill-file')humanizer.files=humanizer.files.filter((file:{path:string})=>file.path!==humanizer.skills[0].path);
@@ -65,6 +65,9 @@ it.each(['missing-skill-file','capability-mismatch','unexpected-key','byte-misma
  if(kind==='unexpected-key')humanizer.upstream.unexpected=true;
  if(kind==='byte-mismatch')manifest.bytes+=1;
  if(kind==='runtime-entry-escape')manifest.integrations.find((item:{id:string})=>item.id==='graphify').runtime.entry='../graphify-mcp';
+ if(kind==='created-at-naive')manifest.createdAt='2026-01-01T00:00:00';
+ if(kind==='created-at-offset')manifest.createdAt='2026-01-01T00:00:00+00:00';
+ if(kind==='too-many-additional-sources')humanizer.additionalSources=Array(9).fill(humanizer.additionalSources?.[0]??humanizer.upstream);
  const root=await mkdtemp(join(tmpdir(),'harness-invalid-integration-registry-'));roots.push(root);
  await mkdir(join(root,'third-party/integrations'),{recursive:true});
  await writeFile(join(root,'third-party/integrations/manifest.json'),kind==='invalid-json'?'{not-json':JSON.stringify(manifest));

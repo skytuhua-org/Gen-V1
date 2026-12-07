@@ -64,6 +64,17 @@ class InstalledInventoryTests(unittest.TestCase):
         item["runtime"]["entry"] = "../graphify-mcp"
         with self.assertRaises(PermissionError):
             module._validated_manifest(escaped)
+        for created in ("2026-01-01T00:00:00", "2026-01-01T00:00:00+00:00"):
+            invalid_created = copy.deepcopy(manifest)
+            invalid_created["createdAt"] = created
+            with self.assertRaises(PermissionError):
+                module._validated_manifest(invalid_created)
+        too_many = copy.deepcopy(manifest)
+        item = next(item for item in too_many["integrations"] if item["id"] == "humanizer")
+        source = item.get("additionalSources", [item["upstream"]])[0]
+        item["additionalSources"] = [source] * 9
+        with self.assertRaises(PermissionError):
+            module._validated_manifest(too_many)
 
 class HookTests(unittest.TestCase):
     def setUp(self):

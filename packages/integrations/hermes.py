@@ -55,6 +55,8 @@ def _validated_manifest(value):
             raise invalid
         if value["version"] != 1 or not text(value["createdAt"], 64) or not integer(value["bytes"], 256 * 1024 * 1024):
             raise invalid
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z", value["createdAt"]):
+            raise invalid
         datetime.fromisoformat(value["createdAt"].replace("Z", "+00:00"))
         items = value["integrations"]
         if not isinstance(items, list) or len(items) != len(IDS):
@@ -73,7 +75,10 @@ def _validated_manifest(value):
                 raise invalid
             if not isinstance(item["upstream"], dict) or set(item["upstream"]) != {"repository", "pin"} or not text(item["upstream"]["repository"], 2048) or not text(item["upstream"]["pin"], 120):
                 raise invalid
-            for source in item.get("additionalSources", []):
+            sources = item.get("additionalSources", [])
+            if not isinstance(sources, list) or len(sources) > 8:
+                raise invalid
+            for source in sources:
                 if not isinstance(source, dict) or set(source) != {"repository", "pin"} or not text(source["repository"], 2048) or not text(source["pin"], 120):
                     raise invalid
             files = item["files"]
