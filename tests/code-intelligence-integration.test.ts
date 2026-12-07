@@ -56,6 +56,29 @@ it('persists revision-bound diagnostics and separates introduced from baseline-e
  expect(listed.problems[0].existing.map((d:{message:string})=>d.message)).toEqual(['existing warning']);
 });
 
+
+it('rejects malformed durable diagnostic evidence before serving Problems',async()=>{
+ const f=await fixture(),path=join(f.root,'a.ts'),text='const alpha = 1;\n';
+ adapter.diagnostics=[{range:{start:{line:0,character:6},end:{line:0,character:11}},severity:2,message:'existing warning'}];
+ const created=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/diagnostics',payload:{threadId:'thread-a',language:'typescript',path,text,wait:'delayed'}});
+ expect(created.statusCode).toBe(200);
+ for(let attempt=0;attempt<40&&!f.service.store.db.prepare("SELECT id FROM entities WHERE kind='codeIntelligenceObservation'").all().length;attempt++)await wait(25);
+ const rows=f.service.store.db.prepare("SELECT id FROM entities WHERE kind='codeIntelligenceObservation'").all() as {id:string}[];
+ expect(rows).toHaveLength(1);
+ f.service.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run(JSON.stringify({version:2,id:rows[0]!.id}),'codeIntelligenceObservation',rows[0]!.id);
+ const listed=await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'});
+ expect(listed.statusCode).toBe(400);
+ expect(listed.json().error.code).toBe('CODE_INTELLIGENCE_STORE_INVALID');
+ f.service.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run(JSON.stringify({version:1,id:rows[0]!.id,projectId:null}),'codeIntelligenceObservation',rows[0]!.id);
+ const unattributed=await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'});
+ expect(unattributed.statusCode).toBe(400);
+ expect(unattributed.json().error.code).toBe('CODE_INTELLIGENCE_STORE_INVALID');
+ f.service.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run(JSON.stringify({version:2,id:rows[0]!.id,projectId:'project-unrelated'}),'codeIntelligenceObservation',rows[0]!.id);
+ const isolated=await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'});
+ expect(isolated.statusCode).toBe(200);
+ expect(isolated.json().problems).toEqual([]);
+});
+
 it('a completed approved file write feeds the same Problems reader without blocking the write',async()=>{
  const f=await fixture(),path=join(f.root,'a.ts'),before='const alpha = 1;\n',after='const alpha = missing;\n';
  await writeFile(path,after);
@@ -69,6 +92,16 @@ it('a completed approved file write feeds the same Problems reader without block
  expect(rows[0].observation.afterDigest).toBe(sha(after));
  expect(rows[0].observation.editInvocationId).toBe(operation.id);
  expect(rows[0].existing.map((d:{message:string})=>d.message)).toEqual(['write error']);
+});
+
+
+it('contains malformed durable grant evidence during asynchronous preview preparation',async()=>{
+ const f=await fixture(),before='const alpha = 1;\n',after='const alpha = 2;\n';
+ const operation:Operation={id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'replace',args:{resourceId:'grant-malformed',path:'a.ts',content:after,expectedSha256:sha(before)},resourceIds:['grant-malformed'],preconditions:{sha256:sha(before)},status:'prepared',approved:false,createdAt:new Date().toISOString()};
+ f.service.store.internal('fixture.malformed-grant','thread-a',()=>{f.service.store.put('resource','grant-malformed','thread-a',{id:'grant-malformed',threadId:'thread-a',kind:'file',path:join(f.root,'a.ts'),writable:true,createdAt:new Date().toISOString()});return operation.id});
+ (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(operation);
+ await wait(50);
+ expect(f.service.store.db.prepare("SELECT id FROM entities WHERE kind='codeIntelligencePreviewOperation'").all()).toEqual([]);
 });
 
 it('a prepared guarded file replacement appears as an inert preview and settles only through its completed write',async()=>{

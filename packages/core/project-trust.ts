@@ -137,10 +137,12 @@ export class ProjectTrustLedger {
   private readonly records = new Map<string, TrustEnvelope>();
   private invalid: HarnessError | null = null;
   constructor(private readonly store?: Store) {
-    const rows = store?.db.prepare('SELECT id, body FROM entities WHERE kind=? ORDER BY rowid').all('projectTrust') as { id: string; body: string }[] | undefined;
+    const rows = store?.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('projectTrust') as { id: string; threadId: string | null; body: string }[] | undefined;
     for (const row of rows ?? []) {
-      try { this.records.set(row.id, Object.freeze({ ...storedTrustEnvelope(row.body, row.id) })); }
-      catch (error) {
+      try {
+        if (row.threadId !== null) invalidProjectTrustLedgerState();
+        this.records.set(row.id, Object.freeze({ ...storedTrustEnvelope(row.body, row.id) }));
+      } catch (error) {
         if (!(error instanceof HarnessError) || error.code !== 'PROJECT_TRUST_STORE_INVALID') throw error;
         this.invalid = error;
         break;

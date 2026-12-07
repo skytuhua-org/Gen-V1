@@ -1,11 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { open, readFile, stat, writeFile } from "node:fs/promises";
 import { userInfo, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import { sha256Hex as sha256 } from "./hash.ts";
 import { HarnessError } from "../contracts/index.ts";
+import { Sha256Hex } from "../contracts/hashing.ts";
 import type { LaunchedProcess } from "./project-verification.ts";
 import type { OwnedCommandSpec } from "./background-work.ts";
 import { stableJson } from "./security.ts";
@@ -30,17 +32,46 @@ export interface WindowsTaskSchedulerSupervisorOptions {
   userIdentity?: string;
 }
 
-interface WorkerStatus {
-  state?: string;
-  specDigest?: string;
-  workerPid?: number;
-  childPid?: number | null;
-  startedAt?: string | null;
-  exitCode?: number | null;
-  termination?: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR";
-}
+const positiveSafeInteger = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const isoTimestamp = z.string().datetime();
+const workerTerminationSchema = z.enum(["NONE", "TIMEOUT", "CANCELLED", "SPAWN_ERROR"]);
+const workerStatusIdentity = {
+  specDigest: Sha256Hex,
+  workerPid: positiveSafeInteger,
+  childPid: positiveSafeInteger.nullable(),
+  updatedAt: isoTimestamp,
+  stopAcknowledged: z.boolean(),
+};
+export const windowsTaskSchedulerWorkerStatusSchema = z.discriminatedUnion("state", [
+  z.strictObject({ state: z.literal("prepared"), ...workerStatusIdentity, startedAt: isoTimestamp.nullable() }),
+  z.strictObject({ state: z.literal("running"), ...workerStatusIdentity, startedAt: isoTimestamp }),
+  z.strictObject({ state: z.literal("stopping"), ...workerStatusIdentity, startedAt: isoTimestamp }),
+  z.strictObject({ state: z.literal("finishing"), ...workerStatusIdentity, startedAt: isoTimestamp }),
+  z.strictObject({
+    state: z.literal("exited"), ...workerStatusIdentity, startedAt: isoTimestamp.nullable(),
+    exitCode: z.number().int().min(0).max(4294967295).nullable(), termination: workerTerminationSchema,
+  }),
+]);
+export const windowsTaskSchedulerExitReceiptSchema = z.strictObject({
+  specDigest: Sha256Hex,
+  workerPid: positiveSafeInteger,
+  childPid: positiveSafeInteger.nullable(),
+  exitCode: z.number().int().min(0).max(4294967295).nullable(),
+  signal: z.string().max(64).nullable(),
+  termination: workerTerminationSchema,
+  observedAt: isoTimestamp,
+  stopAcknowledged: z.boolean(),
+  outputError: z.string().max(4096).optional(),
+  error: z.string().max(4096).optional(),
+  teardownConfirmed: z.boolean().optional(),
+  teardownExitCode: z.number().int().min(0).max(4294967295).nullable().optional(),
+  teardownSignal: z.string().max(64).nullable().optional(),
+  teardownError: z.string().max(4096).optional(),
+});
+type WorkerStatus = z.infer<typeof windowsTaskSchedulerWorkerStatusSchema>;
+type WorkerExitReceipt = z.infer<typeof windowsTaskSchedulerExitReceiptSchema>;
+const serviceSpecTeardownSchema = z.object({ teardown: z.object({ timeoutMs: positiveSafeInteger.optional() }).optional() });
 
-const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
 const iso = () => new Date().toISOString();
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const quoteArg = (value: string) => `"${value.replaceAll('"', '\\"')}"`;
@@ -50,14 +81,16 @@ function writeJsonFile(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
   const temporary = `${path}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`);
-  // Windows rename does not reliably replace an existing destination. Missing
-  // or malformed status is unproven evidence, never success.
-  rmSync(path, { force: true });
+  // Node uses Windows replacement rename semantics here; keeping the prior
+  // destination until the atomic replacement avoids a missing-status window.
   renameSync(temporary, path);
 }
 
-async function readJson<T>(path: string): Promise<T | null> {
-  try { return JSON.parse(await readFile(path, "utf8")) as T; } catch { return null; }
+async function readJson<Schema extends z.ZodTypeAny>(path: string, schema: Schema): Promise<z.infer<Schema> | null> {
+  try {
+    const parsed = schema.safeParse(JSON.parse(await readFile(path, "utf8")));
+    return parsed.success ? parsed.data : null;
+  } catch { return null; }
 }
 
 async function readTail(path: string, maxBytes = OUTPUT_READ_BYTES): Promise<{ start: number; bytes: Buffer }> {
@@ -108,6 +141,21 @@ export class WindowsTaskSchedulerSupervisor {
     return { ok: result.status === 0, stdout: result.stdout ?? "", stderr: result.stderr ?? "", status: result.status };
   }
 
+  private runAbandonedTeardown(spec: OwnedCommandSpec): void {
+    const teardown = spec.teardown;
+    if (!teardown) return;
+    try {
+      spawnSync(teardown.executable, teardown.argv, {
+        cwd: teardown.cwd,
+        env: { ...process.env, ...(teardown.environment ?? {}) },
+        shell: false,
+        windowsHide: true,
+        timeout: Math.max(1, Math.min(teardown.timeoutMs ?? 30_000, 120_000)),
+        stdio: "ignore",
+      });
+    } catch { /* The original admission failure remains authoritative; orphan sweep is the fallback evidence boundary. */ }
+  }
+
   private async waitForStatus(job: ServiceJobMetadataV1, states: readonly string[], timeoutMs: number): Promise<WorkerStatus | null> {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
@@ -134,13 +182,10 @@ export class WindowsTaskSchedulerSupervisor {
   }
 
   async status(job: ServiceJobMetadataV1): Promise<WorkerStatus | null> {
-    const status = await readJson<WorkerStatus>(this.paths(job).statusPath);
-    if (!status || status.specDigest !== job.specDigest || typeof status.state !== "string" || !["prepared", "running", "stopping", "exited"].includes(status.state)) return null;
-    if (!Number.isSafeInteger(status.workerPid) || status.workerPid! <= 0) return null;
-    if (status.state !== "prepared" && typeof status.startedAt !== "string") return null;
-    if (status.childPid !== undefined && status.childPid !== null && (!Number.isSafeInteger(status.childPid) || status.childPid <= 0)) return null;
+    const status = await readJson(this.paths(job).statusPath, windowsTaskSchedulerWorkerStatusSchema);
+    if (!status || status.specDigest !== job.specDigest) return null;
     if (status.state !== "exited") {
-      const updatedAtMs = typeof (status as { updatedAt?: unknown }).updatedAt === "string" ? Date.parse((status as { updatedAt: string }).updatedAt) : Number.NaN;
+      const updatedAtMs = Date.parse(status.updatedAt);
       if (!Number.isFinite(updatedAtMs) || Date.now() - updatedAtMs > ACTIVE_STATUS_STALE_MS) return null;
     }
     return status;
@@ -158,7 +203,11 @@ export class WindowsTaskSchedulerSupervisor {
     const paths = this.paths(provisional);
     mkdirSync(this.jobsRoot, { recursive: true });
     try { mkdirSync(paths.directory); } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new HarnessError("DUPLICATE_COMMAND", "A service job directory already owns this deterministic job identity.");
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        this.runAbandonedTeardown(input.spec);
+        throw new HarnessError("DUPLICATE_COMMAND", "A service job directory already owns this deterministic job identity.");
+      }
+      this.runAbandonedTeardown(input.spec);
       throw error;
     }
     const workerBytes = readFileSync(this.workerScript);
@@ -171,6 +220,7 @@ export class WindowsTaskSchedulerSupervisor {
       argv: input.spec.argv,
       cwd: input.spec.cwd,
       environment: input.spec.environment ?? {},
+      ...(input.spec.teardown ? { teardown: input.spec.teardown } : {}),
       deadlineMs: input.deadlineMs,
       statusPath: paths.statusPath,
       receiptPath: paths.receiptPath,
@@ -185,36 +235,57 @@ export class WindowsTaskSchedulerSupervisor {
       // This process created the still-empty directory above, so removing that
       // empty directory is safe; a pre-existing task is never overwritten.
       rmSync(paths.directory, { recursive: true, force: true });
+      this.runAbandonedTeardown(input.spec);
       throw new HarnessError("DUPLICATE_COMMAND", "A Task Scheduler job already owns this deterministic job identity.");
     }
     writeJsonFile(paths.specPath, fullSpec);
     const job: ServiceJobMetadataV1 = { ...provisional, specDigest, registeredAt: iso() };
-    if (!this.userIdentity) throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", "The exact local service account identity is unavailable.");
+    if (!this.userIdentity) {
+      this.runAbandonedTeardown(input.spec);
+      throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", "The exact local service account identity is unavailable.");
+    }
     const action = `${quoteArg(paths.workerPath)} ${quoteArg(paths.specPath)}`;
-    const taskXml = `<?xml version="1.0" encoding="UTF-16"?>\n<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n  <RegistrationInfo><Author>Gen-V1 M10 service supervisor</Author><Description>Exact owned background service job ${escapeXml(jobName)}</Description></RegistrationInfo>\n  <Principals><Principal id="Author"><UserId>${escapeXml(this.userIdentity)}</UserId><LogonType>S4U</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden><RunOnlyIfIdle>false</RunOnlyIfIdle><WakeToRun>false</WakeToRun><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>7</Priority></Settings>\n  <Actions Context="Author"><Exec><Command>${escapeXml(this.nodeExecutable)}</Command><Arguments>${escapeXml(action)}</Arguments></Exec></Actions>\n</Task>\n`;
+    const taskXml = `<?xml version="1.0" encoding="UTF-16"?>\n<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n  <RegistrationInfo><Author>Gen-V1 M10 service supervisor</Author><Description>Exact owned background service job ${escapeXml(jobName)}</Description></RegistrationInfo>\n  <Principals><Principal id="Author"><UserId>${escapeXml(this.userIdentity)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden><RunOnlyIfIdle>false</RunOnlyIfIdle><WakeToRun>false</WakeToRun><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>7</Priority></Settings>\n  <Actions Context="Author"><Exec><Command>${escapeXml(this.nodeExecutable)}</Command><Arguments>${escapeXml(action)}</Arguments></Exec></Actions>\n</Task>\n`;
     writeFileSync(paths.xmlPath, `\ufeff${taskXml}`, "utf16le");
     // The durable owner records the exact job mapping before the external
     // scheduler publication boundary. A cancellation or store failure here
     // must prevent registration rather than create an unrecoverable task.
-    input.onJobRegistered?.(job);
-    input.assertCurrent?.();
-    // XML principal S4U gives same-user non-interactive custody without a
-    // password prompt or an interactive-desktop dependency.
+    try {
+      input.onJobRegistered?.(job);
+      input.assertCurrent?.();
+    } catch (error) {
+      this.runAbandonedTeardown(input.spec);
+      throw error;
+    }
+    // XML principal InteractiveToken is the least-privilege same-user mode an
+    // unprivileged account may register. Service custody is therefore bounded
+    // by the owner's interactive Windows logon session; logoff is UNKNOWN.
     const created = this.runSchtasks(["/Create", "/TN", jobName, "/XML", paths.xmlPath]);
-    if (!created.ok) throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", `Task Scheduler registration failed: ${created.stderr || created.stdout || `exit ${created.status}`}`);
+    if (!created.ok) {
+      this.runAbandonedTeardown(input.spec);
+      throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", `Task Scheduler registration failed: ${created.stderr || created.stdout || `exit ${created.status}`}`);
+    }
     try {
       input.assertCurrent?.();
       const run = this.runSchtasks(["/Run", "/TN", jobName]);
       if (!run.ok) throw new HarnessError("CLEANUP_FAILED", `Task Scheduler start outcome is uncertain: ${run.stderr || run.stdout || `exit ${run.status}`}`);
-      const started = await this.waitForStatus(job, ["running", "stopping", "exited"], 10_000);
+      const started = await this.waitForStatus(job, ["running", "stopping", "finishing", "exited"], 10_000);
       if (!started) throw new HarnessError("CLEANUP_FAILED", "Task Scheduler accepted the job but the owned worker did not acknowledge start.");
       return { job, process: this.processFacade(job, started) };
     } catch (error) {
       this.runSchtasks(["/End", "/TN", jobName], 5_000);
       const deleted = this.runSchtasks(["/Delete", "/TN", jobName, "/F"], 5_000);
       const absent = !this.runSchtasks(["/Query", "/TN", jobName], 5_000).ok;
+      // Once scheduler publication outcome is uncertain the worker may also
+      // run teardown. The backend plan is idempotent; running it here as best
+      // effort is safer than leaving copied payload/environment staging when
+      // the worker never acknowledged start.
+      this.runAbandonedTeardown(input.spec);
       if (!deleted.ok && !absent)
         throw new HarnessError("CLEANUP_FAILED", `Task Scheduler launch admission changed, but its registration could not be removed: ${deleted.stderr || deleted.stdout || `exit ${deleted.status}`}`);
+      try { rmSync(paths.directory, { recursive: true, force: true }); } catch { /* handled by the existence check below */ }
+      if (existsSync(paths.directory))
+        throw new HarnessError("CLEANUP_FAILED", "Task Scheduler launch admission changed, but its local job custody directory could not be removed.");
       throw error;
     }
   }
@@ -259,13 +330,15 @@ export class WindowsTaskSchedulerSupervisor {
       for (;;) {
         const current = await status();
         if (current?.state === "exited") {
-          const receipt = await readJson<{ exitCode?: number | null; termination?: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" }>(paths.receiptPath);
+          const receipt: WorkerExitReceipt | null = await readJson(paths.receiptPath, windowsTaskSchedulerExitReceiptSchema);
           // The worker writes the receipt before the terminal status. A terminal
-          // status without that exact receipt is corrupt evidence, not success.
-          if (!receipt || (receipt.exitCode !== null && !Number.isSafeInteger(receipt.exitCode)) || !["NONE", "TIMEOUT", "CANCELLED", "SPAWN_ERROR"].includes(receipt.termination ?? "")) {
+          // status without that same-worker exact receipt is corrupt evidence, not success.
+          if (!receipt || receipt.specDigest !== job.specDigest || receipt.workerPid !== current.workerPid || receipt.childPid !== current.childPid) {
             throw new HarnessError("VERIFICATION_BACKEND_FAILED", "The service worker terminal receipt is missing or malformed.");
           }
-          return { exitCode: receipt.exitCode ?? null, termination: receipt.termination ?? "NONE" };
+          if (receipt.teardownConfirmed === false)
+            throw new HarnessError("CLEANUP_FAILED", `The backend-owned service teardown was not confirmed${receipt.teardownError ? `: ${receipt.teardownError}` : "."}`);
+          return { exitCode: receipt.exitCode, termination: receipt.termination };
         }
         await sleep(100);
       }
@@ -285,6 +358,14 @@ export class WindowsTaskSchedulerSupervisor {
           if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
         });
         let terminal = await this.waitForStatus(job, ["exited"], 5_000);
+        if (!terminal) {
+          const current = await this.status(job);
+          const spec = await readJson(paths.specPath, serviceSpecTeardownSchema);
+          if (current?.state === "finishing" && spec?.teardown) {
+            const teardownMs = Math.max(1, Math.min(spec.teardown.timeoutMs ?? 30_000, 120_000));
+            terminal = await this.waitForStatus(job, ["exited"], teardownMs + 2_000);
+          }
+        }
         if (!terminal) {
           this.runSchtasks(["/End", "/TN", job.jobName], 5_000);
           terminal = await this.waitForStatus(job, ["exited"], 5_000);

@@ -2,8 +2,10 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {createServer,type Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
 import {localOpenAiBaseUrl,discoverLocalOpenAiModels,openLocalOpenAi} from '../packages/runtime-official/local-openai.ts';
+import {deferred} from './fixtures/deferred.ts';
 import type {DriverContext} from '../packages/runtime-official/internal.ts';
 import {createRuntime} from '../packages/runtime/index.ts';
+import {createOfficialRuntime} from '../packages/runtime-official/index.ts';
 import {openManifest} from '../packages/runtime-official/manifest.ts';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -52,6 +54,58 @@ it('discovers loopback models and completes with wire memory and zero monetary c
  await driver.close();
 });
 
+
+it.each([false, true])('reads model discovery with split UTF-8 and the exact byte limit (oversize %s)', async oversize => {
+ const prefix = Buffer.from('\uFEFF{"data":[{"id":"');
+ const suffix = Buffer.from('😀"}]}');
+ const chunks = [prefix, suffix.subarray(0, 2), suffix.subarray(2), Buffer.alloc(1024 * 1024 - prefix.length - suffix.length + Number(oversize), 32)];
+ const cancel = vi.fn();
+ const stream = new ReadableStream<Uint8Array>({
+   start(controller) { for (const chunk of chunks) controller.enqueue(chunk); if (!oversize) controller.close(); },
+   cancel,
+ });
+ const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(stream));
+ try {
+   const models = await discoverLocalOpenAiModels({ GEN_LOCAL_OPENAI_BASE_URL:'http://localhost:8080/v1' } as NodeJS.ProcessEnv);
+   expect(models.map(model => model.id)).toEqual(oversize ? [] : ['local-openai/😀']);
+   expect(stream.locked).toBe(false);
+   expect(cancel).toHaveBeenCalledTimes(Number(oversize));
+ } finally { fetch.mockRestore(); }
+});
+
+it.each(['oversize', 'deadline', 'stop'] as const)('bounds the local completion stream on %s', async mode => {
+ const cancel = vi.fn();
+ const stream = new ReadableStream<Uint8Array>({ start(controller) {
+   controller.enqueue(new Uint8Array(mode === 'oversize' ? 1024 * 1024 + 1 : 1));
+ }, cancel });
+ const calls = vi.spyOn(globalThis, 'fetch')
+   .mockResolvedValueOnce(Response.json({ data: [{ id: 'model.gguf' }] }))
+   .mockResolvedValueOnce(new Response(stream));
+ let settled: boolean | undefined;
+ const errors: unknown[] = [];
+ const context: DriverContext = {
+   dataDir:'data',taskDir:'task',manifest:{} as never,mcp:{} as never,memory:'',modelOnly:true,purpose:'memory-extraction',
+   current:()=>true, event(type,value) {
+     if (type === 'error') errors.push(value?.message);
+     if (type === 'settled') settled = Boolean(value?.aborted);
+   }, observed:async()=>[], inputIds:()=>[], own:()=>{}, ready:()=>{},
+ };
+ vi.useFakeTimers();
+ try {
+   const driver = await openLocalOpenAi(context, 'model.gguf', { GEN_LOCAL_OPENAI_BASE_URL:'http://localhost:8080/v1' } as NodeJS.ProcessEnv);
+   await driver.submit({ uuid:'wire', text:'synthetic', inputIds:[] });
+   await vi.advanceTimersByTimeAsync(0);
+   if (mode === 'deadline') await vi.advanceTimersByTimeAsync(15 * 60_000);
+   if (mode === 'stop') await driver.close();
+   await vi.advanceTimersByTimeAsync(0);
+   expect(cancel).toHaveBeenCalledTimes(1);
+   if (mode === 'stop') expect(settled).toBeUndefined(); else expect(settled).toBe(false);
+   expect(errors).toEqual(mode === 'stop' ? [] : [mode === 'deadline' ? 'The local model endpoint timed out.' : 'The local model endpoint returned an oversized response.']);
+   expect(stream.locked).toBe(false);
+   expect(vi.getTimerCount()).toBe(0);
+   await driver.close();
+ } finally { calls.mockRestore(); vi.useRealTimers(); }
+});
 
 it('classifies malformed completion JSON instead of leaking a raw parser failure',async()=>{
  const base=await endpoint((_body,path)=>path==='/v1/models'?[200,{data:[{id:'model.gguf'}]}]:[200,null,'{']);
@@ -108,4 +162,69 @@ it('does not enter the local compaction boundary when checkpoint persistence rej
   await expect(runtime.compact(input,(await openManifest(dataDir,'local-openai','thread',null)).path,input.modelId,null,requirement)).rejects.toThrow('Synthetic persistence rejection');
   expect(events).not.toContain('compaction.start');expect(events).not.toContain('compaction.end');
  }finally{await runtime.dispose();await rm(dataDir,{recursive:true,force:true});if(previous===undefined)delete process.env.GEN_LOCAL_OPENAI_BASE_URL;else process.env.GEN_LOCAL_OPENAI_BASE_URL=previous;}
+});
+
+it.each(['resolve after stop', 'reject after stop', 'observation failure'])('settles in-flight observation: %s', async mode => {
+ const observed = deferred<string[]>(), entered = deferred();
+ const events: string[] = [];
+ let completions = 0, current = true;
+ const base = await endpoint((_body,path) => {
+  if (path === '/v1/models') return [200, {data: [{id: 'model.gguf'}]}];
+  completions++;
+  return [200, {choices: [{message: {content: 'fixture'}}]}];
+ });
+ const context: DriverContext = {
+  dataDir:'data',taskDir:'task',manifest:{} as never,mcp:{} as never,memory:'',
+  current:()=>current, event:type=>events.push(type), observed:()=>{ entered.resolve(); return observed.promise; },
+  inputIds:()=>[], own:()=>{}, ready:()=>{},
+ };
+ const driver = await openLocalOpenAi(context, 'model.gguf', {GEN_LOCAL_OPENAI_BASE_URL:base});
+ try {
+  await driver.submit({uuid:'wire-1',text:'first',inputIds:['one']});
+  await entered.promise;
+  await driver.submit({uuid:'wire-2',text:'queued',inputIds:['two']});
+  if (mode !== 'observation failure') {
+   current = false;
+   await driver.close();
+  }
+  if (mode === 'resolve after stop') observed.resolve(['one']);
+  else observed.reject(new Error('observation failed'));
+  await new Promise(resolve=>setImmediate(resolve));
+  expect(completions).toBe(1);
+  expect(events).toEqual(mode === 'observation failure' ? ['error', 'settled'] : []);
+ } finally { await driver.close(); }
+});
+
+it('emits one official adapter cancellation settlement when a local completion arrives after Stop', async () => {
+ const base = await endpoint(()=>[200, {data:[{id:'model.gguf'}]}]);
+ const entered = deferred(), completion = deferred<Response>(), originalFetch = globalThis.fetch;
+ const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, options) => {
+  if (String(input) !== base + '/chat/completions') return originalFetch(input, options);
+  entered.resolve();
+  return completion.promise;
+ });
+ const previous = process.env.GEN_LOCAL_OPENAI_BASE_URL;
+ process.env.GEN_LOCAL_OPENAI_BASE_URL = base;
+ const dataDir = await mkdtemp(join(tmpdir(), 'local-cancel-'));
+ const runtime = createOfficialRuntime({dataDir});
+ const events: {type:string; aborted?:boolean}[] = [];
+ runtime.configure({onEvent:event=>events.push(event),onTool:async()=>null});
+ const input = {threadId:'thread',runId:'run',epoch:1,modelId:'local-openai/model.gguf',inputId:'one',prompt:'first',resources:[],sessionPath:null,accountId:null};
+ try {
+  await runtime.start(input);
+  await entered.promise;
+  await runtime.cancel(input);
+  const count = events.length;
+  completion.resolve(Response.json({choices:[{message:{content:'late'}}]}));
+  await new Promise(resolve=>setImmediate(resolve));
+  expect(events).toHaveLength(count);
+  expect(events.filter(event=>event.type==='settled')).toEqual([expect.objectContaining({aborted:true})]);
+  expect(events.some(event=>event.type==='assistant.message')).toBe(false);
+ } finally {
+  fetchSpy.mockRestore();
+  if (previous === undefined) delete process.env.GEN_LOCAL_OPENAI_BASE_URL;
+  else process.env.GEN_LOCAL_OPENAI_BASE_URL = previous;
+  await runtime.dispose();
+  await rm(dataDir, {recursive:true,force:true});
+ }
 });

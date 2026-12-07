@@ -428,7 +428,7 @@ export class SelectiveCommitService {
         patchParts.push(patch);
       }
 
-      // §3: scan the exact verified patch bytes after digest verification,
+      // T04: scan the exact verified patch bytes after digest verification,
       // before the patch file is written. Binding = expectedHead + sorted
       // selected hunk digests.
       // The host is a pure store wrapper: build it from the store directly so structural test doubles without the tools facade still work.
@@ -512,7 +512,7 @@ export class SelectiveCommitService {
         // the approved selection.
         const verifyTree = (await git(["rev-parse", `${commitOid}^{tree}`])).trim();
         if (verifyTree !== tree) throw new HarnessError("CAPABILITY_DENIED", "The selective commit does not match its verified tree.");
-        const touched = (await git(["diff-tree", "-r", "--name-only", "--no-commit-id", commitOid])).split("\n").filter(Boolean).sort();
+        const touched = (await git(["diff-tree", "-r", "--name-only", "-z", "--no-commit-id", commitOid])).split("\0").filter(Boolean).sort();
         const approved = [...selectedPaths].sort();
         if (JSON.stringify(touched) !== JSON.stringify(approved))
           throw new HarnessError("CAPABILITY_DENIED", "The selective commit touched files outside the approved selection.");

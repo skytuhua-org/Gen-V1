@@ -21,19 +21,19 @@ async function host(page:Page,fixture?:ConnectionFixture,platform='Linux x86_64'
   await page.route('**/api/workspace',(r:Route)=>r.fulfill({json:workspace}));
   await page.route('**/api/workspace/commands',async(r:Route)=>{
     const c=r.request().postDataJSON();h.commands.push(c);
-    if(c.type!=='workspace.project.connect')return r.fulfill({json:{result:workspace}});
+    if(c.type!=='workspace.project.connect')return r.fulfill({json:{commandId:c.id,eventSeq:s.seq,result:workspace}});
     if(!fixture)return r.fulfill({status:500,json:{error:{code:'UNAVAILABLE',message:'The selected path is unavailable'}}});
     await fixture.hold;
     if(!workspace.projects.some(project=>project.id===connected.id))workspace.projects.push(connected);
     workspace.state.revision++;s.seq++;
     const owner=s.threads.find(thread=>thread.id===c.payload.threadId);
     if(owner){owner.projectId=connected.id;owner.projectName=connected.name;}
-    await r.fulfill({json:{result:{...workspace,connectedProjectId:connected.id}}});
+    await r.fulfill({json:{commandId:c.id,eventSeq:s.seq,result:{...workspace,connectedProjectId:connected.id}}});
     if(owner)await h.publish();
   });
   await page.route(/\/api\/projects\/[^/]+\/context(?:\?|$)/,r=>{
     const url=new URL(r.request().url()),threadId=url.searchParams.get('threadId'),project=workspace.projects.find(item=>url.pathname.split('/')[3]===item.id);
-    return r.fulfill(project?{json:{...projectContext,project,threadId,workingCopy:null}}:{status:404,json:{error:{code:'NOT_FOUND'}}});
+    return r.fulfill(project?{json:{...projectContext,project,threadId}}:{status:404,json:{error:{code:'NOT_FOUND'}}});
   });
   await page.route('**/api/commands',async(r:Route)=>{
     const c=r.request().postDataJSON();h.commands.push(c);s.seq++;
@@ -128,7 +128,7 @@ test('Connect project validates an absolute folder before submit',async({page})=
   await folder.fill('foo');
   await name.click();
   const error=dialog.locator('#connect-project-path-error');
-  await expect(error).toHaveText('Enter an absolute folder path — it must start with / (or a drive letter on Windows).');
+  await expect(error).toHaveText('Enter an absolute folder path. It must start with / (or a drive letter on Windows).');
   await expect(folder).toHaveAttribute('aria-invalid','true');
   await expect(folder).toHaveAttribute('aria-describedby','connect-project-path-hint connect-project-path-error');
   await dialog.getByRole('button',{name:'Connect project',exact:true}).click();
@@ -174,7 +174,7 @@ test('Connect project conversation-level failure stays form-level and off the fo
   await page.route('**/api/workspace/commands',(r:Route)=>{
     const c=r.request().postDataJSON();
     if(c.type==='workspace.project.connect')return r.fulfill({status:409,json:{error:{code:'PROJECT_BUSY',message:'Connect a project before starting this thread.'}}});
-    return r.fulfill({json:{result:{state:{version:1,revision:2,activeCanvasId:'main',canvases:[],disabledKinds:[],integrations:{},profiles:[]},projects:[]}}});
+    return r.fulfill({json:{commandId:c.id,eventSeq:2,result:{state:{version:1,revision:2,activeCanvasId:'main',canvases:[],disabledKinds:[],integrations:{},profiles:[]},projects:[]}}});
   });
   const dialog=await openDialog(page);
   const name=dialog.getByLabel('Project name',{exact:true});

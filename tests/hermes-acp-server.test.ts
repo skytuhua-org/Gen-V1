@@ -6,7 +6,7 @@ import {MODEL_ONLY_MAX_WIRE_BYTES} from '../packages/runtime/model-only.ts';
 
 const owned:Server[]=[];afterEach(async()=>{for(const server of owned.splice(0)){server.closeAllConnections();await new Promise<void>(done=>server.close(()=>done()));}});
 async function broker(handle:(request:IncomingMessage,response:ServerResponse)=>void){const server=createServer(handle);owned.push(server);await new Promise<void>(done=>server.listen(0,'127.0.0.1',done));return`http://127.0.0.1:${(server.address() as {port:number}).port}/model`;}
-function client(url:string){const input=new PassThrough(),output=new PassThrough(),messages:{id?:number;method?:string;params:{update?:unknown};result:Record<string,unknown>;error:{code?:number}}[]=[];let pending='';output.setEncoding('utf8');output.on('data',chunk=>{pending+=chunk;let newline:number;while((newline=pending.indexOf('\n'))>=0){messages.push(JSON.parse(pending.slice(0,newline)));pending=pending.slice(newline+1);}});const server=createHermesAcpServer({input,output,brokerUrl:url,jobKey:'owned-job-key-1234567890',modelId:'openai/model'});let id=0;return{input,messages,server,async request(method:string,params:unknown){const current=++id;input.write(JSON.stringify({jsonrpc:'2.0',id:current,method,params})+'\n');await vi.waitFor(()=>expect(messages.some(message=>message.id===current)).toBe(true));return messages.find(message=>message.id===current)!;}};}
+function client(url:string){const input=new PassThrough(),output=new PassThrough(),messages:{id?:unknown;method?:string;params:{update?:unknown};result:Record<string,unknown>;error:{code?:number}}[]=[];let pending='';output.setEncoding('utf8');output.on('data',chunk=>{pending+=chunk;let newline:number;while((newline=pending.indexOf('\n'))>=0){messages.push(JSON.parse(pending.slice(0,newline)));pending=pending.slice(newline+1);}});const server=createHermesAcpServer({input,output,brokerUrl:url,jobKey:'owned-job-key-1234567890',modelId:'openai/model'});let id=0;return{input,messages,server,async request(method:string,params:unknown){const current=++id;input.write(JSON.stringify({jsonrpc:'2.0',id:current,method,params})+'\n');await vi.waitFor(()=>expect(messages.some(message=>message.id===current)).toBe(true));return messages.find(message=>message.id===current)!;}};}
 it('runs the original ACP handshake and returns Hermes tool-call text verbatim after broker completion',async()=>{
  let received:unknown,authorization:string|undefined;const text='<tool_call>{"name":"skill_manage","arguments":{"action":"create"}}</tool_call>\n日本語';
  const url=await broker((request,response)=>{authorization=request.headers.authorization;let content='';request.on('data',(chunk:Buffer)=>{content+=chunk;});request.on('end',()=>{received=JSON.parse(content);response.setHeader('content-type','application/json');response.end(JSON.stringify({content:text,usage:{inputTokens:12,outputTokens:5,cost:null}}));});});
@@ -54,6 +54,21 @@ it('rejects stream gaps and final content that does not exactly match transporte
    expect((await c.request('session/prompt',{sessionId:session,prompt:[{type:'text',text:'hello'}]})).error?.code).toBe(-32001);
   }finally{await c.server.close();}
  }
+});
+it('does not reflect malformed or oversized JSON-RPC request ids',async()=>{
+ const c=client(await broker((_request,response)=>{response.end();}));
+ try{
+  for(const id of [{object:true},'x'.repeat(301)])c.input.write(JSON.stringify({jsonrpc:'2.0',id,method:'initialize',params:{protocolVersion:1}})+'\n');
+  await vi.waitFor(()=>expect(c.messages.filter(message=>message.error?.code===-32600)).toHaveLength(2));
+  const rejections=c.messages.filter(message=>message.error?.code===-32600);
+  expect(rejections.every(message=>message.id===null)).toBe(true);
+ }finally{await c.server.close();}
+});
+it.each(['application/json','application/x-ndjson'])('classifies malformed broker JSON as a broker protocol failure for %s',async type=>{
+ const c=client(await broker((_request,response)=>{response.writeHead(200,{'content-type':type});response.end('{"not-json"');}));
+ try{await c.request('initialize',{protocolVersion:1});const session=(await c.request('session/new',{cwd:'x',mcpServers:[]})).result.sessionId;
+  expect((await c.request('session/prompt',{sessionId:session,prompt:[{type:'text',text:'hello'}]})).error?.code).toBe(-32001);
+ }finally{await c.server.close();}
 });
 it('rejects non-loopback broker configuration before opening a connection',()=>{
  expect(()=>createHermesAcpServer({input:new PassThrough(),output:new PassThrough(),brokerUrl:'https://example.com/model',jobKey:'owned-job-key-1234567890'})).toThrow('loopback');

@@ -6,9 +6,13 @@ describe('porcelainStatus',()=>{
   ['?','?','Untracked'],
   ['U','U','Unmerged'],
   ['U','M','Unmerged'],
+  ['U','R','Unmerged'],
+  ['A','A','Unmerged'],
+  ['D','D','Unmerged'],
   ['R',' ','Renamed'],
   ['R','M','Renamed'],
   ['C',' ','Copied'],
+  ['C','D','Copied'],
   ['D',' ','Deleted'],
   [' ','D','Deleted'],
   ['A',' ','Added'],
@@ -20,6 +24,7 @@ describe('porcelainStatus',()=>{
   ['D','A','Deleted'],
   ['A','M','Added'],
   ['','','Modified'],
+  [' ',' ','Modified'],
   ['X','Y','Modified'],
  ];
  for(const [index,worktree,expected] of cases)it(`maps "${index}${worktree}" to ${expected}`,()=>{

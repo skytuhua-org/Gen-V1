@@ -476,9 +476,7 @@ async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row,
   try {
     const report = new TaskAttemptEvidenceLog(store).report(threadId);
     return {
-      usage: report.wholeTaskCoverage === 'complete'
-        ? report.attempts.filter(receipt => receipt.attemptScope === 'physical_attempt')
-        : report.attempts,
+      usage: report.attempts,
       usageCoverage: report.wholeTaskCoverage === 'complete' ? 'complete' : report.wholeTaskCoverage === 'incomplete' ? 'partial' : 'unknown',
     };
   } finally { store.close(); }
@@ -817,7 +815,10 @@ export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
   const total = { attempts: 0, inputTokens: 0, outputTokens: 0, unresolvedCoverage: 0, unknown: false };
   for (const row of rows) for (const attempt of (row.usage ?? []) as RedactedAttempt[]) {
     if (!physical(attempt)) {
-      if (attempt.dispatch === 'dispatch_uncertain') total.unresolvedCoverage++;
+      if (attempt.dispatch === 'dispatch_uncertain') {
+        total.unresolvedCoverage++;
+        total.unknown = true;
+      }
       continue;
     }
     total.attempts++;

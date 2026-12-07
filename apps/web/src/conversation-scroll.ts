@@ -21,6 +21,15 @@ export function createHistoryAnchor() {
  };
 }
 
+
+const scrollControllers=new WeakMap<HTMLElement,(top:number)=>ConversationPosition>();
+/** Route a programmatic transcript scroll through the owning controller so a live tail-follow spring is interrupted before the write. */
+export function scrollConversation(element:HTMLElement,top:number){
+ const controller=scrollControllers.get(element);
+ if(controller){controller(top);return;}
+ element.scrollTop=Math.max(0,Math.min(Math.max(0,element.scrollHeight-element.clientHeight),top));
+}
+
 /** cubic-bezier(0.2, 0, 0, 1) as y(x): prompt navigation's only movement curve. */
 const promptEase=(x:number)=>{
  const X=(t:number)=>((1.6*t-1.2)*t+0.6)*t,Y=(t:number)=>((-2*t+3)*t)*t;
@@ -84,7 +93,7 @@ export function createConversationScroll(element:HTMLElement){
  document.addEventListener('pointercancel',pointerEnd);
  document.addEventListener('visibilitychange',settleHidden);
  document.addEventListener('selectionchange',selectionChanged);
- return {
+ const api={
   beginManualScroll(){if(!disposed){nativePointer=undefined;dragging=true;interrupt();}},
   scrollTo(top:number):ConversationPosition{
    if(!disposed&&Number.isFinite(top)){interrupt();element.scrollTop=Math.max(0,Math.min(maximum(),top));following=!dragging&&nearTail();}
@@ -142,11 +151,13 @@ export function createConversationScroll(element:HTMLElement){
    return {cancel(){if(navSettle===settle)cancelNavigation();}};
   },
   dispose(){
-   if(disposed)return;disposed=true;cancelNavigation();spring.dispose();observer.disconnect();observed.clear();
+   if(disposed)return;disposed=true;scrollControllers.delete(element);cancelNavigation();spring.dispose();observer.disconnect();observed.clear();
    element.removeEventListener('wheel',wheel);element.removeEventListener('touchstart',touchStart);element.removeEventListener('touchend',touchEnd);element.removeEventListener('touchcancel',touchEnd);element.removeEventListener('pointerdown',pointerDown);element.removeEventListener('keydown',key);
    document.removeEventListener('pointerup',pointerEnd);document.removeEventListener('pointercancel',pointerEnd);document.removeEventListener('visibilitychange',settleHidden);document.removeEventListener('selectionchange',selectionChanged);stopObservingMotion();
   },
  };
+ scrollControllers.set(element,api.scrollTo);
+ return api;
 }
 
 /** Observe the viewport and its immediate content containers. Deeper mutations

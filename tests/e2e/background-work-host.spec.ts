@@ -408,6 +408,54 @@ test('actual host rejects a foreign-thread response without resuming owned work'
   await expect(owned.getByLabel('Answer')).toHaveValue('');
 });
 
+test('malformed background drawer and output responses fail closed', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  let corruptView = true;
+  await page.route('**/api/background', route => corruptView
+    ? route.fulfill({ json: { sequence: 0, works: [], foreignEvidence: true } })
+    : route.continue());
+  await page.route('**/api/background/work/*/output*', route => route.fulfill({
+    json: { workId: seeded.work.workId, output: 'forged-output', start: 0, cursor: 0, exited: false, exitCode: null, truncated: false, foreignEvidence: true },
+  }));
+  const surface = await openBackgroundWork(page);
+  await expect(surface.getByRole('alert')).toContainText('The host returned an unexpected response.');
+  await expect(card(page, seeded.work.workId)).toHaveCount(0);
+
+  corruptView = false;
+  await surface.getByRole('button', { name: 'Retry', exact: true }).click();
+  const owned = card(page, seeded.work.workId);
+  await expect(owned).toBeVisible();
+  await owned.getByRole('button', { name: `Output for ${seeded.work.title}`, exact: true }).click();
+  await expect(owned.getByRole('alert')).toContainText('The host returned an unexpected response.');
+  await expect(owned).not.toContainText('forged-output');
+});
+
+test('desktop background work refreshes after registering workspace notifications', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  const updatedTitle = 'Updated before workspace subscription';
+  let firstSnapshot = true;
+  await page.route('**/api/background', async route => {
+    if (!firstSnapshot) return route.continue();
+    firstSnapshot = false;
+    const response = await route.fetch();
+    await page.evaluate(() => {
+      // Exercise the drawer's native notification branch after the shared
+      // browser host fixture has booted.
+      Object.assign(window, { harnessDesktop: { onWorkspaceChanged: () => () => {} } });
+    });
+    // Simulate a durable change between reading the initial snapshot and
+    // installing the desktop invalidation listener. It sends no replay.
+    host.store.internal('fixture.background-subscription-gap', seeded.thread.id, () => {
+      const work = host.service.backgroundWork.work(seeded.work.workId);
+      host.store.put('backgroundWork', work.workId, seeded.thread.id, { ...work, title: updatedTitle });
+    });
+    await route.fulfill({ response });
+  });
+
+  await openBackgroundWork(page);
+  await expect(card(page, seeded.work.workId)).toContainText(updatedTitle);
+});
+
 test('actual host denies unauthenticated and forged-CSRF human commands before service admission', async ({ page, host }) => {
   const seeded = await seedHumanStep(host);
   await openBackgroundWork(page);

@@ -125,8 +125,11 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
   }, [accepted?.receipt.id]);
   const compacting = submitting || reported?.status === 'pending' || usage?.activity === 'compacting';
   useLayoutEffect(() => {
-    if (!restoreActionFocus.current || compacting || action.current?.disabled) return;
-    if (panel.current?.ownerDocument.activeElement === panel.current?.ownerDocument.body) action.current?.focus();
+    const button = action.current;
+    if (!restoreActionFocus.current || compacting || !button?.isConnected || button.disabled) return;
+    const focused = panel.current?.ownerDocument.activeElement;
+    if (focused !== panel.current && focused !== panel.current?.ownerDocument.body) return;
+    button.focus();
     restoreActionFocus.current = false;
   }, [compacting, thread?.runId]);
   // Disabling the focused action (a run starting) drops focus to body; keep it inside so Escape still dismisses.
@@ -191,6 +194,7 @@ function InferenceBudget({ value }: { value: ContextInferenceBudgetV1 }) {
   </section>;
 }
 
+const kbText = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
 function RequestEvidence({ request, sources, compaction, thread }: { request?: ContextRequestObservationV1; sources?: HostRequestProjectionV1; compaction?: CompactionProjectionV1; thread?: Thread }) {
   const id = useId();
   const [selected, select] = useState(request ? 0 : 3);
@@ -225,6 +229,9 @@ function RequestEvidence({ request, sources, compaction, thread }: { request?: C
           {Boolean(request.nativeSources.omittedSources) && <p className="context-categories-note">{request.nativeSources.omittedSources} source records omitted from this bounded view.</p>}
         </section>}
         {request.nativeSourcesUnavailable && <p className="context-categories-note">Native source capture unavailable: {request.nativeSourcesUnavailable.toLowerCase().replaceAll('_', ' ')}.</p>}
+        {sources?.personalInstructions && <section aria-label="Personal instructions">
+          <p className="context-categories-note">Personal instructions · {kbText(sources.personalInstructions.utf8Bytes)} · sha256 {sources.personalInstructions.digest.slice(0, 4)}…{sources.personalInstructions.digest.slice(-4)}</p>
+        </section>}
         {sources?.projectInstructions && <section aria-label="Approved project instructions">
           <p className="context-categories-note">{sources.projectInstructions.precedence}</p>
           <ul>{sources.projectInstructions.entries.map(entry => <li key={entry.resourceId + ':' + entry.filename}>

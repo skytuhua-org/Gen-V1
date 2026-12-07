@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { HarnessError, type Thread, type WorkspaceEvent } from '../contracts/index.ts';
+import { Sha256Hex } from '../contracts/hashing.ts';
 import { z } from 'zod';
 import { PLANNING_PROVENANCE, planDataId, AgentJobSchema, type AgentJob } from '../contracts/planning.ts';
 import {
@@ -8,6 +9,7 @@ import {
   type ContentQuery, type MessageSlice, type UpdatesQuery, type InventoryUpdates, type PersonalAgentInventory,
 } from '../contracts/agent-inventory.ts';
 import { digest, type Store } from '../storage/store.ts';
+import { messageSql, nextMessageOffset, sqlJson } from '../storage/message-projection.ts';
 
 type Scope = ReturnType<typeof agentScopeSchema.parse>;
 interface Change { sequence: number; before: AgentSummary[]; after: AgentSummary[]; transcriptIds: string[] }
@@ -18,10 +20,29 @@ const rootId = (id: string) => 'thread:' + id;
 const jobId = (parent: string, job: string) => `job:${encodeURIComponent(parent)}:${encodeURIComponent(job)}`;
 const agentJobsSchema = z.array(AgentJobSchema).max(24);
 const text = (value: string | undefined | null, size = 512) => value?.slice(0, size) ?? null;
+const sha256=Sha256Hex;
+const cursorSchema=z.strictObject({
+ kind:z.enum(['inventory','history','content']),scope:sha256,
+ position:z.union([z.string().min(1).max(1024),z.number().int().positive().max(Number.MAX_SAFE_INTEGER)]),
+ version:z.union([sha256,z.literal(1),z.string().regex(/^\d+:[a-f0-9]{0,64}$/)]),
+ messageId:z.string().min(1).max(500).optional(),
+}).superRefine((cursor,ctx)=>{
+ const bad=(message:string)=>ctx.addIssue({code:'custom',message});
+ if(cursor.kind==='inventory'&&(typeof cursor.position!=='string'||typeof cursor.version!=='string'||!/^[a-f0-9]{64}$/.test(cursor.version)||cursor.messageId!==undefined))bad('Invalid inventory cursor.');
+ if(cursor.kind==='history'&&(typeof cursor.position!=='number'||cursor.version!==1||cursor.messageId!==undefined))bad('Invalid history cursor.');
+ if(cursor.kind==='content'&&(typeof cursor.position!=='number'||typeof cursor.version!=='string'||!/^\d+:[a-f0-9]{0,64}$/.test(cursor.version)||!cursor.messageId))bad('Invalid content cursor.');
+});
+/** Validate a signed cursor payload before its fields drive paging arithmetic or resync decisions. */
+export function parseAgentCursorPayload(value:unknown):Cursor|null{
+ const parsed=cursorSchema.safeParse(value);
+ return parsed.success?parsed.data as Cursor:null;
+}
 const invalidCursor = () => new HarnessError('INVALID_CURSOR', 'The cursor is invalid for this read scope');
 const resync = () => new HarnessError('RESYNC_REQUIRED', 'The read scope changed; resync from its first page');
 const invalidProjectionState = (): never => { throw new HarnessError('AGENT_PROJECTION_STORE_INVALID', 'Durable agent projection state is invalid.'); };
-const sqlJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
+
+const messageSelect = `SELECT ${messageSql.columns},${messageSql.slice} AS content,${messageSql.length} AS contentLength,
+  CASE WHEN ${messageSql.length}>${messageSql.limit} THEN gen_agent_message_identity(body) ELSE NULL END AS contentIdentity FROM entities`;
 
 /** Personal-only read model over the canonical Store. No runtime or command dependency. */
 export class AgentProjection implements PersonalAgentInventory {
@@ -70,9 +91,10 @@ export class AgentProjection implements PersonalAgentInventory {
     if (!payload || !signature || extra || !/^[\w-]+$/.test(payload) || !/^[\w-]+$/.test(signature)) throw invalidCursor();
     const actual = Buffer.from(signature, 'base64url'), expected = createHmac('sha256', this.secret).update(payload).digest();
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw invalidCursor();
-    let value: Cursor;
-    try { value = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch { throw invalidCursor(); }
-    if (value.kind !== kind || value.scope !== scope) throw invalidCursor();
+    let decoded: unknown;
+    try { decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch { throw invalidCursor(); }
+    const value = parseAgentCursorPayload(decoded);
+    if (!value || value.kind !== kind || value.scope !== scope) throw invalidCursor();
     return value;
   }
   private ancestors(items: AgentSummary[]) {
@@ -221,25 +243,19 @@ export class AgentProjection implements PersonalAgentInventory {
   private historyScope(item: AgentSummary, includeArchived: boolean) { return digest({ agentId: item.agentId, threadId: item.threadId, includeArchived }); }
   private contentVersion(row: MessageRow) { return `${this.generation}:${row.contentIdentity ?? ''}`; }
   private messageSlice(row: MessageRow, scope: string, offset = 0): MessageSlice {
-    // SQLite counts an unpaired escaped surrogate once, while its UTF-8 slice
-    // can return several replacement characters for the same characters. Never
-    // publish content whose length contradicts the declared message length or
-    // the cursor arithmetic that resumes from it.
-    const length = [...row.content].length;
-    if (!Number.isSafeInteger(row.contentLength) || row.contentLength < offset || length !== Math.min(4096, row.contentLength - offset))
-      throw new HarnessError('CAPABILITY_DENIED', 'The agent transcript text is unavailable in this read model.');
-    const next = offset + length, version = this.contentVersion(row);
+    const next = nextMessageOffset(row.content, row.contentLength, offset);
+    if (next === null) throw new HarnessError('CAPABILITY_DENIED', 'The agent transcript text is unavailable in this read model.');
+    const version = this.contentVersion(row);
     return { id: row.id, threadId: row.threadId, role: row.role, createdAt: row.createdAt, runId: row.runId, content: row.content,
       contentOffset: offset, contentLength: row.contentLength,
       nextContentCursor: next < row.contentLength ? this.encode({ kind: 'content', scope, messageId: row.id, position: next, version }) : null };
   }
-  private messageSelect = `SELECT rowid AS row,id,${sqlJson('$.threadId')} AS threadId,${sqlJson('$.role')} AS role,${sqlJson('$.createdAt')} AS createdAt,${sqlJson('$.runId')} AS runId,substr(${sqlJson('$.content')},?,4096) AS content,length(${sqlJson('$.content')}) AS contentLength,CASE WHEN length(${sqlJson('$.content')})>4096 THEN gen_agent_message_identity(body) ELSE NULL END AS contentIdentity FROM entities`;
   history(input: HistoryQuery): HistoryPage {
     const query = historyQuerySchema.parse(input), item = this.target(query.agentId, query.includeArchived), scope = this.historyScope(item, query.includeArchived);
     let before = Number.MAX_SAFE_INTEGER;
     if (query.cursor) { const cursor = this.decode(query.cursor, 'history', scope); before = Number(cursor.position); if (!Number.isSafeInteger(before) || before < 1) throw invalidCursor(); }
     this.assertValidRows('message', { threadId: item.threadId! });
-    const rows = this.store.db.prepare(this.messageSelect + ` WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND rowid<? ORDER BY rowid DESC LIMIT ?`)
+    const rows = this.store.db.prepare(messageSelect + ` WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND rowid<? ORDER BY rowid DESC LIMIT ?`)
       .all(1, item.threadId!, item.threadId!, before, query.limit + 1) as unknown as MessageRow[];
     const selected = rows.slice(0, query.limit).reverse();
     return { authority: this.authority, agentId: item.agentId, threadId: item.threadId!, sequence: this.sequence,
@@ -251,10 +267,9 @@ export class AgentProjection implements PersonalAgentInventory {
     const cursor = this.decode(query.cursor, 'content', scope);
     const offset = Number(cursor.position);
     if (!Number.isSafeInteger(offset) || offset < 1) throw invalidCursor();
-    if (typeof cursor.messageId !== 'string' || !cursor.messageId || cursor.messageId.length > 500) throw invalidCursor();
     this.assertValidRows('message', { threadId: item.threadId! });
-    const row = this.store.db.prepare(this.messageSelect + ` WHERE kind='message' AND id=? AND thread_id=? AND ${sqlJson('$.threadId')}=?`)
-      .get(offset + 1, cursor.messageId, item.threadId!, item.threadId!) as MessageRow | undefined;
+    const row = this.store.db.prepare(messageSelect + ` WHERE kind='message' AND id=? AND thread_id=? AND ${sqlJson('$.threadId')}=?`)
+      .get(offset + 1, cursor.messageId!, item.threadId!, item.threadId!) as MessageRow | undefined;
     if (!row || cursor.version !== this.contentVersion(row)) throw resync();
     return this.messageSlice(row, scope, offset);
   }
