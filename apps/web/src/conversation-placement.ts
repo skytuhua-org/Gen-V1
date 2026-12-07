@@ -33,6 +33,25 @@ export interface ConversationPlacementRecord{
  recovery?:'layout-changed';
 }
 
+/** Choose one of eight deterministic cascade slots, cyclically skipping exact occupied x/y pairs. */
+export function chooseCascadeIndex(floating:Record<string,FloatingPlacementEntry>):number{
+ const entries=Object.values(floating),start=entries.length%8,occupied=new Set(entries.map(entry=>`${entry.rect.x},${entry.rect.y}`));
+ for(let step=0;step<8;step++){
+  const index=(start+step)%8;
+  if(!occupied.has(`${48+index*24},${48+index*24}`))return index;
+ }
+ return start;
+}
+/** Floating key order is the renderer-local back-to-front stacking order. */
+export function raiseFloatingPlacement(record:ConversationPlacementRecord,viewId:string):ConversationPlacementRecord{
+ const keys=Object.keys(record.floating),entry=record.floating[viewId];
+ if(!entry||keys[keys.length-1]===viewId)return record;
+ const floating:Record<string,FloatingPlacementEntry>={};
+ for(const key of keys)if(key!==viewId)floating[key]=record.floating[key]!;
+ floating[viewId]=entry;
+ return {...record,floating};
+}
+
 export const conversationPlacementKey=(workspaceId:string)=>`harness:conversation-placement:v1:${workspaceId}`;
 const DEFAULT_RECT:ChatRect={x:40,y:40,width:420,height:520};
 const finite=(value:unknown,fallback:number)=>typeof value==='number'&&Number.isFinite(value)?value:fallback;

@@ -166,6 +166,47 @@ describe.runIf(enabled)('actual App split workspace',()=>{
   }finally{await page.close();}
  },30000);
 
+ it('cascades detached conversations and raises a floating conversation without changing its state',async()=>{
+  const host=await fixture(),{page}=host;try{
+   const key='harness:conversation-placement:v1:'+host.layout.id,aView=page.locator('[data-split-view="thread:thread-a"]'),bView=page.locator('[data-split-view="thread:thread-b"]');
+   const detach=async(viewId:string,paneId:string)=>{
+    await page.locator(`[data-split-pane="${paneId}"]`).getByLabel('Area actions',{exact:true}).click();
+    await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+    await pw(page.locator(`[data-split-view="${viewId}"]`)).toHaveAttribute('data-floating','true');
+    await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,key)).toBeNull();
+   };
+   await detach('thread:thread-a','pane-main');
+   await detach('thread:thread-b','right');
+   const placement=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null'),key);
+   const initial=await placement();
+   expect(Object.keys(initial.floating)).toEqual(['thread:thread-a','thread:thread-b']);
+   expect(initial.floating['thread:thread-a'].rect).toMatchObject({x:48,y:48,width:480,height:680});
+   expect(initial.floating['thread:thread-b'].rect).toMatchObject({x:72,y:72,width:480,height:680});
+   const aDraft=aView.getByRole('textbox',{name:'Message',exact:true}),beforeBox=(await aView.boundingBox())!,draftBox=(await aDraft.boundingBox())!,commandCount=host.splitCommands.length;
+   const hitOwner=(x:number,y:number)=>page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.closest('[data-split-view]')?.getAttribute('data-split-view')??null,{x,y});
+   expect(await hitOwner(draftBox.x+draftBox.width/2,draftBox.y+draftBox.height/2)).toBe('thread:thread-b');
+   await page.mouse.click(beforeBox.x+8,beforeBox.y+8);
+   await pw.poll(async()=>Object.keys((await placement()).floating)).toEqual(['thread:thread-b','thread:thread-a']);
+   expect(await hitOwner(draftBox.x+draftBox.width/2,draftBox.y+draftBox.height/2)).toBe('thread:thread-a');
+   await aDraft.click();
+   await aDraft.fill('Raising keeps this composer draft');
+   expect(await aDraft.evaluate(node=>node===document.activeElement)).toBe(true);
+   expect((await aView.boundingBox())!.x).toBeCloseTo(beforeBox.x,0);expect((await aView.boundingBox())!.y).toBeCloseTo(beforeBox.y,0);
+   expect(host.splitCommands.length).toBe(commandCount);
+   expect(await aView.evaluate(node=>getComputedStyle(node).zIndex)).toBe('6');expect(await bView.evaluate(node=>getComputedStyle(node).zIndex)).toBe('6');
+   expect(await page.evaluate(()=>Array.from(document.querySelectorAll('.split-surface[data-floating="true"]'),node=>node.getAttribute('data-split-view')))).toEqual(['thread:thread-b','thread:thread-a']);
+   const raised=await placement();
+   expect(raised.floating['thread:thread-a'].rect).toEqual(initial.floating['thread:thread-a'].rect);
+   expect(raised.floating['thread:thread-a'].view).toEqual(initial.floating['thread:thread-a'].view);
+   expect(raised.mainSelection).toEqual(initial.mainSelection);expect(raised.mainPaneId).toBe(initial.mainPaneId);expect(raised.mainBasis).toEqual(initial.mainBasis);
+   await page.reload();
+   await aView.getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
+   expect(Object.keys((await placement()).floating)).toEqual(['thread:thread-b','thread:thread-a']);
+   expect(await page.evaluate(()=>Array.from(document.querySelectorAll('.split-surface[data-floating="true"]'),node=>node.getAttribute('data-split-view')))).toEqual(['thread:thread-b','thread:thread-a']);
+   expect(await aDraft.inputValue()).toBe('Raising keeps this composer draft');expect(host.errors).toEqual([]);
+  }finally{await page.close();}
+ },30000);
+
  it('archiving the selected conversation leaves an explicit empty main that never revives activeThreadId, even after reload (T02/R02)',async()=>{
   const host=await fixture({mode:'default',singleThread:true}),{page}=host;try{
    await page.locator('[data-split-view="thread:thread-a"]').getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
