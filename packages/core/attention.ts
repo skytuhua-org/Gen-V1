@@ -4,6 +4,7 @@ import { HarnessError, type Snapshot, type Thread, type WorkspaceEvent } from '.
 import { attentionCommandSchema, attentionItemSchema, type AttentionCommand, type AttentionDelivery, type AttentionEnvelope, type AttentionItem } from '../contracts/attention.ts';
 import { getPreferences } from '../contracts/preferences.ts';
 import { Store } from '../storage/store.ts';
+import { checkedDurableState, durableStateRow, durableStateRows } from '../storage/durable-rows.ts';
 
 interface RunFailure {threadId:string;runId:string;epoch:number;projectId:string|null;occurredAt:string}
 interface StoredAttention {item:AttentionItem;claimedKey?:string;pending:boolean;queuedAt?:string;epoch?:number}
@@ -22,8 +23,6 @@ const runFailureSchema=z.strictObject({
  occurredAt:z.string().datetime(),
 });
 function invalidAttentionState():never{throw new HarnessError('ATTENTION_STORE_INVALID','Durable attention state is invalid.');}
-function checkedAttentionState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidAttentionState();return parsed.data;}
-function parseAttentionJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidAttentionState();}}
 const word=(value:string,limit:number)=>value.replace(/\s+/g,' ').trim().slice(0,limit);
 const runtimeIntentSchema=z.looseObject({kind:z.literal('compaction'),previousStatus:z.enum(['ready','working','awaiting_input','stopped','interrupted','completed','failed'])});
 const settingsObjectSchema=z.looseObject({});
@@ -32,9 +31,9 @@ function attentionEvidenceError(error:unknown):boolean{
 }
 function storedAttentionInitialized(store:Store):boolean{
  try{
-  const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('attentionMeta','initialized') as {threadId:string|null;body:string}|undefined;
+  const row=durableStateRow(store,'attentionMeta','initialized',invalidAttentionState);
   if(!row)return false;
-  const marker=parseAttentionJson(row.body);
+  const marker=row.value;
   if(row.threadId!==null||typeof marker!=='boolean')invalidAttentionState();
   return marker;
  }catch(error){
@@ -47,9 +46,9 @@ function storedAttentionInitialized(store:Store):boolean{
 }
 function storedRuntimeIntent(store:Store,runId:string,threadId:string):{kind?:string}|null{
  try{
-  const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('runtimeIntent',runId) as {threadId:string|null;body:string}|undefined;
+  const row=durableStateRow(store,'runtimeIntent',runId,invalidAttentionState);
   if(!row)return null;
-  const intent=checkedAttentionState(runtimeIntentSchema,parseAttentionJson(row.body));
+  const intent=checkedDurableState(runtimeIntentSchema,row.value,invalidAttentionState);
   if(row.threadId!==threadId)invalidAttentionState();
   return intent as {kind?:string};
  }catch(error){
@@ -71,29 +70,23 @@ function storedGlobalSettings(store:Store):Snapshot["settings"]|null{
 /** A durable read projection of the personal Store. No task, approval or scheduler authority. */
 export class AttentionRepository {
  constructor(private readonly store:Store,private readonly now:()=>Date=()=>new Date()){}
- private entityRows(kind:string,threadId?:string):{id:string;threadId:string|null;value:unknown}[]{
-  const rows=threadId===undefined
-   ?this.store.db.prepare('SELECT id, thread_id AS sqlThreadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id:string;sqlThreadId:string|null;body:string}[]
-   :this.store.db.prepare('SELECT id, thread_id AS sqlThreadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind,threadId) as {id:string;sqlThreadId:string|null;body:string}[];
-  return rows.map(row=>({id:row.id,threadId:row.sqlThreadId,value:parseAttentionJson(row.body)}));
- }
  private storedAttentionRows():StoredAttention[]{
-  return this.entityRows('attentionItem').map(({id,threadId,value})=>{
-   const saved=checkedAttentionState(storedAttentionSchema,value);
+  return durableStateRows(this.store,'attentionItem',invalidAttentionState).map(({id,threadId,value})=>{
+   const saved=checkedDurableState(storedAttentionSchema,value,invalidAttentionState);
    if(saved.item.id!==id||threadId!==saved.item.threadId)invalidAttentionState();
    return saved;
   });
  }
  private storedAttention(id:string):StoredAttention|null{
-  const row=this.store.db.prepare('SELECT thread_id AS sqlThreadId, body FROM entities WHERE kind=? AND id=?').get('attentionItem',id) as {sqlThreadId:string|null;body:string}|undefined;
+  const row=durableStateRow(this.store,'attentionItem',id,invalidAttentionState);
   if(!row)return null;
-  const saved=checkedAttentionState(storedAttentionSchema,parseAttentionJson(row.body));
-  if(saved.item.id!==id||row.sqlThreadId!==saved.item.threadId)invalidAttentionState();
+  const saved=checkedDurableState(storedAttentionSchema,row.value,invalidAttentionState);
+  if(saved.item.id!==id||row.threadId!==saved.item.threadId)invalidAttentionState();
   return saved;
  }
  private runFailures(threadId:string):RunFailure[]{
-  return this.entityRows('runFailure',threadId).map(({id,threadId:sqlThreadId,value})=>{
-   const failure=checkedAttentionState(runFailureSchema,value);
+  return durableStateRows(this.store,'runFailure',invalidAttentionState,{threadId}).map(({id,threadId:sqlThreadId,value})=>{
+   const failure=checkedDurableState(runFailureSchema,value,invalidAttentionState);
    if(failure.runId!==id||sqlThreadId!==threadId||failure.threadId!==threadId)invalidAttentionState();
    return failure;
   });
