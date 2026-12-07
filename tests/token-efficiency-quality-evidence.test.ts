@@ -97,7 +97,7 @@ describe('blind quality evidence packaging', () => {
     };
     expect(blindPackage.blindLabel).toBe(candidateLabel);
     expect(blindPackage.task.turns[0]).toContain('exactly these keys: package');
-    expect(blindPackage.artifact.assistantText).toBe('[harness] answer: north');
+    expect(blindPackage.artifact.assistantText).toBe('Harness answer: north');
     expect(mapping.packages[candidateLabel].artifactDigest).toBe(blindPackage.artifactDigest);
     expect(mapping.packages[candidateLabel].evidenceDigest).toMatch(/^[a-f0-9]{64}$/);
 
@@ -149,7 +149,7 @@ describe('blind quality evidence packaging', () => {
       },
     });
     const initial = 'export const solve = () => false;\n';
-    const final = `export const solve = xs => xs.includes(target); // Gen-V1 ${'x'.repeat(5000)}\n`;
+    const final = `const Pi = 3.14159;\nexport const solve = xs => xs.includes(target); // Gen-V1 ${'x'.repeat(5000)}\n`;
     const packaged = packageQualityEvidence(input({
       cases: [{ ...task(), fixtures: { 'src/solve.mjs': initial } }],
       rows: [withFiles(pairSlots[0]!, 'north'), withFiles(pairSlots[1]!, 'north')],
@@ -171,7 +171,9 @@ describe('blind quality evidence packaging', () => {
     expect(file.final.sha256).toBe(hex(final));
     expect(file.final.truncated).toBe(true);
     expect(file.final.omittedUtf8Bytes).toBeGreaterThan(0);
-    expect(file.final.text).toContain('[harness]');
+    expect(file.final.text).toContain('const Harness = 3.14159;');
+    expect(file.final.text).not.toContain('const Pi = 3.14159;');
+    expect(file.final.text).toContain('// Harness');
     expect(file.final.text).not.toContain('Gen-V1');
   });
 
