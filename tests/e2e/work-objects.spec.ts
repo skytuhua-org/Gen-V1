@@ -26,7 +26,9 @@ test('workflow lane headers remain fully below the scroll viewport edge',async({
 
 test('shared board move keyboard commits the exact proposal and a source change disables an open choice',async({page})=>{
  const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
- await expect.poll(()=>page.locator('.workflow-board .work-object-footer').textContent()).toBe('Sends your local moves to the agent as a proposal. Send move (0 cards)');
+ const footer=page.locator('.workflow-board .work-object-footer');
+ await expect(footer).toContainText('Sends your local moves to the agent as a proposal.');
+ await expect(footer.getByRole('button',{name:'Send move (0 cards)',exact:true})).toBeDisabled();
  await page.getByRole('button',{name:'Keep retries ordered',exact:true}).click();
  const move=page.getByRole('combobox',{name:'Move selected card',exact:true});await move.focus();await move.press('ArrowDown');
  await expect(page.getByRole('listbox',{name:'Move selected card',exact:true})).toBeVisible();
@@ -160,6 +162,28 @@ test('trace ruler and span tracks share an exact time origin at desktop and narr
 test('fractional trace timing uses the same scale as its ruler',async({page})=>{
  await fixture(page,'TraceWaterfall',{revision:'fractional',spans:[{id:'one',name:'Fast span',status:'ok',startMs:0,durationMs:.5}]});await page.goto('/');const row=page.getByRole('treeitem',{name:'Fast span',exact:true});await expect(row).toBeVisible();expect(await row.evaluate(node=>{const track=node.querySelector('.trace-track')!.getBoundingClientRect(),bar=node.querySelector('.trace-bar')!.getBoundingClientRect();return bar.width/track.width;})).toBeCloseTo(1,2);
 });
+test('trace timing summary treats start-only spans as a partial lower bound',async({page})=>{
+ await fixture(page,'TraceWaterfall',{revision:'partial',spans:[{id:'done',name:'Complete step',status:'ok',startMs:0,durationMs:50},{id:'started',name:'Started step',status:'unknown',startMs:180}]});await page.goto('/');
+ await expect(page.locator('.trace-stat-total')).toHaveText('180 ms+');await expect(page.getByRole('treeitem',{name:'Started step',exact:true})).toContainText('No timing in this record');
+});
+
+test('partial trace timing floors rounded totals to remain a lower bound',async({page})=>{
+ await fixture(page,'TraceWaterfall',{revision:'partial-floor',spans:[{id:'done',name:'Complete step',status:'ok',startMs:0,durationMs:50},{id:'started',name:'Started step',status:'unknown',startMs:179.999}]});await page.goto('/');
+ await expect(page.locator('.trace-stat-total')).toHaveText('179.99 ms+');
+});
+
+test('trace service labels truncate before hiding step names',async({page})=>{
+ await fixture(page,'TraceWaterfall',{revision:'labels',spans:[{id:'long-service',name:'Parse document',service:'very-long-service-name-'.repeat(6),status:'ok',startMs:0,durationMs:10}]});await page.goto('/');
+ const metrics=await page.getByRole('treeitem',{name:'Parse document',exact:true}).locator('.trace-span-label').evaluate(label=>{const name=label.querySelector('strong')!.getBoundingClientRect(),service=label.querySelector('small')!,serviceRect=service.getBoundingClientRect(),box=label.getBoundingClientRect();return {nameWidth:name.width,serviceWidth:serviceRect.width,serviceScroll:service.scrollWidth,boxWidth:box.width};});
+ expect(metrics.nameWidth).toBeGreaterThanOrEqual(47);expect(metrics.serviceWidth).toBeLessThan(metrics.serviceScroll);expect(metrics.nameWidth+metrics.serviceWidth).toBeLessThan(metrics.boxWidth);
+});
+
+test('trace duration labels do not cover short edge bars',async({page})=>{
+ await fixture(page,'TraceWaterfall',{revision:'edge',spans:[{id:'base',name:'Base step',status:'ok',startMs:0,durationMs:100},{id:'edge',name:'Edge step',status:'ok',startMs:99,durationMs:1}]});await page.goto('/');
+ const overlap=await page.getByRole('treeitem',{name:'Edge step',exact:true}).evaluate(row=>{const bar=row.querySelector('.trace-bar')!.getBoundingClientRect(),duration=row.querySelector('.trace-duration')!.getBoundingClientRect();return Math.min(bar.right,duration.right)-Math.max(bar.left,duration.left)>0&&Math.min(bar.bottom,duration.bottom)-Math.max(bar.top,duration.top)>0;});
+ expect(overlap).toBe(false);
+});
+
 test('filtered and collapsed trace views always retain a keyboard entry',async({page})=>{
  await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');await page.getByRole('treeitem',{name:'Parse document',exact:true}).click();await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('Legacy');await expect(page.getByRole('treeitem',{name:'Import request',exact:true})).toHaveAttribute('tabindex','0');
  await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('');await page.getByRole('treeitem',{name:'Read source bytes',exact:true}).click();await page.getByRole('button',{name:'Collapse Parse document',exact:true}).click();await expect(page.getByRole('treeitem',{name:'Import request',exact:true})).toHaveAttribute('tabindex','0');
@@ -171,6 +195,8 @@ test('pending proposal actions do not block local board movement or duplicate su
  let release!:()=>void;const pending=new Promise<void>(resolve=>{release=resolve;});const {host}=await fixture(page,'WorkflowBoard',suppliedBoard,{},async()=>{await pending;return {};});try{await page.goto('/');await page.getByRole('button',{name:'Keep retries ordered',exact:true}).click();await choose(page,'Move selected card','In review');await page.getByRole('button',{name:/Send move/,exact:true}).click();await expect(page.getByRole('button',{name:'Sending\u2026',exact:true})).toBeDisabled();await choose(page,'Move selected card','Prepared');await expect(page.getByRole('region',{name:'Prepared',exact:true})).toContainText('Keep retries ordered');expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);}finally{release();}
 });
 test('batched theme and narrow captures preserve distinct geometry and reduced motion',async({page},info)=>{
+ // This case captures three surfaces in three theme and viewport combinations.
+ test.setTimeout(90_000);
  const directory=resolve('.harness-work-objects-evidence');await mkdir(directory,{recursive:true});const captures:string[]=[];
  for(const [kind,data,selection] of [['WorkflowBoard',suppliedBoard,'Keep retries ordered'],['ArchitectureCanvas',suppliedGraph,'Bounded parser'],['TraceWaterfall',suppliedTrace,'Parse document']] as const){
   const {host}=await fixture(page,kind,data);for(const [theme,width] of [['light',1440],['dark',1440],['light',390]] as const){host.snapshot.settings.theme=theme;await page.emulateMedia({reducedMotion:'reduce',colorScheme:theme});await page.setViewportSize({width,height:1000});await page.goto('/');await page.getByRole(kind==='TraceWaterfall'?'treeitem':'button',{name:selection,exact:true}).click();const object=page.locator('.work-object');await expect(object).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);await expect.poll(()=>object.evaluate(node=>node.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);const file=`${kind}-${theme}-${width}.png`;await object.screenshot({path:resolve(directory,file),animations:'disabled'});captures.push(file);}

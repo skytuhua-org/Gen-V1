@@ -47,7 +47,7 @@ export function useShellLayout() {
   return [layout, setLayout] as const;
 }
 export function editableShortcutTarget(target: EventTarget | null) {
-  return target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"], .xterm-host') !== null;
+  return target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .xterm-host') !== null;
 }
 export function matchesShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>, shortcut: string) {
   const binding = shortcut.toLowerCase().trim();

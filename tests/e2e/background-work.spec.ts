@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { AxeBuilder } from '@axe-core/playwright';
 
 async function fixture(page: Page) {
   const requests: string[] = [], errors: string[] = [];
@@ -16,6 +17,20 @@ async function fixture(page: Page) {
 }
 const calls = (page: Page) => page.evaluate(() => window.backgroundWork.calls);
 const card = (page: Page, workId: string) => page.locator(`.background-card[data-work-id="${workId}"]`);
+
+test('pane toolbar has no nested banner landmark and keeps its visual keyboard contract', async ({ page }) => {
+  await fixture(page);
+  const toolbar = page.locator('.background-toolbar');
+  await expect(toolbar).toHaveJSProperty('tagName', 'DIV');
+  await expect(page.getByRole('heading', { name: 'Background work', level: 2, exact: true })).toHaveCount(1);
+  await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); document.body.focus(); });
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeFocused();
+  const style = await toolbar.evaluate(element => getComputedStyle(element));
+  expect({ display: style.display, alignItems: style.alignItems, gap: style.gap, minHeight: style.minHeight, padding: style.padding, position: style.position, top: style.top, zIndex: style.zIndex }).toEqual({ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '46px', padding: '8px 16px', position: 'sticky', top: '0px', zIndex: '1' });
+  const results = await new AxeBuilder({ page }).include('.background-work').analyze();
+  expect(results.violations.filter(violation => violation.id.startsWith('landmark'))).toEqual([]);
+});
 
 test('drawer shows every required state with command, owner, elapsed and Open child task', async ({ page }) => {
   const { requests, errors } = await fixture(page);
@@ -117,6 +132,57 @@ test('schedules expose next occurrence, display timezone, last run and pause cus
   await expect(row.getByRole('button', { name: 'Resume' })).toBeVisible();
   await row.getByRole('button', { name: 'Resume' }).click();
   await expect.poll(() => calls(page)).toContainEqual({ type: 'resume', id: 's-interval' });
+  expect(requests).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('repeated actions expose row-specific accessible names without changing visible copy', async ({ page }) => {
+  const { requests, errors } = await fixture(page);
+  const interval = page.locator('.background-schedule[data-wakeup-id="s-interval"]');
+  const event = page.locator('.background-schedule[data-wakeup-id="s-event"]');
+  const once = page.locator('.background-schedule[data-wakeup-id="s-once"]');
+  const intervalPause = interval.getByRole('button', { name: /^Pause schedule: Every 60s \(UTC interval\), next .+/ });
+  const eventPause = event.getByRole('button', { name: 'Pause schedule: Host event runtime.settled, next —', exact: true });
+  const onceResume = once.getByRole('button', { name: /^Resume schedule: One-shot at .+, next —$/ });
+  await expect(intervalPause).toHaveText('Pause');
+  await expect(eventPause).toHaveText('Pause');
+  await expect(onceResume).toHaveText('Resume');
+  const scheduleNames = await page.locator('.background-schedule button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')));
+  expect(new Set(scheduleNames).size).toBe(scheduleNames.length);
+
+  const human = card(page, 'w-human').locator('.background-human');
+  const respond = human.getByRole('button', { name: 'Respond to human step for Blocked external step', exact: true });
+  await expect(respond).toHaveText('Respond');
+  await expect(human.getByRole('button', { name: 'Decline response for Blocked external step', exact: true })).toHaveText('Decline');
+
+  const first = page.locator('[data-intake-id="i-proposed"]');
+  const second = page.locator('[data-intake-id="i-proposed-second"]');
+  await expect(first.getByRole('button', { name: 'Reject external task: Repair the export path', exact: true })).toHaveText('Reject');
+  await expect(first.getByRole('button', { name: 'Approve external task: Repair the export path', exact: true })).toHaveText('Approve');
+  await expect(first.getByRole('combobox', { name: 'Model for approved task: Repair the export path', exact: true })).toBeVisible();
+  const spacedTitle = 'Triage  spaced   intake title';
+  await expect(second.locator('button').filter({ hasText: 'Reject' })).toHaveAttribute('aria-label', `Reject external task: ${spacedTitle}`);
+  await expect(second.locator('button').filter({ hasText: 'Approve' })).toHaveAttribute('aria-label', `Approve external task: ${spacedTitle}`);
+  await expect(second.getByRole('button', { name: `Approve external task: ${spacedTitle}` })).toBeDisabled();
+  const intakeNames = await page.locator('[data-intake-list="proposed"] .background-intake-row > .background-actions > button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')));
+  expect(new Set(intakeNames).size).toBe(intakeNames.length);
+  const axe = await new AxeBuilder({ page }).include('.background-work').withRules(['label-content-name-mismatch']).analyze();
+  expect(axe.violations).toEqual([]);
+
+  await human.getByLabel('Answer').fill('named response');
+  await page.evaluate(() => {
+    window.backgroundWork.holdRespond = new Promise(resolve => window.addEventListener('finish-human-response', () => resolve(), { once: true }));
+  });
+  await respond.focus();
+  await page.keyboard.press('Enter');
+  const busyRespond = human.getByRole('button', { name: 'Submit response to human step for Blocked external step', exact: true });
+  await expect(busyRespond).toHaveText('Submitting…');
+  await expect(busyRespond).toBeDisabled();
+  await page.evaluate(() => {
+    window.backgroundWork.holdRespond = undefined;
+    window.dispatchEvent(new Event('finish-human-response'));
+  });
+  await expect(card(page, 'w-human').locator('.background-human')).toHaveCount(0);
+  expect((await calls(page)).filter(call => call.type === 'respond')).toHaveLength(1);
   expect(requests).toEqual([]); expect(errors).toEqual([]);
 });
 

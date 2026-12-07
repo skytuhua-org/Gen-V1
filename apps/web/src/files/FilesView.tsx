@@ -120,7 +120,7 @@ export function FilesView({
 	onRetryFolder: () => void;
 	onRetryFile: () => void;
 }) {
-	const previewElement = useRef<HTMLElement>(null),
+	const previewContentElement = useRef<HTMLDivElement>(null),
 		previewFocusRequested = useRef(false),
 		lastFocusNonce = useRef(previewFocusNonce);
 	useLayoutEffect(() => {
@@ -132,7 +132,7 @@ export function FilesView({
 			previewFocusRequested.current = true;
 		}
 		if (previewFocusRequested.current) {
-			previewElement.current?.focus({ preventScroll: true });
+			previewContentElement.current?.focus({ preventScroll: true });
 			previewFocusRequested.current = false;
 		}
 	});
@@ -524,8 +524,6 @@ export function FilesView({
 				</nav>
 				<section
 					className="files-preview"
-					ref={previewElement}
-					tabIndex={-1}
 					aria-label="File content"
 					aria-busy={preview.pending}
 					onKeyDown={onPreviewKeyDown}
@@ -714,6 +712,7 @@ export function FilesView({
 							{lineAttribution?.inspector}
 							<div
 								className="files-preview-content"
+								ref={previewContentElement}
 								tabIndex={0}
 								aria-label="File preview"
 							>

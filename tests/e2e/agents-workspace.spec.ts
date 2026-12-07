@@ -471,6 +471,31 @@ test('a filter with zero matches shows the compact state and Clear filters resto
  await expect(page.getByRole('region', {name: 'No matching agents', exact: true})).toHaveCount(0);
 });
 
+test('clear filters restores focus to Project filter for mouse and keyboard activation', async ({page}) => {
+ await setup(page);
+ const projectFilter = page.getByRole('combobox', {name: 'Project filter', exact: true});
+ const statusFilter = page.getByRole('combobox', {name: 'Status filter', exact: true});
+ for (const activation of ['click', 'Enter', 'Space'] as const) {
+  await page.getByRole('button', {name: 'Search agents', exact: true}).click();
+  await page.getByRole('searchbox', {name: 'Filter agents', exact: true}).fill('zz-no-match');
+  const empty = page.getByRole('region', {name: 'No matching agents', exact: true});
+  await expect(empty).toBeVisible();
+  const scrollBefore = await page.locator('.agents-projects').evaluate(node => node.scrollTop);
+  const clear = empty.getByRole('button', {name: 'Clear filters', exact: true});
+  if (activation === 'click') await clear.click();
+  else {
+   await clear.focus();
+   await page.keyboard.press(activation);
+  }
+  await expect(projectFilter).toBeFocused();
+  await expect(page.getByRole('searchbox', {name: 'Filter agents', exact: true})).toHaveValue('');
+  expect(await page.locator('.agents-projects').evaluate(node => node.scrollTop)).toBe(scrollBefore);
+  await page.keyboard.press('Tab');
+  await expect(statusFilter).toBeFocused();
+  if (activation !== 'Space') await page.reload();
+ }
+});
+
 test('empty-state entrance honors the motion gates', async ({page}) => {
  for (const motion of ['reduced', 'off'] as const) {
   await setup(page, false, false, false, true, motion);

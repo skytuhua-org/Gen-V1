@@ -85,8 +85,8 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
    };
    owner=active={ctx:nativeInput,controller:new AbortController(),cancelled:false,completion,operation:Promise.resolve()};
    const owned=owner;
-   const requestPhase=options.attemptPhase??(metadata.phase==='foreground'?'foreground':'background');
-   let attemptLedger:AttemptUsageLedger=new Map(), unknownCoverage=false;
+   const requestPhase=options.attemptPhase??(metadata.phase==='foreground'?'foreground':'learning');
+   let attemptLedger:AttemptUsageLedger=new Map(), unknownCoverage=false, exactCoverage=false;
    const appendAttempt=(receipt:NativeAttemptUsageV1)=>{
     if(!attemptSink||configDigest===null)return;
     const candidate=attemptUsageInputV1Schema.safeParse({
@@ -101,6 +101,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
     if(update.status!=='inserted'&&update.status!=='updated')return;
     attemptLedger=update.ledger;
     if(receipt.attemptScope==='unresolved')unknownCoverage=true;
+    if(receipt.measurementCoverage==='exact')exactCoverage=true;
     try{attemptSink(candidate.data);}catch{/* Evidence cannot prevent delivery or teardown. */}
    };
    const capture=(ctx:RunContext,receipt:NativeAttemptUsageV1)=>{
@@ -161,7 +162,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
       // Every dispatched request spends a call, usage report or not; missing
       // usage never means zero spend. A request cancelled before dispatch
       // consumed no model call.
-      if(attemptSink&&(!enteredStart||!unknownCoverage)){
+      if(attemptSink&&(!enteredStart||(!unknownCoverage&&!exactCoverage))){
        // A broker call never proves how many physical attempts an SDK made.
        // A failure inside start can be post-dispatch, even without an ack.
        appendAttempt({

@@ -1,4 +1,5 @@
 import {attestVerificationArtifacts} from './verification-artifacts.ts';
+import { storeThreadAttachment } from './generated-images.ts';
 import { AttentionRepository } from "./attention.ts";
 import type { ForegroundProcessTimeoutDecision, ForegroundProcessTimeoutOffer } from '../capabilities/process.ts';
 import { randomUUID, createHash } from "node:crypto";
@@ -16,9 +17,9 @@ import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
 import { storedWorkspaceBinding } from '../workspace/workspace-custody-state.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildProvisionManifestSchema,managedChildRepositoryGroupSchema} from '../contracts/managed-child-workspace.ts';
-import { mkdir, writeFile, stat, open, type FileHandle } from "node:fs/promises";
+import { stat, open, type FileHandle } from "node:fs/promises";
 import { openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
-import { basename, join, relative, sep } from "node:path";
+import { basename, relative, sep } from "node:path";
 import { Store, digest, compactionOwnerKey, type CompactionAttemptRecord } from "../storage/store.ts";
 import {PersonalResearchRepository} from '../research/repository.ts';
 import { assertNotStorage, canonical, inside } from "./security.ts";
@@ -151,11 +152,6 @@ async function readOpenFileBounded(file: FileHandle, maxBytes: number): Promise<
   const finalInfo = await file.stat({ bigint: true });
   if (length !== size || finalInfo.dev !== info.dev || finalInfo.ino !== info.ino || finalInfo.size !== info.size) throw boundedReadError();
   return { bytes: bytes.subarray(0, length), info };
-}
-async function readPathBounded(path: string, maxBytes: number): Promise<Buffer> {
-  const file = await open(path, 'r');
-  try { return (await readOpenFileBounded(file, maxBytes)).bytes; }
-  finally { await file.close(); }
 }
 function readFileSyncBounded(path: string, maxBytes: number): Buffer {
   const fd = openSync(path, 'r');
@@ -1850,13 +1846,11 @@ export class Service {
       return this.store.command(command, () => { const updated: ResourceGrant = { ...grant, writable: p.writable as boolean }; this.store.put("resource", grant.id, thread.id, updated); return updated; });
     }
     if (command.type === "resource.upload") {
-      const name = basename(text(p, "name", 200)).replace(/[^a-zA-Z0-9._ -]/g, "_");
+      const name = text(p, "name", 200);
       const base64 = text(p, "base64", 28 * 1024 * 1024);
       if (!/^[a-zA-Z0-9+/]*={0,2}$/.test(base64)) throw new HarnessError("INVALID_INPUT", "Invalid attachment encoding");
-      const bytes = Buffer.from(base64, "base64"); if (bytes.length > 20 * 1024 * 1024) throw new HarnessError("INVALID_INPUT", "Attachments are limited to 20 MiB");
-      const folder = join(this.store.dataDir, "attachments", thread.id); await mkdir(folder, { recursive: true });
-      const uploadKey = createHash("sha256").update(command.id).digest("hex"), path = join(folder, uploadKey + "-" + name); try { await writeFile(path, bytes, { flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; if (!(await readPathBounded(path, 20 * 1024 * 1024).catch(() => null))?.equals(bytes)) throw new HarnessError("DUPLICATE_COMMAND", "Upload ID already has different content"); }
-      const grant: ResourceGrant = { id: command.id, threadId: thread.id, path, label: name, kind: "attachment", writable: false, createdAt: now() };
+      const bytes = Buffer.from(base64, "base64");
+      const { grant } = await storeThreadAttachment({ dataDir: this.store.dataDir }, thread.id, command.id, name, bytes);
       return this.store.command(command, () => { this.store.put("resource", grant.id, thread.id, grant); return grant; });
     }
     if (command.type === 'operation.approve') {
@@ -2359,6 +2353,7 @@ export class Service {
         this.store.put("outbox", input.id, threadId, { ...input,...claimed,status: "processing", runId: ctx.runId, enteredRuntime: false });
         if(receipt){const op=this.store.get<Operation>('operation',receipt.operationId);if(op)this.operationData(op);}
       }
+      this.backgroundWork.noteFollowUpDispatch(inputs.map(input => ({ id: input.id, threadId: input.threadId })), ctx.runId, ctx.epoch);
       if(before)this.requestCustody.advanceAdmission(before,this.requestBasis(this.thread(threadId),modelId,thread.thinkingLevel));
       return { runId: ctx.runId, inputIds: inputs.map(i => i.id) };
     });
@@ -2540,7 +2535,11 @@ export class Service {
       return;
     }
     const thread = this.store.get<Thread>("thread", event.threadId);
-    if (!thread || event.epoch !== thread.epoch || event.runId !== thread.runId) return;
+    const retainedBackground = event.type === 'model.observation' && thread
+      && this.backgroundSourceOwners.get(thread.id)?.ctx.runId === event.runId
+      && this.backgroundSourceOwners.get(thread.id)?.ctx.epoch === event.epoch
+      && this.backgroundSourceOwners.get(thread.id)?.threadEpoch === thread.epoch;
+    if (!thread || (retainedBackground !== true && (event.epoch !== thread.epoch || event.runId !== thread.runId))) return;
     if (['context.request','context.budget'].includes(event.type) && !capabilityEnabled('context.compilerV1')) return;
     if (event.type === "error") { this.flushDeltas(thread.id); this.runtimeFailure(event, new Error(String(event.message))); return; }
     if (event.type === "assistant.delta") { this.bufferDelta(event, thread); return; }

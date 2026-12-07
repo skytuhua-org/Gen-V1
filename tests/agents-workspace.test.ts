@@ -1,8 +1,10 @@
-import {describe, expect, it, vi} from 'vitest';
+import {afterAll, beforeAll, describe, expect, it, vi} from 'vitest';
+import {expect as playwrightExpect, type Browser, type Page as PlaywrightPage} from '@playwright/test';
 import type {AgentSummary, HistoryPage, InventoryPage, InventoryUpdates, MessageSlice} from '../packages/contracts/agent-inventory';
 import {AgentsWorkspaceController, groupAgents, visibleLease} from '../apps/web/src/agents-workspace/controller';
 import type {AgentTransport} from '../apps/web/src/agents-workspace/transport';
 import {ApiError} from '../apps/web/src/api';
+import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
 
 export const agent = (id: string, patch: Partial<AgentSummary> = {}): AgentSummary => ({agentId: id, parentId: null, rootId: id, jobId: null, threadId: id, projectId: 'p', projectName: 'Project', title: id, status: 'working', modelId: 'model', currentAction: 'Reading source', reportedPercent: null, createdAt: '2026-11-06', updatedAt: '2026-11-06', orderKey: id, revision: 1, archived: false, readOnly: false, metadata: 'thread', ...patch});
 const page = (items: AgentSummary[], patch: Partial<InventoryPage> = {}): InventoryPage => ({authority: 'personal', scopeKey: 'scope', sequence: 10, items, ancestors: [], nextCursor: null, ...patch});
@@ -181,4 +183,84 @@ it('keeps messages between disjoint live history pages reachable', async () => {
   for (let i = 0; i < 3 && (f.controller.transcript('a').cursor || f.controller.transcript('a').gaps.length); i++) await f.controller.loadEarlier('a');
   expect(f.controller.transcript('a').messages.map(value => value.id)).toEqual(['old', 'middle', 'new', 'newest']);
  } finally {f.controller.dispose();}
+});
+
+const workspaceComponentFixture = `
+import {createRoot} from 'react-dom/client';
+import {AgentsWorkspace} from './apps/web/src/agents-workspace/AgentsWorkspace';
+import {AgentsWorkspaceController} from './apps/web/src/agents-workspace/controller';
+const agents = [{agentId: 'agent-one', parentId: null, rootId: 'agent-one', jobId: null, threadId: null, projectId: 'alpha', projectName: 'Alpha', title: 'agent-one', status: 'working', modelId: 'model', currentAction: 'Reading source', reportedPercent: null, createdAt: '2026-11-06', updatedAt: '2026-11-06', orderKey: 'agent-one', revision: 1, archived: false, readOnly: false, metadata: 'thread'}];
+const matching = query => agents.filter(item => (!query.text || item.title.includes(query.text)) && (query.projectId === undefined || item.projectId === query.projectId) && (!query.statuses || !query.statuses.length || query.statuses.includes(item.status)));
+const transport = {
+ inventory: async query => ({authority: 'personal', scopeKey: 'scope', sequence: 10, items: matching(query), ancestors: [], nextCursor: null}),
+ updates: async query => ({authority: 'personal', scopeKey: query.scopeKey, fromSequence: query.after, sequence: query.after, resync: false, upserts: [], removed: [], ancestors: [], transcripts: []}),
+ events: async (_query, _accept, signal) => {await new Promise(resolve => signal.addEventListener('abort', resolve, {once: true}));},
+ history: async query => ({authority: 'personal', agentId: query.agentId, threadId: query.agentId, sequence: 10, messages: [], nextCursor: null}),
+ content: async () => ({id: 'empty', threadId: 'empty', role: 'assistant', createdAt: '2026-11-06', runId: 'run', content: '', contentOffset: 0, contentLength: 0, nextContentCursor: null}),
+};
+const composers = {supports: () => false, getSnapshot: () => ({draft: '', ready: false, busy: false, stopping: false, error: '', retry: false}), subscribe: () => () => {}, prepare: async () => {}, edit: async () => {}, addSkill: async () => {}, removeSkill: async () => {}, addExcerpt: async () => {}, editExcerpt: async () => {}, removeExcerpt: async () => {}, submit: async () => {}, clearError: () => {}, cancel: () => {}, stop: async () => {}, canSend: () => false, dispose: () => {}};
+const controller = new AgentsWorkspaceController(transport);
+createRoot(document.getElementById('root')).render(<AgentsWorkspace controller={controller} composers={composers} onOpenConversation={() => {}}/>);
+void controller.start();
+window.addEventListener('pagehide', () => controller.dispose(), {once: true});
+`;
+
+describe('AgentsWorkspace clear-filter focus component', () => {
+ let browser: Browser, script: string;
+ beforeAll(async () => {({browser, script} = await createBundledBrowser(workspaceComponentFixture));}, 30000);
+ afterAll(async () => {await browser?.close();});
+ const open = async () => {
+  const page = await openBundledPage(browser, script);
+  await playwrightExpect(page.locator('.agents-agent')).toHaveCount(1);
+  return page;
+ };
+ const openSearch = async (page: PlaywrightPage) => {
+  await page.getByRole('button', {name: 'Search agents', exact: true}).click();
+  await playwrightExpect(page.getByRole('searchbox', {name: 'Filter agents', exact: true})).toBeVisible();
+ };
+ const choose = async (page: PlaywrightPage, label: string, option: string) => {
+  await page.getByRole('combobox', {name: label, exact: true}).click();
+  await page.getByRole('option', {name: option, exact: true}).click();
+ };
+ const expectResetFocus = async (page: PlaywrightPage) => {
+  const project = page.getByRole('combobox', {name: 'Project filter', exact: true});
+  await playwrightExpect(project).toBeFocused();
+  await playwrightExpect(project).toContainText('All projects');
+  await playwrightExpect(page.getByRole('combobox', {name: 'Status filter', exact: true})).toContainText('All statuses');
+  const input = page.getByRole('searchbox', {name: 'Filter agents', exact: true});
+  await playwrightExpect(input).toBeVisible();
+  await playwrightExpect(input).toHaveValue('');
+  await playwrightExpect(page.locator('.agents-agent')).toHaveCount(1);
+ };
+
+ for (const activation of ['click', 'Enter', 'Space'] as const) it(`restores Project filter focus before unmount after ${activation} activation`, async () => {
+  const page = await open();
+  try {
+   await openSearch(page);
+   await page.getByRole('searchbox', {name: 'Filter agents', exact: true}).fill('zz-no-match');
+   const empty = page.getByRole('region', {name: 'No matching agents', exact: true});
+   await playwrightExpect(empty).toBeVisible();
+   const clear = empty.getByRole('button', {name: 'Clear filters', exact: true});
+   if (activation === 'click') await clear.click();
+   else {await clear.focus(); await page.keyboard.press(activation);}
+   await expectResetFocus(page);
+  } finally {await page.close();}
+ });
+
+ for (const [name, apply] of [
+  ['project-only', async (page: PlaywrightPage) => {await choose(page, 'Project filter', 'No project');}],
+  ['status-only', async (page: PlaywrightPage) => {await choose(page, 'Status filter', 'completed');}],
+  ['search-only', async (page: PlaywrightPage) => {await page.getByRole('searchbox', {name: 'Filter agents', exact: true}).fill('zz-no-match');}],
+  ['combined filters', async (page: PlaywrightPage) => {await choose(page, 'Project filter', 'No project'); await choose(page, 'Status filter', 'completed'); await page.getByRole('searchbox', {name: 'Filter agents', exact: true}).fill('zz-no-match');}],
+ ] as const) it(`restores focus and search state for ${name}`, async () => {
+  const page = await open();
+  try {
+   await openSearch(page);
+   await apply(page);
+   const empty = page.getByRole('region', {name: 'No matching agents', exact: true});
+   await playwrightExpect(empty).toBeVisible();
+   await empty.getByRole('button', {name: 'Clear filters', exact: true}).click();
+   await expectResetFocus(page);
+  } finally {await page.close();}
+ });
 });

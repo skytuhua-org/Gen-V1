@@ -58,6 +58,12 @@ describe('background drawer semantics',()=>{
  it('names card actions with the work title',()=>{
   for(const label of ['Output for ${work.title}','Cancel ${work.title}','Open child task for ${work.title}','Decline response for ${work.title}'])expect(background).toContain('aria-label={`'+label+'`}');
  });
+ it('keeps the pane toolbar out of banner landmark semantics while preserving its heading and refresh control',()=>{
+  expect(background).toContain('<div className="background-toolbar">');
+  expect(background).not.toContain('<header className="background-toolbar">');
+  expect(background).toContain('<h2>Background work</h2>');
+  expect(background).toContain('className="quiet" onClick={props.onRefresh}>Refresh</button>');
+ });
 });
 describe('recorded-request table semantics',()=>{
  it('labels the table and marks every header cell as a column header',()=>{

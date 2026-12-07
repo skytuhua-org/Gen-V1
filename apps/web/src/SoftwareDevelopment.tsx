@@ -2,7 +2,6 @@ import {useContext,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type 
 import {useStateStore,type ComponentRenderProps,type ComponentRegistry} from '@json-render/react';
 import {ArrowRight,ArrowUpRight,Braces,FileCode2,GitBranch,ShieldCheck,Terminal} from 'lucide-react';
 import {SOFTWARE_DATA_SCHEMAS,SOFTWARE_SCHEMAS,type PipelineData,type SoftwareProps} from '../../../packages/ui-catalog/software-development';
-import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactDiffPrefs,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {annotateUnified} from './intraline-diff';
 import {DiffText} from './DiffText';
@@ -113,7 +112,6 @@ export function ornament(parent:HTMLElement|SVGSVGElement,className:string,frame
   return animation;
 }
 function Title({title,children}:{title?:string;children?:ReactNode}){const outer=useContext(ArtifactTitle);return <header className="software-heading">{title&&title!==outer&&<h4>{title}</h4>}{children}</header>;}
-function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="software-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function Unavailable({name}:{name:string}){return <p className="task-unavailable">{name} data is unavailable. Ask the agent to refresh its source.</p>;}
 type ListItem={id:string;label:string;ariaLabel?:string;meta?:ReactNode;icon?:ReactNode};
 function SelectList({items,selected,select,label,panelId,className='',orientation='horizontal'}:{items:ListItem[];selected?:string;select:(id:string,cause:SoftwareSelectionCause)=>void;label:string;panelId:string;className?:string;orientation?:'horizontal'|'vertical'}){
@@ -175,7 +173,6 @@ export function Diagnostics({element:{props}}:ComponentRenderProps){
         <Action props={p} payload={{diagnosticId:selected.id,file:selected.file,line:selected.line,status:selected.status}} fallback="Investigate"/>
       </div>
     </div>:<p className="software-empty">No diagnostics reported.</p>}
-    <Source text={parsed.data.source}/>
   </section>;
 }
 
@@ -252,7 +249,6 @@ export function ChangeSet({element:{props}}:ComponentRenderProps){
         <Action props={p} payload={{fileId:selected.id,path:selected.path,status:selected.status}} fallback="Review change"/>
       </div>
     </div>:<p className="software-empty">No changed files reported.</p>}
-    <Source text={parsed.data.source}/>
     </div>
   </section>;
 }
@@ -294,7 +290,6 @@ export function ApiExplorer({element:{props}}:ComponentRenderProps){
         <Action props={p} payload={{endpointId:selected.id,method:selected.method,path:selected.path}} fallback="Review endpoint" unavailable="No API executor connected"/>
       </div>
     </div>:<p className="software-empty">No endpoints in this contract.</p>}
-    <Source text={parsed.data.source}/>
   </section>;
 }
 
@@ -439,7 +434,6 @@ export function Pipeline({element:{props}}:ComponentRenderProps){
         <Action props={p} payload={{stageId:selected.id,name:selected.name,command:selected.command,status:selected.status}} fallback="Inspect stage" unavailable="No build or release executor connected"/>
       </div>
     </div>:<p className="software-empty">No stages reported.</p>}
-    <Source text={parsed.data.source}/>
   </section>;
 }
 
@@ -472,7 +466,6 @@ function DependencyCheck({element:{props}}:ComponentRenderProps){
     <Action props={p} payload={{findingId:selected.id,packageName:selected.packageName,severity:selected.severity}} fallback="Review finding" unavailable="No dependency upgrade executor connected"/>
    </div>
   </div>:<p className="software-empty">No dependency findings reported.</p>}
-  <Source text={parsed.data.source}/>
  </section>;
 }
 

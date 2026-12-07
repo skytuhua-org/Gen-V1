@@ -126,8 +126,11 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
   }, [accepted?.receipt.id]);
   const compacting = submitting || reported?.status === 'pending' || usage?.activity === 'compacting';
   useLayoutEffect(() => {
-    if (!restoreActionFocus.current || compacting || action.current?.disabled) return;
-    if (panel.current?.ownerDocument.activeElement === panel.current?.ownerDocument.body) action.current?.focus();
+    const button = action.current;
+    if (!restoreActionFocus.current || compacting || !button?.isConnected || button.disabled) return;
+    const focused = panel.current?.ownerDocument.activeElement;
+    if (focused !== panel.current && focused !== panel.current?.ownerDocument.body) return;
+    button.focus();
     restoreActionFocus.current = false;
   }, [compacting, thread?.runId]);
   // Disabling the focused action (a run starting) drops focus to body; keep it inside so Escape still dismisses.

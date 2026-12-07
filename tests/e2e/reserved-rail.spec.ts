@@ -12,6 +12,15 @@ const snapshot=()=>{
  value.usage['task-thread']={...EMPTY_USAGE,inputTokens:12640,outputTokens:820,contextTokens:35000,contextWindow:200000};return value;
 };
 const captureDirectory=process.env.RESERVED_RAIL_CAPTURE_DIR;
+async function stableWorkspaceWidth(page:Page){
+ const workspace=page.locator('main.workspace');let previous:number|undefined;
+ for(let attempt=0;attempt<20;attempt++){
+  const current=(await workspace.boundingBox())!.width;
+  if(current===previous)return current;
+  previous=current;await page.waitForTimeout(100);
+ }
+ throw new Error('The workspace width did not stabilize.');
+}
 async function showPlan(page:Page){await expect(page.locator('[data-split-view="thread:task-thread"]').getByRole('textbox',{name:'Message',exact:true})).toBeEnabled({timeout:15000});const trigger=page.locator('.workspace-overview-trigger'),panel=page.getByRole('region',{name:'Project overview window',exact:true});await expect(trigger).toBeVisible();await trigger.evaluate(node=>{if(node.getAttribute('aria-expanded')!=='true')(node as HTMLElement).click();});await expect(trigger).toHaveAttribute('aria-expanded','true');await expect(panel).toBeVisible();return panel;}
 for(const theme of ['dark','light'] as const)test(`consolidated conversation and narrow plan headers in ${theme}`,async({page})=>{
  await page.setViewportSize({width:1440,height:900});
@@ -168,7 +177,7 @@ async function openPickerOverview(page:Page,value=projectSnapshot()){
 
 test('picker overview sits above the project list without changing workspace geometry',async({page})=>{
  await page.setViewportSize({width:1440,height:1000});await serveProject(page);await page.goto('/');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled({timeout:30000});
- const before=(await page.locator('main.workspace').boundingBox())!,panel=await showPickerOverview(page),picker=page.getByRole('dialog',{name:'Select project',exact:true});
+ await expect(page.locator('[data-split-view="plan:task-thread"]')).toBeVisible();const beforeWidth=await stableWorkspaceWidth(page),panel=await showPickerOverview(page),picker=page.getByRole('dialog',{name:'Select project',exact:true});
  const list=picker.getByRole('listbox',{name:'Projects',exact:true});expect((await panel.boundingBox())!.y+(await panel.boundingBox())!.height).toBeLessThanOrEqual((await list.boundingBox())!.y);
  await expect(picker.getByRole('heading',{name:'Current project',exact:true})).toBeVisible();await expect(picker.getByRole('heading',{name:'Switch project',exact:true})).toBeVisible();
  for(const text of [project.rootPath,'Branch','Uncommitted changes','+18','−4','Plan','Repair checkout failures','0 of 1 done'])await expect(panel.getByText(text,{exact:true})).toBeVisible();
@@ -177,8 +186,8 @@ test('picker overview sits above the project list without changing workspace geo
  expect(await close.locator('svg').evaluate(node=>{const rgb=getComputedStyle(node).color.match(/[\d.]+/g)!;return rgb[0]===rgb[1]&&rgb[1]===rgb[2];})).toBe(true);
  expect(await panel.locator('.project-context-section,.project-context-plan-summary,.project-context-tools,.project-context-group').evaluateAll(nodes=>nodes.every(node=>['Top','Bottom','Left','Right'].every(side=>parseFloat(getComputedStyle(node).getPropertyValue('border-'+side.toLowerCase()+'-width'))===0)))).toBe(true);
  await expect(list.getByRole('option',{name:project.name,exact:true})).toHaveAttribute('aria-selected','true');await expect(list.getByRole('option',{name:'Other project',exact:true})).toBeVisible();
- expect((await page.locator('main.workspace').boundingBox())!.width).toBeCloseTo(before.width,0);
- await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeFocused();expect((await page.locator('main.workspace').boundingBox())!.width).toBeCloseTo(before.width,0);
+ expect(await stableWorkspaceWidth(page)).toBeCloseTo(beforeWidth,0);
+ await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeFocused();expect(await stableWorkspaceWidth(page)).toBeCloseTo(beforeWidth,0);
 });
 
 test('visible project actions preserve their payloads and recover after a failed commit',async({page})=>{

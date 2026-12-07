@@ -114,7 +114,7 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
     let cancelled = false, second = 0;
     const first = requestAnimationFrame(() => {second = requestAnimationFrame(() => {
       if (cancelled) return;
-      const body = bodyRef.current, action = focusedMemoryAction.current;
+      const body = bodyRef.current, dialog = body?.closest('dialog'), action = focusedMemoryAction.current;
       if (!body) return;
       const focused = document.activeElement as HTMLElement | null, selectedTab = () => body.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
       if (action) {
@@ -127,8 +127,11 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
           if (!sameLogicalAction.hasAttribute('disabled')) sameLogicalAction.focus();
           return;
         }
+        const fallback = selectedTab(); if (fallback) fallback.focus();
+        focusedMemoryAction.current = undefined;
+        return;
       }
-      if (focused && !body.contains(focused)) {
+      if (focused && dialog && (focused === dialog || !dialog.contains(focused))) {
         const fallback = selectedTab(); if (fallback) fallback.focus();
         focusedMemoryAction.current = undefined;
       }

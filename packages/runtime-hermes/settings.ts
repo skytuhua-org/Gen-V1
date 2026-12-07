@@ -12,6 +12,7 @@ import type {HermesSettings} from './index.ts';
 import {z} from 'zod';
 import {agentResultSchemaFor,type AgentWorkV1} from '../contracts/agent-work.ts';
 import {agentWorkToolNames} from '../core/agent-work.ts';
+import {storedExecutionArchiveMarker} from '../core/execution-context-state.ts';
 
 /** Embedding a standalone schema document inside a larger one breaks its
  * root-local `$ref`s, which would then resolve against the outer document
@@ -280,7 +281,7 @@ function currentPromptModules(store: Store, input: StartRun | undefined,
     || (thread.status !== 'working' && thread.status !== 'awaiting_input')
     || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
     || !Array.isArray(input.resources)
-    || (thread.accountId ?? null) !== (input.accountId ?? null) || store.get('archivedThread', thread.id)) return undefined;
+    || (thread.accountId ?? null) !== (input.accountId ?? null) || storedExecutionArchiveMarker(store, thread.id)) return undefined;
 
   const hasTool = (name: string) => tools.some(tool => tool.name === name);
   const currentGrant = (kind: ResourceGrant['kind']) => input.resources.some(grant => grant.kind === kind
