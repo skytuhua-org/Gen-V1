@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { open, readFile, stat, writeFile } from "node:fs/promises";
 import { userInfo, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { sha256Hex as sha256 } from "./hash.ts";
 import { HarnessError } from "../contracts/index.ts";
 import { Sha256Hex } from "../contracts/hashing.ts";
 import type { LaunchedProcess } from "./project-verification.ts";
@@ -72,7 +72,6 @@ type WorkerStatus = z.infer<typeof windowsTaskSchedulerWorkerStatusSchema>;
 type WorkerExitReceipt = z.infer<typeof windowsTaskSchedulerExitReceiptSchema>;
 const serviceSpecTeardownSchema = z.object({ teardown: z.object({ timeoutMs: positiveSafeInteger.optional() }).optional() });
 
-const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
 const iso = () => new Date().toISOString();
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const quoteArg = (value: string) => `"${value.replaceAll('"', '\\"')}"`;
@@ -82,9 +81,8 @@ function writeJsonFile(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
   const temporary = `${path}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`);
-  // Windows rename does not reliably replace an existing destination. Missing
-  // or malformed status is unproven evidence, never success.
-  rmSync(path, { force: true });
+  // Node uses Windows replacement rename semantics here; keeping the prior
+  // destination until the atomic replacement avoids a missing-status window.
   renameSync(temporary, path);
 }
 
@@ -247,7 +245,7 @@ export class WindowsTaskSchedulerSupervisor {
       throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", "The exact local service account identity is unavailable.");
     }
     const action = `${quoteArg(paths.workerPath)} ${quoteArg(paths.specPath)}`;
-    const taskXml = `<?xml version="1.0" encoding="UTF-16"?>\n<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n  <RegistrationInfo><Author>Gen-V1 M10 service supervisor</Author><Description>Exact owned background service job ${escapeXml(jobName)}</Description></RegistrationInfo>\n  <Principals><Principal id="Author"><UserId>${escapeXml(this.userIdentity)}</UserId><LogonType>S4U</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden><RunOnlyIfIdle>false</RunOnlyIfIdle><WakeToRun>false</WakeToRun><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>7</Priority></Settings>\n  <Actions Context="Author"><Exec><Command>${escapeXml(this.nodeExecutable)}</Command><Arguments>${escapeXml(action)}</Arguments></Exec></Actions>\n</Task>\n`;
+    const taskXml = `<?xml version="1.0" encoding="UTF-16"?>\n<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n  <RegistrationInfo><Author>Gen-V1 M10 service supervisor</Author><Description>Exact owned background service job ${escapeXml(jobName)}</Description></RegistrationInfo>\n  <Principals><Principal id="Author"><UserId>${escapeXml(this.userIdentity)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden><RunOnlyIfIdle>false</RunOnlyIfIdle><WakeToRun>false</WakeToRun><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>7</Priority></Settings>\n  <Actions Context="Author"><Exec><Command>${escapeXml(this.nodeExecutable)}</Command><Arguments>${escapeXml(action)}</Arguments></Exec></Actions>\n</Task>\n`;
     writeFileSync(paths.xmlPath, `\ufeff${taskXml}`, "utf16le");
     // The durable owner records the exact job mapping before the external
     // scheduler publication boundary. A cancellation or store failure here
@@ -259,8 +257,9 @@ export class WindowsTaskSchedulerSupervisor {
       this.runAbandonedTeardown(input.spec);
       throw error;
     }
-    // XML principal S4U gives same-user non-interactive custody without a
-    // password prompt or an interactive-desktop dependency.
+    // XML principal InteractiveToken is the least-privilege same-user mode an
+    // unprivileged account may register. Service custody is therefore bounded
+    // by the owner's interactive Windows logon session; logoff is UNKNOWN.
     const created = this.runSchtasks(["/Create", "/TN", jobName, "/XML", paths.xmlPath]);
     if (!created.ok) {
       this.runAbandonedTeardown(input.spec);

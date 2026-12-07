@@ -631,6 +631,7 @@ for(const theme of ['dark','light'])test(`${theme} link hint fits narrow and wid
  await page.mouse.move(point.x,point.y);await expect(page.locator('.terminal-link-hint')).toHaveText('Ctrl+click to open');
  await page.screenshot({path:info.outputPath(`06-${theme}-link-hint.png`)});
  await page.setViewportSize({width:320,height:600});await page.waitForTimeout(250);
+ await page.mouse.move(8,8);
  const point2=await linkCell(page,'example.com');
  await page.mouse.move(point2.x,point2.y);await expect(page.locator('.terminal-link-hint')).toHaveText('Ctrl+click to open');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);

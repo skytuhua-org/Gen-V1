@@ -335,7 +335,7 @@ class DirectoryGuard:
             self.record_unresolved(parent, self.release_paths(pinned))
             raise
         identifier = uuid.uuid4().hex
-        barrier = dict(parent=parent, mounts=mounts, held=held, expires=time.monotonic() + duration / 1000, fenced=False)
+        barrier = dict(parent=parent, mounts=mounts, held=held, fenced=False)
         self.barriers[identifier] = barrier
         try:
             mount_readonly(prepared['fd'], True)

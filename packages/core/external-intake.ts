@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { HarnessError, type HostCommand } from "../contracts/index.ts";
 import { Store, digest } from "../storage/store.ts";
+import { durableStateRow, durableStateRows } from "../storage/durable-rows.ts";
 import { capabilityEnabled } from "./capability-flags.ts";
 import { BACKGROUND_SCHEDULER_LIMITS, intakeV1Schema, type IntakeV1 } from "../contracts/background-work.ts";
 
@@ -54,19 +55,10 @@ function checkedIntakeState<T>(schema: z.ZodType<T>, value: unknown): T {
   return parsed.data;
 }
 function intakeValue(store: Store, kind: string, id: string): unknown | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
-  if (row === undefined) return null;
+  const row = durableStateRow(store, kind, id, invalidIntakeState);
+  if (row === null) return null;
   if (row.threadId !== null) invalidIntakeState();
-  try { return JSON.parse(row.body); }
-  catch { invalidIntakeState(); }
-}
-function intakeRows(store: Store, kind: string): {id: string; value: unknown}[] {
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id: string; threadId: string | null; body: string}[])
-    .map(row => {
-      if (row.threadId !== null) invalidIntakeState();
-      try { return {id: row.id, value: JSON.parse(row.body) as unknown}; }
-      catch { return invalidIntakeState(); }
-    });
+  return row.value;
 }
 function storedIntakeConfig(store: Store): IntakeConfig | null {
   const value = intakeValue(store, 'intakeConfig', 'global');
@@ -80,7 +72,8 @@ function storedIntakeRecord(store: Store, intakeId: string): IntakeRecord | null
   return record;
 }
 function storedIntakeRecords(store: Store): IntakeRecord[] {
-  return intakeRows(store, 'intakeRecord').map(({id, value}) => {
+  return durableStateRows(store, 'intakeRecord', invalidIntakeState).map(({id, threadId, value}) => {
+    if (threadId !== null) invalidIntakeState();
     const record = checkedIntakeState(intakeRecordSchema, value);
     if (record.intakeId !== id) invalidIntakeState();
     return record;

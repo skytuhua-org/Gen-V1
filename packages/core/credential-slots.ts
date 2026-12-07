@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {digest,type Store} from '../storage/store.ts';
 import {HarnessError,type ArtifactRecord,type Thread} from '../contracts/index.ts';
+import {storedExecutionArchiveMarker} from './execution-context-state.ts';
 
 export type CredentialScope={artifactId:string;threadId:string;revision:number};
 export type CredentialMetadata={present:boolean;version:number;expiresAt:number|null};
@@ -43,7 +44,7 @@ export class SessionCredentials{
   private declaration(scope:CredentialScope,slotKey:string,exact=true):string{
     if(this.closed||!validKey(slotKey))throw unavailable();
     const artifact=storedCredentialArtifact(this.store,scope.artifactId),thread=storedCredentialThread(this.store,scope.threadId);
-    if(!thread||this.store.get('archivedThread',scope.threadId)||!artifact||artifact.threadId!==scope.threadId||artifact.lifecycle!=='active'||artifact.kind!=='structured')throw unavailable();
+    if(!thread||storedExecutionArchiveMarker(this.store,scope.threadId)||!artifact||artifact.threadId!==scope.threadId||artifact.lifecycle!=='active'||artifact.kind!=='structured')throw unavailable();
     if(exact&&artifact.revision!==scope.revision)throw new HarnessError('STALE_REVISION','The interface changed. Refresh before entering a credential.');
     const nodes=Object.values(artifact.spec?.elements??{}).filter(node=>node.type==='CredentialEntry'&&node.props.slotKey===slotKey);
     if(nodes.length!==1)throw unavailable();

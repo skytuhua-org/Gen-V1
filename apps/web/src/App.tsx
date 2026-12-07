@@ -1902,7 +1902,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
           onBlur={()=>setProjectPathTouched(true)} onChange={event=>{setProjectPath(event.target.value);setProjectConnectError('');}}/></label>
         <p id="connect-project-path-hint" className="field-hint">Absolute path on the host machine</p>
         {projectConnectFormError&&<p role="alert" className="error-text">{projectConnectFormError}</p>}
-        {projectPathError? <p role="alert" id="connect-project-path-error" className="error-text">Enter an absolute folder path — it must start with / (or a drive letter on Windows).</p> : projectConnectError&&<p role="alert" id="connect-project-path-error" className="error-text">{`Couldn't connect that folder: ${projectConnectError}`}</p>}
+        {projectPathError? <p role="alert" id="connect-project-path-error" className="error-text">Enter an absolute folder path. It must start with / (or a drive letter on Windows).</p> : projectConnectError&&<p role="alert" id="connect-project-path-error" className="error-text">{`Couldn't connect that folder: ${projectConnectError}`}</p>}
         <footer className="dialog-actions">
           <button type="button" className="quiet" disabled={projectConnecting} onClick={closeProjectConnect}>Cancel</button>
           <button className="primary" disabled={projectConnecting||!projectName.trim()||!projectPath.trim()}>{projectConnecting?'Connecting…':'Connect project'}</button>

@@ -8,7 +8,7 @@ import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
 import { artifactAnswer, evidenceFor as liveEvidenceFor, findJsonValue, hasUnsettledWriteEffects, numericCost, validFrozenGenArmFlags, validFrozenGenArmPair, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
-import { evidenceFor, numericCost as piNumericCost, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase, usageTotals as piUsageTotals } from '../evals/token-efficiency/pi-control-driver.ts';
+import { evidenceFor, numericCost as piNumericCost, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase, terminalAssistantError, usageTotals as piUsageTotals } from '../evals/token-efficiency/pi-control-driver.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
 import type { Snapshot } from '../packages/contracts/index.ts';
@@ -162,6 +162,8 @@ it('discloses cancellation status and elapsed-time input units', () => {
   expect(cancel.turns[1]).toContain('evaluator separately checks that no work is dispatched');
   const elapsed = cases.find(row => row.id === 'coding-elapsed-time')!;
   expect(elapsed.turns.join('\n')).toContain('start and end inputs are seconds');
+  const quota = cases.find(row => row.id === 'everyday-quota-inclusion')!;
+  expect(quota.turns.join('\n')).toContain('Count guests as people and as non-coordinators');
 });
 
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
@@ -582,4 +584,14 @@ it('validates live cache receipts against scheduled cold and warm assignments in
   const setupRows = input.rows.map(row => row.slotId === firstSlot ? { slotId: firstSlot, execution: 'SETUP_FAILED' } : row);
   expect(() => replay(manifest, { ...input, rows: setupRows })).toThrow(/valid measured start/i);
   expect(replay(manifest, { ...input, cacheReceipts: undefined }).cacheProtocol).toBeNull();
+});
+
+it('detects assistant provider failures after Pi prompt resolution', () => {
+  const user = { role: 'user', content: 'run' };
+  const success = { role: 'assistant', stopReason: 'stop', errorMessage: undefined };
+  expect(terminalAssistantError([user, success], 0)).toBeUndefined();
+  const failure = { role: 'assistant', stopReason: 'error', errorMessage: 'provider stream failed' };
+  expect(terminalAssistantError([user, failure], 0)).toBe('provider stream failed');
+  expect(terminalAssistantError([failure, user], 1)).toBeUndefined();
+  expect(terminalAssistantError([user, { role: 'assistant', stopReason: 'error' }], 0)).toBe('assistant provider response failed');
 });

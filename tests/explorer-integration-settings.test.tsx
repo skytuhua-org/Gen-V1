@@ -71,9 +71,9 @@ describe('explorerIntegrationRowModel — T08 state table', () => {
 
   it('row copy matches the design spec verbatim', () => {
     expect(EXPLORER_INTEGRATION_TITLE).toBe('Show “Open in Gen V1” in File Explorer');
-    expect(EXPLORER_INTEGRATION_WRITE_FAILED).toBe('Couldn’t update File Explorer — Windows refused the registry write.');
+    expect(EXPLORER_INTEGRATION_WRITE_FAILED).toBe('Couldn’t update File Explorer because Windows refused the registry write.');
     expect(EXPLORER_INTEGRATION_READ_FAILED).toBe('Can’t tell whether the Explorer entry is registered.');
-    expect(EXPLORER_INTEGRATION_PARTIAL).toBe('Registration is incomplete — turn it off and on to repair.');
+    expect(EXPLORER_INTEGRATION_PARTIAL).toBe('Registration is incomplete. Turn it off and on to repair.');
   });
 });
 

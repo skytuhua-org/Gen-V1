@@ -8,7 +8,7 @@ export type Theme = 'light' | 'dark' | 'system';
 // Grouped for preview ordering; every key not listed here is in EXCLUDED_PREFERENCE_KEYS.
 const PORTABLE_GROUPS: readonly (readonly (keyof UiPreferences)[])[] = [
  ['density', 'uiFontSize', 'chatFontSize', 'codeFontSize', 'controlRadius', 'customAccent', 'appearanceAccent', 'backgroundStyle', 'backgroundOpacity', 'interfaceFont', 'promptFont', 'codeFont', 'contrast', 'chatWidth', 'motion', 'motionSpeed', 'motionDuration', 'panelAnimations', 'timeFormat', 'wordWrap'],
- ['sendShortcut', 'composerPredictions', 'showComposerContext', 'showThreadDetails', 'imageGeneration', 'secretScan', 'quickAskEnabled'],
+ ['sendShortcut', 'composerPredictions', 'showComposerContext', 'showThreadDetails', 'imageGeneration', 'secretScan', 'quickAskEnabled', 'personalInstructionsEnabled'],
  ['projectGrouping', 'projectOrder', 'showWorkingSection', 'archiveConfirmation', 'deleteConfirmation', 'unpinConfirmation'],
  ['diffLayout', 'hideWhitespace', 'diffDefaultExpanded', 'diffColors'],
  ['threadNotifications', 'inAppNotifications', 'notificationVolume', 'notificationPreview', 'notificationQuietHours', 'showUsageFooter'],

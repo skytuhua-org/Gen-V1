@@ -1,6 +1,6 @@
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
-import type {Browser, Page} from '@playwright/test';
+import {describe, expect, it} from 'vitest';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
+import type {Page} from '@playwright/test';
 
 const fixture = `
 import React, {useRef, useState} from 'react';
@@ -36,12 +36,10 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
 type HarnessWindow = Window & {catalogMode: string; keyResults: boolean[]; type(value: string): void};
 
 describe('slash-command palette empty state', () => {
-  let browser: Browser, script: string;
-  beforeAll(async () => { ({ browser, script } = await createBundledBrowser(fixture)); });
-  afterAll(async () => {await browser?.close();});
+  const browserFixture = bundledBrowserFixture(fixture);
 
   async function type(mode: string, draft: string): Promise<Page> {
-    const page = await openBundledPage(browser, script);
+    const page = await browserFixture.open();
     await page.evaluate(([m, d]) => {const w = window as unknown as HarnessWindow; w.catalogMode = m; w.type(d);}, [mode, draft]);
     return page;
   }

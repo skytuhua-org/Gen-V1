@@ -83,12 +83,12 @@ function BoundImage({
 	if (state.status === "failed")
 		return (
 			<span className="files-image-note">
-				[image: {label} — unavailable]
+				[image: {label}, unavailable]
 			</span>
 		);
 	return (
 		<span className="files-image-note" role="status">
-			[image: {label} — loading…]
+			[image: {label}, loading…]
 		</span>
 	);
 }
@@ -96,7 +96,7 @@ function BoundImage({
 function ImageNote({ alt, note }: { alt: string; note: string }) {
 	return (
 		<span className="files-image-note">
-			[image: {alt || "image"} — {note}]
+			[image: {alt || "image"}, {note}]
 		</span>
 	);
 }
