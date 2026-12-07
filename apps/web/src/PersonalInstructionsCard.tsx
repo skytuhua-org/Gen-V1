@@ -25,9 +25,9 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
     const next = await getView(Boolean(desktop));
     const previous = loaded.current.digest;
     setView(next);
-    loaded.current = {digest: next.digest};
-    if (!keepDraft) { setDraft(next.text); setConflict(false); }
+    if (!keepDraft) { loaded.current = {digest: next.digest}; setDraft(next.text); setConflict(false); }
     else if (previous !== null && next.digest !== previous) setConflict(true);
+    else loaded.current = {digest: next.digest};
   }, [desktop]);
   useEffect(() => { void reload().catch(cause => setError(cause instanceof Error ? cause.message : 'Personal instructions unavailable')); }, [reload]);
   useEffect(() => {
@@ -72,7 +72,7 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
       <span className="personal-instructions-actions">
         {desktop?.personalInstructions && <><button type="button" className="secondary" onClick={() => void desktop.personalInstructions!('open').catch(cause => setError(String(cause)))}>Open file</button>
         <button type="button" className="secondary" onClick={() => void desktop.personalInstructions!('reveal').catch(cause => setError(String(cause)))}>Show in folder</button></>}
-        <button type="button" className="secondary" disabled={!dirty || saving} onClick={() => { if (view) { setDraft(view.text); setConflict(false); } }}>Revert</button>
+        <button type="button" className="secondary" disabled={!dirty || saving} onClick={() => { if (view) { loaded.current = {digest: view.digest}; setDraft(view.text); setConflict(false); } }}>Revert</button>
         <button type="button" className="primary" disabled={!dirty || over || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button>
       </span>
     </div>

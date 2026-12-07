@@ -64,6 +64,14 @@ describe("thread and UI integrity",()=>{
    expect(snapshot).not.toHaveBeenCalled();
   } finally {snapshot.mockRestore();}
  });
+ it('rejects malformed personal instruction updates without deleting saved text',async()=>{
+  const x=await setup();
+  const saved=(await x.send('instructions.personal.update',{text:'rules',baseDigest:null})).result as {digest:string;text:string};
+  for(const malformed of [{baseDigest:saved.digest},{text:42,baseDigest:saved.digest}])
+   await expect(x.send('instructions.personal.update',malformed)).rejects.toMatchObject({code:'INVALID_INPUT'});
+  const {readPersonalInstructions}=await import('../packages/core/personal-instructions.ts');
+  expect((await readPersonalInstructions(x.store.dataDir)).text).toBe('rules');
+ });
  it("stores retry receipts only for UI tool calls with an explicit reusable command ID",async()=>{
   const x=await setup();await x.send("message.send",{content:"Inspect",modelId:"test/model"},x.threadId);
   const count=()=>Number((x.store.db.prepare("SELECT count(*) AS n FROM receipts").get() as {n:number}).n),before=count();

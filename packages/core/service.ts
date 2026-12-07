@@ -1724,8 +1724,9 @@ export class Service {
       const next = { ...settings, ...(p.theme !== undefined ? { theme: p.theme } : {}), ...(p.modelId !== undefined ? { modelId: p.modelId } : {}), ...(preferences ? { preferences } : {}) }; this.store.put("settings", "global", null, next); return next;
     });
     if (command.type === 'instructions.personal.update') {
+      if (typeof p.text !== 'string') throw new HarnessError('INVALID_INPUT', 'Personal instructions text must be a string.');
       const view = await writePersonalInstructions(this.store.dataDir,
-        typeof p.text === 'string' ? p.text : '', p.baseDigest === null || p.baseDigest === undefined ? null : text(p, 'baseDigest', 80));
+        p.text, p.baseDigest === null || p.baseDigest === undefined ? null : text(p, 'baseDigest', 80));
       return this.store.command(command, () => view);
     }
     if (command.type === 'thread.restore') return this.store.command(command, () => {

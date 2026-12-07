@@ -2,7 +2,7 @@ import {afterEach, describe, expect, it} from 'vitest';
 import {mkdtemp, rm, symlink, writeFile, mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {capturePersonalInstructions, personalInstructionsPath, readPersonalInstructions, writePersonalInstructions} from '../packages/core/personal-instructions.ts';
+import {capturePersonalInstructions, capturePersonalInstructionsSync, personalInstructionsPath, readPersonalInstructions, writePersonalInstructions} from '../packages/core/personal-instructions.ts';
 import {resolveGrant} from '../packages/core/security.ts';
 import type {ResourceGrant} from '../packages/contracts/index.ts';
 
@@ -104,6 +104,16 @@ describe('personal instructions storage', () => {
     expect(await capturePersonalInstructions(await dir(), true)).toBeUndefined();
     await writeFile(personalInstructionsPath(dataDir), '!include x');
     expect(await capturePersonalInstructions(dataDir, true)).toBeUndefined();
+  });
+  it('capture sync returns nothing for an empty or whitespace-only hand-created file', async () => {
+    const dataDir = await dir();
+    await mkdir(join(dataDir, 'personal-instructions'), {recursive: true});
+    await writeFile(personalInstructionsPath(dataDir), '');
+    expect(capturePersonalInstructionsSync(dataDir, true)).toBeUndefined();
+    await writeFile(personalInstructionsPath(dataDir), '  \n\t  ');
+    expect(capturePersonalInstructionsSync(dataDir, true)).toBeUndefined();
+    await writeFile(personalInstructionsPath(dataDir), 'rules');
+    expect(capturePersonalInstructionsSync(dataDir, true)).toMatchObject({text: 'rules'});
   });
   it('grants cannot reach the protected personal-instructions folder', async () => {
     const dataDir = await dir();

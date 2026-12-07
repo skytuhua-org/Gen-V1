@@ -55,6 +55,19 @@ test('loads the stored text, shows the byte counter and saves via Ctrl+S', async
   expect(host.unexpected).toEqual([]);
 });
 
+test('a focus reload keeps the stale digest instead of overwriting an external edit', async ({page}) => {
+  const host = await setup(page);
+  await host.editor.fill('My local draft.');
+  host.setView({text: 'External edit.', digest: 'c'.repeat(64), bytes: 14, updatedAt: '2026-11-22T00:00:00.000Z', status: 'OK'});
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Changed on disk.')).toBeVisible();
+  await page.getByRole('button', {name: 'Save', exact: true}).click();
+  const update = host.writes.find(write => write.body.type === 'instructions.personal.update');
+  expect((update!.body.payload as {baseDigest: string | null}).baseDigest).toBe('a'.repeat(64));
+  expect((update!.body.payload as {text: string}).text).toBe('My local draft.');
+  expect(host.errors).toEqual([]);
+});
+
 test('revert restores the stored text and the off switch dims the editor', async ({page}) => {
   const host = await setup(page);
   await host.editor.fill('A draft the user abandons.');

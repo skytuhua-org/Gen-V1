@@ -100,7 +100,7 @@ export function capturePersonalInstructionsSync(dataDir: string, enabled: boolea
     const bytes = readFileSync(path);
     let text: string;
     try { text = decode(bytes); } catch { return undefined; }
-    if (text.includes('\0') || unsupportedDirective.test(text)) return undefined;
+    if (!text.trim() || text.includes('\0') || unsupportedDirective.test(text)) return undefined;
     return { text, digest: hash(bytes) };
   } catch {
     return undefined;
