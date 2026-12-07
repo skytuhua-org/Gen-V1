@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { sha256HexSchema } from './execution-profile.ts';
+import { isPlainJsonValue } from './json-evidence.ts';
 
 // M13 isolated extension lane contracts: PluginManifestV2, PluginLeaseV1 and
 // WorkerFrameV1. These records carry identities, digests, declared scopes and
@@ -33,6 +34,7 @@ const workerPluginVersionSchema = z.string().max(100).regex(/^(?:0|[1-9]\d*)\.(?
 const workerOperationNameSchema = z.string().regex(/^[a-z][a-zA-Z0-9_.-]{0,79}$/).refine(value => !['constructor', 'prototype'].includes(value));
 const workerRequestIdSchema = z.number().int().min(0).max(0xffffffff);
 const workerGenerationSchema = z.number().int().min(0).max(0xffffffff);
+const exactJson = z.unknown().refine(isPlainJsonValue, 'Worker evidence must be exact JSON data');
 
 /* ------------------------------------------------------------------ */
 /* WorkerFrameV1 — one frame on the private host-created pipe pair.    */
@@ -48,7 +50,7 @@ export const workerFrameV1Schema = z.strictObject({
   requestId: workerRequestIdSchema,
   generation: workerGenerationSchema,
   kind: workerFrameKindSchema,
-  payload: z.unknown(),
+  payload: exactJson,
 });
 export type WorkerFrameV1 = z.infer<typeof workerFrameV1Schema>;
 
@@ -74,14 +76,14 @@ export type WorkerReadyPayload = z.infer<typeof workerReadyPayloadSchema>;
 
 export const workerRequestPayloadSchema = z.strictObject({
   operation: workerOperationNameSchema,
-  input: z.unknown(),
+  input: exactJson,
 });
 
 /** Sanitized outcome only — a worker error never carries host paths, stack
  * text or secrets back into the host. */
 export const workerResponsePayloadSchema = z.strictObject({
   ok: z.boolean(),
-  value: z.unknown(),
+  value: exactJson,
   error: boundedText(300).optional(),
 });
 
@@ -104,7 +106,7 @@ const pluginToolSchemaV1Schema = z.strictObject({
   name: workerOperationNameSchema,
   title: boundedText(100).optional(),
   description: boundedText(500).optional(),
-  parameters: z.record(z.string(), z.unknown()),
+  parameters: z.record(z.string(), z.unknown()).refine(isPlainJsonValue, 'Tool parameters must be exact JSON data'),
 });
 
 /** Lifecycle hook operation names the worker may invoke on transitions. */
