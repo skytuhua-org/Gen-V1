@@ -91,6 +91,8 @@ it('rejects overlapping and ambiguous rename edits before planning', async () =>
   await expect(ci.planRename(planInput(root, path))).rejects.toMatchObject({ code: 'LANGUAGE_SERVER_OUTPUT_INVALID' });
   adapter.edit = { changes: { [uri]: [editAt(6, 6), editAt(6, 6)] } };
   await expect(ci.planRename(planInput(root, path))).rejects.toMatchObject({ code: 'LANGUAGE_SERVER_OUTPUT_INVALID' });
+  adapter.edit = { changes: { [uri]: [editAt(6, 6), editAt(6, 10), editAt(6, 6)] } };
+  await expect(ci.planRename(planInput(root, path))).rejects.toMatchObject({ code: 'LANGUAGE_SERVER_OUTPUT_INVALID' });
 });
 
 it('rejects malformed or out-of-document rename edit evidence', async () => {

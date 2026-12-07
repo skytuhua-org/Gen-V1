@@ -275,14 +275,18 @@ function assertAdapterPositionInLines(position: CodePosition, lines: readonly st
 const comparePositions = (left: CodePosition, right: CodePosition) => left.line - right.line || left.character - right.character;
 
 function validateAdapterEditOrdering(edits: readonly TextEdit[]): void {
+  const insertions = new Set<string>();
+  for (const edit of edits) {
+    if (comparePositions(edit.range.start, edit.range.end) !== 0) continue;
+    const point = `${edit.range.start.line}:${edit.range.start.character}`;
+    if (insertions.has(point)) invalidAdapterOutput("multiple insertions at one position are ambiguous");
+    insertions.add(point);
+  }
   const ordered = [...edits].sort((left, right) => comparePositions(left.range.start, right.range.start));
   for (let index = 1; index < ordered.length; index++) {
     const previous = ordered[index - 1]!, current = ordered[index]!;
     if (comparePositions(current.range.start, previous.range.end) < 0)
       invalidAdapterOutput("text edits overlap");
-    const samePoint = comparePositions(current.range.start, previous.range.start) === 0;
-    if (samePoint && comparePositions(current.range.start, current.range.end) === 0 && comparePositions(previous.range.start, previous.range.end) === 0)
-      invalidAdapterOutput("multiple insertions at one position are ambiguous");
   }
 }
 
