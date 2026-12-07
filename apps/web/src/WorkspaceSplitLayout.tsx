@@ -279,7 +279,7 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
  };
  const beginCorner=(event:ReactPointerEvent<HTMLButtonElement>,paneId:string)=>{if(event.button!==0||busy||corner.current||resize.current||floatGesture.current)return;event.preventDefault();cornerDragged.current=false;event.currentTarget.setPointerCapture(event.pointerId);setDragging(true);corner.current={pointerId:event.pointerId,paneId,x:event.clientX,y:event.clientY,element:event.currentTarget,revision:layout.revision};};
  const moveCorner=(event:ReactPointerEvent<HTMLButtonElement>)=>{const gesture=corner.current;if(!gesture||gesture.pointerId!==event.pointerId)return;const dx=event.clientX-gesture.x,dy=event.clientY-gesture.y;if(Math.hypot(dx,dy)<16)return;cornerDragged.current=true;const basis=root.current?.getBoundingClientRect(),other=basis&&Object.entries(rects).find(([paneId,rect])=>paneId!==gesture.paneId&&event.clientX>=basis.left+rect.left&&event.clientX<=basis.left+rect.left+rect.width&&event.clientY>=basis.top+rect.top&&event.clientY<=basis.top+rect.top+rect.height);if(other){setDrop({paneId:other[0],edge:'center',joinFrom:gesture.paneId});return;}const edge=Math.abs(dx)>Math.abs(dy)?dx>0?'right':'left':dy>0?'bottom':'top';setDrop(fitSplit(gesture.paneId,edge,false,undefined)?{paneId:gesture.paneId,edge}:null);};
- const endCorner=(event:ReactPointerEvent<HTMLButtonElement>)=>{const gesture=corner.current;if(!gesture||gesture.pointerId!==event.pointerId)return;corner.current=null;setDragging(false);const target=dropRef.current;setDrop(null);if(target&&gesture.revision===layout.revision){if(target.joinFrom)void send('pane.join',{paneId:target.joinFrom,targetPaneId:target.paneId});else void splitPane(gesture.paneId,target.edge);}};
+ const endCorner=(event:ReactPointerEvent<HTMLButtonElement>)=>{const gesture=corner.current;if(!gesture||gesture.pointerId!==event.pointerId)return;corner.current=null;setDragging(false);const target=dropRef.current;setDrop(null);if(target&&gesture.revision===layout.revision){if(target.joinFrom){pendingFocus.current={kind:'join'};void send('pane.join',{paneId:target.joinFrom,targetPaneId:target.paneId});}else void splitPane(gesture.paneId,target.edge);}};
  const paneTitle=(view?:SurfaceRef)=>view?title(view):'Empty area';
  const areaMenuItems=(pane:SplitWorkspaceLayout['panes'][string],fromEmpty=false)=>{
   const paneId=pane.id,current=pane.activeViewId?layout.views[pane.activeViewId]:undefined;
@@ -387,6 +387,9 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
    return;
   }
   let paneId=record.paneId;
+  // pane.join commits with focusedPaneId on the surviving pane; that is the
+  // destination in nested trees where the first visible pane is unrelated.
+  if(record.kind==='join'&&!paneId)paneId=layout.focusedPaneId??paneId;
   if(record.kind==='split')paneId=Object.keys(layout.panes).find(id=>!record.beforePaneIds?.includes(id))??paneId;
   if(record.viewId&&['return','dock','recover','move'].includes(record.kind)){
    const owner=Object.values(layout.panes).find(pane=>pane.viewIds.includes(record.viewId!));

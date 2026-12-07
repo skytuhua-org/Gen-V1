@@ -406,6 +406,20 @@ it('announces structural commands in the live region and clears after one second
  }finally{await tab.close();}
 });
 
+it('focuses the surviving pane after a nested join, never the unrelated first pane',async()=>{
+ const tab=await page();try{
+  // Split the existing right pane vertically, nesting d inside the right column:
+  // joining d makes right the survivor while pane-main stays the unrelated first pane.
+  await issue(tab,'pane.split',{paneId:'right',newPaneId:'d',splitId:'rows-right',axis:'vertical',view:{id:'three',kind:'thread',binding:{authority:{kind:'local'},threadId:'three'}}});
+  await tab.locator('[data-split-pane="d"]').waitFor({state:'visible'});
+  await tab.locator('[data-split-pane="d"]').getByLabel('Area actions',{exact:true}).click();
+  await tab.getByRole('menuitem',{name:'Join adjacent area',exact:true}).click();
+  // The join survivor is right in the nested tree; focus must never land in the unrelated first pane.
+  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&(el.closest('[data-split-pane]') as HTMLElement|null)?.dataset.splitPane==='right';});
+  expect(await tab.evaluate(()=>(document.querySelector('.split-workspace [role="status"]') as HTMLElement).textContent)).toBe('Area joined.');
+ }finally{await tab.close();}
+});
+
 it('keeps focus on the emptied pane Choose a view control after parking',async()=>{
  const tab=await page();try{
   await tab.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();
