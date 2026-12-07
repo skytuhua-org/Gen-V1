@@ -302,13 +302,15 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   if(input.head!==undefined&&input.head!==status.head)throw new HarnessError('REVISION_CHANGED','The worktree changed. Refresh before running the check.');
   const{path}=await projects.binding(projectId,input.threadId);
   try{
-   const outgoingEntries=(await projects.git(path,['rev-list','--parents',status.head,'--not','--remotes'])).trim().split('\n').filter(Boolean).slice(0,201);
+   const outgoingEntries=(await projects.git(path,['rev-list','--parents','-n','201',status.head,'--not','--remotes'])).trim().split('\n').filter(Boolean).slice(0,201);
    const commitCap=200,capped=outgoingEntries.length>commitCap,scanEntries=(capped?outgoingEntries.slice(0,commitCap):outgoingEntries).reverse().map((line)=>line.split(' '));
    const merged={findings:[] as import('../../packages/workspace/secret-scan.ts').SecretScanResultV1['findings'],skipped:[] as import('../../packages/workspace/secret-scan.ts').SecretScanResultV1['skipped'],incompleteReasons:new Set<string>()};
    if(capped)merged.incompleteReasons.add('commit-cap');
    for(const entry of scanEntries){
-    const sha=entry[0],isMerge=entry.length>2;
+    const sha=entry[0],isMerge=entry.length>2,isOctopus=entry.length>3;
     // See github.ts: --remerge-diff scans exactly what a merge itself introduces.
+    // --remerge-diff silently emits no patch for octopus merges: treat as unchecked.
+    if(isOctopus){merged.incompleteReasons.add('unreadable');continue;}
     let diff;
     try{diff=await projects.git(path,['show',...(isMerge?['--remerge-diff']:[]),'--unified=0','--full-index','--no-ext-diff','--no-textconv','--format=','--patch',sha],undefined,undefined,SCAN_OUTPUT_LIMIT);}
     catch(error){
