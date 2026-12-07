@@ -19,6 +19,32 @@ for (const width of [1024, 1440]) test(`sidebar focus and hover cards enter at t
   await pauseNextEntry(page, '.thread-hover-card[data-state="open"]'); await row.hover();
   await expect(card).toBeVisible(); await expectTooltipEntry(card);
 });
+test('Escape dismisses a keyboard-opened hover card before the sidebar search fallback', async ({page}) => {
+  const row = page.getByRole('button', {name: 'Other conversation Working', exact: true});
+  const card = page.getByRole('dialog', {name: 'Thread details: Other conversation', exact: true});
+  const search = page.getByRole('textbox', {name: 'Search threads', exact: true});
+  await row.focus(); await expect(card).toBeVisible(); await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0); await expect(row).toBeFocused(); await expect(row).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape'); await expect(search).toBeFocused();
+});
+
+test('pointer-opened Escape keeps focus on its existing owner', async ({page}) => {
+  const row = page.getByRole('button', {name: 'Other conversation Working', exact: true});
+  const card = page.getByRole('dialog', {name: 'Thread details: Other conversation', exact: true});
+  const outside = page.getByRole('button', {name: 'Outside target', exact: true});
+  await outside.focus(); await row.hover(); await expect(card).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(card).toHaveCount(0); await expect(outside).toBeFocused();
+});
+
+test('modified Escape chords remain with the sidebar fallback', async ({page}) => {
+  const row = page.getByRole('button', {name: 'Other conversation Working', exact: true});
+  const card = page.getByRole('dialog', {name: 'Thread details: Other conversation', exact: true});
+  const search = page.getByRole('textbox', {name: 'Search threads', exact: true});
+  await row.focus(); await expect(card).toBeVisible();
+  await page.keyboard.press('Shift+Escape'); await expect(search).toBeFocused();
+});
+
 test.beforeEach(async ({page}) => {
   await page.route('**/api/**', route => route.fulfill({json: {}}));
   await page.route('**/api/bootstrap', route => route.fulfill({json: {csrfToken: 'synthetic'}}));
