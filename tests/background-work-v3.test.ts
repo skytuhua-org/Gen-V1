@@ -1537,6 +1537,27 @@ describe("M10 review regressions", () => {
     expect(result.blockedReason).toBe("OWNER_REVOKED");
     expect(result.processIdentity).toBeNull();
   });
+  it("a stop before follow-up dispatch keeps the queued answer revoked", async () => {
+    const f = fixture({ executionGate: allowObserved, enqueueFollowUp: input => {
+      f.store.put("outbox", input.id, input.threadId, { id: input.id, threadId: input.threadId, content: input.content, status: "persisted", runId: null });
+    } });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "stopped continuation", command: cmdSpec(f.root, ["-e", "0"]) });
+    f.coordinator.requestHumanStep(command("background.human.request"), { requestId: "req-stop-cont", owner: f.owner, questionRevision: 1, responseSchema: {}, requiredAction: "answer", workId: work.workId });
+    f.coordinator.respondHumanStep(command("background.human.respond", {}, "thread-1"), { requestId: "req-stop-cont", revision: 1, response: { ok: true } });
+    const inputId = "human:req-stop-cont:1";
+    f.store.internal("fixture.stop-before-delivery", f.thread.id, () => {
+      const stopped = { ...f.thread, runId: null, epoch: 1, status: "stopped" as const };
+      f.store.put("thread", f.thread.id, f.thread.id, stopped);
+      const input = f.store.get<{ id: string; threadId: string; content: string }>("outbox", inputId)!;
+      f.store.put("outbox", inputId, f.thread.id, { ...input, status: "handled", runId: "post-stop-run" });
+      f.coordinator.noteFollowUpDispatch([{ id: inputId, threadId: f.thread.id }], "post-stop-run", 2);
+      f.store.put("thread", f.thread.id, f.thread.id, { ...stopped, epoch: 2, status: "ready" });
+    });
+    const result = await f.coordinator.startCommand(work.workId);
+    expect(result.state).toBe("BLOCKED");
+    expect(result.blockedReason).toBe("OWNER_REVOKED");
+  });
   it("host-event wakeups deliver when the host publishes an allowlisted event", async () => {
     const f = fixture({ executionGate: allowObserved });
     enable("jobs.backgroundV1");

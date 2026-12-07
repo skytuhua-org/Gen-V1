@@ -251,7 +251,7 @@ describe("M10 human handoff host binding", () => {
     const processing = store.get<{ status: string; runId: string | null }>("outbox", inputId)!;
     expect(processing.status).toBe("processing");
     const ownerThread = store.get<Thread>("thread", thread.id)!;
-    expect(service.backgroundWork.work(work.workId).ownerContinuations).toEqual([{ inputId, runId: processing.runId, epoch: ownerThread.epoch }]);
+    expect(service.backgroundWork.work(work.workId).ownerContinuations).toEqual([{ inputId, runId: processing.runId, epoch: ownerThread.epoch, acceptedEpoch: 1 }]);
   });
   it("binds one human follow-up to exact runtime acknowledgment and handling without a duplicate", async () => {
     const { runtime, starts, followUps, emit } = handoffRuntime({ sessionPath: () => join(root, "session.json"), followUp: "record", processing: "every", history: "inputs" });
