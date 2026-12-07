@@ -4,7 +4,7 @@ import {EMPTY_USAGE,HarnessError,type RuntimeAdapter,type RuntimeEvent,type Runt
 import type {ModelRequestObservationV1,ModelRequestUsageV1} from '../contracts/model-request.ts';
 import {MODEL_ONLY_MAX_PROMPT_BYTES,MODEL_ONLY_MAX_WIRE_BYTES} from '../runtime/model-only.ts';
 import type {ModelCapacity} from '../runtime/model-capacity.ts';
-import {hermesRequestScheduler,requestClassFor,type RequestBudget,type RequestScheduler} from '../runtime/request-scheduler.ts';
+import {hermesRequestScheduler,requestClassFor,type RequestBudget,type RequestScheduler,type TeardownHold} from '../runtime/request-scheduler.ts';
 import type {ModelRequestStage} from '../runtime/request-metrics.ts';
 import {modelAttemptDigest,RequestMetrics} from '../runtime/request-metrics.ts';
 import {attemptUsageInputV1Schema,type AttemptUsageInputV1} from '../contracts/token-efficiency.ts';
@@ -51,7 +51,8 @@ function deferred<T>(){let resolve!:(value:T)=>void,reject!:(error:unknown)=>voi
 /** Each URL/key owns one source run; the body can never select another account or context. */
 export async function createHermesBroker(options:HermesBrokerOptions):Promise<HermesBroker>{
  const input=structuredClone(options.input),key=randomBytes(32).toString('base64url'),authorization=Buffer.from('Bearer '+key);
- let closed=false,pending:ModelRequest|undefined,lastSequence=0,closing:Promise<void>|undefined,cleanupError:unknown;
+ let closed=false,pending:ModelRequest|undefined,lastSequence=0,closing:Promise<void>|undefined,cleanupError:unknown,shutdown:Promise<void>|undefined;
+ let unconfirmedTeardown:{runtime:RuntimeAdapter;error:unknown;hold?:TeardownHold}|undefined;
  let active:{runtime?:RuntimeAdapter;ctx:StartRun;controller:AbortController;cancelled:boolean;completion:ReturnType<typeof deferred<void>>;operation:Promise<unknown>;cancel?:Promise<void>}|undefined;
  const usages=new Map<number,RuntimeUsage>(),observations=new Map<number,ModelRequestObservationV1>();
  const contextBudget=options.contextBudget?createInferenceBudgetLedger(options.contextBudget.scope,options.contextBudget.previous):undefined;
@@ -110,7 +111,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
     appendAttempt(receipt);
    };
    owned.operation=(async()=>{
-    let release:(()=>void)|undefined,enteredStart=false,dispatched=false,failed=false,firstDeltaAt:number|undefined;
+    let release:(()=>void)|undefined,releaseUnconfirmedTeardown:(()=>TeardownHold)|undefined,enteredStart=false,dispatched=false,failed=false,firstDeltaAt:number|undefined;
     const firstDelta=()=>{
      if(firstDeltaAt!==undefined)return;
      firstDeltaAt=performance.now();
@@ -119,7 +120,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
     try{
      try{options.onStage?.('queued',metadata);}catch{/* Stage observers cannot release a live request. */}
      options.budget?.admit();
-     if(scheduler){const permit=await scheduler.acquire(providerId,input.accountId??null,owned.controller.signal,{requestClass:requestClassFor(metadata.phase==='foreground'?'foreground':'background')});release=permit.release;}
+     if(scheduler){const permit=await scheduler.acquire(providerId,input.accountId??null,owned.controller.signal,{requestClass:requestClassFor(metadata.phase==='foreground'?'foreground':'background')});release=permit.release;releaseUnconfirmedTeardown=permit.releaseUnconfirmedTeardown;}
      else release=await options.capacity!.acquire(providerId,input.accountId??null,owned.controller.signal);
      stage('acquired');
      if(closed||owned.cancelled)throw new HarnessError('HERMES_MODEL_CANCELLED','The owned model request was cancelled.');
@@ -150,7 +151,12 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
      throw error;
     }finally{
      if(owned.runtime){const actual=usage??{...EMPTY_USAGE};usages.set(metadata.sequence,actual);if(usages.size>256)usages.delete(usages.keys().next().value!);try{options.onUsage?.(actual,metadata);}catch{/* Usage projection cannot prevent native teardown. */}}
-     try{await owned.runtime?.dispose();release?.();if(owned.runtime)stage('teardownConfirmed');}catch(error){cleanupError=error;failed=true;throw error;}finally{
+     try{await owned.runtime?.dispose();release?.();if(owned.runtime)stage('teardownConfirmed');}catch(error){
+      cleanupError=error;failed=true;
+      if(owned.runtime&&releaseUnconfirmedTeardown)unconfirmedTeardown={runtime:owned.runtime,error,hold:releaseUnconfirmedTeardown()};
+      else release?.();
+      throw error;
+     }finally{
       const outcome=owned.cancelled?'cancelled':failed?'failed':'completed';
       if(contextBudget){contextBudget.record(metadata,id,usage,outcome);try{options.onBudgetAnchor?.(contextBudget.anchor());}catch{/* Future measurement reuse cannot prevent teardown. */}}
       // Adapter errors can contain source text or credentials. This telemetry
@@ -205,6 +211,18 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
   expect(request){if(closed||active||pending||!Number.isSafeInteger(request.sequence)||request.sequence<=lastSequence||!Array.isArray(request.inputIds)||request.inputIds.length>INPUT_BATCH_LIMIT||request.inputIds.some(id=>typeof id!=='string'||!id)||!['foreground','background_review'].includes(request.phase))throw invalid();lastSequence=request.sequence;pending=structuredClone(request);},
   usage(sequence){const value=usages.get(sequence);return value?structuredClone(value):null;},
   observation(sequence){const value=observations.get(sequence);return value?structuredClone(value):null;},
-  close(){return closing??=(async()=>{closed=true;pending=undefined;const operation=active?.operation;await cancel().catch(()=>{});await Promise.allSettled(operation?[operation]:[]);await new Promise<void>(done=>{server.close(()=>done());server.closeAllConnections();});if(cleanupError)throw cleanupError;})();},
+  close(){
+   if(!closing)closing=(async()=>{
+    shutdown??=(async()=>{closed=true;pending=undefined;const operation=active?.operation;await cancel().catch(()=>{});await Promise.allSettled(operation?[operation]:[]);await new Promise<void>(done=>{server.close(()=>done());server.closeAllConnections();});})();
+    await shutdown;
+    if(unconfirmedTeardown){
+     const held=unconfirmedTeardown;
+     try{await held.runtime.dispose();held.hold?.confirm();unconfirmedTeardown=undefined;if(cleanupError===held.error)cleanupError=undefined;}
+     catch(error){held.error=error;cleanupError=error;throw error;}
+    }
+    if(cleanupError)throw cleanupError;
+   })().catch(error=>{closing=undefined;throw error;});
+   return closing;
+  },
  };
 }

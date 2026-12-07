@@ -37,17 +37,16 @@ const saveButton = (page: import('@playwright/test').Page) => page.getByRole('bu
 const editor = (page: import('@playwright/test').Page) => page.locator('.memory-note textarea');
 
 it('keeps Save disabled for a whitespace-only diff against the trimmed server content', async () => {
-  const page = await browserFixture.browser.newPage(); try {
+  const page = await browserFixture.newPage();
     await page.goto(`${browserFixture.origin}/`);
     const area = editor(page);
     await expect.poll(async () => area.inputValue()).toBe('remember this');
     await area.fill('remember this   ');
     await expect.poll(async () => saveButton(page).first().isDisabled()).toBe(true);
-  } finally { await page.close(); }
 });
 
 it('adopts the trimmed server content after save and does not re-arm Save for a no-op', async () => {
-  const page = await browserFixture.browser.newPage(); try {
+  const page = await browserFixture.newPage();
     await page.goto(`${browserFixture.origin}/`);
     const area = editor(page);
     await area.fill('remember this plus more   ');
@@ -56,5 +55,4 @@ it('adopts the trimmed server content after save and does not re-arm Save for a 
     await save.click();
     await expect.poll(async () => area.inputValue()).toBe('remember this plus more');
     await expect.poll(async () => page.locator('.memory-note footer button').last().isDisabled()).toBe(true);
-  } finally { await page.close(); }
 });

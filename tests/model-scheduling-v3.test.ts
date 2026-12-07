@@ -35,6 +35,25 @@ it('records queue delays, honours queued cancellation, and never exceeds the acc
  a.release();await vi.waitFor(()=>expect(scheduler.queueDelays().length).toBeGreaterThanOrEqual(2));
  b.release();expect(started).toBe(0);
 });
+
+it('rejects same-lane admissions behind unconfirmed teardown until each hold confirms',async()=>{
+ const scheduler=new RequestScheduler(2),first=await scheduler.acquire('p','acct'),second=await scheduler.acquire('p','acct');
+ let queuedSettled=false;const queued=scheduler.acquire('p','acct').then(permit=>{queuedSettled=true;return permit;},error=>{queuedSettled=true;throw error;});
+ const firstHold=first.releaseUnconfirmedTeardown!();
+ await expect(queued).rejects.toMatchObject({code:'HERMES_CLEANUP_UNCONFIRMED'});
+ expect(queuedSettled).toBe(true);
+ await expect(scheduler.acquire('p','acct')).rejects.toMatchObject({code:'HERMES_CLEANUP_UNCONFIRMED'});
+ const unrelated=await scheduler.acquire('p','other');unrelated.release();
+ const secondHold=second.releaseUnconfirmedTeardown!();
+ firstHold.confirm();
+ await expect(scheduler.acquire('p','acct')).rejects.toMatchObject({code:'HERMES_CLEANUP_UNCONFIRMED'});
+ secondHold.confirm();
+ const recovered=await scheduler.acquire('p','acct'),secondRecovered=await scheduler.acquire('p','acct');
+ let extraGranted=false;const extra=scheduler.acquire('p','acct').then(permit=>{extraGranted=true;return permit;});
+ first.release();second.release();
+ await Promise.resolve();expect(extraGranted).toBe(false);
+ recovered.release();(await extra).release();secondRecovered.release();
+});
 it('budgets admit before dispatch and reconcile measured spend only',()=>{
  const budget=new RequestBudget({maxCalls:1,maxInputTokens:100});
  budget.admit();budget.reconcile({inputTokens:40,outputTokens:5});
