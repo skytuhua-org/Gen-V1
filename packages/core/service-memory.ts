@@ -129,7 +129,14 @@ export class ServiceMemory {
 
 	curateIdle(): void {
 		const preferences = this.host.preferences(), stamp = Date.now(), store = this.host.store, host = this.host;
-		if (!preferences.skillCurator || host.reviewing() || stamp - host.lastActivity() < 2 * 60 * 60 * 1000 || storedMemoryThreads(store).some(thread => thread.runId)) return;
+		if (!preferences.skillCurator || host.reviewing() || stamp - host.lastActivity() < 2 * 60 * 60 * 1000) return;
+		let threads: Thread[];
+		try { threads = storedMemoryThreads(store); }
+		catch (error) {
+			if (error instanceof HarnessError && error.code === 'EXECUTION_CONTEXT_STORE_INVALID') return;
+			throw error;
+		}
+		if (threads.some(thread => thread.runId)) return;
 		const old = store.get<{ lastCuratedAt?: string }>('learningStatus', 'global');
 		if (old?.lastCuratedAt && stamp - Date.parse(old.lastCuratedAt) < 7 * 24 * 60 * 60 * 1000) return;
 		const source = host.source();

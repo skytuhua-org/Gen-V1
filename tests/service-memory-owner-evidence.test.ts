@@ -72,5 +72,6 @@ it('uses validated stored thread evidence before idle curation admission', () =>
 
   const corrupt = fixture();
   corrupt.store.internal('fixture.corrupt-idle-scan', corrupt.thread.id, () => corrupt.store.put('thread', corrupt.thread.id, corrupt.thread.id, { ...corrupt.thread, epoch: '1' }));
-  expect(() => corrupt.memory.curateIdle()).toThrowError(expect.objectContaining({ code: 'EXECUTION_CONTEXT_STORE_INVALID' }));
+  expect(() => corrupt.memory.curateIdle()).not.toThrow();
+  expect(corrupt.store.get<{ lastCuratedAt?: string }>('learningStatus', 'global')?.lastCuratedAt).toBeUndefined();
 });
