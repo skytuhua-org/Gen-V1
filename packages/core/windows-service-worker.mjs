@@ -1,10 +1,48 @@
 import { spawn } from 'node:child_process';
 import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const specPath = process.argv[2];
+const mode = process.argv[2];
+if (mode === '--bootstrap') {
+  const bootstrapSpecPath = process.argv[3];
+  if (!bootstrapSpecPath) {
+    console.error('usage: node windows-service-worker.mjs --bootstrap <spec.json>');
+    process.exit(2);
+  }
+  // Task Scheduler terminates the direct task process when its service stops.
+  // The registered task is therefore only a bootstrap boundary: exit it after
+  // spawning the exact owned worker as a detached same-user process. The worker
+  // remains fully represented by its digest-bound status/receipt files.
+  const worker = spawn(process.execPath, [fileURLToPath(import.meta.url), '--worker', bootstrapSpecPath], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  const bootstrapExit = await new Promise(resolve => {
+    let settled = false;
+    const settle = value => {
+      if (!settled) {
+        settled = true;
+        resolve(value);
+      }
+    };
+    worker.once('error', error => {
+      console.error(`service worker bootstrap failed: ${error instanceof Error ? error.message : String(error)}`);
+      settle(1);
+    });
+    worker.once('spawn', () => {
+      worker.unref();
+      settle(0);
+    });
+    setTimeout(() => settle(1), 5_000).unref();
+  });
+  process.exit(bootstrapExit);
+}
+
+const specPath = mode === '--worker' ? process.argv[3] : mode;
 if (!specPath) {
-  console.error('usage: node windows-service-worker.mjs <spec.json>');
+  console.error('usage: node windows-service-worker.mjs [--worker] <spec.json>');
   process.exit(2);
 }
 
