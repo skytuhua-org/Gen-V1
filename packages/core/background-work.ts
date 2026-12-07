@@ -576,21 +576,17 @@ export class BackgroundWorkCoordinator {
         queueMicrotask(() => { void this.stopCommand(work.workId).catch(() => {}); });
         return this.transition(work, work.state, { error: note }, note);
       }
+      // Running idle work with a live executor receives cancellation but
+      // retains its permit until actual teardown; the executor observes the
+      // abort signal and settles. Only recurrent idle work with no live
+      // executor and no retained permit is merely waiting for its next
+      // interval; other RUNNING records may be recovering service custody or
+      // unreconciled teardown, so cancellation must not infer native teardown.
       if (this.idleControls.has(work.workId)) {
-        // Actively executing idle work receives cancellation but retains its
-        // permit until actual teardown; the executor observes the abort.
         this.idleControls.get(work.workId)?.abort();
         return this.transition(work, work.state, { error: note }, note);
       }
-      if (!work.idleProfileId) {
-        // A non-idle RUNNING record without owned local custody is ambiguous;
-        // never infer teardown from process disappearance.
-        return this.transition(work, work.state, { error: note }, note);
-      }
-      // Successful recurrent idle work remains RUNNING between occurrences
-      // after confirmed teardown has already released its permit. With no
-      // active executor there is no native teardown to await, so cancellation
-      // falls through to cancel future wakeups and settle immediately.
+      if (!work.idleProfileId || this.permits.has(work.workId)) return this.transition(work, work.state, { error: note }, note);
     }
     for (const wakeup of this.scheduler.allSchedules().filter(item => item.taskId === work.workId && item.state !== "CANCELLED"))
       this.scheduler.cancelRecord(wakeup.wakeupId);
@@ -1091,7 +1087,8 @@ export class BackgroundWorkCoordinator {
   private revalidateOwner(work: BackgroundWorkRecord): { ok: true } | { ok: false; blockedReason: string } {
     const thread = this.currentThread(work.owner.threadId);
     if (!thread || this.store.get("archivedThread", work.owner.threadId)) return { ok: false, blockedReason: "OWNER_REVOKED" };
-    if (work.owner.runId !== null && (thread.runId !== work.owner.runId || thread.epoch !== work.owner.epoch)) return { ok: false, blockedReason: "OWNER_REVOKED" };
+    const runMatches = work.owner.runId === null ? thread.runId === null : thread.runId === work.owner.runId;
+    if (!runMatches || thread.epoch !== work.owner.epoch) return { ok: false, blockedReason: "OWNER_REVOKED" };
     if (work.owner.projectId !== (thread.projectId ?? null) || work.owner.workspaceId !== (thread.workspaceId ?? null)) return { ok: false, blockedReason: "SCOPE_CHANGED" };
     if (work.owner.accountBinding !== (thread.accountId ?? null)) return { ok: false, blockedReason: "ACCOUNT_MISMATCH" };
     const authority = this.revalidateAuthority?.(work);
@@ -1234,10 +1231,11 @@ export class BackgroundWorkCoordinator {
             current = { ...work, invalidated: true, updatedAt: iso(this.now()) };
             this.store.put("backgroundWork", work.workId, work.owner.threadId, current);
           }
-          // Running work receives cancellation but retains its permit until
-          // actual teardown; the executor observes the abort signal.
-          this.idleControls.get(work.workId)?.abort();
-          this.transition(current, "RUNNING", { error: "Cancellation requested by new foreground work." });
+          // Running work receives cancellation but retains any active permit
+          // until actual teardown. Waiting recurrent work has no such native
+          // custody when no executor/permit exists, so the shared cancellation
+          // path may settle it instead of leaving the profile locked.
+          this.cancelWorkInternal(current, "Cancellation requested by new foreground work.");
           continue;
         }
         if (work.kind === "REVIEW" && work.parentThreadId === threadId && !work.invalidated) {

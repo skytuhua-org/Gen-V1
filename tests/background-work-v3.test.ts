@@ -536,6 +536,18 @@ describe("M10-S04 revalidation", () => {
     expect(wakeup.blockedReason).toBe("OWNER_REVOKED");
     expect(f.coordinator.work(admitted.workId).state).toBe("QUEUED");
   });
+  it("blocks delivery when a foreground-free owner epoch changed", async () => {
+    const f = fixture();
+    enable("jobs.backgroundV1");
+    const admitted = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "epoch without run" });
+    f.coordinator.scheduler.register(command("background.wakeup.register"), { taskId: admitted.workId, trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    f.store.internal("fixture.epoch", f.thread.id, () => f.store.put("thread", f.thread.id, f.thread.id, { ...f.thread, epoch: 1 }));
+    await f.coordinator.scheduler.tick();
+    const wakeup = f.coordinator.scheduler.schedules()[0]!;
+    expect(wakeup.state).toBe("BLOCKED");
+    expect(wakeup.blockedReason).toBe("OWNER_REVOKED");
+    expect(f.coordinator.work(admitted.workId).state).toBe("QUEUED");
+  });
 });
 
 describe("M10-S06/T03 idle opt-in, preemption and permit custody", () => {
@@ -709,6 +721,16 @@ describe("M10-S07/G01 fork and service gates", () => {
     expect(finished.outcome).toBe("CANCELLED");
     expect(terminated).toBe(1);
     expect(unregistered).toBe(1);
+  });
+
+  it("does not infer cancellation for non-idle running work without owned custody", () => {
+    const f = fixture();
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "recovering service", command: { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" } });
+    f.store.internal("fixture.running-without-custody", null, () => f.store.put("backgroundWork", work.workId, f.owner.threadId, { ...work, state: "RUNNING" }));
+    f.coordinator.cancel(command("background.work.cancel"), work.workId);
+    expect(f.coordinator.work(work.workId).state).toBe("RUNNING");
+    expect(f.coordinator.work(work.workId).outcome).toBeNull();
   });
 
   it("marks an interrupted registered service launch UNKNOWN instead of replaying it", () => {
@@ -2226,6 +2248,16 @@ describe("M10 v6 completeness regressions", () => {
     const release = await gate.acquire("background", null);
     release();
   });
+  it("cancels recurrent idle work while it waits for the next interval", async () => {
+    const f = fixture({ idleExecutor: async () => ({ outcome: "SUCCEEDED", teardownConfirmed: true }) });
+    const work = await startIdle(f);
+    await waitFor(() => !f.coordinator.scheduler.busy);
+    expect(f.coordinator.work(work.workId).state).toBe("RUNNING");
+    f.coordinator.cancel(command("background.work.cancel"), work.workId);
+    expect(f.coordinator.work(work.workId)).toMatchObject({ state: "SETTLED", outcome: "CANCELLED" });
+    const idle = { projectId: "p1", profileId: "verify", intervalMs: 60_000 };
+    expect(() => f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "replacement", idle })).not.toThrow();
+  });
   async function startIdle(f: ReturnType<typeof fixture>) {
     enable("jobs.backgroundV1", "jobs.idleReviewV1");
     const idle = { projectId: "p1", profileId: "verify", intervalMs: 60_000 };
@@ -2340,7 +2372,7 @@ describe("M10 v6 completeness regressions", () => {
   });
 
 
-  it("clears stale invalidation when a fresh recurrent review occurrence starts", async () => {
+  it("foreground admission cancels recurrent idle work waiting for the next interval", async () => {
     const f = fixture({ gate: new ModelCapacity(1), forkApi: () => { throw new Error("not needed"); }, idleExecutor: async () => ({ outcome: "SUCCEEDED", teardownConfirmed: true, advisory: { kind: "idle-review", content: "fresh" } }) });
     enable("jobs.backgroundV1", "jobs.idleReviewV1");
     const idle = { projectId: "p1", profileId: "verify", intervalMs: 60_000 };
@@ -2349,14 +2381,13 @@ describe("M10 v6 completeness regressions", () => {
     f.advance(60_000);
     await f.coordinator.scheduler.tick();
     await waitFor(() => !f.coordinator.permitHeld(work.workId) && !f.coordinator.scheduler.busy);
+    expect(f.coordinator.work(work.workId).state).toBe("RUNNING");
     f.coordinator.noteForegroundAdmission(f.owner.threadId);
-    expect(f.coordinator.work(work.workId).invalidated).toBe(true);
+    expect(f.coordinator.work(work.workId)).toMatchObject({ state: "SETTLED", outcome: "CANCELLED", invalidated: true });
+    expect(f.store.get("backgroundWakeup", `${work.workId}:idle`)).toMatchObject({ state: "CANCELLED", nextDueAtMs: null });
     f.advance(60_000);
     await f.coordinator.scheduler.tick();
-    await waitFor(() => f.store.all<{ workId: string }>("backgroundAdvisory").filter(row => row.workId === work.workId).length === 2 && !f.coordinator.scheduler.busy);
-    const rows = f.store.all<{ workId: string; invalidated: boolean }>("backgroundAdvisory").filter(row => row.workId === work.workId);
-    expect(rows.at(-1)?.invalidated).toBe(false);
-    expect(f.coordinator.work(work.workId).invalidated).toBe(false);
+    expect(f.store.all<{ workId: string }>("backgroundAdvisory").filter(row => row.workId === work.workId)).toHaveLength(1);
   });
 
   it("records idle executor failure instead of confirming the occurrence and still releases a vacuous permit", async () => {
