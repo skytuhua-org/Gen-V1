@@ -77,13 +77,26 @@ const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 const quoteArg = (value: string) => `"${value.replaceAll('"', '\\"')}"`;
 const escapeXml = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
 
+function renameReplacing(temporary: string, path: string): void {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    try { renameSync(temporary, path); return; } catch (error) {
+      lastError = error;
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES") throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
+    }
+  }
+  throw lastError;
+}
+
 function writeJsonFile(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
   const temporary = `${path}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`);
-  // Node uses Windows replacement rename semantics here; keeping the prior
-  // destination until the atomic replacement avoids a missing-status window.
-  renameSync(temporary, path);
+  // Keep the prior destination until replacement; transient Windows sharing
+  // violations are retried rather than creating a missing-status window.
+  renameReplacing(temporary, path);
 }
 
 async function readJson<Schema extends z.ZodTypeAny>(path: string, schema: Schema): Promise<z.infer<Schema> | null> {
