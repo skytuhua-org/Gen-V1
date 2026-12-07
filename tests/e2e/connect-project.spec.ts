@@ -66,6 +66,58 @@ test('Connect project opens from Project overview with Linux placeholder and nam
   await expect(dialog.locator('#connect-project-name-hint')).toHaveText('Shown in the project picker · up to 100 characters');
 });
 
+for(const dismissal of ['cancel','escape','close','backdrop'] as const)test(`Connect project ${dismissal} dismissal from Project overview restores overview focus`,async({page})=>{
+  await host(page);
+  const dialog=await openDialog(page);
+  const overview=page.getByRole('button',{name:'Expand Project overview',exact:true});
+  await expect(dialog).toBeVisible();
+  if(dismissal==='cancel')await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  else if(dismissal==='escape')await page.keyboard.press('Escape');
+  else if(dismissal==='close')await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+  else await page.mouse.click(20,20);
+  await expect(dialog).toHaveCount(0);
+  await expect(overview).toBeFocused();
+  await expect(page.locator('.project-overview-popover')).toHaveCount(0);
+  expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+});
+
+for(const [width,motion] of [[1600,null],[900,null],[500,'reduce'],[280,'off']] as const)test(`Connect project escape dismissal restores overview focus at ${width}px with ${motion??'default'} motion`,async({page})=>{
+  await page.setViewportSize({width,height:width===1600?900:800});
+  if(motion==='reduce')await page.emulateMedia({reducedMotion:'reduce'});
+  await host(page);
+  if(motion==='off')await page.evaluate(()=>{document.documentElement.dataset.motion='off';});
+  const dialog=await openDialog(page);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Expand Project overview',exact:true})).toBeFocused();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+for(const fallback of [
+  {name:'Layouts',hide:['.workspace-overview-trigger'],target:'.workspace-layouts-trigger'},
+  {name:'the workspace panel toggle',hide:['.workspace-overview-trigger','.workspace-layouts-trigger'],target:'.workspace-panel-toggle'},
+  {name:'thread search',hide:['.workspace-overview-trigger','.workspace-layouts-trigger','.workspace-panel-toggle'],target:'input[aria-label="Search threads"]'},
+] as const)test(`Connect project overview dismissal falls back to ${fallback.name}`,async({page})=>{
+  await host(page);
+  const dialog=await openDialog(page);
+  await page.evaluate(selectors=>{for(const selector of selectors)document.querySelector(selector)?.remove();},fallback.hide);
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(fallback.target)).toBeFocused();
+  expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+});
+
+test('Connect project cancellation from Project picker restores the picker',async({page})=>{
+  await host(page,{mode:'empty'});
+  await page.getByRole('button',{name:'Select project',exact:true}).click();
+  const picker=page.getByRole('dialog',{name:'Select project',exact:true});
+  await picker.getByRole('button',{name:'Add project'}).click();
+  const connect=page.getByRole('dialog',{name:'Connect project',exact:true});
+  await connect.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(connect).toHaveCount(0);
+  await expect(picker).toBeVisible();
+});
+
 test('Connect project focuses and selects the retained name on reopen',async({page})=>{
  await host(page);
  const opener=page.getByRole('complementary',{name:'Thread navigation'}).getByRole('button',{name:'Connect project',exact:true});
