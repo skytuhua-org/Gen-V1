@@ -60,6 +60,11 @@ function pairingRow(store: Store, kind: string, id: string): { threadId: string 
   const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
   return row === undefined ? null : { threadId: row.threadId, value: parsePairingJson(row.body) };
 }
+function checkedPairingState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidPairingState();
+  return parsed.data as T;
+}
 function checkedPairingRequest(value: unknown, pairingId: string, threadId: string | null): PairingRequestV1 {
   const parsed = pairingRequestV1Schema.safeParse(value);
   if (!parsed.success || parsed.data.pairingId !== pairingId || threadId !== null) invalidPairingState();
@@ -77,6 +82,15 @@ function storedPairingRequest(store: Store, pairingId: string): PairingRequestV1
 function storedDeviceGrant(store: Store, grantId: string): DeviceGrantV1 | null {
   const row = pairingRow(store, 'deviceGrant', grantId);
   return row === null ? null : checkedDeviceGrant(row.value, grantId, row.threadId);
+}
+
+const pairingProjectSchema = z.looseObject({id: z.string().min(1), authority: z.looseObject({kind: z.string().min(1)})});
+function storedPairingProject(store: Store, projectId: string): {id: string; authority: {kind?: string}} | null {
+  const row = pairingRow(store, 'workspaceProject', projectId);
+  if (!row) return null;
+  const project = checkedPairingState(pairingProjectSchema, row.value) as {id: string; authority: {kind?: string}};
+  if (project.id !== projectId || row.threadId !== null) invalidPairingState();
+  return project;
 }
 
 interface RateDeps { now?: () => number; submitInputAvailable?: () => boolean }
@@ -174,7 +188,7 @@ export class DevicePairingHost {
   private projectsExist(projects: readonly string[]) {
     for (const projectId of projects) {
       if (projectId === PERSONAL_PROJECT_SCOPE) continue;
-      const project = this.store.get<{ authority?: { kind?: string } }>('workspaceProject', projectId);
+      const project = storedPairingProject(this.store, projectId);
       if (!project || project.authority?.kind !== 'local') throw new HarnessError('CAPABILITY_DENIED', 'A requested project is not a connected personal project.');
     }
   }
