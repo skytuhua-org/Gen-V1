@@ -1230,26 +1230,26 @@
     {
       "id": "promptfoo",
       "name": "Promptfoo",
-      "version": "0.125.1",
+      "version": "0.127.0",
       "license": [
         "MIT"
       ],
       "upstream": {
         "repository": "https://github.com/promptfoo/promptfoo",
-        "pin": "0.125.1"
+        "pin": "0.127.0"
       },
       "files": [
         {
           "path": "third-party/integrations/promptfoo/NPM_DISTRIBUTION.json",
           "bytes": 943,
-          "sha256": "91c4c55c6bc8b016de2538417c16cc1685564028ada87c2ada830704a4030d47",
-          "source": "https://registry.npmjs.org/promptfoo/0.125.1"
+          "sha256": "5e3dc5953c8b9720ebb0929eb81288bc0c84d40f0492ad0004a5af070d95ab89",
+          "source": "https://registry.npmjs.org/promptfoo/0.127.0"
         },
         {
           "path": "third-party/integrations/promptfoo/LICENSE",
           "bytes": 1053,
           "sha256": "bf813686553f451e1b833fbd827488aee49b60b189626915bf3108d10b754e44",
-          "source": "https://raw.githubusercontent.com/promptfoo/promptfoo/0.125.1/LICENSE"
+          "source": "https://raw.githubusercontent.com/promptfoo/promptfoo/0.127.0/LICENSE"
         }
       ],
       "skills": [],
@@ -1270,7 +1270,7 @@
           "stdio"
         ],
         "package": "promptfoo",
-        "version": "0.125.1"
+        "version": "0.127.0"
       }
     },
     {

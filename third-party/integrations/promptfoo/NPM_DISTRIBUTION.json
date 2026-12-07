@@ -1,25 +1,25 @@
 {
   "name": "promptfoo",
-  "version": "0.125.1",
-  "shasum": "ecd2c6da218ecb4ed213bde96610cf4402c15cc2",
-  "tarball": "https://registry.npmjs.org/promptfoo/-/promptfoo-0.125.1.tgz",
-  "fileCount": 766,
-  "integrity": "sha512-nogBhixdp69icwkg1EI0syZ4zAmAjJyWeLcqxAkTldbHi0qirOslwHvkUQhQmg65lQLrIKyMOMLXlBlSc6LRrg==",
+  "version": "0.127.0",
+  "shasum": "e6c22bf9e1ea8cb8699a6aa07e886cac20e0e24c",
+  "tarball": "https://registry.npmjs.org/promptfoo/-/promptfoo-0.127.0.tgz",
+  "fileCount": 819,
+  "integrity": "sha512-ZsXkjO4BzlUKsoGug7UdUy2jbT01CBA7o5R5y6I+aslTf/F0pJD5A5D55KL9HLQQNtrvtRlJfGYHgD4LEz+gGQ==",
   "signatures": [
     {
-      "sig": "MEYCIQDP2eBfgb6P0xSCVZGY2WJiEzsugfM62jNpbYWiXBFT4wIhALako0+6cN8N6sRW4r9FU4sYaYjsjw4Z0QjaczXcPlpn",
+      "sig": "MEQCIEM308GPItDqyRyIjFJPxjUnaOQdzQ18xIDzQ93T6TgBAiA6PvNT3wQmCIZMg3JVe6oEarpwz2rOxsoFx7FQCgx90w==",
       "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
     },
     {
-      "sig": "MEYCIQDDaAlkBUfAM73iHo9vpfjoTdVNogASwuTqbS1RBSyRCQIhAI+bSAkoQb7HM37059i428I81PLDFn5d+KgjHFRioMAH",
-      "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+      "sig": "MEUCIGi015jQVtgcAr1WcssOLN9IrFagWV+TAoFq0S/DYbIBAiEAlXK+LGTtbS6pImveGOQ+q7VZkbGTVe7MRykAfAlPEmw="
     }
   ],
   "attestations": {
-    "url": "https://registry.npmjs.org/-/npm/v1/attestations/promptfoo@0.125.1",
+    "url": "https://registry.npmjs.org/-/npm/v1/attestations/promptfoo@0.127.0",
     "provenance": {
       "predicateType": "https://slsa.dev/provenance/v1"
     }
   },
-  "unpackedSize": 32923855
+  "unpackedSize": 35499935
 }
