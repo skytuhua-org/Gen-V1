@@ -130,6 +130,32 @@ it('does not replay the payload when the completed bootstrap task is run again',
   expect(readFileSync(stdoutPath,'utf8')).toBe(expected);
 });
 
+it('does not replace terminal evidence when a completed bootstrap task is run again',async()=>{
+  const directory=root();
+  const specPath=join(directory,'spec.json'),statusPath=join(directory,'status.json'),receiptPath=join(directory,'exit-receipt.json'),stdoutPath=join(directory,'stdout.bin');
+  writeFileSync(specPath,JSON.stringify({
+    schemaVersion:1,specDigest,executable:process.execPath,argv:['-e','process.stdout.write(String(process.pid))'],cwd:directory,environment:{},deadlineMs:null,
+    statusPath,receiptPath,stopPath:join(directory,'stop-request'),stdoutPath,stderrPath:join(directory,'stderr.bin'),
+  }));
+  const workerPath=fileURLToPath(new URL('../packages/core/windows-service-worker.mjs',import.meta.url));
+  const runBootstrap=async()=>{
+    const processHandle=spawn(process.execPath,[workerPath,'--bootstrap',specPath],{stdio:'ignore',windowsHide:true});
+    expect(await new Promise(resolve=>processHandle.once('close',resolve))).toBe(0);
+  };
+  await runBootstrap();
+  for(let attempt=0;attempt<100&&!existsSync(receiptPath);attempt+=1)await new Promise(resolve=>setTimeout(resolve,50));
+  const firstReceipt=JSON.parse(readFileSync(receiptPath,'utf8'));
+  const firstStatus=JSON.parse(readFileSync(statusPath,'utf8'));
+  const firstOutput=readFileSync(stdoutPath,'utf8');
+  expect(firstOutput).toBe(String(firstReceipt.childPid));
+  expect(existsSync(join(directory,'worker-instance.lock'))).toBe(true);
+  await runBootstrap();
+  await new Promise(resolve=>setTimeout(resolve,500));
+  expect(readFileSync(stdoutPath,'utf8')).toBe(firstOutput);
+  expect(JSON.parse(readFileSync(receiptPath,'utf8'))).toEqual(firstReceipt);
+  expect(JSON.parse(readFileSync(statusPath,'utf8'))).toEqual(firstStatus);
+});
+
 it('honors a stop request that exists before the detached worker starts',async()=>{
   const directory=root();
   const specPath=join(directory,'spec.json'),statusPath=join(directory,'status.json'),receiptPath=join(directory,'exit-receipt.json'),stopPath=join(directory,'stop-request'),stdoutPath=join(directory,'stdout.bin');

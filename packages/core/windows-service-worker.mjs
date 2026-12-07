@@ -88,7 +88,9 @@ let stopRequested = false;
 // The scheduler task root exits immediately, so Task Scheduler's own
 // multiple-instance state cannot prevent a manual or accidental second /Run.
 // Claim an atomic per-job instance file before writing any evidence or opening
-// output. A stale lock after a crash fails closed; it never authorizes replay.
+// output. The file is deliberately retained after normal exit as terminal
+// no-replay evidence; a stale lock after a crash also fails closed and never
+// authorizes replacement output or a replayed payload.
 const instanceLockPath = join(dirname(statusPath), 'worker-instance.lock');
 let instanceLockFd = null;
 try {
@@ -99,7 +101,6 @@ try {
 }
 process.once('exit', () => {
   try { if (instanceLockFd !== null) closeSync(instanceLockFd); } catch { /* best effort at process exit */ }
-  try { rmSync(instanceLockPath, { force: true }); } catch { /* stale lock remains fail-closed evidence */ }
 });
 
 writeJson(statusPath, {
@@ -244,8 +245,8 @@ child.once('error', error => {
       startedAt: startedAtIso, updatedAt: startedAtIso, stopAcknowledged: false,
     });
   });
-  const stdoutStream = createWriteStream(stdoutPath);
-  const stderrStream = createWriteStream(stderrPath);
+  const stdoutStream = createWriteStream(stdoutPath, { flags: 'a' });
+  const stderrStream = createWriteStream(stderrPath, { flags: 'a' });
   const streamClosed = (stream, label) => new Promise(resolve => {
     stream.once('error', error => {
       outputErrors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
