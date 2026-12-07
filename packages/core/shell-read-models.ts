@@ -121,16 +121,17 @@ export class ShellReadModels {
     const rows = all.filter(thread => archived.has(thread.id)).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map(thread => this.row(thread));
     return this.page(rows, query, {kind: 'archive'});
   }
-  private visibleIds() {const {all, archived} = this.owners(); return all.filter(thread => !archived.has(thread.id)).map(thread => thread.id);}
+  private visibleOwners() {const {all, archived} = this.owners(); return all.filter(thread => !archived.has(thread.id));}
   private visibleWhere() {return "AND (thread_id IS NULL OR thread_id IN (SELECT value FROM json_each(?)))";}
   resources(input: unknown = {}): ShellPage<ShellResourceRow> {
-    return this.resourcePage(resourceInput.parse(input), this.visibleIds());
+    return this.resourcePage(resourceInput.parse(input), this.visibleOwners());
   }
-  private resourcePage(query: z.infer<typeof resourceInput>, visibleIds: string[]): ShellPage<ShellResourceRow> {
+  private resourcePage(query: z.infer<typeof resourceInput>, visible: Owner[]): ShellPage<ShellResourceRow> {
+    const titles = new Map(visible.map(thread => [thread.id, thread.title]));
     const id = query.threadId, scope = {kind: 'resources', threadId: id ?? null};
-    if (id !== undefined && !visibleIds.includes(id)) return this.page([], query, scope);
+    if (id !== undefined && !titles.has(id)) return this.page([], query, scope);
     const where = id === undefined ? this.visibleWhere() : 'AND thread_id=?';
-    const rows = this.records<ShellResourceRow>('resource', ['id', 'threadId', 'kind', 'label', 'writable', 'path'], where + ` AND thread_id=${sqlJson('$.threadId')} AND id=${sqlJson('$.id')}`, [id ?? JSON.stringify(visibleIds)]).flatMap(row => {const parsed = shellResourceRowSchema.safeParse({...row, writable: Boolean(row.writable)}); return parsed.success ? [parsed.data] : [];}).sort((a, b) => a.id.localeCompare(b.id));
+    const rows = this.records<ShellResourceRow>('resource', ['id', 'threadId', 'kind', 'label', 'writable', 'path'], where + ` AND thread_id=${sqlJson('$.threadId')} AND id=${sqlJson('$.id')}`, [id ?? JSON.stringify([...titles.keys()])]).flatMap(row => {const parsed = shellResourceRowSchema.safeParse({...row, threadTitle: titles.get(row.threadId), writable: Boolean(row.writable)}); return parsed.success ? [parsed.data] : [];}).sort((a, b) => a.id.localeCompare(b.id));
     return this.page(rows, query, scope);
   }
   settings(): ShellSettingsReadModel {
@@ -168,11 +169,11 @@ export class ShellReadModels {
     const parsedLearning = learningSchema.safeParse(learning ?? {supported: false, status: 'idle', lastReview: null});
     const canonicalLearning = parsedLearning.success ? parsedLearning.data : {supported: false, status: 'idle' as const, lastReview: null};
     const projectMap = new Map(visible.filter(thread => thread.projectId).map(thread => [thread.projectId!, {id: thread.projectId!, name: thread.projectName ?? 'Project'}]));
-    const resourcePage = this.resourcePage({limit: 100}, ids);
+    const resourcePage = this.resourcePage({limit: 100}, visible);
     return {sequence: this.store.sequence, settings, accounts, skills, skillProposals, learning: canonicalLearning, projects: [...projectMap.values()], resources: resourcePage.items, resourcePage: {total: resourcePage.total, nextCursor: resourcePage.nextCursor}, counts: {threads: visible.length, archivedThreads: all.filter(thread => archived.has(thread.id)).length, artifacts: count('artifact'), resources: resourcePage.total, uncertainOperations: count('operation', ` AND ${sqlJson('$.status')}='unknown'`)}};
   }
   draftReferences(keys: string[]): DraftTransferReferences {
-    const visible = new Set(this.visibleIds()), references: DraftTransferReferences = {threads: [], skills: [], userStates: [], requests: []};
+    const visible = new Set(this.visibleOwners().map(thread => thread.id)), references: DraftTransferReferences = {threads: [], skills: [], userStates: [], requests: []};
     for (const key of new Set(keys)) {
       if (key.startsWith('draft:') || key.startsWith('thinking:')) {const id = key.slice(key.indexOf(':') + 1); if (visible.has(id)) references.threads.push({id});}
       else if (key.startsWith('skill-draft:')) {const [skill] = this.records<{name: string; revision: number}>('skill', ['name', 'revision'], 'AND id=? AND thread_id IS NULL', [key.slice(12)]); if (skill) references.skills.push(skill);}
