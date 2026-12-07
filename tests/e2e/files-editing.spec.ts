@@ -127,7 +127,7 @@ test("flow 1: Edit opens the editor, typing dirties, Ctrl+S saves and announces 
 	await page.waitForTimeout(300);
 	expect(saves).toHaveLength(0);
 	// Keyboard-only open: E on the focused preview.
-	await page.locator(".files-preview").focus();
+	await page.locator(".files-preview-content").focus();
 	await page.keyboard.press("e");
 	await expect(page.locator(".gen-code-editor")).toBeVisible();
 	expect(

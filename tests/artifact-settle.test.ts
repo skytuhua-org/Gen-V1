@@ -181,7 +181,7 @@ async function publish(page: Page, options: { journalHeld?: boolean; note?: bool
 }
 
 async function openPage(query: string, options: { hold?: Parameters<typeof holdArtifactJournal>[1] } = {}): Promise<Page> {
-  const page = await host.browser.newPage();
+  const page = await host.newPage();
   await page.addInitScript(resetJournal);
   if (options.hold) await holdArtifactJournal(page, options.hold);
   await page.addInitScript(probes);
@@ -223,7 +223,6 @@ describe('artifact settle and deliberate collapse', () => {
     expect(Math.abs(reopened.afterTop - expanded.afterTop)).toBeLessThanOrEqual(2);
     expect(await page.evaluate(([node, handle]) => node === handle, [await page.getByRole('textbox', { name: 'Artifact note', exact: true }).elementHandle(), noteHandle]), 'the saved input keeps its DOM node').toBe(true);
     await pw(page.getByRole('textbox', { name: 'Artifact note', exact: true })).toHaveValue('Keep this saved note');
-    await page.close();
   });
 
   it('restoration reserves final layout while held and keeps following content fixed (split stability invariant)', async () => {
@@ -236,7 +235,6 @@ describe('artifact settle and deliberate collapse', () => {
     await finishEntrance(page);
     const result = await expectArtifactGeometry(page);
     expect(result.paints.some(paint => paint.restoring && paint.height !== null), 'restoration reservation is sampled from the first pending paint').toBe(true);
-    await page.close();
   });
 
   it('journal restoration gates the entrance: nothing plays while held, one body reveal after release', async () => {
@@ -256,7 +254,6 @@ describe('artifact settle and deliberate collapse', () => {
     expect(entrances[0].duration).toBe(220);
     expect(entrances[0].frames).toEqual([{ opacity: '0', transform: 'translateY(4px)' }, { opacity: '1', transform: 'translateY(0px)' }]);
     await finishEntrance(page);
-    await page.close();
   });
 
   it('one body entrance keeps outer geometry stable and cleans up when publication is interrupted', async () => {
@@ -294,7 +291,6 @@ describe('artifact settle and deliberate collapse', () => {
     await page.getByRole('button', { name: 'Restore artifact', exact: true }).click();
     await pw(page.getByRole('textbox', { name: 'Artifact note', exact: true })).toHaveValue('Keep this saved note');
     expect(await entranceCount(page)).toBe(1);
-    await page.close();
   });
 
   it('nested disclosures, sibling evidence and focus safety shrink without blank slots', async () => {
@@ -324,7 +320,6 @@ describe('artifact settle and deliberate collapse', () => {
     expect(await page.getByRole('button', { name: 'Child question', exact: true }).getAttribute('aria-expanded')).toBe('true');
     expect(await page.evaluate(([node, handle]) => node === handle, [await innerNote.elementHandle(), handle]), 'the nested input keeps its DOM node').toBe(true);
     await pw(innerNote).toHaveValue('Keep this saved note');
-    await page.close();
   });
 
   it('a Steps panel inside a disclosure collapses and restores its saved step input', async () => {
@@ -345,7 +340,6 @@ describe('artifact settle and deliberate collapse', () => {
     await settleBranch(page, true);
     expect(await page.evaluate(([node, handle]) => node === handle, [await stepInput.elementHandle(), handle]), 'the step input keeps its DOM node').toBe(true);
     await pw(stepInput).toHaveValue('Saved step draft');
-    await page.close();
   });
 
   it('an inline artifact body keeps no empty reserve below its content', async () => {
@@ -364,7 +358,6 @@ describe('artifact settle and deliberate collapse', () => {
     expect(expanded.height - collapsed.height, 'collapse removes the reserved answer extent').toBeGreaterThanOrEqual(hidden - 2);
     const bodyAfter = await page.locator('.artifact-body').evaluate(node => node.getBoundingClientRect().height);
     expect(bodyAfter, 'no empty reserve returns after collapse').toBeLessThanOrEqual(trigger + 32 + 2);
-    await page.close();
   });
 
   it('reduced and off motion collapse instantly and rapid reversal settles the last state', async () => {
@@ -392,7 +385,6 @@ describe('artifact settle and deliberate collapse', () => {
     await trigger.click(); await trigger.click(); await trigger.click();
     await settleBranch(page, true);
     expect(Math.abs((await geometry(page)).height - expanded.height)).toBeLessThanOrEqual(2);
-    await page.close();
   });
 
   it('streaming answer growth moves following content down in flow without a gap', async () => {
@@ -406,7 +398,6 @@ describe('artifact settle and deliberate collapse', () => {
     const growth = after.height - before.height;
     expect(growth).toBeGreaterThan(10);
     expect(Math.abs(growth - (after.afterTop - before.afterTop)), 'following content tracks the grown extent exactly').toBeLessThanOrEqual(2);
-    await page.close();
   });
 
   it('a failed disclosure action keeps error and retry truthful', async () => {
@@ -415,7 +406,6 @@ describe('artifact settle and deliberate collapse', () => {
     const error = page.locator('.disclosure-error');
     await pw(error).toBeVisible();
     await pw(error.getByRole('button', { name: /Try again/ })).toBeEnabled();
-    await page.close();
   });
 
   it('journal reload restores the bound disclosure state without replaying the entrance', async () => {
@@ -432,6 +422,5 @@ describe('artifact settle and deliberate collapse', () => {
     const reloaded = await geometry(page);
     expect(Math.abs(reloaded.height - opened.height)).toBeLessThanOrEqual(2);
     expect(await entranceCount(page)).toBe(0);
-    await page.close();
   });
 });

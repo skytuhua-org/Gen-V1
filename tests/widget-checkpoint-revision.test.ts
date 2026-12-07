@@ -1,6 +1,5 @@
-import {afterAll,beforeAll,describe,expect,it} from 'vitest';
-import {type Browser} from '@playwright/test';
-import {createBundledBrowser,openBundledPage} from './fixtures/bundled-browser.ts';
+import {describe,expect,it} from 'vitest';
+import {bundledBrowserFixture,type BundledBrowserFixture} from './fixtures/bundled-browser.ts';
 // Issue #1980: widget checkpoint writes must stay bound to the state revision the
 // editor observed when it emitted the draft. A delayed edit lease must not let an
 // older draft relabel itself with the newer revision, an accepted receipt older
@@ -26,8 +25,8 @@ if(window.forceReceiptRevision!=null)return {result:{id:'state-a',threadId:'thre
 if(payload.baseStateRevision!==(window.canonicalRev??1))throw new Error('Checkpoint is stale');
 const revision=++window.canonicalRev;return {result:{id:'state-a',threadId:'thread-a',schemaVersion:1,revision,values:payload.values}};}
 return {result:{}};};`,controller:`export function createWidgetRuntime(options){window.runtimeReady=true;window.runtimeIdentity=options?.identity;return {post:message=>(window.posts??=[]).push(message),dispose:()=>{}};}`};
-const initPage=async(browser:Browser,script:string)=>{
-  const page=await openBundledPage(browser,script,{beforeScript:page=>page.evaluate(()=>{if(!crypto.randomUUID)Object.defineProperty(crypto,'randomUUID',{value:()=>'synthetic-id'});window.canonicalRev=1;})});
+const initPage=async(browserFixture:BundledBrowserFixture)=>{
+  const page=await browserFixture.open({beforeScript:page=>page.evaluate(()=>{if(!crypto.randomUUID)Object.defineProperty(crypto,'randomUUID',{value:()=>'synthetic-id'});window.canonicalRev=1;})});
   await expect.poll(()=>page.evaluate(()=>Boolean(window.runtimeReady))).toBe(true);
   await page.evaluate(()=>{window.sendWidget=(type:string,payload:Record<string,unknown>)=>{const source=document.querySelector('iframe')!.contentWindow!;window.dispatchEvent(new MessageEvent('message',{source,data:{channel:'harness-widget',token:'token',mountId:'mount-1',artifactId:'widget-a',type,payload}}));};});
   await page.evaluate(()=>window.sendWidget('ready'));
@@ -35,10 +34,8 @@ const initPage=async(browser:Browser,script:string)=>{
   return page;
 };
 describe('widget checkpoint revision binding (#1980)',()=>{
- let browser:Browser,script:string;
- beforeAll(async()=>{({browser,script}=await createBundledBrowser(fixture,{plugins:[{name:'widget-fixture',setup(b){b.onResolve({filter:/^(\.\/api|\.\.\/\.\.\/\.\.\/packages\/widgets\/controller)$/},args=>({path:args.path==='./api'?'api':'controller',namespace:'stub'}));b.onLoad({filter:/.*/,namespace:'stub'},args=>({contents:stubs[args.path],loader:'js',resolveDir:process.cwd()}));}}]}));});
- afterAll(async()=>{await browser?.close();});
- it('accepts an ordinary checkpoint and releases the lease',async()=>{const page=await initPage(browser,script);try{
+ const browserFixture=bundledBrowserFixture(fixture,{plugins:[{name:'widget-fixture',setup(b){b.onResolve({filter:/^(\.\/api|\.\.\/\.\.\/\.\.\/packages\/widgets\/controller)$/},args=>({path:args.path==='./api'?'api':'controller',namespace:'stub'}));b.onLoad({filter:/.*/,namespace:'stub'},args=>({contents:stubs[args.path],loader:'js',resolveDir:process.cwd()}));}}]});
+ it('accepts an ordinary checkpoint and releases the lease',async()=>{const page=await initPage(browserFixture);
    await page.evaluate(()=>window.sendWidget('checkpoint',{requestId:'r1',stateSchemaVersion:1,values:{count:7}}));
    await expect.poll(()=>page.evaluate(()=>window.beginResolvers?.length)).toBe(1);
    await page.evaluate(()=>window.beginResolvers[0]({result:{}}));
@@ -47,10 +44,9 @@ describe('widget checkpoint revision binding (#1980)',()=>{
    await expect.poll(()=>page.evaluate(()=>window.posts?.find((item)=>item.type==='checkpoint.ack')?.payload?.stateRevision)).toBe(2);
    await expect.poll(()=>page.evaluate(()=>window.acceptedCalls?.length)).toBe(1);
    await expect.poll(()=>page.evaluate(()=>window.cmdCalls?.some((c)=>c.type==='edit.end'))).toBe(true);
- }finally{await page.close();}});
+ });
  it('acknowledges a saved checkpoint once and retries only cleanup for its original owner',async()=>{
-   const page=await initPage(browser,script);
-   try {
+   const page=await initPage(browserFixture);
      await page.evaluate(()=>{
        Object.assign(window,{failNextLeaseEnd:true});
        window.sendWidget('checkpoint',{requestId:'saved',stateSchemaVersion:1,values:{count:7}});
@@ -67,9 +63,8 @@ describe('widget checkpoint revision binding (#1980)',()=>{
      const owners=await page.evaluate(()=>window.cmdCalls.filter(c=>c.type==='edit.end').map(c=>c.payload.clientId));
      expect(owners).toEqual(['widget:widget-a:mount-1','widget:widget-a:mount-1']);
      expect(await page.evaluate(()=>window.checkpointCalls.length)).toBe(1);
-   } finally {await page.close();}
  });
- it('keeps the draft bound to the observed revision when a delayed lease resolves',async()=>{const page=await initPage(browser,script);try{
+ it('keeps the draft bound to the observed revision when a delayed lease resolves',async()=>{const page=await initPage(browserFixture);
    await page.evaluate(()=>window.sendWidget('checkpoint',{requestId:'r1',stateSchemaVersion:1,values:{count:7}}));
    await expect.poll(()=>page.evaluate(()=>window.beginResolvers?.length)).toBe(1);
    // A newer canonical state is accepted elsewhere while this lease is pending.
@@ -83,8 +78,8 @@ describe('widget checkpoint revision binding (#1980)',()=>{
    await expect.poll(()=>page.evaluate(()=>window.posts?.some((item)=>item.type==='checkpoint.error'))).toBe(true);
    expect(await page.evaluate(()=>window.acceptedCalls?.length)).toBe(0);
    expect(await page.evaluate(()=>window.posts?.some((item)=>item.type==='checkpoint.ack'))).toBe(false);
- }finally{await page.close();}});
- it('does not regress mounted canonical state on a stale accepted receipt',async()=>{const page=await initPage(browser,script);try{
+ });
+ it('does not regress mounted canonical state on a stale accepted receipt',async()=>{const page=await initPage(browserFixture);
    await page.evaluate(()=>window.sendWidget('checkpoint',{requestId:'r1',stateSchemaVersion:1,values:{count:7}}));
    await expect.poll(()=>page.evaluate(()=>window.beginResolvers?.length)).toBe(1);
    await page.evaluate(()=>window.pushState({count:9},5));
@@ -95,15 +90,15 @@ describe('widget checkpoint revision binding (#1980)',()=>{
    // The receipt (revision 4) is older than the mounted canonical state (5): the
    // accepted values must not be pushed back into the editor.
    expect(await page.evaluate(()=>window.acceptedCalls?.length)).toBe(0);
- }finally{await page.close();}});
- it('does not publish prop updates whose saved state fails the schema',async()=>{const page=await initPage(browser,script);try{
+ });
+ it('does not publish prop updates whose saved state fails the schema',async()=>{const page=await initPage(browserFixture);
    await page.evaluate(()=>window.pushState({unexpected:true},2));
    await expect.poll(()=>page.locator('.widget-mount-error').textContent()).toContain('schema');
    const inits=await page.evaluate(()=>window.posts?.filter((item)=>item.type==='init').map((item)=>item.state));
    // The last state published to the mounted widget must remain the valid one.
    expect(inits?.at(-1)).toEqual({count:0});
- }finally{await page.close();}});
- it('releases the lease on request and remounts on a new artifact revision',async()=>{const page=await initPage(browser,script);try{
+ });
+ it('releases the lease on request and remounts on a new artifact revision',async()=>{const page=await initPage(browserFixture);
    await page.evaluate(()=>window.sendWidget('dirty',{dirty:true}));
    await expect.poll(()=>page.evaluate(()=>window.beginResolvers?.length)).toBe(1);
    await page.evaluate(()=>window.beginResolvers[0]({result:{}}));
@@ -114,5 +109,5 @@ describe('widget checkpoint revision binding (#1980)',()=>{
    await expect.poll(()=>page.evaluate(()=>(window as Window&{runtimeIdentity?:{mountId?:string}}).runtimeIdentity?.mountId===window.lastTicket.mountId)).toBe(true);
    await page.evaluate(()=>{const source=document.querySelector('iframe')!.contentWindow!;window.dispatchEvent(new MessageEvent('message',{source,data:{channel:'harness-widget',token:'token',mountId:window.lastTicket.mountId,artifactId:'widget-a',type:'ready'}}));});
    await expect.poll(()=>page.evaluate(()=>window.posts?.filter((item)=>item.type==='init'&&item.mountId===window.lastTicket.mountId).length)).toBeGreaterThanOrEqual(1);
- }finally{await page.close();}});
+ });
 });
