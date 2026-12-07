@@ -1,23 +1,71 @@
 import { spawn } from 'node:child_process';
 import { closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const specPath = process.argv[2];
+const mode = process.argv[2];
+if (mode === '--bootstrap') {
+  const bootstrapSpecPath = process.argv[3];
+  if (!bootstrapSpecPath) {
+    console.error('usage: node windows-service-worker.mjs --bootstrap <spec.json>');
+    process.exit(2);
+  }
+  // Task Scheduler terminates the direct task process when its service stops.
+  // The registered task is therefore only a bootstrap boundary: exit it after
+  // spawning the exact owned worker as a detached same-user process. The worker
+  // remains fully represented by its digest-bound status/receipt files.
+  const worker = spawn(process.execPath, [fileURLToPath(import.meta.url), '--worker', bootstrapSpecPath], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  const bootstrapExit = await new Promise(resolve => {
+    let settled = false;
+    const settle = value => {
+      if (!settled) {
+        settled = true;
+        resolve(value);
+      }
+    };
+    worker.once('error', error => {
+      console.error(`service worker bootstrap failed: ${error instanceof Error ? error.message : String(error)}`);
+      settle(1);
+    });
+    worker.once('spawn', () => {
+      worker.unref();
+      settle(0);
+    });
+    setTimeout(() => settle(1), 5_000).unref();
+  });
+  process.exit(bootstrapExit);
+}
+
+const specPath = mode === '--worker' ? process.argv[3] : mode;
 if (!specPath) {
-  console.error('usage: node windows-service-worker.mjs <spec.json>');
+  console.error('usage: node windows-service-worker.mjs [--worker] <spec.json>');
   process.exit(2);
 }
 
 const spec = JSON.parse(readFileSync(specPath, 'utf8'));
 const now = () => new Date().toISOString();
+const renameReplacing = (temporary, path) => {
+  let lastError;
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    try { renameSync(temporary, path); return; } catch (error) {
+      lastError = error;
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes(error?.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
+    }
+  }
+  throw lastError;
+};
 const writeJson = (path, value) => {
   mkdirSync(dirname(path), { recursive: true });
   const temporary = `${path}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`);
-  // Windows rename does not reliably replace an existing destination. Missing
-  // or malformed status is unproven evidence, never success.
-  rmSync(path, { force: true });
-  renameSync(temporary, path);
+  // Keep the prior destination until replacement; transient Windows sharing
+  // violations are retried rather than creating a missing-status window.
+  renameReplacing(temporary, path);
 };
 const appendLine = (path, line) => {
   mkdirSync(dirname(path), { recursive: true });
@@ -36,6 +84,24 @@ let finishing = false;
 let finalWritten = false;
 let termination = 'NONE';
 let stopRequested = false;
+
+// The scheduler task root exits immediately, so Task Scheduler's own
+// multiple-instance state cannot prevent a manual or accidental second /Run.
+// Claim an atomic per-job instance file before writing any evidence or opening
+// output. The file is deliberately retained after normal exit as terminal
+// no-replay evidence; a stale lock after a crash also fails closed and never
+// authorizes replacement output or a replayed payload.
+const instanceLockPath = join(dirname(statusPath), 'worker-instance.lock');
+let instanceLockFd = null;
+try {
+  instanceLockFd = openSync(instanceLockPath, 'wx');
+  writeFileSync(instanceLockFd, `${process.pid}\n`);
+} catch {
+  process.exit(73);
+}
+process.once('exit', () => {
+  try { if (instanceLockFd !== null) closeSync(instanceLockFd); } catch { /* best effort at process exit */ }
+});
 
 writeJson(statusPath, {
   state: 'prepared', specDigest: spec.specDigest, workerPid: process.pid, childPid: null,
@@ -143,8 +209,13 @@ const terminateTree = () => {
 
 let startedAtIso = null;
 let lastHeartbeatMs = 0;
+const stopBeforeStart = existsSync(stopPath);
+if (stopBeforeStart) {
+  stopRequested = true;
+  termination = 'CANCELLED';
+}
 try {
-  child = spawn(spec.executable, spec.argv, {
+  child = stopBeforeStart ? null : spawn(spec.executable, spec.argv, {
     cwd: spec.cwd,
     env: { ...process.env, ...(spec.environment ?? {}) },
     shell: false,
@@ -152,6 +223,7 @@ try {
     detached: false,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  if (stopBeforeStart) finish(null, null, 'CANCELLED');
 } catch (error) {
   writeJson(receiptPath, {
     specDigest: spec.specDigest, workerPid: process.pid, childPid: null,
@@ -161,33 +233,35 @@ try {
   process.exit(1);
 }
 
+if (child) {
 child.once('error', error => {
-  appendLine(stderrPath, `[service-worker spawn error] ${error instanceof Error ? error.message : String(error)}`);
-  finish(null, null, 'SPAWN_ERROR');
-});
-child.once('spawn', () => {
-  startedAtIso = now();
-  writeJson(statusPath, {
-    state: 'running', specDigest: spec.specDigest, workerPid: process.pid, childPid: child.pid ?? null,
-    startedAt: startedAtIso, updatedAt: startedAtIso, stopAcknowledged: false,
+    appendLine(stderrPath, `[service-worker spawn error] ${error instanceof Error ? error.message : String(error)}`);
+    finish(null, null, 'SPAWN_ERROR');
   });
-});
-const stdoutStream = createWriteStream(stdoutPath);
-const stderrStream = createWriteStream(stderrPath);
-const streamClosed = (stream, label) => new Promise(resolve => {
-  stream.once('error', error => {
-    outputErrors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
-    resolve();
+  child.once('spawn', () => {
+    startedAtIso = now();
+    writeJson(statusPath, {
+      state: 'running', specDigest: spec.specDigest, workerPid: process.pid, childPid: child.pid ?? null,
+      startedAt: startedAtIso, updatedAt: startedAtIso, stopAcknowledged: false,
+    });
   });
-  stream.once('finish', resolve);
-});
-outputClosed = Promise.all([streamClosed(stdoutStream, 'stdout'), streamClosed(stderrStream, 'stderr')]);
-child.stdout.pipe(stdoutStream);
-child.stderr.pipe(stderrStream);
-child.once('close', (exitCode, signal) => {
-  const reason = termination !== 'NONE' ? termination : 'NONE';
-  finish(exitCode, signal, reason);
-});
+  const stdoutStream = createWriteStream(stdoutPath, { flags: 'a' });
+  const stderrStream = createWriteStream(stderrPath, { flags: 'a' });
+  const streamClosed = (stream, label) => new Promise(resolve => {
+    stream.once('error', error => {
+      outputErrors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+      resolve();
+    });
+    stream.once('finish', resolve);
+  });
+  outputClosed = Promise.all([streamClosed(stdoutStream, 'stdout'), streamClosed(stderrStream, 'stderr')]);
+  child.stdout.pipe(stdoutStream);
+  child.stderr.pipe(stderrStream);
+  child.once('close', (exitCode, signal) => {
+    const reason = termination !== 'NONE' ? termination : 'NONE';
+    finish(exitCode, signal, reason);
+  });
+}
 
 const poller = setInterval(() => {
   if (finalWritten) return;

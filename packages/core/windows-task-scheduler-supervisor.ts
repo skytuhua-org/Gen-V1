@@ -77,14 +77,26 @@ const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, m
 const quoteArg = (value: string) => `"${value.replaceAll('"', '\\"')}"`;
 const escapeXml = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
 
+function renameReplacing(temporary: string, path: string): void {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    try { renameSync(temporary, path); return; } catch (error) {
+      lastError = error;
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES") throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
+    }
+  }
+  throw lastError;
+}
+
 function writeJsonFile(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
   const temporary = `${path}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`);
-  // Windows rename does not reliably replace an existing destination. Missing
-  // or malformed status is unproven evidence, never success.
-  rmSync(path, { force: true });
-  renameSync(temporary, path);
+  // Keep the prior destination until replacement; transient Windows sharing
+  // violations are retried rather than creating a missing-status window.
+  renameReplacing(temporary, path);
 }
 
 async function readJson<Schema extends z.ZodTypeAny>(path: string, schema: Schema): Promise<z.infer<Schema> | null> {
@@ -245,8 +257,8 @@ export class WindowsTaskSchedulerSupervisor {
       this.runAbandonedTeardown(input.spec);
       throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", "The exact local service account identity is unavailable.");
     }
-    const action = `${quoteArg(paths.workerPath)} ${quoteArg(paths.specPath)}`;
-    const taskXml = `<?xml version="1.0" encoding="UTF-16"?>\n<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n  <RegistrationInfo><Author>Gen-V1 M10 service supervisor</Author><Description>Exact owned background service job ${escapeXml(jobName)}</Description></RegistrationInfo>\n  <Principals><Principal id="Author"><UserId>${escapeXml(this.userIdentity)}</UserId><LogonType>S4U</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden><RunOnlyIfIdle>false</RunOnlyIfIdle><WakeToRun>false</WakeToRun><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>7</Priority></Settings>\n  <Actions Context="Author"><Exec><Command>${escapeXml(this.nodeExecutable)}</Command><Arguments>${escapeXml(action)}</Arguments></Exec></Actions>\n</Task>\n`;
+    const action = `${quoteArg(paths.workerPath)} --bootstrap ${quoteArg(paths.specPath)}`;
+    const taskXml = `<?xml version="1.0" encoding="UTF-16"?>\n<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n  <RegistrationInfo><Author>Gen-V1 M10 service supervisor</Author><Description>Exact owned background service job ${escapeXml(jobName)}</Description></RegistrationInfo>\n  <Principals><Principal id="Author"><UserId>${escapeXml(this.userIdentity)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><AllowHardTerminate>true</AllowHardTerminate><StartWhenAvailable>false</StartWhenAvailable><RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><Hidden>false</Hidden><RunOnlyIfIdle>false</RunOnlyIfIdle><WakeToRun>false</WakeToRun><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>7</Priority></Settings>\n  <Actions Context="Author"><Exec><Command>${escapeXml(this.nodeExecutable)}</Command><Arguments>${escapeXml(action)}</Arguments></Exec></Actions>\n</Task>\n`;
     writeFileSync(paths.xmlPath, `\ufeff${taskXml}`, "utf16le");
     // The durable owner records the exact job mapping before the external
     // scheduler publication boundary. A cancellation or store failure here
@@ -258,21 +270,37 @@ export class WindowsTaskSchedulerSupervisor {
       this.runAbandonedTeardown(input.spec);
       throw error;
     }
-    // XML principal S4U gives same-user non-interactive custody without a
-    // password prompt or an interactive-desktop dependency.
+    // XML principal InteractiveToken is the least-privilege same-user mode an
+    // unprivileged account may register. Service custody is therefore bounded
+    // by the owner's interactive Windows logon session; logoff is UNKNOWN.
     const created = this.runSchtasks(["/Create", "/TN", jobName, "/XML", paths.xmlPath]);
     if (!created.ok) {
       this.runAbandonedTeardown(input.spec);
       throw new HarnessError("SUPERVISOR_ADMISSION_FAILED", `Task Scheduler registration failed: ${created.stderr || created.stdout || `exit ${created.status}`}`);
     }
+    let runAttempted = false;
     try {
       input.assertCurrent?.();
+      runAttempted = true;
       const run = this.runSchtasks(["/Run", "/TN", jobName]);
       if (!run.ok) throw new HarnessError("CLEANUP_FAILED", `Task Scheduler start outcome is uncertain: ${run.stderr || run.stdout || `exit ${run.status}`}`);
       const started = await this.waitForStatus(job, ["running", "stopping", "finishing", "exited"], 10_000);
       if (!started) throw new HarnessError("CLEANUP_FAILED", "Task Scheduler accepted the job but the owned worker did not acknowledge start.");
       return { job, process: this.processFacade(job, started) };
     } catch (error) {
+      // A detached worker may already have read the immutable spec even when
+      // startup acknowledgment was lost. Retain the exact stop custody file
+      // until that worker proves terminal reconciliation; deleting the job
+      // directory earlier would remove the only fail-closed control channel.
+      let stopWriteError: NodeJS.ErrnoException | null = null;
+      try { writeFileSync(paths.stopPath, `${iso()}
+`, { flag: "wx" }); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") stopWriteError = error as NodeJS.ErrnoException;
+      }
+      // Even when stop custody cannot be written, still remove the replay-capable
+      // registration and reconcile any already-terminal worker. The outcome then
+      // remains CLEANUP_FAILED rather than a filesystem error with a live task.
+      const terminal = runAttempted ? await this.waitForStatus(job, ["exited"], 2_000) : null;
       this.runSchtasks(["/End", "/TN", jobName], 5_000);
       const deleted = this.runSchtasks(["/Delete", "/TN", jobName, "/F"], 5_000);
       const absent = !this.runSchtasks(["/Query", "/TN", jobName], 5_000).ok;
@@ -283,6 +311,8 @@ export class WindowsTaskSchedulerSupervisor {
       this.runAbandonedTeardown(input.spec);
       if (!deleted.ok && !absent)
         throw new HarnessError("CLEANUP_FAILED", `Task Scheduler launch admission changed, but its registration could not be removed: ${deleted.stderr || deleted.stdout || `exit ${deleted.status}`}`);
+      if (runAttempted && !terminal)
+        throw new HarnessError("CLEANUP_FAILED", `Task Scheduler launch admission changed before exact worker custody; worker termination is unproven${stopWriteError ? ` and stop custody could not be written: ${stopWriteError.message}` : "; the stop request and job custody directory were retained"}.`);
       try { rmSync(paths.directory, { recursive: true, force: true }); } catch { /* handled by the existence check below */ }
       if (existsSync(paths.directory))
         throw new HarnessError("CLEANUP_FAILED", "Task Scheduler launch admission changed, but its local job custody directory could not be removed.");

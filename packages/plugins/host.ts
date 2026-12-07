@@ -32,8 +32,16 @@ function jsonCopy(value:unknown,maxBytes:number):unknown{
   if(++nodes>20000||depth>32)throw Error('The plug-in request is too large.');
   if(item===null||typeof item==='string'||typeof item==='boolean'||typeof item==='number'&&Number.isFinite(item))return;
   if(typeof item!=='object'||visited.has(item))throw Error('The plug-in request must contain JSON values.');
-  if(!Array.isArray(item)&&Object.getPrototypeOf(item)!==Object.prototype&&Object.getPrototypeOf(item)!==null)throw Error('The plug-in request must contain JSON values.');
-  visited.add(item);for(const [key,entry]of Object.entries(Object.getOwnPropertyDescriptors(item))){if(Array.isArray(item)&&key==='length')continue;if(!('value'in entry)||['__proto__','prototype','constructor'].includes(key))throw Error('The plug-in request must contain plain JSON values.');inspect(entry.value,depth+1);}visited.delete(item);
+  const array=Array.isArray(item),prototype=Object.getPrototypeOf(item);
+  if(array?prototype!==Array.prototype&&prototype!==null:prototype!==Object.prototype&&prototype!==null)throw Error('The plug-in request must contain JSON values.');
+  if(Object.getOwnPropertySymbols(item).length)throw Error('The plug-in request must contain plain JSON values.');
+  const descriptors=Object.getOwnPropertyDescriptors(item),names=Object.getOwnPropertyNames(item);
+  if(array){
+   const keys=names.filter(key=>key!=='length');
+   if(keys.length!==item.length)throw Error('The plug-in request must contain plain JSON values.');
+   for(const key of keys)if(!/^(0|[1-9]\d*)$/.test(key)||Number(key)>=item.length)throw Error('The plug-in request must contain plain JSON values.');
+  }
+  visited.add(item);for(const [key,entry]of Object.entries(descriptors)){if(array&&key==='length')continue;if(!('value'in entry)||!array&&!entry.enumerable||['__proto__','prototype','constructor'].includes(key))throw Error('The plug-in request must contain plain JSON values.');inspect(entry.value,depth+1);}visited.delete(item);
  }
  inspect(value,0);const text=JSON.stringify(value);if(Buffer.byteLength(text)>maxBytes)throw Error('The plug-in request is too large.');return JSON.parse(text);
 }

@@ -14,6 +14,7 @@ import type { UiPreferences } from "../contracts/preferences.ts";
 import type { SkillActor, SkillChangeResult } from "../contracts/skills.ts";
 import type { HermesSourceLibrary } from "../runtime-hermes/library.ts";
 import type { Store } from "../storage/store.ts";
+import { checkedDurableState, durableStateRow, parseDurableStateJson } from "../storage/durable-rows.ts";
 import type { LearningCoordinator, LearningJob, LearningOutcome, LearningToolResult } from "./learning.ts";
 import type { ToolEffectLedger } from "./tool-effects.ts";
 import { searchSessions } from "./learning-context.ts";
@@ -38,18 +39,6 @@ const now = () => new Date().toISOString();
 function invalidLearningState(): never {
   throw new HarnessError("LEARNING_STORE_INVALID", "Durable learning authority state is invalid.");
 }
-function learningJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidLearningState(); }
-}
-function checkedLearningState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidLearningState();
-  return parsed.data;
-}
-function learningRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  const row = store.db.prepare("SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?").get(kind, id) as { threadId: string | null; body: string } | undefined;
-  return row === undefined ? null : { threadId: row.threadId, value: learningJson(row.body) };
-}
 const learningThreadSchema = z.looseObject({
   id: z.string().min(1), epoch: z.number().int().nonnegative(), runId: z.string().nullable().optional(),
   status: z.enum(["ready", "working", "awaiting_input", "stopped", "interrupted", "completed", "failed"]),
@@ -57,22 +46,22 @@ const learningThreadSchema = z.looseObject({
   kind: z.enum(["main", "side", "delegate"]).optional(), sideParentId: z.string().nullable().optional(), mode: z.enum(["plan", "build"]).optional(),
 });
 function storedLearningThread(store: Store, threadId: string): Thread | null {
-  const row = learningRow(store, "thread", threadId);
+  const row = durableStateRow(store, "thread", threadId, invalidLearningState);
   if (!row) return null;
-  const thread = checkedLearningState(learningThreadSchema, row.value) as unknown as Thread;
+  const thread = checkedDurableState(learningThreadSchema, row.value, invalidLearningState) as unknown as Thread;
   if (thread.id !== threadId || row.threadId !== threadId) invalidLearningState();
   return thread;
 }
 function learningArchived(store: Store, threadId: string): boolean {
   const row = store.db.prepare("SELECT body FROM entities WHERE kind=? AND id=?").get("archivedThread", threadId) as { body: string } | undefined;
   if (!row) return false;
-  return Boolean(learningJson(row.body));
+  return Boolean(parseDurableStateJson(row.body, invalidLearningState));
 }
 const learningActiveThreadSchema = z.looseObject({ id: z.string().min(1), runId: z.string().nullable().optional() });
 function storedLearningActiveThreads(store: Store): { id: string; runId?: string | null }[] {
   const rows = store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid").all("thread") as { id: string; threadId: string | null; body: string }[];
   return rows.map((row) => {
-    const thread = checkedLearningState(learningActiveThreadSchema, learningJson(row.body));
+    const thread = checkedDurableState(learningActiveThreadSchema, parseDurableStateJson(row.body, invalidLearningState), invalidLearningState);
     if (thread.id !== row.id || row.threadId !== row.id) invalidLearningState();
     return thread;
   });
@@ -84,7 +73,7 @@ const learningOperationSchema = z.looseObject({
 function storedLearningOperations(store: Store, threadId: string): Operation[] {
   const rows = store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid").all("operation", threadId) as { id: string; threadId: string | null; body: string }[];
   return rows.map((row) => {
-    const operation = checkedLearningState(learningOperationSchema, learningJson(row.body)) as unknown as Operation;
+    const operation = checkedDurableState(learningOperationSchema, parseDurableStateJson(row.body, invalidLearningState), invalidLearningState) as unknown as Operation;
     if (operation.id !== row.id || operation.threadId !== threadId || row.threadId !== threadId) invalidLearningState();
     return operation;
   });
@@ -99,10 +88,10 @@ const learningStatusSchema = z.looseObject({
   supported: z.boolean(), status: z.enum(["idle", "reviewing", "blocked"]), lastReview: learningReviewSchema.nullable(), lastCuratedAt: z.string().optional(),
 });
 function storedLearningStatus(store: Store): Snapshot["learning"] | null {
-  const row = learningRow(store, "learningStatus", "global");
+  const row = durableStateRow(store, "learningStatus", "global", invalidLearningState);
   if (!row) return null;
   if (row.threadId !== null) invalidLearningState();
-  return checkedLearningState(learningStatusSchema, row.value) as Snapshot["learning"];
+  return checkedDurableState(learningStatusSchema, row.value, invalidLearningState) as Snapshot["learning"];
 }
 const learningRequestSchema = z.looseObject({
   id: z.string().min(1), threadId: z.string().min(1), status: z.string(),
@@ -112,19 +101,19 @@ const learningOutboxSchema = z.looseObject({ id: z.string().min(1), threadId: z.
 function storedLearningPendingRequests(store: Store, threadId: string): InputRequest[] {
   const rows = store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid").all("request", threadId) as { id: string; threadId: string | null; body: string }[];
   return rows.flatMap((row) => {
-    const value = learningJson(row.body);
+    const value = parseDurableStateJson(row.body, invalidLearningState);
     if (!value || typeof value !== "object" || Array.isArray(value)) invalidLearningState();
     if ((value as { status?: unknown }).status !== "pending") return [];
-    const request = checkedLearningState(learningRequestSchema, value) as unknown as InputRequest;
+    const request = checkedDurableState(learningRequestSchema, value, invalidLearningState) as unknown as InputRequest;
     if (request.id !== row.id || request.threadId !== threadId || row.threadId !== threadId) invalidLearningState();
     return [request];
   });
 }
 function storedLearningRunOutbox(store: Store, id: string, threadId: string, runId: string): Outbox | null {
-  const row = learningRow(store, "outbox", id);
+  const row = durableStateRow(store, "outbox", id, invalidLearningState);
   if (!row) return null;
   if (!row.value || typeof row.value !== "object" || Array.isArray(row.value) || (row.value as { runId?: unknown }).runId !== runId) return null;
-  const input = checkedLearningState(learningOutboxSchema, row.value) as unknown as Outbox;
+  const input = checkedDurableState(learningOutboxSchema, row.value, invalidLearningState) as unknown as Outbox;
   if (input.id !== id || input.threadId !== threadId || row.threadId !== threadId) invalidLearningState();
   return input;
 }

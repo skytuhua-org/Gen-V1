@@ -10,6 +10,7 @@ import {
   type ProgramError, type ProgramExecutor, type ProgramToolDelivery,
 } from '../contracts/tool-program.ts';
 import { digest, type Store } from '../storage/store.ts';
+import { checkedDurableState, durableStateRow, durableStateRows } from '../storage/durable-rows.ts';
 import { authorize, type ToolAuthority, type RegistryEntry } from './tool-authority.ts';
 import { ToolEffectLedger } from './tool-effects.ts';
 import { ToolDisclosure, toolDefinitionDigest } from './tool-disclosure.ts';
@@ -47,23 +48,13 @@ const privateProgramSchema = z.strictObject({
 type PrivateProgram = z.infer<typeof privateProgramSchema>;
 function invalidProgramState(): never { throw new HarnessError('PROGRAM_STORE_INVALID', 'Durable tool-program state is invalid.'); }
 function checkedProgramState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidProgramState();
-  return parsed.data;
-}
-function parseProgramStoreJson(body: string): unknown {
-  try { return JSON.parse(body); }
-  catch { invalidProgramState(); }
+  return checkedDurableState(schema, value, invalidProgramState);
 }
 export function toolProgramStoreRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
-  return row === undefined ? null : { threadId: row.threadId, value: parseProgramStoreJson(row.body) };
+  return durableStateRow(store, kind, id, invalidProgramState);
 }
 export function toolProgramStoreRows(store: Store, kind: string, threadId?: string): { id: string; threadId: string | null; value: unknown }[] {
-  const rows = threadId === undefined
-    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
-    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId);
-  return (rows as { id: string; threadId: string | null; body: string }[]).map(row => ({ id: row.id, threadId: row.threadId, value: parseProgramStoreJson(row.body) }));
+  return durableStateRows(store, kind, invalidProgramState, {threadId});
 }
 function checkedToolProgram(value: unknown, programId: string, threadId: string | null): ToolProgramV1 {
   const program = checkedProgramState(toolProgramV1Schema, value);

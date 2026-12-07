@@ -503,6 +503,7 @@ export function ShellSidebar({
           aria-keyshortcuts={rowShortcuts}
           aria-describedby={[locked ? reorderPauseId : '', compactSettled ? '' : `thread-project-${item.id}`].filter(Boolean).join(' ') || undefined}
           onKeyDown={event => {
+            let hoverKeyHandled = false;
             if (onPlaceThread && event.altKey && event.key === 'Enter') {
               event.preventDefault();
               onPlaceThread(item);
@@ -510,6 +511,9 @@ export function ShellSidebar({
             }
             if (!document.querySelector('dialog[open]')) {
               if (event.key === 'Escape') {
+                trigger.onKeyDown?.(event);
+                hoverKeyHandled = true;
+                if (event.defaultPrevented) return;
                 event.preventDefault();
                 event.stopPropagation();
                 if (!reorder.cancel()) searchRef.current?.focus();
@@ -528,7 +532,7 @@ export function ShellSidebar({
               }
             }
             if (reorder.key(item, event)) return;
-            trigger.onKeyDown?.(event);
+            if (!hoverKeyHandled) trigger.onKeyDown?.(event);
           }}
           aria-label={threadRowLabel(item)}
           aria-current={item.id === selectedId ? 'page' : undefined}
