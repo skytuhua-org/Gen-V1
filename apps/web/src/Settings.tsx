@@ -263,14 +263,14 @@ export interface SettingsActions {
 export function Settings({snapshot, ...actions}: SettingsActions & {snapshot: Snapshot}) {
   return <SettingsView {...actions} data={settingsDataFromSnapshot(snapshot)} draftReferences={() => Promise.resolve(snapshotDraftReferences(snapshot))}/>;
 }
-interface GrantResourceRow { id: string; threadId: string; kind: string; label: string; writable: boolean; path: string }
+type GrantResourceRow = SettingsData['resources'][number];
 function GrantResources({resources, busy, setBusy, setError, refresh}: {resources: readonly GrantResourceRow[]; busy: boolean; setBusy: (value: boolean) => void; setError: (message: string) => void; refresh: () => Promise<void>}) {
-  const groups: {key: string; label: string; kind: string; path: string; writable: boolean; grants: {id: string; threadId: string}[]}[] = [];
+  const groups: {key: string; label: string; kind: string; path: string; writable: boolean; grants: GrantResourceRow[]}[] = [];
   for (const resource of resources) {
     const key = `${resource.path}${resource.writable ? '|w' : '|r'}`;
     const existing = groups.find(group => group.key === key);
-    if (existing) existing.grants.push({id: resource.id, threadId: resource.threadId});
-    else groups.push({key, label: resource.label, kind: resource.kind, path: resource.path, writable: resource.writable, grants: [{id: resource.id, threadId: resource.threadId}]});
+    if (existing) existing.grants.push(resource);
+    else groups.push({key, label: resource.label, kind: resource.kind, path: resource.path, writable: resource.writable, grants: [resource]});
   }
   const [menu, setMenu] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -307,6 +307,8 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
   if (groups.length === 0) return <p className="settings-empty">No granted resources.</p>;
   return <>{groups.map(group => {
     const count = group.grants.length;
+    const ownerCount = new Set(group.grants.map(grant => grant.threadId)).size;
+    const ownerLabel = ownerCount === 1 ? group.grants[0].threadTitle || '1 thread' : `${ownerCount} threads`;
     const items = [
       {id: 'read-only', label: 'Read only', checked: !group.writable, onSelect: () => changePermission(group, false)},
       {id: 'approved-changes', label: 'Approved changes allowed', checked: group.writable, onSelect: () => changePermission(group, true)},
@@ -315,6 +317,7 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
     return <div key={group.key} ref={element => { if (element) rows.current.set(group.key, element); else rows.current.delete(group.key); }} className={`grant-row${removing === group.key ? ' removing' : ''}`}>
       <div className="grant-main">
         <strong>{group.label}{count > 1 && <span className="grant-count">×{count}</span>}</strong>
+        <span className="grant-owners" title={ownerLabel}>Granted to {ownerLabel}</span>
         <span>{group.kind} · {group.writable ? 'Approved changes allowed' : 'Read only'}</span>
         <code>{group.path}</code>
       </div>
