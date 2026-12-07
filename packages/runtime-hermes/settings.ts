@@ -6,7 +6,7 @@ import {HarnessError,type Message,type Operation,type ResourceGrant,type StartRu
 import type {Store} from '../storage/store.ts';
 import type {SkillSummary} from '../contracts/skills.ts';
 import {getPreferences} from '../contracts/preferences.ts';
-import {createHostTools,hostSystemPrompt,loadDomainTools,PLAIN_ANSWER_SYSTEM_PROMPT,type HostPromptModules} from '../runtime-pi/tool-definitions.ts';
+import {createHostTools,hostSystemPrompt,loadDomainTools,PLAIN_ANSWER_SYSTEM_PROMPT,withPersonalInstructions,type HostPromptModules} from '../runtime-pi/tool-definitions.ts';
 import {proposeTaskProfile} from '../core/token-efficiency-profile.ts';
 import type {HermesSettings} from './index.ts';
 import {z} from 'zod';
@@ -333,7 +333,7 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  return {
   config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly&&!directLane?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...compression},
   skillPolicy:{enabled:!directLane||hasActiveSkills,allowWrites:!readOnly&&!directLane,...(directLane?{backgroundReview:false}:{}),disabledNames:disabled,protectedNames},
-  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:repositoryLane?READ_ONLY_REPOSITORY_SYSTEM_PROMPT:codingLane?SCOPED_CODING_SYSTEM_PROMPT:plain?PLAIN_ANSWER_SYSTEM_PROMPT:hostSystemPrompt(input?.memory,modules),
+  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:withPersonalInstructions(repositoryLane?READ_ONLY_REPOSITORY_SYSTEM_PROMPT:codingLane?SCOPED_CODING_SYSTEM_PROMPT:plain?PLAIN_ANSWER_SYSTEM_PROMPT:hostSystemPrompt(input?.memory,modules),input?.personalInstructions),
   hostTools:work?childTools:plain?[]:directLane?laneTools:hostTools,
   ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':codingLane?'scoped-coding':'plain',...(codingLane&&input!.inputId.startsWith('operation-result:')?{plainAnswerFreshSession:true}:{}),plainAnswerPrompt:plainAnswerText(input!.prompt)+laneResourceSuffix}:{}),
  };

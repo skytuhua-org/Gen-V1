@@ -16,7 +16,7 @@ import type {ReviewForkHandleV1,ReviewForkRequestV1} from '../contracts/backgrou
 import {isConnectionProviderId} from '../contracts/connections.ts';
 import {createRuntime} from '../runtime/index.ts';
 import {secureDirectory,within} from '../runtime-official/manifest.ts';
-import {createHostTools,hostSystemPrompt,loadDomainTools} from '../runtime-pi/tool-definitions.ts';
+import {createHostTools,hostSystemPrompt,loadDomainTools,withPersonalInstructions} from '../runtime-pi/tool-definitions.ts';
 import {selectProgramTools,PROGRAM_TOOL_NAMES} from '../core/tool-program-tools.ts';
 import {encodeInput} from '../runtime-pi/input-envelope.ts';
 import {plainAnswerText} from './settings.ts';
@@ -373,7 +373,7 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
     const admittedTools=new Set(tools.map(tool=>tool.name)),useCandidateSchemas=candidateSchemas&&!admittedTools.has('agent_result');
     const progressiveTools=progressiveEnabled()?createProgressiveToolSession(tools.map(tool=>({name:tool.name,description:tool.description,schema:tool.parameters,exposure:hermesContextExposure(tool.name,GENERATED_APPS_ENABLED,useCandidateSchemas)})),name=>progressiveEnabled()&&admittedTools.has(name)):undefined;
     const provider=input.modelId.split('/')[0];if(!isConnectionProviderId(provider))throw error('HERMES_MODEL_INVALID','Select a supported native connection model.');if(input.accountId){const account=options.accounts?.get(input.accountId);if(!account||!account.enabled||account.providerId!==provider)throw error('HERMES_ACCOUNT_INVALID','The selected saved account does not match this model.');}if(options.accounts?.isSigningIn?.(provider,input.accountId??null))throw error('ACCOUNT_SIGNING_IN','Wait for account sign-in to finish.');const lease=options.accounts?.claimUse?.(provider,input.accountId??null);
-    const systemPrompt=projectContextSystemPrompt(input,captured.systemPrompt??hostSystemPrompt(input.memory)),contextRequested=!options.readOnly&&capabilityEnabled('context.compilerV1');
+    const systemPrompt=projectContextSystemPrompt(input,captured.systemPrompt??withPersonalInstructions(hostSystemPrompt(input.memory),input.personalInstructions)),contextRequested=!options.readOnly&&capabilityEnabled('context.compilerV1');
     const contextBinding=contextRequested&&contextCapabilities.get(source)===true?nativeContextBinding(input,systemPrompt,tools):undefined;
     let release!:()=>void;const done=new Promise<void>(resolve=>{release=resolve;});let owner!:Owner;
     const beforeInference=async(metadata:ModelRequest)=>{

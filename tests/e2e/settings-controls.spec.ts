@@ -218,6 +218,19 @@ test('font sizes accept individual keystrokes and commit only bounded values',as
   await size.fill('');await size.pressSequentially('99');await expect(size).toHaveAttribute('aria-invalid','true');await size.press('Tab');await expect(size).toHaveValue('99');expect(commands.filter(command=>command.type==='settings.update')).toHaveLength(1);
 });
 
+test('settings search hides but does not unmount unsaved appearance edits',async({page})=>{
+  const {dialog,nav,search}=await openSettings(page);
+  await nav.getByRole('tab',{name:'Appearance',exact:true}).click();
+  const size=dialog.getByRole('spinbutton',{name:'Chat size',exact:true});
+  await size.fill('20');
+  await search.fill('chat width');
+  await expect(dialog.getByRole('button',{name:/^Chat width/})).toBeVisible();
+  await expect(size).toBeHidden();
+  await search.fill('');
+  await expect(size).toBeVisible();
+  await expect(size).toHaveValue('20');
+});
+
 test('saving a project color preserves the active appearance preview',async({page})=>{
   const host=await openSettings(page);host.snapshot.threads[0].projectId='preview-project';host.snapshot.threads[0].projectName='Preview project';await host.publish();
   await host.nav.getByRole('tab',{name:'Appearance',exact:true}).click();await host.dialog.getByRole('combobox',{name:'Density',exact:true}).click();await page.getByRole('option',{name:/^Touch/}).click();
