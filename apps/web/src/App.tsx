@@ -1291,7 +1291,14 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
       event.preventDefault(); setSettingsOpen(false); return;
     }
     if (document.querySelector('dialog[open]:not(.thread-switcher-dialog)')) return;
-    const stopEscape = preferences.keybindings.stop === 'Escape' && matchesShortcut(event, 'Escape');
+    const stopOwner = () => { const focused = snapshotRef.current.threads.find(item => item.id === placedThread.current); const owner = focused?.runId ? focused : modelThreadRef.current; if (!owner || (!owner.runId && owner.status !== 'working')) return false; void stopConversation(owner, host?.composers ?? sharedComposers).then(() => refresh()).catch(error => reportError(messageOf(error))); return true; };
+    // Editable targets own every key: no global binding may fire from text
+    // entry. The stop chord alone is evaluated, and only consumes the event
+    // when a working owner was actually found and stop was initiated.
+    if (editableTarget) {
+      if (matchesShortcut(event, preferences.keybindings.stop) && stopOwner()) event.preventDefault();
+      return;
+    }
     const sw = switcherRef.current;
     if (sw) {
       if (matchesShortcut(event, preferences.keybindings.threadCycleForward) || matchesShortcut(event, preferences.keybindings.threadCycleBackward) || event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'Enter' || event.key === 'Escape') {
@@ -1303,7 +1310,6 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
         return;
       }
     }
-    if (!stopEscape && !event.ctrlKey && !event.metaKey && !event.altKey && editableTarget) return;
     const sidebarDigit =
       matchesShortcut(event, preferences.keybindings.threadSidebar1) ? 1 :
       matchesShortcut(event, preferences.keybindings.threadSidebar2) ? 2 :
@@ -1341,7 +1347,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     else if (matchesShortcut(event, preferences.keybindings.toggleSidebar)) { event.preventDefault(); if (mobile) setSidebarOpen(value => !value); else setLayout(value => ({ ...value, sidebarCollapsed: !value.sidebarCollapsed })); }
     else if (matchesShortcut(event, preferences.keybindings.toggleRightPanel)) { event.preventDefault(); if (panelOpenRef.current) { rescuePanelFocus(); setLayout(value => ({ ...value, rightPanelOpen: false })); } else { panelFocusOnOpen.current = true; setLayout(value => ({ ...value, rightPanelOpen: true })); } }
     else if (matchesShortcut(event, preferences.keybindings.openSettings)) { event.preventDefault(); setSettingsSection('general'); setSettingsOpen(true); }
-    else if (matchesShortcut(event, preferences.keybindings.stop)) { const focused = snapshotRef.current.threads.find(item => item.id === placedThread.current); const owner = focused?.runId ? focused : modelThreadRef.current; if (owner?.runId) { event.preventDefault(); void stopConversation(owner, host?.composers ?? sharedComposers).then(() => refresh()).catch(error => reportError(messageOf(error))); } }
+    else if (matchesShortcut(event, preferences.keybindings.stop)) { if (stopOwner()) event.preventDefault(); }
     else if (!editableTarget && matchesShortcut(event, chordFor('show-shortcuts'))) { event.preventDefault(); setSettingsSection('keybindings'); setSettingsOpen(true); }
     if (matchesShortcut(event, 'Escape') && !event.defaultPrevented) { setSidebarOpen(false);  }
   }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, [preferences.keybindings.search, preferences.keybindings.newThread, preferences.keybindings.toggleSidebar, preferences.keybindings.toggleRightPanel, preferences.keybindings.openSettings, preferences.keybindings.stop, preferences.keybindings.threadCycleForward, preferences.keybindings.threadCycleBackward, preferences.keybindings.threadNextUnread, preferences.keybindings.threadSidebar1, preferences.keybindings.threadSidebar2, preferences.keybindings.threadSidebar3, preferences.keybindings.threadSidebar4, preferences.keybindings.threadSidebar5, preferences.keybindings.threadSidebar6, preferences.keybindings.threadSidebar7, preferences.keybindings.threadSidebar8, preferences.keybindings.threadSidebar9, selectedId, thread?.id, mobile, refresh, host?.composers, settingsOpen, layout.rightPanelOpen, focusStandardPanel]);
