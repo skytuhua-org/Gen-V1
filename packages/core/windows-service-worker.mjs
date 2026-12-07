@@ -48,14 +48,24 @@ if (!specPath) {
 
 const spec = JSON.parse(readFileSync(specPath, 'utf8'));
 const now = () => new Date().toISOString();
+const renameReplacing = (temporary, path) => {
+  let lastError;
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    try { renameSync(temporary, path); return; } catch (error) {
+      lastError = error;
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes(error?.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
+    }
+  }
+  throw lastError;
+};
 const writeJson = (path, value) => {
   mkdirSync(dirname(path), { recursive: true });
   const temporary = `${path}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`);
-  // Windows rename does not reliably replace an existing destination. Missing
-  // or malformed status is unproven evidence, never success.
-  rmSync(path, { force: true });
-  renameSync(temporary, path);
+  // Keep the prior destination until replacement; transient Windows sharing
+  // violations are retried rather than creating a missing-status window.
+  renameReplacing(temporary, path);
 };
 const appendLine = (path, line) => {
   mkdirSync(dirname(path), { recursive: true });

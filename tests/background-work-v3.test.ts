@@ -2337,7 +2337,7 @@ describe("M10 v6 completeness regressions", () => {
     finish();
     await ticking;
     await waitFor(() => f.store.all<{ workId: string }>("backgroundAdvisory").some(row => row.workId === work.workId));
-    expect(f.store.all<{ workId: string }>("backgroundAdvisory").find(row => row.workId === work.workId)).toMatchObject({ invalidated: true, advisory: { kind: "idle-review" } });
+    expect(f.store.all<{ workId: string }>("backgroundAdvisory").find(row => row.workId === work.workId)).toMatchObject({ invalidated: true, advisory: { kind: "idle-review", historical: true } });
   });
 
 
@@ -2861,12 +2861,20 @@ describe("foreground process transfer runner foundation", () => {
     let output = "";
     foreground.stdout?.on("data", chunk => { output += chunk.toString("utf8"); });
     const closed = new Promise<void>(resolve => foreground.once("close", () => resolve()));
-    const waiting = new Promise<{ exitCode: number | null; termination: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" }>(resolve => foreground.once("exit", exitCode => resolve({ exitCode, termination: "NONE" })));
+    let releaseWait = (_value: { exitCode: number | null; termination: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" }) => {};
+    const waiting = new Promise<{ exitCode: number | null; termination: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" }>(resolve => { releaseWait = value => resolve(value); });
+    let releaseTeardown = () => {};
+    const teardownGate = new Promise<void>(resolve => { releaseTeardown = () => resolve(); });
+    let teardownStarted = false;
     const processHandle = {
       pid: foreground.pid ?? 0,
       tree: async () => [foreground.pid ?? 0],
       wait: () => waiting,
-      terminate: async () => { if (foreground.exitCode === null && foreground.signalCode === null) foreground.kill("SIGKILL"); },
+      terminate: async () => {
+        teardownStarted = true;
+        if (foreground.exitCode === null && foreground.signalCode === null) foreground.kill("SIGKILL");
+        await teardownGate;
+      },
       log: async () => ({ text: output, truncated: false }),
       stdioClosed: closed,
     };
@@ -2879,6 +2887,11 @@ describe("foreground process transfer runner foundation", () => {
       profileId: "direct-test-profile", profileVersion: 1, executableSha256: "0".repeat(64),
       argv: ["-e", "setTimeout(()=>process.stdout.write('must-be-cut'),5000)"], cwd: f.root, admittedAt: new Date().toISOString(),
     });
+    await waitFor(() => teardownStarted, 3_000);
+    releaseWait({ exitCode: null, termination: "CANCELLED" });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(f.coordinator.work(work.workId).state).toBe("RUNNING");
+    releaseTeardown();
     await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED", 3_000);
     expect(f.coordinator.work(work.workId).outcome).toBe("FAILED");
     expect(output).not.toContain("must-be-cut");

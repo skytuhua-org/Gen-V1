@@ -33,6 +33,10 @@ export function parseSourceLines(text: string): SourceLine[] {
 function clamp(value: number, low: number, high: number) {
 	return Math.max(low, Math.min(high, value));
 }
+/** Rows outside the host logical-line model, including the preview's phantom trailing row, are not attribution picks. */
+export function canPickLineAttributionRow(row: number, lineCount: number): boolean {
+	return Number.isInteger(row) && row >= 1 && row <= lineCount;
+}
 /** Strict whole-number parse: optional whitespace, optional sign, base-10 digits only; null rejects fractions, exponents, letters and unsafe integers. */
 export function parseGoToLine(raw: string): number | null {
 	const trimmed = raw.trim();
@@ -51,6 +55,8 @@ interface ProjectTextPreviewProps {
 	/** Fresh search target: line to reveal centrally and highlight. `targetSeq` must increase per new target so repeats re-reveal. */
 	targetLine?: number;
 	targetSeq?: number;
+	/** Line-attribution pick mode and retained logical line highlight. */
+	attribution?: { active: boolean; line: number | null; lineCount: number; onPick: (line: number) => void };
 }
 
 export function ProjectTextPreview({
@@ -61,6 +67,7 @@ export function ProjectTextPreview({
 	preferences = DEFAULT_PREFERENCES,
 	targetLine,
 	targetSeq = 0,
+	attribution,
 }: ProjectTextPreviewProps) {
 	const lines = useMemo(() => parseSourceLines(text), [text]);
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -434,6 +441,8 @@ export function ProjectTextPreview({
 				ref={wrap ? observeRow : undefined}
 				className="files-text-row"
 				data-line={index}
+				data-attribution={attribution?.line === index + 1 ? "true" : undefined}
+				onClick={attribution?.active && canPickLineAttributionRow(index + 1, attribution.lineCount) ? () => attribution.onPick(index + 1) : undefined}
 				data-target={target === index ? "true" : undefined}
 			>
 				<span className="files-text-gutter" aria-hidden="true">
@@ -443,8 +452,10 @@ export function ProjectTextPreview({
 				<span
 					className={
 						target === index
-							? "files-text-cell files-matching-line"
-							: "files-text-cell"
+							? `files-text-cell files-matching-line${attribution?.line === index + 1 ? " files-attribution-line" : ""}`
+							: attribution?.line === index + 1
+								? "files-text-cell files-attribution-line"
+								: "files-text-cell"
 					}
 				>
 					{sel ? (

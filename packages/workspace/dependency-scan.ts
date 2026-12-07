@@ -1,4 +1,5 @@
-import {createHash, randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import { sha256Hex as sha256 } from '../core/hash.ts';
 import {HarnessError, type Operation} from '../contracts/index.ts';
 import type {Store} from '../storage/store.ts';
 import {storedExecutionOperation} from '../core/execution-context-state.ts';
@@ -17,7 +18,6 @@ import {matchRemoteAlerts, normalizeFindings, type RemoteAlertEvidence} from './
 
 export const DEPENDENCY_SCAN_KIND = 'integration.dependency.scan';
 export const DEPENDENCY_SCAN_RESULT = 'dependencyScan';
-const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 export const dependencyScopeKey = (owner: unknown) => sha256(JSON.stringify(owner));
 const RESULT_PAGE = 100;
 function invalidDependencyScanState(): never {
@@ -139,7 +139,7 @@ export class DependencyScanService {
    throw new HarnessError('INVALID_OPERATION', 'Malformed dependency scan arguments');
   const stored = () => {
    const op = storedExecutionOperation(this.store, operation.id);
-   if (!op || op.threadId !== operation.threadId || op.kind !== DEPENDENCY_SCAN_KIND || op.revision !== operation.revision || op.status !== 'running' || !op.approved || createHash('sha256').update(JSON.stringify(op.args)).digest('hex') !== sha256(JSON.stringify(args)))
+   if (!op || op.threadId !== operation.threadId || op.kind !== DEPENDENCY_SCAN_KIND || op.revision !== operation.revision || op.status !== 'running' || !op.approved || sha256(JSON.stringify(op.args)) !== sha256(JSON.stringify(args)))
     throw new HarnessError('STALE_REVISION', 'The approved dependency check changed or was cancelled');
    return op;
   };

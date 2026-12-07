@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { HarnessError, type ModelInfo } from '../contracts/index.ts';
-import { hostSystemPrompt } from '../runtime-pi/tool-definitions.ts';
+import { hostSystemPrompt as renderHostSystemPrompt, withPersonalInstructions } from '../runtime-pi/tool-definitions.ts';
 import { terminateProcessTree } from '../runtime-pi/process-tree.ts';
 import { officialRuntimeCommand, officialRuntimeEnvironment, officialRuntimeHome } from './environment.ts';
 import { bounded, finite, type DriverContext, type HistoryReceipt, type OfficialDriver, type WireInput } from './internal.ts';
@@ -68,6 +68,7 @@ export async function openCursor(context: DriverContext, spawnChild: typeof spaw
   if(purpose==='context-auxiliary')throw new HarnessError('CONTEXT_AUXILIARY_UNSUPPORTED','This external adapter cannot provide an ephemeral context auxiliary session.');
   if (maintenance) throw new HarnessError('OFFICIAL_COMPACTION_UNSUPPORTED', 'The pinned Cursor SDK does not advertise a verifiable native compaction operation.');
   if (!context.current()) throw aborted();
+  const hostSystemPrompt = (memory: DriverContext['memory']) => withPersonalInstructions(renderHostSystemPrompt(memory), context.personalInstructions);
   const worker = startWorker(context.dataDir, context.taskDir, spawnChild, child => context.own(child));
   const startup = deferred<void>(); let closed = false; let settled = false; let initialized = false;
   let closeWork: Promise<void> | undefined;

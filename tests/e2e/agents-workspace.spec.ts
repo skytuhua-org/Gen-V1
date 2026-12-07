@@ -260,7 +260,7 @@ test('agent evidence separates reported outcome from verification and explains u
   await panel.getByRole('button', {name: 'Open evidence for evidence-work', exact: true}).click();
   await request;
   const evidence = page.getByRole('region', {name: 'Work output evidence', exact: true});
-  await expect(evidence).toContainText('Reported blocked — not verified.');
+  await expect(evidence).toContainText('Reported blocked (not verified).');
   await expect(evidence.getByRole('list', {name: 'Evidence references', exact: true})).toContainText('ev-current');
   await expect(evidence).toContainText('durable revision is 2, not claimed revision 1');
   await expect(evidence).toContainText('no durable evidence record exists at the claimed reference');
@@ -272,7 +272,7 @@ test('agent evidence separates reported outcome from verification and explains u
 for (const fixture of [
  {status: 'missing', label: 'reported output missing (not verified)', detail: 'Reported output missing (not verified).'},
  {status: 'changed', label: 'reported output changed (not verified)', detail: 'Reported output changed (not verified).'},
- {status: 'current', label: 'reported outcome unavailable — not verified', detail: 'Reported outcome unavailable — not verified.'},
+ {status: 'current', label: 'reported outcome unavailable (not verified)', detail: 'Reported outcome unavailable (not verified).'},
 ] as const) test(`an unreliable ${fixture.status} reported output cannot be described as a completed report`, async ({page}) => {
  const fixtureHost = await setup(page, false, false, true);
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [agentWorkRow({
@@ -293,7 +293,7 @@ for (const fixture of [
   await panel.getByRole('button', {name: `Open evidence for ${fixture.status}-output`, exact: true}).click();
   const evidence = page.getByRole('region', {name: 'Work output evidence', exact: true});
   await expect(evidence).toContainText(fixture.detail);
-  await expect(evidence).not.toContainText('Reported complete — not verified.');
+  await expect(evidence).not.toContainText('Reported complete (not verified).');
  } finally {fixtureHost.release();}
 });
 
