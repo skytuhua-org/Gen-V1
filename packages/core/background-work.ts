@@ -38,6 +38,10 @@ export interface BackgroundWorkRecord extends BackgroundWorkV1 {
   parentThreadId: string | null;
   advisory: boolean;
   invalidated: boolean;
+  /** Accepted human-response inputs whose first foreground run is an explicit
+   * continuation of this parked work. The bound epoch/run pair is exact; it
+   * never authorizes later independent foreground authority. */
+  ownerContinuations?: { inputId: string; epoch: number | null; runId: string | null }[];
   startedAtMs: number | null;
   settledAtMs: number | null;
   lastRunAtMs: number | null;
@@ -175,6 +179,7 @@ const backgroundWorkRecordSchema = backgroundWorkV1Schema.extend({
   }).nullable(),
   profileId: durableId.nullable(), intakeId: durableId.nullable(), projectId: durableId.nullable(), idleProfileId: durableId.nullable(), parentThreadId: durableId.nullable(),
   advisory: z.boolean(), invalidated: z.boolean(),
+  ownerContinuations: z.array(z.strictObject({ inputId: z.string().min(1).max(500), epoch: z.number().int().nonnegative().nullable(), runId: z.string().nullable() })).max(32).optional(),
   startedAtMs: safeMs.nullable(), settledAtMs: safeMs.nullable(), lastRunAtMs: safeMs.nullable(), error: z.string().nullable(),
   launchAdmission: z.strictObject({
     backendId: z.string().min(1), backendConfigurationDigest: z.string().nullable(), platformProofRef: z.string().nullable(),
@@ -204,6 +209,9 @@ const idleOptInSchema = z.strictObject({
 });
 const humanAnswerReceiptSchema = z.strictObject({
   responseDigest: Sha256Hex, inputId: z.string().min(1).max(500), requestRevision: z.number().int().positive(), acceptedAt: durableStamp, commandId: z.string().min(1),
+});
+const continuationOutboxSchema = z.looseObject({
+  threadId: z.string().min(1), runId: z.string().nullable().optional(),
 });
 const backgroundRequestSchema = z.looseObject({
   id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(), status: z.string().min(1),
@@ -1082,13 +1090,28 @@ export class BackgroundWorkCoordinator {
 
   // ---- wakeup delivery (S04) ----
 
+  /** A human answer is an admitted continuation only for the exact foreground
+   * run/epoch that dispatches its durable input. Before dispatch the strict
+   * owner still matches; after a later independent epoch this link is stale. */
+  private hasAdmittedContinuation(work: BackgroundWorkRecord, thread: Thread): boolean {
+    for (const continuation of work.ownerContinuations ?? []) {
+      const row = backgroundRow(this.store, "outbox", continuation.inputId);
+      if (!row || row.threadId !== work.owner.threadId) continue;
+      const input = continuationOutboxSchema.safeParse(row.value);
+      if (!input.success || input.data.threadId !== work.owner.threadId || typeof input.data.runId !== "string") continue;
+      if (continuation.epoch === null || continuation.runId === null || input.data.runId !== continuation.runId) continue;
+      if (thread.epoch === continuation.epoch && (thread.runId == null || thread.runId === continuation.runId)) return true;
+    }
+    return false;
+  }
+
   /** Owner custody checks shared by scheduled delivery and direct starts: a
    * revoked or drifted owner admits no new execution, whichever path asks. */
   private revalidateOwner(work: BackgroundWorkRecord): { ok: true } | { ok: false; blockedReason: string } {
     const thread = this.currentThread(work.owner.threadId);
     if (!thread || this.store.get("archivedThread", work.owner.threadId)) return { ok: false, blockedReason: "OWNER_REVOKED" };
     const runMatches = work.owner.runId === null ? thread.runId === null : thread.runId === work.owner.runId;
-    if (!runMatches || thread.epoch !== work.owner.epoch) return { ok: false, blockedReason: "OWNER_REVOKED" };
+    if ((!runMatches || thread.epoch !== work.owner.epoch) && !this.hasAdmittedContinuation(work, thread)) return { ok: false, blockedReason: "OWNER_REVOKED" };
     if (work.owner.projectId !== (thread.projectId ?? null) || work.owner.workspaceId !== (thread.workspaceId ?? null)) return { ok: false, blockedReason: "SCOPE_CHANGED" };
     if (work.owner.accountBinding !== (thread.accountId ?? null)) return { ok: false, blockedReason: "ACCOUNT_MISMATCH" };
     const authority = this.revalidateAuthority?.(work);
@@ -1247,6 +1270,27 @@ export class BackgroundWorkCoordinator {
     });
   }
 
+  /** Bind an accepted human continuation to the exact foreground run/epoch
+   * that admits its durable input. This is called inside the host's input-processing
+   * transaction, so a later independent epoch cannot be mistaken for that continuation. */
+  noteFollowUpDispatch(inputs: readonly { id: string; threadId: string }[], runId: string, epoch: number): void {
+    const dispatched = new Map(inputs.map(input => [input.id, input.threadId] as const));
+    for (const work of storedWorks(this.store)) {
+      if (!work.ownerContinuations?.length) continue;
+      let changed = false;
+      const ownerContinuations = work.ownerContinuations.map(continuation => {
+        if (continuation.runId !== null || dispatched.get(continuation.inputId) !== work.owner.threadId) return continuation;
+        changed = true;
+        return { ...continuation, runId, epoch };
+      });
+      if (!changed) continue;
+      this.store.put("backgroundWork", work.workId, work.owner.threadId, {
+        ...work, ownerContinuations, updatedAt: iso(this.now()),
+        history: [...work.history, { from: work.state, to: work.state, at: iso(this.now()), note: "Human continuation bound to its admitted foreground run." }].slice(-50),
+      });
+    }
+  }
+
   // ---- human handoffs (S05, D04, T04) ----
 
   requestHumanStep(command: HostCommand, input: { requestId: string; owner: ToolOwner; questionRevision: number; responseSchema: Record<string, unknown>; requiredAction: "answer" | "approval" | "credential"; workId: string }): HumanStepV1 {
@@ -1301,12 +1345,14 @@ export class BackgroundWorkCoordinator {
         if (!this.enqueueFollowUp) throw new HarnessError("FOLLOW_UP_UNAVAILABLE", "This host cannot enqueue the durable follow-up.");
         this.enqueueFollowUp({ id: inputId, threadId: step.resumeBinding.threadId, content: `Human response for ${input.requestId}\n${JSON.stringify(envelope)}` });
       }
+      const ownerContinuations = [...(work.ownerContinuations ?? []).filter(item => item.inputId !== inputId), { inputId, epoch: null, runId: null }].slice(-32);
+      const continuedWork = this.transition(work, work.state, { ownerContinuations }, "Human response admitted as a bounded owner continuation.");
       this.store.put("humanAnswerReceipt", receiptKey, step.owner.threadId, { responseDigest, inputId, requestRevision: input.revision, acceptedAt: iso(this.now()), commandId: command.id });
       this.store.put("humanStep", input.requestId, step.owner.threadId, { ...step, deliveryState: "ANSWERED" });
       const request = storedRequest(this.store, input.requestId);
       if (request && request.threadId === step.owner.threadId && request.status === "pending" && request.revision === input.revision)
         this.store.put("request", request.id, request.threadId, { ...request, revision: request.revision + 1, status: "accepted", response: input.response });
-      if (work.state === "WAITING_HUMAN") this.transition(work, "QUEUED", {}, "Human response accepted; one durable follow-up enqueued.");
+      if (continuedWork.state === "WAITING_HUMAN") this.transition(continuedWork, "QUEUED", {}, "Human response accepted; one durable follow-up enqueued.");
       return { inputId, replayed: false, requestRevision: input.revision, workId: work.workId };
     }).result as { inputId: string; replayed: boolean; requestRevision: number; workId?: string };
     if (!accepted.replayed && accepted.workId) {

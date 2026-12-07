@@ -1491,6 +1491,52 @@ describe("M10 review regressions", () => {
     expect(() => f.coordinator.respondHumanStep(command("background.human.respond", {}, "thread-1"), { requestId: "req-1", revision: 1, response: { a: 1 } })).toThrowError(expect.objectContaining({ code: "CAPABILITY_DENIED" }));
     expect(followUps).toHaveLength(0);
   });
+  it("an accepted human answer authorizes its bounded continuation epoch", async () => {
+    const f = fixture({ executionGate: allowObserved, enqueueFollowUp: input => {
+      f.store.put("outbox", input.id, input.threadId, { id: input.id, threadId: input.threadId, content: input.content, status: "persisted", runId: null });
+    } });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "continued", command: cmdSpec(f.root, ["-e", "0"]) });
+    f.coordinator.requestHumanStep(command("background.human.request"), { requestId: "req-cont", owner: f.owner, questionRevision: 1, responseSchema: {}, requiredAction: "answer", workId: work.workId });
+    f.coordinator.respondHumanStep(command("background.human.respond", {}, "thread-1"), { requestId: "req-cont", revision: 1, response: { ok: true } });
+    const inputId = "human:req-cont:1";
+    const current = f.store.get<Thread>("thread", f.thread.id)!;
+    f.store.internal("fixture.continuation-delivery", f.thread.id, () => {
+      const input = f.store.get<{ id: string; threadId: string; content: string }>("outbox", inputId)!;
+      f.store.put("outbox", inputId, f.thread.id, { ...input, status: "handled", runId: "continuation-run" });
+      f.coordinator.noteFollowUpDispatch([{ id: inputId, threadId: f.thread.id }], "continuation-run", current.epoch + 1);
+      f.store.put("thread", f.thread.id, f.thread.id, { ...current, runId: null, epoch: current.epoch + 1, status: "ready" });
+    });
+    const started = await f.coordinator.startCommand(work.workId);
+    expect(started.blockedReason).toBeNull();
+    await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED");
+    expect(f.coordinator.work(work.workId).outcome).toBe("SUCCEEDED");
+  });
+  it("a human continuation does not revive work after a later foreground epoch", async () => {
+    const f = fixture({ executionGate: allowObserved, enqueueFollowUp: input => {
+      f.store.put("outbox", input.id, input.threadId, { id: input.id, threadId: input.threadId, content: input.content, status: "persisted", runId: null });
+    } });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "stale continuation", command: cmdSpec(f.root, ["-e", "0"]) });
+    f.coordinator.requestHumanStep(command("background.human.request"), { requestId: "req-stale-cont", owner: f.owner, questionRevision: 1, responseSchema: {}, requiredAction: "answer", workId: work.workId });
+    f.coordinator.respondHumanStep(command("background.human.respond", {}, "thread-1"), { requestId: "req-stale-cont", revision: 1, response: { ok: true } });
+    const inputId = "human:req-stale-cont:1";
+    const current = f.store.get<Thread>("thread", f.thread.id)!;
+    f.store.internal("fixture.continuation-delivery", f.thread.id, () => {
+      const input = f.store.get<{ id: string; threadId: string; content: string }>("outbox", inputId)!;
+      f.store.put("outbox", inputId, f.thread.id, { ...input, status: "handled", runId: "continuation-run" });
+      f.coordinator.noteFollowUpDispatch([{ id: inputId, threadId: f.thread.id }], "continuation-run", current.epoch + 1);
+      f.store.put("thread", f.thread.id, f.thread.id, { ...current, runId: null, epoch: current.epoch + 1, status: "ready" });
+    });
+    f.store.internal("fixture.independent-run", f.thread.id, () => {
+      const latest = f.store.get<Thread>("thread", f.thread.id)!;
+      f.store.put("thread", f.thread.id, f.thread.id, { ...latest, runId: "independent-run", epoch: latest.epoch + 1, status: "working" });
+    });
+    const result = await f.coordinator.startCommand(work.workId);
+    expect(result.state).toBe("BLOCKED");
+    expect(result.blockedReason).toBe("OWNER_REVOKED");
+    expect(result.processIdentity).toBeNull();
+  });
   it("host-event wakeups deliver when the host publishes an allowlisted event", async () => {
     const f = fixture({ executionGate: allowObserved });
     enable("jobs.backgroundV1");

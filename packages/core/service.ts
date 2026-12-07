@@ -2359,6 +2359,7 @@ export class Service {
         this.store.put("outbox", input.id, threadId, { ...input,...claimed,status: "processing", runId: ctx.runId, enteredRuntime: false });
         if(receipt){const op=this.store.get<Operation>('operation',receipt.operationId);if(op)this.operationData(op);}
       }
+      this.backgroundWork.noteFollowUpDispatch(inputs.map(input => ({ id: input.id, threadId: input.threadId })), ctx.runId, ctx.epoch);
       if(before)this.requestCustody.advanceAdmission(before,this.requestBasis(this.thread(threadId),modelId,thread.thinkingLevel));
       return { runId: ctx.runId, inputIds: inputs.map(i => i.id) };
     });

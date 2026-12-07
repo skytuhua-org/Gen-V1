@@ -248,7 +248,10 @@ describe("M10 human handoff host binding", () => {
     const inputId = (answered.result as { inputId: string }).inputId;
     await new Promise(resolve => setTimeout(resolve, 80));
     expect(starts).toContain(inputId);
-    expect(store.get<{ status: string }>("outbox", inputId)!.status).toBe("processing");
+    const processing = store.get<{ status: string; runId: string | null }>("outbox", inputId)!;
+    expect(processing.status).toBe("processing");
+    const ownerThread = store.get<Thread>("thread", thread.id)!;
+    expect(service.backgroundWork.work(work.workId).ownerContinuations).toEqual([{ inputId, runId: processing.runId, epoch: ownerThread.epoch }]);
   });
   it("binds one human follow-up to exact runtime acknowledgment and handling without a duplicate", async () => {
     const { runtime, starts, followUps, emit } = handoffRuntime({ sessionPath: () => join(root, "session.json"), followUp: "record", processing: "every", history: "inputs" });
