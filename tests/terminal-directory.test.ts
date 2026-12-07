@@ -100,6 +100,15 @@ describe('terminalDirectoryProofs', () => {
 		const old = proofs.mint(subject, Date.now() - 11 * 60 * 1000);
 		expect(proofs.verify(old, subject)).toBe(false);
 		expect(proofs.verify('v1.zzzz.' + 'a'.repeat(43), subject)).toBe(false);
+		// The final base64url character carries only four meaningful digest bits,
+		// so several spellings decode to identical bytes. Every mutation of it —
+		// including decode-colliding ones — must reject; only canonical spells verify.
+		const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+		const last = proof[proof.length - 1]!;
+		for (const replacement of alphabet) {
+			if (replacement === last) continue;
+			expect(proofs.verify(proof.slice(0, -1) + replacement, subject), `mutation to ${replacement}`).toBe(false);
+		}
 	});
 });
 

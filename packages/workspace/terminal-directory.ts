@@ -44,6 +44,10 @@ class TerminalDirectoryProofs{
   const expires=Number.parseInt(match[2]!,36);if(!Number.isSafeInteger(expires)||now>expires)return false;
   const expected=createHmac('sha256',this.key).update(this.payload(subject,expires)).digest();
   const supplied=Buffer.from(match[3]!,'base64url');
+  // 43 unpadded base64url characters carry 258 bits for a 256-bit digest, so the
+  // final character's low two bits are discarded on decode. Reject non-canonical
+  // spellings or up to four distinct strings would verify as the same proof.
+  if(supplied.toString('base64url')!==match[3])return false;
   return expected.length===supplied.length&&timingSafeEqual(expected,supplied);
  }
 }
