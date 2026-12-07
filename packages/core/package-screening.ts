@@ -138,7 +138,7 @@ export async function screenPackage(identity: PackageIdentity, advisory: Advisor
       (typeof result.asOf !== 'string' || !Number.isFinite(Date.parse(result.asOf)))) {
     throw new HarnessError('INVALID_INPUT', 'A clean advisory result requires an explicit, valid database snapshot time.');
   }
-  const asOf = typeof result.asOf === 'string' ? result.asOf : checkedAt;
+  const asOf = typeof result.asOf === 'string' && Number.isFinite(Date.parse(result.asOf)) ? result.asOf : checkedAt;
   const snapshotTime = Date.parse(asOf);
   const snapshotAge = Date.parse(checkedAt) - snapshotTime;
   const freshSnapshot = Number.isSafeInteger(snapshotAge) && snapshotAge >= 0 &&

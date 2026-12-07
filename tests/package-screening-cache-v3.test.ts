@@ -114,6 +114,17 @@ describe('M03 cached package screening authority', () => {
     await expect(screenPackage(identity, { database: `${database}x`, query: advisory.query }, { now })).rejects.toThrow(/bounded advisory database/i);
   });
 
+  it('preserves an exact-match denial when the provider snapshot timestamp is malformed', async () => {
+    const advisory: AdvisoryDatabase = {
+      database: 'current-db',
+      query: async () => ({ status: 'MATCH', asOf: 'not-a-timestamp', advisoryIds: ['TEST-MALFORMED-SNAPSHOT'] }),
+    };
+    const result = await screenPackage(identity, advisory, { now });
+    expect(result.record).toMatchObject({ status: 'KNOWN_BAD', decision: 'DENY' });
+    expect(Date.parse(result.record.advisory.asOf)).not.toBeNaN();
+    expect(screeningGate(result.record)).toBe('BLOCK');
+  });
+
   it('does not reuse an earlier operator exception without a current exception', async () => {
     const stored = cache();
     const first = await screenPackage(identity, unavailable, { cache: stored, now, exception });
