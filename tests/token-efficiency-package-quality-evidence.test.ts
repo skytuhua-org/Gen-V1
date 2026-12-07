@@ -102,10 +102,11 @@ describe('offline blind quality evidence packaging', () => {
       expect(statSync(join(outDir, 'pregrader-batch.json')).mode & 0o077).toBe(0);
       expect(statSync(outDir).mode & 0o077).toBe(0);
     } else {
-      const owner = execFileSync('whoami', { encoding: 'utf8' }).trim().toLowerCase();
       const acl = execFileSync('icacls', [outDir], { encoding: 'utf8' }).toLowerCase();
-      expect(acl).toContain(owner);
       expect(acl).not.toContain('builtin\\users');
+      expect(acl).not.toContain('builtin\\administrators');
+      expect(acl).not.toContain('nt authority\\system');
+      expect(acl).not.toContain('owner rights');
     }
   });
 
