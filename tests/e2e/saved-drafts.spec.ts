@@ -27,6 +27,17 @@ async function seed(page:Page,kind:'rich'|'full'|'corrupt'){
  if(kind==='rich')await j.journalWrite(e.excerptDraftKey(owner.threadId),[e.captureTerminalExcerpt({terminalId:'current-terminal',projectId:owner.projectId,threadId:owner.threadId,selection:'Current output'})]);
  },{owner,kind});
 }
+test('long saved prompt previews are labelled keyboard scroll regions without visual resizing',async({page})=>{
+ await setup(page);const longText=Array.from({length:24},(_,i)=>`Line ${i+1} of a long saved prompt`).join('\n');await save(page,longText,'Long keyboard preview');await open(page);
+ const popoverPreview=page.getByRole('group',{name:'Saved prompt preview · Long keyboard preview',exact:true});await expect(popoverPreview).toBeVisible();
+ expect(await popoverPreview.evaluate(el=>{const s=getComputedStyle(el);return {tab:el.tabIndex,clipped:el.clientHeight<el.scrollHeight,maxHeight:s.maxHeight,overflowY:s.overflowY,wrap:s.overflowWrap,fontSize:s.fontSize,lineHeight:s.lineHeight};})).toEqual({tab:0,clipped:true,maxHeight:'72px',overflowY:'auto',wrap:'anywhere',fontSize:'12px',lineHeight:'18px'});
+ await popoverPreview.focus();await page.keyboard.press('ArrowDown');expect(await popoverPreview.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);await page.keyboard.press('End');expect(await popoverPreview.evaluate(el=>el.scrollTop+el.clientHeight)).toBeGreaterThanOrEqual(await popoverPreview.evaluate(el=>el.scrollHeight)-1);
+ expect(await popoverPreview.evaluate(el=>{const s=getComputedStyle(el);return [s.outlineStyle,s.outlineWidth];})).toEqual(['solid','2px']);
+ await page.getByRole('button',{name:'Restore',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Restore saved draft',exact:true}),dialogPreview=dialog.getByRole('group',{name:'Saved prompt text preview',exact:true});await expect(dialogPreview).toBeVisible();
+ expect(await dialogPreview.evaluate(el=>{const s=getComputedStyle(el);return {tab:el.tabIndex,clipped:el.clientHeight<el.scrollHeight,maxHeight:s.maxHeight,overflowY:s.overflowY,wrap:s.overflowWrap};})).toEqual({tab:0,clipped:true,maxHeight:'200px',overflowY:'auto',wrap:'anywhere'});
+ await dialogPreview.focus();await page.keyboard.press('ArrowDown');expect(await dialogPreview.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);await page.keyboard.press('Space');await expect(dialog).toBeVisible();
+ await page.setViewportSize({width:360,height:800});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await expect(dialogPreview).toBeInViewport();
+});
 test('named save, reload, delete/cancel and empty state stay local',async({page})=>{
  const writes=await setup(page);await open(page);await expect(page.getByText('No saved drafts yet.',{exact:false})).toBeVisible();await page.keyboard.press('Escape');await save(page);await page.reload();await expect(draft(page)).toBeEnabled();await open(page);await expect(page.getByText('Review the release notes',{exact:true})).toBeVisible();await page.getByLabel('Delete draft Review the release notes').click();await page.getByRole('button',{name:'Cancel',exact:true}).click();await open(page);await expect(page.getByText('Review the release notes',{exact:true})).toBeVisible();await page.getByLabel('Delete draft Review the release notes').click();await page.getByRole('button',{name:'Delete draft',exact:true}).click();await open(page);await expect(page.getByText('No saved drafts yet.',{exact:false})).toBeVisible();expect(writes).toEqual([]);
 });

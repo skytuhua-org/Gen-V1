@@ -7,7 +7,7 @@
 .saved-drafts-popover li>svg {flex:0 0 auto;margin-block-start:var(--ui-space-1);}
 .saved-drafts-copy {min-width:0;flex:1;overflow-wrap:anywhere;}
 .saved-drafts-copy strong {font-size:13px;font-weight:500;}
-.saved-drafts-copy p {color:var(--muted);font-size:12px;line-height:1.5;margin:var(--ui-space-1) 0;white-space:pre-wrap;max-height:72px;overflow:auto;}
+.saved-drafts-copy-preview {color:var(--muted);font-size:12px;line-height:1.5;margin:var(--ui-space-1) 0;white-space:pre-wrap;max-height:72px;overflow:auto;}
 .saved-drafts-copy small {overflow-wrap:anywhere;}
 .saved-drafts-row-actions {display:flex;flex-direction:column;align-items:flex-end;flex:0 0 auto;gap:var(--ui-space-1);}
 .saved-drafts-row-actions button {white-space:normal;max-width:100px;font-size:12px;}
