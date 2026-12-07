@@ -33,7 +33,7 @@ export function StartupSettings() {
     <div className="settings-row-copy"><h2>Start at sign-in</h2>
       {!available && <p>Available in the installed app.</p>}
       {available && <p>Open Gen V1 when you sign in to Windows.
-        {state.openAtLogin && !state.enabledByWindows && <> Windows disabled startup for this app — re-enable it or turn the switch on again. <button type="button" className="quiet" disabled={busy} onClick={() => void bridge!.openStartupApps?.().catch(() => {})}>Open Startup apps<ExternalLink size={12}/></button></>}
+        {state.openAtLogin && !state.enabledByWindows && <> Windows disabled startup for this app. Re-enable it or turn the switch on again. <button type="button" className="quiet" disabled={busy} onClick={() => void bridge!.openStartupApps?.().catch(() => {})}>Open Startup apps<ExternalLink size={12}/></button></>}
       </p>}
     </div>
     {available && <div className="settings-row-control">

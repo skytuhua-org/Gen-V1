@@ -87,6 +87,8 @@ export interface VerificationPanelModel {
   staleBanner: boolean;
   summary: { verified: number; failed: number; unverified: number; blocked: number; missing: string[] };
   rows: VerificationPanelRow[];
+  /** Present only when historical evidence exceeded the bounded row page. */
+  rowsOmitted?: number;
   /** Bounded scoped findings for the current owner only. `omitted` counts
    * findings beyond the cap so the panel can say the list is truncated. */
   findings: { rows: VerificationFindingRow[]; omitted: number };
@@ -144,6 +146,7 @@ function checkDetails(obs: CheckObservationV1 | VisualObservationV1): Verificati
   };
 }
 
+const ROWS_CAP = 8192;
 const FINDINGS_CAP = 50;
 const FINDING_FILE_BYTES = 4 * 1024 * 1024;
 
@@ -159,16 +162,19 @@ function findingBlobDigest(rootPath: string, relative: string): string | null {
     try {
       const info = fstatSync(fd);
       if (!info.isFile() || info.size > FINDING_FILE_BYTES) return null;
-      const body = Buffer.alloc(info.size);
+      // Read one byte beyond the recorded size and re-stat after the read. A
+      // growing file must never be truncated into a false byte-identity proof.
+      const body = Buffer.alloc(info.size + 1);
       let offset = 0;
       while (offset < info.size) {
-        const count = readSync(fd, body, offset, info.size - offset, null);
+        const count = readSync(fd, body, offset, info.size + 1 - offset, null);
         if (count === 0) return null;
         offset += count;
       }
+      if (offset !== info.size || readSync(fd, body, info.size, 1, null) !== 0 || fstatSync(fd).size !== info.size) return null;
       const hash = createHash('sha1');
       hash.update(`blob ${info.size}\0`);
-      hash.update(body);
+      hash.update(body.subarray(0, info.size));
       return hash.digest('hex');
     } finally { closeSync(fd); }
   } catch {
@@ -176,17 +182,15 @@ function findingBlobDigest(rootPath: string, relative: string): string | null {
   }
 }
 
-function findingRows(store: Store, threadId: string, rootPath: string | null): { rows: VerificationFindingRow[]; omitted: number } {
-  const all = new SecurityFindingLedger(store).all(threadId)
+function findingRows(all: SecurityFindingV1[], rootPath: string | null, liveFindingDigest: (finding: SecurityFindingV1) => string | null): { rows: VerificationFindingRow[]; omitted: number } {
+  const ordered = all
     .slice()
     .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt) || b.updatedAt.localeCompare(a.updatedAt));
   const rows: VerificationFindingRow[] = [];
-  for (const finding of all.slice(0, FINDINGS_CAP)) {
+  for (const finding of ordered.slice(0, FINDINGS_CAP)) {
+    const live = liveFindingDigest(finding);
     let sourceState: VerificationFindingRow['sourceState'] = 'INDETERMINATE';
-    if (rootPath) {
-      const live = findingBlobDigest(rootPath, finding.source.path);
-      sourceState = live === null ? 'UNAVAILABLE' : live === finding.source.blobSha ? 'CURRENT' : 'STALE';
-    }
+    if (rootPath) sourceState = live === null ? 'UNAVAILABLE' : live === finding.source.blobSha ? 'CURRENT' : 'STALE';
     rows.push({
       findingId: finding.findingId,
       path: finding.source.path,
@@ -343,14 +347,24 @@ export async function verificationPanelModel(store: Store, threadId: string, bas
     counts.missing.push(...req.missing);
   }
   const allFindings = new SecurityFindingLedger(store).all(threadId);
+  const findingDigestCache = new Map<SecurityFindingV1, string | null>();
+  // Both finding projections in one response must derive from the same live
+  // byte comparison; otherwise a concurrent source edit can make them disagree.
+  const liveFindingDigest = (finding: SecurityFindingV1) => {
+    if (!findingRoot) return null;
+    if (!findingDigestCache.has(finding)) findingDigestCache.set(finding, findingBlobDigest(findingRoot, finding.source.path));
+    return findingDigestCache.get(finding) ?? null;
+  };
   const securityItems: SecurityFindingView[] = allFindings.slice(0, FINDINGS_CAP).map(finding => {
     let freshness: SecurityFindingView['freshness'] = 'INDETERMINATE';
     if (findingRoot) {
-      const live = findingBlobDigest(findingRoot, finding.source.path);
+      const live = liveFindingDigest(finding);
       freshness = live !== null && live === finding.source.blobSha ? 'CURRENT' : 'STALE';
     }
     const {provenance, evidenceQuality, ...rest} = finding;
     return {...rest, evidenceQuality: evidenceQuality ?? 'UNVERIFIED', freshness, scopeAuthority: provenance ? 'HOST_RECORDED' : 'UNVERIFIED', executionId: provenance?.executionId ?? null};
   });
-  return { label: latest ? (recomputed?.label ?? latest.label) : null, staleBanner, summary: counts, rows, findings: findingRows(store, threadId, findingRoot), ...(allFindings.length ? {securityFindings: {items: securityItems, truncated: allFindings.length > FINDINGS_CAP, invalid: 0}} : {}) };
+  const rowsOmitted = Math.max(0, rows.length - ROWS_CAP);
+  const visibleRows = rowsOmitted ? rows.slice(0, ROWS_CAP) : rows;
+  return { label: latest ? (recomputed?.label ?? latest.label) : null, staleBanner, summary: counts, rows: visibleRows, ...(rowsOmitted ? {rowsOmitted} : {}), findings: findingRows(allFindings, findingRoot, liveFindingDigest), ...(allFindings.length ? {securityFindings: {items: securityItems, truncated: allFindings.length > FINDINGS_CAP, invalid: 0}} : {}) };
 }

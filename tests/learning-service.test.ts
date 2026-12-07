@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Service} from '../packages/core/service.ts';
 import {Store} from '../packages/storage/store.ts';
-import type {RuntimeAdapter,RuntimeCallbacks,StartRun,Thread} from '../packages/contracts/index.ts';
+import type {Operation,RuntimeAdapter,RuntimeCallbacks,StartRun,Thread} from '../packages/contracts/index.ts';
 
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanups.splice(0).reverse())await close();});
@@ -123,4 +123,47 @@ it('centers session recall on a padded query in a long result',async()=>{
  const second=await x.start();
  const recall=await x.service.tool({name:'session_search',args:{query:` \t${term} \n`,limit:2}},second);
  expect(recall).toMatchObject({matches:[{threadId:first.threadId,content:expect.stringContaining(term)}]});
+});
+
+
+it('rejects contradictory learning source custody evidence during review tools',async()=>{
+ const x=await fixture(),run=await x.start();for(let i=0;i<10;i++)await x.service.tool({name:'ui_discover',args:{}},run);x.settle(run);await vi.waitFor(()=>expect(x.reviews[0]?.starts).toHaveLength(1));const reviewer=x.reviews[0],review=reviewer.starts[0],current=x.store.get<Thread>('thread',run.threadId)!;
+ x.store.internal('fixture.contradictory-source',run.threadId,()=>x.store.put('thread',run.threadId,run.threadId,{...current,id:'foreign-thread'}));
+ await expect(reviewer.callbacks.onTool({name:'skills_list',args:{}},review)).rejects.toMatchObject({code:'LEARNING_STORE_INVALID'});
+});
+
+it('rejects contradictory learning operation evidence during review tools',async()=>{
+ const x=await fixture(),run=await x.start();for(let i=0;i<10;i++)await x.service.tool({name:'ui_discover',args:{}},run);
+ x.store.internal('fixture.operation-evidence',run.threadId,()=>x.store.put('operation','learning-operation',run.threadId,{id:'learning-operation',threadId:run.threadId,revision:1,kind:'ui.discover',description:'Inspect the workspace',args:{},resourceIds:[],preconditions:{},status:'succeeded',approved:true,createdAt:new Date().toISOString()}));
+ x.settle(run);await vi.waitFor(()=>expect(x.reviews[0]?.starts).toHaveLength(1));const reviewer=x.reviews[0],review=reviewer.starts[0],operationRow=x.store.get<Operation>('operation','learning-operation')!;
+ x.store.internal('fixture.contradictory-operation',run.threadId,()=>x.store.put('operation','learning-operation',run.threadId,{...operationRow,threadId:'foreign-thread'}));
+ await expect(reviewer.callbacks.onTool({name:'skills_list',args:{}},review)).rejects.toMatchObject({code:'LEARNING_STORE_INVALID'});
+});
+
+it('does not settle learning status from foreign custody',async()=>{
+ const x=await fixture(),run=await x.start();for(let i=0;i<10;i++)await x.service.tool({name:'ui_discover',args:{}},run);x.settle(run);await vi.waitFor(()=>expect(x.reviews[0]?.starts).toHaveLength(1));const reviewer=x.reviews[0];
+ x.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','learningStatus','global');
+ reviewer.callbacks.onEvent({...reviewer.starts[0],type:'settled'});await vi.waitFor(()=>expect(vi.mocked(reviewer.runtime.dispose)).toHaveBeenCalled());
+ expect(x.store.snapshot().learning?.lastReview?.status).toBe('reviewing');
+});
+
+it('fails closed when unanswered detail evidence contradicts SQL custody',async()=>{
+ const x=await fixture(),run=await x.start();
+ x.store.internal('fixture.detail-evidence',run.threadId,()=>{
+  x.store.put('request','learning-request',run.threadId,{id:'learning-request',threadId:run.threadId,artifactId:null,revision:1,title:'Choose',prompt:'Choose an option',responseSchema:{},basis:[],status:'pending',detailRequests:[{id:'detail-input',kind:'explain',optionId:'focused',status:'pending'}]});
+  x.store.put('outbox','detail-input',run.threadId,{id:'detail-input',threadId:run.threadId,content:'Explain the focused option',status:'persisted',runId:run.runId});
+ });
+ const input=x.store.get<{threadId:string}>('outbox','detail-input')!;
+ x.store.internal('fixture.contradictory-detail',run.threadId,()=>x.store.put('outbox','detail-input',run.threadId,{...input,threadId:'foreign-thread'}));
+ await expect(x.send('run.stop',{},run.threadId)).rejects.toMatchObject({code:'LEARNING_STORE_INVALID'});
+});
+
+it('does not validate detail evidence that cannot belong to the ending run',async()=>{
+ const x=await fixture(),run=await x.start();
+ x.store.internal('fixture.queued-detail-evidence',run.threadId,()=>{
+  x.store.put('request','learning-request',run.threadId,{id:'learning-request',threadId:run.threadId,artifactId:null,revision:1,title:'Choose',prompt:'Choose an option',responseSchema:{},basis:[],status:'pending',detailRequests:[{id:'detail-input',kind:'explain',optionId:'focused',status:'pending'}]});
+  x.store.put('outbox','detail-input',run.threadId,{id:'detail-input',threadId:'foreign-thread',content:'Explain the focused option',status:'persisted',runId:null});
+ });
+ await x.send('run.stop',{},run.threadId);
+ expect(x.store.get<{detailRequests:{status:string}[]}>('request','learning-request')?.detailRequests[0].status).toBe('pending');
 });

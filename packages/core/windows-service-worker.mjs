@@ -10,14 +10,24 @@ if (!specPath) {
 
 const spec = JSON.parse(readFileSync(specPath, 'utf8'));
 const now = () => new Date().toISOString();
+const renameReplacing = (temporary, path) => {
+  let lastError;
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    try { renameSync(temporary, path); return; } catch (error) {
+      lastError = error;
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes(error?.code)) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
+    }
+  }
+  throw lastError;
+};
 const writeJson = (path, value) => {
   mkdirSync(dirname(path), { recursive: true });
   const temporary = `${path}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`);
-  // Windows rename does not reliably replace an existing destination. Missing
-  // or malformed status is unproven evidence, never success.
-  rmSync(path, { force: true });
-  renameSync(temporary, path);
+  // Keep the prior destination until replacement; transient Windows sharing
+  // violations are retried rather than creating a missing-status window.
+  renameReplacing(temporary, path);
 };
 const appendLine = (path, line) => {
   mkdirSync(dirname(path), { recursive: true });
@@ -32,7 +42,8 @@ const stdoutPath = spec.stdoutPath;
 const stderrPath = spec.stderrPath;
 const deadlineMs = spec.deadlineMs;
 let child = null;
-let finished = false;
+let finishing = false;
+let finalWritten = false;
 let termination = 'NONE';
 let stopRequested = false;
 
@@ -43,11 +54,69 @@ writeJson(statusPath, {
 
 const outputErrors = [];
 let outputClosed = Promise.resolve();
+const appendBytes = (path, bytes) => {
+  mkdirSync(dirname(path), { recursive: true });
+  const fd = openSync(path, 'a');
+  try { if (bytes?.length) writeFileSync(fd, bytes); } finally { closeSync(fd); }
+};
+const runTeardown = () => new Promise(resolve => {
+  if (!spec.teardown || typeof spec.teardown !== 'object') return resolve(null);
+  const stdoutFile = join(dirname(receiptPath), 'teardown-stdout.bin');
+  const stderrFile = join(dirname(receiptPath), 'teardown-stderr.bin');
+  rmSync(stdoutFile, { force: true });
+  rmSync(stderrFile, { force: true });
+  const timeoutMs = Math.max(1, Math.min(Number.isSafeInteger(spec.teardown.timeoutMs) ? spec.teardown.timeoutMs : 30_000, 120_000));
+  const stdoutChunks = [], stderrChunks = [];
+  let stdoutBytes = 0, stderrBytes = 0, timedOut = false, settled = false;
+  const appendChunk = (streamName, chunk) => {
+    const chunks = streamName === 'stdout' ? stdoutChunks : stderrChunks;
+    let used = streamName === 'stdout' ? stdoutBytes : stderrBytes;
+    const remaining = 1024 * 1024 - used;
+    if (remaining > 0) chunks.push(chunk.subarray(0, remaining));
+    used += chunk.length;
+    if (streamName === 'stdout') stdoutBytes = used; else stderrBytes = used;
+  };
+  const complete = result => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    appendBytes(stdoutFile, Buffer.concat(stdoutChunks));
+    appendBytes(stderrFile, Buffer.concat(stderrChunks));
+    resolve(result);
+  };
+  let timer;
+  let teardownChild;
+  try {
+    teardownChild = spawn(spec.teardown.executable, Array.isArray(spec.teardown.argv) ? spec.teardown.argv.map(String) : [], {
+      cwd: spec.teardown.cwd,
+      env: { ...process.env, ...(spec.teardown.environment ?? {}) },
+      shell: false,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (error) {
+    resolve({ confirmed: false, exitCode: null, signal: null, error: error instanceof Error ? error.message : String(error) });
+    return;
+  }
+  teardownChild.stdout.on('data', chunk => appendChunk('stdout', chunk));
+  teardownChild.stderr.on('data', chunk => appendChunk('stderr', chunk));
+  timer = setTimeout(() => {
+    timedOut = true;
+    try { teardownChild.kill(); } catch { /* close handles the bounded outcome */ }
+  }, timeoutMs);
+  teardownChild.once('error', error => complete({ confirmed: false, exitCode: null, signal: null, error: error instanceof Error ? error.message : String(error) }));
+  teardownChild.once('close', (exitCode, signal) => complete({
+    confirmed: !timedOut && exitCode === 0,
+    exitCode: typeof exitCode === 'number' ? exitCode : null,
+    signal: signal ?? null,
+    ...(timedOut ? { error: `Teardown exceeded ${timeoutMs} ms` } : {}),
+  }));
+});
 const finish = (exitCode, signal, reason) => {
-  if (finished) return;
-  finished = true;
-  clearInterval(poller);
-  void outputClosed.then(() => {
+  if (finishing || finalWritten) return;
+  finishing = true;
+  void outputClosed.then(async () => {
+    const teardown = await runTeardown();
     const observedAt = now();
     const captureFailed = outputErrors.length > 0;
     const finalReason = captureFailed && reason === 'NONE' ? 'SPAWN_ERROR' : reason;
@@ -56,15 +125,18 @@ const finish = (exitCode, signal, reason) => {
       exitCode, signal: signal ?? null, termination: finalReason, observedAt,
       stopAcknowledged: stopRequested,
       ...(captureFailed ? { outputError: outputErrors.join('; ') } : {}),
+      ...(teardown ? { teardownConfirmed: teardown.confirmed, teardownExitCode: teardown.exitCode, teardownSignal: teardown.signal, ...(teardown.error ? { teardownError: teardown.error } : {}) } : {}),
     });
     writeJson(statusPath, {
       state: 'exited', specDigest: spec.specDigest, workerPid: process.pid, childPid: child?.pid ?? null,
       startedAt: startedAtIso, updatedAt: observedAt, stopAcknowledged: stopRequested,
       exitCode, termination: finalReason,
     });
+    finalWritten = true;
+    clearInterval(poller);
     // Do not call process.exit here: the terminal status is written only after
     // stdout/stderr file streams finish, then the event loop drains naturally.
-    process.exitCode = captureFailed ? 1 : exitCode ?? 1;
+    process.exitCode = captureFailed || teardown?.confirmed === false ? 1 : exitCode ?? 1;
   });
 };
 
@@ -128,24 +200,27 @@ child.once('close', (exitCode, signal) => {
 });
 
 const poller = setInterval(() => {
-  if (finished) return;
-  if (existsSync(stopPath)) {
-    if (!stopRequested) {
-      stopRequested = true;
-      termination = 'CANCELLED';
+  if (finalWritten) return;
+  if (!finishing) {
+    if (existsSync(stopPath)) {
+      if (!stopRequested) {
+        stopRequested = true;
+        termination = 'CANCELLED';
+        terminateTree();
+      }
+    } else if (Number.isSafeInteger(deadlineMs) && Date.now() >= deadlineMs && termination === 'NONE') {
+      termination = 'TIMEOUT';
       terminateTree();
     }
-  } else if (Number.isSafeInteger(deadlineMs) && Date.now() >= deadlineMs && termination === 'NONE') {
-    termination = 'TIMEOUT';
-    terminateTree();
   }
-  // A running/stopping row without a fresh heartbeat is stale evidence after
-  // a supervisor or OS boundary; never let it masquerade as a live process.
+  // A running/stopping/finishing row without a fresh heartbeat is stale
+  // evidence after a supervisor or OS boundary. Teardown is asynchronous so
+  // this heartbeat remains live while bounded cleanup completes.
   if (startedAtIso && Date.now() - lastHeartbeatMs >= 1_000) {
     lastHeartbeatMs = Date.now();
     writeJson(statusPath, {
-      state: termination === 'NONE' ? 'running' : 'stopping', specDigest: spec.specDigest, workerPid: process.pid, childPid: child?.pid ?? null,
-      startedAt: startedAtIso, updatedAt: now(), stopAcknowledged: false,
+      state: finishing ? 'finishing' : termination === 'NONE' ? 'running' : 'stopping', specDigest: spec.specDigest, workerPid: process.pid, childPid: child?.pid ?? null,
+      startedAt: startedAtIso, updatedAt: now(), stopAcknowledged: stopRequested,
     });
   }
 }, 100);

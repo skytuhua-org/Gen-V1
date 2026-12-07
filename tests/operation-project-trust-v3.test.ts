@@ -9,6 +9,7 @@ import { resolveGrant } from '../packages/core/security.ts';
 import { Service } from '../packages/core/service.ts';
 import { Store } from '../packages/storage/store.ts';
 import { ProjectTrustLedger } from '../packages/core/project-trust.ts';
+import { OperationProjectTrustHost } from '../packages/core/operation-project-trust.ts';
 import { operationProjectTrustReviewSchema, operationProjectTrustReceiptSchema, operationProjectTrustStatusSchema } from '../packages/contracts/operation-project-trust.ts';
 import * as domain from '../packages/capabilities/index.ts';
 import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
@@ -117,6 +118,29 @@ it('returns host-computed metadata, requires explicit unrestricted selection, th
   expect(seam.launches).toBe(0);
   await f.approve(); await f.service.dispatchOperation(f.operation.id);
   expect(seam.launches).toBe(1); expect(await readFile(join(f.project, 'effect.log'), 'utf8')).toBe('x');
+});
+
+it('fails closed for malformed durable operation, grant, and archive evidence', async () => {
+  const f = await fixture();
+  const status = () => f.service.projectTrust.status(f.target);
+  expect(status()).toMatchObject({ enabled: true });
+  f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'operation', f.operation.id);
+  expect(() => status()).toThrowError(expect.objectContaining({ code: 'EXECUTION_CONTEXT_STORE_INVALID' }));
+  f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run(f.thread.id, 'operation', f.operation.id);
+  f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'operationProjectTrustRequirement', f.operation.id);
+  const disabledHost = new OperationProjectTrustHost(f.store, { enabled: false, assertHostActive() {} });
+  try { expect(() => disabledHost.status(f.target)).toThrowError(expect.objectContaining({ code: 'PROJECT_TRUST_STORE_INVALID' })); }
+  finally { disabledHost.dispose(); }
+  f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run(f.thread.id, 'operationProjectTrustRequirement', f.operation.id);
+
+  const resourceId = f.operation.resourceIds[0]!, resource = f.store.get<Record<string, unknown>>('resource', resourceId)!;
+  f.store.internal('fixture.malformed-grant', f.thread.id, () => f.store.put('resource', resourceId, f.thread.id, { ...resource, label: undefined }));
+  expect(() => status()).toThrowError(expect.objectContaining({ code: 'TOOL_AUTHORITY_STORE_INVALID' }));
+  f.store.internal('fixture.restore-grant', f.thread.id, () => f.store.put('resource', resourceId, f.thread.id, resource));
+  expect(status()).toMatchObject({ enabled: true });
+
+  f.store.internal('fixture.malformed-archive', f.thread.id, () => f.store.put('archivedThread', f.thread.id, f.thread.id, 1));
+  expect(() => status()).toThrowError(expect.objectContaining({ code: 'EXECUTION_CONTEXT_STORE_INVALID' }));
 });
 
 it('rejects altered transport metadata and keeps client mutations out of host review custody', async () => {

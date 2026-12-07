@@ -9,8 +9,23 @@ type Outcome = AttemptUsageInputV1['outcome'];
 type Raw = AttemptUsageInputV1['raw'];
 
 export type PiAttemptUsage = Pick<AttemptUsageInputV1,
-  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'pricing' | 'measurementRef'
+  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'pricing' | 'measurementRef' | 'measurementCoverage'
 > & { providerId: string; modelId: string };
+
+/** Exact pinned-route coverage is complete when every emitted receipt is a
+ * physical attempt with exact coverage and each physical identity reaches a
+ * terminal outcome. Successful exact invocations intentionally omit synthetic
+ * invocation-boundary rows; unresolved rows therefore make coverage incomplete. */
+export function completeExactPhysicalCoverage(receipts: readonly PiAttemptUsage[], rejected: number): boolean {
+  if (rejected !== 0 || receipts.length === 0 || receipts.some(receipt => receipt.attemptScope !== 'physical_attempt' || receipt.measurementCoverage !== 'exact')) return false;
+  const terminal = new Set<string>();
+  const identities = new Set<string>();
+  for (const receipt of receipts) {
+    identities.add(receipt.attemptId);
+    if (receipt.outcome !== 'unknown') terminal.add(receipt.attemptId);
+  }
+  return [...identities].every(attemptId => terminal.has(attemptId));
+}
 
 const absentUsage: Readonly<Raw> = { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null, reportedCost: null };
 const maxResponseIdentities = 512;
@@ -30,7 +45,7 @@ function derivedPricing(selected: Model, raw: Raw): AttemptUsageInputV1['pricing
   const counters = [raw.input, raw.output, raw.cacheRead, raw.cacheWrite];
   if (counters.some(value => value === null || !Number.isSafeInteger(value) || value < 0)) return null;
   const [input, output, cacheRead, cacheWrite] = counters as number[];
-  const uncached = input - cacheRead;
+  const uncached = input - cacheRead - cacheWrite;
   if (uncached < 0) return null;
   const amount = (uncached * inputRate + cacheRead * cacheReadRate + cacheWrite * cacheWriteRate + output * outputRate) / 1_000_000;
   if (!Number.isFinite(amount) || amount < 0) return null;
@@ -52,8 +67,10 @@ function responseUsage(value: unknown): Raw {
 }
 
 /** Observe the installed Pi stream hook without changing dispatch, retry, or
- * decoding. A stream invocation alone is not proof of a physical attempt.
- * Even on the known Responses shape, intermediate SDK retries may be hidden. */
+ * decoding. In pinned pi-ai@1.8.0 the OpenAI Responses transport disables the
+ * SDK's hidden retry loop; Pi agent retries re-enter this hook as separate
+ * stream invocations. A positive per-call maxRetries remains opaque because
+ * retryProviderRequest can hide pre-stream failures inside one invocation. */
 export function observePiAttemptUsage(stream: Stream, selected: Model, phase: () => Phase, emit: (receipt: PiAttemptUsage) => void): Stream {
   const responseIds = new Set<string>();
   const binding = { providerId: selected.provider, modelId: `${selected.provider}/${selected.id}` };
@@ -65,12 +82,15 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
 
   return async (model, context, options) => {
     const currentPhase = phase();
+    const exactCoverage = knownRoute && sameModel(selected, model) && (options?.maxRetries ?? 0) === 0;
     const coverage: PiAttemptUsage = {
       ...binding, attemptId: randomUUID(), phase: currentPhase, attemptScope: 'unresolved',
       dispatch: 'dispatch_uncertain', outcome: 'unknown', source: 'unavailable', format: 'unknown',
-      raw: { ...absentUsage }, pricing: null, measurementRef: 'pi-ai@1.8.0:opaque-dispatch-coverage',
+      raw: { ...absentUsage }, pricing: null, measurementRef: exactCoverage ? 'pi-ai@1.8.0:exact-dispatch-coverage' : 'pi-ai@1.8.0:opaque-dispatch-coverage',
+      measurementCoverage: exactCoverage ? 'exact' : 'opaque',
     };
-    publish(coverage);
+    if (!exactCoverage) publish(coverage);
+    let physicalObserved = false;
     const active = new Map<string, PiAttemptUsage>();
     const observe = (frame: unknown, actual: Model) => {
       // Never infer a raw format from a provider name or a compatible route.
@@ -90,7 +110,9 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
           ...binding, attemptId: randomUUID(), phase: currentPhase, attemptScope: 'physical_attempt',
           dispatch: 'dispatched', outcome: 'unknown', source: 'provider_response', format: 'openai-responses',
           raw: { ...absentUsage }, pricing: null, measurementRef: 'pi-ai@1.8.0:openai@7.59.0:responses-provider-stream',
+          measurementCoverage: exactCoverage ? 'exact' : 'opaque',
         };
+        physicalObserved = true;
         if (type === 'response.created') {
           active.set(id, receipt);
           publish(receipt);
@@ -104,7 +126,7 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
     };
     const settle = (outcome: Outcome) => {
       if (outcome === 'unknown') return;
-      publish({ ...coverage, outcome });
+      if (!exactCoverage || !physicalObserved) publish({ ...coverage, outcome });
       if (outcome === 'completed') return;
       for (const receipt of active.values()) publish({ ...receipt, outcome });
       active.clear();

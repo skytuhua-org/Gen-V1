@@ -119,6 +119,32 @@ async function visualFixture(record?: VisualDocumentRecord, presentation?: { int
 	};
 }
 
+it("announces recovery and preserves the local draft after a lost save response", async () => {
+	const { frame, errors, close } = await visualFixture();
+	try {
+		await frame.getByRole("button", { name: "Edit", exact: true }).click();
+		const input = frame.locator("#pv-json");
+		const draft = (await input.inputValue()) + "\n";
+		await input.fill(draft);
+		await frame.evaluate(() => {
+			window.__PV_FAIL_COMMIT = true;
+		});
+		await frame.getByRole("button", { name: "Save", exact: true }).click();
+		const recover = frame.getByRole("button", { name: "Recover saved revision" });
+		await recover.waitFor();
+		const status = frame.getByRole("status");
+		expect(await status.textContent()).toBe("Save unconfirmed");
+		await recover.press("Enter");
+		await recover.waitFor({ state: "hidden" });
+		expect(await status.textContent()).toBe("Saved revision recovered. Your local draft is kept.");
+		expect(await input.inputValue()).toBe(draft);
+		expect(await frame.getByRole("alert").count()).toBe(0);
+		expect(errors).toEqual([]);
+	} finally {
+		await close();
+	}
+});
+
 it("keeps JSON typing focused through autosave and renders source labels as text inside an opaque frame", async () => {
 	const { frame, errors, unexpected, close } = await visualFixture();
 	try {

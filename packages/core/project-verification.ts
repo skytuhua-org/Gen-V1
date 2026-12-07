@@ -16,6 +16,7 @@ import { digest, type Store } from '../storage/store.ts';
 import { VerificationArtifactStore } from './verification-artifacts.ts';
 import { runBrowserChecklist, type BrowserDriver } from './browser-verification.ts';
 import { observationMatchesThreadOwner } from './verification-gate.ts';
+import {storedExecutionArchiveMarker} from './execution-context-state.ts';
 import {checkedVerificationState, invalidVerificationState, storedVerificationApproval, storedVerificationRecipe, storedVerificationRecipes, storedVerificationThread, verificationStateRow, verificationStateRows} from './verification-state.ts';
 
 /** M06 project verification: approved recipes run through a fixed phase order
@@ -247,7 +248,7 @@ export function assertVerificationSourceRoot(store: Store, threadId: string, roo
     const project = thread?.projectId ? storedVerificationProject(store, thread.projectId) : null;
     type PhysicalRoot = {path: string; identity: {dev: string; ino: string}};
     const root = project ? storedVerificationRoot(store, project.id) : null;
-    if (!thread || !project || project.authority.kind !== 'local' || thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate' || store.get('archivedThread', threadId) || !root) throw denied();
+    if (!thread || !project || project.authority.kind !== 'local' || thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate' || storedExecutionArchiveMarker(store, threadId) || !root) throw denied();
     const attest = (value: PhysicalRoot) => {
       const info = lstatSync(value.path, {bigint: true});
       if (!info.isDirectory() || info.isSymbolicLink() || resolve(canonicalSync(value.path)) !== resolve(value.path) || String(info.dev) !== value.identity.dev || String(info.ino) !== value.identity.ino) throw denied();
@@ -259,7 +260,7 @@ export function assertVerificationSourceRoot(store: Store, threadId: string, roo
     if (resolve(rootPath) !== resolve((workspace ?? root).path)) throw denied();
     return JSON.stringify([project.id, root.path, root.identity, workspace?.id, workspace?.path, workspace?.identity]);
   } catch (error) {
-    if (error instanceof HarnessError && error.code === 'VERIFICATION_STORE_INVALID') throw error;
+    if (error instanceof HarnessError && ['VERIFICATION_STORE_INVALID', 'EXECUTION_CONTEXT_STORE_INVALID'].includes(error.code)) throw error;
     throw denied();
   }
 }
@@ -424,7 +425,7 @@ export class ProjectVerificationService {
       throw new HarnessError('BLOCKED_SOURCE_DRIFT', 'BLOCKED_SOURCE_DRIFT: the workspace identity no longer matches the approved recipe');
     const assertCurrent = () => {
       const thread = storedVerificationThread(this.store, owner.threadId);
-      if (control.signal?.aborted || !observationMatchesThreadOwner({owner}, thread) || thread?.runId !== owner.runId || thread?.epoch !== owner.epoch || this.store.get('archivedThread', owner.threadId))
+      if (control.signal?.aborted || !observationMatchesThreadOwner({owner}, thread) || thread?.runId !== owner.runId || thread?.epoch !== owner.epoch || storedExecutionArchiveMarker(this.store, owner.threadId))
         throw new HarnessError('CANCELLED_RUN', 'Verification execution owner was cancelled or changed');
       control.assertCurrent?.();
       const current = lstatSync(root, {bigint: true});
