@@ -302,12 +302,19 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   if(input.head!==undefined&&input.head!==status.head)throw new HarnessError('REVISION_CHANGED','The worktree changed. Refresh before running the check.');
   const{path}=await projects.binding(projectId,input.threadId);
   try{
-   const outgoing=(await projects.git(path,['rev-list',status.head,'--not','--remotes'])).trim().split('\n').filter(Boolean).slice(0,201);
-   const commitCap=200,capped=outgoing.length>commitCap,scanShas=(capped?outgoing.slice(0,commitCap):outgoing).reverse();
+   const outgoingEntries=(await projects.git(path,['rev-list','--parents',status.head,'--not','--remotes'])).trim().split('\n').filter(Boolean).slice(0,201);
+   const commitCap=200,capped=outgoingEntries.length>commitCap,scanEntries=(capped?outgoingEntries.slice(0,commitCap):outgoingEntries).reverse().map((line)=>line.split(' '));
    const merged={findings:[] as import('../../packages/workspace/secret-scan.ts').SecretScanResultV1['findings'],skipped:[] as import('../../packages/workspace/secret-scan.ts').SecretScanResultV1['skipped'],incompleteReasons:new Set<string>()};
    if(capped)merged.incompleteReasons.add('commit-cap');
-   for(const sha of scanShas){
-    const diff=await projects.git(path,['show','-m','--unified=0','--full-index','--no-ext-diff','--no-textconv','--format=','--patch',sha],undefined,undefined,SCAN_OUTPUT_LIMIT);
+   for(const entry of scanEntries){
+    const sha=entry[0],isMerge=entry.length>2;
+    // See github.ts: --remerge-diff scans exactly what a merge itself introduces.
+    let diff;
+    try{diff=await projects.git(path,['show',...(isMerge?['--remerge-diff']:[]),'--unified=0','--full-index','--no-ext-diff','--no-textconv','--format=','--patch',sha],undefined,undefined,SCAN_OUTPUT_LIMIT);}
+    catch(error){
+     if(error instanceof HarnessError&&error.code==='RESOURCE_LIMIT'){merged.incompleteReasons.add('unreadable');continue;}
+     throw error;
+    }
     const part=scanDiff(diff,{scope:'push',fingerprintKey:scanHost.key(),commit:{sha}});
     merged.findings.push(...part.findings);
     merged.skipped.push(...part.skipped);

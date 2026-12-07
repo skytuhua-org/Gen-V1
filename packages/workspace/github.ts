@@ -240,12 +240,25 @@ export class GitHubTools{
    if(scanHost.active()){
     const binding={head:status.head,branch:status.branch??''};
     try{
-     const outgoing=(await this.projects.git(path,['rev-list',status.head,'--not','--remotes'])).trim().split('\n').filter(Boolean).slice(0,201);
-     const commitCap=200,capped=outgoing.length>commitCap,scanShas=(capped?outgoing.slice(0,commitCap):outgoing).reverse();
+     const outgoingEntries=(await this.projects.git(path,['rev-list','--parents',status.head,'--not','--remotes'])).trim().split('\n').filter(Boolean).slice(0,201);
+     const commitCap=200,capped=outgoingEntries.length>commitCap,scanEntries=(capped?outgoingEntries.slice(0,commitCap):outgoingEntries).reverse().map((line)=>line.split(' '));
      const merged={version:1 as const,rulesVersion:1 as const,scope:'push' as const,findings:[] as import('./secret-scan.ts').SecretScanResultV1['findings'],skipped:[] as import('./secret-scan.ts').SecretScanResultV1['skipped'],incompleteReasons:new Set<string>()};
      if(capped)merged.incompleteReasons.add('commit-cap');
-     for(const sha of scanShas){
-      const diff=await this.projects.git(path,['show','-m','--unified=0','--full-index','--no-ext-diff','--no-textconv','--format=','--patch',sha],undefined,undefined,SCAN_OUTPUT_LIMIT);
+     for(const entry of scanEntries){
+      const sha=entry[0],isMerge=entry.length>2;
+      // Merges are scanned with --remerge-diff: exactly the content the merge
+      // itself introduces (conflict resolutions, evil-merge edits) in standard
+      // unified format. Inherited lines are already covered by their own
+      // outgoing commits or are already published - scanning them per-parent
+      // both missed nothing and produced false positives on published content.
+      let diff;
+      try{diff=await this.projects.git(path,['show',...(isMerge?['--remerge-diff']:[]),'--unified=0','--full-index','--no-ext-diff','--no-textconv','--format=','--patch',sha],undefined,undefined,SCAN_OUTPUT_LIMIT);}
+      catch(error){
+       // A patch too large to collect is unchecked, not unscannable: degrade
+       // to an incomplete (approvable) scan instead of hard-blocking the push.
+       if(error instanceof HarnessError&&error.code==='RESOURCE_LIMIT'){merged.incompleteReasons.add('unreadable');continue;}
+       throw error;
+      }
       const part=scanDiff(diff,{scope:'push',fingerprintKey:scanHost.key(),commit:{sha}});
       merged.findings.push(...part.findings);
       merged.skipped.push(...part.skipped);

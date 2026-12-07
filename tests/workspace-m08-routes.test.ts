@@ -143,3 +143,38 @@ it.runIf(process.platform === 'win32')('push-scope preflight route omits commit 
  expect(JSON.stringify(records)).toContain(sha);
 },60000);
 
+it.runIf(process.platform === 'win32')('push-scope preflight scans merge resolutions but not already-inherited content',async()=>{
+ __setCapabilityFlagForTests('workspace.secretScanV1',true);
+ const f=await fixture();
+ const inherited='ghp_'+'C'.repeat(36),resolution='ghp_'+'D'.repeat(36);
+ const git=(...args:string[])=>execFileSync('git',['-C',f.managed,...args],{encoding:'utf8',windowsHide:true}).trim();
+ // An outgoing feature commit carries its own secret; it is scanned as itself.
+ await writeFile(join(f.managed,'inherited.txt'),'token = "'+inherited+'"'+'\n'+'');
+ git('add','inherited.txt');
+ git('commit','-qm','feature work');
+ // Branch and merge with a conflict resolution that introduces a second secret.
+ git('checkout','-qb','scan-merge-side');
+ await writeFile(join(f.managed,'conflict.txt'),'side version'+'\n'+'');
+ git('add','conflict.txt');
+ git('commit','-qm','side work');
+ git('checkout','-q','-');
+ await writeFile(join(f.managed,'conflict.txt'),'main version'+'\n'+'');
+ git('add','conflict.txt');
+ git('commit','-qm','main work');
+ try{git('merge','--no-ff','scan-merge-side','-m','merge it');}catch{/* conflict expected */}
+ await writeFile(join(f.managed,'conflict.txt'),'token = "'+resolution+'"'+'\n'+'');
+ git('add','conflict.txt');
+ git('commit','-qm','merge it');
+ const response=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/secret-scan',payload:{threadId:f.threadId,scope:'push'}});
+ expect(response.statusCode).toBe(200);
+ const body=response.json();
+ const paths=body.result.findings.map((row:{path:string})=>row.path);
+ // The resolution-introduced secret is found (merge evasion stays closed)...
+ expect(paths).toContain('conflict.txt');
+ // ...and the feature commit's own secret is found through its own commit.
+ expect(paths).toContain('inherited.txt');
+ // No finding duplicates inherited lines as merge-introduced content: exactly one per file.
+ expect(paths.filter((p:string)=>p==='inherited.txt').length).toBe(1);
+ expect(paths.filter((p:string)=>p==='conflict.txt').length).toBe(1);
+},60000);
+
