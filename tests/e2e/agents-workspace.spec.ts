@@ -115,6 +115,46 @@ test('missing history remains reachable after offscreen bursts without moving th
  expect(await log.locator('article').evaluateAll(nodes => nodes.map(node => Number(node.textContent!.match(/Transcript message (\d+)/)![1])))).toEqual(Array.from({length: 140}, (_, i) => i + 1));
 });
 
+test('agent work unavailable hides dead admission controls without adding a keyboard stop', async ({page}) => {
+ await page.emulateMedia({reducedMotion: 'reduce'});
+ const fixtureHost = await setup(page, false, false, true);
+ await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
+  enabled: true,
+  roles: {
+   PLAN_READ: {available: false, reason: 'no plan capability proof'},
+   RESEARCH_READ: {available: false},
+   CODE_WORKTREE: {available: false, reason: 'no managed-worktree capability proof'},
+   QA: {available: false, reason: 'no verification capability proof'},
+  },
+  budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}},
+  resources: [], works: [],
+ }}));
+ await page.route('**/api/agent-work/plan?*', route => route.fulfill({json: {extension: false, planId: 'demo-plan'}}));
+ await page.route('**/api/agent-work/messages?*', route => route.fulfill({json: {messages: []}}));
+ fixtureHost.release();
+ await page.getByRole('button', {name: 'Agent work · 0', exact: true}).click();
+ const panel = page.locator('.agents-work-unavailable');
+ await expect(panel).toBeVisible({timeout: 15_000});
+ await expect(panel.locator('h3')).toHaveText('Agent work unavailable');
+ await expect(panel).toContainText('No work can be admitted because every role is unavailable.');
+ await expect(panel.locator('li')).toHaveText([
+  'Plan read — unavailable: no plan capability proof',
+  'Research read — unavailable',
+  'Code worktree — unavailable: no managed-worktree capability proof',
+  'QA — unavailable: no verification capability proof',
+ ]);
+ await expect(panel).toContainText('Global budget: 0 tokens / 0 ms reserved · 0 tokens / 0 ms charged · remaining uncapped');
+ await expect(page.getByText('Admit agent work', {exact: true})).toHaveCount(0);
+ await expect(page.getByLabel('Role')).toHaveCount(0);
+ await expect(panel.locator('a,button,input,select,textarea,summary,[tabindex]')).toHaveCount(0);
+ const style = await panel.evaluate(element => {
+  const computed = getComputedStyle(element), heading = getComputedStyle(element.querySelector('h3')!);
+  return {marginTop: computed.marginTop, padding: computed.padding, display: computed.display, flexDirection: computed.flexDirection, gap: computed.gap, borderRadius: computed.borderRadius, transitionDuration: computed.transitionDuration, headingFontSize: heading.fontSize, headingLineHeight: heading.lineHeight};
+ });
+ expect(style).toMatchObject({marginTop: '8px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px', borderRadius: '6px', transitionDuration: '0s', headingFontSize: '12px', headingLineHeight: '16px'});
+ expect((await new AxeBuilder({page}).include('.agents-work-unavailable').analyze()).violations).toEqual([]);
+});
+
 test('a slower evidence request cannot replace the latest selected child', async ({page}) => {
  const fixtureHost = await setup(page, false, false, true);
  let finish!: () => void;
