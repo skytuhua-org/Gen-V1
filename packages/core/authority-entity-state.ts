@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { HarnessError, type ResourceGrant, type Thread } from '../contracts/index.ts';
 import type { Store } from '../storage/store.ts';
+import { checkedDurableState, durableStateRow, parseDurableStateJson } from '../storage/durable-rows.ts';
 
 /** Validate the durable owner/grant rows interpreted by tool authority and
  * read-model custody decisions. Unknown legacy metadata may pass through. */
@@ -8,16 +9,13 @@ function invalidAuthorityEntityState(): never {
   throw new HarnessError('TOOL_AUTHORITY_STORE_INVALID', 'Durable tool authority state is invalid.');
 }
 function authorityJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidAuthorityEntityState(); }
+  return parseDurableStateJson(body, invalidAuthorityEntityState);
 }
 function checked<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidAuthorityEntityState();
-  return parsed.data;
+  return checkedDurableState(schema, value, invalidAuthorityEntityState);
 }
 function row(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  const found = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
-  return found === undefined ? null : { threadId: found.threadId, value: authorityJson(found.body) };
+  return durableStateRow(store, kind, id, invalidAuthorityEntityState);
 }
 
 const authorityThreadSchema = z.looseObject({

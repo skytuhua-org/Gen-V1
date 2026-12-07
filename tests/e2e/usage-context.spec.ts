@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import {crc32, deflateSync} from 'node:zlib';
 const fixture = '/@fs/' + resolve('tests/e2e/usage-context-fixture.tsx').replaceAll('\\', '/');
@@ -9,7 +10,7 @@ const update = async (page: Page, action: string) => {
 const context = (page: Page) => page.getByRole('dialog', { name: 'Context inspector' });
 const usage = (page: Page) => page.getByRole('dialog', { name: 'Usage', exact: true });
 const verification = (page: Page) => page.getByRole('region', {name: 'Verification', exact: true});
-const verificationResult = (requirement: string, freshness = 'CURRENT') => ({verification: {
+const verificationResult = (requirement: string, freshness = 'CURRENT') => ({seq: 1, verification: {
   label: 'VERIFIED', staleBanner: false,
   findings: {rows: [], omitted: 0},
   summary: {verified: 1, failed: 0, unverified: 0, blocked: 0, missing: []},
@@ -147,8 +148,18 @@ test('verification preserves current evidence and fences an in-flight read hidde
   await expect.poll(() => reads, {timeout: 7000}).toBe(3);
   await expect(verification(page)).toContainText('Fresh restored evidence');
 });
+test('verification rejects malformed host evidence before rendering it', async ({page}) => {
+  const model = verificationResult('Malformed private evidence').verification;
+  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {seq: 1, verification: {
+    ...model, rows: [{...model.rows[0], outcome: 'PASSED'}],
+  }}}));
+  await page.goto('/usage-context?verification');
+  await expect(verification(page).getByRole('status')).toContainText('Verification unavailable');
+  await expect(page.getByText('Malformed private evidence', {exact: true})).toHaveCount(0);
+  await expect(verification(page).getByText('Verified', {exact: true})).toHaveCount(0);
+});
 test('verification does not color a historical pass green when freshness is indeterminate', async ({page}) => {
-  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {
+  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {seq: 1,
     verification: {...verificationResult('Unavailable source', 'INDETERMINATE').verification, label: 'COMPLETED_UNVERIFIED'},
   }}));
   await page.goto('/usage-context?verification');
@@ -166,6 +177,7 @@ const exactCheckDetails = () => ({
 
 const retainedRef = (tail: number) => `verification-artifact:00000000-0000-4000-8000-${String(tail).padStart(12, '0')}`;
 const retainedPath = (tail: number) => `**/api/threads/thread-one/verification/artifacts/${retainedRef(tail).slice('verification-artifact:'.length)}`;
+const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 function retainedImage() {
   const chunk = (name: string, data: Buffer) => {const bytes = Buffer.alloc(data.length + 12); bytes.writeUInt32BE(data.length); bytes.write(name, 4); data.copy(bytes, 8); bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4); return bytes;};
   const header = Buffer.alloc(13); header.writeUInt32BE(1); header.writeUInt32BE(1, 4); header[8] = 8; header[9] = 6;
@@ -173,9 +185,9 @@ function retainedImage() {
 }
 test('verification opens bounded retained logs as text and a screenshot at its captured viewport', async ({page}) => {
   const model = verificationResult('Retained evidence').verification, text = 'Observed output\n<script>window.artifactExecuted=true</script>\n', image = retainedImage();
-  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {verification: {...model, rows: [{...model.rows[0], details: exactCheckDetails(), evidence: [retainedRef(1), retainedRef(2)]}]}}}));
-  await page.route(retainedPath(1), route => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': String(Buffer.byteLength(text)), 'x-verification-artifact-truncated': 'true'}, body: text}));
-  await page.route(retainedPath(2), route => route.fulfill({contentType: 'image/png', headers: {'content-length': String(image.length), 'x-verification-viewport-width': '1', 'x-verification-viewport-height': '1'}, body: image}));
+  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {seq: 1, verification: {...model, rows: [{...model.rows[0], details: exactCheckDetails(), evidence: [retainedRef(1), retainedRef(2)]}]}}}));
+  await page.route(retainedPath(1), route => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': String(Buffer.byteLength(text)), 'x-verification-artifact-sha256': sha256(text), 'x-verification-artifact-truncated': 'true'}, body: text}));
+  await page.route(retainedPath(2), route => route.fulfill({contentType: 'image/png', headers: {'content-length': String(image.length), 'x-verification-artifact-sha256': sha256(image), 'x-verification-viewport-width': '1', 'x-verification-viewport-height': '1'}, body: image}));
   await page.goto('/usage-context?verification');
   await verification(page).getByRole('button', {name: 'Check details for check-one (Retained evidence)', exact: true}).click();
   const detail = verification(page).getByRole('region', {name: 'Check details for check-one (Retained evidence)', exact: true});
@@ -191,10 +203,10 @@ test('verification opens bounded retained logs as text and a screenshot at its c
 
 test('verification discards a late artifact read after another retained reference is selected', async ({page}) => {
   const model = verificationResult('Switch evidence').verification;
-  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {verification: {...model, rows: [{...model.rows[0], details: exactCheckDetails(), evidence: [retainedRef(1), retainedRef(2)]}]}}}));
+  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {seq: 1, verification: {...model, rows: [{...model.rows[0], details: exactCheckDetails(), evidence: [retainedRef(1), retainedRef(2)]}]}}}));
   let release: (() => Promise<void>) | undefined;
-  await page.route(retainedPath(1), route => {release = () => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': '16'}, body: 'Old private body'}).catch(() => {});});
-  await page.route(retainedPath(2), route => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': '17'}, body: 'Current log bytes'}));
+  await page.route(retainedPath(1), route => {release = () => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': '16', 'x-verification-artifact-sha256': sha256('Old private body')}, body: 'Old private body'}).catch(() => {});});
+  await page.route(retainedPath(2), route => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': '17', 'x-verification-artifact-sha256': sha256('Current log bytes')}, body: 'Current log bytes'}));
   await page.goto('/usage-context?verification');
   await verification(page).getByRole('button', {name: 'Check details for check-one (Switch evidence)', exact: true}).click();
   await expect.poll(() => Boolean(release)).toBe(true);
@@ -204,9 +216,20 @@ test('verification discards a late artifact read after another retained referenc
   await release!(); await expect(detail).not.toContainText('Old private body');
 });
 
+test('verification rejects retained bytes whose digest does not match host metadata', async ({page}) => {
+  const model = verificationResult('Digest mismatch').verification, text = 'Do not render these bytes';
+  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {seq: 1, verification: {...model, rows: [{...model.rows[0], details: exactCheckDetails(), evidence: [retainedRef(1)]}]}}}));
+  await page.route(retainedPath(1), route => route.fulfill({contentType: 'text/plain; charset=utf-8', headers: {'content-length': String(Buffer.byteLength(text)), 'x-verification-artifact-sha256': '0'.repeat(64)}, body: text}));
+  await page.goto('/usage-context?verification');
+  await verification(page).getByRole('button', {name: 'Check details for check-one (Digest mismatch)', exact: true}).click();
+  const detail = verification(page).getByRole('region', {name: 'Check details for check-one (Digest mismatch)', exact: true});
+  await expect(detail.getByRole('status')).toHaveText('Retained artifact unavailable.');
+  await expect(detail.getByLabel('Retained log', {exact: true})).toHaveCount(0);
+});
+
 test('verification reports an unavailable retained artifact without rendering its bytes', async ({page}) => {
   const model = verificationResult('Unavailable artifact').verification;
-  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {verification: {...model, rows: [{...model.rows[0], details: exactCheckDetails(), evidence: [retainedRef(1)]}]}}}));
+  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {seq: 1, verification: {...model, rows: [{...model.rows[0], details: exactCheckDetails(), evidence: [retainedRef(1)]}]}}}));
   await page.route(retainedPath(1), route => route.fulfill({status: 404, json: {error: {code: 'NOT_FOUND', message: 'Verification artifact unavailable'}}}));
   await page.goto('/usage-context?verification');
   await verification(page).getByRole('button', {name: 'Check details for check-one (Unavailable artifact)', exact: true}).click();
@@ -216,7 +239,7 @@ test('verification reports an unavailable retained artifact without rendering it
 });
 test('verification check details preserve exact arguments, execution identities and historical outcome', async ({page}) => {
   const details = exactCheckDetails(), model = verificationResult('Exact process check', 'STALE').verification;
-  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {verification: {
+  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {seq: 1, verification: {
     ...model, label: 'COMPLETED_UNVERIFIED', staleBanner: true, rows: [{...model.rows[0], details, evidence: ['artifact:bounded-log:sha256:' + 'd'.repeat(64)]}],
   }}}));
   await page.goto('/usage-context?verification');
@@ -238,7 +261,7 @@ test('verification check details preserve exact arguments, execution identities 
 test('verification shows browser expected and observed fields with null exit and screenshot identities', async ({page}) => {
   const model = verificationResult('Browser behavior').verification;
   const visual = {checklistItemId: 'save-button', actionTraceId: 'trace:button-save', origin: 'http://127.0.0.1:4100', viewport: {width: 390, height: 844}, assertion: 'Clicking Save displays the saved state.', observed: 'Saved state remained hidden.', screenshotDigest: 'e'.repeat(64)};
-  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {verification: {
+  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {seq: 1, verification: {
     ...model, label: 'FAILED', rows: [{...model.rows[0], outcome: 'FAIL', phase: 'BROWSER', details: {...exactCheckDetails(), observationKind: 'browser', exitCode: null, visual}}],
   }}}));
   await page.goto('/usage-context?verification');
@@ -254,7 +277,7 @@ test('verification shows browser expected and observed fields with null exit and
 test('verification keeps one check bound to two requirements independently addressable', async ({page}) => {
   const errors: string[] = [], model = verificationResult('First requirement').verification;
   page.on('console', message => {if (message.type() === 'error') errors.push(message.text());});
-  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {verification: {...model, rows: [
+  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {seq: 1, verification: {...model, rows: [
     {...model.rows[0], details: exactCheckDetails()}, {...model.rows[0], requirement: 'Second requirement', details: exactCheckDetails()},
   ]}}}));
   await page.goto('/usage-context?verification');
@@ -267,7 +290,7 @@ test('verification keeps one check bound to two requirements independently addre
 test('verification expansion keeps the composer reachable in a short canvas', async ({page}, info) => {
   const model = verificationResult('Check inside conversation').verification;
   await page.setViewportSize({width: 340, height: 420});
-  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {verification: {
+  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {seq: 1, verification: {
     ...model, rows: [{...model.rows[0], details: exactCheckDetails()}],
   }}}));
   await page.goto('/usage-context?verification&canvas');
@@ -293,7 +316,7 @@ for (const theme of ['dark', 'light']) test(`verification stays inside a narrow 
   const model = verificationResult('requirement-' + 'long-identity-'.repeat(10), 'STALE').verification;
   const details = {...exactCheckDetails(), cwdIdentity: '/physical/' + 'path-segment/'.repeat(30), environmentId: 'environment:' + 'host-identity-'.repeat(12)};
   await page.setViewportSize({width: 340, height: 420});
-  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {verification: {
+  await page.route('**/api/threads/thread-one/verification', route => route.fulfill({json: {seq: 1, verification: {
     ...model, label: 'COMPLETED_UNVERIFIED', staleBanner: true, rows: [{...model.rows[0], verifier: 'execution:' + 'identity-'.repeat(16), evidence: ['artifact:sha256:' + 'f'.repeat(64)], details}],
   }}}));
   await page.goto('/usage-context?verification');

@@ -167,6 +167,19 @@ it('boots the shared source for library recovery, captures async settings and ex
  }finally{await f.runtime.dispose();}expect(f.catalog.dispose).toHaveBeenCalledOnce();
 });
 
+it('passes eval retry parity to the source app retry configuration without changing the default',async()=>{
+ for(const retryDisabled of [true,undefined]){
+  const f=await fixture({retryDisabled,settings:()=>({config:{agent:{existing:'preserved'},skills:{creation_nudge_interval:7}}})});
+  try{
+   await f.runtime.sourceRequest('skills.list');
+   const config=f.source().calls[0]?.params.config as {agent?:Record<string,unknown>};
+   expect(config.agent).toMatchObject({existing:'preserved'});
+   if(retryDisabled===true)expect(config.agent).toMatchObject({api_max_retries:1});
+   else expect(config.agent).not.toHaveProperty('api_max_retries');
+  }finally{await f.runtime.dispose();}
+ }
+});
+
 it('passes eval retry parity to the owned native transport factory without changing the default',async()=>{
  const adapter=():RuntimeAdapter=>({configure(){},models:async()=>[],start:async()=>{},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}});
  for(const retryDisabled of [true,undefined]){
@@ -197,6 +210,15 @@ it('passes scoped coding lane controls to the owned source',async()=>{
   const input=run();
   await expect(f.runtime.followUp({...input,inputId:'broadened',prompt:'Input input:\nFix src/solve.mjs and run the full verification suite.'})).rejects.toMatchObject({code:'HERMES_STEER_REJECTED'});
   expect(f.source().calls.some(call=>call.method==='agent.followUp')).toBe(false);
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
+it('adds one scoped coding iteration when automatic skill admission is enabled',async()=>{
+ const f=await fixture({settings:()=>({systemPrompt:'scoped coding lane',hostTools:[],skillPolicy:{enabled:true,allowWrites:false,backgroundReview:false},plainAnswerLane:true,plainAnswerPrompt:'Fix src/solve.mjs.',answerLane:'scoped-coding'})});
+ try{
+  await f.runtime.start(run());
+  expect(f.start()).toMatchObject({answerLane:'scoped-coding',maxIterations:3,skillPolicy:{enabled:true,allowWrites:false,backgroundReview:false}});
   await f.settle();
  }finally{await f.runtime.dispose();}
 });
