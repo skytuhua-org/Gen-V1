@@ -23,6 +23,12 @@ export function closePageAfterTest(page: Page): void {
   onTestFinished(async () => { if (!page.isClosed()) await page.close(); });
 }
 
+export async function newTestPage(browser: Browser, options?: NewPageOptions): Promise<Page> {
+  const page = await browser.newPage(options);
+  closePageAfterTest(page);
+  return page;
+}
+
 export type BundledBrowserFixtureOptions = BundledBrowserOptions & {timeout?: number; closeTimeout?: number};
 export type BundledBrowserFixture = {browser: Browser; script: string; open: (options?: BundledFixturePageOptions) => Promise<Page>};
 
