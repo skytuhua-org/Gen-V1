@@ -2,27 +2,27 @@
   "schemaVersion": 1,
   "evidenceKind": "windows-task-scheduler-service-restart-v1",
   "result": "PASS-RECONNECTED-AND-STOPPED",
-  "validatedAt": "2026-12-07T12:05:11.287Z",
-  "sourceRevision": "77f0796006901d5420fd46d35efb775bcaa011df",
+  "validatedAt": "2026-12-07T12:56:16.240Z",
+  "sourceRevision": "c8d2904cc984c0a464b58df7b7a26e31cfcde3e8",
   "scope": "Windows Task Scheduler service restart survival for one exact same-user InteractiveToken job; not OS restart, logoff, cross-account, or elevated custody proof",
   "scheduleService": {
-    "beforePid": 4748,
-    "afterPid": 1032,
+    "beforePid": 1032,
+    "afterPid": 7508,
     "restartResult": "OK",
-    "restartStartedAt": "2026-12-07T12:05:02.6714147Z",
-    "restartFinishedAt": "2026-12-07T12:05:03.3047137Z"
+    "restartStartedAt": "2026-12-07T12:56:07.6961643Z",
+    "restartFinishedAt": "2026-12-07T12:56:08.3747473Z"
   },
   "job": {
-    "jobName": "GenV1-M10-4befad35980a25ce8369e504ea99bf5f",
-    "workerPidBefore": 10168,
-    "workerPidAfter": 10168,
-    "childPid": 7096,
-    "specDigest": "e3d9a6480f826f23edecf198e257b08c7becb876f194c4747229295a731cef96"
+    "jobName": "GenV1-M10-bc2a117cfabc612e0a1782b8b8217c11",
+    "workerPidBefore": 948,
+    "workerPidAfter": 948,
+    "childPid": 8252,
+    "specDigest": "ab6c48f3d3a2d9ead33bf4a1d021a527457840b56d7b48930296ccb198b1b5e6"
   },
   "survival": {
-    "heartbeatBeforeRestart": "1796645095617",
-    "heartbeatAfterRestartFirst": "1796645109410",
-    "heartbeatAfterRestartSecond": "1796645110641",
+    "heartbeatBeforeRestart": "1796648162242",
+    "heartbeatAfterRestartFirst": "1796648174580",
+    "heartbeatAfterRestartSecond": "1796648175819",
     "reconnected": true
   },
   "stop": {
@@ -33,15 +33,15 @@
     "unregistered": true
   },
   "localValidation": {
-    "focusedBootstrapLane": "tests/windows-supervisor-evidence-validation.test.ts 9/9 PASS on the exact validation-test blob",
-    "serviceLane": "tests/windows-supervisor-evidence-validation.test.ts plus background-work-v3 service-filtered lane: 25 passed / 126 skipped; typecheck PASS; lint PASS",
-    "windowsServiceLane": "real Schedule-service restart proof PASS-RECONNECTED-AND-STOPPED on source revision 77f0796006901d5420fd46d35efb775bcaa011df"
+    "focusedBootstrapLane": "tests/windows-supervisor-evidence-validation.test.ts 10/10 PASS on the exact validation-test blob, including completed-task rerun no-replay coverage",
+    "serviceLane": "tests/windows-supervisor-evidence-validation.test.ts plus background-work-v3 service-filtered lane: 25 passed / 127 skipped; typecheck PASS; lint PASS",
+    "windowsServiceLane": "real Schedule-service restart proof PASS-RECONNECTED-AND-STOPPED on source revision c8d2904cc984c0a464b58df7b7a26e31cfcde3e8"
   },
   "redaction": "No local checkout paths, account names, secrets, command environments, or raw payloads are included. Process IDs and digests are ephemeral evidence values.",
-  "reviewedPullRequestHead": "77f0796006901d5420fd46d35efb775bcaa011df",
+  "reviewedPullRequestHead": "c8d2904cc984c0a464b58df7b7a26e31cfcde3e8",
   "sourceEquivalence": {
     "status": "EXACT_SOURCE_FOR_PRODUCTION_LOGIC_AND_VALIDATION",
-    "explanation": "The real restart proof ran exactly on source revision 77f0796006901d5420fd46d35efb775bcaa011df after merging the repaired M10 service base. The evidence-recording commit only updates this JSON artifact and does not change production or validation code.",
+    "explanation": "The real restart proof ran exactly on source revision c8d2904cc984c0a464b58df7b7a26e31cfcde3e8, including the terminal no-replay lock repair. The evidence-recording commit only updates this JSON artifact and does not change production or validation code.",
     "files": [
       {
         "path": "packages/core/windows-task-scheduler-supervisor.ts",
@@ -50,13 +50,13 @@
       },
       {
         "path": "packages/core/windows-service-worker.mjs",
-        "reviewedHeadBlob": "7365e90828508ce9720d56870911bc5f1d6f8fa7",
-        "proofSourceBlob": "7365e90828508ce9720d56870911bc5f1d6f8fa7"
+        "reviewedHeadBlob": "543a55d5e4dd9615924249c27241e124efd0dd44",
+        "proofSourceBlob": "543a55d5e4dd9615924249c27241e124efd0dd44"
       },
       {
         "path": "tests/windows-supervisor-evidence-validation.test.ts",
-        "reviewedHeadBlob": "e86ab6e83466ad61ecd62986daa5dea0c3eef7b0",
-        "proofSourceBlob": "e86ab6e83466ad61ecd62986daa5dea0c3eef7b0"
+        "reviewedHeadBlob": "8b60ef43309e649f26eb7d6251bd434edbe204a4",
+        "proofSourceBlob": "8b60ef43309e649f26eb7d6251bd434edbe204a4"
       }
     ]
   }
