@@ -1097,7 +1097,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   };
   const closeProjectSelection=()=>{const opener=projectPicker?.opener;setProjectPicker(null);requestAnimationFrame(()=>{if(opener?.isConnected)opener.focus({preventScroll:true});});};
   const projectConnectPicker=useRef<ProjectSelection|null>(null);
-  const projectConnectTarget=useRef<{threadId?:string;projectId?:string;opener:HTMLElement|null}|null>(null);
+  const projectConnectTarget=useRef<{threadId?:string;projectId?:string;opener:HTMLElement|null;fallbackOpener:HTMLElement|null}|null>(null);
   const [projectConnecting,setProjectConnecting]=useState(false);
   const projectConnectPending=useRef(false),projectConnectName=useRef<HTMLInputElement>(null),projectConnectPath=useRef<HTMLInputElement>(null);
   useLayoutEffect(()=>{
@@ -1109,18 +1109,25 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const mainProjectThread=useRef(resolvedMainId);
   mainProjectThread.current=resolvedMainId;
   useEffect(()=>()=>cancelAnimationFrame(projectFocusFrame.current),[]);
-  const openProjectConnect=(binding:Pick<PanelBinding,'threadId'|'projectId'>)=>{
+  const openProjectConnect=(binding:Pick<PanelBinding,'threadId'|'projectId'>,options?:{fallbackOpener?:HTMLElement|null})=>{
     if(projectConnectPending.current)return;
     cancelAnimationFrame(projectFocusFrame.current);
-    projectConnectTarget.current={...binding,opener:document.activeElement as HTMLElement|null};
+    projectConnectTarget.current={...binding,opener:document.activeElement as HTMLElement|null,fallbackOpener:options?.fallbackOpener??null};
     setProjectConnectError('');setProjectConnectFormError('');setProjectPathTouched(false);setProjectConnectOpen(true);
   };
   const closeProjectConnect=()=>{
     if(projectConnectPending.current)return;
-    const opener=projectConnectTarget.current?.opener,resume=projectConnectPicker.current;
+    const opener=projectConnectTarget.current?.opener,fallbackOpener=projectConnectTarget.current?.fallbackOpener,resume=projectConnectPicker.current;
     projectConnectTarget.current=null;projectConnectPicker.current=null;setProjectConnectOpen(false);
     if(resume){setProjectPicker(resume);return;}
-    requestAnimationFrame(()=>{if(opener?.isConnected)opener.focus({preventScroll:true});});
+    requestAnimationFrame(()=>{
+      const visible=(element:HTMLElement|null|undefined):element is HTMLElement=>{
+        if(!element?.isConnected||!element.getClientRects().length||element.closest('[inert],[hidden],[aria-hidden="true"]'))return false;
+        return element instanceof HTMLButtonElement||element instanceof HTMLInputElement||element instanceof HTMLTextAreaElement||element instanceof HTMLSelectElement?!element.disabled:true;
+      };
+      const target=[opener,fallbackOpener,document.querySelector<HTMLElement>('.workspace-layouts-trigger:not(:disabled)'),document.querySelector<HTMLElement>('.workspace-panel-toggle:not(:disabled)'),document.querySelector<HTMLElement>('input[aria-label="Search threads"]')].find(visible);
+      target?.focus({preventScroll:true});
+    });
   };
   const focusConnectedComposer=(threadId:string)=>{
     const deadline=performance.now()+2000;
@@ -1307,7 +1314,14 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
       event.preventDefault(); setSettingsOpen(false); return;
     }
     if (document.querySelector('dialog[open]:not(.thread-switcher-dialog)')) return;
-    const stopEscape = preferences.keybindings.stop === 'Escape' && matchesShortcut(event, 'Escape');
+    const stopOwner = () => { const focused = snapshotRef.current.threads.find(item => item.id === placedThread.current); const owner = focused?.runId ? focused : modelThreadRef.current; if (!owner || (!owner.runId && owner.status !== 'working')) return false; void stopConversation(owner, host?.composers ?? sharedComposers).then(() => refresh()).catch(error => reportError(messageOf(error))); return true; };
+    // Editable targets own every key: no global binding may fire from text
+    // entry. The stop chord alone is evaluated, and only consumes the event
+    // when a working owner was actually found and stop was initiated.
+    if (editableTarget) {
+      if (matchesShortcut(event, preferences.keybindings.stop) && stopOwner()) event.preventDefault();
+      return;
+    }
     const sw = switcherRef.current;
     if (sw) {
       if (matchesShortcut(event, preferences.keybindings.threadCycleForward) || matchesShortcut(event, preferences.keybindings.threadCycleBackward) || event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'Enter' || event.key === 'Escape') {
@@ -1319,7 +1333,6 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
         return;
       }
     }
-    if (!stopEscape && !event.ctrlKey && !event.metaKey && !event.altKey && editableTarget) return;
     const sidebarDigit =
       matchesShortcut(event, preferences.keybindings.threadSidebar1) ? 1 :
       matchesShortcut(event, preferences.keybindings.threadSidebar2) ? 2 :
@@ -1357,7 +1370,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     else if (matchesShortcut(event, preferences.keybindings.toggleSidebar)) { event.preventDefault(); if (mobile) setSidebarOpen(value => !value); else setLayout(value => ({ ...value, sidebarCollapsed: !value.sidebarCollapsed })); }
     else if (matchesShortcut(event, preferences.keybindings.toggleRightPanel)) { event.preventDefault(); if (panelOpenRef.current) { rescuePanelFocus(); setLayout(value => ({ ...value, rightPanelOpen: false })); } else { panelFocusOnOpen.current = true; setLayout(value => ({ ...value, rightPanelOpen: true })); } }
     else if (matchesShortcut(event, preferences.keybindings.openSettings)) { event.preventDefault(); setSettingsSection('general'); setSettingsOpen(true); }
-    else if (matchesShortcut(event, preferences.keybindings.stop)) { const focused = snapshotRef.current.threads.find(item => item.id === placedThread.current); const owner = focused?.runId ? focused : modelThreadRef.current; if (owner?.runId) { event.preventDefault(); void stopConversation(owner, host?.composers ?? sharedComposers).then(() => refresh()).catch(error => reportError(messageOf(error))); } }
+    else if (matchesShortcut(event, preferences.keybindings.stop)) { if (stopOwner()) event.preventDefault(); }
     else if (!editableTarget && matchesShortcut(event, chordFor('show-shortcuts'))) { event.preventDefault(); setSettingsSection('keybindings'); setSettingsOpen(true); }
     if (matchesShortcut(event, 'Escape') && !event.defaultPrevented) { setSidebarOpen(false);  }
   }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, [preferences.keybindings.search, preferences.keybindings.newThread, preferences.keybindings.toggleSidebar, preferences.keybindings.toggleRightPanel, preferences.keybindings.openSettings, preferences.keybindings.stop, preferences.keybindings.threadCycleForward, preferences.keybindings.threadCycleBackward, preferences.keybindings.threadNextUnread, preferences.keybindings.threadSidebar1, preferences.keybindings.threadSidebar2, preferences.keybindings.threadSidebar3, preferences.keybindings.threadSidebar4, preferences.keybindings.threadSidebar5, preferences.keybindings.threadSidebar6, preferences.keybindings.threadSidebar7, preferences.keybindings.threadSidebar8, preferences.keybindings.threadSidebar9, selectedId, thread?.id, mobile, refresh, host?.composers, settingsOpen, layout.rightPanelOpen, focusStandardPanel]);
@@ -1768,7 +1781,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   useEffect(()=>{
     if(detachedPlan||rightWindowOpen)setProjectOverviewOpen(false);
   },[detachedPlan,rightWindowOpen]);
-  const overviewSurface=<SurfaceBoundary resetKey={candidateThread?.id??'new'}><ProjectContextSurface composerChangesAvailable={composerChangesAvailable} modelDefaultsRequest={modelDefaultsRequest} workspaceProjects={workspaceEnvelope?.projects} refresh={refresh} key={candidateThread?.id??'new'} thread={candidateThread} snapshot={snapshot} planOpen={planOpen} fullPlanVisible={fullPlanVisible||Boolean(detachedPlan)} onOpenDetailedPlan={()=>{setProjectOverviewOpen(false);if(splitRoot)void openSplitTool('plan',undefined,true,candidateThread?.id).catch(cause=>reportError(messageOf(cause)));else revealWorkspaceTool('plan');}} onTogglePlan={()=>{if(planOpen)dismissPlan();else{planVisibility.show(candidateThread);setPlanFocusOnOpen(false);setPlanExpandRequest(value=>value+1);setPlanOpen(true);}}} onSelectThread={id=>{setProjectOverviewOpen(false);select(id);}} onShowChanges={()=>{setProjectOverviewOpen(false);if(splitRoot)void openSplitTool('diff',undefined,true,candidateThread?.id).catch(cause=>reportError(messageOf(cause)));else revealWorkspaceTool('diff');}} onConnect={()=>{setProjectOverviewOpen(false);openProjectConnect({threadId:candidateThread?.id,projectId:candidateThread?.projectId});}}/></SurfaceBoundary>;
+  const overviewSurface=<SurfaceBoundary resetKey={candidateThread?.id??'new'}><ProjectContextSurface composerChangesAvailable={composerChangesAvailable} modelDefaultsRequest={modelDefaultsRequest} workspaceProjects={workspaceEnvelope?.projects} refresh={refresh} key={candidateThread?.id??'new'} thread={candidateThread} snapshot={snapshot} planOpen={planOpen} fullPlanVisible={fullPlanVisible||Boolean(detachedPlan)} onOpenDetailedPlan={()=>{setProjectOverviewOpen(false);if(splitRoot)void openSplitTool('plan',undefined,true,candidateThread?.id).catch(cause=>reportError(messageOf(cause)));else revealWorkspaceTool('plan');}} onTogglePlan={()=>{if(planOpen)dismissPlan();else{planVisibility.show(candidateThread);setPlanFocusOnOpen(false);setPlanExpandRequest(value=>value+1);setPlanOpen(true);}}} onSelectThread={id=>{setProjectOverviewOpen(false);select(id);}} onShowChanges={()=>{setProjectOverviewOpen(false);if(splitRoot)void openSplitTool('diff',undefined,true,candidateThread?.id).catch(cause=>reportError(messageOf(cause)));else revealWorkspaceTool('diff');}} onConnect={()=>{setProjectOverviewOpen(false);openProjectConnect({threadId:candidateThread?.id,projectId:candidateThread?.projectId},{fallbackOpener:projectOverviewAnchor.current});}}/></SurfaceBoundary>;
   const overviewControl=!embeddedThreadId&&!pinnedThreadId&&!detachedPlan&&!rightWindowOpen?<section className="workspace-control-wrap" aria-label={projectOverviewOpen?undefined:'Project overview window'}><button ref={projectOverviewAnchor} type="button" className={`workspace-overview-trigger${projectOverviewOpen?' selected':''}`} aria-label={projectOverviewOpen?'Collapse Project overview':'Expand Project overview'} aria-expanded={projectOverviewOpen} aria-haspopup="dialog" title="Project overview" onClick={()=>{if(projectOverviewOpen){closeProjectOverview(true);return;}setOverviewFocusOnOpen(true);setProjectOverviewOpen(true);}} onKeyDown={event=>{if(projectOverviewOpen&&event.key==='Escape'&&!event.nativeEvent.isComposing&&!event.shiftKey&&!event.ctrlKey&&!event.altKey&&!event.metaKey){event.preventDefault();event.stopPropagation();closeProjectOverview(true);}}}><FolderKanban size={13} aria-hidden="true"/><span>Overview</span></button>{!projectOverviewOpen&&<div hidden>{overviewSurface}</div>}<Popover anchor={projectOverviewAnchor} contentRef={projectOverviewContent} initialFocus={overviewFocusOnOpen?projectOverviewContent:undefined} open={projectOverviewOpen} present={projectOverviewOpen} width={320} height={420} preferredSide="below" align="end" role="region" tabIndex={-1} aria-label="Project overview window" className="project-overview-popover" onDismiss={()=>closeProjectOverview(true)}>{overviewSurface}</Popover></section>:null;
   const overviewThread=snapshot.threads.find(value=>value.id===projectPicker?.threadId);
   const pickerPlanVisible=projectOverviewHost?.planVisible??Boolean(overviewThread&&convSplitState.layout&&planVisible(convSplitState.layout,overviewThread.id));

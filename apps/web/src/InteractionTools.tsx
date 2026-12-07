@@ -2,7 +2,6 @@ import {useContext,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowRight,Check,ChevronLeft,ChevronRight,Circle,MessageSquare,Pause,RotateCcw} from 'lucide-react';
 import {INTERACTION_SCHEMAS,INTERACTION_DATA_SCHEMAS,boundedInteractionData,typedInteractionValue,type InteractionField,type InteractionScalar,type ReviewQueueData,type ParameterControlsData} from '../../../packages/ui-catalog/interactions';
-import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {animateTask,MotionRegion,reducedMotion} from './task-motion';
 import {Select} from '../../../packages/ui-shell/Select';
@@ -13,7 +12,6 @@ const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='obje
 const own=(value:Record<string,unknown>,key:string,fallback:unknown)=>Object.hasOwn(value,key)?value[key]:fallback;
 const show=(value:unknown)=>value===null||value===undefined||value===''?'Not set':typeof value==='boolean'?value?'Yes':'No':String(value);
 const showField=(field:InteractionField,value:unknown)=>field.type==='choice'?field.options.find(option=>option.value===value)?.label??show(value):show(value);
-function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="interaction-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function Heading({title,detail}:{title?:string;detail?:string}){const outer=useContext(ArtifactTitle);return title&&title!==outer||detail?<header className="interaction-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}{detail&&<span>{detail}</span>}</header>:null;}
 type ReviewDecision='approve'|'revise'|'defer'|null;
 type Review={decision:ReviewDecision;comment:string};
@@ -63,7 +61,7 @@ function ReviewQueue({element:{props}}:ComponentRenderProps){
    <nav aria-label="Review items"><ol>{data.items.map((item,itemIndex)=>{const value=reviewValue(reviews[item.id]);return <li key={item.id}><button type="button" className={`review-item-nav decision-${value.decision??'none'}`} aria-current={item.id===selected.id?'step':undefined} onClick={()=>select(item.id)}><span className="review-item-marker" aria-hidden="true">{value.decision==='approve'?<Check size={14}/>:value.decision==='revise'?<MessageSquare size={13}/>:value.decision==='defer'?<Pause size={13}/>:<Circle size={13}/>}</span><span><strong>{item.label}</strong><small>{decisionName(value.decision)}</small></span><span className="sr-only">Item {itemIndex+1}</span></button></li>;})}</ol></nav>
   </div>
   {p.actionId&&<div className="interaction-footer"><span id={`${group}-requirements`} className="interaction-note review-readiness">{remaining?`Decide on ${remaining} more ${remaining===1?'item':'items'}.`:needsComment?'Explain the requested changes before sending.':`Ready to send ${data.items.length} ${data.items.length===1?'decision':'decisions'}.`}</span><button type="button" className="primary" aria-describedby={`${group}-requirements`} disabled={action.busy} onClick={()=>void submit()}>{action.busy?'Sending…':p.actionLabel??'Send review'}</button></div>}
-  {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}<Source text={data.source}/>
+  {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}
  </section>;
 }
 
@@ -152,7 +150,7 @@ function EditableTable({element:{props}}:ComponentRenderProps){
     {[...new Set([label,'Sending…','Review sent'])].map(text=><span key={text} data-active={text===actionLabel||undefined} aria-hidden="true">{text}</span>)}
    </button>}
   </div>
-  {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}<Source text={data.source}/></section>;
+  {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}</section>;
 }
 function ParameterControls({element:{props}}:ComponentRenderProps){
  const p=INTERACTION_SCHEMAS.ParameterControls.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),[error,setError]=useState(''),[checked,setChecked]=useState(false),controls=useRef<HTMLDivElement>(null);
@@ -166,7 +164,7 @@ function ParameterControls({element:{props}}:ComponentRenderProps){
   <div ref={controls} className="parameter-list">{data.controls.map(control=>{const current=control.readOnly?control.value:own(values,control.id,control.value),invalid=checked&&Boolean(typedInteractionValue(control,current).error),changed=changes.some(change=>change.control.id===control.id);return <div className={`parameter-row parameter-type-${control.type}${changed?' parameter-is-changed':''}`} key={control.id} data-parameter-id={control.id}><div className="parameter-label"><strong>{control.label}</strong>{control.description&&<p>{control.description}</p>}{control.readOnly&&<small>Read only</small>}{'min'in control&&(control.min!==undefined||control.max!==undefined)&&<small className="parameter-bounds">{control.min!==undefined&&control.max!==undefined?`${control.min}–${control.max}`:control.min!==undefined?`Minimum ${control.min}`:`Maximum ${control.max}`}{control.step!==undefined&&control.step!==1?` · step ${control.step}`:''}</small>}</div><FieldControl field={control} label={control.type==='range'?`${control.label} value`:control.label} value={current} invalid={invalid} range onChange={next=>update(control.id,next)}/></div>;})}</div>
   <ParameterProposal changes={changes} busy={action.busy} reset={reset}/>
   {p.actionId&&<div className="interaction-footer"><span/>{<button type="button" className="primary" disabled={action.busy} onClick={()=>void submit()}>{action.busy?'Sending…':p.actionLabel??'Apply settings'}</button>}</div>}
-  {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}<Source text={data.source}/></section>;
+  {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}</section>;
 }
 type ParameterChange={control:ParameterControlsData['controls'][number];current:unknown;typed:ReturnType<typeof typedInteractionValue>};
 function ParameterProposal({changes,busy,reset}:{changes:ParameterChange[];busy:boolean;reset:(id:string)=>void}){

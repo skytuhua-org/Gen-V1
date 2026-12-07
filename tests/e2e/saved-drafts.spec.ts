@@ -48,6 +48,26 @@ test('quota failure and corrupt records keep the active draft and offer retry',a
 test('keyboard/IME does not save or send a composing name; focus returns to the trigger',async({page})=>{
  const writes=await setup(page);await draft(page).fill('IME draft');await draft(page).dispatchEvent('compositionstart');await expect(page.getByRole('button',{name:'Saved drafts',exact:true})).toBeDisabled();await draft(page).dispatchEvent('compositionend');await page.getByRole('button',{name:'Saved drafts',exact:true}).focus();await page.keyboard.press('Enter');await expect(page.getByRole('button',{name:'Save current prompt'})).toBeFocused();await page.keyboard.press('Enter');await expect(page.getByLabel('Draft name')).toBeFocused();await page.getByLabel('Draft name').fill('Name');await page.getByLabel('Draft name').dispatchEvent('keydown',{key:'Enter',isComposing:true});await expect(page.getByRole('dialog',{name:'Save prompt'})).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Saved drafts',exact:true})).toBeFocused();expect(writes).toEqual([]);
 });
+test('blank draft names validate locally with exact focus and error semantics',async({page})=>{
+ const writes=await setup(page);await draft(page).fill('Keep this draft');await open(page);await page.getByRole('button',{name:'Save current prompt',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Save prompt',exact:true}),input=page.getByLabel('Draft name',{exact:true}),saveButton=page.getByRole('button',{name:'Save draft',exact:true});
+ await input.fill('   ');await expect(saveButton).toBeDisabled();await input.press('Enter');
+ const error=dialog.locator('.saved-drafts-field-error');await expect(error).toHaveText('Enter a draft name.');await expect(error).toHaveAttribute('role','alert');
+ const errorId=await error.getAttribute('id');expect(errorId).toMatch(/-draft-name-error$/);await expect(input).toHaveAttribute('aria-invalid','true');await expect(input).toHaveAttribute('aria-describedby',errorId!);
+ await expect(input).toBeFocused();await expect(input).toHaveValue('   ');await expect(dialog).toBeVisible();await expect(dialog).not.toContainText('too_small');await expect(draft(page)).toHaveValue('Keep this draft');
+ expect(await error.evaluate(node=>{const css=getComputedStyle(node);return [css.fontSize,css.lineHeight,css.marginTop,css.fontWeight];})).toEqual(['12px','16px','4px','400']);
+ expect(await page.evaluate(async owner=>{const path='/apps/web/src/saved-drafts.ts',saved=await import(path);return (await saved.loadSavedDrafts(owner)).library.records.length;},owner)).toBe(0);
+ await input.fill('Keyboard valid');await expect(error).toHaveCount(0);await expect(input).not.toHaveAttribute('aria-invalid');await expect(input).not.toHaveAttribute('aria-describedby');
+ await input.press('Enter');await expect(dialog).toBeHidden();await open(page);await expect(page.getByText('Keyboard valid',{exact:true})).toBeVisible();expect(writes).toEqual([]);
+});
+test('busy save keeps the name input read-only and focusable',async({page})=>{
+ await setup(page);await draft(page).fill('Busy draft');await open(page);await page.getByRole('button',{name:'Save current prompt',exact:true}).click();
+ const input=page.getByLabel('Draft name',{exact:true});await input.fill('Busy valid');await input.focus();await expect(input).toBeFocused();
+ await page.evaluate(()=>{const original=IDBObjectStore.prototype.get;IDBObjectStore.prototype.get=function(key){const request=original.call(this,key);request.addEventListener('success',event=>event.stopImmediatePropagation());return request;};});
+ await input.press('Enter');
+ await expect(input).toHaveAttribute('readonly','');await expect(input).not.toBeDisabled();await expect(input).toBeFocused();
+ await expect(page.getByRole('button',{name:'Cancel',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'Save draft',exact:true})).toBeDisabled();
+});
 test('approved list captures and stress names remain usable at 1440/1024/768 with reduced motion',async({page},info)=>{
  await setup(page);await save(page);await save(page,'Group the notes by theme and cite each source.','Summarize interview notes');await draft(page).fill('');await open(page);
  for(const width of [1440,1024,768]){await page.setViewportSize({width,height:900});await expect(page.getByRole('dialog',{name:'Saved drafts'})).toBeInViewport();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:info.outputPath(`2-after-${width}.png`)});}

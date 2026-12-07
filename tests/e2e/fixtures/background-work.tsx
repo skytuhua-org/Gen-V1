@@ -5,7 +5,7 @@ import '../../../apps/web/src/styles.css';
 
 type Mode = 'success' | 'reject' | 'stale';
 type Call = { type: string; id?: string; revision?: number; response?: unknown; modelId?: string; cursor?: number };
-declare global { interface Window { backgroundWork: { calls: Call[]; respondMode: Mode; declineMode: Mode; approveMode: Mode; refreshMode: 'success' | 'error' | 'empty' | 'loading'; holdRefresh?: Promise<void>; outputMode: 'success' | 'reject'; setData?: (updater: (current: BackgroundViewData | null) => BackgroundViewData | null) => void } } }
+declare global { interface Window { backgroundWork: { calls: Call[]; respondMode: Mode; declineMode: Mode; approveMode: Mode; refreshMode: 'success' | 'error' | 'empty' | 'loading'; holdRefresh?: Promise<void>; holdRespond?: Promise<void>; outputMode: 'success' | 'reject'; setData?: (updater: (current: BackgroundViewData | null) => BackgroundViewData | null) => void } } }
 window.backgroundWork = { calls: [], respondMode: 'success', declineMode: 'success', approveMode: 'success', refreshMode: 'success', outputMode: 'success' };
 
 const owner = (threadId: string) => ({ threadId, runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null });
@@ -25,6 +25,7 @@ const initial: BackgroundViewData = {
   ],
   schedules: [
     { wakeupId: 's-interval', taskId: 'w-queued', state: 'PENDING', paused: false, trigger: { kind: 'INTERVAL_UTC', anchorMs: 1_700_000_000_000, intervalMs: 60_000 }, scheduleTimezone: 'Europe/Berlin', nextDueAtMs: 1_700_000_060_000, lastRunAtMs: 1_700_000_000_000, skippedTotal: 4 },
+    { wakeupId: 's-event', taskId: 'w-blocked', state: 'PENDING', paused: false, trigger: { kind: 'HOST_EVENT', eventKind: 'runtime.settled', correlationKey: 'nightly' }, scheduleTimezone: null, nextDueAtMs: null, lastRunAtMs: null, skippedTotal: 0 },
     { wakeupId: 's-once', taskId: 'w-running', state: 'DELIVERED', paused: true, trigger: { kind: 'AT_UTC', dueAtMs: 1_700_000_000_000 }, scheduleTimezone: null, nextDueAtMs: null, lastRunAtMs: 1_700_000_000_000, skippedTotal: 0 },
   ],
   humanSteps: [
@@ -36,6 +37,7 @@ const initial: BackgroundViewData = {
     status: { enabled: true, available: true, config: { repositoryId: 1442565952, enabled: true, sourceInstallation: 'octocat' }, lastPollAt: '2026-11-16T00:01:00Z', lastError: null },
     records: [
       { intakeId: 'i-proposed', sourceInstallation: 'octocat', repositoryId: 1442565952, eventId: 'I_1', receivedAt: '2026-11-16T00:00:30Z', disposition: 'PROPOSED', rejectionReason: null, proposedTask: { title: 'Repair the export path', sourceUrl: 'https://github.com/skytuhua-org/Gen-V1/issues/7', issueNumber: 7 }, decision: null },
+      { intakeId: 'i-proposed-second', sourceInstallation: 'octocat', repositoryId: 1442565952, eventId: 'I_4', receivedAt: '2026-11-16T00:00:28Z', disposition: 'PROPOSED', rejectionReason: null, proposedTask: { title: 'Triage  spaced   intake title', sourceUrl: 'https://github.com/skytuhua-org/Gen-V1/issues/9', issueNumber: 9 }, decision: null },
       { intakeId: 'i-approved', sourceInstallation: 'octocat', repositoryId: 1442565952, eventId: 'I_2', receivedAt: '2026-11-16T00:00:20Z', disposition: 'APPROVED', rejectionReason: null, proposedTask: { title: 'Document the scheduler', sourceUrl: 'https://github.com/skytuhua-org/Gen-V1/issues/8', issueNumber: 8 }, decision: { commandId: 'command-approved', at: '2026-11-16T00:00:25Z', threadId: 'thread-approved' } },
       { intakeId: 'i-rejected', sourceInstallation: 'octocat', repositoryId: 1442565952, eventId: 'I_3', receivedAt: '2026-11-16T00:00:10Z', disposition: 'REJECTED', rejectionReason: 'WRONG_REPOSITORY', proposedTask: { title: 'Wrong repo', sourceUrl: 'https://github.com/other/repo/issues/1', issueNumber: 1 }, decision: null },
     ],
@@ -75,6 +77,7 @@ function Fixture() {
       onRespond={async (requestId, revision, response, threadId) => {
         window.backgroundWork.calls.push({ type: 'respond', id: requestId, revision, response });
         void threadId;
+        await window.backgroundWork.holdRespond;
         await result(window.backgroundWork.respondMode, 'The response could not be delivered.');
         setData(current => current && { ...current, humanSteps: current.humanSteps.map(step => step.requestId === requestId ? { ...step, deliveryState: 'ANSWERED' } : step), works: current.works.map(work => work.workId === 'w-human' ? { ...work, state: 'QUEUED' } : work) });
       }}

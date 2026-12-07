@@ -130,13 +130,17 @@ it('retries cancellation after unconfirmed cleanup and releases the lease once',
  }finally{await f.runtime.dispose();}
 });
 
-it('retains failed disposal and its account ownership for every later caller',async()=>{
+it('retries failed disposal while retaining account ownership until cleanup is confirmed',async()=>{
  const lease={id:'run-lease',nonce:'nonce'},releaseUse=vi.fn(),f=fixture({get:()=>null,claimUse:()=>lease,releaseUse}),failure=Error('Native cleanup is unconfirmed');
  await f.runtime.start(input());vi.mocked(f.pi.runtime.dispose).mockRejectedValue(failure);
- const result=await f.runtime.dispose().catch(error=>error);
- expect(result).toBeInstanceOf(AggregateError);expect(result.errors).toEqual([failure]);
- await expect(f.runtime.dispose()).rejects.toBe(result);
- expect(releaseUse).not.toHaveBeenCalled();expect(f.pi.runtime.dispose).toHaveBeenCalledOnce();expect(f.official.runtime.dispose).toHaveBeenCalledOnce();
+ const first=await f.runtime.dispose().catch(error=>error);
+ expect(first).toBeInstanceOf(AggregateError);expect(first.errors).toEqual([failure]);
+ const second=await f.runtime.dispose().catch(error=>error);
+ expect(second).toBeInstanceOf(AggregateError);expect(second).not.toBe(first);expect(second.errors).toEqual([failure]);
+ expect(releaseUse).not.toHaveBeenCalled();expect(f.pi.runtime.dispose).toHaveBeenCalledTimes(2);expect(f.official.runtime.dispose).toHaveBeenCalledTimes(2);
+ vi.mocked(f.pi.runtime.dispose).mockResolvedValue(undefined);
+ await expect(f.runtime.dispose()).resolves.toBeUndefined();
+ expect(f.pi.runtime.dispose).toHaveBeenCalledTimes(3);expect(releaseUse).toHaveBeenCalledExactlyOnceWith(lease);
  await expect(f.runtime.start(input())).rejects.toMatchObject({code:'RUNTIME_DISPOSED'});
 });
 

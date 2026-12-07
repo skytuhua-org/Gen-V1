@@ -177,7 +177,7 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
     const values=[...adapters],results=await Promise.allSettled(values.map(adapter=>adapter.dispose()));
     results.forEach((result,index)=>{if(result.status==='fulfilled'){for(const current of owners.values())if(current.adapter===values[index])releaseOwner(current);for(const [id,probe]of probes)if(probe.adapter===values[index]){options.accounts?.releaseUse?.(probe.lease);probes.delete(id);}}});
     const failures=results.flatMap(result=>result.status==='rejected'?[result.reason]:[]);if(failures.length)throw new AggregateError(failures,'Could not close every runtime.');
-   });
+   }).catch(error=>{disposing=undefined;throw error;});
   },
  };
 }

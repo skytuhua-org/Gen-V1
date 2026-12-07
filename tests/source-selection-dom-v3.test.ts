@@ -15,7 +15,6 @@ describe('source selection keyboard affordances',()=>{
  const browserFixture=bundledBrowserFixture(fixture);
  it('exposes the keyboard contract, hint, active-range marker and live announcements',async()=>{
   const page=await browserFixture.open({html:'<body><div id="root"></div></body>'});
-  try {
    const source=page.locator('.source-selection-text'),hint=page.locator('.source-selection-hint'),region=page.locator('.source-selection > [role="status"]');
    await pwExpect(source).toHaveAttribute('aria-keyshortcuts','shift+ArrowRight control+a shift+f10');
    const describedBy=await source.getAttribute('aria-describedby');
@@ -32,6 +31,5 @@ describe('source selection keyboard affordances',()=>{
    await page.keyboard.press('Escape');
    await pwExpect(source).not.toHaveAttribute('data-selection','active');
    await pwExpect(region).toHaveText('Selection cleared.');
-  } finally {await page.close();}
  });
 });

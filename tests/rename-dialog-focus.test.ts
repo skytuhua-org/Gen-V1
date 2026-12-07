@@ -19,19 +19,17 @@ const browserFixture=useBundledBrowserServer(`
  `);
 
 it('focuses the rename input with the full name selected on open',async()=>{
- const page=await browserFixture.browser.newPage();try{
+ const page=await browserFixture.newPage();
   await page.goto(`${browserFixture.origin}/?kind=rename`);
   const state=await page.evaluate(()=>({tag:document.activeElement?.tagName,label:(document.activeElement as HTMLElement)?.getAttribute('aria-label'),start:(document.activeElement as HTMLInputElement).selectionStart,end:(document.activeElement as HTMLInputElement).selectionEnd}));
   expect(state.tag).toBe('INPUT');
   expect(state.start).toBe(0);
   expect(state.end).toBe('Explore the component catalog'.length);
- }finally{await page.close();}
 });
 
 it('keeps first-focusable behavior for dialogs without initialFocusRef',async()=>{
- const page=await browserFixture.browser.newPage();try{
+ const page=await browserFixture.newPage();
   await page.goto(`${browserFixture.origin}/?kind=plain`);
   const state=await page.evaluate(()=>({tag:document.activeElement?.tagName,label:(document.activeElement as HTMLElement)?.getAttribute('aria-label')}));
   expect(state).toEqual({tag:'BUTTON',label:'Close dialog'});
- }finally{await page.close();}
 });
